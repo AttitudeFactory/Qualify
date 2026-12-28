@@ -32,6 +32,11 @@ class PortType(StrEnum):
     BRAND_VISUAL_SYSTEM = "brand_visual_system"
     RECIPE_ID = "recipe_id"
     SLOT_DATA = "slot_data"
+    #: `free_still` (docs/plan-diseno-libre.md): the sanitized HTML of one design, its photos by
+    #: name and its bundled font families. See `qualify_creative.render.free_still`.
+    FREE_HTML = "free_html"
+    IMAGE_MAP = "image_map"
+    FONT_FAMILIES = "font_families"
 
 
 class OutputKind(StrEnum):
@@ -144,6 +149,10 @@ class RenderSpec(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     concurrency: int | None = Field(default=None, ge=1)
+    #: seconds an output may take (never above the service's own `RENDER_TIMEOUT_SEC`)
+    timeout_sec: int | None = Field(default=None, ge=1)
+    #: out of memory, the kernel ends this template's Chrome and not the service
+    browser_dies_first: bool = False
 
 
 class TemplateManifest(BaseModel):
@@ -174,6 +183,8 @@ class TemplateManifest(BaseModel):
     #: schema / font list / font bundle files it validates and draws with, and the render gate's
     #: ``min_text_scale``. See `qualify_creative.render.brand_still`.
     brand_still: dict[str, Any] | None = None
+    #: `free_still`: its ``engine_revision``, the tags a design may use and its maximum length.
+    free_still: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _well_formed(self) -> TemplateManifest:

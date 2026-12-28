@@ -282,10 +282,12 @@ app.add_page(
 )
 
 # Auth screens (QUA-66). An authenticated session skips them straight to the app.
+# m-25419925: a tab opened before Reflex 0.12 ends in one of them at the deploy, and must load
+# again before the client logs in (`reload_old_page`, removable once no tab is that old).
 app.add_page(
     login_index,
     route="/login",
-    on_load=AuthState.redirect_if_authenticated,
+    on_load=[AuthState.redirect_if_authenticated, AuthState.reload_old_page],
     title="Qualify · Entrar",
 )
 # ADR 43 · S3 (m-24849190): a login with 2+ businesses chooses one here before any page
@@ -309,7 +311,7 @@ for _signup_route in (SIGNUP_ROUTE, LEGACY_SIGNUP_ROUTE):
     app.add_page(
         signup_index,
         route=_signup_route,
-        on_load=AuthState.enter_signup,
+        on_load=[AuthState.enter_signup, AuthState.reload_old_page],
         title="Qualify · Registrar negocio",
     )
 # Forgotten password (2026-10-06): /forgot mails the provider's recovery link, which
@@ -318,7 +320,7 @@ for _signup_route in (SIGNUP_ROUTE, LEGACY_SIGNUP_ROUTE):
 app.add_page(
     forgot_index,
     route="/forgot",
-    on_load=AuthState.redirect_if_authenticated,
+    on_load=[AuthState.redirect_if_authenticated, AuthState.reload_old_page],
     title="Qualify · Recuperar contraseña",
 )
 app.add_page(
@@ -333,7 +335,7 @@ app.add_page(
 app.add_page(
     brand_start_index,
     route=BRAND_START_ROUTE,
-    on_load=AuthState.enter_brand_start,
+    on_load=[AuthState.enter_brand_start, AuthState.reload_old_page],
     title="Qualify · Crea tu marca",
 )
 

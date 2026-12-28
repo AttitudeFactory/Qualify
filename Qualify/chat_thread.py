@@ -61,6 +61,11 @@ def thread_frame(channel: str, *children: rx.Component, **props: Any) -> rx.Comp
     )
 
 
+def _loading_bubbles() -> rx.Component:
+    """The skeleton of the bubbles to come."""
+    return skeleton_rows(4, height="3rem")
+
+
 def thread_body(
     *,
     error: rx.Var[str],
@@ -86,7 +91,7 @@ def thread_body(
             width="100%",
             spacing="3",
         ),
-        rx.cond(ready, content, skeleton_rows(4, height="3rem")),
+        rx.cond(ready, content, _loading_bubbles()),
     )
 
 
@@ -96,8 +101,8 @@ def chat_opening() -> rx.Component:
     channel yet, so without `thread_frame`'s colour."""
     return card(
         rx.vstack(
-            skeleton_rows(1, height="2.5rem", width="60%"),
-            skeleton_rows(4, height="3rem"),
+            skeleton_rows(1, width="60%"),
+            _loading_bubbles(),
             spacing="4",
             width="100%",
         ),

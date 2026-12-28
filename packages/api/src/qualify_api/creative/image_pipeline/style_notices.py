@@ -50,6 +50,45 @@ QUOTE_MAX = 140
 #: `piece_versions.failure_reason` of a new version that did not come out: this + the code.
 STYLE_CAUSE = "brand_style:"
 
+#: «Diseño libre» (`free_run`): why a piece came out with today's look instead, in the params of its
+#: first file, and the cause kept with a version that did not replace a free design.
+FREE_FALLBACK_PARAM = "free_design_fallback"
+FREE_CAUSE = "free_design:"
+#: which way the piece went, for us to count: `free_design`, or why not (never shown)
+FREE_PATH_PARAM = "free_design_path"
+#: in the params of a free design: the version of the brand's style it was made with, if any
+FREE_STYLE_PARAM = "free_design_style"
+#: in the params of a free design: what Claude left for the owner to confirm (`free_note`), or True
+#: when its words are not for them
+FREE_NOTE_PARAM = "free_design_note"
+FREE_NOTE_START = "Revisa esto antes de aprobar."
+#: then what Claude wrote, as it wrote it
+FREE_NOTE_THEIRS = "La IA que diseñó la imagen te dejó este aviso:"
+FREE_NOTE_UNSHOWN = (
+    "La IA encontró algo por confirmar en esta imagen. Compara los productos, las marcas y las "
+    "cantidades con lo que vendes."
+)
+#: what to do about it, with the buttons of each screen: the publication's page, the last step of
+#: «Crear» and the panel of the calendar
+FREE_NOTE_ON_THE_PAGE = (
+    "Si algo no coincide con lo que vendes, no uses «Regenerar», porque repite la misma foto y el "
+    "mismo pedido. Toca «Descartar» y crea otra con los datos correctos."
+)
+FREE_NOTE_ON_CREATE = (
+    "Si algo no coincide con lo que vendes, toca «Hacer otra versión de esta» y cambia la foto o "
+    "lo que pediste."
+)
+FREE_NOTE_ON_THE_PLAN = (
+    "Si algo no coincide con lo que vendes, toca «No la quiero» y crea otra con la foto o el "
+    "pedido correctos."
+)
+FREE_AGAIN_TEXT = (
+    "Esta vez la publicación salió con un diseño más sencillo. Puedes usarla así o pedir otra "
+    "versión para intentarlo de nuevo."
+)
+#: inside «La nueva versión no se pudo generar: … Se mantiene la versión anterior»
+FREE_KEPT_TEXT = "el diseño no quedó bien esta vez"
+
 #: The first words of `detail` in a `file_missing`: which file it was.
 LOGO_FILE = "the brand's logo"
 CUTOUT_FILE = "the product's cutout"
@@ -838,10 +877,20 @@ _STEPS = (
 )
 
 
-def before_the_review(notice: str, review: str, another: str, button: str, pending: str) -> str:
+def before_the_review(
+    notice: str,
+    review: str,
+    another: str,
+    button: str,
+    pending: str,
+    note_end: str = FREE_NOTE_ON_THE_PAGE,
+) -> str:
     """A notice as «Crear» shows it, where only `review` leads to the screen that has what it
     names. `another` and `button`: the card of that screen that asks for another version and its
-    button; `pending`: the list where the publication waits."""
+    button; `pending`: the list where the publication waits; `note_end`: what to do there about what
+    Claude left to confirm."""
+    if notice.startswith(FREE_NOTE_START):  # the rest are not our words: nothing else is changed
+        return notice.removesuffix(FREE_NOTE_ON_THE_PAGE) + note_end
     for there, here in _STEPS:
         if notice.endswith(there):
             return notice.removesuffix(there) + here.format(review=review)
@@ -856,11 +905,39 @@ def before_the_review(notice: str, review: str, another: str, button: str, pendi
     return notice
 
 
+def free_design_notice(media: Iterable[Any]) -> tuple[str, str] | None:
+    """`(code, text)` of a piece that was to be a free design and came out with today's look."""
+    for item in media:
+        if missed := (item.params or {}).get(FREE_FALLBACK_PARAM):
+            return FREE_CAUSE + str(missed.get("code") or ""), FREE_AGAIN_TEXT
+    return None
+
+
+def free_design_notes(media: Iterable[Any]) -> tuple[str, ...]:
+    """What Claude left for the owner to confirm in a free design, for a piece that waits for
+    their decision. It informs: approving is theirs."""
+    notes = ((item.params or {}).get(FREE_NOTE_PARAM) for item in media)
+    return tuple(
+        f"{FREE_NOTE_START} "
+        + (FREE_NOTE_UNSHOWN if note is True else f"{FREE_NOTE_THEIRS} {_ended(str(note))}")
+        + f" {FREE_NOTE_ON_THE_PAGE}"
+        for note in dict.fromkeys(notes)
+        if note
+    )
+
+
+def _ended(text: str) -> str:
+    return text if text.endswith((".", "!", "?", "…")) else f"{text}."
+
+
 def styled(media: Iterable[Any]) -> bool:
     """Every image has the brand's style: its letter and colours are the style's, not the kit's,
     so the kit's warnings about them say nothing true of this piece."""
-    composers = [(item.params or {}).get("composer") for item in media]
-    return bool(composers) and set(composers) == {TEMPLATE_ID}
+    all_params = [item.params or {} for item in media]
+    return bool(all_params) and all(
+        params.get("composer") == TEMPLATE_ID or params.get(FREE_STYLE_PARAM)
+        for params in all_params
+    )
 
 
 def kept_cause(code: str, detail: str) -> str:
@@ -882,6 +959,8 @@ def kept_reason(code: str, detail: str, text: str = "") -> str:
 def kept_step(cause: str) -> str:
     """What the owner can do when their styled piece stayed, by the cause kept with the version
     that did not come out; "" for any other cause."""
+    if cause.startswith(FREE_CAUSE):
+        return KEPT_AGAIN_STEP
     if not cause.startswith(STYLE_CAUSE):
         return ""
     code, _, gone = cause.removeprefix(STYLE_CAUSE).partition(":")
@@ -898,6 +977,15 @@ def kept_step(cause: str) -> str:
 
 
 __all__ = [
+    "FREE_CAUSE",
+    "FREE_FALLBACK_PARAM",
+    "FREE_PATH_PARAM",
+    "FREE_NOTE_ON_CREATE",
+    "FREE_NOTE_ON_THE_PAGE",
+    "FREE_NOTE_ON_THE_PLAN",
+    "FREE_NOTE_PARAM",
+    "free_design_notes",
+    "free_design_notice",
     "LEFT_OUT_PARAM",
     "SAYS_PARAM",
     "NAME_REASONS",

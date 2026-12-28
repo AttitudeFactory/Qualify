@@ -25,6 +25,10 @@ from qualify_api.whatsapp.flow_builder import (
 )
 
 UNKNOWN_MESSAGE: Final = "Algo no cuadró al preparar tu formulario. Escríbenos y lo revisamos"
+NOTHING_ON_SALE_MESSAGE: Final = (
+    "No encontramos productos a la venta en tu Galería. Agrega uno, o revisa que «Disponibles» "
+    "no esté en 0, y vuelve a probar."
+)
 #: The number's token no longer works: only we can connect it again.
 DISCONNECTED_MESSAGE: Final = (
     "Tu WhatsApp está desconectado y por eso no pudimos preparar tu formulario. "

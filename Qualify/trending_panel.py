@@ -36,8 +36,12 @@ def _trend_option(option: TrendAudioOptionVM) -> rx.Component:
         rx.box(
             rx.cond(
                 option.has_preview,
-                rx.button(
-                    rx.cond(is_playing_this, rx.icon("pause", size=12), rx.icon("play", size=12)),
+                rx.icon_button(
+                    rx.cond(
+                        is_playing_this,
+                        rx.icon("pause", size=T.ICON_MD),
+                        rx.icon("play", size=T.ICON_MD),
+                    ),
                     variant="ghost",
                     size="1",
                     aria_label=rx.cond(is_playing_this, "Pausar", "Escuchar"),
@@ -213,8 +217,12 @@ def _song_detail_panel() -> rx.Component:
         rx.cond(
             detail.has_preview,
             rx.hstack(
-                rx.button(
-                    rx.cond(is_playing_this, rx.icon("pause", size=12), rx.icon("play", size=12)),
+                rx.icon_button(
+                    rx.cond(
+                        is_playing_this,
+                        rx.icon("pause", size=T.ICON_MD),
+                        rx.icon("play", size=T.ICON_MD),
+                    ),
                     variant="soft",
                     color_scheme=T.tone_scale("neutral"),
                     size="1",

@@ -32,6 +32,8 @@ from .ui import (
     button_link,
     callout,
     card,
+    choice_chip,
+    filter_row,
     kv,
     page_body,
     page_header,
@@ -169,7 +171,6 @@ def _plan_card() -> rx.Component:
             width="100%",
         ),
         width="min(420px, 100%)",
-        id="tu-plan",
         on_mount=SettingsState.load_plan,
     )
 
@@ -322,26 +323,20 @@ def _ask_team() -> rx.Component:
 def _website_question() -> rx.Component:
     return rx.vstack(
         rx.text(W.QUESTION, size="2", weight="medium"),
-        rx.hstack(
-            rx.button(
+        filter_row(
+            choice_chip(
                 "Sí",
+                selected=ClarityState.website_view == "ask_team",
                 on_click=ClarityState.answer_has_website,
-                aria_pressed=ClarityState.website_view == "ask_team",
-                variant=rx.cond(ClarityState.website_view == "ask_team", "solid", "soft"),
-                size="3",
-                min_height=T.TAP,
                 min_width="5rem",
             ),
-            rx.button(
+            choice_chip(
                 "No",
+                selected=ClarityState.website_view == "no_site",
                 on_click=ClarityState.answer_no_website,
-                aria_pressed=ClarityState.website_view == "no_site",
-                variant=rx.cond(ClarityState.website_view == "no_site", "solid", "soft"),
-                size="3",
-                min_height=T.TAP,
                 min_width="5rem",
             ),
-            spacing="2",
+            label=W.QUESTION,
         ),
         spacing="2",
         align_items="start",
@@ -508,10 +503,16 @@ def settings_index() -> rx.Component:
                     width="min(420px, 100%)",
                 ),
             ),
-            section(
-                "Tu plan",
-                _plan_card(),
-                description="Lo que puedes crear cada mes.",
+            # anchored like «Tu página web» below (`/settings#tu-plan`, m-25419930)
+            rx.box(
+                section(
+                    "Tu plan",
+                    _plan_card(),
+                    description="Lo que puedes crear cada mes.",
+                ),
+                id="tu-plan",
+                scroll_margin_top=T.SCROLL_MARGIN_TOP,
+                width="100%",
             ),
             section(
                 "País y moneda",

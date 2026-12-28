@@ -35,11 +35,16 @@ from .ui import (
     choice_card,
     choice_card_check,
     choice_card_number,
+    choice_chip,
+    clear_filters_button,
     demo_notice,
     drawer,
     dropzone,
     empty_state,
     expandable_text,
+    filter_row,
+    filter_select,
+    filters_button,
     fold,
     form_field,
     go_to_step,
@@ -904,7 +909,7 @@ def _motion_demo() -> rx.Component:
                         )
                     ),
                     rx.hstack(
-                        rx.box(rx.icon("flame", size=14), class_name="q-temp q-temp--hot"),
+                        rx.box(rx.icon("flame", size=T.ICON_SM), class_name="q-temp q-temp--hot"),
                         rx.text(
                             "q-pulse — late unas veces y se queda quieto",
                             size="1",
@@ -1026,12 +1031,12 @@ def _buttons() -> rx.Component:
         rx.vstack(
             rx.text("Botones — un solo solid por pantalla", size="2", weight="medium"),
             rx.hstack(
-                rx.button(rx.icon("plus", size=16), "Acción principal", size="2"),
+                rx.button(rx.icon("plus", size=T.ICON_MD), "Acción principal", size="2"),
                 rx.button("Secundaria", variant="soft", size="2"),
                 rx.button("Terciaria", variant="outline", size="2"),
                 rx.button("Fantasma", variant="ghost", size="2"),
                 rx.button(
-                    rx.icon("trash-2", size=16),
+                    rx.icon("trash-2", size=T.ICON_MD),
                     "Destructiva",
                     color_scheme=T.tone_scale("error"),
                     variant="soft",
@@ -1219,10 +1224,10 @@ def _card_sample() -> rx.Component:
                 align="center",
             ),
             rx.hstack(
-                rx.icon("building-2", size=14, color=T.TEXT_FAINT),
+                rx.icon("building-2", size=T.ICON_SM, color=T.TEXT_FAINT),
                 rx.text("La Casa del Café", size="2", color=T.TEXT_MUTED),
                 rx.text("·", color=T.TEXT_FAINT),
-                rx.icon("clock", size=14, color=T.TEXT_FAINT),
+                rx.icon("clock", size=T.ICON_SM, color=T.TEXT_FAINT),
                 rx.text("Verificada: hace 2 h", size="2", color=T.TEXT_MUTED),
                 spacing="2",
                 align="center",
@@ -1234,7 +1239,7 @@ def _card_sample() -> rx.Component:
             rx.hstack(
                 rx.spacer(),
                 rx.button(
-                    rx.icon("unplug", size=15),
+                    rx.icon("unplug", size=T.ICON_SM),
                     "Desconectar",
                     variant="soft",
                     color_scheme="gray",
@@ -1313,7 +1318,7 @@ def _states() -> rx.Component:
                     "Aún no conectas ninguna cuenta",
                     "Conecta tu primera red social para empezar a "
                     "escuchar y responder desde Qualify.",
-                    action=rx.button(rx.icon("plus", size=16), "Conectar cuenta", size="3"),
+                    action=rx.button(rx.icon("plus", size=T.ICON_MD), "Conectar cuenta", size="3"),
                 ),
                 spacing="2",
                 width="100%",
@@ -1481,8 +1486,10 @@ def _four_cards() -> list[rx.Component]:
                 ),
                 rx.hstack(
                     media_thumb("", size="72px", icon="film"),
-                    media_thumb("", size="56px", icon="image-off", icon_size=20),
-                    media_thumb("", size="2.5rem", round=True, icon="user-round", icon_size=18),
+                    media_thumb("", size="56px", icon="image-off", icon_size=T.ICON_MD),
+                    media_thumb(
+                        "", size="2.5rem", round=True, icon="user-round", icon_size=T.ICON_MD
+                    ),
                     media_thumb("/favicon.ico", size="2.5rem", round=True, alt="Qualify"),
                     spacing="3",
                     align="center",
@@ -1672,13 +1679,11 @@ def _step_frame_sample() -> rx.Component:
                 "«atrás» del navegador retrocede un paso.",
                 size="2",
             ),
-            rx.link(
-                rx.button(
-                    rx.icon("list-ordered", size=T.ICON_SM),
-                    "Abrir la muestra de 3 pasos",
-                    variant="soft",
-                ),
+            button_link(
+                rx.icon("list-ordered", size=T.ICON_MD),
+                "Abrir la muestra de 3 pasos",
                 href=f"{STEPS_DEMO_ROUTE}?{STEP_PARAM}=1",
+                variant="soft",
             ),
             spacing="3",
             width="100%",
@@ -2121,6 +2126,40 @@ def _grid_sample() -> rx.Component:
     )
 
 
+def _filters_sample() -> rx.Component:
+    return _plain_sample(
+        "filter_select · filter_row · choice_chip · clear_filters_button · filters_button",
+        "La fila de filtros (§12.3): la elegida va en acento con su visto, nunca sólida.",
+        rx.vstack(
+            filter_select(
+                "Tipo",
+                rx.select.item("Todos los tipos", value="all"),
+                rx.select.item("Videos", value="video"),
+                select_id="design-kind-filter",
+                value="all",
+                on_change=rx.noop(),
+            ),
+            filter_row(
+                choice_chip("Todas", selected=True, count=5, on_click=rx.noop()),
+                choice_chip("Por revisar", selected=False, count=3, on_click=rx.noop()),
+                choice_chip("Sin cuenta", selected=False, on_click=rx.noop()),
+                label="Estado de ejemplo",
+            ),
+            clear_filters_button(rx.noop()),
+            rx.flex(
+                filters_button(0, rx.noop()),
+                filters_button(2, rx.noop()),
+                gap="0.75rem",
+                align="center",
+                wrap="wrap",
+            ),
+            spacing="3",
+            width="100%",
+            align_items="start",
+        ),
+    )
+
+
 def _group_fundamentos() -> list[rx.Component]:
     return [
         _colour_section(),
@@ -2134,6 +2173,7 @@ def _group_fundamentos() -> list[rx.Component]:
 def _group_botones() -> list[rx.Component]:
     return [
         _buttons(),
+        _filters_sample(),
         _signals_sample(),
         _plain_sample(
             "sentiment_badge",

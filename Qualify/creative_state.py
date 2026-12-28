@@ -52,7 +52,10 @@ from qualify_api.creative.context_ai import (
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.image_pipeline.layer import layer_enabled
-from qualify_api.creative.image_pipeline.style_notices import before_the_review
+from qualify_api.creative.image_pipeline.style_notices import (
+    FREE_NOTE_ON_CREATE,
+    before_the_review,
+)
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen, lost_warning_field
 from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
@@ -249,6 +252,8 @@ from .creative_vm import (
     HASHTAG_LIMIT,
     HOOK_LIMIT,
     KIND_LABELS,
+    LATE_DESIGN_TEXT,
+    LONG_DESIGN_TITLE,
     PRESENTER_TOO_LONG,
     PRICE_CHANGED_ELSEWHERE,
     REGENERATE_LABEL,
@@ -286,6 +291,7 @@ from .creative_vm import (
     final_pending_note,
     final_poll_step,
     finish_gallery_cost_note,
+    follow_focus_script,
     format_ctas,
     format_hashtags,
     hashtag_count_label,
@@ -1542,10 +1548,12 @@ _POLL_TIMEOUT = (
     "Lleva más de 5 minutos sin terminar. Vuelve en un rato: en Por aprobar verás cómo quedó."
 )
 
-#: §6.6 polling schedule: backoff 1s → 2s → 4s, cap 5s, give up at 5 minutes.
+#: §6.6 polling schedule: backoff 1s → 2s → 4s, cap 5s, give up at 5 minutes (at 10 when Claude
+#: designs the whole image: three minutes is its usual).
 _POLL_DELAYS = (1.0, 2.0, 4.0)
 _POLL_CAP_SECONDS = 5.0
 _POLL_BUDGET_SECONDS = 300.0
+_LONG_DESIGN_POLL_SECONDS = 600.0
 #: m-25112921: a Clip in these states of its avatar wait is not late.
 _AVATAR_WAITS = ("waiting_blocks", "block_failed")
 #: `announce_landing`'s reads of the piece: a database blip must not lose the notice.
@@ -1651,7 +1659,8 @@ REVIEW_LABEL = "Revisar y aprobar"
 def _on_create(notice: str) -> str:
     """A notice of the piece, in the words of the last step of «Crear»."""
     another, button = ANOTHER_VERSION_TITLE, REGENERATE_LABEL
-    return before_the_review(notice, REVIEW_LABEL, another, button, TO_APPROVE_TITLE)
+    end = FREE_NOTE_ON_CREATE
+    return before_the_review(notice, REVIEW_LABEL, another, button, TO_APPROVE_TITLE, end)
 
 
 class CreativeState(StyleGate, rx.State):
@@ -3844,7 +3853,13 @@ class CreativeState(StyleGate, rx.State):
         return [[str(i), f"Opción {i + 1}"] for i in range(len(self.gen_draft.variants))]
 
     @rx.var
+    def gen_long_design(self) -> bool:
+        return self.gen_draft is not None and self.gen_draft.long_design
+
+    @rx.var
     def gen_waiting_label(self) -> str:
+        if self.gen_long_design:
+            return LONG_DESIGN_TITLE
         return _GEN_WAITING.get(self.gen_kind, "Creando…")
 
     @rx.var
@@ -12555,6 +12570,15 @@ class CreativeState(StyleGate, rx.State):
         return timeline_vm.num(total)
 
     @rx.var
+    def clip_tl_sum_line(self) -> str:
+        """m-25129402: why the blocks add up to more than the video ("" = they do not).
+        "" too while a join's panel is open: it says so itself, and choosing «Fundido»
+        must not move it under the finger."""
+        if self.clip_join_chosen:
+            return ""
+        return clip_editor_vm.overlap_sum_line(self._clip_tl_media())
+
+    @rx.var
     def clip_tl_ticks(self) -> list[dict[str, str]]:
         return timeline_vm.ticks(clip_editor_vm.media_total(self._clip_tl_media()))
 
@@ -13012,9 +13036,10 @@ class CreativeState(StyleGate, rx.State):
         return whys[-1] if whys else clip_editor_vm.FAST_NEEDS_LONGER
 
     def _clip_fast_impossible(self) -> float:
-        """With «Cámara rápida» marked: how long even the WHOLE video lasts at ×5 when that
-        is still under 3 s (0.0 otherwise) — nothing a cut can fix; it stays out of the
-        recipe while this is on screen."""
+        """With «Cámara rápida» marked: how long even the whole own video lasts at the
+        slowest speed when that is still under 3 s (0.0 otherwise) — nothing a cut can fix.
+        Only the warning reads it (`clip_fast_warning`): the recipe keeps the timeline's
+        speed, and «Crear» stops on the video's total."""
         key = self._clip_edit_key()
         if (
             editor_contract.FAST_MOTION not in self.clip_effect_ids
@@ -13126,7 +13151,9 @@ class CreativeState(StyleGate, rx.State):
     @rx.var
     def clip_fast_warning(self) -> str:
         """«Cámara rápida» outside a reel's 3–60 s, by EF-04's `plan_speed`: a warning
-        ("" otherwise)."""
+        ("" otherwise). m-25129402: with more than one block, «muy poco» is judged and
+        said with the WHOLE video's length, the one «Tu video durará» reads — never the
+        sped-up video alone."""
         key = clip_editor_vm.own_video(self.clip_videos).get("key", "")
         fast = editor_contract.FAST_MOTION in self.clip_effect_ids
         if not fast or not key or key != self.clip_source_key:
@@ -13134,12 +13161,21 @@ class CreativeState(StyleGate, rx.State):
         if self.clip_cut_end <= self.clip_cut_start:
             return ""
         impossible = self._clip_fast_impossible()
-        if impossible:
-            return clip_editor_vm.fast_impossible_line(impossible)
         start, end = self._clip_span()
-        _seconds, warning = clip_editor_vm.fast_check(
+        own_seconds, warning = clip_editor_vm.fast_check(
             key=key, start=start, end=end, speed=self.clip_speed
         )
+        segments = self._clip_edit_recipe().segments if self.clip_editor_shown else ()
+        if len(segments) > 1:
+            total = clip_editor_vm.local_length(segments)  # what stops «Crear»
+            if total < clip_editor_vm.FAST_MIN_SECONDS - 1e-6:
+                if impossible:
+                    return clip_editor_vm.fast_impossible_line(total)
+                return clip_editor_vm.fast_too_short_line(total)
+            too_long = own_seconds > clip_editor_vm.FAST_MAX_SECONDS
+            return clip_editor_vm.fast_too_long_line(total) if too_long else ""
+        if impossible:
+            return clip_editor_vm.fast_impossible_line(impossible)
         return warning
 
     @rx.var
@@ -13148,6 +13184,14 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.var
     def clip_cut_usage_text(self) -> str:
+        # m-25129402: a chosen piece of a cut video, or one off ×1, speaks for itself,
+        # as its block does
+        key, index = clip_editor_vm.piece_of(self.clip_edit_block)
+        pieces = self._clip_pieces()
+        if key == self._clip_edit_key() and 0 <= index < len(pieces):
+            first, last, speed = pieces[index]
+            if len(pieces) > 1 or speed != 1:
+                return clip_editor_vm.usage_line(max(last - first, 0.0), speed)
         start, end = self._clip_span()
         return clip_editor_vm.usage_line(max(end - start, 0.0))
 
@@ -21025,7 +21069,9 @@ class CreativeState(StyleGate, rx.State):
                 if queued or (previous in _AVATAR_WAITS and waiting not in _AVATAR_WAITS):
                     started = time.monotonic()
                 previous = waiting
-                if time.monotonic() - started >= _POLL_BUDGET_SECONDS and not queued:
+                long_design = seen is not None and seen.long_design
+                budget = _LONG_DESIGN_POLL_SECONDS if long_design else _POLL_BUDGET_SECONDS
+                if time.monotonic() - started >= budget and not queued:
                     async with self:
                         # m-25112921: waiting for avatars is not late; their watch wakes this
                         if (
@@ -21034,7 +21080,7 @@ class CreativeState(StyleGate, rx.State):
                             and not await self._waits_for_parts(polling_id)
                         ):
                             self.poll_timed_out = True
-                            self.detail_error = _POLL_TIMEOUT
+                            self.detail_error = LATE_DESIGN_TEXT if long_design else _POLL_TIMEOUT
                         # decided to go: a wake must not find the slot taken
                         if self._polling_draft_id == polling_id:
                             self._polling_draft_id = ""
@@ -21769,10 +21815,19 @@ class CreativeState(StyleGate, rx.State):
                 vm = await asyncio.to_thread(retry_final, ids[0], draft_uuid)
         except UnknownDraft:
             error = _DRAFT_GONE
-        except InvalidTransition:
-            error = "Primero aprueba la publicación; después preparamos el video final."
-        except DraftExpired as exc:
-            error = exc.detail
+        except (InvalidTransition, DraftExpired) as exc:
+            error = (
+                exc.detail
+                if isinstance(exc, DraftExpired)
+                else "Primero aprueba la publicación; después preparamos el video final."
+            )
+            # m-25406905: the button was stale: the piece as it is now says why
+            try:
+                vm = await asyncio.to_thread(draft_detail, ids[0], draft_uuid)
+            except SQLAlchemyError as read:
+                logger.error("final retry re-read failed: %s", type(read).__name__)
+            if vm is not None and vm.status == "approved":
+                error = ""
         except SQLAlchemyError as exc:
             logger.error("final retry failed: %s", type(exc).__name__)
             error = _DB_ERROR
@@ -21781,16 +21836,14 @@ class CreativeState(StyleGate, rx.State):
                 self.retrying_final = False
         rendering = False
         async with self:
-            if vm is None:
-                self.action_error = error
-            else:
+            if vm is not None:
                 self._apply_detail(vm)
                 rendering = self._starts_final_poll(vm)
+            if vm is None or error:
+                self.action_error = error
         # the button was disabled while it worked, and may be gone: the focus stays here
         button = vm is None or vm.video_draft.can_retry
-        yield rx.call_script(
-            clip_refs_vm.focus_script(VIDEO_RETRY_ID if button else VIDEO_NOTICE_ID)
-        )
+        yield rx.call_script(follow_focus_script(VIDEO_RETRY_ID if button else VIDEO_NOTICE_ID))
         if rendering:
             yield CreativeState.poll_final
 

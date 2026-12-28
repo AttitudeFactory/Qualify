@@ -185,7 +185,7 @@ def tone_badge(
     too quiet (a card-level verdict, a table cell that must be scanned)."""
     children: list = []
     if icon:
-        children.append(rx.icon(icon, size=12))
+        children.append(rx.icon(icon, size=T.ICON_SM))
     children.append(label)
     return rx.badge(*children, variant="soft", size=size, **T.tone_scheme(tone))
 
@@ -231,8 +231,8 @@ def ai_mode_tag(label: str | rx.Var, icon: str, size: str = "1") -> rx.Component
     It goes in the part's panel; on the timeline the short word rides on the block
     (`.q-tl__mode`)."""
     return rx.badge(
-        rx.icon(T.AI_ICON, size=12, aria_hidden="true"),
-        rx.icon(icon, size=12, aria_hidden="true"),
+        rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
+        rx.icon(icon, size=T.ICON_SM, aria_hidden="true"),
         label,
         variant="surface",
         color_scheme=T.AI_SCALE,
@@ -260,7 +260,7 @@ def removable_pill(
     ``remove_target`` (e.g. ``T.TAP``) makes the ✕ a thumb-sized square on a phone."""
     children: list = []
     if icon:
-        children.append(rx.icon(icon, size=12))
+        children.append(rx.icon(icon, size=T.ICON_SM))
     if leading is not None:
         children.append(leading)
     children.append(
@@ -268,7 +268,7 @@ def removable_pill(
     )
     children.append(
         rx.el.button(
-            rx.icon("x", size=12),
+            rx.icon("x", size=T.ICON_SM),
             on_click=on_remove,
             type="button",
             aria_label=remove_label,
@@ -895,7 +895,7 @@ def progress_panel(
     *,
     value: rx.Var[int] | int | None = None,
     steps: rx.Var[list[dict[str, str]]] | None = None,
-    creep_seconds: int = 30,
+    creep_seconds: int | rx.Var[int] = 30,
 ) -> rx.Component:
     """A blocking wait with a progress bar (§ request 2026-10-01): voice analysis,
     referentes search, hashtag suggestions. With a `value` (0-100) the bar shows real
@@ -920,7 +920,11 @@ def progress_panel(
         aria = {"aria_valuenow": value, "aria_valuemin": 0, "aria_valuemax": 100}
     return rx.vstack(
         rx.text(title, size="3", weight="medium", text_align="center"),
-        *([rx.text(detail, size="2", color=T.TEXT_MUTED, text_align="center")] if detail else []),
+        *(
+            [rx.text(detail, size="2", color=T.TEXT_MUTED, text_align="center")]
+            if isinstance(detail, rx.Var) or detail
+            else []
+        ),
         *(
             # min height = one line, so the bar does not jump between two stages
             [
@@ -1284,6 +1288,127 @@ def form_field(
     return rx.vstack(top, control, *below, **column)
 
 
+CLEAR_FILTERS_LABEL = "Quitar filtros"
+FILTERS_LABEL = "Filtros"
+
+
+def _count_badge(count: int | rx.Var[int]) -> rx.Component:
+    return rx.badge(
+        count, variant="soft", color_scheme="gray", radius="full", size="1", class_name="q-nums"
+    )
+
+
+def choice_chip(
+    label: str | rx.Var[str],
+    *,
+    selected: bool | rx.Var[bool],
+    on_click: Any,
+    count: int | rx.Var[int] | None = None,
+    **props: Any,
+) -> rx.Component:
+    """One option of a row, chosen or not (§12.3). Chosen is soft in the accent with a
+    check, never solid: a state, not the screen's action. ONE button whose props change,
+    so choosing never drops the keyboard focus. ``count`` shows only above zero."""
+    chosen = rx.Var.create(selected).to(bool)
+    children: list[rx.Component | rx.Var | str] = [
+        rx.cond(chosen, rx.icon("check", size=T.ICON_SM, aria_hidden="true")),
+        label,
+    ]
+    if count is not None:
+        children.append(rx.cond(rx.Var.create(count).to(int) > 0, _count_badge(count)))
+    return rx.button(
+        *children,
+        on_click=on_click,
+        size="2",
+        variant="soft",
+        # "" is not a Radix colour, so the button falls back to the accent.
+        color_scheme=rx.cond(chosen, "", "gray"),
+        type="button",
+        min_height=T.TAP,
+        flex_shrink="0",
+        aria_pressed=rx.cond(chosen, "true", "false"),
+        class_name="q-choice-chip",
+        **props,
+    )
+
+
+def filter_row(*children: rx.Component, label: str, **props: Any) -> rx.Component:
+    """A group of ``choice_chip`` that wraps; ``label`` names it for a screen reader."""
+    style: dict[str, Any] = {
+        "wrap": "wrap",
+        "gap": "0.5rem",
+        "align": "center",
+        "width": "100%",
+        "role": "group",
+        "aria_label": label,
+    }
+    style.update(props)
+    return rx.flex(*children, **style)
+
+
+def filter_select(
+    label: str,
+    *options: rx.Component,
+    select_id: str,
+    value: str | rx.Var[str],
+    on_change: Any,
+    min_width: str = "12rem",
+) -> rx.Component:
+    """Six options or more: a select with its label in sight, the two on one line."""
+    return rx.flex(
+        rx.el.label(rx.text(label, size="2", weight="medium", as_="span"), html_for=select_id),
+        rx.select.root(
+            rx.select.trigger(id=select_id, min_height=T.TAP, min_width=min_width),
+            rx.select.content(*options),
+            value=value,
+            on_change=on_change,
+            size="2",
+        ),
+        gap="0.5rem",
+        align="center",
+        wrap="nowrap",
+    )
+
+
+def clear_filters_button(on_click: Any, label: str = CLEAR_FILTERS_LABEL) -> rx.Component:
+    """The way out of a filtered list. The caller decides when it shows."""
+    return rx.button(
+        label,
+        on_click=on_click,
+        size="2",
+        variant="ghost",
+        color_scheme="gray",
+        type="button",
+        min_height=T.TAP,
+    )
+
+
+def filters_button(count: int | rx.Var[int], on_click: Any) -> rx.Component:
+    """«Filtros», for several groups behind one panel: how many are on, in the chosen
+    look, so a filtered list never looks like an empty one."""
+    active = rx.Var.create(count).to(int)
+    return rx.button(
+        rx.icon("sliders-horizontal", size=T.ICON_SM),
+        FILTERS_LABEL,
+        rx.cond(active > 0, _count_badge(count)),
+        on_click=on_click,
+        size="2",
+        variant=rx.cond(active > 0, "soft", "ghost"),
+        color_scheme=rx.cond(active > 0, "", "gray"),
+        type="button",
+        min_height=T.TAP,
+        aria_label=rx.cond(
+            active > 0,
+            rx.cond(
+                active == 1,
+                f"{FILTERS_LABEL}: 1 activo",
+                f"{FILTERS_LABEL}: " + active.to_string() + " activos",
+            ),
+            FILTERS_LABEL,
+        ),
+    )
+
+
 MORE_ACTIONS_LABEL = "Más acciones"
 
 
@@ -1555,7 +1680,7 @@ def drawer(
         rx.hstack(
             rx.dialog.title(
                 rx.el.span(
-                    rx.el.span(rx.icon(icon, size=18), class_name="q-drawer-glyph"),
+                    rx.el.span(rx.icon(icon, size=T.ICON_MD), class_name="q-drawer-glyph"),
                     rx.text(title, as_="span", class_name="q-drawer-title-text"),
                     class_name="q-drawer-title",
                     display="flex",
@@ -1663,7 +1788,7 @@ def stepper(
             rx.cond(
                 is_done,
                 rx.icon("check", size=12, stroke_width=3),
-                rx.icon(icons[index], size=15)
+                rx.icon(icons[index], size=T.ICON_SM)
                 if icons
                 else rx.text(str(index + 1), size="1", weight="bold", line_height="1"),
             ),
@@ -1815,7 +1940,7 @@ def suggestion_card(
     the ``fills`` chain never runs while the handler would ignore the press."""
     tag = (
         rx.badge(
-            rx.icon("sparkles", size=12),
+            rx.icon("sparkles", size=T.ICON_SM),
             label,
             variant="soft",
             size="1",

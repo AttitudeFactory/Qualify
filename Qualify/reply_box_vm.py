@@ -52,6 +52,8 @@ VOICE_LABEL: Final = "Nota de voz"
 HEART_LABEL: Final = "Enviar un corazón"
 SUGGEST_LABEL: Final = "Sugerir respuesta"
 FIELD_LABEL: Final = "Tu respuesta"
+#: m-25418729: who the reply goes to, over the field («Para {name}»).
+TO_LABEL: Final = "Para"
 #: U4 (UX review, 2026-11-15): short enough for one line at 360 px.
 FIELD_PLACEHOLDER: Final = "Escribe aquí…"
 #: U2: Instagram's closed window — no box; this line where the box was.

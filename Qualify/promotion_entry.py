@@ -11,6 +11,7 @@ from .promotion_vm import (
     STORY_HAS_AD,
     STORY_PROMOTE,
 )
+from .ui import button_link
 from .ui import tokens as T
 
 
@@ -25,14 +26,14 @@ def promotion_link(
     query: rx.Var[str] | str = "",
     label: rx.Var[str] | str = "Promocionar",
 ) -> rx.Component:
-    return rx.link(
-        rx.button(
-            rx.icon("megaphone", size=16),
-            label,
-            variant="outline",
-            size="2",
-            min_height="44px",
-        ),
+    return button_link(
+        rx.icon("megaphone", size=16),
+        label,
+        variant="outline",
+        size="2",
+        min_height="44px",
+        # a column that stretches its children must not widen it
+        align_self="flex-start",
         href="/drafts/" + piece_id + "/promote" + query,
     )
 

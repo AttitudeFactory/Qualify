@@ -1,0 +1,139 @@
+"""m-25406905, the screen's side of a final's retry: a tap on a button that stopped working
+reads the piece again and shows why; the focus follows the box the screen redraws."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID
+
+import pytest
+from qualify_api.creative.fsm import InvalidTransition
+from qualify_api.creative.service import DraftExpired
+
+from Qualify import creative_state, final_review_state
+from Qualify.creative_state import CreativeState
+from Qualify.creative_vm import follow_focus_script
+from Qualify.final_review_state import FinalReviewState
+
+_PIECE = UUID(int=41)
+_NOT_APPROVED = "Primero aprueba la publicación; después preparamos el video final."
+
+
+class _Ficha:
+    retrying_final, action_error = False, ""
+
+    def __init__(self) -> None:
+        self.applied: list[Any] = []
+
+    async def __aenter__(self) -> Any:
+        return self
+
+    async def __aexit__(self, *_a: object) -> None:
+        return None
+
+    def _route_draft_id(self) -> UUID:
+        return _PIECE
+
+    async def _session_ids(self) -> tuple[UUID, UUID]:
+        return UUID(int=1), UUID(int=2)
+
+    def _apply_detail(self, vm: Any) -> None:
+        self.applied.append(vm)
+
+    def _starts_final_poll(self, _vm: Any) -> bool:
+        return False
+
+
+@pytest.mark.parametrize("refusal", [InvalidTransition("x"), DraftExpired()])
+@pytest.mark.parametrize("status", ["approved", "generated"])
+async def test_a_stale_tap_on_the_piece_reads_it_again(
+    monkeypatch: pytest.MonkeyPatch, refusal: Exception, status: str
+) -> None:
+    now = SimpleNamespace(status=status, video_draft=SimpleNamespace(can_retry=False))
+
+    def refuse(*_a: Any) -> None:
+        raise refusal
+
+    monkeypatch.setattr(creative_state, "retry_final", refuse)
+    monkeypatch.setattr(creative_state, "draft_detail", lambda *_a: now)
+    state = _Ficha()
+    events = [e async for e in CreativeState.retry_final_render.fn(state)]
+    assert state.applied == [now] and not state.retrying_final
+    assert "q-final-video-notice" in str(events[0])
+    if status == "approved":
+        assert state.action_error == ""
+    else:
+        said = refusal.detail if isinstance(refusal, DraftExpired) else _NOT_APPROVED
+        assert state.action_error == said
+
+
+@pytest.mark.parametrize("refusal", [InvalidTransition("x"), DraftExpired()])
+async def test_a_stale_tap_on_revisa_el_video_reads_the_panel_again(
+    monkeypatch: pytest.MonkeyPatch, refusal: Exception
+) -> None:
+    read: list[UUID] = []
+
+    class _Panel:
+        busy, _load_token = False, "t"
+        panel = SimpleNamespace(piece_id=str(_PIECE), can_retry=True)
+
+        async def __aenter__(self) -> Any:
+            return self
+
+        async def __aexit__(self, *_a: object) -> None:
+            return None
+
+        async def _identity(self) -> tuple[UUID, UUID]:
+            return UUID(int=1), UUID(int=2)
+
+        async def _write_if_current(self, *_a: Any, **changes: Any) -> bool:
+            assert "error" not in changes
+            return True
+
+        async def _read(self, piece: UUID) -> None:
+            read.append(piece)
+
+    def refuse(*_a: Any) -> None:
+        raise refusal
+
+    monkeypatch.setattr(final_review_state, "retry_review", refuse)
+    state = _Panel()
+    event = await FinalReviewState.retry.fn(state)
+    assert read == [_PIECE] and not state.busy
+    assert "q-final-panel-notice" in str(event)
+
+
+# the box the script finds first is swapped for another one two frames later
+_DOM = """
+let box = {focus() { document.activeElement = this; this.n = 1; }};
+const next = {focus() { document.activeElement = this; this.n = 2; }};
+const other = {};
+const document = {body: {}, getElementById: () => box};
+document.activeElement = document.body;
+let frames = 0;
+const window = {requestAnimationFrame(go) {
+  frames += 1;
+  if (frames === 2) { box = next; document.activeElement = MOVED; }
+  if (frames < 200) setImmediate(go);
+}};
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+@pytest.mark.parametrize(("moved", "focused"), [("document.body", 2), ("other", 0)])
+def test_the_focus_follows_the_box_that_replaces_it(moved: str, focused: int) -> None:
+    script = (
+        _DOM.replace("MOVED", moved)
+        + follow_focus_script("q-final-video-notice")
+        + "; process.on('exit', () => console.log(JSON.stringify("
+        + "[document.activeElement.n || 0, frames])));"
+    )
+    out = subprocess.run(
+        [str(shutil.which("node")), "-e", script], capture_output=True, text=True, check=True
+    )
+    found, frames = json.loads(out.stdout)
+    assert found == focused and frames == 119

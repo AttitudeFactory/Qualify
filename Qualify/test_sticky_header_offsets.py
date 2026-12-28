@@ -135,6 +135,9 @@ def test_the_wide_open_chat_fills_the_pane_instead_of_pinning() -> None:
     assert "@media (min-width: 1024px)" in wide
     assert re.search(r"height: calc\(100dvh - var\(--q-chat-pane-top\)\)", wide)
     assert "min-height: 14rem;" in wide and "max-height: none;" in wide
+    # m-25418730: below 1440px the open column starts the pane lower (the header wraps)
+    assert wide.count('.q-ground:has(.q-assist[data-open="true"])') == 1
+    assert wide.count("--q-chat-pane-top: 14.875rem;") == 1
     assert ".q-chat-head__back {\n    display: none;" in wide
     assert "position: sticky" not in wide  # no pin under the page header any more
     assert "42.5rem" not in css and "5.875rem" not in css and "8.85rem" not in css

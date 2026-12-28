@@ -19,11 +19,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import wraps
 from typing import Any
 from uuid import UUID
 
+from qualify_creative.adapters.byteplus_ark import MEDIA_URL_TTL_SECONDS
 from qualify_creative.queue_errors import (
     FINAL_LEFT_BEHIND_MARK,
     FINAL_UNDERWAY_MARK,
@@ -64,6 +65,8 @@ VENDOR_FAILED = "vendor_failed"
 UNDECIDED = "undecided"
 #: Nobody is making it, and approving (or «Reintentar») deals with it.
 _STRANDED = (KEPT, UNSENT, PARKED, VENDOR_FAILED)
+#: Of those, the ones that have seconds to give back (a kept one is paid).
+_REFUNDABLE = (UNSENT, PARKED, VENDOR_FAILED)
 
 
 @dataclass(frozen=True)
@@ -223,13 +226,20 @@ def lock_piece(session: Session, draft_id: UUID) -> orm.ContentDraft | None:
 
 
 def release_stranded(
-    *, tenant_id: UUID, draft_id: UUID, now: datetime | None = None, expired_only: bool = False
+    *,
+    tenant_id: UUID,
+    draft_id: UUID,
+    now: datetime | None = None,
+    expired_only: bool = False,
+    give_back_only: bool = False,
 ) -> None:
     """Put back on its way each final an earlier revision ordered and nobody is making:
     paid and kept, its run is finished with that file; never sent, it is asked again on the
     charge that paid it; failed at the vendor, or its preview too old to be asked again, its
     seconds go back and the video is `failed`, which approving (or «Reintentar») then treats
-    as any other. `expired_only`: only the last of these."""
+    as any other. `expired_only`: only the last of these. `give_back_only` (m-25406905): the
+    piece's final can no longer be completed, so nothing is asked nor finished — the seconds
+    of what was never sent or failed at the vendor go back (a parked job is cancelled)."""
     from qualify_api.creative.final_deadline import deadline_for_preview  # noqa: PLC0415
     from qualify_api.creative.final_retries import (  # noqa: PLC0415
         MAX_FINAL_ATTEMPTS,
@@ -247,16 +257,15 @@ def release_stranded(
             needs_preview = state in (UNSENT, PARKED, QUEUED, VENDOR_FAILED)
             if needs_preview and draft_expired(block, moment.timestamp()):
                 if order.job["status"] == "queued":
-                    session.execute(
-                        text("""
-                        UPDATE creative_jobs SET status = 'cancelled', finished_at = :now
-                        WHERE id = :j
-                    """),
-                        {"j": order.job["id"], "now": moment},
-                    )
+                    _cancel_queued_job(session, order, moment)
                 _give_back(session, asset, block, order, DRAFT_EXPIRED_TEXT, moment)
             elif expired_only:
                 continue
+            elif give_back_only:
+                if state == PARKED:
+                    _cancel_queued_job(session, order, moment)
+                if state in _REFUNDABLE:
+                    _give_back(session, asset, block, order, FINAL_FAILED_TEXT, moment)
             elif state == KEPT:
                 asset.params = {
                     **dict(asset.params or {}),
@@ -281,6 +290,25 @@ def release_stranded(
                 )
             elif state in (UNSENT, VENDOR_FAILED):
                 _give_back(session, asset, block, order, FINAL_FAILED_TEXT, moment)
+
+
+def _cancel_queued_job(session: Session, order: FinalOrder, now: datetime) -> None:
+    session.execute(
+        text("""
+        UPDATE creative_jobs SET status = 'cancelled', finished_at = :now WHERE id = :j
+    """),
+        {"j": order.job["id"], "now": now},
+    )
+
+
+def refundable_stranded(session: Session, draft: orm.ContentDraft) -> frozenset[UUID]:
+    """The videos whose stranded final still holds seconds that go back: never sent, parked
+    or failed at the vendor — never a kept one, which is paid. Reads only."""
+    return frozenset(
+        asset.id
+        for asset, block, order in _waiting(session, draft)
+        if _state(block, order) in _REFUNDABLE
+    )
 
 
 def _wake(session: Session, order: FinalOrder) -> None:
@@ -346,7 +374,10 @@ def _release_expired(repository: Any, *, tenant_id: UUID, draft_id: UUID) -> Non
             piece = draft if piece_id == draft_id else lock_piece(session, piece_id)
             if piece is None or piece.status != APPROVED:
                 continue
+            paid = unclosed_blocks(session, piece_id)  # m-25406905: never given back here
             for asset in repository.draft_videos_for(tenant_id=tenant_id, draft_id=piece_id):
+                if asset.id in paid:
+                    continue
                 block = draft_state(asset.params) or {}
                 if not (final_retryable(block, approved=True) and draft_expired(block)):
                     continue
@@ -389,6 +420,66 @@ def keeps_expired_refund(method: Callable[..., Any]) -> Callable[..., Any]:
     return call
 
 
+def unclosed_blocks(session: Session, draft_id: UUID) -> dict[UUID, dict[str, Any]]:
+    """m-25406905: of an APPROVED piece, the finals the vendor finished and the worker gave up
+    closing: paid, so never given back here nor asked again (both are m-25419928). Shown as
+    still on their way while their file can be recovered — kept by us, or still at the vendor,
+    whose link lasts `MEDIA_URL_TTL_SECONDS` counted from `finished_at`, when the worker gave
+    up (never before the vendor finished, so a final is not called lost too early). Past that
+    with nothing kept: `failed` and `final_lapsed`, which no retry can make. A kept one of an
+    earlier revision is not one: `release_stranded` finishes it. Reads only."""
+    from qualify_api.creative.final_review import FINAL_FAILED_TEXT  # noqa: PLC0415
+
+    draft = session.get(orm.ContentDraft, draft_id)
+    if draft is None or draft.status != APPROVED:
+        return {}
+    found: dict[UUID, dict[str, Any]] = {}
+    for asset in session.scalars(
+        select(orm.ImageAsset).where(
+            orm.ImageAsset.draft_id == draft_id,
+            visible_version(orm.ImageAsset),
+            orm.ImageAsset.params["draft"]["status"].astext.in_(
+                (DRAFT_FINAL_SCHEDULED, DRAFT_RENDERING)
+            ),
+        )
+    ):
+        block = dict(draft_state(asset.params) or {})
+        order = last_order(session, draft_id=draft.id, asset_id=asset.id, position=asset.position)
+        if order is None or order.job["status"] != "failed":
+            continue
+        if order.revision < draft.revision and _state(block, order) == KEPT:
+            continue
+        kept = order.kept or kept_raw_final(block) is not None
+        paid_and_done = bool(
+            order.job["vendor_task_id"] and order.job["last_error"] == "finish_failed"
+        )
+        ended = order.job["finished_at"]
+        lapsed = (
+            not kept
+            and ended is not None
+            and datetime.now(UTC) - ended >= timedelta(seconds=MEDIA_URL_TTL_SECONDS)
+        )
+        if paid_and_done and lapsed:
+            found[asset.id] = {
+                **block,
+                "status": DRAFT_FAILED,
+                "error": FINAL_FAILED_TEXT,
+                "rendering_at": None,
+                "created_at": None,
+                "final_nightly": False,
+                "final_lapsed": True,
+            }
+        elif paid_and_done or kept:
+            found[asset.id] = {
+                **block,
+                "status": DRAFT_RENDERING,
+                "error": None,
+                "rendering_at": None,
+                "final_nightly": False,
+            }
+    return found
+
+
 def shown_blocks(session: Session, draft_id: UUID) -> dict[UUID, dict[str, Any]]:
     """What the screen says of the finals an earlier revision ordered. Of an APPROVED piece,
     the stranded ones, instead of «Preparando» for ever: `failed`, so «Reintentar» lights, or
@@ -420,7 +511,7 @@ def shown_blocks(session: Session, draft_id: UUID) -> dict[UUID, dict[str, Any]]
                 "error": FINAL_STALE_TEXT,
                 "created_at": None,
             }
-    return shown
+    return {**shown, **unclosed_blocks(session, draft_id)}
 
 
 def _shown_unapproved(

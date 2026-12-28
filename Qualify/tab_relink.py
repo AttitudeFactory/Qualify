@@ -199,7 +199,9 @@ def install() -> bool:
     original = EventNamespace.link_token_to_sid
 
     @functools.wraps(original)
-    async def link_token_to_sid(self: EventNamespace, sid: str, token: str, **kwargs: Any) -> None:
+    async def link_token_to_sid(
+        self: EventNamespace, sid: str, token: str, **kwargs: Any
+    ) -> str | None:
         if type(getattr(self, "_token_manager", None)) is not LocalTokenManager:
             return await original(self, sid, token, **kwargs)
         waiting = _in_line.get(token, 0)

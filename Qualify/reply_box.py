@@ -5,10 +5,13 @@ A composition of design-system pieces (`orbit_menu`, Radix button / text area,
 `callout`), not a new component — the same standing as `chat_thread.py`. Each page keeps
 its own state and hands over its channel's events; the box is the same on both:
 
+    [«Para {name}», on a phone only while a text field of the box has focus]
     [what rides with the reply: a suggestion, an attachment, the buttons being written…]
     [tools, icon AND name: Botones · Mensajes guardados · ❤ · Sugerir respuesta]
+    [what to fix, when something stops the reply: above the text, so the phone's bottom
+     bar never covers it (m-25418727)]
     [«+»] [the text, growing with what is written]                         [«Enviar»]
-    [one line: what happens when you send, or what to fix]
+    [one line: what happens when you send]
 
 - What a channel cannot send is not drawn (`reply_box_vm.draws`); the view never asks
   a channel name, only the box's flags.
@@ -32,6 +35,7 @@ from .reply_box_vm import (
     FIELD_PLACEHOLDER,
     PLUS_LABEL,
     SEND_LABEL,
+    TO_LABEL,
     ReplyBoxVM,
     plus_rows,
 )
@@ -170,13 +174,32 @@ def reply_box(
     field: rx.Component,
     send: rx.Component,
     plus: rx.Component,
+    to: rx.Var[str],
     above: tuple[rx.Component, ...] = (),
     tools: tuple[rx.Component, ...] = (),
+    error: rx.Component | None = None,
     note: rx.Component | None = None,
 ) -> rx.Component:
     """The box, in its rows (module docstring). `q-wa-composer` stays: the thread's rules
     (the line above it, the iPhone's home bar) read it on both channels."""
     return rx.vstack(
+        # m-25418729: with the keyboard open iOS takes the chat head off screen. First in
+        # the box: what appears on focus moves nothing below it, so no tap is lost on blur.
+        # A screen reader already has the name in the head's h2.
+        rx.cond(
+            to != "",
+            rx.text(
+                f"{TO_LABEL} ",
+                rx.text.span(to, weight="medium", color=T.TEXT_STRONG),
+                size="1",
+                color=T.TEXT_MUTED,
+                width="100%",
+                min_width="0",
+                class_name="q-reply-to q-wa-ellipsis",
+                aria_hidden="true",
+            ),
+            rx.fragment(),
+        ),
         *above,
         *(
             [
@@ -192,6 +215,7 @@ def reply_box(
             if tools
             else []
         ),
+        *([error] if error is not None else []),
         rx.hstack(
             plus,
             rx.box(field, flex="1", min_width="0"),

@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from qualify_creative.creations import weight_for
+from qualify_creative.queue_errors import UNCERTAIN_VIDEO_TEXT
 
 from qualify_api.creative import character_scene as cs
 from qualify_api.creative import clip_ai_parts as cap
@@ -1169,3 +1170,145 @@ def test_a_child_made_without_a_vendor_draft_needs_no_final() -> None:
     assert _used(world) - before == _scene_seconds(world, 5)
     assert world.dispatcher.finals == [] and world.finals.opened == []
     assert _block(world, made.clip_id) == {}  # the approved Clip is its final
+
+
+# ---------------------------------------------------------------------------
+# a final in doubt, or cancelled (m-25406905): no more waiting, no retry
+
+_UNCERTAIN = (
+    "No pudimos confirmar si la versión final de una parte de tu video se hizo. "
+    "Te devolvimos sus segundos. Crea otra publicación para tener tu video final."
+)
+_CANCELLED = (
+    "Se canceló la versión final de una parte de tu video. Te devolvimos sus segundos. "
+    "Crea otra publicación para tener tu video final."
+)
+_GIVEN_BACK = "Te devolvimos sus segundos. "
+
+_DEAD = [
+    pytest.param({"failure_reason": "submission_uncertain"}, _UNCERTAIN, id="uncertain"),
+    pytest.param({"error": UNCERTAIN_VIDEO_TEXT}, _UNCERTAIN, id="uncertain-words"),
+    pytest.param({"failure_reason": "cancelled"}, _CANCELLED, id="cancelled"),
+]
+
+
+@pytest.mark.parametrize(("marks", "words"), _DEAD)
+def test_a_dead_final_is_no_longer_waited_for(marks: dict[str, Any], words: str) -> None:
+    state = cf.child_final_state({"draft": {"status": "failed", **marks}})
+    assert state == ("cancelled" if words == _CANCELLED else "uncertain")
+
+
+@pytest.mark.parametrize("status", ["rendering", "final_scheduled"])
+def test_a_final_on_its_way_is_waited_for_however_old(status: str) -> None:
+    block = {"status": status, "rendering_at": time.time(), "created_at": time.time() - 6 * 86400}
+    assert cf.child_final_state({"draft": block}) == "waiting"
+
+
+def _dead_scene(world: World, marks: dict[str, Any], *, refund: bool) -> SceneClip:
+    made = _made_scene_clip(world, duration=6)
+    _approve(world, made)
+    world.repo.set_video_draft(
+        tenant_id=TENANT_ID, asset_id=made.scene_asset, changes={"status": "failed", **marks}
+    )
+    if refund:
+        world.content._refund_final_part(  # noqa: SLF001
+            TENANT_ID, made.scene_id, "final_failed", (made.scene_asset,)
+        )
+    return made
+
+
+@pytest.mark.parametrize("refund", [True, False])
+@pytest.mark.parametrize(("marks", "words"), _DEAD)
+def test_a_dead_final_says_so_and_names_the_refund_only_when_recorded(
+    marks: dict[str, Any], words: str, refund: bool
+) -> None:
+    world = _world()
+    made = _dead_scene(world, marks, refund=refund)
+    view = world.content.clip_final_view(tenant_id=TENANT_ID, clip_id=made.clip_id)
+    assert view.state == "expired" and not view.can_retry
+    assert view.failed_children == (made.scene_id,)
+    assert view.owner_text == (words if refund else words.replace(_GIVEN_BACK, ""))
+
+
+@pytest.mark.parametrize(("marks", "words"), _DEAD)
+def test_retrying_a_dead_final_orders_charges_and_gives_back_nothing(
+    marks: dict[str, Any], words: str
+) -> None:
+    world = _world()
+    made = _dead_scene(world, marks, refund=True)
+    used, block = _used(world), _block(world, made.scene_id)
+    rows = {key: list(row.final_refunded_assets) for key, row in world.ledger.rows.items()}
+    for _ in range(2):
+        world.content.retry_final(tenant_id=TENANT_ID, draft_id=made.clip_id)
+    assert world.dispatcher.finals == [made.scene_id]  # the approval's own order only
+    assert _used(world) == used and _block(world, made.scene_id) == block
+    assert {k: list(r.final_refunded_assets) for k, r in world.ledger.rows.items()} == rows
+
+
+_PENDING = {"finish": cf.FINISH_CLIP_FINAL, "status": cf.CLIP_FINAL_PENDING}
+_PARTS = {
+    "failed": {"status": "failed"},
+    "uncertain": {"status": "failed", "failure_reason": "submission_uncertain"},
+    "cancelled": {"status": "failed", "failure_reason": "cancelled"},
+    "waiting": {"status": "rendering"},
+    "expired": {"status": "failed", "error": cf.DRAFT_EXPIRED_TEXT},
+    "unsettled": {"status": "draft", "created_at": 0},
+}
+
+
+def _view_of(*kinds: str) -> Any:
+    children = {uuid4(): ({"draft": dict(_PARTS[kind])},) for kind in kinds}
+    return cf.final_view(_PENDING, children, given_back=tuple(children))
+
+
+@pytest.mark.parametrize(
+    ("kinds", "words", "can_retry"),
+    [
+        (("failed", "uncertain"), _UNCERTAIN, False),
+        (("failed", "cancelled"), _CANCELLED, False),
+        (("waiting", "cancelled"), _CANCELLED, False),
+        (("cancelled", "uncertain"), _UNCERTAIN, False),
+        (("uncertain", "expired"), cf.CHILD_EXPIRED_TEXT, False),
+        # only the tap gives back what an unmarked expired part charged
+        (("uncertain", "unsettled"), cf.CHILD_EXPIRED_UNSETTLED_TEXT, True),
+    ],
+)
+def test_with_several_cases_the_one_without_a_way_out_is_said(
+    kinds: tuple[str, ...], words: str, can_retry: bool
+) -> None:
+    view = _view_of(*kinds)
+    assert view.owner_text == words and view.can_retry is can_retry
+
+
+def test_the_refund_is_named_only_when_every_such_part_has_it() -> None:
+    first, second = uuid4(), uuid4()
+    children = {c: ({"draft": dict(_PARTS["uncertain"])},) for c in (first, second)}
+    view = cf.final_view(_PENDING, children, given_back=(first,))
+    assert view is not None
+    assert view.owner_text == _UNCERTAIN.replace(_GIVEN_BACK, "")
+
+
+_CLOSED = (
+    "No pudimos preparar la versión final de una parte de tu video y ya no se puede intentar "
+    "otra vez. Te devolvimos sus segundos. Crea otra publicación para tener tu video final."
+)
+
+
+@pytest.mark.parametrize(
+    ("kinds", "words"),
+    [
+        (("failed", "waiting"), _CLOSED),
+        (("failed", "uncertain"), _UNCERTAIN),
+        (("failed", "cancelled"), _CANCELLED),
+        (("failed", "expired"), cf.CHILD_EXPIRED_TEXT),
+    ],
+)
+def test_a_part_no_retry_can_make_ends_the_clips_final(kinds: tuple[str, ...], words: str) -> None:
+    children = {uuid4(): ({"draft": dict(_PARTS[kind])},) for kind in kinds}
+    closed = tuple(c for c, kind in zip(children, kinds, strict=True) if kind == "failed")
+    view = cf.final_view(_PENDING, children, given_back=tuple(children), closed=closed)
+    assert view is not None and view.state == "expired" and not view.can_retry
+    assert view.owner_text == words
+    if words == _CLOSED:
+        bare = cf.final_view(_PENDING, children, closed=closed)
+        assert bare is not None and bare.owner_text == _CLOSED.replace(_GIVEN_BACK, "")

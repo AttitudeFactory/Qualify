@@ -240,6 +240,54 @@ despliegue y corra una semana; se anotan aquí como SD25-003 (borrador y final d
   llegue al dueño.
 - `QUALIFY_PARTS_EXTEND` sigue en `off`; encenderlo (`draft`) es una decisión aparte.
 
+### Parte anterior recortada (m-25399878) — medido en EXT-002, encendido en la configuración de ejemplo
+
+`QUALIFY_PARTS_EXTEND_VISIBLE_CUT` (`off` por omisión, `on`): si la parte anterior se ve
+recortada al final, se manda solo hasta lo último que se ve (`cut_window`, segundos
+enteros, mínimo 2 s) para que la continuación no salte. Sin recorte al final, el archivo va
+intacto; si no se puede cortar, también. El riesgo que había que medir: BytePlus solo admite
+caras en sus propias salidas **sin editar** (`docs/byteplus-datos-de-clientes.md` §1.4), y
+`cut_window` recodifica y quita el sonido.
+
+Medido el 2026-12-27 en [EXT-002](pruebas.md#ext-002) (una prueba con persona inventada por la
+IA y otra sin persona, US$2,14): los dos cortes de 3 s se aceptaron y volvió solo el tramo
+nuevo, que empalma con lo último que se ve. El `extend` se cobró un 12 % por encima de la
+estimación de entonces, por el mínimo de tokens que BytePlus cobra cuando la entrada incluye
+video (ver abajo) y, en la prueba con persona, el nivel del sonido bajó a menos de la mitad en
+la unión. No se midió el final 1080p, una persona salida de una foto de referencia
+ni un archivo de más de 30 días.
+
+**Mínimo de tokens con video de entrada (confirmado con la tabla, m-25419973):** la tabla
+pública «Minimum Token Usage», enlazada en la
+[página de precios](https://docs.byteplus.com/en/docs/modelark/model-pricing) (leída el
+2026-12-27), fija lo menos que se cobra. La regla que se dedujo de sus valores es
+`ceil(5 × segundos de salida / 3)` segundos en total (entrada + salida), al tamaño de salida
+(5 s → 9; 10 s → 17; 15 s → 25); BytePlus publica los valores, no la fórmula. En EXT-002 el
+mínimo era 86.468 tokens y se cobraron 86.467. La estimación (`estimate_video_tokens`) ya lo
+cuenta. En Seedance 2.0 a 1080p sí se comprobó en la tabla (4 a 15 s, 16:9 y 9:16, los mismos
+valores que 2.5). La excepción es `edit` con duración automática (`-1`): se estima sin el
+mínimo, porque su salida dura lo que la entrada. No comprobado: otros formatos distintos de
+16:9 y 9:16, salidas de 20 a 30 s, ni 2.0 a 480p y 720p.
+
+**Encendido (decisión de Deivid, 2026-12-27):** `.env.example` y `deploy/.env.prod.example`
+traen `QUALIFY_PARTS_EXTEND_VISIBLE_CUT=on`; si falta la variable, el código sigue en `off`.
+**En el servidor de producción no se ha aplicado:** eso va aparte, con su permiso. Solo actúa
+donde además «Sigue a la anterior» está encendido (`QUALIFY_PARTS_EXTEND=draft`, que en los
+archivos de ejemplo sigue en `off`).
+
+En un Clip con partes de IA, lo visible es el tramo de la parte anterior que se reproduce
+justo antes del bloque que la continúa (si no se puede saber, archivo entero). Recortada
+quiere decir que acaba antes de lo que se pidió generar.
+
+**Caso aceptado al encender (decisión de Deivid, 2026-12-27):** una anterior cuyo archivo es `whole`
+(la entrada seguida del tramo nuevo) y que **no** está recortada se envía entera, con la
+parte más antigua delante, como hoy en `main`. Evitarlo obliga a recodificar partes sin
+recortar (caras y sonido). También va entero, con la parte antigua delante, cuando la
+anterior es `whole`, está recortada y 2 s de su tramo nuevo no caben en el archivo. Ninguna de
+las continuaciones reales medidas (EXT-001, las dos de EXT-002 y
+[EXTPROPIO-001](#prueba-extpropio-001--sigue-a-la-anterior-después-de-un-video-propio-del-dueño--2026-11-30-m-25129406--un-solo-caso-aceptado-faltan-los-juicios))
+devolvió `whole`.
+
 ## Prueba EF11-001 — cuadro preparado como «Image 1» en una parte «Nueva» con fotos (prompt de parte v6) — 2026-11-20/21 (m-25078702)
 
 - **Qué se mide:** EF-11 (m-25026585, PR #768) dejó detrás de

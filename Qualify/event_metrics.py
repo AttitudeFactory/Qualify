@@ -86,9 +86,12 @@ def _shape_problem() -> str | None:
             == execute["registered_handler"].kind
             == inspect.Parameter.KEYWORD_ONLY
             and inspect.iscoroutinefunction(BaseStateEventProcessor._execute_event),
-            "EventProcessor._process_event_queue_entry": "self._execute_event("
+            "EventProcessor._process_event_queue_entry": "self._execute_event\n"
             in inspect.getsource(BaseStateEventProcessor._process_event_queue_entry)
             and issubclass(BaseStateEventProcessor, EventProcessor),
+            # An event the page awaits the answer of goes through this one.
+            "EventProcessor._execute_reporting_result": "self._execute_event("
+            in inspect.getsource(BaseStateEventProcessor._execute_reporting_result),
             "RegisteredEventHandler": {"handler", "states"}
             <= {field.name for field in dataclasses.fields(RegisteredEventHandler)},
             "reflex.app._sio_dumps": [(p.name, p.kind) for p in dumps]
@@ -110,12 +113,13 @@ def _shape_problem() -> str | None:
 
 def _measured_execute(original: Any) -> Any:
     @functools.wraps(original)
-    async def _execute_event(self: Any, *, entry: Any, registered_handler: Any) -> None:
+    async def _execute_event(self: Any, *, entry: Any, registered_handler: Any) -> Any:
         running = _Running()
         token = _current.set(running)
         started = time.perf_counter()
         try:
-            await original(self, entry=entry, registered_handler=registered_handler)
+            # What the handler returns is the event's answer (Reflex 0.12).
+            return await original(self, entry=entry, registered_handler=registered_handler)
         finally:
             seconds = time.perf_counter() - started
             _current.reset(token)

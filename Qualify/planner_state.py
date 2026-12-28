@@ -450,6 +450,9 @@ class PlannerState(rx.State):
     days: list[DayColumnVM] = []
     rows: list[HourRowVM] = []
     total_events: int = 0
+    #: the week on screen was read with an account or tag filter on: if it is empty, the
+    #: filters may be why. What was read, not what was just tapped, so the notice never blinks.
+    week_filtered: bool = False
     unscheduled: list[PostOptionVM] = []
     schedulable: list[PostOptionVM] = []
     connections: list[ConnectionChoiceVM] = []
@@ -1041,6 +1044,9 @@ class PlannerState(rx.State):
             )
             _set_if_changed(self, "open_groups", open_groups)
             _set_if_changed(self, "total_events", data.total_events)
+            _set_if_changed(
+                self, "week_filtered", connection_filter != ALL_CONNECTIONS or bool(tag_filter)
+            )
             _set_if_changed(self, "unscheduled", data.unscheduled)
             _set_if_changed(self, "schedulable", data.schedulable)
             _set_if_changed(self, "connections", data.connections)
@@ -1599,6 +1605,15 @@ class PlannerState(rx.State):
     @rx.event
     def set_connection_filter(self, value: str):
         self.connection_filter = value or ALL_CONNECTIONS
+        return PlannerState.load
+
+    @rx.event
+    def clear_week_filters(self):
+        """«Quitar filtros»: account and tags together, with one reload — two would race,
+        and the older one could land last with the tags still on."""
+        self.connection_filter = ALL_CONNECTIONS
+        self.tag_filter = []
+        self.tag_query = ""
         return PlannerState.load
 
     # -- assign / reschedule --------------------------------------------------
@@ -2686,7 +2701,8 @@ class PlannerState(rx.State):
         async with self:
             address = self._planner_address(ficha=wanted)
         yield rx.call_script(push_url_script(address))
-        await self._load_detail(wanted, "")
+        if review := await self._load_detail(wanted, ""):
+            yield review
 
     @rx.event(background=True)
     async def open_detail_asking(self, event_id: str, confirm: str):
@@ -2698,9 +2714,10 @@ class PlannerState(rx.State):
         async with self:
             address = self._planner_address(ficha=wanted)
         yield rx.call_script(push_url_script(address))
-        await self._load_detail(wanted, confirm)
+        if review := await self._load_detail(wanted, confirm):
+            yield review
 
-    async def _load_detail(self, event_id: str, confirm: str) -> None:
+    async def _load_detail(self, event_id: str, confirm: str) -> list[rx.event.EventSpec] | None:
         async with self:
             self.detail_open = True
             self.detail_loading = True
@@ -2731,9 +2748,17 @@ class PlannerState(rx.State):
                 self.detail_open = False
         if detail.final_review and not confirm:
             from .final_review_state import FinalReviewState
+            from .nav_url import replace_url_script
 
-            review = await self.get_state(FinalReviewState)
-            await review._read(UUID(detail.post_id))
+            async with self:
+                address = self._planner_address(ficha="")
+            return [
+                # first: with `ficha` left there, closing the review would reopen this card
+                rx.call_script(replace_url_script(address)),
+                # its own event, never `_read`: opening a piece leaves the failed-only walk
+                FinalReviewState.open_piece(detail.post_id),
+            ]
+        return None
 
     @rx.event
     def set_detail_open(self, value: bool) -> list[rx.event.EventSpec] | None:

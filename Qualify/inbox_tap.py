@@ -24,7 +24,6 @@ mounts again: the value outlives the page). `tap_status` also tells screen reade
 from __future__ import annotations
 
 import reflex as rx
-from reflex.experimental.client_state import ClientStateVar
 from reflex.vars.base import Var, VarData
 from reflex.vars.function import FunctionVar
 
@@ -45,9 +44,17 @@ _BACK_KEY = "__qualifyInboxTapBack"
 #: And the number of the last tap whose notice was already shown.
 _SHOWN_KEY = "__qualifyInboxTapShown"
 #: `{id, seq, late}` of the last tap, in the browser only (never stored).
-_TAP = ClientStateVar.create(_NAME, {"id": "", "seq": 0, "late": False})
-#: Its value at the instant of the click: `_TAP.value` is the one of the last render.
-_NOW_JS = f"refs['_client_state_{_NAME}']"
+_TAP = rx.client_state({"id": "", "seq": 0, "late": False}, name=_NAME)
+#: Its value at the instant a script runs: `_TAP.value` is the one of the last render.
+_NOW_JS = str(_TAP.global_value)
+
+
+def _script(js: str, *more: VarData | None) -> Var:
+    """A script that reads and writes the tap, with the imports that needs."""
+    data = VarData.merge(
+        _TAP.global_value._get_all_var_data(), _TAP.global_set._get_all_var_data(), *more
+    )
+    return Var(_js_expr=js, _var_data=data)
 
 
 def _mark(thread_id: rx.Var[str]) -> FunctionVar:
@@ -55,7 +62,7 @@ def _mark(thread_id: rx.Var[str]) -> FunctionVar:
     js = (
         "(() => {"
         f" const seq = Math.max(Date.now(), ({_NOW_JS}?.seq || 0) + 1);"
-        f" const set = {_TAP.set!s};"
+        f" const set = {_TAP.global_set!s};"
         # Outlives the time limit: «atrás» also takes a late tap's notice away.
         f" window.removeEventListener('popstate', window.{_BACK_KEY});"
         f" window.{_BACK_KEY} = () => {{"
@@ -66,8 +73,7 @@ def _mark(thread_id: rx.Var[str]) -> FunctionVar:
         f" if (now?.seq === seq) set({{ ...now, late: true }}); }}, {TAP_LIFE_MS});"
         f" set({{ id: {thread_id!s}, seq, late: false }}); }})"
     )
-    data = VarData.merge(_TAP._get_all_var_data(), thread_id._get_all_var_data())
-    return Var(_js_expr=js, _var_data=data).to(FunctionVar)
+    return _script(js, thread_id._get_all_var_data()).to(FunctionVar)
 
 
 def open_row_events(thread_id: rx.Var[str]) -> list[FunctionVar | rx.event.EventSpec]:
@@ -77,7 +83,7 @@ def open_row_events(thread_id: rx.Var[str]) -> list[FunctionVar | rx.event.Event
         _mark(thread_id),
         InboxListState.open_row(
             thread_id,
-            Var(_js_expr=f"{_NOW_JS}.seq", _var_type=int, _var_data=_TAP._get_all_var_data()),
+            _script(f"{_NOW_JS}.seq").to(int),
             Var(_js_expr=SCROLL_JS, _var_type=list[int]),
         ),
     ]
@@ -126,7 +132,7 @@ def _reveal_late() -> Var:
         " && at.top < Math.min(list.bottom, window.innerHeight))"
         " notice.scrollIntoView({ block: 'nearest', behavior: 'instant' }); })"
     )
-    return Var(_js_expr=js, _var_data=_TAP._get_all_var_data())
+    return _script(js)
 
 
 def late_notice(thread_id: rx.Var[str]) -> rx.Component:
@@ -150,9 +156,9 @@ def _forget_late() -> FunctionVar:
     runs an unmount right after the first mount in dev."""
     js = (
         f"(() => {{ const now = {_NOW_JS};"
-        f" if (now?.late) {_TAP.set!s}({{ ...now, id: '', late: false }}); }})"
+        f" if (now?.late) {_TAP.global_set!s}({{ ...now, id: '', late: false }}); }})"
     )
-    return Var(_js_expr=js, _var_data=_TAP._get_all_var_data()).to(FunctionVar)
+    return _script(js).to(FunctionVar)
 
 
 def tap_status() -> rx.Component:

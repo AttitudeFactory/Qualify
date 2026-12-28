@@ -191,6 +191,7 @@ ATTACHMENT_READY: dict[str, str] = {
     MEDIA_VIDEO: "Video listo para enviar",
     "document": "PDF listo para enviar",
 }
+ATTACHMENT_READY_OTHER = "Adjunto listo para enviar"
 
 #: `conversation_outbox.error_code` → the line under a bubble that did not go out.
 _FAILURE_LABELS: dict[str, str] = {
@@ -1197,10 +1198,6 @@ class AttachmentVM:
     content_type: str
     name: str
     preview_src: str = ""
-
-    @property
-    def ready_label(self) -> str:
-        return ATTACHMENT_READY.get(self.media_type, "Adjunto listo para enviar")
 
 
 EMPTY_ATTACHMENT = AttachmentVM(object_key="", media_type="", content_type="", name="")

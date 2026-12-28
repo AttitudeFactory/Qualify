@@ -88,7 +88,7 @@ def test_the_page_renders_list_conversation_composer_and_access_states() -> None
         "q-conv-channel",
         "q-chat-window",  # m-25027374: the 24 h line lives in the header only
         "q-conv-day",
-        "q-conv-filters",
+        "q-inbox-chips",
         "qualify-voice.js",
     ):
         assert present(text), text

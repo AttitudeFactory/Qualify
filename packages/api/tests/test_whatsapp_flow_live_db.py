@@ -222,10 +222,23 @@ def test_turning_live_off_sends_the_fixed_form_and_publishing_turns_it_on_again(
 def test_a_live_draft_turned_off_is_not_sent_once_meta_publishes_it(world: LiveWorld) -> None:
     fixed, draft = world.fixed(), world.go_live(publish=False)
     assert draft.status == "DRAFT"
-    turned, _ = world.turn_off()
-    assert [f.id for f in turned] == [draft.id]
+    assert world.turn_off() == ([], None)  # already off from the start
     world.status_of(draft, "PUBLISHED")  # by hand, at Meta
     assert world.sent() == (fixed.id, False)
+
+
+def test_a_live_draft_is_off_until_published_and_trying_again_reuses_it(
+    world: LiveWorld,
+) -> None:
+    fixed, draft = world.fixed(), world.go_live(publish=False)
+    assert (draft.status, draft.replaced_by_flow_id) == ("DRAFT", fixed.id)
+    calls = list(world.meta.calls)
+    assert world.go_live(publish=False).id == draft.id
+    assert world.meta.calls == calls
+    on = world.go_live()
+    assert (on.id, on.replaced_at) == (draft.id, None) and world.sent() == (draft.id, True)
+    kept = world.go_live(publish=False)  # a test never turns off what customers get
+    assert kept.replaced_at is None and world.sent() == (draft.id, True)
 
 
 @pytest.mark.parametrize("status", ["PUBLISHED", "BLOCKED"])

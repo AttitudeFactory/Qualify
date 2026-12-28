@@ -40,6 +40,8 @@ from .planner_state import REFRESH_SECONDS, SCROLL_ID, PlannerState
 from .planner_vm import (
     CREATE_ACTION,
     EMPTY_WEEK_TITLE,
+    FILTERED_WEEK_BODY,
+    FILTERED_WEEK_TITLE,
     MENU_ID_PREFIX,
     MORE_DETAILS,
     RESCHEDULE_AGAIN,
@@ -65,10 +67,13 @@ from .ui import (
     app_shell,
     assistant_panel,
     assistant_toggle,
+    button_link,
     callout,
     card,
+    clear_filters_button,
     drawer,
     empty_state,
+    filters_button,
     page_body,
     page_header,
     platform_badge,
@@ -894,7 +899,23 @@ def _waiting_line() -> rx.Component:
 
 
 def _create_link() -> rx.Component:
-    return rx.link(rx.button(CREATE_ACTION, size="3", min_height=T.TAP), href="/create")
+    return button_link(CREATE_ACTION, size="3", min_height=T.TAP, href="/create")
+
+
+def _filtered_week() -> rx.Component:
+    """The filters left nothing: the same way out as the «Filtros» panel."""
+    return empty_state(
+        "filter",
+        FILTERED_WEEK_TITLE,
+        FILTERED_WEEK_BODY,
+        rx.button(
+            "Quitar filtros",
+            variant="soft",
+            size="2",
+            min_height=T.TAP,
+            on_click=PlannerState.clear_week_filters,
+        ),
+    )
 
 
 def _empty_week() -> rx.Component:
@@ -913,7 +934,7 @@ def _list() -> rx.Component:
     return rx.vstack(
         rx.cond(
             (PlannerState.total_events == 0) & (PlannerState.load_error == ""),
-            _empty_week(),
+            rx.cond(PlannerState.week_filtered, _filtered_week(), _empty_week()),
         ),
         _waiting_line(),
         rx.foreach(PlannerState.days, _list_day),
@@ -934,13 +955,11 @@ def _post_option(post) -> rx.Component:
         actions=rx.hstack(
             rx.cond(
                 post.detail_href != "",
-                rx.link(
-                    rx.button(
-                        "Ver publicación",
-                        size="2",
-                        variant="ghost",
-                        min_height=T.TAP,
-                    ),
+                button_link(
+                    "Ver publicación",
+                    size="2",
+                    variant="ghost",
+                    min_height=T.TAP,
                     href=post.detail_href + PlannerState.week_return_query,
                 ),
             ),
@@ -1004,8 +1023,11 @@ def _unscheduled_panel() -> rx.Component:
             ),
             rx.vstack(
                 rx.text(PlannerState.waiting_body, size="2", color=T.TEXT_MUTED),
-                rx.link(
-                    rx.button(CREATE_ACTION, size="2", variant="soft", min_height=T.TAP),
+                button_link(
+                    CREATE_ACTION,
+                    size="2",
+                    variant="soft",
+                    min_height=T.TAP,
                     href="/create",
                 ),
                 spacing="2",
@@ -1112,30 +1134,6 @@ def _unscheduled_button(is_open: rx.Var[bool]) -> rx.Component:
     )
 
 
-def _filters_button() -> rx.Component:
-    """«Filtros»: account, tags and time zone, behind one button (m-24842987) — with
-    how many are on, so a filtered week never looks like an empty one."""
-    return rx.button(
-        rx.icon("sliders-horizontal", size=T.ICON_SM),
-        "Filtros",
-        rx.cond(
-            PlannerState.filters_active_count > 0,
-            rx.badge(
-                PlannerState.filters_active_count,
-                variant="solid",
-                radius="full",
-                size="1",
-                class_name="q-nums",
-            ),
-        ),
-        size="2",
-        variant=rx.cond(PlannerState.filters_active_count > 0, "soft", "ghost"),
-        color_scheme="gray",
-        min_height=T.TAP,
-        on_click=PlannerState.open_filters,
-    )
-
-
 def _week_arrow(icon: str, label: str, on_click: rx.event.EventHandler) -> rx.Component:
     return rx.icon_button(
         rx.icon(icon, size=T.ICON_MD),
@@ -1205,7 +1203,7 @@ def _toolbar() -> rx.Component:
                 min_width="0",
             ),
             rx.spacer(),
-            _filters_button(),
+            filters_button(PlannerState.filters_active_count, PlannerState.open_filters),
             align="center",
             width="100%",
         ),
@@ -1449,6 +1447,10 @@ def _filters_drawer() -> rx.Component:
         icon="sliders-horizontal",
         description="Elige qué publicaciones ves y con qué hora.",
         footer=rx.hstack(
+            rx.cond(
+                PlannerState.filters_active_count > 0,
+                clear_filters_button(PlannerState.clear_week_filters),
+            ),
             rx.spacer(),
             rx.button(
                 "Ver mi semana",
@@ -1457,6 +1459,7 @@ def _filters_drawer() -> rx.Component:
                 on_click=PlannerState.set_filters_open(False),
             ),
             width="100%",
+            align="center",
         ),
         width="26rem",
     )
@@ -1560,8 +1563,11 @@ def planner_assistant() -> rx.Component:
                     "Nada pendiente por ahora",
                     "Aquí te avisamos cuando tengas publicaciones aprobadas sin fecha o "
                     "se acerque una fecha especial.",
-                    rx.link(
-                        rx.button(CREATE_ACTION, size="2", variant="soft", min_height=T.TAP),
+                    button_link(
+                        CREATE_ACTION,
+                        size="2",
+                        variant="soft",
+                        min_height=T.TAP,
                         href="/create",
                     ),
                     compact=True,

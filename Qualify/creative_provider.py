@@ -94,13 +94,14 @@ from qualify_api.creative.queue_dispatch import queue_enabled
 from qualify_api.creative.queue_visibility import cancel_queued, queue_status
 from qualify_api.creative.readiness import readiness
 from qualify_api.creative.retention import Retention, retention_of
-from qualify_api.creative.service import DraftDetail
+from qualify_api.creative.service import DraftDetail, DraftRecord
 from qualify_api.creative.video_pipeline.ai_parts import AI_CHILDREN_MAX
 from qualify_api.creative.voice_service import VoiceProfileService
 from qualify_api.planner.draft_post_reader import data_template_of
 from qualify_api.stock.keys import is_stock_key
 from qualify_api.tenancy.models import Brand
 from qualify_creative.ad_destination import AdCTA
+from qualify_creative.creations import GivenBack
 from qualify_creative.enums import (
     AwarenessLevel,
     BriefIntent,
@@ -108,9 +109,11 @@ from qualify_creative.enums import (
     ContentFormat,
     ContentKind,
     ContentType,
+    FailureReason,
     ImageRoute,
     VoiceProfileStatus,
 )
+from qualify_creative.queue_errors import CANCELLED_TEXT
 from qualify_creative.schemas import (
     BrandKit,
     BriefConstraints,
@@ -133,6 +136,7 @@ from .business_time import business_zone, in_zone
 from .connections_provider import acting_user_id
 from .creative_vm import (
     VIDEO_DRAFT,
+    VIDEO_EXPIRED,
     VIDEO_FAILED,
     VIDEO_FINAL_SCHEDULED,
     CopyVariantVM,
@@ -1318,6 +1322,7 @@ def list_drafts(tenant_id: UUID, brand_id: UUID) -> tuple[DraftSummaryVM, ...]:
             ).all()
             topics = {row[0]: row[1] for row in rows}
     zone = business_zone(tenant_id) if records else ZoneInfo("UTC")
+    given_back = _given_back(tenant_id, records)
     return tuple(
         build_draft_summary_vm(
             draft_id=str(record.id),
@@ -1325,9 +1330,22 @@ def list_drafts(tenant_id: UUID, brand_id: UUID) -> tuple[DraftSummaryVM, ...]:
             status=record.status,
             created_label=_format_dt(record.created_at, zone),
             failure_reason=record.failure_reason,
+            failure_detail=getattr(record, "failure_detail", None) or "",
+            given_back=given_back.get(record.id),
         )
         for record in records
     )
+
+
+def _given_back(
+    tenant_id: UUID, drafts: Sequence[DraftRecord | DraftDetail]
+) -> dict[UUID, GivenBack | None]:
+    """m-25419930: what the ledger says of the drafts the monthly limit stopped, in one
+    read; nothing is read when there is none."""
+    stopped = [d.id for d in drafts if d.failure_reason == FailureReason.BUDGET_EXCEEDED.value]
+    if not stopped:
+        return {}
+    return production_content_service().given_back(tenant_id=tenant_id, draft_ids=stopped)
 
 
 def _draft_costs(tenant_id: UUID, draft_id: UUID) -> tuple[Decimal | None, tuple[str, ...]]:
@@ -1448,9 +1466,11 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         reuse_type=getattr(detail, "reuse_type", None),
         media=media,
         failure_detail=owner_failure_detail(detail.failure_detail),
+        given_back=_given_back(tenant_id, (detail,)).get(detail.id),
         warnings=tuple(warning.detail for warning in detail.warnings),
         notes=tuple(getattr(detail, "notes", ())),
         waiting_vendor=bool(getattr(detail, "waiting_vendor", False)),
+        long_design=bool(getattr(detail, "long_design", False)),
         # m-24820837: a replica names the reel it was made from (the brief's own data).
         source_reel=getattr(detail, "source_reel", None),
     )
@@ -1508,6 +1528,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
     vm = dataclasses.replace(
         vm,
         video_draft=clip_final_video(tenant_id, detail.id, video_params, approved=approved)
+        or closed_final_video(tenant_id, detail.id, video_params, approved=approved)
         or _with_expiry(
             tenant_id,
             video_draft_vm(
@@ -2068,16 +2089,67 @@ def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
         return None
     status, params = state
     approved = status == "approved"
-    return clip_final_video(tenant_id, draft_id, list(params), approved=approved) or _with_expiry(
-        tenant_id,
-        video_draft_vm(
-            *_video_draft_facts(list(params), approved=approved),
-            still_rendering=draft_rendering(list(params)),
+    return (
+        clip_final_video(tenant_id, draft_id, list(params), approved=approved)
+        or closed_final_video(tenant_id, draft_id, list(params), approved=approved)
+        or _with_expiry(
+            tenant_id,
+            video_draft_vm(
+                *_video_draft_facts(list(params), approved=approved),
+                still_rendering=draft_rendering(list(params)),
+                approved=approved,
+            ),
+            list(params),
             approved=approved,
-        ),
-        list(params),
-        approved=approved,
+        )
     )
+
+
+def closed_final_video(
+    tenant_id: UUID,
+    draft_id: UUID,
+    params: Sequence[Mapping[str, object] | None],
+    *,
+    approved: bool,
+) -> VideoDraftVM | None:
+    """m-25406905: an approved video whose failed final no retry can make: no «Intentar de
+    nuevo», the server's words and «Crear otra publicación». None for every other state,
+    without asking the server unless the screen would offer the retry."""
+    if not approved:
+        return None
+    video = video_draft_vm(
+        *_video_draft_facts(list(params), approved=True),
+        still_rendering=draft_rendering(list(params)),
+        approved=True,
+    )
+    if not (video.state == VIDEO_FAILED and video.can_retry):
+        return None
+    words = production_content_service().closed_final(tenant_id=tenant_id, draft_id=draft_id)
+    if words is None:
+        return None
+    return dataclasses.replace(
+        video, note=words, tone="warn", can_retry=False, clip_final=True, final_expired=True
+    )
+
+
+def dead_final_video(
+    params: Sequence[Mapping[str, object] | None], *, approved: bool
+) -> VideoDraftVM | None:
+    """m-25406905: an approved video in doubt, cancelled or expired, in the words its own
+    page shows, for the panel that reads another state. «Crear otra publicación» for the
+    cancelled and the expired (`final_expired`). None for every other state."""
+    if not approved:
+        return None
+    video = video_draft_vm(
+        *_video_draft_facts(list(params), approved=True),
+        still_rendering=draft_rendering(list(params)),
+        approved=True,
+    )
+    if video.state == VIDEO_EXPIRED:
+        return dataclasses.replace(video, clip_final=True, final_expired=True)
+    if video.state != VIDEO_FAILED or video.can_retry:
+        return None
+    return dataclasses.replace(video, clip_final=True, final_expired=video.note == CANCELLED_TEXT)
 
 
 def clip_final_video(
@@ -2614,12 +2686,21 @@ def clip_ai_part_actions() -> Any:
     return ClipAiPartActions(production_content_service())
 
 
-def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, ...]:
+def clip_ai_parts_read(
+    tenant_id: UUID, clip_id: UUID, *, approved: bool = False
+) -> tuple[ClipAiPartRead, ...]:
     """The AI parts of a made Clip, in their places, for the editor (their state and, once
     made, how long the file is and what is played of it). `()` with `QUALIFY_CLIP_AI_PARTS`
-    off, for a Clip of another business (RLS) or one without AI parts. Free."""
+    off, for a Clip of another business (RLS) or one without AI parts. `approved`: the trim
+    is also read for an approved Clip (it is saved as a new video). Free."""
     from qualify_api.creative.clip_ai_parts import PostgresAiPartsStore, part_state  # noqa: PLC0415
-    from qualify_api.creative.fsm import GENERATED, REJECTED  # noqa: PLC0415
+    from qualify_api.creative.fsm import (  # noqa: PLC0415
+        APPROVED,
+        GENERATED,
+        PUBLISHED,
+        REJECTED,
+        STAGED,
+    )
     from qualify_api.creative.part_extend import extend_offset  # noqa: PLC0415
     from qualify_api.creative.part_join import made_seconds, part_span  # noqa: PLC0415
     from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on  # noqa: PLC0415
@@ -2636,8 +2717,11 @@ def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, 
         return ()
     segments = _video_segments(tenant_id, brief_id)
     store = PostgresAiPartsStore()
-    # the trim is only offered while the Clip waits for its owner's approval
-    trimmable = status in (GENERATED, REJECTED)
+    # the trim is only offered while the Clip waits for its owner's approval, or to be saved
+    # as a new video from an approved one
+    trimmable = status in (GENERATED, REJECTED) or (
+        approved and status in (APPROVED, STAGED, PUBLISHED)
+    )
     out: list[ClipAiPartRead] = []
     for row in store.parts_of(tenant_id=tenant_id, clip_id=clip_id):
         state = part_state(row)
@@ -2744,6 +2828,64 @@ def trim_clip_ai_parts(
         unsaved_text=TRIMS_UNSAVED_TEXT,
         codes=(TRIM_MOVED, TRIM_BUSY),
     )
+
+
+# m-25367033: the trim of an APPROVED Clip, saved as a new video (`ClipApprovedEdit`)
+
+APPROVED_CAP_TEXT = "Ya usaste los {cap} cambios de hoy. Mañana podrás editar este video."
+
+
+@dataclasses.dataclass(frozen=True)
+class ApprovedSave:
+    """What saving a trim of an approved Clip did: `outcome` is the server's (`created`,
+    `open_copy`, `unchanged`) with the copy's `draft_id`, or `refused` with the owner's
+    words in `text`."""
+
+    outcome: str
+    draft_id: str = ""
+    text: str = ""
+
+
+def clip_approved_edit() -> Any:
+    from qualify_api.creative.clip_approved_edit import ClipApprovedEdit  # noqa: PLC0415
+
+    return ClipApprovedEdit(production_content_service())
+
+
+def clip_approved_edit_read(tenant_id: UUID, clip_id: UUID) -> Any:
+    """`ApprovedEditView` of a Clip (None for no Clip of this business). Reads only."""
+    return clip_approved_edit().approved_edit_view(tenant_id=tenant_id, clip_id=clip_id)
+
+
+def trim_approved_clip(
+    tenant_id: UUID,
+    user_id: UUID,
+    clip_id: UUID,
+    trims: Sequence[tuple[UUID, float, float]],
+    attempt_key: UUID,
+) -> ApprovedSave:
+    """`trim_approved` in the owner's words. An unexpected failure is raised: nobody knows
+    whether the copy was made, so the caller repeats it with the same `attempt_key`."""
+    from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused  # noqa: PLC0415
+    from qualify_api.creative.clip_approved_edit import COPY_FAILED_TEXT  # noqa: PLC0415
+    from qualify_api.creative.local_cap import LocalDailyCapReached  # noqa: PLC0415
+    from qualify_api.creative.service import UnknownDraft  # noqa: PLC0415
+
+    try:
+        done = clip_approved_edit().trim_approved(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            clip_id=clip_id,
+            trims=trims,
+            attempt_key=attempt_key,
+        )
+    except LocalDailyCapReached as capped:
+        return ApprovedSave("refused", text=APPROVED_CAP_TEXT.format(cap=capped.cap))
+    except ClipAiPartsRefused as refused:
+        return ApprovedSave("refused", text=refused.owner_message)
+    except UnknownDraft:
+        return ApprovedSave("refused", text=COPY_FAILED_TEXT)
+    return ApprovedSave(done.outcome, str(done.draft_id or ""))
 
 
 def _trim_outcome(

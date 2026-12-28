@@ -18,6 +18,7 @@ from .promotion_vm import (
 )
 from .r2_media import BACKEND_BASE
 from .ui import (
+    button_link,
     callout,
     card,
     choice_card,
@@ -445,14 +446,12 @@ def _files() -> rx.Component:
 def _help() -> rx.Component:
     return rx.vstack(
         rx.text("El anuncio no se activó y no se hizo ningún cobro.", size="2"),
-        rx.link(
-            rx.button(
-                rx.icon("life-buoy", size=15),
-                "Pedir ayuda 1:1",
-                variant="soft",
-                min_height="44px",
-                **T.tone_scheme("neutral"),
-            ),
+        button_link(
+            rx.icon("life-buoy", size=15),
+            "Pedir ayuda 1:1",
+            variant="soft",
+            min_height="44px",
+            **T.tone_scheme("neutral"),
             # The same «Pedir ayuda 1:1» drawer as Tus redes (QUA-202), opened on arrival.
             href=f"/connections?{SUPPORT_QUERY_PARAM}=1",
         ),

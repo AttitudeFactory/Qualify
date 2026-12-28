@@ -391,6 +391,15 @@ class CreationPrice:
         return self.request_kind == REQUEST_PRESENTER
 
 
+@dataclass(frozen=True)
+class GivenBack:
+    """What a piece got back from the month (m-25419930); zero of both: nothing was taken."""
+
+    creations: int = 0
+    #: «Vistas previas».
+    previews: int = 0
+
+
 def own_script_seconds(chars: int) -> int:
     """A presenter reading the operator's own script lasts about this long."""
     return max(1, math.ceil(chars / CHARS_PER_SECOND))
@@ -555,6 +564,7 @@ __all__ = [
     "CreationNotOffered",
     "CreationPrice",
     "CreationWeights",
+    "GivenBack",
     "VideoQuota",
     "VideoRates",
     "character_scene_price",
