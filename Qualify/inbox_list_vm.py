@@ -10,7 +10,7 @@ Tree (docs/ux-chats-unificados.md §2):
     Por responder › Mensajes
       [Todos] [Instagram] [WhatsApp]          only with chats on 2+ channels; no TikTok
       [Todos los números ▾]                   one select, only with 2+ WhatsApp numbers
-      [Por responder · N] [Abiertos · N] [Cerrados · N] (+ [Pago por revisar · N] if N ≥ 1)
+      [Por responder N] [Abiertos N] [Cerrados N] (+ [Pago por revisar N] if N ≥ 1)
       «N chats de Instagram ya no se pueden responder aquí · Ver»   (in «Por responder»)
       the rows · «Ver más»
 
@@ -307,6 +307,7 @@ class ChipVM:
     key: str
     label: str
     pressed: bool
+    count: int = 0
 
 
 def count_of(
@@ -327,12 +328,6 @@ def count_of(
     return sum(max(0, int(counts.by_channel.get(c, {}).get(filter_key, 0))) for c in backend)
 
 
-def chip_label(filter_key: str, count: int) -> str:
-    """«Por responder · 3»; the bare name at 0."""
-    label = FILTER_LABELS.get(filter_key, filter_key)
-    return f"{label} · {count}" if count > 0 else label
-
-
 def filter_chips(
     counts: CountsLike | None, active: str, channel: str, number: str = ALL_NUMBERS
 ) -> list[ChipVM]:
@@ -346,7 +341,10 @@ def filter_chips(
         keys.append(FILTER_EXPIRED)
     return [
         ChipVM(
-            key=k, label=chip_label(k, count_of(counts, k, channel, number)), pressed=k == active
+            key=k,
+            label=FILTER_LABELS.get(k, k),
+            pressed=k == active,
+            count=count_of(counts, k, channel, number),
         )
         for k in keys
     ]

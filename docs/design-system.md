@@ -649,6 +649,14 @@ El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 
 - Radio: `radius="full"` en un botón no hace nada, manda el skin (también en flechas de carrusel y en cerrar sobre una foto). Excepciones: el «+» redondo de `orbit_menu` (`.q-orbit-trigger`) y la fila plana de la lista de audios en tendencia (`.q-trend-row`, radio 0).
 - Estados: `loading=Var` en cualquier botón que dispare I/O; `disabled` cuando la precondición no se cumple **y** el motivo está visible cerca.
 
+| Primitiva | Para qué | Regla |
+|---|---|---|
+| `choice_chip(label, selected=, on_click=, count=None)` | una opción de una palabra que se elige o no (filtros de §12.3, «Sí»/«No») | **un solo botón** que cambia de aspecto (así no se pierde el foco): `soft` gris; elegida, `soft` de acento con visto y `aria-pressed`. Nunca `solid`. La cuenta solo se ve si es mayor que 0 |
+| `filter_row(*chips, label=)` | el grupo de `choice_chip` | baja de línea, `role="group"` con nombre |
+| `filter_select(label, *opciones, select_id=, value=, on_change=)` | un filtro de seis opciones o más | etiqueta visible en la misma línea que el selector |
+| `clear_filters_button(on_click)` | «Quitar filtros» | `ghost` gris; la pantalla decide cuándo se ve |
+| `filters_button(count, on_click)` | «Filtros», con varios grupos en un panel | con filtros activos, `soft` de acento y la cuenta |
+
 ### 5.6 Formularios (Radix directo, con el skin del kit)
 
 - Campos, text areas y el trigger del select tienen el look `lq-field`: un **pozo de vidrio hundido** (`--q-field-fill`, radio 12 px, hairline interior) que se aclara al foco con el anillo del acento (`accent-a8` + halo `accent-a3` de 4 px). El switch encendido es un degradado del acento con el pulgar flotando (`lq-switch`); el segmented control, una pista hundida con una pestaña de vidrio (`lq-segmented`, radio 15/11 px) — sustituye a cualquier `q-flow-switch` casero.
@@ -2438,14 +2446,14 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 
 | | |
 |---|---|
-| **Pieza** | Una fila de opciones de una palabra que baja de línea: la de los estados de Por aprobar (`creative_pages.py:1287`) con el alto de Mensajes (`inbox_list_page.py:61`) |
+| **Pieza** | Las primitivas de §5.5: `filter_row` de `choice_chip`, `filter_select`, `clear_filters_button` y `filters_button` (`ui/primitives.py`). Una fila de opciones de una palabra que baja de línea |
 | **Medida** | Botones size 2, `T.TAP`, redondos, separación 0,5 rem. La cuenta va dentro, en una etiqueta gris |
 | **Botón** | Sin elegir: `soft` gris. Elegida: `soft` de acento con un visto (`check`, `ICON_SM`) y `aria-pressed`. **Nunca `solid`:** una opción elegida es un estado, no la acción de la pantalla (P3). El visto va porque el color solo no basta (P1) |
-| **Con muchas opciones** | De seis en adelante, un selector con etiqueta visible, como «Tipo» en Aprobados (`approved_page.py:48`). Si hay varios grupos, un botón «Filtros» con la cuenta de los activos, como en Tu semana (`planner_page.py:1115`) |
-| **Salida** | Con un filtro puesto se ve «Quitar filtros», `ghost` gris. Si no queda nada, el aviso de vacío ofrece lo mismo (`creative_pages.py:1396`) |
+| **Con muchas opciones** | De seis en adelante, un selector con etiqueta visible, como «Tipo» en Aprobados (`filter_select`). Si hay varios grupos, un botón «Filtros» con la cuenta de los activos, como en Tu semana (`filters_button`) |
+| **Salida** | Con un filtro puesto se ve «Quitar filtros», `ghost` gris. Si no queda nada, el aviso de vacío ofrece lo mismo y nunca dice que está libre o al día. No va en una fila de un solo grupo donde siempre hay una opción puesta (Mensajes, el cajón de Tu semana): ahí se sale tocando otra opción |
 | **Cuándo** | Para ver menos cosas **de la misma lista** |
 | **Cuándo no** | Para pasar a otra lista: eso son pestañas (§12.4). Si la lista está vacía, no hay filtros |
-| **Qué cambia** | En Mensajes la opción elegida es hoy `solid` gris. Lo hace CONS-8 (m-25418618) |
+| **Estado** | **Construida:** CONS-8 (m-25418618) |
 
 ### 12.4 Pestañas
 

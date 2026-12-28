@@ -397,3 +397,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-27 | programador | reflex-docs, qualify-copy-es | m-25367364 fixes from the code review of the caption card (live field text, first text kept, data from about and text, one product, cached brief) | success | model=sonnet; design=none; escalated=no; 0 paid calls; nothing seen in a browser |
 | 2026-12-27 | programador | qualify-copy-es, qualify-ux | m-25367364 the eight approved UX changes of the caption card and a one-minute catalog cache, each behaviour checked by removing it | success | model=sonnet; design=none; escalated=no; 0 paid calls; nothing seen in a browser |
 | 2026-12-27 | programador | reflex-docs, qualify-ux | m-25367364 re-review fixes of the caption card (kept data after a retouch, emptied field, double tap, guarded write, cancellation) | success | model=sonnet; design=none; escalated=no; 0 paid calls; no push |
+| 2026-12-27 | programador | skills | m-25418618 shared filter row and chosen-option piece on six lists, tests, docs | success | model=sonnet; design=none; escalated=no; recipe already signed |
+| 2026-12-27 | revisor | review-agent | m-25418618 pre-PR review, first pass | success | model=opus; design=none; escalated=no; 2 important fixed: an export without sample, two racing reloads |
+| 2026-12-27 | ux-designer | qualify-ux | m-25418618 pre-PR UX review | success | model=opus; design=none; escalated=no; found an emptied week that said it was free |
+| 2026-12-27 | revisor | review-agent | m-25418618 re-review of the fixes | success | model=opus; design=none; escalated=no; 4 minor |
+| 2026-12-27 | revisor | review-agent | m-25418618 narrow review of the last fix | success | model=opus; design=none; escalated=no; no findings |

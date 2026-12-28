@@ -109,8 +109,12 @@ from .ui import (
     callout,
     card,
     choice_card,
+    choice_chip,
+    clear_filters_button,
     dropzone,
     empty_state,
+    filter_row,
+    filter_select,
     form_field,
     loading_spinner,
     page_body,
@@ -1259,45 +1263,12 @@ def _gallery_reject_dialog() -> rx.Component:
 
 
 def _state_chip(value: str, label: str) -> rx.Component:
-    """A state filter: the word, its count, selected = solid. «Todas» first."""
-    selected = GalleryState.state_filter == value
-
-    def count() -> rx.Component:
-        return rx.badge(
-            GalleryState.state_counts[value],
-            variant="soft",
-            color_scheme="gray",
-            radius="full",
-            size="1",
-            class_name="q-nums",
-        )
-
-    # The selected chip is soft in the accent (no `color_scheme`: omitting it IS the
-    # accent, `T.tone_scheme`), the others soft gray — two buttons under a `cond`. Soft,
-    # not solid: a selected filter is a state; the page's one solid is «Crear POST» (P3).
-    return rx.cond(
-        selected,
-        rx.button(
-            label,
-            count(),
-            size="1",
-            variant="soft",
-            radius="full",
-            on_click=GalleryState.set_state_filter(value),
-            aria_pressed="true",
-            class_name="q-gfilter",
-        ),
-        rx.button(
-            label,
-            count(),
-            size="1",
-            variant="soft",
-            color_scheme="gray",
-            radius="full",
-            on_click=GalleryState.set_state_filter(value),
-            aria_pressed="false",
-            class_name="q-gfilter",
-        ),
+    """A state filter: the word and its count. «Todas» first."""
+    return choice_chip(
+        label,
+        selected=GalleryState.state_filter == value,
+        count=GalleryState.state_counts[value],
+        on_click=GalleryState.set_state_filter(value),
     )
 
 
@@ -1307,26 +1278,18 @@ _KIND_SELECT_ID = "drafts-kind-filter"
 def _gallery_toolbar() -> rx.Component:
     return rx.flex(
         # m-24986801 (UX review): the same visible «Tipo» label as «Aprobados»
-        rx.el.label(
-            rx.text("Tipo", size="2", weight="medium", as_="span"),
-            html_for=_KIND_SELECT_ID,
-        ),
-        rx.select.root(
-            rx.select.trigger(
-                id=_KIND_SELECT_ID, placeholder="Tipo de creación", min_height="44px"
+        filter_select(
+            "Tipo",
+            rx.select.item("Todos los tipos", value=GALLERY_FILTER_ALL),
+            rx.foreach(
+                GalleryState.content_kind_options,
+                lambda option: rx.select.item(option.label, value=option.value),
             ),
-            rx.select.content(
-                rx.select.item("Todos los tipos", value=GALLERY_FILTER_ALL),
-                rx.foreach(
-                    GalleryState.content_kind_options,
-                    lambda option: rx.select.item(option.label, value=option.value),
-                ),
-            ),
+            select_id=_KIND_SELECT_ID,
             value=GalleryState.content_kind_filter,
             on_change=GalleryState.set_content_kind_filter,
-            size="2",
         ),
-        rx.flex(
+        filter_row(
             _state_chip(GALLERY_FILTER_ALL, "Todas"),
             # A state with nothing in it is noise on a phone: shown only when it has
             # publications or is the one selected (UX review, m-24842981).
@@ -1337,10 +1300,10 @@ def _gallery_toolbar() -> rx.Component:
                 )
                 for value, label in PENDING_STATE_FILTERS
             ],
-            wrap="wrap",
-            gap="0.35rem",
-            align="center",
+            label="Estado",
+            width="auto",  # beside «Tipo», not on its own line
         ),
+        rx.cond(GalleryState.is_filtered, clear_filters_button(GalleryState.clear_filters)),
         rx.spacer(),
         # soft: the cards' «Revisar» is the screen's one solid button
         button_link(
@@ -1365,9 +1328,13 @@ def _gallery_empty() -> rx.Component:
         empty_state(
             "filter",
             "Nada con esos filtros",
-            "Prueba otro estado u otra categoría, o quita los filtros.",
+            "Prueba otro tipo u otro estado, o quita los filtros.",
             action=rx.button(
-                "Quitar filtros", variant="soft", size="2", on_click=GalleryState.clear_filters
+                "Quitar filtros",
+                variant="soft",
+                size="2",
+                min_height=T.TAP,
+                on_click=GalleryState.clear_filters,
             ),
         ),
         # m-24986801 (N8): nothing waits — say so, and where the approved ones are
