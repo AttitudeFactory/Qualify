@@ -653,3 +653,39 @@ async def test_a_menu_that_left_the_list_takes_its_pending_choice_with_it(
     await _run(WhatsAppMenuState.reload, state)
 
     assert not state.has_menu and state.conflict_latest == 0 and state.seen_version == 0
+
+
+async def test_a_new_menu_waits_for_the_pending_choice(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _state(monkeypatch)
+    monkeypatch.setattr(module, "create_menu", lambda *a, **k: pytest.fail("created"))
+    state.set_welcome("Lo mío")
+    state.conflict_latest = 2
+    state.set_new_open(True)
+    state.set_new_name("Otro")
+
+    events = await _run(WhatsAppMenuState.create_new_menu, state)
+
+    assert [CONFLICT_ID in str(e) for e in events] == [True] and not state.new_open
+    assert state.welcome == "Lo mío" and state.dirty and state.conflict_latest == 2
+
+
+@pytest.mark.parametrize(
+    ("failure", "banner"),
+    [(MenuNotFound(), module._MENU_GONE), (SQLAlchemyError(), module._SAVE_FAILED)],
+)
+async def test_quedarme_con_lo_mio_that_cannot_write_keeps_the_draft(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, banner: str
+) -> None:
+    state = _state(monkeypatch)
+
+    def save(*a: object, **_: object) -> MenuDetail:
+        raise failure
+
+    monkeypatch.setattr(module, "save_version", save)
+    state.set_welcome("Lo mío")
+    state.conflict_latest = 2
+
+    await _run(WhatsAppMenuState.keep_mine, state)
+
+    assert state.banner == banner
+    assert state.welcome == "Lo mío" and state.dirty and not state.saving

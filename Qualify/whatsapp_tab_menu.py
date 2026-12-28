@@ -245,6 +245,8 @@ _TONES = ("ok", "warn", "error", "info", "neutral")
 PREVIEW_ELEMENT_ID = "whatsapp-menu-preview"
 # Guide N12: touch targets of at least 44 px on the phone.
 TARGET_MIN = "44px"
+# What takes the focus by script lands below the sticky header, not under it.
+_UNDER_HEADER = f"calc({T.SCROLL_MARGIN_TOP} + 1rem)"
 
 
 # ======================================================================================
@@ -308,6 +310,7 @@ def _save_conflict() -> rx.Component:
                 id=CONFLICT_ID,
                 tab_index=-1,
                 on_mount=_focus(CONFLICT_ID),
+                scroll_margin_top=_UNDER_HEADER,
                 spacing="3",
                 width="100%",
                 align_items="start",
@@ -969,7 +972,14 @@ def _menus_card() -> rx.Component:
             # Phone: the title on its own row, the actions right-aligned below it, so
             # «Tu menú de bienvenida» never wraps into three lines; md up, one row.
             rx.flex(
-                rx.heading(PICKER_TITLE, size="3", as_="h2", id=MENUS_HEADING_ID, tab_index=-1),
+                rx.heading(
+                    PICKER_TITLE,
+                    size="3",
+                    as_="h2",
+                    id=MENUS_HEADING_ID,
+                    tab_index=-1,
+                    scroll_margin_top=_UNDER_HEADER,
+                ),
                 rx.hstack(
                     _new_menu_dialog(),
                     rx.cond(has_menus & S.has_menu, _more_menu(), rx.fragment()),

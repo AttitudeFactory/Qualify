@@ -1446,7 +1446,14 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self.new_template = str(value)
 
     @rx.event(background=True)
-    async def create_new_menu(self) -> None:
+    async def create_new_menu(self) -> AsyncIterator[rx.event.EventSpec]:
+        focus = None
+        async with self:
+            if self.conflict_latest:  # opening another menu would drop the draft unasked
+                focus = self._show_conflict()
+        if focus:
+            yield focus
+            return
         async with self:
             if self.creating:
                 return
@@ -2925,7 +2932,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             async with self:
                 self.saving = False
                 if mark == self._editor_mark:
-                    self.banner, self.banner_tone = _SAVE_FAILED, "error"
+                    gone = isinstance(exc, MenuNotFound)  # «try again» could never work
+                    self.banner = _MENU_GONE if gone else _SAVE_FAILED
+                    self.banner_tone = "warn" if gone else "error"
             return None
         async with self:
             self.saving = False
@@ -3097,7 +3106,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.close_answer_panel()
         self._drop_import()
         self._drop_upgrade()
-        self.publish_confirm_open = self.strip_confirm_open = False
+        self.publish_confirm_open = self.strip_confirm_open = self.new_open = False
         return _focus(CONFLICT_ID)
 
     async def _save_now(self) -> bool | rx.event.EventSpec:
