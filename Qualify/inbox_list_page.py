@@ -43,7 +43,9 @@ from .ui import (
     button_link,
     callout,
     card,
+    choice_chip,
     empty_state,
+    filter_row,
     skeleton_rows,
 )
 from .ui import tokens as T
@@ -65,16 +67,8 @@ def heartbeat() -> rx.Component:
 
 
 def _chip(chip: ChipVM, on_pick: rx.event.EventHandler) -> rx.Component:
-    return rx.button(
-        chip.label,
-        on_click=on_pick(chip.key),
-        variant=rx.cond(chip.pressed, "solid", "soft"),
-        size="2",
-        min_height=_TARGET,
-        type="button",
-        aria_pressed=rx.cond(chip.pressed, "true", "false"),
-        class_name="q-conv-filter",
-        **T.tone_scheme("neutral"),
+    return choice_chip(
+        chip.label, selected=chip.pressed, count=chip.count, on_click=on_pick(chip.key)
     )
 
 
@@ -82,14 +76,9 @@ def _channel_filter() -> rx.Component:
     """[Todos] [Instagram] [WhatsApp], only with chats on two or more channels."""
     return rx.cond(
         L.show_channels,
-        rx.flex(
+        filter_row(
             rx.foreach(L.channel_options, lambda c: _chip(c, L.set_channel)),
-            wrap="wrap",
-            gap="0.4rem",
-            width="100%",
-            class_name="q-conv-filters",
-            role="group",
-            aria_label=CHANNELS_ARIA,
+            label=CHANNELS_ARIA,
         ),
         rx.fragment(),
     )
@@ -120,14 +109,10 @@ def _number_filter() -> rx.Component:
 
 def _filters() -> rx.Component:
     """Chips that wrap at 360 px instead of a segmented control that overflows."""
-    return rx.flex(
+    return filter_row(
         rx.foreach(L.chips, lambda c: _chip(c, L.set_filter)),
-        wrap="wrap",
-        gap="0.4rem",
-        width="100%",
-        class_name=f"q-conv-filters {CHIPS_CLASS}",
-        role="group",
-        aria_label=FILTERS_ARIA,
+        label=FILTERS_ARIA,
+        class_name=CHIPS_CLASS,
     )
 
 

@@ -35,11 +35,16 @@ from .ui import (
     choice_card,
     choice_card_check,
     choice_card_number,
+    choice_chip,
+    clear_filters_button,
     demo_notice,
     drawer,
     dropzone,
     empty_state,
     expandable_text,
+    filter_row,
+    filter_select,
+    filters_button,
     fold,
     form_field,
     go_to_step,
@@ -2121,6 +2126,40 @@ def _grid_sample() -> rx.Component:
     )
 
 
+def _filters_sample() -> rx.Component:
+    return _plain_sample(
+        "filter_select · filter_row · choice_chip · clear_filters_button · filters_button",
+        "La fila de filtros (§12.3): la elegida va en acento con su visto, nunca sólida.",
+        rx.vstack(
+            filter_select(
+                "Tipo",
+                rx.select.item("Todos los tipos", value="all"),
+                rx.select.item("Videos", value="video"),
+                select_id="design-kind-filter",
+                value="all",
+                on_change=rx.noop(),
+            ),
+            filter_row(
+                choice_chip("Todas", selected=True, count=5, on_click=rx.noop()),
+                choice_chip("Por revisar", selected=False, count=3, on_click=rx.noop()),
+                choice_chip("Sin cuenta", selected=False, on_click=rx.noop()),
+                label="Estado de ejemplo",
+            ),
+            clear_filters_button(rx.noop()),
+            rx.flex(
+                filters_button(0, rx.noop()),
+                filters_button(2, rx.noop()),
+                gap="0.75rem",
+                align="center",
+                wrap="wrap",
+            ),
+            spacing="3",
+            width="100%",
+            align_items="start",
+        ),
+    )
+
+
 def _group_fundamentos() -> list[rx.Component]:
     return [
         _colour_section(),
@@ -2134,6 +2173,7 @@ def _group_fundamentos() -> list[rx.Component]:
 def _group_botones() -> list[rx.Component]:
     return [
         _buttons(),
+        _filters_sample(),
         _signals_sample(),
         _plain_sample(
             "sentiment_badge",

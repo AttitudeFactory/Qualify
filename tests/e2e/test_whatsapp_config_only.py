@@ -197,7 +197,7 @@ def test_the_number_choice_narrows_and_survives_a_chat(chats_page) -> None:  # n
     todos = page.get_by_role("group", name="Qué chats ver").get_by_role(
         "button", name=re.compile("^Abiertos")
     )
-    expect(todos).to_have_text("Abiertos · 2")
+    expect(todos).to_have_text(re.compile(r"^Abiertos\s*2$"))
     # Its chat opens beside the list and the way back keeps the number.
     _row(page, "Sofía Ruiz").click()
     expect(page.locator(".q-chat-thread .q-chat-msg").first).to_be_visible(timeout=60_000)
