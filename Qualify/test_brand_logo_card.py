@@ -49,6 +49,7 @@ class _World:
         self.picture: bytes | None = _png(vm.MIN_LOGO_PHOTO_SIDE)
         self.uploads: list[tuple[str, str]] = []
         self.saves = 0
+        self.save_ok = True
         by_class: dict[type, Any] = {
             wiz.AuthState: auth,
             CreativeState: self.creative,
@@ -74,7 +75,7 @@ class _World:
 
         async def save_brand_kit(_state: Any) -> bool:
             self.saves += 1
-            return True
+            return self.save_ok
 
         monkeypatch.setattr(card_module.avatar_proxy, "resolve_avatar", resolve_avatar)
         monkeypatch.setattr(wiz, "save_upload_bytes", save_upload_bytes)
@@ -187,6 +188,70 @@ async def test_the_editor_saves_after_each_yes(world: _World) -> None:
     assert world.saves == 1 and world.creative.kit_palette == ""
     await LogoCardState.use_colours.fn(world.card, True)
     assert world.saves == 2 and world.creative.kit_palette == "#be123c"
+
+
+def _toasts(result: Any) -> int:
+    events = result if isinstance(result, list) else [result]
+    words = (vm.DONE_TEXT, json.dumps(vm.DONE_TEXT)[1:-1])
+    return sum(any(word in str(event) for word in words) for event in events if event)
+
+
+@pytest.mark.parametrize("save_ok", [True, False])
+async def test_the_editor_says_done_once_and_only_after_a_save(
+    world: _World, save_ok: bool
+) -> None:
+    world.save_ok = save_ok
+    assert _toasts(await LogoCardState.confirm.fn(world.card, True)) == 0  # colours follow
+    assert _toasts(await LogoCardState.use_colours.fn(world.card, True)) == int(save_ok)
+
+
+@pytest.mark.parametrize("save_ok", [True, False])
+async def test_a_picture_without_colours_says_done_on_the_yes(
+    world: _World, monkeypatch: pytest.MonkeyPatch, save_ok: bool
+) -> None:
+    monkeypatch.setattr(card_module.logo_palette, "extract_palette", lambda _data: [])
+    world.save_ok = save_ok
+    result = await LogoCardState.confirm.fn(world.card, True)
+    assert _toasts(result) == int(save_ok)
+    assert ("load_card" in str(result)) is save_ok
+
+
+async def test_the_wizard_gives_no_toast(world: _World) -> None:
+    assert _toasts(await LogoCardState.confirm.fn(world.card, False)) == 0
+    assert _toasts(await LogoCardState.use_colours.fn(world.card, False)) == 0
+
+
+@pytest.mark.parametrize(
+    ("offered", "closed", "missing", "from_photo", "pending", "extras", "card", "section"),
+    [
+        pytest.param(1, 1, 1, 0, 0, 0, True, False, id="no-logo"),
+        pytest.param(1, 0, 1, 0, 0, 0, False, True, id="another-section-open"),
+        pytest.param(1, 1, 1, 0, 0, 1, True, True, id="no-logo-with-extras"),
+        pytest.param(1, 1, 0, 1, 1, 0, True, False, id="colours-pending"),
+        pytest.param(1, 1, 0, 1, 0, 0, False, True, id="colours-decided"),
+        pytest.param(1, 1, 0, 0, 0, 0, False, True, id="logo-uploaded"),
+        pytest.param(0, 1, 1, 0, 0, 0, False, True, id="not-offered"),
+    ],
+)
+def test_when_the_card_stands_in_for_the_logo_section(
+    offered: int,
+    closed: int,
+    missing: int,
+    from_photo: int,
+    pending: int,
+    extras: int,
+    card: bool,
+    section: bool,
+) -> None:
+    shown = vm.editor_card_shown(
+        offered=bool(offered),
+        closed=bool(closed),
+        missing=bool(missing),
+        from_photo=bool(from_photo),
+        colours_pending=bool(pending),
+    )
+    assert shown is card
+    assert (not vm.logo_section_hidden(card_shown=shown, no_extras=not extras)) is section
 
 
 def test_both_pages_carry_the_cards_copy() -> None:

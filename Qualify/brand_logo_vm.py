@@ -39,6 +39,21 @@ def photo_id(network: str, handle: str) -> str:
     return f"{network}/{handle}"
 
 
+def editor_card_shown[B](
+    *, offered: B, closed: B, missing: B, from_photo: B, colours_pending: B
+) -> B:
+    """Whether the card is on «Tu marca»: until the logo is there, or while the colours of
+    a confirmed picture wait for an answer. Only `&` and `|`, so the same rule takes the
+    page's vars and, in tests, plain booleans."""
+    return offered & closed & (missing | (from_photo & colours_pending))
+
+
+def logo_section_hidden[B](*, card_shown: B, no_extras: B) -> B:
+    """«Logo» leaves the page only while the card stands in for it: its other elements
+    have nowhere else to be seen."""
+    return card_shown & no_extras
+
+
 def photo_problem(*, network: str, handle: str, username: str, url: str, data: bytes | None) -> str:
     """What keeps the profile picture from being proposed. `handle` is the account that
     was read, `username` the one typed; `data` the picture's bytes, None when it could not

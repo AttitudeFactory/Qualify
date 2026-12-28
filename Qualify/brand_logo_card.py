@@ -147,8 +147,9 @@ class LogoCardState(rx.State):
             self.problem, self.offered = problem, True
 
     @rx.event(background=True)
-    async def confirm(self, in_editor: bool) -> rx.event.EventSpec | None:
-        """«Sí, es mi logo»: the picture becomes the logo; its colours are only shown."""
+    async def confirm(self, in_editor: bool) -> list[Any] | rx.event.EventSpec | None:
+        """«Sí, es mi logo»: the picture becomes the logo; its colours are only shown.
+        In the editor, with no colours the card leaves once saved, so a toast says so."""
         async with self:
             if self.busy or not await _ready(self):
                 return
@@ -168,13 +169,16 @@ class LogoCardState(rx.State):
                 (await self.get_state(BrandConnectState)).logo_from_profile = True
                 self.problem, self.colours = "", colours
             if in_editor and await save_brand_kit(self):
-                return StyleChoiceState.load_card  # m-25042552: its card
+                if colours:
+                    return StyleChoiceState.load_card  # m-25042552: its card
+                toast = brand_documents.notify(vm.DONE_TEXT, "info")
+                return [toast, StyleChoiceState.load_card]
         finally:
             async with self:
                 self.busy = False
 
     @rx.event(background=True)
-    async def use_colours(self, in_editor: bool) -> None:
+    async def use_colours(self, in_editor: bool) -> rx.event.EventSpec | None:
         """«Usar estos colores»: into the palette, next to the ones picked by hand."""
         async with self:
             if self.busy or not self.colours or not await _ready(self):
@@ -184,8 +188,8 @@ class LogoCardState(rx.State):
             await wizard.use_logo_colours(list(self.colours), LOGO_SOURCE_PROFILE)
             self.colours = []
         try:
-            if in_editor:
-                await save_brand_kit(self)
+            if in_editor and await save_brand_kit(self):
+                return brand_documents.notify(vm.DONE_TEXT, "info")
         finally:
             async with self:
                 self.busy = False
@@ -336,15 +340,23 @@ def logo_card_body(*, in_editor: bool) -> rx.Component:
     )
 
 
-def editor_card_offered() -> rx.Var[bool]:
-    """Whether «Tu marca» has the card for this brand, open sections aside: the page's own
-    «Logo» section stays out meanwhile, so the logo shows once."""
-    missing = (BrandWizardState.logo_key == "") & (BrandWizardState.logo_versions.length() == 0)
-    return LogoCardState.offered & (missing | (BrandWizardState.photo_logo_key != ""))
+def editor_card_shown(closed: rx.Var[bool]) -> rx.Var[bool]:
+    """`brand_logo_vm.editor_card_shown` on the page's vars."""
+    return vm.editor_card_shown(
+        offered=LogoCardState.offered,
+        closed=closed,
+        missing=(BrandWizardState.logo_key == "") & (BrandWizardState.logo_versions.length() == 0),
+        from_photo=BrandWizardState.photo_logo_key != "",
+        colours_pending=LogoCardState.colours.length() > 0,
+    )
 
 
-def _editor_card_shown(closed: rx.Var[bool]) -> rx.Var[bool]:
-    return editor_card_offered() & closed
+def logo_section_hidden(closed: rx.Var[bool]) -> rx.Var[bool]:
+    """`brand_logo_vm.logo_section_hidden` on the page's vars."""
+    return vm.logo_section_hidden(
+        card_shown=editor_card_shown(closed),
+        no_extras=BrandWizardState.brand_extras.length() == 0,
+    )
 
 
 def editor_card_fills(closed: rx.Var[bool]) -> rx.Var[bool]:
@@ -355,13 +367,13 @@ def editor_card_fills(closed: rx.Var[bool]) -> rx.Var[bool]:
         LogoCardState.colours.length() > 0,
         LogoCardState.problem != "",
     )
-    return _editor_card_shown(closed) & filled.bool()
+    return editor_card_shown(closed) & filled.bool()
 
 
 def editor_logo_card(*, closed: rx.Var[bool]) -> rx.Component:
-    """The same card on «Tu marca», for a brand that has no logo yet. `closed`: no
+    """The same card on «Tu marca», until the logo is saved. `closed`: no
     section is open (its unsaved changes must not ride on the card's save)."""
-    shown = _editor_card_shown(closed)
+    shown = editor_card_shown(closed)
     return rx.fragment(
         rx.box(display="none", on_mount=LogoCardState.check_editor),
         rx.cond(

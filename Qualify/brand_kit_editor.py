@@ -42,8 +42,8 @@ from .brand_avatar_panel import brand_avatar_card
 from .brand_logo_card import (
     LogoCardState,
     editor_card_fills,
-    editor_card_offered,
     editor_logo_card,
+    logo_section_hidden,
 )
 from .brand_style_choice_state import StyleChoiceState
 from .brand_style_choice_ui import style_choice_card
@@ -164,7 +164,7 @@ FONTS_HINT_NO_LOGO = "Sube tu logo y te ayudamos a encontrar tu letra."
 #: «Lo que ofrece tu negocio» (0166): the only section whose «Guardar» writes the perks.
 PERKS_SECTION = "ofrece"
 #: Its closed summary while the owner has written none.
-PERKS_EMPTY = "Todavía no has escrito nada"
+PERKS_EMPTY = "Todavía no has contado qué ofrece tu negocio"
 
 #: «Tu rubro y tus etiquetas»: the category select (Deivid, 2026-11-27) — its label, and
 #: the id «Descubrir cuentas nuevas» puts the focus on when it sends the owner here.
@@ -984,7 +984,7 @@ def _empty_value(text: str) -> rx.Component:
 _VOICE_WORDS = (
     ("complete", "Tu voz está lista"),
     ("processing", "Estamos preparando tu voz…"),
-    ("failed", "No pudimos preparar tu voz"),
+    ("failed", "No pudimos preparar tu voz. Toca «Cambiar» para intentarlo de nuevo."),
 )
 
 
@@ -1046,11 +1046,17 @@ def _voice_summary() -> rx.Component:
             *_VOICE_WORDS,
             # no "Pendiente" here (§ request 2026-10-05): editing comes after the first
             # check, which already asked for the voice — a missing clone is just a fact
-            "Todavía no has preparado tu voz",
+            rx.cond(
+                BrandConnectState.voice_configured,
+                "Tu tono está listo",
+                "Todavía no has preparado tu voz",
+            ),
         ),
         size="2",
         color=T.TEXT_MUTED,
-        font_style=rx.cond(_missing(VOICE_SECTION), "italic", "normal"),
+        font_style=rx.cond(
+            _missing(VOICE_SECTION) & ~BrandConnectState.voice_configured, "italic", "normal"
+        ),
     )
 
 
@@ -1080,7 +1086,9 @@ def _summary(key: str) -> rx.Component:
         return _voice_summary()
     if key == "anuncios":
         return _summary_text(
-            key, CreativeState.kit_ads_destination_url, "Todavía no has puesto tu enlace"
+            key,
+            CreativeState.kit_ads_destination_url,
+            "Todavía no has dicho a dónde llevarán tus anuncios",
         )
     if key == PERKS_SECTION:
         return _summary_text(key, CreativeState.kit_perks_summary, PERKS_EMPTY)
@@ -1829,11 +1837,8 @@ def _summary_view() -> rx.Component:
     # §10.20-3: an open section's «Guardar» is the page's one filled button
     closed = BrandEditState.open_section == ""
     sections = [
-        # m-25418628: the logo card stands in for «Logo», except while that one is open
-        rx.cond(
-            ~editor_card_offered() | (BrandEditState.open_section == spec[0]),
-            _section(*spec),
-        )
+        # m-25418628: the logo card stands in for «Logo», so the logo shows once
+        rx.cond(logo_section_hidden(closed), rx.fragment(), _section(*spec))
         if spec[0] == "brandboard"
         else _section(*spec)
         for spec in SECTIONS
