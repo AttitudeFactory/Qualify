@@ -80,7 +80,6 @@ _NO_BRAND = (
     "dejamos funcionando."
 )
 _LOAD_FAILED = "No se pudo cargar tu catálogo. Inténtalo de nuevo."
-_NO_PRODUCTS = "Todavía no tienes productos. Agrégalos en la Galería para usar Variaciones."
 _PICK_PRODUCT = "Elige primero un producto del catálogo."
 _PICK_PRESET = "Elige un estilo antes de generar los ángulos."
 _PRESET_GONE = "Ese estilo ya no está disponible para este producto. Elige otro."
@@ -467,8 +466,6 @@ class VariationsState(rx.State):
             self.products_loaded = True
             self.sets = list(sets)
             self.products_loading = False
-            if not self.products:
-                self.error = _NO_PRODUCTS
         return True
 
     @rx.event

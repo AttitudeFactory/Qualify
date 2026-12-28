@@ -200,7 +200,9 @@ def _form_link_action() -> rx.Component:
 def _empty_state() -> rx.Component:
     return rx.cond(
         LeadsState.has_form_link,
-        empty_state("user-plus", EMPTY_TITLE, EMPTY_WITH_LINK, action=_form_link_action()),
+        empty_state(
+            "user-plus", EMPTY_TITLE, EMPTY_WITH_LINK, action=_form_link_action(), card=True
+        ),
         empty_state(
             "user-plus",
             EMPTY_TITLE,
@@ -213,6 +215,7 @@ def _empty_state() -> rx.Component:
                 min_height=_TARGET,
                 href=RESPOND_ROUTE,
             ),
+            card=True,
         ),
     )
 

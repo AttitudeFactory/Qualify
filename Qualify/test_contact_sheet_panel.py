@@ -151,7 +151,7 @@ def test_the_clips_page_shows_the_sheet_before_its_decision() -> None:
     rendered = str(creative_pages._single_piece_detail())
     panel = rendered.find(module.PANEL_ID)
     assert panel != -1
-    assert -1 < panel < rendered.find("q-decide-grid")  # the three decision cards
+    assert -1 < panel < rendered.find("pasa al aprobar")  # the decision card
     # the panel is mounted with the piece and the video on screen
     assert "review_video_key" in rendered
 
@@ -414,12 +414,12 @@ def test_the_dialog_is_titled_with_the_frames_alt() -> None:
 
 def test_each_screen_names_its_own_real_way() -> None:
     # the Clip: «Editar texto» edits the publication's copy, not the words on the video;
-    # the way is the decision card «Pedir otra versión»
+    # the way is the foot's «Pedir otra versión»
     assert vm.FIX_CLIP == "Si algo se ve mal, pide otra versión antes de aprobar."
     clip = str(creative_pages._contact_sheet())
     assert "Si algo se ve mal, pide otra versi" in clip
     assert "can_regenerate" in clip  # only while that way is offered
-    decision = str(creative_pages._decision_bar())
+    decision = str(creative_pages._decision_buttons())
     assert "Pedir otra versi" in decision
     # «Tu video completo»: «Cambiar esta» on a part, then «Crear otra versión»
     assert final_card.CHOOSE_LABEL in vm.FIX_PARTS

@@ -54,6 +54,7 @@ __all__ = [
     "create_product",
     "deactivate_product",
     "list_products",
+    "reactivate_product",
     "remove_media",
     "reorder_media",
     "set_primary",
@@ -87,8 +88,13 @@ def business_currency(tenant_id: UUID) -> str:
     return code or ""
 
 
-def list_products(tenant_id: UUID, brand_id: UUID) -> tuple[ProductVM, ...]:
-    records = _service().list_products(tenant_id=tenant_id, brand_id=brand_id)
+def list_products(
+    tenant_id: UUID, brand_id: UUID, include_inactive: bool = False
+) -> tuple[ProductVM, ...]:
+    """`include_inactive`: only for Galería's «Ya no se ofrecen»; pickers never ask."""
+    records = _service().list_products(
+        tenant_id=tenant_id, brand_id=brand_id, include_inactive=include_inactive
+    )
     return tuple(build_product_vm(record) for record in records)
 
 
@@ -179,9 +185,14 @@ def show_product(
 
 
 def deactivate_product(tenant_id: UUID, product_id: UUID) -> None:
-    """«Eliminar producto» (request 2026-10-22): the row stays — pieces already made
-    from it keep their provenance — but it leaves the catalog and every picker."""
+    """«Dejar de ofrecer» (m-25420210): the row, photos, price and stock stay — pieces
+    already made from it keep their provenance — but it leaves the catalog and every picker."""
     _service().update_product(tenant_id=tenant_id, product_id=product_id, is_active=False)
+
+
+def reactivate_product(tenant_id: UUID, product_id: UUID) -> None:
+    """«Volver a ofrecer»: only `is_active`, so everything comes back as it was."""
+    _service().update_product(tenant_id=tenant_id, product_id=product_id, is_active=True)
 
 
 def add_media(tenant_id: UUID, product_id: UUID, *, data: bytes, filename: str) -> UUID:

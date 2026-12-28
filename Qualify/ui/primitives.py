@@ -29,11 +29,52 @@ from .state import NavState
 _ASSETS = Path(__file__).resolve().parents[2] / "assets"
 
 
+#: How wide a page or step body is (§12.8): "full", "read", or a Var holding one.
+BodyWidth = str | rx.Var[str]
+_READ_BODY_CLASS = "q-body-read"
+
+
+def body_class(base: str, width: BodyWidth) -> str | rx.Var[str]:
+    """``base`` plus the reading column's class when ``width`` is "read"."""
+    read = f"{base} {_READ_BODY_CLASS}"
+    if isinstance(width, rx.Var):
+        return rx.cond(width == "read", read, base)
+    if width not in ("full", "read"):
+        raise ValueError(f"unknown body width: {width!r}")
+    return read if width == "read" else base
+
+
 def button_link(*children: rx.Component | str, href: Any, **button_props: Any) -> rx.Component:
     """A link that looks like a button, as ONE element: a button inside a link is two tab
     stops and invalid HTML. Uses react-router's own link (client-side navigation) rather
     than `rx.link`, so no Radix link colour, underline or hover leaks into the button."""
     return rx.button(ReactRouterLink.create(*children, to=href), as_child=True, **button_props)
+
+
+def back_link(
+    label: str | rx.Var,
+    *,
+    href: str | rx.Var | None = None,
+    on_click: Any | None = None,
+    **props: Any,
+) -> rx.Component:
+    """«‹ <place>»: the way back of every screen (docs/design-system.md §12.2). ``label``
+    is the name of the place it leads to, never «Volver …»: the accessible name says that
+    («Volver a <place>»; override it with ``aria_label``). Exactly one of ``href`` (a
+    link) or ``on_click`` (a button, when leaving needs a handler). One element, ``T.TAP``
+    tall; a long place ends in «…» (`.q-back`, assets/qualify.css)."""
+    if (href is None) == (on_click is None):
+        raise ValueError("back_link needs exactly one of href or on_click")
+    content = (
+        rx.icon("chevron-left", size=T.ICON_MD, aria_hidden="true"),
+        rx.el.span(label),
+    )
+    props.setdefault("aria_label", f"Volver a {label}")
+    class_name = f"q-back {props.pop('class_name', '')}".strip()
+    style: dict = {"variant": "ghost", "size": "3", "min_height": T.TAP, **props}
+    if href is not None:
+        return button_link(*content, href=href, class_name=class_name, **style)
+    return rx.button(*content, type="button", on_click=on_click, class_name=class_name, **style)
 
 
 # ---------------------------------------------------------------------------------------
@@ -65,21 +106,57 @@ def card(
     return rx.box(*children, **style)
 
 
+# `empty_state`'s `card` flag shadows the helper's name inside it.
+_card = card
+
+
 def stat_card(
-    label: str,
-    value: rx.Var | str,
+    label: str | rx.Var,
+    value: rx.Var | rx.Component | str,
     tone: str = "accent",
     hint: str | rx.Var | None = None,
+    *,
+    href: str | rx.Var | None = None,
+    badge: rx.Component | None = None,
+    on_click: Any | None = None,
+    pressed: rx.Var[bool] | None = None,
+    action: str | rx.Var | None = None,
+    nested: bool = False,
 ) -> rx.Component:
-    """One figure with its label. Tone colours the figure only; the label stays muted.
+    """One figure with its label (§12.6). Tone colours the figure only; the label stays
+    muted. It always fills its cell, so a row of them has one height.
+
+    ``href`` makes the whole card one link (with a chevron). ``on_click`` + ``pressed``
+    make it one native toggle button, with ``action`` the line under the figure saying
+    what a tap does. ``badge`` sits at the right of the label. ``nested`` is the figure
+    inside a card: a `.q-metric-tile`, never a card in a card.
 
     A numeric Var is cast to text for the figure; a Var that already holds text is
     passed as is — `to_string()` on a string Var compiles to `JSON.stringify`, which
     renders the figure in quotes (found by lote A on Clarity's stats)."""
+    if (on_click is None) != (pressed is None):
+        raise ValueError("stat_card needs on_click and pressed together")
+    if action is not None and on_click is None:
+        raise ValueError("stat_card's action line belongs to the on_click card")
+    if href is not None and on_click is not None:
+        raise ValueError("stat_card takes href or on_click, not both")
+    if nested and (href is not None or on_click is not None):
+        raise ValueError("a nested stat_card opens nothing")
     is_text_var = isinstance(value, rx.Var) and getattr(value, "_var_type", None) is str
     value_var = value.to_string() if isinstance(value, rx.Var) and not is_text_var else value
-    return card(
-        rx.text(label, size="2", color=T.TEXT_MUTED),
+    title: rx.Component = rx.text(label, size="2", color=T.TEXT_MUTED)
+    if href is not None or badge is not None:
+        chevron = rx.icon("chevron-right", size=T.ICON_MD, color=T.TEXT_MUTED, aria_hidden="true")
+        title = rx.hstack(
+            rx.text(label, size="2", color=T.TEXT_MUTED, flex="1", min_width="0"),
+            *([badge] if badge is not None else []),
+            *([chevron] if href is not None else []),
+            align="center",
+            spacing="2",
+            width="100%",
+        )
+    children = [
+        title,
         # A text, not a heading: a figure is not a section of the document outline.
         rx.text(
             value_var,
@@ -90,7 +167,140 @@ def stat_card(
             line_height="1.2",
         ),
         *([rx.text(hint, size="1", color=T.TEXT_MUTED)] if hint is not None else []),
-        padding="1rem 1.25rem",
+    ]
+    if nested:
+        return rx.box(
+            *children, class_name="q-metric-tile", width="100%", height="100%", min_width="0"
+        )
+    surface: dict = {"padding": "1rem 1.25rem", "height": "100%"}
+    if href is not None:
+        return rx.link(
+            card(*children, interactive=True, min_height=T.TAP, **surface),
+            href=href,
+            underline="none",
+            width="100%",
+            height="100%",
+            display="block",
+            color="inherit",
+        )
+    if on_click is None:
+        return card(*children, **surface)
+    if action is not None:
+        children.append(
+            rx.text(
+                action,
+                size="1",
+                weight="medium",
+                color=rx.cond(pressed, T.tone_color(tone, 11), T.TEXT_MUTED),
+            )
+        )
+    return rx.el.button(
+        card(
+            *children,
+            interactive=True,
+            min_height=T.TAP,
+            text_align="left",
+            border=rx.cond(pressed, f"1px solid {T.tone_color(tone, 8)}", None),
+            **surface,
+        ),
+        type="button",
+        on_click=on_click,
+        # No aria-label: the visible text names the button, figure included, and
+        # `aria-pressed` says whether it is on.
+        aria_pressed=pressed,
+        # Only the reset a native button needs; the look is the card's.
+        background="transparent",
+        border="none",
+        padding="0",
+        margin="0",
+        font="inherit",
+        color="inherit",
+        cursor="pointer",
+        display="block",
+        width="100%",
+        height="100%",
+        border_radius="var(--radius-4)",
+    )
+
+
+def change_button(
+    name: str | rx.Var,
+    *,
+    on_click: Any | None = None,
+    href: str | rx.Var | None = None,
+    missing: bool | rx.Var[bool] = False,
+    **props: Any,
+) -> rx.Component:
+    """«Cambiar» — or «Agregar» while the datum is ``missing`` — of a `summary_row`
+    (§12.7). Its accessible name carries ``name`` («Cambiar el horario»; override it with
+    ``aria_label``). Exactly one of ``href`` (a link) or ``on_click`` (a button)."""
+    if (href is None) == (on_click is None):
+        raise ValueError("change_button needs exactly one of href or on_click")
+    if isinstance(missing, rx.Var):
+        label = rx.cond(missing, "Agregar", "Cambiar")
+    else:
+        label = "Agregar" if missing else "Cambiar"
+    content = (rx.icon("pencil", size=T.ICON_SM, aria_hidden="true"), label)
+    props.setdefault("aria_label", label + " " + name)
+    style: dict = {
+        "variant": "ghost",
+        "color_scheme": "gray",
+        "size": "2",
+        "min_height": T.TAP,
+        # a ghost button adds its padding on top: 52 px would reach the next row's button
+        "box_sizing": "border-box",
+        "flex_shrink": "0",
+        **props,
+    }
+    if href is not None:
+        return button_link(*content, href=href, **style)
+    return rx.button(*content, type="button", on_click=on_click, **style)
+
+
+def summary_row(
+    label: str | rx.Var | rx.Component,
+    value: str | rx.Var | rx.Component,
+    action: rx.Component | None = None,
+    *,
+    icon: str | None = None,
+    divider: bool = True,
+) -> rx.Component:
+    """One datum to check and change (§12.7): label · value · action on one line, and on
+    a phone label and action on top with the value the full width under them
+    (`.q-summary-*`, assets/qualify.css). ``icon`` gives the title form of a section:
+    brand glyph, bold label and the value under it. ``divider`` draws a line under every
+    row but the last of its parent."""
+    if not isinstance(label, rx.Component):
+        label = (
+            rx.text(label, size="3", weight="bold")
+            if icon
+            else rx.text(label, size="2", color=T.TEXT_MUTED)
+        )
+    if not isinstance(value, rx.Component):
+        value = rx.text(value, size="2")
+    classes = ["q-summary-row"]
+    if icon:
+        classes.append("q-summary-row--title")
+    if divider:
+        classes.append("is-divided")
+    glyph = (
+        [
+            rx.center(
+                rx.icon(icon, size=T.ICON_MD, aria_hidden="true"),
+                class_name="q-brand-glyph q-summary-icon",
+                width="2.25rem",
+                height="2.25rem",
+            )
+        ]
+        if icon
+        else []
+    )
+    return rx.box(
+        *glyph,
+        rx.box(label, class_name="q-summary-label"),
+        rx.box(value, class_name="q-summary-value"),
+        *([rx.box(action, class_name="q-summary-action")] if action is not None else []),
+        class_name=" ".join(classes),
     )
 
 
@@ -188,6 +398,11 @@ def tone_badge(
         children.append(rx.icon(icon, size=T.ICON_SM))
     children.append(label)
     return rx.badge(*children, variant="soft", size=size, **T.tone_scheme(tone))
+
+
+def soon_badge() -> rx.Component:
+    """The one «Pronto»: what is announced and does not work yet (N10)."""
+    return tone_badge("Pronto", "neutral")
 
 
 def platform_badge(platform: rx.Var[str] | str) -> rx.Component:
@@ -438,17 +653,24 @@ def callout(
 
 
 def retry_callout(
-    message: str | rx.Var, on_retry: Any, *, session_lost: rx.Var | None = None
+    message: str | rx.Var,
+    on_retry: Any,
+    *,
+    session_lost: rx.Var | None = None,
+    loading: bool | rx.Var[bool] = False,
 ) -> rx.Component:
     """A failed load with its way out: the error and «Reintentar» (or «Iniciar sesión» when
-    the session is gone), so a screen never ends in an error without a button."""
+    the session is gone), so a screen never ends in an error without a button. ``loading``
+    keeps «Reintentar» busy while the read runs again."""
     retry = rx.button(
         rx.icon("refresh-cw", size=T.ICON_MD),
         "Reintentar",
         on_click=on_retry,
+        loading=loading,
         variant="soft",
         size="3",
-        min_height="44px",
+        min_height=T.TAP,
+        type="button",
     )
     if session_lost is not None:
         retry = rx.cond(
@@ -458,12 +680,35 @@ def retry_callout(
                 "Iniciar sesión",
                 href="/login",
                 size="3",
-                min_height="44px",
+                min_height=T.TAP,
             ),
             retry,
         )
     return rx.vstack(
         callout(message, "error"), retry, spacing="3", align_items="start", width="100%"
+    )
+
+
+def refresh_button(
+    on_click: Any,
+    *,
+    label: str = "Actualizar",
+    loading: bool | rx.Var[bool] = False,
+    aria_label: str | None = None,
+) -> rx.Component:
+    """Reads again what is already on screen (§12.5.2). Quiet on purpose (`ghost`, neutral):
+    it never competes with the main action. Its word is always visible."""
+    return rx.button(
+        rx.icon("refresh-cw", size=T.ICON_SM),
+        label,
+        on_click=on_click,
+        loading=loading,
+        variant="ghost",
+        size="2",
+        min_height=T.TAP,
+        type="button",
+        **({"aria_label": aria_label} if aria_label else {}),
+        **T.tone_scheme("neutral"),
     )
 
 
@@ -474,12 +719,17 @@ def empty_state(
     action: rx.Component | None = None,
     *,
     compact: bool = False,
+    card: bool = False,
 ) -> rx.Component:
     """Centred invitation to act: what is missing, why, and (optionally) the one button
     that fixes it. Copy rule: title = the fact ("Aún no…"), body = the next step.
     ``compact`` (§11.7) is the suggestions panel's: smaller icon and title (an h3 under
-    the panel's h2), little padding, and never a `solid` action (§11.6)."""
-    return rx.center(
+    the panel's h2), little padding, and never a `solid` action (§11.6). ``card`` puts it
+    in the system card, for one that is loose on the page body; leave it off inside a card,
+    drawer, dialog or panel."""
+    if compact and card:
+        raise ValueError("empty_state: compact lives in a panel, it takes no card")
+    notice = rx.center(
         rx.vstack(
             rx.icon(icon, size=T.ICON_MD if compact else T.ICON_LG, color=T.TEXT_FAINT),
             rx.heading(
@@ -503,6 +753,7 @@ def empty_state(
         width="100%",
         class_name="q-empty",  # the icon pops in (assets/qualify.css)
     )
+    return _card(notice) if card else notice
 
 
 # ---------------------------------------------------------------------------------------
@@ -666,8 +917,8 @@ class OrbitItem:
     on_select: Any
     disabled: Any = False
     shown: Any = True
-    #: m-25112921: a word after the text («Próximamente»), a `str` or a `Var[str]` that may
-    #: be "" — drawn muted and part of the option's accessible name («Avatar · Próximamente»).
+    #: m-25112921: a word after the text («Pronto»), a `str` or a `Var[str]` that may
+    #: be "" — drawn muted and part of the option's accessible name («Avatar · Pronto»).
     #: "" (the default) draws nothing: the pill is exactly as before.
     note: Any = ""
 
@@ -772,7 +1023,7 @@ def _orbit_pills(items: Sequence[OrbitItem], right: bool) -> list[rx.Component]:
             class_name="q-orbit-pill",
             custom_attrs={
                 "data-orbit-key": item.key,
-                # «Avatar · Próximamente»: the word is part of the accessible name too
+                # «Avatar · Pronto»: the word is part of the accessible name too
                 **(
                     {
                         "aria-label": rx.cond(
@@ -1290,6 +1541,11 @@ def form_field(
 
 CLEAR_FILTERS_LABEL = "Quitar filtros"
 FILTERS_LABEL = "Filtros"
+_TAB_SELECT_LABEL = "Estás viendo"
+#: The strip's own column, not the window: the menu may be open or folded. Four segments as
+#: wide as «Quieren comprar · 100» take about 790 px.
+_TABS_FIT = "@container (min-width: 800px)"
+_TABS_TIGHT = "@container not (min-width: 800px)"
 
 
 def _count_badge(count: int | rx.Var[int]) -> rx.Component:
@@ -1367,6 +1623,59 @@ def filter_select(
         gap="0.5rem",
         align="center",
         wrap="nowrap",
+    )
+
+
+def tab_strip(
+    tabs: Sequence[tuple[str, str]] | rx.Var,
+    *,
+    value: str | rx.Var[str],
+    on_change: Any,
+    label: str,
+    select_id: str,
+) -> rx.Component:
+    """Sister lists of one screen (§12.4): a segmented control named ``label`` where its
+    column has room (`_TABS_FIT`), else a full-width select: the segments do not shrink, so
+    on a phone or a tablet beside the open menu the last ones would be cut off.
+    ``tabs`` is a static sequence of (key, label), or a Var list of items with `.key` and
+    `.label`, whose labels may change (a figure in the text). ``on_change`` goes to both."""
+
+    def each(item: Callable[..., rx.Component]) -> list[rx.Component]:
+        if isinstance(tabs, rx.Var):
+            return [rx.foreach(tabs, lambda tab: item(tab.label, value=tab.key))]
+        return [item(text, value=key) for key, text in tabs]
+
+    return rx.box(
+        rx.box(
+            rx.segmented_control.root(
+                *each(rx.segmented_control.item),
+                value=value,
+                on_change=on_change,
+                size="3",
+                height=T.TAP,
+                aria_label=label,
+            ),
+            style={_TABS_TIGHT: {"display": "none"}},
+        ),
+        # A visible label says it is the way to the other lists, not a form field.
+        rx.vstack(
+            rx.el.label(
+                rx.text(_TAB_SELECT_LABEL, size="2", color=T.TEXT_MUTED, as_="span"),
+                html_for=select_id,
+            ),
+            rx.select.root(
+                rx.select.trigger(id=select_id, width="100%", min_height=T.TAP),
+                rx.select.content(*each(rx.select.item)),
+                value=value,
+                on_change=on_change,
+                size="3",
+            ),
+            spacing="1",
+            width="100%",
+            style={_TABS_FIT: {"display": "none"}},
+        ),
+        width="100%",
+        style={"container_type": "inline-size"},
     )
 
 

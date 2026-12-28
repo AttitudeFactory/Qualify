@@ -675,7 +675,7 @@ desde las mismas fotos no pasa (AVFOTO-001, 0 de 3). La opción de ADR 50 §12.1
 animada queda **en pausa por decisión de Deivid (2026-11-26)**, sin enmienda al §12: los avatares
 y personajes no se encienden para los usuarios hasta que cada empresa tenga su propio avatar
 funcionando junto con su sistema visual (design system); mientras tanto, en la app quedan como
-«Próximamente» y solo se encienden en los servidores de prueba. El juicio de parecido de Deivid
+«Pronto» y solo se encienden en los servidores de prueba. El juicio de parecido de Deivid
 sigue pendiente (si no se reconoce a la persona, la opción pierde su razón de ser). Siguen
 abiertos: muestra de 3 con
 una sola escena de 5 s; no se midió la permanencia en escenas más largas ni en varias partes; el

@@ -18,7 +18,7 @@ transaction (so the planner can create the piece and its calendar event atomical
 - one `image_assets` row per item, in order, pointing at the object «Publicar» already
   staged (`t/{tenant}/media/{connection}/{uuid}`): no copy, no Galería row.
 
-A second source (m-25026384): a photo or video uploaded from the planner's «Nueva
+A second source (m-25026384): a photo or video uploaded from the planner's «Programar
 publicación» (`creative.own_upload`, files under `t/{tenant}/uploads/…`), approved by the
 owner at upload time, with its own `pipeline_version`, `source` and untitled title
 (`OwnMediaPiece`'s defaults are «Publicar»'s, so that path writes what it always wrote).
@@ -110,7 +110,7 @@ class OwnMediaPiece:
     #: m-25019220: the backfill of old publications records its own pipeline version,
     #: whether the piece may be planned again, and how each file was found. The defaults
     #: are what `record_publication` has always written. m-25026384: an upload from the
-    #: planner's «Nueva publicación» (`creative.own_upload`) sets its own pipeline version
+    #: planner's «Programar publicación» (`creative.own_upload`) sets its own pipeline version
     #: and `source` too.
     pipeline_version: str = PIPELINE_VERSION
     reuse_type: ReuseType = ReuseType.RECURRENTE

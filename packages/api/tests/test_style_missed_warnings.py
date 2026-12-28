@@ -310,9 +310,7 @@ def test_only_the_sentences_that_nobody_read_are_a_doubt(monkeypatch) -> None:
         "de 2 años», «Con respaldo curvo». Si alguna es una advertencia, agrégala al "
         "texto de la publicación con «Editar texto»."
     )
-    crear = before_the_review(
-        doubt, "Revisar y aprobar", "Pedir otra versión", "Regenerar", "Por aprobar"
-    )
+    crear = before_the_review(doubt, "Revisar y aprobar", "Pedir otra versión", "Por aprobar")
     assert crear.endswith(
         "Si alguna es una advertencia, toca «Revisar y aprobar» y agrégala al texto de la "
         "publicación con «Editar texto»."

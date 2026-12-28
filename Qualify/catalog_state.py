@@ -44,6 +44,7 @@ from .catalog_provider import (
     create_product,
     deactivate_product,
     list_products,
+    reactivate_product,
     remove_media,
     reorder_media,
     uncategorized_notice,
@@ -53,6 +54,8 @@ from .catalog_vm import (
     NEW_PRODUCT_STEP_TITLES,
     NEW_PRODUCT_STEPS,
     PRODUCT_QUERY,
+    PRODUCTS_ID,
+    RETIRED_FILTER_ID,
     RETURN_PARAM,
     STEP_DONE,
     STEP_NAME,
@@ -106,10 +109,19 @@ _NAME_REQUIRED = "El producto necesita un nombre."
 _UPLOAD_UNREADABLE = "No se pudo leer uno de los archivos. Intenta con otro."
 _UPLOAD_CHUNK_BYTES = 1024 * 1024
 _PRODUCT_GONE = "Ese producto ya no está en tus productos. Vuelve a la lista."
+_OFFER_GONE = "Ese producto ya no está en tu Galería."
+#: The delay outlives the drawer's close, which hands focus back to what is now gone.
+_FOCUS_AFTER_RETIRE = (
+    "setTimeout(() => {"
+    f" const s = document.getElementById('{PRODUCTS_ID}');"
+    f" const t = document.getElementById('{RETIRED_FILTER_ID}') || s;"
+    " if (!t) return; if (t === s) t.tabIndex = -1; t.focus({preventScroll: true}); }, 350)"
+)
+#: This server process: a restore left half done by a previous one is released.
+_PROCESS = uuid4().hex
 _LINK_GONE = "Ese producto ya no está en tus productos. Aquí tienes los que sí están."
 _SAVED = "Cambios guardados."
 _ORDER_SAVED = "Orden guardado: la primera foto es la principal."
-_DELETED = "Producto eliminado."
 #: How long a confirmation stays in the corner.
 _TOAST_MS = 4000
 #: The list's own address: where closing an editor opened from a link goes (N5).
@@ -142,6 +154,12 @@ class CatalogState(rx.State):
     history_ack: str = ""
 
     products: list[ProductVM] = []
+    #: m-25420210: «Ya no se ofrecen», apart so `products` stays active-only for everyone.
+    retired_products: list[ProductVM] = []
+    only_retired: bool = False
+    #: The product «Volver a ofrecer» is writing ("" = none): guards a second tap.
+    restoring_id: str = ""
+    _process: str = ""
     loading: bool = False
     error: str = ""
     _brand_id: str = ""
@@ -197,8 +215,8 @@ class CatalogState(rx.State):
     edit_stock_error: str = ""
     edit_error: str = ""
     edit_saving: bool = False
-    #: «Eliminar producto» (request 2026-10-22): the dialog is open while this names it.
-    delete_product_name: str = ""
+    #: «Dejar de ofrecer» (m-25420210): the dialog is open while this names it.
+    retire_product_name: str = ""
     #: m-24842976 — «¿Salir sin guardar?»: open while the owner decides what happens to
     #: the changes; `_leave_target` is where they were going ("" = back to the list, a
     #: product id = that product's editor).
@@ -322,6 +340,21 @@ class CatalogState(rx.State):
     @rx.var
     def has_products(self) -> bool:
         return len(self.products) > 0
+
+    @rx.var
+    def has_retired(self) -> bool:
+        return len(self.retired_products) > 0
+
+    @rx.var
+    def retired_on(self) -> bool:
+        """«Ya no se ofrecen» is on screen instead of the products."""
+        return self.only_retired and len(self.retired_products) > 0
+
+    @rx.var
+    def retired_filter_label(self) -> str:
+        if self.only_retired and self.retired_products:
+            return "Ver todos los productos"
+        return f"Ya no se ofrecen ({len(self.retired_products)})"
 
     @rx.var
     def has_product_media(self) -> bool:
@@ -524,7 +557,10 @@ class CatalogState(rx.State):
         the skeleton: swapping a filled grid for it would collapse the page under the
         scroll position «atrás» is restoring."""
         async with self:
-            self.loading = not self.products
+            self.loading = not (self.products or self.retired_products)
+            if self._process != _PROCESS:
+                self.restoring_id = ""
+                self._process = _PROCESS
             self.error = ""
             arrival = self._read_return_query()
             self.restore_flow()
@@ -541,7 +577,7 @@ class CatalogState(rx.State):
         tenant_id, brand_id, _ = ids
         await asyncio.to_thread(_sweep_staging, tenant_id)
         try:
-            products = await asyncio.to_thread(list_products, tenant_id, brand_id)
+            products = await asyncio.to_thread(list_products, tenant_id, brand_id, True)
             currency = await asyncio.to_thread(business_currency, tenant_id)
             notice_show = await asyncio.to_thread(_notice_show_for, tenant_id, brand_id)
         except SQLAlchemyError as exc:
@@ -551,7 +587,7 @@ class CatalogState(rx.State):
                 self.error = _DB_ERROR
             return
         async with self:
-            self.products = list(products)
+            self._set_products(products)
             self.notice_show = notice_show
             self.loading = False
             self._business_currency = business_default_currency(currency)
@@ -597,12 +633,18 @@ class CatalogState(rx.State):
         query = urlencode({RETURN_PARAM: back, "flujo": "producto", "paso": str(self.new_step + 1)})
         return [rx.redirect(f"{_CATALOG_PATH}?{query}", replace=True)]
 
+    def _set_products(self, products: tuple[ProductVM, ...]) -> None:
+        self.products = [p for p in products if p.is_active]
+        self.retired_products = [p for p in products if not p.is_active]
+        if not self.retired_products:
+            self.only_retired = False
+
     async def _refresh(self, tenant_id: UUID, brand_id: UUID) -> bool:
         """Re-read the list after a write (the service is the source of truth for
         slugs, positions and the primary photo — never patched client-side). True while
         some photo's cutout is being made."""
         try:
-            products = await asyncio.to_thread(list_products, tenant_id, brand_id)
+            products = await asyncio.to_thread(list_products, tenant_id, brand_id, True)
         except SQLAlchemyError as exc:
             logger.error("catalog refresh failed: %s", type(exc).__name__)
             async with self:
@@ -612,7 +654,7 @@ class CatalogState(rx.State):
             # A photo change refreshes the list too: never overwrite a name or price the
             # owner is still correcting (m-24842976 UX review).
             keep = self.edit_dirty
-            self.products = list(products)
+            self._set_products(products)
             if self.selected_id and self.selected is not None and not keep:
                 self._fill_editor(self.selected)
         await self._sync_whatsapp(tenant_id, brand_id)
@@ -992,6 +1034,7 @@ class CatalogState(rx.State):
             # m-24842974: the drawer stays open on «Listo», which says what happened and
             # offers the two next moves; the typed fields are spent.
             self.new_step = STEP_DONE
+            self.only_retired = False  # the new one is among the offered
             self.created_product_id = str(product_id)
             self.created_name = name.strip()
             self.new_details_open = False
@@ -1197,7 +1240,7 @@ class CatalogState(rx.State):
     @rx.event
     def request_close(self) -> list[rx.event.EventSpec] | None:
         """«Cerrar», the drawer's ×, Esc or the backdrop."""
-        if not self.selected_id or self.leave_open or self.delete_product_name:
+        if not self.selected_id or self.leave_open or self.retire_product_name:
             return None  # a dialog on top already owns the answer
         if self.edit_dirty:
             self._ask_leave("")
@@ -1233,61 +1276,144 @@ class CatalogState(rx.State):
         return CatalogState.save_product
 
     @rx.event
-    def ask_delete_product(self) -> None:
+    def ask_retire_product(self) -> None:
         product = self.selected
         if product is not None:
-            self.delete_product_name = product.name
+            self.retire_product_name = product.name
 
     @rx.event
-    def set_delete_product_open(self, value: bool) -> None:
+    def set_retire_product_open(self, value: bool) -> None:
         if not value:
-            self.delete_product_name = ""
+            self.retire_product_name = ""
 
     @rx.event(background=True)
-    async def confirm_delete_product(self) -> AsyncIterator[rx.event.EventSpec]:
-        """The open product leaves the catalog; the editor closes on its card's absence."""
+    async def confirm_retire_product(self) -> AsyncIterator[rx.event.EventSpec]:
+        """The open product leaves the catalog; the editor closes on its card's absence.
+        A refused write re-reads the list, so the screen shows what is really stored."""
         async with self:
-            self.delete_product_name = ""
+            self.retire_product_name = ""
             if self.media_busy or self.edit_saving or not self.selected_id:
                 return
             self.edit_saving = True
+            self.error = ""
             product_id = UUID(self.selected_id)
+            name = self.selected.name if self.selected is not None else ""
         ids = await self._session_ids()
         if ids is None:
             async with self:
                 self.edit_saving = False
             return
         tenant_id, brand_id, _ = ids
+        failed = ""
         try:
             await asyncio.to_thread(deactivate_product, tenant_id, product_id)
         except KeyError:
-            async with self:
-                self.edit_saving = False
-                self.edit_error = _PRODUCT_GONE
-            return
+            failed = _PRODUCT_GONE
         except CatalogError as exc:  # the service's own sentence, in Spanish
-            async with self:
-                self.edit_saving = False
-                self.edit_error = str(exc.args[0]) if exc.args else _DB_ERROR
-            return
+            failed = str(exc.args[0]) if exc.args else _DB_ERROR
         except SQLAlchemyError as exc:
-            logger.error("product delete failed: %s", type(exc).__name__)
+            logger.error("product retire failed: %s", type(exc).__name__)
+            failed = _DB_ERROR
+        follow: list[rx.event.EventSpec] = []
+        if not failed:
             async with self:
-                self.edit_saving = False
-                self.edit_error = _DB_ERROR
-            return
-        async with self:
-            self.selected_id = ""
-            self.edit_error = ""
-            self.leave_open = False
-            self._leave_target = ""
-            follow = self._close_nav()
+                # another product may be open by now: its editor and typing stay
+                if self.selected_id == str(product_id):
+                    self.selected_id = ""
+                    self.edit_error = ""
+                    self.leave_open = False
+                    self._leave_target = ""
+                    follow = self._close_nav()
         await self._refresh(tenant_id, brand_id)
         async with self:
             self.edit_saving = False
-        yield rx.toast.success(_DELETED, duration=_TOAST_MS)
+            here = self.selected_id == str(product_id)
+            if failed and here and self.selected is not None:
+                self.edit_error = failed
+            elif failed and here:  # gone from the list: the editor closed, say it on the page
+                self.selected_id = ""
+                self.error = failed
+                follow = self._close_nav()
+            closed = not self.selected_id
+        if not failed:
+            yield rx.toast.success(
+                f"«{name}» ya no se ofrece. Lo encuentras en «Ya no se ofrecen».",
+                duration=_TOAST_MS,
+            )
+        elif not here:
+            yield rx.toast.error(failed, duration=_TOAST_MS)
         for event in follow:
             yield event
+        if not failed and closed:
+            yield rx.call_script(_FOCUS_AFTER_RETIRE)
+
+    @rx.event
+    def toggle_retired(self) -> None:
+        """«Ya no se ofrecen (N)» / «Ver todos los productos»."""
+        self.only_retired = not self.only_retired
+        if self.only_retired:
+            self.only_missing_photo = False
+            self.only_wa_problems = False
+
+    @rx.event
+    def show_offered(self) -> None:
+        self.only_retired = False
+
+    @rx.event(background=True)
+    async def offer_again(self, product_id: str) -> AsyncIterator[rx.event.EventSpec]:
+        """«Volver a ofrecer»: one tap, no dialog (nothing is lost either way)."""
+        async with self:
+            product = next((p for p in self.retired_products if p.product_id == product_id), None)
+            if self.restoring_id or product is None:
+                return
+            self.restoring_id = product_id
+            self._process = _PROCESS
+        failed = ""
+        cutting = ask_update = False
+        try:
+            ids = await self._session_ids()
+            if ids is None:
+                return
+            tenant_id, brand_id, _ = ids
+            try:
+                await asyncio.to_thread(reactivate_product, tenant_id, UUID(product_id))
+            except KeyError:
+                failed = _OFFER_GONE
+            except (CatalogError, SQLAlchemyError) as exc:
+                logger.error("product restore failed: %s", type(exc).__name__)
+                failed = (
+                    f"No pudimos volver a ofrecer «{product.name}». "
+                    "Inténtalo otra vez en un minuto."
+                )
+            cutting = await self._refresh(tenant_id, brand_id)
+        finally:
+            async with self:
+                self.restoring_id = ""
+        if failed:  # a toast: the owner tapped a card far below the page's callout
+            yield rx.toast.error(failed, duration=_TOAST_MS)
+        else:
+            async with self:
+                if self.wa_ready:
+                    from . import catalog_whatsapp_vm as wa_vm  # noqa: PLC0415 — cycle
+                    from .catalog_whatsapp_state import (  # noqa: PLC0415 — cycle
+                        CatalogWhatsAppState,
+                    )
+
+                    wa = await self.get_state(CatalogWhatsAppState)
+                    # already there, or on its way: nothing to ask of them
+                    ask_update = wa.connected and wa.card_kind.get(product_id) not in (
+                        wa_vm.CARD_SYNCED,
+                        wa_vm.CARD_UPLOADING,
+                    )
+            text = f"«{product.name}» ya está otra vez en tu Galería."
+            if ask_update:
+                text += " Para que salga en tu catálogo de WhatsApp, actualízalo."
+            yield rx.toast.success(text, duration=_TOAST_MS)
+            yield rx.call_script(_FOCUS_AFTER_RETIRE)
+        if cutting:
+            from .catalog_cutout_state import CatalogCutoutState  # noqa: PLC0415 — cycle
+
+            yield CatalogCutoutState.watch
 
     @rx.event
     def set_edit_name(self, value: str) -> None:
@@ -1646,6 +1772,7 @@ class CatalogState(rx.State):
         self.only_missing_photo = not self.only_missing_photo
         if self.only_missing_photo:
             self.only_wa_problems = False
+            self.only_retired = False
 
     @rx.event
     def ask_remove_media(self, media_id: str) -> None:

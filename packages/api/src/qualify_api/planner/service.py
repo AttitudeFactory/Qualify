@@ -759,7 +759,7 @@ class PlannerService:
         m-25398265: a `recurrente` POST follows the same rule. Listing it forever (QUA-118
         A2) made «Programar mis N publicaciones» publish everything twice. A live or
         published occurrence still never blocks the next one: the owner repeats it by
-        choosing it, from `list_schedulable` («Nueva publicación»), «Aprobados» or «Volver
+        choosing it, from `list_schedulable` («Programar publicación»), «Aprobados» or «Volver
         a programar».
 
         An EXPIRED date (`rules.is_expired_scheduled`, by this service's clock) went

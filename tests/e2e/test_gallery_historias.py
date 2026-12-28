@@ -231,7 +231,7 @@ def test_a_vertical_video_uploaded_as_a_historia_lands_in_historias(
     app_server: str,
     tmp_path: Path,
 ) -> None:
-    """«Nueva publicación» › «Subir foto o video»: a 9:16 video comes with «Es una
+    """«Programar publicación» › «Subir foto o video»: a 9:16 video comes with «Es una
     historia» off; turned on and saved, step 2 proposes «Historia», and «Aprobados» ›
     «Historias» lists it. Nothing is scheduled (the drawer is closed on step 2)."""
     from .test_planner_own_upload import (

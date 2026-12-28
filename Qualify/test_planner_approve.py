@@ -479,7 +479,7 @@ def test_the_warning_of_a_free_design_names_a_button_of_each_screen() -> None:
     assert f"«{content_generator.NEW_VERSION_LABEL}»" in FREE_NOTE_ON_CREATE
     result = inspect.getsource(content_generator._result_view)
     assert "NEW_VERSION_LABEL" in result and "CreativeState.gen_notes" in result
-    decide = inspect.getsource(creative_pages._decision_bar_or_nothing)
+    decide = inspect.getsource(creative_pages._decision_buttons)
     assert '"Descartar"' in decide and "REGENERATE_LABEL" in decide
     assert "«Descartar»" in FREE_NOTE_ON_THE_PAGE
     assert f"«{REGENERATE_LABEL}»" in FREE_NOTE_ON_THE_PAGE

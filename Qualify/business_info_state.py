@@ -34,7 +34,7 @@ from .business_info_provider import (
     save_website,
     sells_food_of,
 )
-from .catalog_vm import return_label_for, safe_return_path
+from .catalog_vm import return_place_for, safe_return_path
 from .nav_url import back_url_script
 from .tenant import tenant_uuid
 from .ui.primitives import focus_field_script
@@ -194,7 +194,7 @@ class BusinessInfoState(rx.State):
 
     @rx.var
     def back_label(self) -> str:
-        return return_label_for(self.return_to) if self.return_to else vm.BACK_TO_BRAND
+        return return_place_for(self.return_to) if self.return_to else vm.BACK_TO_BRAND
 
     @rx.var
     def returns_to_post(self) -> bool:

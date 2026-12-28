@@ -99,7 +99,7 @@ async def test_another_business_ad_is_not_found_and_a_transient_failure_retries(
     from qualify_api.ads.results import PromotionNotFound, ResultsUnavailable
 
     def gone(*args: object) -> None:
-        raise PromotionNotFound("Esta promoción no está disponible en tu negocio.")
+        raise PromotionNotFound("Este anuncio no está disponible en tu negocio.")
 
     def busy(*args: object) -> None:
         raise ResultsUnavailable("Falta comprobar la zona horaria de la cuenta publicitaria.")

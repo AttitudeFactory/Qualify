@@ -134,13 +134,11 @@ def test_python_text_tones_and_figures_use_the_ink() -> None:
     for tone, scale in (("accent", "accent"), ("ok", "grass"), ("warn", "amber")):
         expected = rx.Var.create(f"var(--q-figure-{scale}, var(--{scale}-10))")
         assert str(T.figure_color(tone)) == str(expected), tone
-    for name, call in (
-        ("ui/primitives.py", "T.figure_color(tone)"),
-        ("components.py", "T.figure_color(tone)"),
-        ("home_page.py", 'T.figure_color("accent")'),
-        ("results_page.py", 'T.figure_color("accent")'),
-    ):
-        assert call in (_APP_ROOT / name).read_text(encoding="utf-8"), name
+    primitives = (_APP_ROOT / "ui/primitives.py").read_text(encoding="utf-8")
+    assert "T.figure_color(tone)" in primitives
+    # their figures are `stat_card`s (m-25418616), so they take its ink
+    for name in ("components.py", "home_page.py", "results_page.py"):
+        assert "stat_card(" in (_APP_ROOT / name).read_text(encoding="utf-8"), name
 
 
 def test_figures_are_step_12_in_light_and_step_10_in_dark() -> None:
