@@ -29,6 +29,10 @@ from qualify_shared.objects.gate import (
 # being silently reinterpreted as a missing object.
 _NOT_FOUND_CODES = frozenset({"NoSuchKey", "404", "NotFound"})
 
+# Unbounded callers are background work that rides out a short R2 blip; botocore 1.45's own
+# default would cut that to 3 quick tries.
+_DEFAULT_RETRIES = {"total_max_attempts": 5, "mode": "legacy"}
+
 
 class ObjectReadUnavailable(OSError):
     """An opted-in read failed in the storage transport, without vendor payload text."""
@@ -73,13 +77,16 @@ def _build_client(settings: R2Settings) -> Any:
         "region_name": settings.region_name,
         "signature_version": settings.signature_version,
     }
-    # a request path's bounds (`R2Settings.bounded`); unset, botocore's defaults stand
+    # a request path's bounds (`R2Settings.bounded`); unset, botocore's timeouts stand and
+    # `_DEFAULT_RETRIES` applies
     if settings.connect_timeout is not None:
         options["connect_timeout"] = settings.connect_timeout
     if settings.read_timeout is not None:
         options["read_timeout"] = settings.read_timeout
     if settings.total_attempts is not None:
         options["retries"] = {"total_max_attempts": settings.total_attempts, "mode": "standard"}
+    else:
+        options["retries"] = dict(_DEFAULT_RETRIES)
     return boto3.client(
         "s3",
         endpoint_url=settings.endpoint_url,
