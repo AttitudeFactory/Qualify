@@ -462,7 +462,7 @@ def _options_panel() -> rx.Component:
                     rx.button(
                         rx.cond(CreativeState.create_options_open, "Cerrar opciones", "Cambiar"),
                         on_click=CreativeState.toggle_create_options,
-                        variant="ghost",
+                        variant="soft",
                         color_scheme="gray",
                         size="2",
                         min_height="44px",
@@ -473,7 +473,7 @@ def _options_panel() -> rx.Component:
                     width="100%",
                     align="center",
                     spacing="2",
-                    display=rx.breakpoints({"0px": "flex", "900px": "none"}),
+                    class_name="q-cr-options-toggle",
                 ),
                 rx.vstack(
                     rx.heading("¿Qué creamos?", size="4", as_="h2"),
@@ -491,29 +491,24 @@ def _options_panel() -> rx.Component:
                     ),
                     spacing="0",
                     align_items="start",
-                    display=rx.breakpoints({"0px": "none", "900px": "flex"}),
+                    class_name="q-cr-options-head",
                 ),
                 # Deivid 2026-11-13 (round 9): «Producto» right above the options —
                 # on «Arma tu video» too (Deivid 2026-11-17: back here, above «Guion para
                 # grabar», as before ED-05; its «Cambiar» opens the editor's side panel)
                 rx.cond(
                     _style_blocked(),
-                    rx.box(
-                        _product_chip(),
-                        display=rx.breakpoints({"0px": "none", "900px": "block"}),
-                        width="100%",
-                    ),
+                    rx.box(_product_chip(), class_name="q-cr-product-wide", width="100%"),
                     _product_chip(),
                 ),
                 rx.box(
                     _kind_picker(),
                     id="create-kind-options",
                     width="100%",
-                    display=rx.breakpoints(
-                        {
-                            "0px": rx.cond(CreativeState.create_options_open, "block", "none"),
-                            "900px": "block",
-                        }
+                    class_name=rx.cond(
+                        CreativeState.create_options_open,
+                        "q-cr-kinds q-cr-kinds--open",
+                        "q-cr-kinds",
                     ),
                 ),
                 spacing="3",
@@ -4472,21 +4467,22 @@ def _duration_select() -> rx.Component:
 
 def _section(
     key: str,
-    title: str | rx.Var,
+    title: str | rx.Var | None,
     subtitle: str | rx.Var,
     *body: rx.Component,
     lead: rx.Component | None = None,
 ) -> rx.Component:
-    """One section: its title and help, then its fields. It is the body of its own view
-    since 2026-10-14 (the view's card frames it and the step bar numbers it); shown only
-    when the chosen kind uses it. `lead`, when given, goes above the title."""
+    """One section: its title and help, then its fields; `title` is None when the step's
+    own title already says it. It is the body of its own view since 2026-10-14 (the
+    view's card frames it and the step bar numbers it); shown only when the chosen kind
+    uses it. `lead`, when given, goes above the title."""
     return rx.cond(
         CreativeState.gen_sections.contains(key),
         rx.vstack(
             *([lead] if lead is not None else []),
             rx.vstack(
-                rx.heading(title, size="4", as_="h3"),
-                rx.text(subtitle, size="1", color=T.TEXT_MUTED),
+                *([] if title is None else [rx.heading(title, size="4", as_="h3")]),
+                rx.text(subtitle, size="2" if title is None else "1", color=T.TEXT_MUTED),
                 spacing="0",
                 align_items="start",
             ),
@@ -4914,6 +4910,12 @@ def _assist_shown() -> rx.Var[bool]:
     return wanted & ~_style_blocked()
 
 
+def _assist_idle() -> rx.Var[bool]:
+    """Nothing to suggest on this step (no context field, no counter at 0): the column
+    starts closed (§11.12-c, m-25418625)."""
+    return ~_context_field_shown() & (_any_exhausted() == "")
+
+
 def _create_assistant() -> rx.Component:
     """Crear's `assistant_panel`: the text help where the context field is, a compact
     empty state elsewhere, and «Pedir más» last when a counter is at 0."""
@@ -4931,6 +4933,7 @@ def _create_assistant() -> rx.Component:
         ),
         rx.cond(exhausted != "", ask_more_card(exhausted)),
         count=count,
+        idle=_assist_idle(),
     )
 
 
@@ -4939,7 +4942,7 @@ def _section_channel() -> rx.Component:
     # default.
     return _section(
         "channel",
-        "¿Cómo la quieres?",
+        None,  # the step is already «Cómo la quieres»
         "El formato en que sale. Ya elegimos uno por ti; cámbialo si quieres.",
         form_field(
             "Tipo de publicación",
@@ -6649,16 +6652,12 @@ def _summary_view() -> rx.Component:
     be made from, each choice with «Cambiar» back to its view, and what still keeps
     Generar from running. Generar is in its footer."""
     return rx.vstack(
-        rx.vstack(
-            rx.heading("Revisa y crea", size="4", as_="h3"),
-            rx.text(
-                "Revisa lo que vamos a crear. Crear no publica nada: después la revisas y tú "
-                "decides si sale.",
-                size="1",
-                color=T.TEXT_MUTED,
-            ),
-            spacing="0",
-            align_items="start",
+        # no heading: the step is already «Revisa y crea»
+        rx.text(
+            "Revisa lo que vamos a crear. Crear no publica nada: después la revisas y tú "
+            "decides si sale.",
+            size="2",
+            color=T.TEXT_MUTED,
         ),
         rx.cond(
             CreativeState.gen_problem != "",
@@ -7500,21 +7499,24 @@ def _result_view() -> rx.Component:
 
 
 def _flag(icon: str, text: str, button: rx.Component) -> rx.Component:
-    """A small warning with its one button: beside the text, below it on a phone."""
-    return rx.flex(
-        rx.hstack(
-            rx.icon(icon, size=T.ICON_SM, color=T.tone_color("warn", 11), flex_shrink="0"),
-            rx.text(text, size="2", color=T.tone_color("warn", 11), flex="1"),
-            spacing="3",
-            align="center",
-            flex="1",
-            min_width="0",
+    """A small warning with its one button: beside the text, below it when its box is
+    narrow (`.q-cr-flag`, a container)."""
+    return rx.box(
+        rx.flex(
+            rx.hstack(
+                rx.icon(icon, size=T.ICON_SM, color=T.tone_color("warn", 11), flex_shrink="0"),
+                rx.text(text, size="2", color=T.tone_color("warn", 11), flex="1"),
+                spacing="3",
+                align="center",
+                flex="1",
+                min_width="0",
+            ),
+            button,
+            class_name="q-cr-flag-row",
+            gap="0.75rem",
+            width="100%",
         ),
-        button,
-        direction={"initial": "column", "sm": "row"},
-        align=rx.breakpoints(initial="start", sm="center"),
-        gap="0.75rem",
-        width="100%",
+        class_name="q-cr-flag",
         padding="0.6rem 0.85rem",
         background=T.tone_color("warn", 2),
         border=f"1px solid {T.tone_color('warn', 6)}",
@@ -7569,12 +7571,16 @@ def _generator_body() -> rx.Component:
     return rx.cond(
         CreativeState.create_loading | ~CreativeState.create_entered,
         card(_loading_view("Cargando el generador"), width="100%"),
+        # the size container both layouts measure (assets/qualify-creative.css)
         rx.box(
-            _options_panel(),
-            _workspace(CreativeState.readiness),
-            class_name="q-cr-layout",
-            width="100%",
-            flex="1",
+            rx.box(
+                _options_panel(),
+                _workspace(CreativeState.readiness),
+                class_name="q-cr-layout",
+                width="100%",
+                flex="1",
+            ),
+            class_name="q-cr-host",
         ),
     )
 
@@ -7605,12 +7611,12 @@ def _generator_frame() -> rx.Component:
                 back_label=CreativeState.create_back_label,
                 on_exit=CreativeState.exit_create,
                 below=rx.cond(CreativeState.generator_view != "result", _view_steps()),
-                tools=rx.cond(_assist_shown(), assistant_toggle()),
+                tools=rx.cond(_assist_shown(), assistant_toggle(idle=_assist_idle())),
             ),
             page_header(
                 "Crear publicación",
                 "Elige qué quieres crear.",
-                rx.cond(_assist_shown(), assistant_toggle()),
+                rx.cond(_assist_shown(), assistant_toggle(idle=_assist_idle())),
                 kicker=rx.cond(
                     (CreativeState.gen_mode == "variations") & VariationsState.has_set,
                     back_link("Tus grupos", on_click=VariationsState.close_set),

@@ -391,6 +391,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | revisor | review-agent | m-25418610 review, two passes | success | model=opus; design=none; escalated=no; no blockers, stale guide text and a weak test fixed |
 | 2026-12-27 | ux-designer | qualify-ux | m-25418610 pre-PR review, unreached links seen in isolation | success | model=opus; design=none; escalated=no; no defect of the change, 4 older issues |
 | 2026-12-27 | programador | skills | m-25419973 the Seedance estimate counts the minimum tokens BytePlus bills when a task has video input, tests, docs | success | model=sonnet; design=none; escalated=no; no paid call |
+| 2026-12-27 | creative-engineer | skills | m-25419928 backend: a paid final whose file could not be brought is resumed on the same task until its deadline, a submission in doubt gives its seconds back at 20 min, and a retry says what it did; tests, ADR 41 | success | model=opus; design=approved plan; escalated=no; no migration; db tests on a temp base with a fake vendor |
 | 2026-12-26 | reflex-ui-engineer | reflex-docs, qualify-copy-es, qualify-ux | m-25367364 shared «Mejorar con IA» card for Clip texts, not wired to any screen yet (first half of PR 1) | success | model=sonnet; design=none; escalated=no; 0 paid calls (suggester faked); the state is a mixin so the logout registry stays untouched until wiring |
 | 2026-12-27 | programador | qualify-context, reflex-docs, qualify-copy-es, qualify-ux | m-25367364 wire the «Mejorar con IA» card under a Clip's publication caption, behind the switch (PR 1) | success | model=sonnet; design=none; escalated=no; 0 paid calls (suggester faked), no server, nothing seen in a browser; `pytest -n` fails to collect on the app tests, run serially |
 | 2026-12-27 | programador | skills | m-25418564 new hand-written measures moved to tokens for the design debt guard, caps lowered | success | model=sonnet; design=none; escalated=no; same px |
@@ -405,6 +406,12 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | ux-designer | qualify-ux | m-25418618 pre-PR UX review | success | model=opus; design=none; escalated=no; found an emptied week that said it was free |
 | 2026-12-27 | revisor | review-agent | m-25418618 re-review of the fixes | success | model=opus; design=none; escalated=no; 4 minor |
 | 2026-12-27 | revisor | review-agent | m-25418618 narrow review of the last fix | success | model=opus; design=none; escalated=no; no findings |
+| 2026-12-27 | lector | skills | m-25419953 read of the chat states, reply box and list row | success | model=haiku; design=none; escalated=no; |
+| 2026-12-27 | tickets | meegle-ticket | m-25419953 duplicate search and ticket work | success | model=haiku; design=none; escalated=no; |
+| 2026-12-27 | general-purpose | qualify-dev-env | m-25419953 local reproduction of the lost reply on both channels | success | model=sonnet; design=none; escalated=no; |
+| 2026-12-27 | programador | qualify-reflex | m-25419953 unsent reply kept per chat, both channels, plus the review rounds | success | model=sonnet; design=coordinator; escalated=no; several hand-backs were empty or refused by the tool and had to be asked for again |
+| 2026-12-27 | revisor | review-agent | m-25419953 review of the change and re-reviews up to 80f158dbb | success | model=opus; design=none; escalated=no; each fix round brought a narrower finding; the last fix (0206947d7) was read by the main thread only |
+| 2026-12-27 | ux-designer | qualify-ux | m-25419953 UX review in the running app, 375 and 1280 | success | model=opus; design=none; escalated=no; 8 suggestions, 2 left pending |
 | 2026-12-28 | programador | qualify-reflex | m-25418611 one `tab_strip` for three screens | success | model=sonnet; design=none; escalated=no; caps could not drop: the copies held no counted sizes |
 | 2026-12-28 | revisor | review-agent | m-25418611 pre-PR review, first pass | success | model=opus; design=none; escalated=no; its question uncovered tabs cut off at 768–884 px |
 | 2026-12-28 | revisor | review-agent | m-25418611 re-review of the column-width fix | success | model=opus; design=none; escalated=no; 2 minor fixed |
@@ -414,12 +421,19 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | ux-designer | qualify-ux | m-25418613 pre-PR UX review | success | model=opus; design=none; escalated=no; 3 suggestions, 2 applied |
 | 2026-12-28 | revisor | review-agent | m-25418613 re-review of the fixes, two rounds | success | model=opus; design=none; escalated=no; found the ad offer loop, then no findings |
 | 2026-12-28 | revisor | review-agent | m-25418611 re-review after merging main (PR 1135, PR 1228) | success | model=opus; design=none; escalated=no; no findings |
+| 2026-12-28 | programador | qualify-reflex | m-25419953 «Sin enviar» on the chat row, and tests on Reflex 0.12.1 | partial | model=sonnet; design=none; escalated=no; code done; ran the whole e2e suite instead of six files, one run hit another session's app through a shared port, and its report left out two intermittent failures |
 | 2026-12-28 | programador | qualify-reflex | m-25418614 reading column for forms, settings and steps, then the review fixes | success | model=sonnet; design=none; escalated=no; two rounds |
 | 2026-12-28 | revisor | review-agent | m-25418614 pre-PR review and two re-reviews | success | model=opus; design=none; escalated=no; 3 should-fix and 9 nits, all applied |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418614 pre-PR UX review | success | model=opus; design=none; escalated=no; 5 suggestions, 2 applied and 1 in part; closed early, some steps not reached |
+| 2026-12-28 | general-purpose | qualify-dev-env | m-25419953 offline suite, lint, compile and architecture guard on the merged branch | success | model=sonnet; design=none; escalated=no; |
+| 2026-12-28 | ux-designer | qualify-ux | m-25419953 UX review of the «Sin enviar» row | success | model=opus; design=none; escalated=no; 2 suggestions, both applied |
+| 2026-12-28 | revisor | review-agent | m-25419953 review of the final diff after two merges | success | model=opus; design=none; escalated=no; found the row could not be cleared once the 24 h window closed |
+| 2026-12-28 | programador | qualify-reflex | m-25419953 row shown only when certain and reachable | success | model=sonnet; design=none; escalated=no; |
 | 2026-12-28 | programador | qualify-reflex | m-25418615 | partial | model=sonnet; design=none; escalated=no; notices, retry and refresh pieces across the named screens; the lead closed leftovers (untitled filters, second actions) |
 | 2026-12-28 | revisor | review-agent | m-25418615 | success | model=opus; design=none; escalated=no; 1 important (failed replies read shown as an empty queue) + 4 minor |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418615 | success | model=opus; design=none; escalated=no; 8 suggestions, 5 applied |
+| 2026-12-28 | revisor | review-agent | m-25419953 re-review of the row fix | success | model=opus; design=none; escalated=no; no blockers, 2 nits left as known limits |
+| 2026-12-28 | general-purpose | qualify-dev-env | m-25419953 layout failure compared with main, browser and offline suites | success | model=sonnet; design=none; escalated=no; same failure on main |
 | 2026-12-28 | lector | read | m-25418616 | success | model=haiku; design=none; escalated=no; mapped every figure and «datum + Cambiar» row before the change |
 | 2026-12-28 | programador | qualify-reflex | m-25418616 | success | model=sonnet; design=none; escalated=no; pieces, migration and review fixes in two briefs; the lead fixed a 7 px hit-area overlap found by measuring |
 | 2026-12-28 | revisor | review-agent | m-25418616 | success | model=opus; design=none; escalated=no; 2 should-fix (stale e2e locators, faint neutral figures), 3 nits |
@@ -457,3 +471,11 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25434572 «Botones», its X and the added buttons keep the first press with the suggestions sheet open, with browser tests | success | model=sonnet; design=none; escalated=no; two rounds, the second because the first fix moved the lost press to the panel's X |
 | 2026-12-28 | revisor | review-agent | m-25434572 review, two passes | success | model=opus; design=none; escalated=no; its question uncovered the lost press on the panel's X |
 | 2026-12-28 | ux-designer | qualify-ux | m-25434572 pre-PR UX review on three phone sizes | success | model=opus; design=none; escalated=no; no defect of the change, 6 suggestions left pending |
+| 2026-12-28 | programador | qualify-reflex | m-25418625 | success | model=sonnet; design=none; escalated=no; CONS-23 layout by container, idle help panel, tests |
+| 2026-12-28 | revisor | review-agent | m-25418625 | success | model=opus; design=none; escalated=no; 2 nits fixed, 1 question left to the founder |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418625 | success | model=opus; design=none; escalated=no; 4 suggestions, 2 applied |
+| 2026-12-28 | programador | qualify-reflex | m-25418626 | success | model=sonnet; design=none; escalated=no; CONS-24 story title, help line and single @ |
+| 2026-12-28 | revisor | review-agent | m-25418626 | success | model=opus; design=none; escalated=no; plural title for several stories, fixed |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418626 | success | model=opus; design=none; escalated=no; story title lingered from the menu, fixed; steps 2-3 from code |
+| 2026-12-27 | creative-engineer | skills | m-25419928 review fixes: approving again never orders a paid final twice, a tap never gives back one the vendor has, three 404 in a row before it is lost, tests with their own vendor slots, ADR 41 | success | model=opus; design=none; escalated=no; no migration; db tests on a temp base with a fake vendor |
+| 2026-12-28 | creative-engineer | skills | m-25419928 second review: the approved Clip edit cases and a screen double follow the final recovery rule, ADR 41 wording | success | model=opus; design=none; escalated=no; tests and docs only |
