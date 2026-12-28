@@ -119,6 +119,7 @@ from .planner_vm import (
     week_label,
 )
 from .promotion_unpublished_provider import story_ad_offers
+from .publish_wizard_vm import account_handle
 from .r2_media import is_r2_key, issue_view_path
 from .story_mark_vm import next_live_event, scheduled_event_href
 
@@ -256,7 +257,7 @@ def _connection_index(
     index: dict[str, tuple[str, str]] = {}
     active: list[ConnectionChoiceVM] = []
     for connection in connections_for(tenant_id):
-        label = f"@{connection.external_username}" if connection.external_username else "Cuenta"
+        label = account_handle(connection.external_username or "") or "Cuenta"
         index[connection.id] = (connection.platform, label)
         if connection.status == "active":
             compatible = connection.platform in SCHEDULABLE_PLATFORMS

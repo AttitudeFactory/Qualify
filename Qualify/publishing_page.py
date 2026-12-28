@@ -413,6 +413,7 @@ def _leftover_callout() -> rx.Component:
 def _what_step() -> rx.Component:
     return _step_panel(
         STEP_WHAT,
+        rx.cond(P.step_help != "", _muted(P.step_help), rx.fragment()),
         _leftover_callout(),
         _accounts_notice(solid=P.file_count == 0, compact=True),
         _gallery_zone(),
