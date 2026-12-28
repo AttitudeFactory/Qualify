@@ -656,13 +656,16 @@ def _messages() -> rx.Component:
 #: m-25434955: «Nuevo botón» hands its text to the state 300 ms after the last key, or on blur.
 #: Blurring in the click's capture queues that text ahead of the submit; the focus goes straight
 #: back, to write the next one. Not on the click Enter makes on its own (`detail` 0): the field
-#: has handed its text over and keeps the focus.
+#: has handed its text over and keeps the focus. Either way the name stays selected until the
+#: server clears it, so the next one typed meanwhile replaces it instead of being appended.
 _FLUSH_NEW_BUTTON = """(event) => {
   const field = document.activeElement;
-  if (event.detail && field?.matches("input") && event.currentTarget.form?.contains(field)) {
+  if (!field?.matches("input") || !event.currentTarget.form?.contains(field)) return;
+  if (event.detail) {
     field.blur();
     field.focus();
   }
+  field.select();
 }"""
 
 
@@ -725,6 +728,7 @@ def _recording() -> rx.Component:
                 rx.icon("x", size=T.ICON_SM),
                 "Cancelar",
                 on_click=S.cancel_recording,
+                on_mouse_down=rx.prevent_default,  # m-25434955
                 variant="soft",
                 size="2",
                 type="button",
@@ -735,6 +739,7 @@ def _recording() -> rx.Component:
                 rx.icon("check", size=T.ICON_SM),
                 "Listo",
                 on_click=S.stop_recording,
+                on_mouse_down=rx.prevent_default,  # m-25434955
                 loading=S.receiving_voice,
                 variant="soft",
                 size="2",

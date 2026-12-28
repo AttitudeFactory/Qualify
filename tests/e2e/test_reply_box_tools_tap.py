@@ -398,3 +398,95 @@ def test_two_buttons_are_added_in_a_row(chats_page) -> None:  # noqa: ANN001
 @pytest.mark.browser_context_args(has_touch=True, is_mobile=True)
 def test_two_buttons_are_added_in_a_row_on_touch(chats_page) -> None:  # noqa: ANN001
     _check_two_in_a_row(chats_page, touch=True)
+
+
+# --- «Cancelar» / «Listo» with the keyboard up in «Nuevo botón» ----------------------------
+
+
+def _check_recording_from_the_panel(page, *, touch: bool) -> None:  # noqa: ANN001
+    page.add_init_script(_FAKE_MICROPHONE)
+    chip = page.locator(".q-chat-thread .q-conv-attach")
+    recording = page.locator(".q-chat-thread .q-conv-recording")
+    failures: list[str] = []
+    for width, height in _SIZES:
+        page.set_viewport_size({"width": width, "height": height})
+        for label in ("Listo", "Cancelar"):
+            _open(page, _instagram(page._qualify_e2e_chats, "instagram_open"))
+            _sheet(page, open_=True)
+            page.locator(".q-chat-thread .q-reply-row textarea").fill(_TEXT)
+            new = page.get_by_role("textbox", name="Nuevo botón")
+            page.wait_for_timeout(600)
+            if not new.count():
+                new = _buttons_panel(page)
+            new.click()
+            page.wait_for_timeout(600)
+            _press(page, _tool(page, "Nota de voz"), touch=touch)
+            expect(recording).to_be_visible()
+            page.wait_for_timeout(1_000)  # something to have recorded
+            focus = page.evaluate("document.activeElement.getAttribute('aria-label')")
+            button = page.locator(".q-conv-recording button", has_text=label)
+            _press(page, button, touch=touch)
+            try:
+                expect(recording).to_have_count(0, timeout=15_000)
+            except AssertionError:
+                failures.append(f"{width}x{height}: «{label}» lost the press (focus {focus})")
+                button.dispatch_event("click")
+                expect(recording).to_have_count(0, timeout=15_000)
+            page.wait_for_timeout(1_000)
+            if label == "Listo":  # the note is attached, not sent
+                expect(chip).to_be_visible(timeout=30_000)
+                chip.get_by_role("button", name="Quitar el adjunto").dispatch_event("click")
+            expect(chip).to_have_count(0)
+    assert not failures, "\n".join(failures)
+
+
+def test_a_press_ends_a_recording_with_the_keyboard_in_the_panel(chats_page) -> None:  # noqa: ANN001
+    _check_recording_from_the_panel(chats_page, touch=False)
+
+
+@pytest.mark.browser_context_args(has_touch=True, is_mobile=True)
+def test_a_tap_ends_a_recording_with_the_keyboard_in_the_panel(chats_page) -> None:  # noqa: ANN001
+    _check_recording_from_the_panel(chats_page, touch=True)
+
+
+# --- the next name typed before the server answers «Agregar» -------------------------------
+
+#: The state socket's replies arrive `window.__slow` ms late, in order.
+_SLOW_SERVER = """
+window.__slow = 0;
+const own = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage');
+Object.defineProperty(WebSocket.prototype, 'onmessage', {
+  configurable: true,
+  get() { return own.get.call(this); },
+  set(handler) {
+    own.set.call(this, handler && ((event) => window.__slow
+      ? setTimeout(() => handler.call(this, event), window.__slow)
+      : handler.call(this, event)));
+  },
+});
+"""
+
+
+@pytest.mark.parametrize("how", ["press", "enter"])
+def test_the_next_name_does_not_join_the_one_just_added(chats_page, how: str) -> None:  # noqa: ANN001
+    page = chats_page
+    page.add_init_script(_SLOW_SERVER)
+    page.set_viewport_size({"width": 390, "height": 844})
+    _open(page, _instagram(page._qualify_e2e_chats, "instagram_open"))
+    _sheet(page, open_=False)
+    new = _buttons_panel(page)
+    add = page.locator(".q-chat-thread form button[type=submit]", has_text="Agregar")
+    chips = page.locator(".q-chat-thread [aria-label='Quitar este botón']")
+    add.scroll_into_view_if_needed()
+    new.click()
+    new.press_sequentially("Pedir")
+    page.wait_for_timeout(900)
+    page.evaluate("window.__slow = 1500")
+    add.click() if how == "press" else new.press("Enter")
+    page.wait_for_timeout(80)
+    page.keyboard.type("Precios", delay=50)
+    page.wait_for_timeout(6_000)
+    expect(new).to_have_value("Precios")
+    expect(chips).to_have_count(1)
+    page.evaluate("window.__slow = 0")
+    _remove_added(page)
