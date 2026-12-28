@@ -81,7 +81,9 @@ from .planner_upload_vm import (
     SAVING_WAIT_TEXT,
     STORY_MARK_LATER_TEXT,
     TOO_MANY_TEXT,
+    UPLOAD_BUSY_REASON,
     UPLOAD_FAILED_TEXT,
+    UPLOAD_MISSING_REASON,
     VIDEO,
     VIDEO_CONTENT_TYPES,
     VIEW_TITLE_ID,
@@ -251,7 +253,7 @@ def _spooled_size(upload: Any) -> int:
     return int(size)
 
 
-_POST_REQUIRED = "Elige al menos una publicación lista para salir."
+_POST_REQUIRED = "Elige al menos una publicación."
 
 MODE_ASSIGN = "assign"
 UNSCHEDULED_OPEN = "open"
@@ -850,7 +852,7 @@ class PlannerState(rx.State):
     @rx.var
     def form_step_error(self) -> str:
         """Why the current step cannot be left yet ("" when it can): the one message the
-        «Continuar» button is disabled over."""
+        «Siguiente» button is disabled over."""
         if self.form_step == STEP_POST:
             return "" if self.plan_items else _POST_REQUIRED
         if self.form_step == STEP_WHEN:
@@ -865,6 +867,14 @@ class PlannerState(rx.State):
     @rx.var
     def form_can_advance(self) -> bool:
         return self.form_step_error == "" and self.form_step < STEP_LAST
+
+    @rx.var
+    def form_foot_note(self) -> str:
+        """What the foot says by «Siguiente»: why it is off, else on «Contenido» how many
+        are chosen."""
+        if self.form_step == STEP_POST:
+            return self.form_step_error or self.form_selection_label
+        return self.form_step_error
 
     @rx.var
     def form_is_last_step(self) -> bool:
@@ -2046,6 +2056,14 @@ class PlannerState(rx.State):
         )
 
     # «Subir historia» in «Aprobados» (m-25040496, founder 2026-11-17) ---------------
+
+    @rx.var
+    def own_upload_foot_note(self) -> str:
+        """Why the upload's «Guardar y continuar» is off ("" when it can be pressed): the
+        button is disabled exactly while this says something."""
+        if self.own_upload_busy:
+            return UPLOAD_BUSY_REASON
+        return "" if self.own_upload_key else UPLOAD_MISSING_REASON
 
     @rx.var
     def story_upload_too_long(self) -> bool:

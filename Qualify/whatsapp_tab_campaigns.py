@@ -32,7 +32,7 @@ from .ui import (
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
-from .ui.steps import step_progress
+from .ui.steps import REASON_ID_DRAWER, reason_region, step_progress
 from .whatsapp_campaigns_state import _NO_SESSION
 from .whatsapp_campaigns_state import WhatsAppCampaignsState as S
 from .whatsapp_campaigns_vm import (
@@ -657,10 +657,10 @@ def _step_review() -> rx.Component:
 def _wizard_footer() -> rx.Component:
     return rx.vstack(
         rx.cond(S.w_error != "", tone_banner(S.w_error, S.w_error_tone), rx.fragment()),
-        rx.cond(
-            (S.step < STEP_REVIEW) & (S.step_problem != ""),
-            rx.text(S.step_problem, size="1", color=T.TEXT_MUTED),
-            rx.fragment(),
+        reason_region(
+            rx.cond(S.step < STEP_REVIEW, S.step_problem, ""),
+            reason_id=REASON_ID_DRAWER,
+            class_name="q-live-reason",
         ),
         rx.hstack(
             rx.cond(
@@ -694,6 +694,7 @@ def _wizard_footer() -> rx.Component:
                     on_click=S.next_step,
                     loading=S.w_busy,
                     disabled=S.step_problem != "",
+                    aria_describedby=REASON_ID_DRAWER,
                     size="3",
                     **_TAP,
                 ),

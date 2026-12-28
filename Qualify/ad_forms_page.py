@@ -280,6 +280,16 @@ def _review() -> rx.Component:
     )
 
 
+def _publish_reason() -> rx.Var[str]:
+    """Why «Crear formulario en Meta» is off once saved: what `can_publish` waits from
+    the owner (busy and loading show on their own)."""
+    return rx.cond(
+        ~S.publish_consent & ~S.busy & ~S.loading,
+        "Marca la casilla de arriba para crear el formulario.",
+        "",
+    )
+
+
 def _editor() -> rx.Component:
     locked = (S.selected.id != "") & ~S.selected.editable
     footer = rx.cond(
@@ -302,6 +312,7 @@ def _editor() -> rx.Component:
                     on_back=S.back_step,
                     primary_disabled=~S.can_publish,
                     primary_busy=S.busy,
+                    reason=_publish_reason(),
                 ),
                 step_foot(
                     "Guardar borrador",
@@ -317,7 +328,7 @@ def _editor() -> rx.Component:
                 step=S.step,
                 on_primary=S.next_step,
                 on_back=S.back_step,
-                primary_disabled=S.busy,
+                primary_loading=S.busy,
             ),
         ),
     )

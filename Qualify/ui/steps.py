@@ -196,6 +196,29 @@ def step_head(
 # ---------------------------------------------------------------------------------------
 
 
+REASON_ID_PAGE = "q-step-reason-page"
+REASON_ID_DRAWER = "q-step-reason-drawer"
+"""Ids of the reason why the primary is off; the button points at it with
+`aria-describedby`. Two, because a drawer's foot can sit over a page's."""
+
+
+def reason_region(
+    reason: str | rx.Var, *, reason_id: str, class_name: str = "q-step-reason"
+) -> rx.Component:
+    """Why the primary is off, as a polite live region. It only announces when it is
+    already there before its text changes: render it always, with "" when there is
+    nothing to say (`:empty` in assets/qualify.css takes it out of the layout)."""
+    return rx.text(
+        reason,
+        size="1",
+        color=T.TEXT_MUTED,
+        class_name=class_name,
+        id=reason_id,
+        role="status",
+        aria_live="polite",
+    )
+
+
 def step_foot(
     primary_label: str | rx.Var | None,
     *,
@@ -214,10 +237,12 @@ def step_foot(
     """The frame's fixed foot. «Atrás» (``on_back``: back one step, keeping what was
     written) is never rendered on step 1. The primary button carries the caller's verb
     («Siguiente»; on the last step who acts and what happens, N13). ``reason`` is why
-    the step is not valid yet, read next to the button (§5.8) — pass "" or None when it
-    is. «Seguir después» (``on_later``: save and go to Inicio, N2) is a ghost button.
-    ``in_drawer`` renders it for a drawer's ``footer`` (the drawer's foot is already
-    fixed) instead of the page's island.
+    the step is not valid yet, read next to the button (§5.8) and announced
+    (`reason_region`, the button's `aria-describedby`) — pass "" when it is, and always
+    pass it with ``primary_disabled``. A Var keeps the region mounted while its text is
+    empty; None or a static "" renders none. «Seguir después» (``on_later``: save and go
+    to Inicio, N2) is a ghost button. ``in_drawer`` renders it for a drawer's ``footer``
+    (the drawer's foot is already fixed) instead of the page's island.
 
     ``primary_label=None`` leaves the primary out, for a step whose way forward is in
     its body (Tu marca's «Tus redes»: the network buttons read the profile and move
@@ -237,6 +262,9 @@ def step_foot(
     ``phone_later`` (label, event): on a phone, the step's second action takes the place of
     «Seguir después», which stays on a desktop. The caller's copy of that action in the body
     carries ``q-step-wide`` (hidden on a phone); leaving is the head's «‹ destino»."""
+    reason_id = REASON_ID_DRAWER if in_drawer else REASON_ID_PAGE
+    has_reason = isinstance(reason, rx.Var) or bool(reason)
+    described = {"aria_describedby": reason_id} if has_reason else {}
     back_button = rx.button(
         BACK_LABEL,
         variant="soft",
@@ -266,6 +294,7 @@ def step_foot(
             aria_disabled=primary_disabled,
             loading=primary_loading,
             class_name="q-step-primary",
+            **described,
         )
         if primary_busy is None
         else rx.button(
@@ -278,6 +307,7 @@ def step_foot(
             aria_busy=primary_busy,
             loading=~primary_busy & primary_loading,
             class_name="q-step-primary",
+            **described,
         )
     )
 
@@ -300,9 +330,8 @@ def step_foot(
     cells: list[rx.Component] = []
     if back is not None:
         cells.append(back)
-    if reason is not None:
-        why = rx.text(reason, size="1", color=T.TEXT_MUTED, class_name="q-step-reason")
-        cells.append(rx.cond(reason, why) if isinstance(reason, rx.Var) else why)
+    if has_reason:
+        cells.append(reason_region(reason, reason_id=reason_id))
     cells.extend(later)
     if primary is not None:
         cells.append(primary)

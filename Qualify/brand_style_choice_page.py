@@ -908,6 +908,11 @@ def _product_body() -> rx.Component:
     )
 
 
+def _photo_reason() -> rx.Var[str]:
+    """Why the foot waits for `photo_ready` ("" once it loaded, or while busy)."""
+    return rx.cond(~S.photo_ready & ~S.busy, "Espera a que cargue la foto.", "")
+
+
 def _steps() -> rx.Component:
     """One question at a time, in the app's step frame."""
     later = rx.redirect(vm.HOME_ROUTE)
@@ -978,6 +983,7 @@ def _steps() -> rx.Component:
                     S.confirm_photo(S.photo.media_id, S.photo.cut_id, S.seen),
                     primary_disabled=~S.photo_ready,
                     primary_loading=S.busy,
+                    reason=_photo_reason(),
                     phone_later=(vm.OTHER_PHOTO, S.other_photo),
                 ),
             ),
@@ -987,6 +993,7 @@ def _steps() -> rx.Component:
                     vm.USE_PHOTO,
                     S.use_photo,
                     primary_disabled=~S.photo_ready,
+                    reason=_photo_reason(),
                     phone_later=(vm.PICK_AGAIN, S.other_photo),
                 ),
             ),

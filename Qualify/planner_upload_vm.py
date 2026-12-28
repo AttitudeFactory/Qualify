@@ -95,6 +95,9 @@ SAVE_FAILED_TEXT = "No pudimos guardar tu publicación. Toca «Guardar y continu
 NOT_LISTED_TEXT = "Guardamos tu publicación, pero todavía no aparece en la lista."
 #: Reads the candidates again (same file, same piece — never a second one).
 SHOW_AGAIN = "Mostrarla otra vez"
+#: Why the foot's «Guardar y continuar» is off (m-25418619).
+UPLOAD_BUSY_REASON = "Espera a que termine de subir tu archivo."
+UPLOAD_MISSING_REASON = "Sube una foto o un video para seguir."
 #: A file picked while «Guardar y continuar» runs (the zone is disabled then; a browser
 #: can still send one).
 SAVING_WAIT_TEXT = "Espera a que terminemos de guardar tu publicación."

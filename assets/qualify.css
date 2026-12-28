@@ -1012,11 +1012,23 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+/* The reason is a live region, mounted even with nothing to say (m-25418619): empty, it
+   leaves the flow and takes no room. Not `display: none`, which would unmount it for a
+   screen reader. */
+.q-step-reason:empty,
+.q-live-reason:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 /* m-24993023: a reason gets its own row, above the buttons and as wide as the foot. In
    the old one-row layout a narrow panel squeezed its column to nothing and the text
    spilled over «Atrás». Desktop only: the phone layout below already stacks it. */
 @media (min-width: 641px) {
-  .q-step-foot:has(> .q-step-reason) {
+  .q-step-foot:has(> .q-step-reason:not(:empty)) {
     grid-template-areas:
       "reason reason reason reason"
       "back . later primary";
@@ -1098,7 +1110,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-step-slot { container: q-step-slot / inline-size; }
 @container q-step-slot (max-width: 480px) {
   .q-step-foot,
-  .q-step-foot:has(> .q-step-reason) {
+  .q-step-foot:has(> .q-step-reason:not(:empty)) {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
       "reason reason"
@@ -1140,7 +1152,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   /* m-24973636: a frame kept mounted but hidden under another face (`.q-step-frame-off`)
      is not a wizard on screen: the bottom bar stays. */
   .q-ground:has(.q-step-frame):not(:has(.q-step-frame-off)) { --q-bottom-bar-h: 114px; }
-  .q-ground:has(.q-step-frame .q-step-reason):not(:has(.q-step-frame-off)) { --q-bottom-bar-h: 132px; }
+  .q-ground:has(.q-step-frame .q-step-reason:not(:empty)):not(:has(.q-step-frame-off)) { --q-bottom-bar-h: 132px; }
   .q-ground:has(.q-step-frame):not(:has(.q-step-frame-off)) .q-bottom-bar { display: none; }
   .q-step-slot {
     position: fixed;

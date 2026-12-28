@@ -9,6 +9,7 @@ adds no backdrop-filter.
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 from pathlib import Path
@@ -372,7 +373,7 @@ def test_a_reason_gets_its_own_row_on_a_desktop() -> None:
     """The one-row foot squeezed the reason's column to nothing in a narrow panel and
     its text spilled over «Atrás»: with a reason, the buttons go on their own row."""
     desktop = _CSS.split("@media (min-width: 641px) {", 1)[1].split("\n}", 1)[0]
-    areas = _rule(".q-step-foot:has(> .q-step-reason)", desktop)
+    areas = _rule(".q-step-foot:has(> .q-step-reason:not(:empty))", desktop)
     assert '"reason reason reason reason"' in areas and '"back . later primary"' in areas
     reason = _rule(".q-step-reason")
     assert "min-width: 0" in reason and "overflow-wrap: anywhere" in reason
@@ -381,7 +382,7 @@ def test_a_reason_gets_its_own_row_on_a_desktop() -> None:
 def test_a_narrow_panel_stacks_the_foot_like_a_phone() -> None:
     assert ".q-step-slot { container: q-step-slot / inline-size; }" in _CSS
     narrow = _CSS.split("@container q-step-slot (max-width: 480px) {", 1)[1].split("\n}", 1)[0]
-    areas = _rule(".q-step-foot,\n  .q-step-foot:has(> .q-step-reason)", narrow)
+    areas = _rule(".q-step-foot,\n  .q-step-foot:has(> .q-step-reason:not(:empty))", narrow)
     assert '"reason reason"' in areas and '"back primary"' in areas and '"later later"' in areas
     assert "min-width: 0; width: 100%" in _rule(".q-step-primary", narrow)
     assert "min-height: 40px" in _rule(".q-step-later", narrow)  # as on a phone
@@ -463,3 +464,146 @@ def test_theme_toggle_is_a_thumb_target_and_never_squeezed_on_a_phone() -> None:
     assert ".rt-IconButton.q-theme-toggle { min-width: 44px; min-height: 44px; margin: 0; }" in _CSS
     assert ".q-step-head-end { flex-shrink: 0; margin-left: auto; }" in _CSS
     assert ".q-back > span { overflow: hidden; text-overflow: ellipsis; }" in _CSS
+
+
+# ---------------------------------------------------------------------------------------
+# m-25418619: a disabled primary always says why, announced
+# ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("in_drawer", "reason_id"),
+    [(False, steps.REASON_ID_PAGE), (True, steps.REASON_ID_DRAWER)],
+)
+def test_the_reason_is_a_live_region_the_button_points_at(in_drawer: bool, reason_id: str) -> None:
+    class _Why(rx.State):
+        why: str = ""
+
+    for primary_busy in (None, _Demo.n == 2):
+        rendered = str(
+            steps.step_foot(
+                "Siguiente",
+                step=1,
+                on_primary=rx.console_log("n"),
+                primary_disabled=_Why.why != "",
+                primary_busy=primary_busy,
+                reason=_Why.why,
+                in_drawer=in_drawer,
+            ).render()
+        )
+        assert f'id:"{reason_id}"' in rendered
+        assert 'role:"status"' in rendered and '"aria-live":"polite"' in rendered
+        assert f'"aria-describedby":"{reason_id}"' in rendered
+        # Always mounted, so the text that arrives later is announced.
+        assert "q-step-reason" in rendered and "?(jsx(RadixThemesText" not in rendered
+    assert steps.REASON_ID_PAGE != steps.REASON_ID_DRAWER
+
+
+def test_a_foot_without_a_reason_renders_no_region() -> None:
+    for reason in (None, ""):
+        rendered = str(
+            steps.step_foot(
+                "Siguiente", step=1, on_primary=rx.console_log("n"), reason=reason
+            ).render()
+        )
+        assert "q-step-reason" not in rendered and "aria-describedby" not in rendered
+
+
+def test_an_empty_reason_takes_no_room_and_stays_mounted() -> None:
+    empty = _rule(".q-step-reason:empty,\n.q-live-reason:empty")
+    assert "position: absolute" in empty and "display: none" not in empty
+    # Every rule that makes room for a reason asks for one with text.
+    css = re.sub(r"/\*.*?\*/", "", _CSS, flags=re.S)
+    selectors = re.findall(r":has\([^{},]*\.q-step-reason(?::not\(:empty\))?\)", css)
+    assert len(selectors) == 3
+    assert all(".q-step-reason:not(:empty)" in selector for selector in selectors)
+
+
+#: Disabled primaries with no `reason`, as (module, label): each is busy-only, or the screen
+#: itself says why next to the foot.
+_NO_REASON: set[tuple[str, str]] = {
+    # busy only: `primary_busy` shows it
+    ("ad_forms_page.py", "'Guardar borrador'"),
+    # busy, or a save conflict / nothing new to publish, each told by a callout in the body
+    ("whatsapp_form_ui.py", "vm.NEXT_TEST"),
+    ("whatsapp_form_ui.py", "vm.NEXT_PUBLISH"),
+    ("whatsapp_form_ui.py", "vm.PUBLISH_BUTTON"),
+    # the unticked confirmation and the failed checks sit in the body, above the button
+    ("promotion_page.py", "S.charge_button"),
+}
+
+
+def _passes_props_on(node: ast.FunctionDef) -> bool:
+    """A local wrapper: its `**props` go on to `step_foot`."""
+    return any(
+        keyword.arg is None and ast.unparse(keyword.value) == node.args.kwarg.arg
+        for call in ast.walk(node)
+        if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "step_foot"
+        for keyword in call.keywords
+    )
+
+
+def _disabled_without_reason(source: str) -> list[str]:
+    """Labels of the `step_foot` calls (and of a local wrapper passing `**props` on to it)
+    that pass ``primary_disabled`` without ``reason``."""
+    tree = ast.parse(source)
+    names = {"step_foot"} | {
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.args.kwarg and _passes_props_on(node)
+    }
+    found = []
+    for call in ast.walk(tree):
+        if isinstance(call, ast.Call) and getattr(call.func, "id", "") in names:
+            passed = {kw.arg for kw in call.keywords}
+            if "primary_disabled" in passed and "reason" not in passed:
+                found.append(ast.unparse(call.args[0]))
+    return found
+
+
+def test_every_disabled_primary_says_why() -> None:
+    missing = {
+        (path.name, label)
+        for path in Path(__file__).parent.glob("*.py")
+        if not path.name.startswith("test_")
+        for label in _disabled_without_reason(path.read_text(encoding="utf-8"))
+    }
+    assert missing == _NO_REASON
+
+
+def test_the_reason_guard_sees_a_removed_reason_also_through_a_wrapper() -> None:
+    assert _disabled_without_reason("step_foot('A', primary_disabled=x, reason=r)") == []
+    assert _disabled_without_reason("step_foot('A', primary_disabled=x)") == ["'A'"]
+    wrapper = "def foot(label, **props):\n    return step_foot(label, **props)\n"
+    assert _disabled_without_reason(wrapper + "foot('B', primary_disabled=x)") == ["'B'"]
+
+
+def _match_steps(function: str) -> list[str]:
+    """The step constants a wizard's `rx.match` names, in order."""
+    source = (Path(__file__).parent / "creative_wizard_pages.py").read_text(encoding="utf-8")
+    body = next(
+        node
+        for node in ast.parse(source).body
+        if isinstance(node, ast.FunctionDef) and node.name == function
+    )
+    match = next(
+        node
+        for node in ast.walk(body)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "rx.match"
+    )
+    return [case.elts[0].id for case in match.args if isinstance(case, ast.Tuple)]
+
+
+@pytest.mark.parametrize("flow", ["manual", "connect"])
+def test_each_wizard_gate_has_a_reason_on_the_same_steps(flow: str) -> None:
+    gated = _match_steps(f"_{flow}_requirement")
+    assert gated and _match_steps(f"_{flow}_reason") == gated
+
+
+def test_the_campaign_wizards_own_foot_announces_its_problem_too() -> None:
+    from Qualify import whatsapp_tab_campaigns as campaigns
+
+    rendered = str(campaigns._wizard_footer().render())
+    assert f'id:"{steps.REASON_ID_DRAWER}"' in rendered and "q-live-reason" in rendered
+    assert 'role:"status"' in rendered and '"aria-live":"polite"' in rendered
+    assert f'"aria-describedby":"{steps.REASON_ID_DRAWER}"' in rendered

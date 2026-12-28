@@ -1366,12 +1366,15 @@ def test_the_drawer_opens_on_the_content_step_and_a_chosen_post_skips_ahead() ->
     state.open_assign_blank()
     assert state.form_open and state.form_step == 0 and state.form_reached == 0
     assert state.plan_items == [] and state.form_selection_label == "Nada seleccionado"
-    assert state.form_step_error == "Elige al menos una publicación lista para salir."
+    assert state.form_step_error == "Elige al menos una publicación."
     assert not state.form_can_advance
+    assert state.form_foot_note == "Elige al menos una publicación."
     state.toggle_plan_post("p1")
     assert state.form_can_advance and state.form_selection_label == "1 publicación seleccionada"
+    assert state.form_foot_note == "1 publicación seleccionada"
     state.next_step()
     assert state.form_step == 1
+    assert state.form_foot_note == state.form_step_error  # past «Contenido», no count
     state.open_assign_for_post("p1")
     assert state.form_step == 1 and state.form_post_ok
     assert state.form_steps_done[0] is True
