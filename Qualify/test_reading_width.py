@@ -88,7 +88,9 @@ def _evaluate(var: rx.Var, **values: object) -> object:
         f"const {key}={json.dumps(value)};" for key, value in states.items()
     )
     script = f"{prelude}console.log(JSON.stringify({source}))"
-    done = subprocess.run([_NODE, "-e", script], capture_output=True, text=True, check=True)
+    done = subprocess.run(
+        [_NODE, "-e", script], capture_output=True, text=True, check=True, timeout=30
+    )
     return json.loads(done.stdout)
 
 
@@ -314,3 +316,17 @@ def test_the_screen_writes_no_column_of_its_own(name: str) -> None:
     for node in ast.walk(tree):
         if isinstance(node, ast.keyword) and node.arg == "margin_x":
             assert not (isinstance(node.value, ast.Constant) and node.value.value == "auto")
+
+
+#: where a screen may write the reading width by hand: inside a frame that is, or can be, full
+_TOKEN_USES = {"brand_minimal.py": 1, "content_generator.py": 1, "creative_wizard_pages.py": 1}
+
+
+@pytest.mark.parametrize("name", sorted({*_SCREENS, *_TOKEN_USES}))
+def test_the_reading_token_does_not_replace_the_option(name: str) -> None:
+    uses = [
+        node
+        for node in ast.walk(_tree(name))
+        if isinstance(node, ast.Attribute) and node.attr == "READ_MAX"
+    ]
+    assert len(uses) == _TOKEN_USES.get(name, 0)
