@@ -3689,8 +3689,9 @@ class ContentService:
             logger.exception("draft %s: creations refund failed", draft_id)
 
     def _give_back_previews_of_failed_clip(self, tenant_id: UUID, clip: DraftRecord) -> None:
-        """m-25142725, m-25389799: a Clip that failed for any reason gives back the vistas
-        previas of its character scenes and AI parts, only for what the owner never got
+        """m-25142725, m-25389799, m-25420979: a Clip that failed for any reason gives back
+        the vistas previas of its character scenes, AI parts and avatar blocks, only for
+        what the owner never got
         (`refund_clip_previews_in_session`, where the rule lives), in one transaction and
         never an approval charge. Without a database the injected stores are read and the
         same rule applied. Idempotent: only a row still charged turns."""
@@ -3706,6 +3707,7 @@ class ContentService:
             return
         self._give_back_scenes_of_failed_clip(tenant_id, clip)
         self._give_back_ai_parts_of_failed_clip(tenant_id, clip)
+        self._give_back_avatars_of_failed_clip(tenant_id, clip)
 
     def _give_back_ai_parts_of_failed_clip(self, tenant_id: UUID, clip: DraftRecord) -> None:
         """`_give_back_previews_of_failed_clip` without a database: the AI parts."""
@@ -3727,6 +3729,22 @@ class ContentService:
             return
         rows = store.scene_rows(tenant_id=tenant_id, clip_id=clip.id)
         children = [(row.id, row.revision) for row in rows]
+        self._give_back_parts(
+            tenant_id,
+            self._never_got(tenant_id, clip, children),
+            clip.failure_reason or "clip_failed",
+        )
+
+    def _give_back_avatars_of_failed_clip(self, tenant_id: UUID, clip: DraftRecord) -> None:
+        """`_give_back_previews_of_failed_clip` without a database: the avatar blocks."""
+        store = self._clip_avatar_store
+        if store is None:
+            return
+        children = [
+            (child.id, child.revision)
+            for row in store.blocks_of(tenant_id=tenant_id, clip_id=clip.id)
+            if (child := self._repo.get_draft(tenant_id=tenant_id, draft_id=row.id))
+        ]
         self._give_back_parts(
             tenant_id,
             self._never_got(tenant_id, clip, children),
@@ -4149,12 +4167,13 @@ class ContentService:
     ) -> None:
         """A waiting Clip fails (`generate_fail`) with the owner's words, in a transaction
         fenced as `_replace_clip_brief` is (still `drafting`, same revision). Its own
-        creations come back in that same transaction; its blocks were never charged, and a
-        failed Clip's blocks owe nothing (P6).
-        m-25389799: the vistas previas of its character scenes come back in the SAME
-        transaction. m-25129406: `stop_children` — its children still being made fail with
-        it and their jobs not sent yet are cancelled, and its AI parts' vistas previas come
-        back, in that same transaction. Both only for what the owner never got
+        creations come back in that same transaction; a failed Clip's blocks owe no
+        seconds (P6).
+        m-25389799, m-25420979: the vistas previas of its character scenes and avatar blocks
+        come back in the SAME transaction. m-25129406: `stop_children` — its children still
+        being made fail with it and their jobs not sent yet are cancelled, and its AI parts'
+        vistas previas come back, in that same transaction. All only for what the owner
+        never got
         (`refund_clip_previews_in_session`). `give_back` — (draft, revision) of the children
         to give back where there is no database; with one, the helper reads them itself, so
         the list never refunds around its rule."""
@@ -6475,6 +6494,10 @@ class ContentService:
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
         if brief is None:
             return 0, 0
+        if brief.media.clip_avatar_block:
+            # m-25420979: its price's video is the vista previa of its creation; its
+            # seconds are charged with its Clip (`_charge_clip_blocks`)
+            return 0, 0
         try:
             price = weight_for(brief)
         except CreationNotOffered:
@@ -8137,9 +8160,9 @@ class ContentService:
                     # Clip (the daily cap counts it), never regenerated on its own here
                     raise ValueError("a character scene of a Clip is not made again on its own")
                 if stored is not None and stored.media.clip_avatar_block:
-                    # m-25112920: a Clip's avatar block is paid OmniHuman with no charge of
-                    # its own — never made again here, past the quota check of
-                    # `clip_avatar.create_block` (a new block is asked for instead)
+                    # m-25112920: a Clip's avatar block is paid OmniHuman, its seconds
+                    # charged with its Clip — never made again here, past the quota check
+                    # of `clip_avatar.create_block` (a new block is asked for instead)
                     raise ValueError("an avatar block of a Clip is not made again on its own")
         if regenerate and record.status == REJECTED:
             # Already rejected: "Rechazar y regenerar" only needs the regenerate edge.

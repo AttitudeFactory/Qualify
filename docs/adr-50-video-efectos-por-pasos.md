@@ -309,7 +309,7 @@ Los umbrales numéricos marcados son propuesta del arquitecto (ver Estado).
 
 **Cupo y gasto (enmienda a D3 solo para los bloques).**
 
-- Crear el bloque no descuenta nada: escribe su fila de cobro en cero, como cualquier pieza, y con ella la cola encuentra la reserva de la generación.
+- **(Desde el 2026-12-27, decidió Herwin, m-25420979)** Crear el bloque descuenta **1 vista previa del mes y 0 creaciones**, en su propia fila de cobro; con esa fila la cola encuentra la reserva de la generación. Sin vista previa disponible se rechaza antes de escribir nada y de llamar a un proveedor. Cada «Intentar de nuevo» descuenta otra. La devolución sigue D7 de `docs/modelo-cobro-generacion.md`: la recupera el intento que no entrega video y, si el Clip termina fallido sin haber entregado nunca una versión, todas las de sus avatares. (Antes: crear no descontaba nada.)
 - Sus segundos se descuentan del cupo de video del mes cuando se aprueba el Clip, como un clip de Seedance. El cobro queda en la fila del propio bloque, así que aprobar otra versión del Clip no lo vuelve a cobrar.
 - El servidor rechaza crear el bloque si el mes no alcanza para sus segundos y los de **todos** los bloques de la marca que aún no se cobraron: no hay llamada de pago sin cupo. Cuentan todos los bloques sin cobrar cuyo Clip todavía no se aprobó, en cualquier Clip de la marca y sin importar el mes en que se crearon (un bloque del día 31 aprobado el día 1 sigue contando). Un bloque que nunca se colocó deja de contar al aprobarse su Clip o con la retención.
 - **Tope diario (decisión de Deivid, 2026-11-24):** un negocio crea como máximo 3 bloques al día, en su propio día (zona horaria del negocio, como el tope de videos con fotos y videos propios). Cuentan todos los bloques creados ese día, aprobados o no. No cuenta uno que falló antes de pagar nada. El cuarto se rechaza antes de escribir nada y de cualquier llamada de pago: «Ya creaste 3 avatares hoy. Mañana puedes crear más.»
@@ -388,7 +388,7 @@ Lectura: la memoria no cambia con 7 uniones (278 MiB en la unión, pico en `prep
 
 **Qué cambia del §9.**
 
-- **Opción B.** El dueño puede elegir hasta 3 avatares en el primer «Crear» de un Clip local. El Clip y sus bloques se crean juntos, en una sola transacción. Los bloques se hacen primero. El Clip **espera en `drafting`** hasta que todos terminan y después se arma una sola vez. Se revisan las mismas reglas del §9 antes de escribir nada y antes de pagar: interruptores, 30 s, tope diario, cupo de todos los bloques sin cobrar, cobro al aprobar y `ai_generated=True`. La opción A sigue igual.
+- **Opción B.** El dueño puede elegir hasta 3 avatares en el primer «Crear» de un Clip local. El Clip y sus bloques se crean juntos, en una sola transacción. Los bloques se hacen primero. El Clip **espera en `drafting`** hasta que todos terminan y después se arma una sola vez. Se revisan las mismas reglas del §9 antes de escribir nada y antes de pagar: interruptores, 30 s, tope diario, cupo de todos los bloques sin cobrar, una vista previa por bloque (§9, m-25420979), cobro al aprobar y `ai_generated=True`. La opción A sigue igual.
 - **P1. «Intentar de nuevo» un avatar cuenta para el tope de 3 al día.** Cada intento pagado es un avatar más del día. Se construye con `retry_block` (PR 2).
 - **Tope diario en el primer «Crear».** Con 3 avatares ya creados en el día, la opción B dice: «Ya creaste 3 avatares hoy. Mañana puedes crear más. Quita el avatar para crear tu video ahora.» Es el texto del §9 más qué hacer ahora, porque todavía no hay video (decisión de Deivid, 2026-11-25). La opción A queda igual.
 - **P2.** Si un avatar falló, el Clip espera **72 h** a que el dueño elija. Después falla con `avatar_block_failed` y se devuelve lo cobrado (PR 2).
@@ -431,7 +431,7 @@ Lectura: la memoria no cambia con 7 uniones (278 MiB en la unión, pico en `prep
   - el largo: **5 a 10 s enteros** por escena, en vez de hasta 30 s;
   - la escena **no alarga** el Clip: ocupa una ventana del tiempo y **reemplaza** lo que el dueño tenía en esos segundos;
   - el borrador es de 480p y el final de 1080p se hace al aprobar (§12.4);
-  - el borrador de una escena descuenta 1 vista previa (P2); el §9 no descontaba nada al crear;
+  - el borrador de una escena descuenta 1 vista previa (P2); el §9 no descontaba nada al crear (desde el 2026-12-27 también el avatar descuenta 1, m-25420979);
   - las uniones junto a la escena: la entrada admite cualquier transición y la salida, solo «Corte» (§12.6).
 
 ### 12.2 La receta en el Clip
@@ -804,9 +804,9 @@ Las partes con IA ocupan los lugares **1 a M, en el orden de la línea de tiempo
 
 ### 14.4 El dinero
 
-1. **Al crear:** un solo `charge_many`, todo o nada, con **el precio del Clip más 1 vista previa por cada parte con IA** (§13.4). El avatar conserva su **tope diario** de 3 (§9) y su **revisión del saldo del mes** (§9); no cobra nada al crear. El armado local se paga una sola vez.
-2. **Si falla una parte:** se devuelve **solo la vista previa de esa parte**. No se toca nada del avatar.
-3. **Si falla el Clip entero** (por ejemplo, porque venció un avatar a las 72 h) **se devuelven las vistas previas de TODAS las partes**, también las que ya salieron bien. Es la regla del 2026-11-26 (el dueño no recibió video) y el avatar no tiene nada cobrado. *(Decisión de Deivid, 2026-12-17.)* Criterio: cada falla devuelve lo suyo, y si falla el Clip entero se devuelven todas las vistas previas. **Límite (m-25389799):** si el Clip ya había entregado una versión, solo vuelve la vista previa de un intento que falló sin entregar video (§12.4).
+1. **Al crear:** un solo `charge_many`, todo o nada, con **el precio del Clip más 1 vista previa por cada parte con IA** (§13.4) **y 1 por cada avatar** (desde el 2026-12-27, m-25420979; antes el avatar no cobraba nada al crear). El avatar conserva su **tope diario** de 3 (§9) y su **revisión del saldo del mes** (§9), y no usa creaciones. El armado local se paga una sola vez.
+2. **Si falla una parte o un avatar:** se devuelve **solo la vista previa de ese intento**.
+3. **Si falla el Clip entero** (por ejemplo, porque venció un avatar a las 72 h) **se devuelven las vistas previas de TODAS las partes y de todos los avatares** (m-25420979), también las que ya salieron bien. Es la regla del 2026-11-26 (el dueño no recibió video); del avatar no hay segundos cobrados. *(Decisión de Deivid, 2026-12-17.)* Criterio: cada falla devuelve lo suyo, y si falla el Clip entero se devuelven todas las vistas previas. **Límite (m-25389799):** si el Clip ya había entregado una versión, solo vuelve la vista previa de un intento que falló sin entregar video (§12.4).
 4. **Al aprobar:** los **segundos del avatar se cobran solo ahora**, junto con los de las partes, en **un solo cobro todo o nada** (el de `_approve_clip_children_locked`, #871). Los finales de 1080p son solo de las partes; el tramo del avatar queda tal cual. Aprobar otra versión no vuelve a cobrar lo ya cobrado.
 
 ### 14.5 El correo: uno por Clip y por pasada
@@ -829,7 +829,7 @@ Si en la misma pasada fallan los dos tipos, sale **UN solo correo por Clip**. No
 | §13.1 y §13.10 (resp. 3) | «3 s propios» solo si hay escenas o avatares; Clip solo de partes con IA válido. | Se añade: avatar más partes con IA válido (§14.6). |
 | §13.2, lugares | Escenas, avatares y partes comparten `part_index` 1 a 6. | Con avatar y partes: partes en 1..M, avatares en M+1..M+A (§14.2). |
 | §13.2, lista de validaciones | Un avatar y una parte con IA no se podían mezclar en la creación. | Se pueden, con los mismos topes (§14.6). |
-| §13.4 | Cobro común de hijos de IA al crear y al aprobar. | Se suma el avatar al cobro de aprobación; al crear el avatar no cobra (§14.4). |
+| §13.4 | Cobro común de hijos de IA al crear y al aprobar. | Se suma el avatar al cobro de aprobación; al crear cobra 1 vista previa y 0 creaciones (§14.4, m-25420979). |
 
 No cambia el §12 (escenas), el §9 salvo lo dicho, ni el §10.
 
