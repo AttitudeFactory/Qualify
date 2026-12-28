@@ -21,7 +21,8 @@ SPINNER_CSS = """
 .q-spinner .q-loader-ink { stroke: var(--q-loader-ink); }
 .q-spinner .q-loader-ink path { stroke-dasharray: 1; stroke-dashoffset: 1;
   animation: q-trace 2.8s var(--q-ease) infinite; }
-.q-spinner .q-loader-ink circle { fill: var(--q-loader-ink); }
+.q-spinner .q-loader-ink circle { fill: var(--q-loader-ink); transform-box: fill-box;
+  transform-origin: center; animation: q-pulse 0.7s var(--q-spring) infinite alternate; }
 .q-spinner .q-loader-ink .q-loader-q path:nth-child(2) { animation-delay: 0.12s; }
 .q-spinner .q-loader-ink .q-loader-q path:nth-child(3) { animation-delay: 0.24s; }
 .q-spinner .q-loader-ink .q-loader-q path:nth-child(4) { animation-delay: 0.32s; }
@@ -30,6 +31,7 @@ SPINNER_CSS = """
 .q-spinner .q-loader-ink .q-loader-waves path:nth-child(3) { animation-delay: 0.68s; }
 @keyframes q-trace { 0% { stroke-dashoffset: 1; } 40%, 72% { stroke-dashoffset: 0; }
   100% { stroke-dashoffset: -1; } }
+@keyframes q-pulse { to { scale: 1.12; } }
 """
 
 # Slate 1, teal 11 and teal a5 of each theme. Reflex's own script in <head> has already put
@@ -37,7 +39,8 @@ SPINNER_CSS = """
 # The mark waits 150 ms, so a load from the browser's cache does not flash it.
 _BOOT_CSS = """
 .q-boot { position: fixed; inset: 0; z-index: 1; display: grid; place-items: center;
-  background: #111113; --q-ease: cubic-bezier(0.22, 1, 0.36, 1); }
+  background: #111113; --q-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --q-spring: cubic-bezier(0.16, 1.18, 0.3, 1); }
 .q-boot .q-spinner { --q-loader-faint: #00ffea3b; --q-loader-ink: #0bd8b6;
   animation: q-boot-in 200ms 150ms both; }
 .light .q-boot { background: #fcfcfd; }
@@ -46,7 +49,7 @@ _BOOT_CSS = """
   clip-path: inset(50%); white-space: nowrap; }
 @keyframes q-boot-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .q-boot .q-spinner { animation: none; }
+  .q-boot .q-spinner, .q-boot .q-loader-ink circle { animation: none; }
   .q-boot .q-loader-ink path { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
 }
 """

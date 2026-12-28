@@ -16,8 +16,10 @@ def _flat(css: str) -> str:
 
 def test_the_spinner_rules_are_the_ones_of_the_design_system() -> None:
     sheet = _flat(_SHEET)
-    keyframes = SPINNER_CSS[SPINNER_CSS.index("@keyframes") :]
-    assert _flat(keyframes) in sheet
+    keyframes = SPINNER_CSS.split("@keyframes")[1:]
+    assert len(keyframes) == 2
+    for name in keyframes:
+        assert _flat(f"@keyframes{name}") in sheet
 
     for selector, body in re.findall(r"(\.q-spinner[^{]*)\{([^}]*)\}", SPINNER_CSS):
         rule = re.search(re.escape(_flat(selector)) + r"\{([^}]*)\}", sheet)

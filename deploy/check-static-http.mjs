@@ -44,6 +44,19 @@ for (const path of ['/', '/login', '/login/', '/brand/kit', '/brand/kit/',
   checks++
 }
 
+// The export patches the page behind every dynamic route (Qualify/export_plugin.py), and only
+// that one; its gzip sidecar must be the patched page too.
+for (const [path, patched] of [['/drafts/abc', true], ['/login', false]]) {
+  for (const accept of ['identity', 'gzip']) {
+    const response = await get(path, { 'Accept-Encoding': accept })
+    const encoding = response.headers['content-encoding']
+    assert.equal(encoding, accept === 'gzip' ? 'gzip' : undefined, path)
+    const html = (encoding ? gunzipSync(response.body) : response.body).toString()
+    assert.equal(html.includes('id="q-boot-css"'), patched, `${path} ${accept}`)
+    checks++
+  }
+}
+
 const root = await get('/')
 const stylesheet = [...root.body.toString().matchAll(/<link\b[^>]*>/g)]
   .filter(([tag]) => /rel=["']stylesheet["']/.test(tag))

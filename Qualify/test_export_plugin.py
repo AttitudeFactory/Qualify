@@ -32,7 +32,8 @@ _STYLESHEET = '<link href="/assets/styles-abcdefgh.css" rel="stylesheet" type="t
 _FALLBACK = (
     '<!DOCTYPE html><html><head><link rel="modulepreload" href="/assets/react.js"/>'
     f"<script>theme()</script>{_STYLESHEET}</head>"
-    '<body><div class="radix-themes"><div class="q-boot"></div></div></body></html>'
+    '<body><div data-is-root-theme="true" class="radix-themes"><div class="q-boot"></div>'
+    "</div></body></html>"
 )
 _MANIFEST = {
     "routes": {
@@ -177,7 +178,7 @@ def test_the_fallback_preloads_only_what_the_dynamic_screen_adds() -> None:
     assert patched.index("theme()") < patched.index("modulepreload", patched.index("theme()"))
 
 
-@pytest.mark.parametrize("piece", [_STYLESHEET, 'class="q-boot"'])
+@pytest.mark.parametrize("piece", [_STYLESHEET, 'class="q-boot"', 'data-is-root-theme="true"'])
 def test_an_unexpected_fallback_is_left_unchanged_and_warns(
     piece: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -201,11 +202,29 @@ def test_post_build_patches_the_exported_page(tmp_path: Path) -> None:
     assert page.read_text(encoding="utf-8") == speed_up_fallback(_FALLBACK, _MANIFEST)
 
 
-def test_post_build_without_a_manifest_only_warns(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        None,
+        "",
+        "{broken",
+        "{}",
+        '{"routes": []}',
+        '{"routes": {"piece": null}}',
+        '{"routes": {"piece": {"path": "drafts/:draft_id"}}}',
+        '{"routes": {"piece": {"path": "drafts/:draft_id", "module": "/a.js", "imports": null}}}',
+        '{"routes": {"piece": {"path": 1, "module": "/a.js", "imports": []}}}',
+    ],
+)
+def test_post_build_with_an_unexpected_manifest_only_warns(
+    manifest: str | None, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     page = tmp_path / constants.ReactRouter.SPA_FALLBACK
     page.write_text(_FALLBACK, encoding="utf-8")
+    if manifest is not None:
+        (tmp_path / "assets").mkdir()
+        source = f"window.__reactRouterManifest={manifest};"
+        (tmp_path / "assets" / "manifest-abcdefgh.js").write_text(source, encoding="utf-8")
 
     with caplog.at_level(logging.WARNING):
         FastFallbackPlugin().post_build(static_dir=tmp_path)

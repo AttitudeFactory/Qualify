@@ -162,8 +162,10 @@ def _dynamic_route_files(manifest: dict[str, Any], loaded: set[str]) -> list[tup
 def speed_up_fallback(html: str, manifest: dict[str, Any]) -> str:
     """Patch the HTML of the dynamic routes; unchanged, with a warning, if it is not as expected."""
     stylesheet = _STYLESHEET.findall(html)
-    if len(stylesheet) != 1 or 'class="q-boot"' not in html:
-        logger.warning("%s left unchanged: stylesheet or loader not found", _FALLBACK_FILE)
+    # The styles that hide and show the app hang from the last two.
+    needed = ('class="q-boot"', 'data-is-root-theme="true"')
+    if len(stylesheet) != 1 or any(piece not in html for piece in needed):
+        logger.warning("%s left unchanged: stylesheet, loader or root missing", _FALLBACK_FILE)
         return html
     routes = _dynamic_route_files(manifest, set(_HREFS.findall(html)))
     preload = _PRELOAD_SCRIPT % json.dumps(routes, separators=(",", ":"))
@@ -183,7 +185,7 @@ class FastFallbackPlugin(Plugin):
             source = script.read_text(encoding="utf-8")
             manifest, _ = json.JSONDecoder().raw_decode(source, source.index("{"))
             patched = speed_up_fallback(html, manifest)
-        except (OSError, ValueError, KeyError) as error:
+        except (OSError, ValueError, LookupError, TypeError, AttributeError) as error:
             logger.warning("%s left unchanged: %r", _FALLBACK_FILE, error)
             return
         page.write_text(patched, encoding="utf-8", newline="")
