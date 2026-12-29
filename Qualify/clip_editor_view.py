@@ -1950,7 +1950,7 @@ def _ai_try() -> rx.Component:
     """«Probar esta parte» (m-25026640): one button that stays mounted (the focus is not
     lost), its cost line, the live status and, once asked, the try's video."""
     view = S.clip_try_panel
-    off = view["off"] != ""
+    off = view["off"].bool()  # `.bool()`: a missing key of {} is off, not "something"
     return rx.vstack(
         rx.box(
             display="none",
@@ -1958,7 +1958,7 @@ def _ai_try() -> rx.Component:
             on_mount=S.refresh_clip_try,
         ),
         rx.cond(
-            view["hidden"] == "",
+            ~view["hidden"].bool(),
             rx.button(
                 rx.cond(
                     view["busy"] == "1",
@@ -1978,7 +1978,7 @@ def _ai_try() -> rx.Component:
                 custom_attrs={
                     "aria-busy": rx.cond(view["busy"] == "1", "true", "false"),
                     "aria-expanded": rx.cond(
-                        view["expanded"] != "", view["expanded"], rx.Var.create(None)
+                        view["expanded"].bool(), view["expanded"], rx.Var.create(None)
                     ),
                 },
             ),
@@ -1987,9 +1987,9 @@ def _ai_try() -> rx.Component:
         # one live region that stays, for a screen reader; the same words are seen below,
         # except while it is made (the panel above already shows them)
         rx.box(view["status"], id=_AI_TRY_STATUS_ID, role="status", style=_SR_ONLY),
-        rx.cond(view["quiet"] == "", rx.text(view["status"], size="2", aria_hidden="true")),
+        rx.cond(~view["quiet"].bool(), rx.text(view["status"], size="2", aria_hidden="true")),
         rx.cond(
-            view["video"] != "",
+            view["video"].bool(),
             rx.box(
                 clip_player(
                     rx.center(
@@ -2141,7 +2141,7 @@ def _ai_trim(
             on_nudge,
         ),
         rx.text(trim["free"], size="1", color=T.TEXT_MUTED),
-        rx.cond(trim["says"] != "", callout(trim["says"], "warn")),
+        rx.cond(trim["says"].bool(), callout(trim["says"], "warn")),
         spacing="2",
         width="100%",
         align_items="start",
@@ -2176,7 +2176,9 @@ def _ai_part() -> rx.Component:
     hacemos?» and its actions. No «Velocidad», «Girar» nor «Cortar»: an AI part goes at
     ×1 (contract §2)."""
     row = S.clip_ai_chosen
-    made = S.clip_ai_trim_panel["label"] != ""
+    # truthiness, not `!= ""`: the panel of a part not created is {}, and in the browser a
+    # missing key is `undefined`, which is not ""
+    made = S.clip_ai_trim_panel["label"].bool()
     locked = S.clip_try_panel["locked"] == "1"  # m-25026640: being tried
     return rx.cond(
         row["id"] != "",
