@@ -371,11 +371,15 @@ def _state(monkeypatch: pytest.MonkeyPatch) -> WhatsAppMenuState:
     async def session(self: object) -> tuple[str, UUID | None, str]:
         return str(TENANT), TENANT, "duena@example.com"
 
+    async def login(self: object) -> str:
+        return str(uuid4())
+
     async def connection_id(self: object) -> str:
         return CONNECTION
 
     monkeypatch.setattr(WhatsAppMenuState, "_session", session)
     monkeypatch.setattr(WhatsAppMenuState, "_connection_id", connection_id)
+    monkeypatch.setattr(WhatsAppMenuState, "_login", login)
     monkeypatch.setattr(module, "user_id_for", lambda *a: None)
     state = WhatsAppMenuState()
     state._scope = {"phone_row_id": str(uuid4()), "brand_id": "", "brand_name": "Bianki"}

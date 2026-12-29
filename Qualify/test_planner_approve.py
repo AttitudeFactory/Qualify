@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
+from qualify_api.auth import NOT_A_MEMBER_MESSAGE, NotAMember
 from qualify_api.creative.image_pipeline.text_edit import (
     HELD_TEXT,
     OPEN_IT_TEXT,
@@ -246,11 +247,16 @@ def test_the_gallery_and_tu_semana_share_the_no_version_wording() -> None:
 # --- the event: approve, read the panel again in place, toast, refresh the week --------
 
 
-def _panel_state(monkeypatch, *, approve=None, detail=None) -> tuple[PlannerState, list[str]]:
+def _panel_state(
+    monkeypatch, *, approve=None, detail=None, login=str(_TENANT)
+) -> tuple[PlannerState, list[str]]:
     approved: list[str] = []
 
     async def fake_tenant(self):
         return _TENANT
+
+    async def fake_tenant_login(self):
+        return _TENANT, login
 
     def fake_approve(tenant_id: UUID, event_id: str, seen: str) -> None:
         if isinstance(approve, Exception):
@@ -263,6 +269,7 @@ def _panel_state(monkeypatch, *, approve=None, detail=None) -> tuple[PlannerStat
         return detail
 
     monkeypatch.setattr(PlannerState, "_tenant", fake_tenant)
+    monkeypatch.setattr(PlannerState, "_tenant_login", fake_tenant_login)
     monkeypatch.setattr(planner_state, "approve_post", fake_approve)
     monkeypatch.setattr(planner_state, "event_detail", fake_detail)
     state = PlannerState()
@@ -309,6 +316,17 @@ async def test_aprobar_refused_says_why_and_changes_nothing(monkeypatch) -> None
     assert len(events) == 1
     assert "Ninguna versión cumple las reglas de tu marca" in str(events[0])
     assert state.detail.approval_label == "En revisión" and state.review_busy is False
+
+
+@pytest.mark.parametrize(
+    ("login", "approve"), [("", None), (str(_TENANT), NotAMember())], ids=["no login", "removed"]
+)
+async def test_aprobar_without_access_says_so_on_the_panel(monkeypatch, login, approve) -> None:
+    state, approved = _panel_state(monkeypatch, approve=approve, login=login)
+    events = [e async for e in PlannerState.approve_post_from_detail.fn(state)]
+    assert approved == [] and state.review_busy is False
+    assert state.review_error == NOT_A_MEMBER_MESSAGE
+    assert NOT_A_MEMBER_MESSAGE in str(events[0])
 
 
 async def test_aprobar_with_an_unreadable_panel_still_refreshes(monkeypatch) -> None:

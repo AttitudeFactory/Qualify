@@ -18,15 +18,18 @@ import json
 import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 import reflex as rx
+from qualify_api.auth import NotAMember
+from qualify_api.tenancy.acting import current_acting_login
 from qualify_api.whatsapp.campaigns import CampaignService, MemoryCampaignRepository
 from qualify_api.whatsapp.optins import AudienceFilter, MemoryOptInRepository, OptInRecord
 from qualify_api.whatsapp.templates import MemoryTemplateRepository, TemplateRecord
 
-from . import whatsapp_page, whatsapp_tab_campaigns
+from . import whatsapp_campaigns_state, whatsapp_page, whatsapp_tab_campaigns
 from .whatsapp_campaigns_provider import (
     UnknownUser,
     campaign_detail,
@@ -38,7 +41,7 @@ from .whatsapp_campaigns_provider import (
     launch,
     wizard_templates,
 )
-from .whatsapp_campaigns_state import draft_key
+from .whatsapp_campaigns_state import WhatsAppCampaignsState, draft_key
 from .whatsapp_campaigns_vm import (
     EMPTY_TEMPLATE,
     PACE_OPTIONS,
@@ -457,3 +460,38 @@ def test_ux_review_names_and_jumps() -> None:
     state = (here / "whatsapp_campaigns_state.py").read_text()
     start = state.index("def create_approved_message(")
     assert "WhatsAppState.select_tab(TAB_TEMPLATES)" in state[start : start + 800]
+
+
+# --- m-25435800: «Lanzar» runs with the session's login marked as acting -----------
+
+
+@pytest.mark.parametrize("wizard", [True, False])
+async def test_launch_marks_the_login_and_shows_the_refusal(
+    monkeypatch: pytest.MonkeyPatch, wizard: bool
+) -> None:
+    login, campaign_id = uuid4(), str(uuid4())
+    acting: list[UUID | None] = []
+
+    async def get_state(self: object, cls: object) -> SimpleNamespace:
+        return SimpleNamespace(
+            selected_connection_id=str(uuid4()),
+            session_tenant_id=str(uuid4()),
+            _auth_user_id=str(login),
+            user_email="duena@example.com",
+        )
+
+    def refuse(*_: object, **__: object) -> None:
+        acting.append(current_acting_login())
+        raise NotAMember()
+
+    monkeypatch.setattr(WhatsAppCampaignsState, "get_state", get_state)
+    monkeypatch.setattr(whatsapp_campaigns_state, "launch", refuse)
+    state = WhatsAppCampaignsState()
+    state.w_campaign_id = campaign_id
+    state.wizard_open = wizard
+
+    await WhatsAppCampaignsState.launch_campaign.fn(state, campaign_id)
+
+    assert acting == [login]
+    assert (state.w_error if wizard else state.detail_banner) == NotAMember.message
+    assert not state.launching and state.wizard_open is wizard

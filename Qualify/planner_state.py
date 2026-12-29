@@ -19,6 +19,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import reflex as rx
+from qualify_api.auth import NotAMember
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
 from qualify_api.creative.image_pipeline.text_edit import HELD_TEXT, ApprovalUnseen
 from qualify_api.creative.own_upload import OwnUpload, OwnUploadRefused
@@ -26,6 +27,7 @@ from qualify_api.planner.service import PlannerError
 from qualify_api.publishing.client import IMAGE_MAX_BYTES
 from qualify_creative.video import VideoStill
 
+from .acting import acting_session
 from .auth_state import AuthState
 from .brand_answers_vm import lowercase_without_accents
 from .campaign_provider import (
@@ -362,6 +364,7 @@ async def schedule_plan_rows(
     event_id: str,
     view_tz: str,
     goals: tuple[str, ...],
+    login: str,
     schedule=None,
     reschedule=None,
     apply_campaign=None,
@@ -375,9 +378,8 @@ async def schedule_plan_rows(
     campaign choice is applied to its POST ONLY AFTER that piece's publications were
     created — a refused schedule breaks out first, so the POST keeps its campaign and no
     campaign typed for it is created. The dependencies default to the real providers.
+    Each piece is planned with `login` (the session's) acting, or refused.
     """
-    schedule = schedule or schedule_post
-    reschedule = reschedule or reschedule_event
     apply_campaign = apply_campaign or apply_post_choice
     resolve_user = resolve_user or acting_user_id
     created, planned, failure = 0, [], ""
@@ -385,39 +387,40 @@ async def schedule_plan_rows(
     for row in rows:
         accounts = tuple(c.id for c in row.accounts)
         try:
-            if mode == MODE_RESCHEDULE:
-                await asyncio.to_thread(
-                    reschedule,
-                    tenant_id,
-                    event_id,
-                    row.date,
-                    row.time,
-                    accounts[0],
-                    view_tz,
-                    tuple(row.tag_ids),
-                )
-                created += 1
-            else:
-                created += await asyncio.to_thread(
-                    schedule,
-                    tenant_id,
-                    row.post_id,
-                    row.date,
-                    row.time,
-                    accounts[0],
-                    view_tz,
-                    tuple(row.tag_ids),
-                    row.output_port,
-                    accounts,
-                    "",
-                    # A weekly series: its weeks and weekdays (`weekly_days_on`).
-                    _weeks(row.repeat_count) if row.series.enabled else 0,
-                    row.destination,
-                    tuple(row.repeat_days) if row.series.enabled else (),
-                    goals,
-                )
+            with acting_session(login):
+                if mode == MODE_RESCHEDULE:
+                    await asyncio.to_thread(
+                        reschedule or reschedule_event,
+                        tenant_id,
+                        event_id,
+                        row.date,
+                        row.time,
+                        accounts[0],
+                        view_tz,
+                        tuple(row.tag_ids),
+                    )
+                    created += 1
+                else:
+                    created += await asyncio.to_thread(
+                        schedule or schedule_post,
+                        tenant_id,
+                        row.post_id,
+                        row.date,
+                        row.time,
+                        accounts[0],
+                        view_tz,
+                        tuple(row.tag_ids),
+                        row.output_port,
+                        accounts,
+                        "",
+                        # A weekly series: its weeks and weekdays (`weekly_days_on`).
+                        _weeks(row.repeat_count) if row.series.enabled else 0,
+                        row.destination,
+                        tuple(row.repeat_days) if row.series.enabled else (),
+                        goals,
+                    )
         except Exception as exc:
-            if not isinstance(exc, PlannerError):
+            if not isinstance(exc, (PlannerError, NotAMember)):
                 logger.error("planner %s failed: %s", mode, type(exc).__name__)
             failure = f"«{row.title}»: {planner_error_message(exc)}"
             break
@@ -992,6 +995,12 @@ class PlannerState(rx.State):
             auth = await self.get_state(AuthState)
             return tenant_uuid(auth.session_tenant_id)
 
+    async def _tenant_login(self) -> tuple[UUID | None, str]:
+        """The session's business and login, read together."""
+        async with self:
+            auth = await self.get_state(AuthState)
+            return tenant_uuid(auth.session_tenant_id), auth._auth_user_id
+
     @rx.event(background=True)
     async def load(self, restore: bool = True):
         """Load (or reload) the week currently in `monday_iso` ("" → this week). `restore`
@@ -1368,13 +1377,14 @@ class PlannerState(rx.State):
             seen = self.detail.images_seen
             self.review_busy = True
             self.review_error = ""
-        tenant_id = await self._tenant()
+        tenant_id, login = await self._tenant_login()
         if tenant_id is None or not event_id:
             async with self:
                 self.review_busy = False
             return
         try:
-            await asyncio.to_thread(approve_post, tenant_id, event_id, seen)
+            with acting_session(login):
+                await asyncio.to_thread(approve_post, tenant_id, event_id, seen)
         except ApprovalUnseen as exc:
             try:
                 current = await asyncio.to_thread(event_detail, tenant_id, event_id, view_tz)
@@ -1401,10 +1411,12 @@ class PlannerState(rx.State):
                 yield event
             return
         except Exception as exc:
-            if not isinstance(exc, (PlannerError, CreativeInvalidTransition)):
+            if not isinstance(exc, (PlannerError, CreativeInvalidTransition, NotAMember)):
                 logger.error("planner approve_post failed: %s", type(exc).__name__)
             async with self:
                 self.review_busy = False
+                if isinstance(exc, NotAMember):
+                    self.review_error = exc.message
                 if isinstance(exc, (NoPassingVariant, PriceBlocked)):
                     self.review_error = (
                         REVIEW_EDIT_NOTE if isinstance(exc, NoPassingVariant) else exc.detail
@@ -2691,14 +2703,20 @@ class PlannerState(rx.State):
                 return
             self.saving = True
             self.form_error = ""
-        tenant_id = await self._tenant()
+        tenant_id, login = await self._tenant_login()
         if tenant_id is None:
             async with self:
                 self.saving = False
                 self.form_error = _NO_TENANT
             return
         created, planned, failure = await schedule_plan_rows(
-            tenant_id, rows, mode=mode, event_id=event_id, view_tz=view_tz, goals=plan_goals
+            tenant_id,
+            rows,
+            mode=mode,
+            event_id=event_id,
+            view_tz=view_tz,
+            goals=plan_goals,
+            login=login,
         )
         if failure:
             async with self:

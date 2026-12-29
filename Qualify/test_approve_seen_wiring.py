@@ -72,7 +72,12 @@ async def test_the_event_panel_sends_what_the_reader_read(monkeypatch, approvals
     service = SimpleNamespace(get=lambda **_: planned)
     monkeypatch.setattr(planner_provider, "production_planner_service", lambda: service)
     monkeypatch.setattr(planner_provider, "_connection_index", lambda tenant_id: ({}, ()))
+
+    async def tenant_login(self: PlannerState) -> tuple[UUID, str]:
+        return _TENANT, str(_TENANT)
+
     monkeypatch.setattr(PlannerState, "_tenant", _tenant)
+    monkeypatch.setattr(PlannerState, "_tenant_login", tenant_login)
     state = PlannerState()
     state.detail = planner_provider.event_detail(_TENANT, _EVENT)
     assert isinstance(state.detail, EventDetailVM)
@@ -127,9 +132,13 @@ async def test_a_variations_tile_sends_its_value_and_shows_the_refusal(monkeypat
     async def unchanged(self, tenant_id: UUID, set_id: str) -> None:
         return None
 
+    async def login(self: VariationsState) -> str:
+        return str(_TENANT)
+
     service = SimpleNamespace(approve_angle=approve_angle)
     monkeypatch.setattr(variations_provider, "_service", lambda: service)
     monkeypatch.setattr(VariationsState, "_session_ids", session)
+    monkeypatch.setattr(VariationsState, "_login", login)
     monkeypatch.setattr(VariationsState, "_read_set", unchanged)
     state = VariationsState()
     state.angles = [build_angle_vm(view, lambda key: "")]

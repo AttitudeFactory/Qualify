@@ -28,6 +28,7 @@ from dataclasses import replace
 from uuid import UUID
 
 import pytest
+from qualify_api.auth import NOT_A_MEMBER_MESSAGE
 
 from . import creative_state as creative_state_module
 from .creative_state import CreativeState
@@ -90,6 +91,10 @@ async def _fake_session_ids(self: CreativeState) -> tuple[UUID, UUID, UUID]:
     return (_TENANT_ID, _BRAND_ID, _USER_ID)
 
 
+async def _fake_session_login(self: CreativeState) -> tuple[str, str]:
+    return str(_TENANT_ID), str(_USER_ID)
+
+
 def _state(monkeypatch) -> CreativeState:
     """A standalone `CreativeState` with `_session_ids` faked out — see module
     docstring for why. Patched on the CLASS, not the instance: `rx.State.__setattr__`
@@ -99,6 +104,7 @@ def _state(monkeypatch) -> CreativeState:
     such restriction. Every test wires its own `brand_readiness`/`load_kit_form`
     stand-ins via monkeypatch too; this only removes the `get_state(AuthState)` step."""
     monkeypatch.setattr(CreativeState, "_session_ids", _fake_session_ids)
+    monkeypatch.setattr(CreativeState, "_session_login", _fake_session_login)
     state = CreativeState()
     state._process = PROCESS  # not a new process: the busy flags of other states stay
     return state
@@ -1275,3 +1281,27 @@ async def test_a_session_failure_frees_the_etiquetas_button(monkeypatch) -> None
     await _suggest(state)
     assert state.ai_hashtags_loading is False
     assert state.ai_hashtags_note.startswith("No se pudieron generar")
+
+
+@pytest.mark.parametrize(
+    ("session", "login", "approved"),
+    [(str(_TENANT_ID), "", False), ("", "", True)],
+    ids=["a session without a login is refused", "a guest draft goes on as before"],
+)
+async def test_approving_marks_the_login_of_a_session(
+    monkeypatch, session: str, login: str, approved: bool
+) -> None:
+    state = _approvable_state(monkeypatch)
+
+    async def session_login(self: CreativeState) -> tuple[str, str]:
+        return session, login
+
+    async def readiness(self: CreativeState, tenant_id: UUID, post_id: str) -> tuple[bool, str]:
+        return True, ""
+
+    monkeypatch.setattr(CreativeState, "_session_login", session_login)
+    monkeypatch.setattr(CreativeState, "_schedule_readiness", readiness)
+    await _approve(monkeypatch, state)
+
+    assert state.just_approved is approved
+    assert state.action_error == ("" if approved else NOT_A_MEMBER_MESSAGE)

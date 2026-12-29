@@ -50,6 +50,7 @@ from collections.abc import AsyncIterator
 from uuid import UUID
 
 import reflex as rx
+from qualify_api.auth import NotAMember
 from qualify_api.claude_tools import ClaudeToolError, MissingAPIKey
 from qualify_api.conversations.contracts import UnknownChannel
 from qualify_api.conversations.outbox import ApprovalRequired, PrivateReplyExists
@@ -57,6 +58,7 @@ from qualify_api.followups.repository import InvalidFollowupTransition, UnknownF
 from qualify_api.followups.service import CapabilityUnavailable, RouteUnavailable
 from sqlalchemy.exc import SQLAlchemyError
 
+from .acting import acting_session
 from .auth_state import AuthState
 from .followups_provider import gateway
 from .followups_vm import (
@@ -473,15 +475,18 @@ class FollowupsState(rx.State):
             return None
         return self.notice_edits.get(card.followup_id, card.notice_default)
 
-    async def _begin(self, followup_id: str, action: str) -> tuple[UUID, UUID] | None:
+    async def _begin(self, followup_id: str, action: str) -> tuple[UUID, UUID, str] | None:
+        """(tenant, followup, login) with the card marked busy, or None. The login is for
+        `acting_session`."""
         async with self:
             if self.busy_id or self._known(followup_id) is None:
                 return None
             tenant_id = await self._tenant()
             if tenant_id is None:
                 return None
+            login = (await self.get_state(AuthState))._auth_user_id
             self.busy_id, self.busy_action = followup_id, action
-        return tenant_id, UUID(followup_id)
+        return tenant_id, UUID(followup_id), login
 
     async def _end(self) -> None:
         async with self:
@@ -498,7 +503,7 @@ class FollowupsState(rx.State):
         started = await self._begin(followup_id, "generate")
         if started is None:
             return
-        tenant_id, fid = started
+        tenant_id, fid, _login = started
         try:
             await asyncio.to_thread(gateway().suggest, tenant_id, fid)
         except MissingAPIKey:
@@ -518,7 +523,7 @@ class FollowupsState(rx.State):
         started = await self._begin(followup_id, "regenerate")
         if started is None:
             return
-        tenant_id, fid = started
+        tenant_id, fid, _login = started
         user_id = await self._acting_user(tenant_id)
         if user_id is None:
             await self._end()
@@ -543,7 +548,7 @@ class FollowupsState(rx.State):
         started = await self._begin(followup_id, "discard")
         if started is None:
             return
-        tenant_id, fid = started
+        tenant_id, fid, _login = started
         user_id = await self._acting_user(tenant_id)
         if user_id is None:
             await self._end()
@@ -566,7 +571,7 @@ class FollowupsState(rx.State):
         started = await self._begin(followup_id, "approve")
         if started is None:
             return
-        tenant_id, fid = started
+        tenant_id, fid, login = started
         async with self:
             card = self._known(followup_id)
             text = self.edits.get(followup_id, card.draft_text if card else "")
@@ -588,16 +593,17 @@ class FollowupsState(rx.State):
         queued = False
         try:
             # Both private routes read the same to the owner (m-24842988).
-            await asyncio.to_thread(
-                lambda: gateway().approve(
-                    tenant_id,
-                    fid,
-                    text=text,
-                    user_id=user_id,
-                    draft_id=draft_id,
-                    notice_text=notice_text,
+            with acting_session(login):
+                await asyncio.to_thread(
+                    lambda: gateway().approve(
+                        tenant_id,
+                        fid,
+                        text=text,
+                        user_id=user_id,
+                        draft_id=draft_id,
+                        notice_text=notice_text,
+                    )
                 )
-            )
             queued = True
             # N3: the confirmation stays on screen with the next step — not a toast.
             # UX review (m-24849131): «Enviando a @ana…» says it all; the notice is
@@ -610,6 +616,8 @@ class FollowupsState(rx.State):
                 self.delivery_card = [card] if card else []
                 self.delivery_text = text.strip()
                 self._delivery_notice = bool(notice_text)
+        except NotAMember as gone:
+            yield rx.toast.error(gone.message, duration=_TOAST_MS)
         except RouteUnavailable as exc:
             reasons = " ".join(
                 f"{o.reason}" for o in (exc.options.dm, exc.options.private_reply) if o.reason

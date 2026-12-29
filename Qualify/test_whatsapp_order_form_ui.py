@@ -488,7 +488,11 @@ async def test_a_replaced_form_reloads_the_list_so_the_newer_one_can_be_picked(
     async def refuse(*_: object) -> None:
         raise FlowButtonReplaced("old")
 
+    async def login(self: object) -> str:
+        return str(uuid4())
+
     monkeypatch.setattr(WhatsAppTemplatesState, "_scope", scope)
+    monkeypatch.setattr(WhatsAppTemplatesState, "_login", login)
     monkeypatch.setattr(module, "validate_template_form", lambda _: "")
     monkeypatch.setattr(module, "create_template", refuse)
     monkeypatch.setattr(module, "connection_order_forms", lambda *_: [form("new")])

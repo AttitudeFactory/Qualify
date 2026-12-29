@@ -22,10 +22,12 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
+from qualify_api.auth import NotAMember
 from qualify_api.conversations.drafts import new_draft
 from qualify_api.followups import (
     FollowupTrigger,
@@ -38,8 +40,9 @@ from qualify_api.followups import (
 )
 from qualify_api.followups.notice import DEFAULT_NOTICE_TEXT
 from qualify_api.followups.workspace import FollowupCard, IntentChip
+from qualify_api.tenancy.acting import current_acting_login
 
-from . import inbox_provider, inbox_state
+from . import followups_state, inbox_provider, inbox_state
 from .followups_state import FollowupsState
 from .followups_vm import (
     DELIVERY_FAILED,
@@ -686,3 +689,39 @@ def test_query_frame_limits_only_active_card_and_renders_progress() -> None:
     assert "getBoundingClientRect" in script
     assert "preventScroll" in script
     assert "window.scrollTo" not in script
+
+
+# --- m-25435800: approving runs with the session's login marked as acting -----------
+
+
+async def test_approving_marks_the_login_and_shows_the_refusal(monkeypatch) -> None:
+    login, user = uuid4(), uuid4()
+    acting: list = []
+
+    async def get_state(self, cls):  # noqa: ANN001, ANN202
+        return SimpleNamespace(
+            session_tenant_id=str(TENANT), _auth_user_id=str(login), user_email="a@example.com"
+        )
+
+    async def acting_user(self, tenant_id):  # noqa: ANN001, ANN202
+        return user
+
+    class Gateway:
+        def approve(self, *args: object, **kwargs: object) -> None:
+            acting.append(current_acting_login())
+            raise NotAMember()
+
+    monkeypatch.setattr(FollowupsState, "get_state", get_state)
+    monkeypatch.setattr(FollowupsState, "_acting_user", acting_user)
+    monkeypatch.setattr(followups_state, "gateway", Gateway)
+    card = build_card_vm(_card(), now=NOW, zone=ZONE)
+    state = _state_with(card)
+    state.edits = {card.followup_id: "Mi respuesta"}
+
+    events = [e async for e in FollowupsState.approve.fn(state, card.followup_id)]
+
+    assert acting == [login]
+    assert any(NotAMember.message in str(e) for e in events)
+    assert state.busy_id == "" and state.busy_action == ""
+    assert state.edits == {card.followup_id: "Mi respuesta"}  # the text stays
+    assert not state.delivery and not state.done_author

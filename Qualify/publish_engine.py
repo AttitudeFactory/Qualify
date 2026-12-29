@@ -32,6 +32,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Protocol
 
+from qualify_api.auth import NotAMember
 from qualify_api.publishing import (
     MEDIA_TYPE_IMAGE,
     MEDIA_TYPE_REELS,
@@ -251,6 +252,8 @@ def start_failure(exc: BaseException, job: PublishJob) -> tuple[str, str, bool]:
     the membership check), so the job is a settled failure — except an unexpected
     exception, whose outcome is unknown (it might have been raised after the attempt was
     written), so «Continuar» keeps the same key for it."""
+    if isinstance(exc, NotAMember):
+        return STATUS_FAILED, exc.message, False
     if isinstance(exc, R2ConfigurationError):
         return STATUS_FAILED, NOT_CONFIGURED, False
     if isinstance(exc, UnsupportedImageFormat):
