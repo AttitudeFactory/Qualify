@@ -14,7 +14,7 @@ from sqlalchemy import event
 from qualify_api.creative import preview_recovery as recovery
 from qualify_api.creative.in_flight import RECOVERING, generation_activity
 
-from .test_creative_queue_dispatch_db import setup_queue
+from .test_creative_queue_dispatch_db import _request, setup_queue
 from .test_final_recovery_db import _owner
 from .test_preview_recovery_db import (
     _claims,
@@ -133,7 +133,12 @@ def test_an_avatar_removed_while_recovered_no_longer_counts(
     setup_queue: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     world = _given_up("avatar", setup_queue, monkeypatch)
-    parent = _parent(world)
+    parent = _request(setup_queue)  # the Clip the avatar is a part of
+    _owner(
+        "UPDATE content_drafts SET parent_draft_id=:p, part_index=1 WHERE id=:d",
+        p=parent,
+        d=world["draft"],
+    )
     assert _states(world, parent).recovering == {parent}
     _owner(
         "UPDATE content_drafts SET part_removed_at=now(), part_removed_by=:u WHERE id=:d",
