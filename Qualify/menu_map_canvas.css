@@ -50,6 +50,9 @@
 .qm-row .qm-option{flex:0 1 auto}
 .qm-row .qm-to{flex:0 1 auto;max-width:62%;margin-left:auto;font-size:12px;color:var(--gray-11)}
 .qm-tag{font-size:12px;color:var(--gray-11)}
+.qm-said{align-items:flex-start;padding:6px 12px 7px;line-height:16px}
+.qm-said svg{margin-top:1px}
+.qm-row.qm-said span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;white-space:normal;overflow-wrap:anywhere}
 .qm-tag.error{background:var(--tomato-3);color:var(--q-map-error-ink)}
 .qm-tag.warn{background:var(--amber-3);color:var(--amber-ink)}
 .qm-tag:nth-last-child(2){border-radius:0 0 11px 11px}

@@ -8,13 +8,23 @@ shape needs `map_picture` again.
 from __future__ import annotations
 
 import os
+import textwrap
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
 from qualify_api.whatsapp.menus.starter import _texts, find_gaps, is_payment_answer
 
-from .menu_map_layout import Direction, EntryBox, Link, MapShape, StepBox, layout
+from .menu_map_layout import (
+    NOTE_LINE_H,
+    NOTE_PAD,
+    Direction,
+    EntryBox,
+    Link,
+    MapShape,
+    StepBox,
+    layout,
+)
 from .whatsapp_menu_route import (
     BROKEN_TARGET,
     ENTRY_KEYWORD,
@@ -47,6 +57,7 @@ from .whatsapp_menu_vm import (
     excerpt,
     node_labels,
 )
+from .whatsapp_order_form_vm import OrderFormStatus, OrderNotes
 
 #: `off` (default), `view` or `edit`; anything else is `off`.
 MENU_MAP_SWITCH: Final = "QUALIFY_MENU_MAP"
@@ -67,6 +78,8 @@ LINE_SEEN: Final = "Esto es lo que ven tus clientes."
 
 OPTIONS_SHOWN: Final = 3
 TEXT_SHOWN: Final = 90  # what fits in the two lines of the card
+#: A note of the card: letters that surely fit in one of its lines, and lines before it is cut.
+_NOTE_CHARS, NOTE_LINES = 28, 5
 
 #: Lanes by who acts, top to bottom; the loose steps go below them.
 LANES: Final = (
@@ -123,10 +136,13 @@ def map_draft(
     lines: Sequence[StepLines],
     *,
     payments_offered: bool = False,
+    orders: Sequence[OrderNotes] = (),
+    form_status: OrderFormStatus | None = None,
 ) -> MapDraft | None:
     """The map of a draft, even a broken one; `None` with the switch off.
 
-    `route` and `lines` are `menu_route` and `step_lines` of `form`. A return is not a line (it
+    `route` and `lines` are `menu_route` and `step_lines` of `form`; `orders`, its
+    `order_notes`; `form_status` goes on every form step. A return is not a line (it
     would be a long one) but a label; so is an exit from a loose step to one that is not. A
     repeated or empty step id counts as in `menu_route`.
     """
@@ -137,6 +153,9 @@ def map_draft(
         if node.node_id.strip():
             steps.setdefault(node.node_id.strip(), (node, name, line))
     names = {step_id: name for step_id, (_, name, _) in steps.items()}
+    ordering: dict[str, OrderNotes] = {}
+    for node, order in zip(form.nodes, orders):
+        ordering.setdefault(node.node_id.strip(), order)
 
     boxes: list[StepBox] = []
     links: dict[Link, None] = {}
@@ -169,6 +188,12 @@ def map_draft(
                     "line": any(drawn(e) for e in hidden),
                 }
             )
+        notice = _notice(step_id, node, payments_offered)
+        order = ordering.get(step_id, OrderNotes())
+        status = form_status if node.kind == KIND_FLOW else None
+        said = [_card_note(t) for t in (order.exit_note, order.person_note) if t]
+        if status:  # one warning at a time: the step's own goes first
+            said.insert(0, _card_note(status.text, warns=status.warns and not notice))
         texts[step_id] = {
             "title": name,
             "kind": node.kind,
@@ -178,11 +203,20 @@ def map_draft(
             "returns": _names(RETURN_TO.format(step="{names}"), back),
             "ending": step.ending,
             "loose": LOOSE_SHORT if line.is_loose else "",
-            "notice": _notice(step_id, node, payments_offered),
-            "notes": [*_loose_note(line), *line.notes],
+            "said": said,
+            "notice": notice,
+            "notes": [
+                *(s["text"] for s in said if s["cut"]),
+                *_loose_note(line),
+                *line.notes,
+                *([order.intro] if order.intro else []),
+                *(f"{n}. {text}" for n, text in enumerate(order.then, 1)),
+                *([order.payment] if order.payment else []),
+            ],
         }
         count = len(options) + bool(back) + bool(step.ending)
-        boxes.append(StepBox(step_id, LANE_OF[node.kind], count, line.is_loose))
+        notes_h = sum(s["h"] for s in said)
+        boxes.append(StepBox(step_id, LANE_OF[node.kind], count, line.is_loose, notes_h))
 
     entries: list[EntryBox] = []
     for key, label, entry in _entry_pills(route):
@@ -262,6 +296,17 @@ def _conversation_order(route: MenuRoute) -> list[str]:
 
 def _targets(exits: Sequence[RouteExit], names: dict[str, str]) -> list[str]:
     return [names[t] for t in dict.fromkeys(e.target for e in exits if e.target)]
+
+
+def _card_note(text: str, *, warns: bool = False) -> dict[str, Any]:
+    """A note inside the card, with the height it is given: `h` never depends on `warns`."""
+    lines = len(textwrap.wrap(text, _NOTE_CHARS))
+    return {
+        "text": text,
+        "tone": "warn" if warns else "",
+        "h": NOTE_PAD + NOTE_LINE_H * min(lines, NOTE_LINES),
+        "cut": lines > NOTE_LINES,  # then the whole text is also under the map
+    }
 
 
 def _loose_note(line: StepLines) -> list[str]:

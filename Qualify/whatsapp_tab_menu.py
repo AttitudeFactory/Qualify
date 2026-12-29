@@ -76,9 +76,8 @@ from .ui import tokens as T
 from .ui.flow_history import flow_sync
 from .ui.steps import step_foot, step_frame, step_head
 from .whatsapp_form_state import WhatsAppFormState
-from .whatsapp_form_ui import editor_button, form_editor
-from .whatsapp_form_vm import KEEP_MINE, OPEN_EDITOR, USE_THEIRS
-from .whatsapp_marketing_ui import order_form_help
+from .whatsapp_form_ui import form_editor
+from .whatsapp_form_vm import KEEP_MINE, USE_THEIRS
 from .whatsapp_menu_map_state import (
     ENTRY_CARD_ID,
     MAP_FLOW,
@@ -100,7 +99,6 @@ from .whatsapp_menu_propose_vm import TEMPLATE_HELP as TELL_HELP
 from .whatsapp_menu_propose_vm import TEMPLATE_TITLE as TELL_TITLE
 from .whatsapp_menu_route import (
     FALLBACK_FIELD,
-    FORM_MISSING,
     FORM_SPARE,
     LOOSE_FORM,
     LOOSE_PUBLISHED,
@@ -140,7 +138,6 @@ from .whatsapp_menu_vm import (
     DELETE_UNDO,
     DELETE_UNSAVED,
     DELETE_YES,
-    FLOW_STEP_ENDS,
     GAP_FILL_HINT,
     HANDOFF_REASONS,
     IMPORT_ADD_BUTTON,
@@ -252,13 +249,14 @@ from .whatsapp_menu_vm import (
     SuggestionVM,
     SuggestVM,
 )
-from .whatsapp_state import WhatsAppState
-from .whatsapp_templates_vm import (
-    ORDER_FORM_HELP,
-    ORDER_FORM_HELP_MESSAGE,
-    ORDER_FORM_REVIEW,
-    ORDER_FORM_REVIEW_MESSAGE,
+from .whatsapp_order_form_ui import (
+    exit_note,
+    form_button,
+    form_status,
+    note,
+    ordering_notes,
 )
+from .whatsapp_state import WhatsAppState
 from .whatsapp_vm import (
     CHAT_SETTINGS_TITLE,
     STARTER_QUESTIONS_LINE,
@@ -1171,6 +1169,7 @@ def _publish_dialog() -> rx.Component:
                     S.publish_confirm_lines,
                     lambda line: rx.text(line, size="2", color=T.TEXT_MUTED),
                 ),
+                rx.cond(S.has_loose_form, callout(LOOSE_FORM, "warn", live=False), rx.fragment()),
                 spacing="1",
                 align_items="start",
                 margin_top="0.5rem",
@@ -1614,7 +1613,12 @@ def _step_row(node: NodeForm, index: rx.Var[int]) -> rx.Component:
                 _line(lines.returns, back=True),
                 _line(lines.comes_from),
                 _line(lines.broken, warn=True),
-                rx.cond(node.has_issue, signal_pill("Revisar", "warn"), rx.fragment()),
+                rx.cond(node.kind == KIND_FLOW, _line(S.order_form_status.text), rx.fragment()),
+                rx.cond(
+                    node.has_issue | ((node.kind == KIND_FLOW) & ~S.order_form_ready),
+                    signal_pill("Revisar", "warn"),
+                    rx.fragment(),
+                ),
                 spacing="1",
                 align_items="start",
                 width="100%",
@@ -1651,23 +1655,7 @@ def _loose_notice(node: NodeForm, index: rx.Var[int]) -> rx.Component:
                     spacing="1",
                     align_items="start",
                 ),
-                rx.vstack(
-                    rx.text(
-                        rx.cond(S.order_form_notice != "", S.order_form_notice, FORM_MISSING),
-                        size="1",
-                        color=T.TEXT_MUTED,
-                    ),
-                    rx.button(
-                        OPEN_EDITOR,
-                        on_click=WhatsAppFormState.open_editor,
-                        type="button",
-                        variant="soft",
-                        size="3",
-                        min_height=TARGET_MIN,
-                    ),
-                    spacing="1",
-                    align_items="start",
-                ),
+                form_button(),  # the row says how the form is
             ),
             padding_left="0.75rem",
             width="100%",
@@ -1771,29 +1759,8 @@ def _flow_fields() -> rx.Component:
             ),
             _err(node.errors, "button_label"),
         ),
-        _hint(FLOW_STEP_ENDS),
-        # A blocked form's own notice says what happened; the generic line is for no form.
-        rx.cond(
-            S.order_form_notice != "",
-            callout(S.order_form_notice, "warn"),
-            rx.cond(
-                S.order_form_ready,
-                _hint("Tu formulario está listo."),
-                callout(FORM_MISSING, "warn"),
-            ),
-        ),
-        editor_button(S.order_form_ready),
-        rx.cond(
-            # one help drawer at a time: the editor mounts its own
-            S.order_form_ready | WhatsAppFormState.is_open,
-            rx.fragment(),
-            order_form_help(
-                rx.cond(S.order_form_notice != "", ORDER_FORM_REVIEW, ORDER_FORM_HELP),
-                rx.cond(
-                    S.order_form_notice != "", ORDER_FORM_REVIEW_MESSAGE, ORDER_FORM_HELP_MESSAGE
-                ),
-            ),
-        ),
+        form_status(),
+        ordering_notes(),
         spacing="3",
         width="100%",
         align_items="start",
@@ -1819,6 +1786,7 @@ def _node_ref(
     return _field(
         label,
         _node_select(value, lambda v: S.set_node_field(field, v), none_label=none_label),
+        exit_note(field.removesuffix("_next")),  # «confirm_next» holds the exit «confirm»
         _err(S.selected.errors, field),
     )
 
@@ -1866,6 +1834,7 @@ def _option_row(option: OptionForm, index: rx.Var[int]) -> rx.Component:
                 _field(
                     "Lleva a",
                     _node_select(option.next, lambda v: S.set_option_field(index, "next", v)),
+                    exit_note(option.option_id),
                     _err(option.errors, "next"),
                 ),
                 columns=rx.breakpoints(initial="1", md="2"),
@@ -2009,6 +1978,7 @@ def _kind_fields() -> rx.Component:
                     width="100%",
                 ),
                 _node_input("Si el pedido está vacío", "empty_line", node.empty_line),
+                ordering_notes(),
                 spacing="3",
                 width="100%",
             ),
@@ -2126,6 +2096,7 @@ def _step_detail(*, narrow: bool = False) -> rx.Component:
                     width="100%",
                     rows="3",
                 ),
+                note(S.selected_orders.person_note),
                 _err(node.errors, "body"),
             ),
             _kind_fields(),

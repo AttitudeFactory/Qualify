@@ -69,6 +69,7 @@ class OrderFormStatus:
     button: str = ""  # "" = no button
     action: str = ""  # ACTION_*, what `button` does
     asks_help: bool = False  # WhatsApp limited or blocked it: offer to write to us
+    warns: bool = False  # the owner has something to look at
 
 
 def order_form_status(
@@ -78,15 +79,15 @@ def order_form_status(
     `whatsapp_form_provider.order_form_facts`; empty = they could not be read."""
     if notice:
         if ready:
-            return OrderFormStatus(notice, EDIT_EDITOR, ACTION_EDIT, asks_help=True)
-        return OrderFormStatus(notice, asks_help=True)
+            return OrderFormStatus(notice, EDIT_EDITOR, ACTION_EDIT, asks_help=True, warns=True)
+        return OrderFormStatus(notice, asks_help=True, warns=True)
     if not facts:
-        return OrderFormStatus(FORM_UNREADABLE, RETRY, ACTION_RETRY)
+        return OrderFormStatus(FORM_UNREADABLE, RETRY, ACTION_RETRY, warns=True)
     saved = facts["revision"] != 0
     if not ready:
         if saved:
-            return OrderFormStatus(FORM_UNPUBLISHED, CONTINUE_EDITOR, ACTION_EDIT)
-        return OrderFormStatus(FORM_MISSING, OPEN_EDITOR, ACTION_EDIT)
+            return OrderFormStatus(FORM_UNPUBLISHED, CONTINUE_EDITOR, ACTION_EDIT, warns=True)
+        return OrderFormStatus(FORM_MISSING, OPEN_EDITOR, ACTION_EDIT, warns=True)
     # The service compares with the form it can publish over; when only the one with today's
     # prices works there is none, and «no es el mismo» would not mean unpublished changes.
     comparable = facts["published_status"] in SENDABLE_FLOW_STATUSES

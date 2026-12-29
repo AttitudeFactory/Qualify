@@ -157,6 +157,8 @@ class MenuMapView(rx.State, mixin=True):
                 route,
                 self.step_lines,
                 payments_offered=bool(self._payment_options),
+                orders=self.order_notes,
+                form_status=self.order_form_status,
             )
             if draft is None:  # turned off while it was open
                 self._close_map()

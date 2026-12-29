@@ -687,6 +687,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
     #: form: an older one that ends later is dropped.
     _order_form_facts: dict[str, Any] = {}
     _order_form_read: int = mark_field()
+    order_form_reading: bool = False  # «Intentar de nuevo» is at work
     order_notes: list[OrderNotes] = []  # parallel to `nodes`; set by `_apply`
     _payment_options: list[Any] = []
     #: m-24955838 — the import review's category being edited (index in the proposal).
@@ -929,7 +930,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
     def row_connects_form(self) -> bool:
         """The list is on screen and its form row already has the way to connect it."""
         list_shown = self.advanced_open and (not self.map_shown or self.map_broken)
-        return list_shown and any(line.is_loose_form for line in self.step_lines)
+        return list_shown and self.has_loose_form
 
     @rx.var
     def uses_order_form(self) -> bool:
@@ -1236,6 +1237,17 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             facts=self._order_form_facts,
         )
 
+    @rx.var
+    def selected_orders(self) -> OrderNotes:
+        """The ordering notes of the open step."""
+        if 0 <= self.selected_node < len(self.order_notes):
+            return self.order_notes[self.selected_node]
+        return OrderNotes()
+
+    @rx.var
+    def has_loose_form(self) -> bool:
+        return any(line.is_loose_form for line in self.step_lines)
+
     def _record(self, packed: tuple[bytes, ...], group: str) -> None:
         """Remember the form on screen before it becomes `packed` (m-25434821)."""
         lifted = self.answer_lifted if self._moving_answer else ""
@@ -1485,6 +1497,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         self.order_form_notice = ""
         self._order_form_facts = {}
         self._order_form_read = fresh_mark()
+        self.order_form_reading = False
         self._payloads = {}
         self.catalog_text = ""
         self.nodes = []
@@ -1540,6 +1553,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             self.load_error = ""
             self.loading_for = connection_id
             form_read = self._order_form_read = fresh_mark()
+            self.order_form_reading = False
             _tenant, tenant_id, _email = await self._session()
         if tenant_id is None:
             async with self:
@@ -1620,10 +1634,11 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             scope = self._scope_value()
             if scope is None or self.loaded_for != connection_id:
                 return  # `_load` reads it
-            read = self._order_form_read = fresh_mark()
             _tenant, tenant_id, _email = await self._session()
-        if tenant_id is None:
-            return
+            if tenant_id is None:
+                return
+            read = self._order_form_read = fresh_mark()
+            self.order_form_reading = True
         try:
             order_form = await asyncio.to_thread(_read_order_form, tenant_id, scope.phone_row_id)
         except SQLAlchemyError as exc:
@@ -1632,12 +1647,15 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         async with self:
             if read != self._order_form_read or await self._connection_id() != connection_id:
                 return
+            self.order_form_reading = False
             if order_form is None:
                 self._order_form_facts = {}
-                return
-            self._show_order_form(order_form)
+            else:
+                self._show_order_form(order_form)
             form = self._form()
-            self._note_orders(form, menu_route(form))
+            route = self._route(form)
+            self._note_orders(form, route)
+            self._refresh_map(route)
 
     def _after_menu_change(self) -> list[rx.event.EventSpec]:
         """Whether the menu that answers has the form may have changed; without a form that

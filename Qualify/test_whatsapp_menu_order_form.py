@@ -6,6 +6,7 @@ What happens after the FORM is sent is proven in
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -27,8 +28,11 @@ from qualify_api.whatsapp.menus.schema import MenuDefinition
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import whatsapp_form_provider as provider
+from . import whatsapp_menu_map_state as map_module
 from . import whatsapp_menu_state as module
 from . import whatsapp_order_form_vm as vm
+from . import whatsapp_tab_menu as tab
+from .menu_map_vm import MENU_MAP_SWITCH
 from .test_whatsapp_menu_publish import (
     CONNECTION,
     V1,
@@ -40,7 +44,7 @@ from .test_whatsapp_menu_publish import (
     _version,
 )
 from .whatsapp_form_state import WhatsAppFormState
-from .whatsapp_menu_route import menu_route
+from .whatsapp_menu_route import LOOSE_FORM, menu_route
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import definition_to_form
 from .whatsapp_state import WhatsAppState
@@ -97,16 +101,19 @@ def _status(ready: bool = True, notice: str = "", **facts: object) -> vm.OrderFo
     ids=["funciona", "menu_sin_publicar", "menu_en_pausa", "cambios", "sin_publicar", "no_existe"],
 )
 def test_the_form_as_it_is(found: vm.OrderFormStatus, text: str, button: str) -> None:
-    assert found == vm.OrderFormStatus(text, button, EDIT)
+    blocks = "publicar este menú" in text or "no se puede publicar" in text
+    assert found == vm.OrderFormStatus(text, button, EDIT, warns=blocks)
 
 
 def test_a_form_whatsapp_limited_can_be_changed_and_asks_for_help() -> None:
-    assert _status(notice=NOTICE) == vm.OrderFormStatus(NOTICE, CHANGE, EDIT, asks_help=True)
+    assert _status(notice=NOTICE) == vm.OrderFormStatus(
+        NOTICE, CHANGE, EDIT, asks_help=True, warns=True
+    )
 
 
 def test_a_form_whatsapp_blocked_only_asks_for_help() -> None:
     found = _status(ready=False, notice=NOTICE, published_status="BLOCKED")
-    assert found == vm.OrderFormStatus(NOTICE, asks_help=True)
+    assert found == vm.OrderFormStatus(NOTICE, asks_help=True, warns=True)
 
 
 @pytest.mark.parametrize("ready", [True, False])
@@ -495,3 +502,71 @@ async def test_the_phones_back_out_of_the_form_reads_it_again(
     form.is_open, form.dirty = True, not closes
     events = await WhatsAppState.enter_history.fn(state, {})  # type: ignore[attr-defined]
     assert ("refresh_order_form" in str(events)) is closes
+
+
+async def test_try_again_is_busy_while_it_reads_and_ends_even_when_it_fails(
+    number: Number,
+) -> None:
+    menu = number.menu
+    seen: list[bool] = []
+    number.during = lambda: seen.append(menu.order_form_reading)
+    await number.refresh()
+    number.fail = SQLAlchemyError()
+    await number.refresh()
+    assert seen == [True] and not menu.order_form_reading
+
+
+# --- on screen ------------------------------------------------------------------------------
+
+
+async def test_the_open_map_shows_the_form_read_again_and_the_closed_one_computes_nothing(
+    number: Number, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    menu = number.menu
+    monkeypatch.setenv(MENU_MAP_SWITCH, "view")
+    draft = map_module.map_draft
+    monkeypatch.setattr(map_module, "map_draft", lambda *a, **k: pytest.fail("computed closed"))
+    menu._apply(definition_to_form(_with(formulario=FORM_STEP)), edited=False)
+    await number.refresh()
+    assert menu.map_texts == {}
+
+    monkeypatch.setattr(map_module, "map_draft", draft)
+    menu.open_map()
+    assert menu.map_texts["formulario"]["said"][0]["text"] == vm.FORM_WORKING
+    number.ready, number.facts = False, FACTS | NEVER_PUBLISHED
+    await number.refresh()
+    said = (menu.map_texts | menu.map_patch)["formulario"]["said"]
+    assert [(n["text"], n["tone"]) for n in said] == [(vm.FORM_UNPUBLISHED, "warn")]
+    assert menu.publish_block_reason == MenuNeedsOrderFlow.message
+
+
+def test_a_loose_form_is_told_when_publishing_and_does_not_stop_it(number: Number) -> None:
+    menu = number.menu
+    menu.order_form_ready = True
+    menu._apply(definition_to_form(_with(formulario=FORM_STEP)))
+    assert menu.has_loose_form and menu.publish_block_reason == ""
+    menu.remove_node([n.node_id for n in menu.nodes].index("formulario"))
+    assert not menu.has_loose_form
+
+
+def test_the_open_step_has_its_notes_and_an_old_session_none(number: Number) -> None:
+    menu = number.menu
+    menu.payments_offered = 1
+    menu._apply(definition_to_form(BIANKI_DEMO_MENU), edited=False)
+    menu.selected_node = [n.node_id for n in menu.nodes].index("direccion")
+    assert menu.selected_orders.exit_note == BEFORE
+    menu.order_notes = []
+    assert menu.selected_orders == vm.OrderNotes()
+
+
+def test_each_exit_and_step_places_its_note() -> None:
+    """The keys of `RouteExit` are not the field names of the editor."""
+    screen = str(tab._kind_fields())
+    for key in ("next", "confirm", "next_after_pick"):
+        assert f'exit_keys"]?.includes?.("{key}")' in screen or f'.includes("{key}")' in screen
+    assert "person_note" in str(tab._step_detail())
+    assert "adds_payments" in screen
+    dialog = str(tab._publish_dialog())
+    assert "has_loose_form" in dialog and json.dumps(LOOSE_FORM)[1:-1] in dialog
+    row = str(tab._step_row(WhatsAppMenuState.nodes[0], WhatsAppMenuState.selected_node))
+    assert "order_form_status" in row and "order_form_ready" in row
