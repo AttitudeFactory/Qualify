@@ -131,6 +131,32 @@ def test_returns_are_flagged_instead_of_drawn() -> None:
     assert text["returns"] == [{"id": "b:next", "label": "Vuelve a Saludo"}]
 
 
+def test_a_loose_step_draws_no_line_back_into_the_menu() -> None:
+    drawn = vm.menu_map(
+        _form(
+            _buttons("a", "b", title="Saludo"),
+            _buttons("b", "c"),
+            _node(KIND_HANDOFF, "c", title="Persona"),
+            _buttons("x", "a", "c", "y"),
+            _node(KIND_HANDOFF, "y"),
+        )
+    )
+    links = [(e["source"], e["target"]) for e in drawn["edges"]]
+    assert links == [("a", "b"), ("b", "c"), ("x", "y")]
+    at = {n["id"]: n for n in drawn["nodes"]}
+    assert [r["label"] for r in at["x"]["returns"]] == ["Lleva a Saludo", "Lleva a Persona"]
+    assert all(at[source]["x"] < at[target]["x"] for source, target in links)
+
+
+def test_the_pinned_react_flow_is_the_locked_one() -> None:
+    root = Path(__file__).parents[1]
+    config = (root / "rxconfig.py").read_text(encoding="utf-8")
+    pinned = re.search(r'"@xyflow/react@([^"]+)"', config)
+    lock = json.loads((root / "reflex.lock" / "package-lock.json").read_text(encoding="utf-8"))
+    assert pinned
+    assert pinned[1] == lock["packages"]["node_modules/@xyflow/react"]["version"]
+
+
 def test_a_broken_draft_still_draws() -> None:
     first = _buttons("a", "b", "b", "a", "gone", "")
     same_ids = [replace(o, option_id="x") for o in first.options]

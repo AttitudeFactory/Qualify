@@ -45,19 +45,21 @@ export function MenuCanvas({ nodes, edges, direction, stepWidth, stepHeight }) {
         width: stepWidth,
         height: stepHeight,
         data: { ...n, direction },
+        ariaLabel: [...new Set([n.title, n.kindLabel])].join(", "),
+        domAttributes: { "aria-roledescription": "paso" },
       })),
     [nodes, direction, stepWidth, stepHeight],
   );
-  const flowEdges = useMemo(
-    () =>
-      edges.map((e) => ({
-        ...e,
-        type: direction === "TB" ? "smoothstep" : "default",
-        selectable: false, // a selectable line blocks a finger that starts on it
-        interactionWidth: 0,
-      })),
-    [edges, direction],
-  );
+  const flowEdges = useMemo(() => {
+    const titles = new Map(nodes.map((n) => [n.id, n.title]));
+    return edges.map((e) => ({
+      ...e,
+      type: direction === "TB" ? "smoothstep" : "default",
+      selectable: false, // a selectable line blocks a finger that starts on it
+      interactionWidth: 0,
+      ariaLabel: `De «${titles.get(e.source)}» a «${titles.get(e.target)}»`,
+    }));
+  }, [nodes, edges, direction]);
   return (
     <div style={{ width: "100%", height: "100%" }}>
       <style>{libraryCss}</style>
