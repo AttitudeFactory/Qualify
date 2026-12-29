@@ -36,6 +36,7 @@ from .creative_vm import (
 from .discard_dialog import DISCARD_DONE
 from .final_review_vm import (
     PANEL_DISCARDED,
+    REJOINING_TEXT,
     FinalPanelVM,
     FinalVideoVM,
     another_version_use,
@@ -113,6 +114,12 @@ def load_final_panel(
         ):
             state = "final_ready"
         nightly = any((draft_state(param) or {}).get("final_nightly") for param in params)
+        # m-25434911: until its parts are joined again, the failed join still says why
+        rejoining = status == "generated" and any(
+            (draft_state(asset.params) or {}).get("join_parts_changed")
+            for asset in assets
+            if asset.version_id == piece.active_version_id
+        )
     if status == "rejected":
         others = _others(tenant_id, piece_id, failed_only=failed_only)
         return FinalPanelVM(
@@ -164,6 +171,8 @@ def load_final_panel(
                 clip_note = clip.note
         else:
             badge, tone, note = clip.badge, clip.tone, clip.note
+    if rejoining:
+        note = REJOINING_TEXT
     manifest: tuple[FinalIdentity, ...] = ()
     if state in {"final_ready", "final"} and approver:
         manifest = service.review_final(tenant_id=tenant_id, draft_id=piece_id, user_id=user_id)
@@ -241,7 +250,11 @@ def load_final_panel(
         next_count=len(remaining),
         next_label=next_label(len(remaining)),
         always_next=failed_only and bool(remaining),
-        other_version_pending=pending if state == "other_version" else "",
+        other_version_pending=(
+            (REJOINING_TEXT if rejoining and not dates else pending)
+            if state == "other_version"
+            else ""
+        ),
     ), manifest
 
 

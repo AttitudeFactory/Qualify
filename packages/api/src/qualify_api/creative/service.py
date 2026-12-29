@@ -6444,10 +6444,12 @@ class ContentService:
     def _review_changed_parts(self, tenant_id: UUID, parent_id: UUID, asset_id: UUID) -> None:
         """m-25434911: an approved video by parts whose parts are not the approved ones goes
         back to the gate and its parts are joined again, to be approved again. Nothing is
-        charged, given back nor asked of a vendor. Refused (`InvalidTransition`) while the
-        video is on the calendar."""
+        charged, given back nor asked of a vendor. Refused (`InvalidTransition`) while a
+        part may not change; on the calendar, `VideoScheduled`."""
+        from qualify_api.creative.part_final import VideoScheduled  # noqa: PLC0415
         from qualify_api.creative.parts import (  # noqa: PLC0415
             PartChangeRefused,
+            PartVideoScheduled,
             lock_parent_for_part_change,
             open_parent_join,
         )
@@ -6466,6 +6468,8 @@ class ContentService:
                     tenant_id=tenant_id, asset_id=asset_id, changes={"fingerprint": None}
                 )
                 open_parent_join(session, parent_id)
+        except PartVideoScheduled as exc:
+            raise VideoScheduled() from exc
         except PartChangeRefused as exc:
             raise InvalidTransition(str(exc)) from exc
 

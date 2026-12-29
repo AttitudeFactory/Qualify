@@ -48,6 +48,7 @@ from qualify_api.creative.media import FinalOutcome
 from qualify_api.creative.part_final import (
     JOIN_FINAL_PENDING,
     JOIN_FINAL_SIZE,
+    SCHEDULED_RETRY_TEXT,
     ApproveWholeVideo,
     PartFailed,
     StaleJoinedPreview,
@@ -1297,7 +1298,7 @@ def test_changed_parts_of_a_scheduled_video_are_refused_and_nothing_changes_db(w
     before = _join_row(tenant, parent).params
     with pytest.raises(InvalidTransition) as refused:
         service.retry_final(tenant_id=tenant, draft_id=parent)
-    assert str(refused.value) == PART_SCHEDULED_TEXT
+    assert str(refused.value) == SCHEDULED_RETRY_TEXT
     assert _status(tenant, parent) == APPROVED and _join_row(tenant, parent).params == before
 
 

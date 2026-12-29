@@ -1176,6 +1176,10 @@ class PartChangeRefused(ValueError):
     do). Nothing written."""
 
 
+class PartVideoScheduled(PartChangeRefused):
+    """The refusal of a video that is on the calendar: taking it out is the way on."""
+
+
 def refuse_if_parent_purged(session: Session, parent_id: UUID) -> None:
     """m-24921069: no part is made, made again or restored under a video whose files the
     retention purge removed («Contenido eliminado», `media_purged_at`): it would be a
@@ -1209,7 +1213,9 @@ def lock_parent_for_part_change(session: Session, parent_id: UUID) -> str:
     refuse_if_parent_purged(session, parent_id)
     if "publishing" in events:
         raise PartChangeRefused(PART_PUBLISHING_TEXT)
-    if "scheduled" in events or status in (STAGED, PUBLISHED):
+    if "scheduled" in events:
+        raise PartVideoScheduled(PART_SCHEDULED_TEXT)
+    if status in (STAGED, PUBLISHED):
         raise PartChangeRefused(PART_SCHEDULED_TEXT)
     return str(status)
 

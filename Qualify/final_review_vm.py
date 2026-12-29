@@ -171,6 +171,11 @@ def another_version_use(
     )
 
 
+#: m-25434911: a video by parts back in review because a part changed: no other version
+#: is being made, its parts are joined again.
+REJOINING_TEXT = "Estamos juntando tus partes otra vez. Cuando esté, revisa el video y apruébalo."
+
+
 def other_version_pending(
     *, day: str = "", hour: str = "", today: bool = False, dates: int = 0
 ) -> str:

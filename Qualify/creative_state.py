@@ -62,6 +62,7 @@ from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
 from qualify_api.creative.part_extend import extend_available as part_extend_available
+from qualify_api.creative.part_final import VideoScheduled
 from qualify_api.creative.parts import (
     ParentTextCapReached,
     ParentTextMissing,
@@ -22235,6 +22236,9 @@ class CreativeState(StyleGate, rx.State):
                 logger.error("final retry re-read failed: %s", type(read).__name__)
             if vm is not None and vm.status == "approved":
                 error = ""
+            # m-25434911: on the calendar is not a stale button: the owner reads what to do
+            if isinstance(exc, VideoScheduled):
+                error = str(exc)
         except SQLAlchemyError as exc:
             logger.error("final retry failed: %s", type(exc).__name__)
             error = _DB_ERROR

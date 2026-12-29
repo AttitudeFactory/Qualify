@@ -871,7 +871,7 @@ def test_a_failed_part_is_reported_apart_from_a_part_still_being_made() -> None:
         "video del mes."
     )
     assert part_final.PART_FINAL_NOT_KEPT_TEXT == (
-        "No pudimos guardar el video final de esta parte. Toca Reintentar."
+        "No pudimos guardar el video final de esta parte. Toca Intentar de nuevo."
     )
     assert part_final.PART_EXPIRED_TEXT == (
         "Una parte venció: las vistas previas duran 7 días. Pide otra versión de esa parte."

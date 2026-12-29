@@ -76,7 +76,7 @@ from qualify_shared.db.session import tenant_unit_of_work
 from sqlalchemy import text
 
 from qualify_api.creative.draft_mode import DRAFT_FAILED, draft_expired, draft_state
-from qualify_api.creative.fsm import APPROVED, FAILED
+from qualify_api.creative.fsm import APPROVED, FAILED, InvalidTransition
 from qualify_api.creative.media import JPEG, MP4, MediaWrite, owned_by
 from qualify_api.creative.part_join import (
     FINISH_JOIN,
@@ -128,8 +128,15 @@ JOIN_PARTS_CHANGED_TEXT = (
     "Una parte de tu video cambió después de que lo aprobaste. Toca Intentar de nuevo: "
     "juntamos tus partes y te lo mostramos para que lo apruebes otra vez."
 )
+#: What a tap on «Intentar de nuevo» answers when the video that has to go back to
+#: review is on the calendar (m-25434911).
+SCHEDULED_RETRY_TEXT = (
+    "Este video ya está programado. Sácalo del calendario y toca Intentar de nuevo."
+)
 #: A part final whose paid 1080p could not be kept: nothing to join it from.
-PART_FINAL_NOT_KEPT_TEXT = "No pudimos guardar el video final de esta parte. Toca Reintentar."
+PART_FINAL_NOT_KEPT_TEXT = (
+    "No pudimos guardar el video final de esta parte. Toca Intentar de nuevo."
+)
 #: A part whose vista previa expired (7 days) when the whole video is approved.
 PART_EXPIRED_TEXT = (
     "Una parte venció: las vistas previas duran 7 días. Pide otra versión de esa parte."
@@ -143,6 +150,14 @@ NOT_READY = "not_ready"
 PART_FAILED = "part_failed"
 EXPIRED = "expired"
 STALE = "stale"
+
+
+class VideoScheduled(InvalidTransition):
+    """The retry of a video by parts refused because it is on the calendar. Its words are
+    `SCHEDULED_RETRY_TEXT` and the screens show them. Nothing written."""
+
+    def __init__(self) -> None:
+        super().__init__(SCHEDULED_RETRY_TEXT)
 
 
 class ApproveWholeVideo(Exception):
@@ -1193,6 +1208,8 @@ __all__ = [
     "JOIN_FINAL_SIZE",
     "JOIN_FINAL_VERSION",
     "JOIN_PARTS_CHANGED_TEXT",
+    "SCHEDULED_RETRY_TEXT",
+    "VideoScheduled",
     "ApprovedRecipe",
     "JoinOutcome",
     "JoinResult",

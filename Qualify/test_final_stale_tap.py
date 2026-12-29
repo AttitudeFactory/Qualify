@@ -12,13 +12,15 @@ from uuid import UUID
 
 import pytest
 from qualify_api.creative.fsm import InvalidTransition
+from qualify_api.creative.part_final import SCHEDULED_RETRY_TEXT, VideoScheduled
 from qualify_api.creative.service import DraftExpired
 
 from Qualify import creative_state, final_review_state
 from Qualify.creative_state import CreativeState
 from Qualify.creative_vm import NO_VIDEO_DRAFT, follow_focus_script
-from Qualify.final_review_state import FinalReviewState
-from Qualify.final_review_vm import FinalPanelVM
+from Qualify.final_review_panel import final_review_panel
+from Qualify.final_review_state import FinalReviewState, _retry_events
+from Qualify.final_review_vm import REJOINING_TEXT, FinalPanelVM
 
 _PIECE = UUID(int=41)
 _NOT_APPROVED = "Primero aprueba la publicación; después preparamos el video final."
@@ -107,6 +109,71 @@ async def test_a_stale_tap_on_revisa_el_video_reads_the_panel_again(
     event = await FinalReviewState.retry.fn(state)
     assert read == [_PIECE] and not state.busy
     assert "q-final-panel-notice" in str(event[0])
+
+
+@pytest.mark.parametrize("status", ["approved", "generated"])
+async def test_a_scheduled_video_says_what_to_do_on_the_piece(
+    monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    """m-25434911: unlike a stale button, the reason stays on an approved piece."""
+    now = SimpleNamespace(status=status, video_draft=NO_VIDEO_DRAFT)
+
+    def refuse(*_a: Any) -> None:
+        raise VideoScheduled()
+
+    monkeypatch.setattr(creative_state, "retry_final", refuse)
+    monkeypatch.setattr(creative_state, "draft_detail", lambda *_a: now)
+    state = _Ficha()
+    [e async for e in CreativeState.retry_final_render.fn(state)]
+    assert (
+        state.action_error
+        == SCHEDULED_RETRY_TEXT
+        == ("Este video ya está programado. Sácalo del calendario y toca Intentar de nuevo.")
+    )
+
+
+async def test_a_scheduled_video_says_what_to_do_on_revisa_el_video(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Panel:
+        busy, error, blocked_note = False, "", ""
+        panel = SimpleNamespace(piece_id=str(_PIECE), can_retry=True)
+        _load_token = 1
+
+        async def __aenter__(self) -> Any:
+            return self
+
+        async def __aexit__(self, *_a: object) -> None:
+            return None
+
+        async def _identity(self) -> tuple[UUID, UUID]:
+            return UUID(int=1), UUID(int=2)
+
+        async def _write_if_current(self, *_a: Any, **_k: Any) -> bool:
+            return True
+
+        async def _read(self, _piece: UUID) -> None:
+            return None
+
+    def refuse(*_a: Any) -> None:
+        raise VideoScheduled()
+
+    monkeypatch.setattr(final_review_state, "retry_review", refuse)
+    state = _Panel()
+    events = await FinalReviewState.retry.fn(state)
+    assert state.blocked_note == SCHEDULED_RETRY_TEXT and not state.busy
+    assert len(events) == 1 and "q-final-panel-notice" in str(events[0])
+
+
+def test_revisa_el_video_paints_why_the_tap_could_not_go_on() -> None:
+    assert "blocked_note" in str(final_review_panel())
+
+
+def test_a_video_joined_again_says_so_in_the_toast() -> None:
+    panel = FinalPanelVM(state="other_version", tone="warn", note=REJOINING_TEXT)
+    said = str(_retry_events(panel, "")[-1])
+    assert "Estamos juntando tus partes otra vez" in said
+    assert "Cuando est" in said and "apru" in said
 
 
 # the box the script finds first is swapped for another one two frames later
