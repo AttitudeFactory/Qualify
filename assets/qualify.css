@@ -2501,6 +2501,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 /* As specific as the rule above, or its shadow wins (m-25434920). The ring hugs the edge and
    shows for the field itself, not for a button in one of its slots. */
+/* One border, on the box: not a second one on the text inside it. */
+.radix-themes :is(.rt-TextFieldInput, .rt-TextAreaInput):focus-visible { outline: none; }
 .radix-themes :is(.rt-TextFieldRoot, .rt-TextAreaRoot):has(:is(.rt-TextFieldInput, .rt-TextAreaInput):focus),
 .radix-themes .rt-SelectTrigger.rt-variant-surface:is(:focus-visible, [data-state="open"]) {
   outline: 2px solid var(--q-focus-ring);

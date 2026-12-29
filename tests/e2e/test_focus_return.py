@@ -329,10 +329,12 @@ def test_the_ring_reaches_three_to_one(app_server: str, context, theme: str) -> 
     page.keyboard.press("Tab")
     button = page.evaluate(_RATIOS)
     page.keyboard.press("Enter")
-    field = page.locator(".q-drawer input").locator("visible=true").first
+    page.locator(".q-drawer").get_by_role("button", name="Sin foto por ahora").click()
+    field = page.locator(".q-drawer .rt-TextFieldInput").locator("visible=true").first
     expect(field).to_be_visible()
     field.focus()
     page.wait_for_timeout(400)
+    assert field.evaluate("(el) => getComputedStyle(el).outlineStyle") == "none"  # one border
     for what, seen in (("button", button), ("field", page.evaluate(_RATIOS))):
         assert seen["style"] == "solid" and seen["width"] >= 2, (what, seen)
         assert all(ratio >= 3 for _, ratio in seen["ratios"]), (what, seen)
