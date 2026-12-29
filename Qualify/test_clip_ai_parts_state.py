@@ -139,7 +139,8 @@ def test_agregar_puts_it_at_the_marker_and_opens_its_panel() -> None:
     assert row["reason"] == "Nueva, con tu producto."  # EF-09's words for `no_source`
     assert row["seconds_text"] == "5 s"
     assert row["missing"] == "Falta contar qué pasa en la parte con IA 1."
-    assert row["try_reason"] == ai_vm.TRY_OFF_LINE  # until PR 2
+    # m-25026640: «Probar esta parte» waits for the description too
+    assert state.clip_try_panel["line"] == ai_vm.TRY_NEEDS_DESCRIPTION
     # the track's row: the AI block, its badge, its line, the two seconds bars (m-25205615)
     media_rows = [r for r in state.clip_tl_media_rows if r["kind"] == "ai"]
     (ai_row,) = media_rows
@@ -389,10 +390,10 @@ def test_crear_is_on_with_ai_parts_since_the_call_is_wired(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # m-25112921 (PR A): «Crear» sends AI parts and avatars in one call, so the old
-    # «todavía no podemos crear…» lines are gone; «Probar esta parte» stays off
+    # «todavía no podemos crear…» lines are gone; «Probar esta parte» is wired (m-25026640)
     state, _block = _between_two_photos(monkeypatch)
     assert ai_vm.AI_CREATE_BUILT
-    assert not ai_vm.AI_TRY_BUILT
+    assert ai_vm.AI_TRY_BUILT
     assert state._clip_ai_create_off() == ""
     assert state.clip_edit_problem == ["", ""]
     assert state._form_problem() == ""
