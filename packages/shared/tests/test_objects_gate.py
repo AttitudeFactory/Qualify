@@ -926,18 +926,38 @@ def test_only_a_derived_copy_can_be_deleted_alone() -> None:
     store = _Deletes([])
     gate = ObjectGate(store)
     good = [
-        f"t/{tenant}/generated/{folder}/r1/a-jpg-copy.webp",
-        f"gallery/{tenant}/{folder}/a-jpg-copy.webp",
+        f"t/{tenant}/generated/{folder}/r1/a-jpg-thumb640.webp",
+        f"gallery/{tenant}/{folder}/a-jpg-thumb640.webp",
     ]
     for key in good:
-        gate.delete_derived_object(tenant, key, suffix="copy.webp")
+        gate.delete_derived_object(tenant, key, suffix="thumb640.webp")
     assert store.requests == [[key] for key in good]
     for key in (
         f"t/{tenant}/generated/{folder}/a.jpg",
-        f"t/{tenant}/brand/a-copy.webp",
-        f"t/{uuid4()}/generated/{folder}/a-copy.webp",
-        f"gallery/{uuid4()}/{folder}/a-copy.webp",
+        f"t/{tenant}/brand/a-jpg-thumb640.webp",
+        f"t/{uuid4()}/generated/{folder}/a-jpg-thumb640.webp",
+        f"gallery/{uuid4()}/{folder}/a-jpg-thumb640.webp",
     ):
         with pytest.raises(TenantPrefixViolation):
-            gate.delete_derived_object(tenant, key, suffix="copy.webp")
+            gate.delete_derived_object(tenant, key, suffix="thumb640.webp")
     assert len(store.requests) == 2
+
+    # an original is refused whatever suffix is passed
+    for key in good:
+        original = key.replace("a-jpg-thumb640.webp", "a.jpg")
+        for suffix in ("thumb640.webp", "jpg", "a.jpg", ""):
+            with pytest.raises(TenantPrefixViolation):
+                gate.delete_derived_object(tenant, original, suffix=suffix)
+    assert len(store.requests) == 2
+
+
+@pytest.mark.parametrize("locked", ["", "a.jpg", "thumb640.webp"])
+def test_a_galeria_folder_deletes_its_thumbnails_last(locked: str) -> None:
+    tenant, media = uuid4(), uuid4()
+    prefix = f"gallery/{tenant}/{media}/"
+    original, small = f"{prefix}a.jpg", f"{prefix}a-jpg-thumb640.webp"
+    store = _Deletes([small, original], locked)
+    refused = pytest.raises(DeleteRefused) if locked else contextlib.nullcontext()
+    with refused:
+        ObjectGate(store).delete_gallery_media(tenant, media)
+    assert store.requests == ([[original]] if locked == "a.jpg" else [[original], [small]])

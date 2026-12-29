@@ -52,6 +52,8 @@ class _Store:
 
 #: What the database says is gone (media and pieces).
 _gone: set[UUID] = set()
+#: Purged pieces the render asked to queue for deletion.
+_queued: list[UUID] = []
 
 
 @pytest.fixture(autouse=True)
@@ -59,7 +61,11 @@ def _clean(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.delenv(mt.SWITCH_ENV, raising=False)
     monkeypatch.setattr(removed_media, "lookup", lambda tenant, media: media not in _gone)
     monkeypatch.setattr(purged_media, "lookup", lambda tenant, draft: draft in _gone)
+    monkeypatch.setattr(
+        purged_media, "mark_objects_pending", lambda tenant, draft, at: _queued.append(draft)
+    )
     _gone.clear()
+    _queued.clear()
     for module in (removed_media, purged_media):
         module.clear_cache()
     mt.reset()
@@ -202,6 +208,15 @@ def test_removed_or_purged_while_rendering_is_not_kept(
     assert asyncio.run(run()) is False
     assert (mt.small_key(key) in store.objects) is refused  # a refused delete is not fatal
     assert key in store.objects
+    assert _queued == ([ITEM] if refused and key == PIECE else [])
+
+
+def test_a_second_lifespan_renders_again() -> None:
+    mt.shutdown()
+    store = _Store()
+    assert not _ensure(store)
+    mt.start()
+    assert _ensure(store)
 
 
 @pytest.mark.parametrize("key", [GALLERY, PIECE])

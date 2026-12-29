@@ -32,6 +32,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
+from datetime import datetime
 from uuid import UUID
 
 logger = logging.getLogger("qualify_api.creative.purged_media")
@@ -70,6 +71,27 @@ def _lookup(tenant_id: UUID, draft_id: UUID) -> bool:
             select(ContentDraft.media_purged_at).where(ContentDraft.id == draft_id)
         )
     return purged_at is not None
+
+
+def mark_objects_pending(tenant_id: UUID, draft_id: UUID, at: datetime) -> None:
+    """Queue a purged piece whose folder still holds objects for the daily pass
+    (`retention.purge_pending_objects`). A piece that is not purged, or already queued,
+    is left as it is."""
+    from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+    from sqlalchemy import update  # noqa: PLC0415
+
+    from qualify_api.creative.models import ContentDraft  # noqa: PLC0415
+
+    with tenant_session(tenant_id) as session:
+        session.execute(
+            update(ContentDraft)
+            .where(
+                ContentDraft.id == draft_id,
+                ContentDraft.media_purged_at.is_not(None),
+                ContentDraft.media_objects_pending_at.is_(None),
+            )
+            .values(media_objects_pending_at=at)
+        )
 
 
 #: Replaced in tests (offline) — `(tenant_id, draft_id) -> purged?`.
@@ -136,6 +158,7 @@ __all__ = [
     "CACHE_SECONDS",
     "clear_cache",
     "is_purged_object",
+    "mark_objects_pending",
     "piece_of_key",
     "refuse_if_purged",
 ]

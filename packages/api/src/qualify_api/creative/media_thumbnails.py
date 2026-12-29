@@ -21,6 +21,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import UTC, datetime
 from uuid import UUID
 
 from qualify_creative.photo.thumbnail import CONTENT_TYPE, render_thumbnail
@@ -135,12 +136,32 @@ def _render_and_store(gate: ObjectGate, tenant_id: UUID, key: str) -> None:
         # another process may have written it first (`t/` refuses overwrites)
         if not gate.has_object(tenant_id, small):
             raise
+    # Asked again AFTER the write. The purge lists the folder once more after committing its
+    # mark, so a copy written before that listing is found there, and a later one is seen
+    # here as purged.
     if _hidden(tenant_id, key):
-        try:
-            gate.delete_derived_object(tenant_id, small, suffix=SUFFIX)
-        except Exception as exc:  # noqa: BLE001 — every read refuses it anyway
-            logger.warning("thumbnail of a hidden picture not deleted: %s", type(exc).__name__)
+        _discard(gate, tenant_id, small)
         raise _Hidden
+
+
+def _discard(gate: ObjectGate, tenant_id: UUID, small: str) -> None:
+    """Delete the copy just written of a hidden picture. A purged piece's copy that stays
+    queues the piece for the daily pass."""
+    from qualify_api.creative import purged_media  # noqa: PLC0415
+
+    try:
+        gate.delete_derived_object(tenant_id, small, suffix=SUFFIX)
+        if not gate.has_object(tenant_id, small):
+            return
+    except Exception as exc:  # noqa: BLE001 — every read refuses it anyway
+        logger.warning("thumbnail of a hidden picture not deleted: %s", type(exc).__name__)
+    draft_id = purged_media.piece_of_key(tenant_id, small)
+    if draft_id is None:
+        return
+    try:
+        purged_media.mark_objects_pending(tenant_id, draft_id, datetime.now(UTC))
+    except Exception as exc:  # noqa: BLE001 — the render fails either way
+        logger.warning("purged piece not queued for deletion: %s", type(exc).__name__)
 
 
 def _job(gate: Callable[[], ObjectGate], tenant_id: UUID, key: str) -> bool:
@@ -194,6 +215,13 @@ async def ensure(gate: Callable[[], ObjectGate], tenant_id: UUID, key: str) -> b
     # `wait` never cancels the render, on a timeout or when the request is dropped.
     done, _ = await asyncio.wait({asyncio.wrap_future(job)}, timeout=WAIT_SECONDS)
     return bool(done) and not job.cancelled() and job.result()
+
+
+def start() -> None:
+    """For the app's start: a fresh executor, since a stopped one takes no more renders."""
+    global _executor
+    with _lock:
+        _executor = _new_executor()
 
 
 def shutdown() -> None:

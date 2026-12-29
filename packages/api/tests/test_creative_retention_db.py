@@ -21,8 +21,8 @@ from sqlalchemy import event, select, text, update
 from sqlalchemy.exc import DBAPIError
 
 from qualify_api.connections.models import PlatformApp, SocialConnection
+from qualify_api.creative import media_thumbnails, purged_media
 from qualify_api.creative import models as creative
-from qualify_api.creative import purged_media
 from qualify_api.creative.models import (
     ContentDraft,
     ContentDraftPurgeWarning,
@@ -1573,6 +1573,90 @@ def test_a_generation_landing_while_its_folder_is_deleted_is_left_pending() -> N
     assert _marks(tenant, parts[0]) == (NOW, NOW)
     assert _marks(tenant, parts[1]) == (NOW, None) and _marks(tenant, video) == (NOW, None)
     assert _pending_drafts(tenant) == {parts[0]}
+
+
+class CopyLandingStore(LockedStore):
+    """Deletes what existed before; a copy written during the run lands after the purge
+    listed the folder, and is kept (the bucket's lock)."""
+
+    def __init__(self, sizes: dict[str, int]) -> None:
+        super().__init__(sizes)
+        self.locked = False
+        self.land = ""
+
+    def delete_keys(self, keys) -> None:  # noqa: ANN001
+        self.delete_calls += 1
+        if any(key.endswith("-thumb640.webp") for key in keys):
+            raise self.refusal
+        for key in keys:
+            self.objects.pop(key, None)
+
+    def list_prefix(self, prefix: str):  # noqa: ANN201
+        found = list(super().list_prefix(prefix))
+        if self.land and self.delete_calls:  # after the listing that checks the delete
+            self.objects[self.land], self.land = 3, ""
+        yield from found
+
+
+@pytest.mark.parametrize("pending_pass", [False, True])
+def test_a_copy_written_before_the_purge_commits_is_left_pending(pending_pass: bool) -> None:
+    """The writer asked before the mark was committed, so only the purge can see its copy."""
+    tenant = uuid4()
+    brand, _, _ = _provision(tenant, "copy-before-mark")
+    store = CopyLandingStore({})
+    draft = _locked_piece(tenant, brand, store)  # type: ignore[arg-type]
+    gate = ObjectGate(store)
+    small = f"{piece_prefix(tenant, draft)}r2/a-jpg-thumb640.webp"
+    if pending_pass:
+        store.locked, land = True, store.delete_keys
+
+        def refuse(keys) -> None:  # noqa: ANN001
+            raise store.refusal
+
+        store.delete_keys = refuse  # type: ignore[method-assign]
+        purge_expired_pieces(tenant_id=tenant, gate=gate, now=NOW, execute=True)
+        store.delete_keys, store.land = land, small  # type: ignore[method-assign]
+        store.delete_calls = 0
+        purge_pending_objects(tenant_id=tenant, gate=gate, now=NOW, execute=True)
+    else:
+        store.land = small
+        purge_expired_pieces(tenant_id=tenant, gate=gate, now=NOW, execute=True)
+    assert set(store.objects) == {small}
+    assert _marks(tenant, draft) == (NOW, NOW)
+
+
+def test_a_copy_written_after_the_purge_commits_is_queued_by_its_writer() -> None:
+    """The purge listed an empty folder and left nothing pending; the render then writes,
+    finds the piece purged and, its delete refused, queues it once."""
+    tenant = uuid4()
+    brand, _, _ = _provision(tenant, "copy-after-mark")
+    store = CopyLandingStore({})
+    draft = _locked_piece(tenant, brand, store)  # type: ignore[arg-type]
+    gate = ObjectGate(store)
+    purge_expired_pieces(tenant_id=tenant, gate=gate, now=NOW, execute=True)
+    assert _marks(tenant, draft) == (NOW, None)
+
+    small = f"{piece_prefix(tenant, draft)}r2/a-jpg-thumb640.webp"
+    store.objects[small] = 3
+    media_thumbnails._discard(gate, tenant, small)
+    purged_at, queued_at = _marks(tenant, draft)
+    assert purged_at == NOW and queued_at is not None
+    media_thumbnails._discard(gate, tenant, small)
+    assert _marks(tenant, draft) == (NOW, queued_at)
+    assert _pending_drafts(tenant) == {draft}
+
+
+def test_only_a_purged_piece_of_the_tenant_can_be_queued() -> None:
+    tenant, other = uuid4(), uuid4()
+    brand, _, _ = _provision(tenant, "queue-guard")
+    _provision(other, "queue-guard-other")
+    draft = _piece(tenant, brand, generated_days_ago=1)
+    purged_media.mark_objects_pending(tenant, draft, NOW)
+    assert _marks(tenant, draft) == (None, None)
+    with tenant_session(tenant) as session:
+        session.get(creative.ContentDraft, draft).media_purged_at = NOW
+    purged_media.mark_objects_pending(other, draft, NOW)
+    assert _marks(tenant, draft) == (NOW, None)
 
 
 def _pending_drafts(tenant: UUID) -> set[UUID]:

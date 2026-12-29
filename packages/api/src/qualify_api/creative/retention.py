@@ -103,7 +103,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Session, aliased
 
-from qualify_api.creative import media_thumbnails
+from qualify_api.creative import media_thumbnails, purged_media
 from qualify_api.creative.models import ContentBrief, ContentDraft, ContentDraftPurge, ImageAsset
 from qualify_api.planner.fsm import EventStatus
 from qualify_api.planner.models import CalendarEvent
@@ -766,8 +766,32 @@ def purge_expired_pieces(
             logger.exception("piece purge failed tenant=%s draft=%s", tenant_id, draft_id)
             report.errors.append((draft_id, type(exc).__name__))
             continue
+        if execute:
+            for outcome in outcomes:
+                if not outcome.logical_only and outcome.draft_id not in late:
+                    _sweep_after_mark(gate, tenant_id, outcome.draft_id, now)
         report.purged.extend(outcomes)
     return report
+
+
+def _sweep_after_mark(gate: PrefixDeleter, tenant_id: UUID, draft_id: UUID, now: datetime) -> None:
+    """List a folder again once its piece is committed as purged with nothing pending: a
+    copy written meanwhile is deleted now or queued for the daily pass. The writer asks
+    AFTER its write whether the piece is purged (`media_thumbnails._render_and_store`), so
+    a write lands before this listing or its writer sees the committed mark."""
+    prefix = piece_prefix(tenant_id, draft_id)
+    try:
+        if _kept_after_delete(gate, tenant_id, prefix) is None:
+            return
+        gate.delete_prefix(tenant_id, prefix, execute=True, last=media_thumbnails.is_thumbnail)
+        if _kept_after_delete(gate, tenant_id, prefix) is None:
+            return
+    except Exception:  # noqa: BLE001 — unknown what is left: queued below
+        logger.warning("purged folder not emptied tenant=%s draft=%s", tenant_id, draft_id)
+    try:
+        purged_media.mark_objects_pending(tenant_id, draft_id, now)
+    except Exception:  # noqa: BLE001 — logged; the rest of the run goes on
+        logger.exception("purged piece not queued tenant=%s draft=%s", tenant_id, draft_id)
 
 
 def _purge_folder(
@@ -916,6 +940,7 @@ def purge_pending_objects(
                 )
                 report.errors.append((draft_id, type(exc).__name__))
                 continue
+            _sweep_after_mark(gate, tenant_id, draft_id, now)
         report.deleted.append(outcome)
     if report.candidates:
         logger.info(

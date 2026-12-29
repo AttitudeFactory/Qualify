@@ -259,6 +259,7 @@ async def runtime_metrics_lifespan():
 @app.register_lifespan_task
 @contextlib.asynccontextmanager
 async def thumbnail_renderer_lifespan():
+    media_thumbnails.start()
     try:
         yield
     finally:
