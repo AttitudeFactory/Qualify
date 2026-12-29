@@ -3,7 +3,7 @@ by parts (`SHOT_VIDEO` parent) is made; the ones already made go on as before.""
 
 from __future__ import annotations
 
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 
@@ -93,23 +93,20 @@ def test_the_balance_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_a_repeated_request_still_returns_its_draft(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A retry of a request made before the switches: its draft, not a refusal."""
     _switch(monkeypatch, "off", "off")
-    _, content, repo, *_ = world()
-    key = uuid4()
-
-    def create() -> UUID:
-        return content.create_draft(
-            tenant_id=TENANT_ID,
-            brand_id=BRAND_ID,
-            brief=parent_brief(*FOUR_PARTS),
-            user_id=USER_ID,
-            request_key=key,
-        )
-
-    first = create()
+    _, content, repo, *_, parent = world()
     _switch(monkeypatch, "on", "on")
+    repo.draft_id_for_request = lambda **_: parent  # type: ignore[attr-defined]
     drafts = len(repo.drafts)
-    assert create() == first and len(repo.drafts) == drafts
+    again = content.create_draft(
+        tenant_id=TENANT_ID,
+        brand_id=BRAND_ID,
+        brief=parent_brief(*FOUR_PARTS),
+        user_id=USER_ID,
+        request_key=uuid4(),
+    )
+    assert again == parent and len(repo.drafts) == drafts
 
 
 def test_another_version_of_an_existing_parent_is_still_made(

@@ -1883,29 +1883,24 @@ def _video_draft_notice() -> rx.Component:
                 width="100%",
                 wrap="wrap",
             ),
-            # founder 2026-12-24: an expired Clip was given back and cannot be made
-            # again, so the way on is a new one; the approved card already offers it
+            # m-25129410: in place of «Crearla otra vez» and what it uses
             rx.cond(
-                video.final_expired
-                & ~video.can_retry
-                & ~CreativeState.show_approved_next
-                # m-25129410: its own button comes under the retired line, below
-                & ~((video.state == VIDEO_EXPIRED) & _parts_recreate_retired()),
+                (video.state == VIDEO_EXPIRED) & _parts_recreate_retired(),
+                _parts_video_retired_line(),
+            ),
+            # founder 2026-12-24: an expired Clip was given back and cannot be made
+            # again, so the way on is a new one (m-25129410: a retired video by parts
+            # too); the approved card already offers it
+            rx.cond(
+                (
+                    (video.final_expired & ~video.can_retry)
+                    | ((video.state == VIDEO_EXPIRED) & _parts_recreate_retired())
+                )
+                & ~CreativeState.show_approved_next,
                 create_another_button(),
             ),
             # «Apruébala antes del jueves 30 de octubre para tener el video final.»
             # founder 2026-10-24: what «Crearla otra vez» uses, before it is pressed
-            # m-25129410: in place of «Crearla otra vez» and what it uses
-            rx.cond(
-                (video.state == VIDEO_EXPIRED) & _parts_recreate_retired(),
-                rx.vstack(
-                    _parts_video_retired_line(),
-                    # the approved card already offers it
-                    rx.cond(~CreativeState.show_approved_next, create_another_button()),
-                    spacing="2",
-                    width="100%",
-                ),
-            ),
             rx.cond(
                 (video.state == VIDEO_EXPIRED)
                 & ~_parts_recreate_retired()
