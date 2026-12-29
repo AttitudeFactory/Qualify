@@ -31,7 +31,6 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 import re
 import threading
 import time
@@ -112,8 +111,8 @@ def _thumb_window(now: float) -> tuple[int, int]:
     return window, (window + 1) * THUMB_WINDOW_SECONDS + _THUMB_WINDOW_START
 
 
-def _thumb_token(secret: str, tenant_id: UUID, key: str, window: int) -> str:
-    derived = hmac.new(secret.encode(), _THUMB_LINK_LABEL, hashlib.sha256).digest()
+def _thumb_token(secret: bytes, tenant_id: UUID, key: str, window: int) -> str:
+    derived = hmac.new(secret, _THUMB_LINK_LABEL, hashlib.sha256).digest()
     message = json.dumps([str(tenant_id), key, window]).encode()
     digest = hmac.new(derived, message, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
@@ -149,8 +148,10 @@ def issue_view_path(
     """`/r2media/<token>` for one R2 object of `tenant_id`, or "" when `key` is not an
     R2 key of THAT tenant (then the caller keeps the local upload-store path). `renew`: a new
     path even while the last one has life left, for a picture the browser could not load.
-    `stable` (thumbnails): the same token all through one window, whoever asks; without
-    `QUALIFY_OAUTH_STATE_SECRET` it is a random one like any other."""
+    `stable` (thumbnails): the same token all through one window, whoever asks. When
+    `QUALIFY_OAUTH_STATE_SECRET` is missing, the development default or shorter than 32
+    characters (so in local development) it is a random one like any other."""
+    from qualify_api.config import state_signing_secret  # noqa: PLC0415
     from qualify_shared.objects.keys import (  # noqa: PLC0415
         TenantPrefixViolation,
         require_tenant_object,
@@ -167,7 +168,7 @@ def issue_view_path(
     # the calendar and the dialog then share ONE browser cache entry instead of each
     # re-downloading the same bytes under a fresh token (measured 2026-09-30: 53 range
     # requests / 106 MB for two reels shown on a few cards).
-    secret = os.environ.get("QUALIFY_OAUTH_STATE_SECRET") if stable else None
+    secret = state_signing_secret() if stable else None
     wall = _now()
     window, window_ends = _thumb_window(wall) if secret else (0, 0)
     cache_key = (tenant_id, key, id(tokens), window)

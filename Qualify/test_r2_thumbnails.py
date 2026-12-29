@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 from qualify_api.catalog import removed_media
+from qualify_api.config import _DEV_STATE_SECRET
 from qualify_api.creative import media_thumbnails, purged_media
 from qualify_api.http import public_media_routes
 from qualify_api.publishing.media_token import MediaTokenStore
@@ -25,7 +26,7 @@ from .test_r2_media import TENANT_A, TENANT_B, _Redis, _Store
 ITEM = UUID("d0000000-0000-4000-8000-00000000000d")
 PHOTO = f"gallery/{TENANT_A}/{ITEM}/photo.jpg"
 PIECE = f"t/{TENANT_A}/generated/{ITEM}/r1/slide.png"
-SMALL = f"gallery/{TENANT_A}/{ITEM}/photo-jpg-thumb480.webp"
+SMALL = f"gallery/{TENANT_A}/{ITEM}/photo-jpg-thumb640.webp"
 SECRET = "s" * 40
 DAY = 24 * 60 * 60
 START = 20_000 * DAY + 8 * 60 * 60  # a window starts here: 08:00 UTC
@@ -44,7 +45,7 @@ class _ExpiringRedis(_Redis):
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     out = io.BytesIO()
-    Image.new("RGB", (1200, 900), "blue").save(out, format="JPEG")
+    Image.new("RGB", (1200, 960), "blue").save(out, format="JPEG")
     redis = _ExpiringRedis()
     tokens = MediaTokenStore(redis, ttl_seconds=r2_media.VIEW_TTL_SECONDS)
     store = _Store({PHOTO: out.getvalue(), PIECE: out.getvalue()})
@@ -118,10 +119,14 @@ def test_a_reissue_writes_the_same_token_after_redis_lost_it(world: SimpleNamesp
     assert _thumb() == path and world.client.get(path).status_code == 200
 
 
-def test_without_the_secret_the_link_is_random_and_lives_an_hour(
-    world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("secret", [None, "", "s" * 31, _DEV_STATE_SECRET])
+def test_without_a_usable_secret_the_link_is_random_and_lives_an_hour(
+    world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, secret: str | None
 ) -> None:
-    monkeypatch.delenv("QUALIFY_OAUTH_STATE_SECRET")
+    if secret is None:
+        monkeypatch.delenv("QUALIFY_OAUTH_STATE_SECRET")
+    else:
+        monkeypatch.setenv("QUALIFY_OAUTH_STATE_SECRET", secret)
     first = _thumb()
     r2_media._issued.clear()
     assert _thumb() != first
@@ -149,7 +154,7 @@ def test_the_first_request_renders_and_every_method_is_kept_to_the_window_end(
     path = _thumb()
     whole = world.client.get(path)
     assert whole.status_code == 200 and whole.headers["content-type"] == "image/webp"
-    assert Image.open(io.BytesIO(whole.content)).size == (480, 360)
+    assert Image.open(io.BytesIO(whole.content)).size == (800, 640)
     expected = f"private, max-age={DAY - offset}"
     for response in (
         whole,

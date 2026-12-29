@@ -1,5 +1,6 @@
-"""A removed Galería medium is absent for the app: its links answer 404 at once, even while
-its bytes are still in R2 («Quitar» tombstones the row first, then deletes the folder).
+"""A removed Galería medium is absent for the app, even while its bytes are still in R2
+(«Quitar» tombstones the row first, then deletes the folder): its links answer 404 immediately
+in the process that removed it, within `CACHE_SECONDS` in the others.
 
 Only keys of the shape `gallery/{tenant}/{media_id}/…` are looked up, through
 `tenant_session(tenant_id)` (RLS). Modelled on `creative.purged_media`, with one difference:
@@ -50,9 +51,9 @@ def _lookup(tenant_id: UUID, media_id: UUID) -> bool:
 lookup: Callable[[UUID, UUID], bool] = _lookup
 
 
-def is_removed_object(tenant_id: UUID, object_key: str) -> bool:
+def is_removed_object(tenant_id: UUID, object_key: str, *, fresh: bool = False) -> bool:
     """True when `object_key` sits in the folder of a medium of THIS tenant that has no
-    live row."""
+    live row. `fresh` asks the database whatever is cached."""
     match = _MEDIUM_KEY.match(object_key or "")
     if match is None or match["tenant"] != str(tenant_id):
         return False
@@ -60,7 +61,7 @@ def is_removed_object(tenant_id: UUID, object_key: str) -> bool:
     now = time.monotonic()
     with _cache_lock:
         expires = _cache.get(key)
-        if expires is not None and expires > now:
+        if not fresh and expires is not None and expires > now:
             _cache.move_to_end(key)
             return False
     try:

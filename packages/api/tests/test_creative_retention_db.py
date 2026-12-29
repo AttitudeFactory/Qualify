@@ -200,7 +200,9 @@ class RecordingGate:
         self.fail = fail
         self.calls: list[tuple[UUID, str, bool]] = []
 
-    def delete_prefix(self, tenant_id: UUID, prefix: str, *, execute: bool = False) -> object:
+    def delete_prefix(
+        self, tenant_id: UUID, prefix: str, *, execute: bool = False, last: object = None
+    ) -> object:
         self.calls.append((tenant_id, prefix, execute))
         if prefix == self.fail:
             raise RuntimeError("R2 down")
@@ -1189,6 +1191,90 @@ def test_the_daily_run_probes_the_pending_pieces_and_stops_at_the_first_refusal(
     assert store.objects == {}
 
 
+class ThumbnailLockedStore(LockedStore):
+    """Old enough originals delete; the newer thumbnails are still locked."""
+
+    def __init__(self, *, refusal: Exception | None = None) -> None:
+        super().__init__({}, refusal=refusal)
+        self.requests: list[list[str]] = []
+
+    def delete_keys(self, keys) -> None:  # noqa: ANN001
+        self.delete_calls += 1
+        self.requests.append(list(keys))
+        if self.locked and any(key.endswith("-thumb640.webp") for key in keys):
+            raise self.refusal
+        for key in keys:
+            self.objects.pop(key, None)
+
+
+def _thumbnailed_piece(tenant_id: UUID, brand_id: UUID, store: LockedStore) -> UUID:
+    draft = _locked_piece(tenant_id, brand_id, store)
+    store.objects[f"{piece_prefix(tenant_id, draft)}r2/a-jpg-thumb640.webp"] = 1
+    return draft
+
+
+def test_a_refused_thumbnail_keeps_no_original_and_does_not_stop_the_probe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_api.creative import retention
+
+    tenant = uuid4()
+    brand, _, _ = _provision(tenant, "thumbs")
+    store = ThumbnailLockedStore()
+    drafts = [_thumbnailed_piece(tenant, brand, store) for _ in range(3)]
+    gate = ObjectGate(store)
+    report = purge_expired_pieces(tenant_id=tenant, gate=gate, now=NOW, execute=True)
+    assert report.logical_only == 3
+    assert all(key.endswith("-thumb640.webp") for key in store.objects)  # originals gone
+    originals, thumbnail = store.requests[:2]
+    assert len(originals) == 2 and len(thumbnail) == 1
+
+    later = NOW + timedelta(days=1)
+    calls = store.delete_calls
+    pending = purge_pending_objects(
+        tenant_id=tenant, gate=gate, now=later, execute=True, probe=True
+    )
+    assert (pending.candidates, pending.refused) == (3, 3)
+    assert store.delete_calls == calls + 3
+    assert all(_marks(tenant, draft) == (NOW, later) for draft in drafts)  # still pending
+
+    monkeypatch.setattr(retention, "THUMBNAIL_REFUSAL_CAP", 2)
+    capped = purge_pending_objects(
+        tenant_id=tenant, gate=gate, now=later + timedelta(days=1), execute=True, probe=True
+    )
+    assert capped.refused == 2
+
+    store.locked = False
+    done = purge_pending_objects(tenant_id=tenant, gate=gate, now=later, execute=True)
+    assert len(done.deleted) == 3 and store.objects == {}
+
+
+def test_a_refused_original_still_stops_the_probe_after_a_thumbnail_one() -> None:
+    tenant = uuid4()
+    brand, _, _ = _provision(tenant, "mixed")
+    thumbs = ThumbnailLockedStore()
+    first = _thumbnailed_piece(tenant, brand, thumbs)
+    gate = ObjectGate(thumbs)
+    purge_expired_pieces(tenant_id=tenant, gate=gate, now=NOW, execute=True)
+
+    locked = LockedStore(dict(thumbs.objects))
+    others = [_locked_piece(tenant, brand, locked) for _ in range(2)]
+    purge_expired_pieces(tenant_id=tenant, gate=ObjectGate(locked), now=NOW, execute=True)
+    with tenant_session(tenant) as session:  # the thumbnail-only piece goes first
+        session.execute(
+            update(creative.ContentDraft)
+            .where(creative.ContentDraft.id == first)
+            .values(media_objects_pending_at=NOW - timedelta(days=1))
+        )
+    calls = locked.delete_calls
+    report = purge_pending_objects(
+        tenant_id=tenant, gate=ObjectGate(locked), now=NOW, execute=True, probe=True
+    )
+    # its only request (the thumbnail) is refused and it goes on; the next one stops it
+    assert (report.candidates, report.refused) == (3, 2)
+    assert locked.delete_calls == calls + 2 and others
+
+
 def test_pending_discovery_and_the_pass_are_tenant_isolated() -> None:
     mine, theirs = uuid4(), uuid4()
     brand_a, _, _ = _provision(mine, "pa")
@@ -1465,7 +1551,9 @@ def test_a_generation_landing_while_its_folder_is_deleted_is_left_pending() -> N
     landing = piece_prefix(tenant, parts[0])
 
     class LandingGate(RecordingGate):
-        def delete_prefix(self, tenant_id: UUID, prefix: str, *, execute: bool = False) -> object:
+        def delete_prefix(
+            self, tenant_id: UUID, prefix: str, *, execute: bool = False, last: object = None
+        ) -> object:
             found = super().delete_prefix(tenant_id, prefix, execute=execute)
             if execute and prefix == landing:
                 key = f"{landing}r3/late.jpg"

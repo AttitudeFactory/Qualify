@@ -7,6 +7,7 @@ testable without a bucket.
 
 from __future__ import annotations
 
+import contextlib
 import io
 from datetime import UTC, datetime, timedelta
 from typing import IO
@@ -25,7 +26,7 @@ from qualify_shared.objects import (
     media_key,
     tenant_prefix,
 )
-from qualify_shared.objects.gate import DELETE_BATCH
+from qualify_shared.objects.gate import DELETE_BATCH, DeleteRefused
 
 _TENANT = UUID("11111111-1111-1111-1111-111111111111")
 _OTHER_TENANT = UUID("22222222-2222-2222-2222-222222222222")
@@ -217,7 +218,10 @@ def test_gate_exposes_no_presign_method() -> None:
     # m-25389671: `list_piece_folders` (read-only) and `delete_copy_folder` — one
     # `t/{tenant}/generated/{uuid}/` folder, only if it holds `copied-…` files and all of
     # it is old (tests in the API's `test_copy_orphans.py`).
+    # m-25435858: `delete_derived_object` — one derived copy (a grid thumbnail) by exact key,
+    # only inside a piece's or a Galería medium's folder and only with the given name ending.
     assert surface == {
+        "delete_derived_object",
         "list_piece_folders",
         "delete_copy_folder",
         "delete_source_windows",
@@ -883,3 +887,57 @@ def test_list_connection_media_lists_only_that_connections_folder() -> None:
     assert not gate.has_object(tenant, f"t/{tenant}/media/{conn}/missing")
     with pytest.raises(TenantPrefixViolation):
         gate.has_object(tenant, f"t/{other_tenant}/media/{conn}/x")
+
+
+class _Deletes:
+    """Records each delete request; refuses the ones naming `locked`."""
+
+    def __init__(self, keys: list[str], locked: str = "") -> None:
+        self.keys, self.locked, self.requests = keys, locked, []
+
+    def list_prefix(self, prefix: str) -> list[StoredObject]:
+        return [StoredObject(key=key, size=1) for key in self.keys if key.startswith(prefix)]
+
+    def delete_keys(self, keys: list[str]) -> None:
+        self.requests.append(list(keys))
+        if self.locked and any(key.endswith(self.locked) for key in keys):
+            raise DeleteRefused(1, ("AccessDenied",))
+
+
+@pytest.mark.parametrize("locked", ["", "a.jpg", "-small"])
+def test_the_picked_keys_are_deleted_last_in_their_own_request(locked: str) -> None:
+    tenant, piece = uuid4(), uuid4()
+    prefix = f"t/{tenant}/generated/{piece}/"
+    original, small = f"{prefix}a.jpg", f"{prefix}a-small"
+    store = _Deletes([small, original], locked)
+    gate = ObjectGate(store)
+    refused = pytest.raises(DeleteRefused) if locked else contextlib.nullcontext()
+    with refused:
+        found = gate.delete_prefix(
+            tenant, prefix, execute=True, last=lambda key: key.endswith("-small")
+        )
+    assert store.requests == ([[original]] if locked == "a.jpg" else [[original], [small]])
+    if not locked:
+        assert (found.objects, found.last_objects) == (2, 1)
+
+
+def test_only_a_derived_copy_can_be_deleted_alone() -> None:
+    tenant, folder = uuid4(), uuid4()
+    store = _Deletes([])
+    gate = ObjectGate(store)
+    good = [
+        f"t/{tenant}/generated/{folder}/r1/a-jpg-copy.webp",
+        f"gallery/{tenant}/{folder}/a-jpg-copy.webp",
+    ]
+    for key in good:
+        gate.delete_derived_object(tenant, key, suffix="copy.webp")
+    assert store.requests == [[key] for key in good]
+    for key in (
+        f"t/{tenant}/generated/{folder}/a.jpg",
+        f"t/{tenant}/brand/a-copy.webp",
+        f"t/{uuid4()}/generated/{folder}/a-copy.webp",
+        f"gallery/{uuid4()}/{folder}/a-copy.webp",
+    ):
+        with pytest.raises(TenantPrefixViolation):
+            gate.delete_derived_object(tenant, key, suffix="copy.webp")
+    assert len(store.requests) == 2

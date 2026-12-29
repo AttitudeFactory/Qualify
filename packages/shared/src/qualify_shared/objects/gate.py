@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import IO, Protocol
@@ -223,6 +224,8 @@ class PrefixDeletion:
 
     objects: int
     bytes: int
+    #: How many of `objects` the caller's `last` picked (0 without it).
+    last_objects: int = 0
 
 
 class ObjectStore(Protocol):
@@ -634,18 +637,43 @@ class ObjectGate:
     # protocol: only a store that can list and delete (`R2ObjectStore`) offers it.
 
     def delete_prefix(
-        self, tenant_id: UUID, prefix: str, *, execute: bool = False
+        self,
+        tenant_id: UUID,
+        prefix: str,
+        *,
+        execute: bool = False,
+        last: Callable[[str], bool] | None = None,
     ) -> PrefixDeletion:
         """List every object under `prefix` and, with `execute=True`, delete them.
         Returns what was found either way, so a dry run reports what it WOULD delete.
-        Idempotent: an empty (or already emptied) prefix answers `PrefixDeletion(0, 0)`."""
+        Idempotent: an empty (or already emptied) prefix answers `PrefixDeletion(0, 0)`.
+        Keys `last` picks go in separate requests, after every other key was deleted."""
         key = _purgeable_prefix(tenant_id, prefix)
         found: list[StoredObject] = list(self._store.list_prefix(key))  # type: ignore[attr-defined]
+        late = [item.key for item in found if last is not None and last(item.key)]
         if execute:
-            keys = [item.key for item in found]
-            for start in range(0, len(keys), DELETE_BATCH):
-                self._store.delete_keys(keys[start : start + DELETE_BATCH])  # type: ignore[attr-defined]
-        return PrefixDeletion(objects=len(found), bytes=sum(item.size for item in found))
+            picked = set(late)
+            for keys in ([item.key for item in found if item.key not in picked], late):
+                for start in range(0, len(keys), DELETE_BATCH):
+                    self._store.delete_keys(keys[start : start + DELETE_BATCH])  # type: ignore[attr-defined]
+        return PrefixDeletion(
+            objects=len(found),
+            bytes=sum(item.size for item in found),
+            last_objects=len(late),
+        )
+
+    def delete_derived_object(self, tenant_id: UUID, object_key: str, *, suffix: str) -> None:
+        """Delete ONE copy derived from a file of a piece or of a Galería medium: a key
+        inside one of those folders of this tenant whose name ends in `-{suffix}`, so an
+        original can never be named here."""
+        key = require_tenant_object(tenant_id, object_key)
+        tenant = _tenant_uuid(tenant_id)
+        folders = (
+            rf"(?:{re.escape(tenant_prefix(tenant))}generated/|{re.escape(gallery_root(tenant))})"
+        )
+        if not suffix or not re.fullmatch(rf"{folders}{_UUID_RE}/.+-{re.escape(suffix)}", key):
+            raise TenantPrefixViolation("this object is not a derived copy")
+        self._store.delete_keys([key])  # type: ignore[attr-defined]
 
     # Reel windows (RA5 of ADR 44 F9, VE-12 m-24921060): the cut of a foreign reel that a
     # part in `edit` mode keeps lives 30 days from when it was written, although the piece

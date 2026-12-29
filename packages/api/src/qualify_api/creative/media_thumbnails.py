@@ -1,8 +1,10 @@
 """Grid thumbnails (ADR 28e amendment): a small WebP kept beside its original in R2, rendered
 on the first request of its link, never at upload and never while a screen is built.
 
-`photo.jpg` → `photo-jpg-thumb480.webp`, same folder, so removing or purging the folder takes
-it along. Only Galería folders and generated piece folders are eligible.
+`photo.jpg` → `photo-jpg-thumb640.webp`, same folder, so removing or purging the folder reaches
+it too. Only Galería folders and generated piece folders are eligible. The picture may be removed
+or its piece purged while it renders, so that is asked, past the caches, before the render and
+again after the write.
 
 `QUALIFY_MEDIA_THUMBNAILS=0` turns it off: screens link the originals, nothing is rendered.
 """
@@ -28,7 +30,7 @@ from qualify_shared.objects.keys import gallery_root
 logger = logging.getLogger(__name__)
 
 SWITCH_ENV = "QUALIFY_MEDIA_THUMBNAILS"
-SUFFIX = "thumb480.webp"
+SUFFIX = "thumb640.webp"
 #: How long a request waits for the render before it is sent to the original.
 WAIT_SECONDS = 6.0
 #: Renders in flight (running and queued) per process.
@@ -51,8 +53,13 @@ _EXTENSIONS = "|".join(IMAGE_TYPES)
 _ORIGINAL = re.compile(rf"(?P<stem>.+/[^/]+)\.(?P<ext>{_EXTENSIONS})")
 _SMALL = re.compile(rf"(?P<stem>.+/[^/]+)-(?P<ext>{_EXTENSIONS})-{re.escape(SUFFIX)}")
 
+
+def _new_executor() -> ThreadPoolExecutor:
+    return ThreadPoolExecutor(max_workers=1, thread_name_prefix="thumbnail")
+
+
 #: One decode at a time per process, never on the event loop's default pool.
-_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="thumbnail")
+_executor = _new_executor()
 _lock = threading.Lock()
 _jobs: dict[tuple[UUID, str], Future[bool]] = {}
 _failed: OrderedDict[tuple[UUID, str], float] = OrderedDict()
@@ -88,11 +95,35 @@ def original_of(tenant_id: UUID, key: str) -> str:
     return original if eligible(tenant_id, original) else ""
 
 
+def is_thumbnail(key: str) -> bool:
+    return _SMALL.fullmatch(key) is not None
+
+
+class _Hidden(Exception):
+    """The original was removed or purged, or that could not be asked."""
+
+
+def _hidden(tenant_id: UUID, key: str) -> bool:
+    """Asked of the database, not of the caches; True when the lookup fails."""
+    from qualify_api.catalog.removed_media import is_removed_object  # noqa: PLC0415
+    from qualify_api.creative.purged_media import is_purged_object  # noqa: PLC0415
+
+    return is_purged_object(tenant_id, key, fresh=True) or is_removed_object(
+        tenant_id, key, fresh=True
+    )
+
+
 def _render_and_store(gate: ObjectGate, tenant_id: UUID, key: str) -> None:
+    from qualify_api.catalog.service import PHOTO_PROCESSING_LOCK  # noqa: PLC0415
+
     small = small_key(key)
     if gate.has_object(tenant_id, small):
         return
-    data = render_thumbnail(gate.open_object(tenant_id, key).read())
+    original = gate.open_object(tenant_id, key).read()
+    if _hidden(tenant_id, key):
+        raise _Hidden
+    with PHOTO_PROCESSING_LOCK:  # one photo decode at a time, shared with the catalog
+        data = render_thumbnail(original)
     body = io.BytesIO(data)
     try:
         if key.startswith(gallery_root(tenant_id)):
@@ -104,6 +135,12 @@ def _render_and_store(gate: ObjectGate, tenant_id: UUID, key: str) -> None:
         # another process may have written it first (`t/` refuses overwrites)
         if not gate.has_object(tenant_id, small):
             raise
+    if _hidden(tenant_id, key):
+        try:
+            gate.delete_derived_object(tenant_id, small, suffix=SUFFIX)
+        except Exception as exc:  # noqa: BLE001 — every read refuses it anyway
+            logger.warning("thumbnail of a hidden picture not deleted: %s", type(exc).__name__)
+        raise _Hidden
 
 
 def _job(gate: Callable[[], ObjectGate], tenant_id: UUID, key: str) -> bool:
@@ -123,14 +160,19 @@ def _job(gate: Callable[[], ObjectGate], tenant_id: UUID, key: str) -> bool:
 
 
 def _submit(gate: Callable[[], ObjectGate], tenant_id: UUID, key: str) -> Future[bool] | None:
-    """The one job of `key`, or None when it failed lately or the queue is full."""
+    """The one job of `key`, or None when it failed lately, the queue is full or the app is
+    stopping."""
     with _lock:
         job = _jobs.get((tenant_id, key))
         if job is not None:
             return job
         if _failed.get((tenant_id, key), 0.0) > time.monotonic() or len(_jobs) >= MAX_QUEUED:
             return None
-        job = _jobs[(tenant_id, key)] = _executor.submit(_job, gate, tenant_id, key)
+        try:
+            job = _executor.submit(_job, gate, tenant_id, key)
+        except RuntimeError:  # shut down
+            return None
+        _jobs[(tenant_id, key)] = job
         return job
 
 
@@ -151,11 +193,23 @@ async def ensure(gate: Callable[[], ObjectGate], tenant_id: UUID, key: str) -> b
         return False
     # `wait` never cancels the render, on a timeout or when the request is dropped.
     done, _ = await asyncio.wait({asyncio.wrap_future(job)}, timeout=WAIT_SECONDS)
-    return bool(done) and job.result()
+    return bool(done) and not job.cancelled() and job.result()
+
+
+def shutdown() -> None:
+    """For the app's stop: drops what is queued, so only the render under way is waited for."""
+    # Not under `_lock`: cancelling takes the executor's lock, which `submit` holds under ours.
+    _executor.shutdown(wait=False, cancel_futures=True)
+    with _lock:
+        for key in [key for key, job in _jobs.items() if job.cancelled()]:
+            del _jobs[key]
 
 
 def reset() -> None:
-    """Forget failures and finished work (tests)."""
+    """A fresh executor, no jobs and no remembered failures (tests)."""
+    global _executor
+    shutdown()
     with _lock:
+        _executor = _new_executor()
         _jobs.clear()
         _failed.clear()

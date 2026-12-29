@@ -76,9 +76,10 @@ def _lookup(tenant_id: UUID, draft_id: UUID) -> bool:
 lookup: Callable[[UUID, UUID], bool] = _lookup
 
 
-def is_purged_object(tenant_id: UUID, object_key: str) -> bool:
+def is_purged_object(tenant_id: UUID, object_key: str, *, fresh: bool = False) -> bool:
     """True when `object_key` belongs to a piece the retention rule purged — its bytes
-    may still be in R2, and no door may serve them."""
+    may still be in R2, and no door may serve them. `fresh` asks the database whatever is
+    cached."""
     draft_id = piece_of_key(tenant_id, object_key)
     if draft_id is None:
         return False
@@ -86,7 +87,7 @@ def is_purged_object(tenant_id: UUID, object_key: str) -> bool:
     key = (tenant_id, draft_id)
     with _cache_lock:
         hit = _cache.get(key)
-        if hit is not None and hit[1] > now:
+        if not fresh and hit is not None and hit[1] > now:
             _cache.move_to_end(key)
             return hit[0]
     try:

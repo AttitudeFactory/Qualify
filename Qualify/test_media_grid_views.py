@@ -3,6 +3,7 @@ published keeps the original."""
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
@@ -217,7 +218,12 @@ def _var(cls: type) -> rx.Var:
     ],
 )
 def test_every_grid_reads_the_small_picture(component) -> None:
-    assert "grid_url" in str(component())
+    rendered = str(component())
+    found = [m[1] for m in re.finditer(r'jsx\("img",\{.*?src:(.{0,80})', rendered)]
+    sources = [source for source in found if not source.startswith('""')]  # no empty ones
+    assert sources
+    for source in sources:
+        assert 'row?.["grid_url"]' in source
 
 
 def test_the_event_panel_keeps_the_original() -> None:

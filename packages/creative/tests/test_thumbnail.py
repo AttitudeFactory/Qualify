@@ -23,13 +23,23 @@ def _render(data: bytes) -> Image.Image:
     return image
 
 
-def test_the_long_side_is_480_in_webp() -> None:
-    small = _render(_bytes(Image.new("RGB", (1600, 800), "red"), "JPEG"))
-    assert small.format == "WEBP" and small.size == (480, 240)
-
-
-def test_a_small_picture_is_never_upscaled() -> None:
-    assert _render(_bytes(Image.new("RGB", (100, 60)), "PNG")).size == (100, 60)
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG"])
+@pytest.mark.parametrize(
+    ("size", "expected"),
+    [
+        ((1200, 1600), (640, 853)),  # portrait: the short side decides
+        ((1600, 1200), (853, 640)),  # landscape
+        ((4000, 1000), (1280, 320)),  # panorama: the long side is capped
+        ((1000, 4000), (320, 1280)),
+        ((600, 400), (600, 400)),  # never upscaled
+        ((100, 60), (100, 60)),
+    ],
+)
+def test_the_short_side_is_640_and_the_long_one_capped(
+    fmt: str, size: tuple[int, int], expected: tuple[int, int]
+) -> None:
+    small = _render(_bytes(Image.new("RGB", size, "red"), fmt))
+    assert small.format == "WEBP" and small.size == expected
 
 
 def test_exif_orientation_is_baked_in_and_metadata_dropped() -> None:
@@ -37,7 +47,7 @@ def test_exif_orientation_is_baked_in_and_metadata_dropped() -> None:
     exif[0x0112] = 6  # rotate 90°
     exif[0x010F] = "Camera maker"
     small = _render(_bytes(Image.new("RGB", (800, 400)), "JPEG", exif=exif))
-    assert small.size == (240, 480)
+    assert small.size == (400, 800)
     assert not small.getexif() and "icc_profile" not in small.info
 
 

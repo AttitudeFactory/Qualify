@@ -4,6 +4,7 @@ import logging
 
 import reflex as rx
 from qualify_api.auth import LEGACY_SIGNUP_ROUTE, SIGNUP_ROUTE
+from qualify_api.creative import media_thumbnails
 from qualify_api.creative.queue_dispatch import warn_if_inline
 from qualify_api.http.effect_preview_routes import router as effect_preview_router
 from qualify_api.planner.embedded import calendar_worker
@@ -252,6 +253,16 @@ async def creative_dispatcher_lifespan():
 async def runtime_metrics_lifespan():
     async with measure_runtime(service="reflex"):
         yield
+
+
+# m-25435858: on stop, drop the thumbnails still queued; only the one rendering is waited for.
+@app.register_lifespan_task
+@contextlib.asynccontextmanager
+async def thumbnail_renderer_lifespan():
+    try:
+        yield
+    finally:
+        media_thumbnails.shutdown()
 
 
 # m-25414577: full garbage collections stop walking what start-up loaded. Keep it the LAST
