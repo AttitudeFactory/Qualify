@@ -2306,6 +2306,28 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    rule outranks Radix's own single-class rule. Semantics stay Radix's (variants,
    `color_scheme`, sizes); only the material changes. */
 
+/* ── Menu map (m-25434829, docs/design-system-mapa-menu.md §2) ──────────────────
+   Used by `Qualify/menu_map_canvas.css`. A line needs 3:1 on its lane: in light the dim one
+   takes slate 10, in dark slate 9. */
+:where(.radix-themes) {
+  --q-map-edge: var(--slate-11);
+  --q-map-edge-on: var(--teal-11);
+  --q-map-edge-dim: var(--slate-10);
+  --q-map-edge-w: 2px;
+  --q-map-edge-w-on: 3px;
+  --q-map-lane: var(--slate-3);
+  --q-map-lane-line: var(--slate-6);
+  --q-map-node-bg: var(--slate-1);
+  --q-map-node-line: var(--q-map-edge-dim);
+  --q-map-port: 10px;
+  --q-map-error-ink: var(--tomato-12);
+}
+:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme), .radix-themes:is(.dark, .dark-theme)) {
+  --q-map-edge-dim: var(--slate-9);
+  --q-map-node-line: var(--q-map-edge-dim);
+  --q-map-error-ink: var(--tomato-11);
+}
+
 /* ── Text inks in light (m-25418609, m-25434917, design-system §10.20-6) ────────
    Step 11 of these scales stays under 4.5:1 on any tinted or gray ground, so in light the
    text takes step 12; dark keeps step 11. `--<scale>-ink` is that text colour, declared per

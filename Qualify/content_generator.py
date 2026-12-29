@@ -76,6 +76,7 @@ from .creative_vm import (
     LONG_DESIGN_TEXT,
     PHRASE_LIMIT,
     PHRASE_LIMIT_HINT,
+    PREVIEW_RECOVERING_CREATE_TEXT,
     PRICE_FACT_LABEL,
     STYLED_CATEGORIES,
     VIDEO_TYPE_OPTIONS,
@@ -7418,23 +7419,40 @@ def _template_result() -> rx.Component:
 def _waiting() -> rx.Component:
     # § request 2026-10-02: every Brand Kit loader is the progress-bar one. A render
     # reports no progress, so the bar creeps; a video can outlast it (gen_timed_out).
-    return _card(
-        progress_panel(
-            CreativeState.gen_waiting_label,
-            rx.cond(
-                CreativeState.gen_long_design,
-                LONG_DESIGN_TEXT,
-                "Puedes quedarte aquí: el resultado aparece solo cuando esté listo.",
+    return rx.cond(
+        CreativeState.gen_recovering,
+        # m-25419940: only the notice — no bar, no «takes a few minutes»; it may take days
+        rx.fragment(
+            _card(callout(PREVIEW_RECOVERING_CREATE_TEXT, "info")),
+            # the slow watch lasts while the page says it is on screen
+            rx.moment(
+                interval=REEL_WAIT_HEARTBEAT_MS,
+                on_change=lambda _tick: CreativeState.final_wait_heartbeat,
+                display="none",
             ),
-            creep_seconds=rx.cond(CreativeState.gen_long_design, 180, 60),
         ),
-        rx.cond(
-            CreativeState.gen_waiting_vendor,
-            # m-24852154: true now — the video lands in Por aprobar on its own
-            callout(WAITING_VENDOR_TEXT, "warn"),
+        _card(
+            progress_panel(
+                CreativeState.gen_waiting_label,
+                rx.cond(
+                    CreativeState.gen_long_design,
+                    LONG_DESIGN_TEXT,
+                    rx.cond(
+                        CreativeState.gen_timed_out,
+                        "",
+                        "Puedes quedarte aquí: el resultado aparece solo cuando esté listo.",
+                    ),
+                ),
+                creep_seconds=rx.cond(CreativeState.gen_long_design, 180, 60),
+            ),
             rx.cond(
-                CreativeState.gen_timed_out,
-                callout(LATE_DESIGN_TEXT, "warn"),
+                CreativeState.gen_waiting_vendor,
+                # m-24852154: true now — the video lands in Por aprobar on its own
+                callout(WAITING_VENDOR_TEXT, "warn"),
+                rx.cond(
+                    CreativeState.gen_timed_out,
+                    callout(LATE_DESIGN_TEXT, "warn"),
+                ),
             ),
         ),
     )
