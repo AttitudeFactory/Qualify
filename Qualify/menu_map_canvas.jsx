@@ -57,6 +57,7 @@ export function MenuCanvas({ nodes, edges, direction, stepWidth, stepHeight }) {
       type: direction === "TB" ? "smoothstep" : "default",
       selectable: false, // a selectable line blocks a finger that starts on it
       interactionWidth: 0,
+      domAttributes: { "aria-roledescription": "línea" },
       ariaLabel: `De «${titles.get(e.source)}» a «${titles.get(e.target)}»`,
     }));
   }, [nodes, edges, direction]);
