@@ -137,7 +137,7 @@ async def test_two_businesses_go_to_the_selector_with_no_business_open(
         {"index": "1", "name": "Polette"},
     ]
     # every protected page still refuses this browser
-    assert AuthState.require_login.fn(state) is not None
+    assert await AuthState.require_login.fn(state) is not None
 
 
 async def test_choosing_opens_that_business_through_the_fresh_check(monkeypatch, backend) -> None:
@@ -171,10 +171,11 @@ async def test_a_seat_removed_before_the_tap_starts_over_at_login(monkeypatch, b
     assert "/login" in str(events[0])
     assert state.session_tenant_id == ""
     assert state.awaiting_business_choice is False and state._auth_user_id == ""
-    AuthState.redirect_if_authenticated.fn(state)  # /login's on_load shows it once
+    # This one notice survives a second load: two loads of /login can overlap.
+    AuthState.redirect_if_authenticated.fn(state)
     assert state.login_notice == NotAMember.message
     AuthState.redirect_if_authenticated.fn(state)
-    assert state.login_notice == ""
+    assert state.login_notice == NotAMember.message
 
 
 def test_the_selector_without_a_waiting_login_sends_to_login() -> None:
@@ -182,6 +183,8 @@ def test_the_selector_without_a_waiting_login_sends_to_login() -> None:
     assert "/login" in str(AuthState.enter_business_choice.fn(state))
     AuthState.redirect_if_authenticated.fn(state)
     assert state.login_notice == CHOICE_EXPIRED
+    AuthState.redirect_if_authenticated.fn(state)
+    assert state.login_notice == ""  # the other notices show once
 
 
 async def test_going_back_to_login_drops_the_waiting_choice(monkeypatch, backend) -> None:

@@ -7,6 +7,9 @@ menu, the logout and every counting action are wired to the counter.
 from __future__ import annotations
 
 import inspect
+import json
+import shutil
+import subprocess
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -19,6 +22,7 @@ from Qualify import inbox_list_provider, pending_provider, pending_state
 from Qualify.pending_state import ATTENTION_TTL_S, PUBLICATIONS_TTL_S, PendingState, due
 from Qualify.pending_vm import (
     BADGE_CAP,
+    FORGET_TITLE_BUSINESS_JS,
     MenuCounts,
     badge_text,
     clamp,
@@ -96,6 +100,50 @@ def test_the_business_name_enters_the_script_only_as_a_json_string() -> None:
     script = title_script(1, 'Pan "y" </script>')
     assert script.startswith('window.__qBusiness = "Pan \\"y\\" </script>";')
     assert title_script(1).startswith('window.__qBusiness = "";')
+
+
+_NODE = shutil.which("node")
+
+#: A document whose <title> wakes the observer, as the browser's does.
+_FAKE_DOM = """
+let observer = null, title = %s;
+const window = globalThis;
+globalThis.document = {
+  head: {},
+  get title() { return title; },
+  set title(value) { title = value; if (observer) observer(); },
+};
+class MutationObserver { constructor(cb) { this.cb = cb; } observe() { observer = this.cb; } }
+"""
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+@pytest.mark.parametrize(
+    ("before", "business", "total", "after"),
+    [
+        ("Qualify · Inicio", "Bianki", 3, "Qualify · Inicio"),
+        ("Qualify · Inicio", "Bianki", 0, "Qualify · Inicio"),
+        ("Qualify · Inicio", "", 2, "Qualify · Inicio"),
+        ("Otra página", "Bianki", 1, "Otra página"),  # no prefix of that business
+    ],
+)
+def test_ending_a_session_undoes_the_written_title(
+    before: str, business: str, total: int, after: str
+) -> None:
+    assert _NODE is not None
+    script = "\n".join(
+        [
+            _FAKE_DOM % json.dumps(before),
+            title_script(total, business),
+            FORGET_TITLE_BUSINESS_JS,
+            "observer();",  # a later mutation must not bring the count or the name back
+            "console.log(JSON.stringify([title, window.__qBusiness, window.__qPending]));",
+        ]
+    )
+    run = subprocess.run(
+        [_NODE, "-e", script], capture_output=True, text=True, timeout=30, check=True
+    )
+    assert json.loads(run.stdout) == [after, "", 0]
 
 
 # -- what «Por aprobar» counts ----------------------------------------------------------
@@ -205,10 +253,10 @@ async def test_off_mensajes_the_poll_re_reads_the_check_until_checked(
     async def no_sound(state: object, tenant_id: object) -> None:
         return None
 
+    auth = SimpleNamespace(session_tenant_id=str(uuid4()), business_name="Bianki")
+
     async def get_state(self: object, cls: type) -> object:
-        if cls is ResponderState:
-            return responder
-        return SimpleNamespace(session_tenant_id=str(uuid4()), business_name="Bianki")
+        return responder if cls is ResponderState else auth
 
     monkeypatch.setattr(pending_state, "message_sound_check", no_sound)
     monkeypatch.setattr(PendingState, "get_state", get_state)

@@ -1742,6 +1742,7 @@ def _referentes_section() -> rx.Component:
                     variant="soft",
                     size="3",
                     on_click=BrandEditState.toggle_referentes,
+                    class_name="q-tap-phone",
                     flex_shrink="0",
                 ),
                 spacing="3",

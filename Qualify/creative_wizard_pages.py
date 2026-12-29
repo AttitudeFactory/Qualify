@@ -6645,6 +6645,7 @@ def _network_button(key: str, label: str, icon: str) -> rx.Component:
         size="3",
         radius=_CONTROL_RADIUS,
         width="100%",
+        class_name="q-tap-phone",
     )
 
 

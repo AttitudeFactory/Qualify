@@ -478,7 +478,9 @@ def test_every_screen_that_approves_a_draft_says_why_a_price_blocks_it() -> None
 _QA_POST_ID = "d0000000-0000-4000-8000-000000000002"
 
 
-async def _quick_approve(monkeypatch, gallery, video_draft=None) -> tuple[GalleryState, list, list]:
+async def _quick_approve(
+    monkeypatch, gallery, video_draft=None, login="10000000-0000-4000-8000-000000000001"
+) -> tuple[GalleryState, list, list]:
     """Run «Aprobar» on a card with the backend faked: `gallery` is what the grid reads
     right after approving (a `GalleryData`, or an exception to raise); `video_draft` is
     the approved piece's Seedance 2.5 draft state (m-24820142), none by default."""
@@ -514,8 +516,8 @@ async def _quick_approve(monkeypatch, gallery, video_draft=None) -> tuple[Galler
         can_approve=True,
     )
 
-    async def fake_tenant(self):
-        return UUID("a0000000-0000-4000-8000-000000000001")
+    async def fake_tenant_login(self):
+        return UUID("a0000000-0000-4000-8000-000000000001"), login
 
     def fake_load_gallery(tenant_id):
         if isinstance(gallery, Exception):
@@ -531,7 +533,7 @@ async def _quick_approve(monkeypatch, gallery, video_draft=None) -> tuple[Galler
         approved.append(draft_id)
         return approved_vm
 
-    monkeypatch.setattr(GalleryState, "_tenant", fake_tenant)
+    monkeypatch.setattr(GalleryState, "_tenant_login", fake_tenant_login)
     monkeypatch.setattr(gallery_state_module, "acting_user_id", lambda tenant_id: tenant_id)
     monkeypatch.setattr(gallery_state_module, "draft_detail", lambda tenant_id, draft_id: draft)
     monkeypatch.setattr(gallery_state_module, "approve_draft", fake_approve)
@@ -637,10 +639,10 @@ async def test_a_quick_approval_whose_final_could_not_be_ordered_says_so(monkeyp
 
     tenant, user, post = UUID(int=1), UUID(int=2), str(UUID(int=3))
 
-    async def _tenant(self) -> UUID:  # noqa: ANN001
-        return tenant
+    async def _tenant_login(self) -> tuple[UUID, str]:  # noqa: ANN001
+        return tenant, str(user)
 
-    monkeypatch.setattr(GalleryState, "_tenant", _tenant)
+    monkeypatch.setattr(GalleryState, "_tenant_login", _tenant_login)
     monkeypatch.setattr(module, "acting_user_id", lambda t: user)
     variant = SimpleNamespace(passed=True, variant_id=str(UUID(int=4)))
     monkeypatch.setattr(module, "draft_detail", lambda t, d: SimpleNamespace(variants=[variant]))
@@ -1110,3 +1112,23 @@ def test_the_total_is_only_in_the_tab() -> None:
         assert f"rx.cond(GalleryState.{flag},rx.text(GalleryState.{line}," in source
     assert "count=None if value == GALLERY_FILTER_ALL" in inspect.getsource(cp._state_chip)
     assert "GalleryState.show_state_chips" in inspect.getsource(cp._gallery_toolbar)
+
+
+async def test_quick_approve_without_access_approves_nothing_and_says_so(monkeypatch) -> None:
+    from qualify_api.auth import NOT_A_MEMBER_MESSAGE
+
+    state, events, approved = await _quick_approve(monkeypatch, None, login="")
+    assert approved == [] and state.busy_post_id == ""
+    assert len(events) == 1 and NOT_A_MEMBER_MESSAGE in str(events[0])
+
+
+async def test_quick_approve_without_access_says_so_long_enough_to_read(monkeypatch) -> None:
+    from qualify_api.auth import NOT_A_MEMBER_MESSAGE
+
+    state, events, approved = await _quick_approve(
+        monkeypatch, _gallery(schedulable=True), login=""
+    )
+
+    assert approved == [] and state.busy_post_id == ""
+    assert len(events) == 1 and NOT_A_MEMBER_MESSAGE in str(events[0])
+    assert '["duration"] : 10000' in str(events[0])

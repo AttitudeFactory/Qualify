@@ -33,6 +33,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import reflex as rx
+from qualify_api.auth import NotAMember
 from qualify_api.conversations.ice_breakers import (
     IceBreakerError,
     IceBreakerNotFound,
@@ -41,6 +42,7 @@ from qualify_api.conversations.ice_breakers import (
 )
 
 from . import ice_breakers_provider as provider
+from .acting import acting_session
 from .auth_state import AuthState
 from .conversations_provider import gateway
 from .conversations_state import ConversationsState
@@ -169,6 +171,10 @@ class IceBreakersState(rx.State):
     async def _tenant(self) -> UUID | None:
         auth = await self.get_state(AuthState)
         return tenant_uuid(auth.session_tenant_id) if auth.session_tenant_id else None
+
+    async def _login(self) -> str:
+        """The session's login for `acting_session`; call under `async with self`."""
+        return (await self.get_state(AuthState))._auth_user_id
 
     async def _account_context(self, connection_id: str) -> tuple[str, str] | None:
         """(label, timezone) of an account «Ajustes de chats» (m-25017861) or
@@ -440,6 +446,7 @@ class IceBreakersState(rx.State):
             self.remote_error = ""
             dirty, items = self.dirty, draft_items(self.rows)
             context = await self._context()
+            login = await self._login()
         try:
             if context is None:
                 async with self:
@@ -454,7 +461,7 @@ class IceBreakersState(rx.State):
                 return  # the refusal is under its question; nothing reached Instagram
             call = provider.publish if kind == "publish" else provider.remove
             done = _PUBLISHED if kind == "publish" else _REMOVED
-            async for event in self._remote(call, tenant_id, connection, done):
+            async for event in self._remote(call, tenant_id, connection, done, login):
                 yield event
         finally:
             async with self:
@@ -483,11 +490,17 @@ class IceBreakersState(rx.State):
         tenant_id: UUID,
         connection: UUID,
         done: str,
+        login: str,
     ) -> AsyncIterator[Any]:
         """Publish or remove — a person's confirmed click, with their id."""
         user = await self._acting_user(tenant_id)
         try:
-            config = await asyncio.to_thread(call, tenant_id, connection, user)
+            with acting_session(login):
+                config = await asyncio.to_thread(call, tenant_id, connection, user)
+        except NotAMember as gone:
+            async with self:
+                self.form_error = gone.message
+            return
         except IceBreakerUnavailable as exc:
             async with self:
                 self.available = False

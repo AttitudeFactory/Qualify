@@ -27,6 +27,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from qualify_api.auth import NOT_A_MEMBER_MESSAGE
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.final_video import (
     Blocker,
@@ -105,6 +106,7 @@ class Backend:
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
         self.fail: dict[str, BaseException] = {}
         self.rejoin_ok = True
+        self.login = str(USER)
 
     def read_card(self, tenant_id: UUID, parent_id: UUID) -> provider.CardRead | None:
         assert tenant_id == TENANT
@@ -155,7 +157,11 @@ def backend(monkeypatch: pytest.MonkeyPatch) -> Iterator[Backend]:
     async def identity(self: FinalVideoState) -> tuple[UUID, UUID]:
         return TENANT, USER
 
+    async def login(self: FinalVideoState) -> str:
+        return fake.login
+
     monkeypatch.setattr(FinalVideoState, "_identity", identity)
+    monkeypatch.setattr(FinalVideoState, "_login", login)
     for name in (
         "read_card",
         "approve",
@@ -325,6 +331,14 @@ async def test_approve_without_enough_seconds_says_so(backend: Backend) -> None:
     assert events == [] and not state.approved_here and state.busy == ""
     assert state.error == videos_short_text(15, 10, 40)
     assert state.announce == state.error
+
+
+async def test_approve_without_access_approves_nothing_and_says_so(backend: Backend) -> None:
+    backend.login = ""
+    state = await _loaded()
+    await _drain(FinalVideoState.approve.fn(state))
+    assert backend.calls == [] and state.busy == ""
+    assert state.error == NOT_A_MEMBER_MESSAGE
 
 
 async def test_an_unknown_failure_never_leaks(backend: Backend) -> None:

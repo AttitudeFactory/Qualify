@@ -63,6 +63,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import reflex as rx
 from pydantic import ValidationError
+from qualify_api.auth import NotAMember
 from qualify_api.catalog.order import category_key
 from qualify_api.whatsapp.flow_alerts import live_form_notice
 from qualify_api.whatsapp.flows import has_order_flow
@@ -85,6 +86,7 @@ from qualify_api.whatsapp.menus.starter import (
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from . import inbox_provider
+from .acting import acting_session
 from .auth_state import AuthState
 from .catalog_group_vm import (
     NAME_MAX,
@@ -1091,6 +1093,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         auth = await self.get_state(AuthState)
         tenant = auth.session_tenant_id
         return tenant, tenant_uuid(tenant) if tenant else None, auth.user_email
+
+    async def _login(self) -> str:
+        """The session's login for `acting_session`; call under `async with self`."""
+        return (await self.get_state(AuthState))._auth_user_id
 
     async def _connection_id(self) -> str:
         shell = await self.get_state(WhatsAppState)
@@ -3339,6 +3345,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             expected = self.seen_version
             connection_id = await self._connection_id()
             _tenant, tenant_id, email = await self._session()
+            login = await self._login()
         if tenant_id is None:
             async with self:
                 self.saving = self.publishing = False
@@ -3374,14 +3381,24 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         unconfirmed = rx.toast.warning(_LEFT_UNCONFIRMED.format(menu=name), duration=_LEFT_TOAST_MS)
         try:
             user_id = await asyncio.to_thread(user_id_for, tenant_id, email)
-            outcome = await publish_version(
-                tenant_id,
-                UUID(connection_id),
-                scope,
-                UUID(menu_id),
-                UUID(version_id),
-                user_id=user_id,
-            )
+            with acting_session(login):
+                outcome = await publish_version(
+                    tenant_id,
+                    UUID(connection_id),
+                    scope,
+                    UUID(menu_id),
+                    UUID(version_id),
+                    user_id=user_id,
+                )
+        except NotAMember as gone:
+            async with self:
+                self.publishing = False
+                left = self._left_editor(mark)
+                if not left:
+                    self.banner, self.banner_tone = gone.message, "error"
+            if left:
+                yield rx.toast.error(gone.message, duration=_LEFT_TOAST_MS)
+            return
         except MenuHasGaps:
             async with self:
                 self.publishing = False
@@ -3536,6 +3553,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self.banner = ""
             connection_id = await self._connection_id()
             _tenant, tenant_id, email = await self._session()
+            login = await self._login()
         if tenant_id is None:
             async with self:
                 self.card_busy = self.card_busy_action = ""
@@ -3543,14 +3561,21 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             return
         try:
             user_id = await asyncio.to_thread(user_id_for, tenant_id, email)
-            outcome = await publish_version(
-                tenant_id,
-                UUID(connection_id),
-                scope,
-                UUID(menu_id),
-                UUID(version_id),
-                user_id=user_id,
-            )
+            with acting_session(login):
+                outcome = await publish_version(
+                    tenant_id,
+                    UUID(connection_id),
+                    scope,
+                    UUID(menu_id),
+                    UUID(version_id),
+                    user_id=user_id,
+                )
+        except NotAMember as gone:
+            async with self:
+                if await self._card_settles(connection_id):
+                    self.card_busy = self.card_busy_action = ""
+                    self.banner, self.banner_tone = gone.message, "error"
+            return
         except MenuHasGaps:
             async with self:
                 if await self._card_settles(connection_id):
@@ -3808,13 +3833,21 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self.delete_confirm_open = False
             connection_id = await self._connection_id()
             _tenant, tenant_id, _email = await self._session()
+            login = await self._login()
         if tenant_id is None:
             async with self:
                 self.card_busy = self.card_busy_action = ""
                 self.banner, self.banner_tone = _NO_SESSION, "error"
             return
         try:
-            outcome = await asyncio.to_thread(archive_menu, tenant_id, scope, UUID(menu_id))
+            with acting_session(login):
+                outcome = await asyncio.to_thread(archive_menu, tenant_id, scope, UUID(menu_id))
+        except NotAMember as gone:
+            async with self:
+                if await self._card_settles(connection_id):
+                    self.card_busy = self.card_busy_action = ""
+                    self.delete_error = gone.message
+            return
         except MenuIsAnswering:
             async with self:
                 if await self._card_settles(connection_id):
