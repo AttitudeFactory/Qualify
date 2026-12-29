@@ -141,8 +141,15 @@ def test_the_notice_goes_first_then_the_menu_then_the_changes() -> None:
 
 def test_a_loose_form_that_works_says_it_is_not_connected() -> None:
     loose = "Tu formulario está listo, pero todavía no está conectado a tu menú."
-    for use in ("live", "none"):
-        assert _status(loose=True, menu_use=use) == vm.OrderFormStatus(loose, CHANGE, EDIT)
+    assert _status(loose=True, menu_use="none") == vm.OrderFormStatus(
+        loose, CHANGE, EDIT, says_loose=True
+    )
+    here = "Tu formulario funciona en el menú que ven tus clientes, pero no está conectado en este."
+    assert _status(loose=True, menu_use="live") == vm.OrderFormStatus(
+        here, CHANGE, EDIT, says_loose=True
+    )
+    changed = _status(loose=True, menu_use="live", same_as_published=False)
+    assert changed.text == vm.FORM_CHANGED and not changed.says_loose
     assert _status(loose=True, menu_use="paused").text == vm.FORM_MENU_PAUSED
     assert _status(loose=True, notice=NOTICE).text == NOTICE
     assert _status(loose=True, ready=False, **NEVER_PUBLISHED).text == vm.FORM_UNPUBLISHED

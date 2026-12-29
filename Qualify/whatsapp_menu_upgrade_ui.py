@@ -25,9 +25,9 @@ _FOLLOW_ID = "whatsapp-menu-upgrade-follow"
 
 
 def _button(label: str, on_click: Any, **props: Any) -> rx.Component:
-    return rx.button(
-        label, on_click=on_click, type="button", **{"size": "3", "min_height": T.TAP, **props}
-    )
+    # `height="auto"`: a long label wraps on a narrow column and the button grows with it.
+    look = {"size": "3", "min_height": T.TAP, "height": "auto", "padding_y": "0.5rem"}
+    return rx.button(label, on_click=on_click, type="button", **{**look, **props})
 
 
 def _connect_action() -> rx.Component:

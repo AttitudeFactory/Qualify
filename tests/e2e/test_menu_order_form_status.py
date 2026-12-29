@@ -314,6 +314,8 @@ def test_a_loose_form_is_told_before_and_after_publishing(chats_page: Page, widt
     row.click()
     expect(page.get_by_text(LOOSE)).to_have_count(0)  # said once, by the row
     _fits(page)
+    connect = page.get_by_role("button", name="Usar mi formulario de pedido").first
+    assert connect.evaluate("e => e.scrollHeight <= e.clientHeight")  # a wrapped label fits
     _shot(page, f"lista-{width}-suelto-publicado", row)
     if width < 1280:
         return

@@ -58,7 +58,7 @@ from .whatsapp_menu_vm import (
     excerpt,
     node_labels,
 )
-from .whatsapp_order_form_vm import FORM_NOT_CONNECTED, OrderFormStatus, OrderNotes
+from .whatsapp_order_form_vm import OrderFormStatus, OrderNotes
 
 #: `off` (default), `view` or `edit`; anything else is `off`.
 MENU_MAP_SWITCH: Final = "QUALIFY_MENU_MAP"
@@ -317,7 +317,7 @@ def _loose_note(line: StepLines, form: OrderFormStatus | None) -> list[str]:
     if not line.is_loose:
         return []
     if line.is_loose_form:
-        return [] if form and form.text == FORM_NOT_CONNECTED else [LOOSE_FORM]
+        return [] if form and form.says_loose else [LOOSE_FORM]
     if line.is_spare_form:
         return [FORM_SPARE]
     return [line.unused_note or LOOSE_STEP]

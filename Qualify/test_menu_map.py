@@ -418,7 +418,7 @@ def test_what_whatsapp_says_of_the_form_fits_in_its_card() -> None:
 
 def test_a_loose_form_is_told_once_on_the_map() -> None:
     form = _form(_buttons("a", "b"), _node(KIND_TEXT, "b"), _node(KIND_FLOW, "f"))
-    ready = order_vm.OrderFormStatus(order_vm.FORM_NOT_CONNECTED)
+    ready = order_vm.OrderFormStatus(order_vm.FORM_NOT_CONNECTED_HERE, says_loose=True)
     assert _draft(form, form_status=ready).texts["f"]["notes"] == []
     missing = order_vm.OrderFormStatus(order_vm.FORM_UNPUBLISHED, warns=True)
     assert LOOSE_FORM in _draft(form, form_status=missing).texts["f"]["notes"]

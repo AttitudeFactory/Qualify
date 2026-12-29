@@ -257,7 +257,6 @@ from .whatsapp_order_form_ui import (
     note,
     ordering_notes,
 )
-from .whatsapp_order_form_vm import FORM_NOT_CONNECTED
 from .whatsapp_state import WhatsAppState
 from .whatsapp_vm import (
     CHAT_SETTINGS_TITLE,
@@ -1657,7 +1656,7 @@ def _loose_notice(node: NodeForm, index: rx.Var[int]) -> rx.Component:
                 S.order_form_ready,
                 rx.vstack(
                     rx.cond(  # else the row says it
-                        S.order_form_status.text == FORM_NOT_CONNECTED,
+                        S.order_form_status.says_loose,
                         rx.fragment(),
                         rx.text(LOOSE_FORM, size="1", color=T.TEXT_MUTED),
                     ),
@@ -1668,6 +1667,7 @@ def _loose_notice(node: NodeForm, index: rx.Var[int]) -> rx.Component:
                 form_button(),  # the row says how the form is
             ),
             padding_left="0.75rem",
+            padding_top="0.5rem",
             width="100%",
             align_items="start",
         ),

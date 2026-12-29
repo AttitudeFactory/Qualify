@@ -29,6 +29,9 @@ FORM_MENU_UNPUBLISHED: Final = (
     "Tu formulario está listo. Falta publicar tu menú para que tus clientes lo vean."
 )
 FORM_NOT_CONNECTED: Final = "Tu formulario está listo, pero todavía no está conectado a tu menú."
+FORM_NOT_CONNECTED_HERE: Final = (
+    "Tu formulario funciona en el menú que ven tus clientes, pero no está conectado en este."
+)
 FORM_MENU_PAUSED: Final = "Tu formulario está listo, pero tu menú está en pausa."
 FORM_CHANGED: Final = (
     "Tus clientes ven el formulario anterior. Publica tus cambios para que vean el nuevo."
@@ -71,6 +74,7 @@ class OrderFormStatus:
     action: str = ""  # ACTION_*, what `button` does
     asks_help: bool = False  # WhatsApp limited or blocked it: offer to write to us
     warns: bool = False  # the owner has something to look at
+    says_loose: bool = False  # `text` already says the form is not connected
 
 
 def order_form_status(
@@ -99,7 +103,9 @@ def order_form_status(
     elif use == "paused":
         text = FORM_MENU_PAUSED
     elif loose:
-        text = FORM_NOT_CONNECTED
+        # `live` with a loose step: the menu that answers is not the one on screen.
+        text = FORM_NOT_CONNECTED_HERE if use == "live" else FORM_NOT_CONNECTED
+        return OrderFormStatus(text, EDIT_EDITOR, ACTION_EDIT, says_loose=True)
     else:
         text = FORM_WORKING if use == "live" else FORM_MENU_UNPUBLISHED
     return OrderFormStatus(text, EDIT_EDITOR, ACTION_EDIT)
