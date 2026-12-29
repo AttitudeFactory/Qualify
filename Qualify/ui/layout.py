@@ -924,9 +924,11 @@ def sidebar() -> rx.Component:
         # m-24842963 (NAV-6): the pending counts are re-read on every screen (the rail
         # mounts with each page) and every 30 s while one is open; the same read writes
         # «(N)» at the start of the tab title. Browser-side timer, stops with the page.
+        # The same beat closes the session of a member removed from the business. The
+        # beat also fires on mount; the check is cached, so it is cheap.
         rx.moment(
             interval=HEARTBEAT_MS,
-            on_change=lambda _tick: PendingState.tick,
+            on_change=lambda _tick: [AuthState.watch_membership, PendingState.tick],
             display="none",
         ),
         # m-25249766: ONE island of glass for the whole menu (founder, 2026-12-06,
