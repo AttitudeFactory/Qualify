@@ -288,7 +288,7 @@ def _assert_box_carries_its_chat(rendered: str, send: str) -> None:
 def test_whatsapp_the_box_sends_its_chat_with_the_text() -> None:
     from .whatsapp_tab_chats import _live_composer
 
-    _assert_box_carries_its_chat(str(_live_composer().render()), "send_message")
+    _assert_box_carries_its_chat(str(_live_composer().render()), "press_send")
 
 
 def test_a_newer_text_survives_the_send_of_an_older_one() -> None:
@@ -301,6 +301,17 @@ def test_a_newer_text_survives_the_send_of_an_older_one() -> None:
 
 
 # --- sends -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("state_cls", "send"),
+    [(ConversationsState, "send_reply"), (WhatsAppChatsState, "send_message")],
+)
+def test_press_send_hands_its_chat_to_the_send(state_cls: Any, send: str) -> None:
+    """m-25420730 + m-25419953: «Enviar» waits its turn and keeps the chat it was drawn for."""
+    event = state_cls.press_send.fn(None, "chat A")  # it reads nothing from the state
+    assert event.handler.fn.__name__ == send
+    assert [(str(name), value._var_value) for name, value in event.args] == [("chat", "chat A")]
 
 
 @pytest.fixture
@@ -508,7 +519,7 @@ def test_instagram_a_late_text_signals_no_typing_and_names_only_opened_chats() -
 def test_instagram_the_box_sends_its_chat_with_the_text() -> None:
     from .conversations_page import _composer
 
-    _assert_box_carries_its_chat(str(_composer().render()), "send_reply")
+    _assert_box_carries_its_chat(str(_composer().render()), "press_send")
 
 
 async def test_instagram_a_chat_not_found_by_id_loses_its_text(

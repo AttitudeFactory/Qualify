@@ -103,8 +103,13 @@ def _stretches(state: ClipMadeEditState) -> list[tuple[float, float]]:
     return [(p["start"], p["end"]) for p in state.parts]
 
 
+def _spec(event: Any) -> Any:
+    """`load_draft(piece)` as its handler; every other event as it is."""
+    return event.handler if "CreativeState.load_draft" in str(event) else event
+
+
 def _names(events: list[Any]) -> list[str]:
-    return [str(getattr(getattr(e, "fn", e), "__qualname__", e)) for e in events]
+    return [str(getattr(getattr(_spec(e), "fn", e), "__qualname__", e)) for e in events]
 
 
 # -- what is read and when the button shows -------------------------------------------------

@@ -70,6 +70,7 @@ from qualify_api.whatsapp.menus import (
     MenuIsAnswering,
     MenuNeedsOrderFlow,
     MenuNotFound,
+    MenuVersionConflict,
     MenuVersionNotFound,
 )
 from qualify_api.whatsapp.menus.engine import CatalogItem, Inbound, ThreadMenuState
@@ -178,6 +179,7 @@ from .whatsapp_menu_vm import (
     NO_SUGGESTION,
     NONE_VALUE,
     PAUSE_BUTTON,
+    PUBLISH_CHOOSE_FIRST,
     PUBLISH_NEEDS_ANSWERS,
     REPLY_LIST,
     RESUMED_TOAST,
@@ -324,6 +326,8 @@ CARD_PUBLISH = "publish"
 MENU_PICK_ID = "whatsapp-menu-pick"
 #: The card's heading, focused instead when no menu is left.
 MENUS_HEADING_ID = "whatsapp-menus-heading"
+BANNER_ID = "whatsapp-menu-banner"
+CONFLICT_ID = "whatsapp-menu-save-conflict"
 
 
 def _focus_after_delete() -> rx.event.EventSpec:
@@ -411,6 +415,12 @@ _LEFT_PARTIAL = (
 _LEFT_TOAST_MS = 600_000
 _PAUSE_FAILED = "No se pudo cambiar la pausa del menú. Vuelve a intentarlo en un momento."
 _MENU_GONE = "Ese menú ya no está en este número. Actualizamos la lista."
+_MENU_GONE_UNSAVED = (  # the list is not re-read there: it would replace the draft
+    "Ese menú ya no está en este número y no se pudo guardar. Lo que escribiste sigue aquí: "
+    "cópialo antes de salir."
+)
+_CANT_OPEN = "No pudimos abrir lo que se guardó. Lo que escribiste sigue aquí. Inténtalo de nuevo."
+_NOW_SEEING = "Listo. Ahora ves la versión {n}, la que se guardó."
 _NAME_TAKEN = "Ya hay un menú con ese nombre en este número."
 _SAVED = (
     "Versión {n} guardada sin publicar. Tu WhatsApp aún no responde con ella: toca "
@@ -519,6 +529,39 @@ def _catalog_items(rows: list[dict[str, Any]]) -> tuple[CatalogItem, ...]:
     )
 
 
+def _newest_number(versions: list[MenuVersionVM]) -> int:
+    """The highest version number of a newest-first history («Versión 3» → 3)."""
+    return int(versions[0].label.rsplit(" ", 1)[-1]) if versions else 0
+
+
+def _focus_outcome() -> rx.event.EventSpec:
+    """Focus the banner with the outcome, else the menus heading. `focus()` does not scroll
+    what is on screen but under the sticky header, so `scrollIntoView` does."""
+    return rx.call_script(
+        "window.requestAnimationFrame(() => window.requestAnimationFrame(() => {"
+        f"const el=document.getElementById('{BANNER_ID}')"
+        f"||document.getElementById('{MENUS_HEADING_ID}');"
+        "if(el){el.focus();el.scrollIntoView({block:'nearest'});}}));"
+    )
+
+
+def _focus_conflict() -> rx.event.EventSpec:
+    """Focus the save conflict notice, and once more when whatever covered it (a dialog,
+    «⋯») has left the page, because Radix then gives the focus back to its trigger; never
+    if it is already inside."""
+    return rx.call_script(
+        "(function(){let n=0;const go=()=>{"
+        f"const el=document.getElementById('{CONFLICT_ID}');"
+        "if(el&&!el.contains(document.activeElement)){"
+        "el.focus();el.scrollIntoView({block:'nearest'});}};"
+        "const wait=()=>{if(n++<40&&document.querySelector("
+        "'[role=dialog],[role=alertdialog],[role=menu]'))setTimeout(wait,50);"
+        "else setTimeout(go,50);};"
+        "window.requestAnimationFrame(() => window.requestAnimationFrame(go));"
+        "setTimeout(wait,50);})();"
+    )
+
+
 class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     """State for the Menú tab of `/whatsapp`."""
 
@@ -564,6 +607,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     saving: bool = False
     publishing: bool = False
     editing_version_id: str = ""  # the saved version on screen while `dirty` is False
+    #: m-25434820: the newest version number when the editor's content was opened or saved.
+    seen_version: int = 0
+    #: The newer version a save found; > 0 shows the choice and nothing is written meanwhile.
+    conflict_latest: int = 0
     just_published: bool = False  # «listo» + the next step (the QR), until the next edit
     pausing: bool = False
     dirty: bool = False
@@ -792,6 +839,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     def publish_block_reason(self) -> str:
         """Why «Publicar en mi WhatsApp» is off, in the owner's words ("" when it is on):
         what to fix, data to complete, or an answer's name — never mixed up."""
+        if self.conflict_latest:
+            return PUBLISH_CHOOSE_FIRST
         if self.error_count > 0:
             return SAVE_NEEDS_FIX
         if self.needs_order_form:
@@ -821,7 +870,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     def publish_block_detail(self) -> str:
         """Under `publish_block_reason`: which data, where («Domicilio: minutos · Reservas:
         cuánto tardas en responder»), "" when no gap is what blocks (m-24945866)."""
-        if self.error_count > 0 or self.gap_count == 0:
+        if self.conflict_latest or self.error_count > 0 or self.gap_count == 0:
             return ""
         return self.publish_gaps.detail
 
@@ -913,6 +962,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self.error_count == 0
             and self.dirty
             and not self.saving
+            and not self.conflict_latest
             and self.has_menu
             and not self.card_busy
             # m-25142807: not while another menu opens (what is typed is being replaced).
@@ -932,6 +982,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 # this menu's form under the other menu's name.
                 busy=self.saving or self.publishing or bool(self.card_busy) or self.opening,
             )
+            and not self.conflict_latest
             and self.gap_count == 0
             and not self.answers.blocking
             and not self.needs_order_form
@@ -1102,6 +1153,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self._apply(form, edited=False)
         self.dirty = False
         self.editing_version_id = version_id
+        self.seen_version = _newest_number(self.versions)
+        self.conflict_latest = 0
         self._rebuild_cards()  # the select always shows what the editor holds
         self.just_published = False
         self._restart_preview()
@@ -1206,6 +1259,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.banner = ""
         self.load_error = ""
         self.editing_version_id = ""
+        self.conflict_latest = self.seen_version = 0
         self.just_published = False
         self.dirty = False
         self._scope = {}
@@ -1344,6 +1398,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             if not keep:
                 self._editor_mark = fresh_mark()
                 self.menu = EMPTY_MENU
+                self.conflict_latest = self.seen_version = 0
         if target:
             yield WhatsAppMenuState.open_menu(target)
 
@@ -1424,7 +1479,14 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self.new_template = str(value)
 
     @rx.event(background=True)
-    async def create_new_menu(self) -> None:
+    async def create_new_menu(self) -> AsyncIterator[rx.event.EventSpec]:
+        focus = None
+        async with self:
+            if self.conflict_latest:  # opening another menu would drop the draft unasked
+                focus = self._show_conflict()
+        if focus:
+            yield focus
+            return
         async with self:
             if self.creating:
                 return
@@ -2831,13 +2893,15 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     def strip_gaps_and_publish(self) -> None:
         """«Quitar las que faltan y publicar»: first a confirmation that names what goes;
         nothing is removed until the owner says yes."""
-        if self.saving or self.publishing or not self.publish_gaps.can_strip:
+        if self.saving or self.publishing or self.conflict_latest:
             return
-        self.strip_confirm_open = True
+        self.strip_confirm_open = self.publish_gaps.can_strip
 
     @rx.event
     def set_strip_confirm_open(self, value: bool) -> None:
-        self.strip_confirm_open = bool(value) and self.publish_gaps.can_strip
+        self.strip_confirm_open = (
+            bool(value) and not self.conflict_latest and self.publish_gaps.can_strip
+        )
 
     @rx.event
     def confirm_strip_and_publish(self) -> rx.event.EventSpec | None:
@@ -2845,7 +2909,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         if not self.strip_confirm_open or self.saving or self.publishing:
             return None
         self.strip_confirm_open = False
-        if not self.publish_gaps.can_strip:
+        if self.conflict_latest or not self.publish_gaps.can_strip:
             return None
         self._apply(answers_without_gaps(self._form(), keep=self._live_payment_nodes()))
         return WhatsAppMenuState.publish_current if self.can_publish else None
@@ -2866,15 +2930,28 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         menu_id: str,
         payload: dict[str, Any],
         *,
+        expected: int,
         editor: dict[str, Any] | None = None,
-    ) -> MenuDetail | None:
+    ) -> MenuDetail | MenuVersionConflict | None:
         """Write `payload` as the menu's next version (outside the state lock). On success
         the new version is on screen; on failure the banner says so and None comes back.
         `saving` is cleared either way. The editor is clean only if it still holds `editor`
         (default `payload`): an edit made meanwhile is not in the version. With the editor's
-        content replaced since `mark`, only the menu's card and history learn of it."""
+        content replaced since `mark`, only the menu's card and history learn of it.
+        A version newer than `expected` comes back as the conflict, with nothing written."""
         try:
-            detail = await asyncio.to_thread(save_version, tenant_id, scope, UUID(menu_id), payload)
+            detail = await asyncio.to_thread(
+                save_version,
+                tenant_id,
+                scope,
+                UUID(menu_id),
+                payload,
+                expected_latest=expected,
+            )
+        except MenuVersionConflict as exc:
+            async with self:
+                self.saving = False
+            return exc
         except ValidationError:
             # The repository re-validates; reaching here means the editor's check and the
             # schema disagree — never Meta's text, never the payload.
@@ -2888,7 +2965,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             async with self:
                 self.saving = False
                 if mark == self._editor_mark:
-                    self.banner, self.banner_tone = _SAVE_FAILED, "error"
+                    gone = isinstance(exc, MenuNotFound)  # «try again» could never work
+                    self.banner = _MENU_GONE_UNSAVED if gone else _SAVE_FAILED
+                    self.banner_tone = "warn" if gone else "error"
             return None
         async with self:
             self.saving = False
@@ -2899,15 +2978,84 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 self.dirty = False
             self._forget_answer_moves()  # the database has this order now
             self._show_detail(detail, load_form=False)
-            newest = detail.versions[0] if detail.versions else None
-            self.editing_version_id = newest.version_id if newest else ""
+            self.editing_version_id = detail.saved_id
+            self.seen_version = detail.saved_version
+            self.conflict_latest = 0
             self._rebuild_cards()  # the select moves to the version just saved
         return detail
 
     @rx.event(background=True)
-    async def save_current_version(self) -> None:
+    async def save_current_version(self) -> AsyncIterator[rx.event.EventSpec]:
         """«Guardar sin publicar» — the secondary action."""
-        await self._save_now()
+        saved = await self._save_now()
+        if not isinstance(saved, bool):
+            yield saved
+
+    @rx.event(background=True)
+    async def keep_mine(self) -> AsyncIterator[rx.event.EventSpec]:
+        """«Quedarme con lo mío»: save over the version the notice was about (compared
+        again), never publish."""
+        async with self:
+            if not self.conflict_latest or self.saving or self.publishing or self.opening:
+                return
+            if self.card_busy:
+                return
+            invalid = self.error_count > 0
+            if invalid:
+                self.banner, self.banner_tone = SAVE_NEEDS_FIX, "warn"
+            else:
+                self.seen_version, self.conflict_latest = self.conflict_latest, 0
+        if invalid:
+            yield _focus_outcome()
+            return
+        saved = await self._save_now()
+        # The notice is gone (or is back, with an even newer version): never lose the focus.
+        yield _focus_outcome() if isinstance(saved, bool) else saved
+
+    @rx.event(background=True)
+    async def use_theirs(self) -> AsyncIterator[rx.event.EventSpec]:
+        """«Usar lo que se guardó»: drop what is typed and open the newest version."""
+        async with self:
+            if not self.conflict_latest or self.saving or self.publishing or self.opening:
+                return
+            scope = self._scope_value()
+            if scope is None:
+                return
+            menu_id, mark = self.menu.menu_id, self._editor_mark
+            self.opening = True
+            self.banner = ""
+            _tenant, tenant_id, _email = await self._session()
+        if tenant_id is None:
+            async with self:
+                self.opening = False
+                self.banner, self.banner_tone = _NO_SESSION, "error"
+            yield _focus_outcome()
+            return
+        detail, gone = None, False
+        try:
+            detail = await asyncio.to_thread(menu_detail, tenant_id, scope, UUID(menu_id))
+        except (SQLAlchemyError, MenuNotFound, ValidationError) as exc:
+            logger.error("whatsapp menu reopen failed: %s", type(exc).__name__)
+            gone = isinstance(exc, MenuNotFound)
+        opened = False
+        async with self:
+            self.opening = False
+            if mark != self._editor_mark:
+                return
+            if detail is not None and detail.versions:
+                self._show_detail(detail, load_form=False)
+                opened = self._open_version(detail.versions[0].version_id)  # same step
+            if opened:
+                number = _newest_number(detail.versions)
+                self.banner, self.banner_tone = _NOW_SEEING.format(n=number), "ok"
+            elif not gone:  # what is typed and the notice stay
+                self.banner, self.banner_tone = _CANT_OPEN, "warn"
+        if gone:
+            # A toast: the re-read opens another menu, which clears the banner.
+            yield rx.toast.warning(_MENU_GONE, duration=_CARD_TOAST_MS)
+            yield WhatsAppMenuState.reload
+        else:
+            yield _focus_outcome()
 
     @rx.event(background=True)
     async def save_and_open_catalog(self) -> AsyncIterator[rx.event.EventSpec]:
@@ -2918,7 +3066,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 self.banner, self.banner_tone = CATALOG_FIX_FIRST, "warn"
                 return
             needs_save = self.dirty
-        if needs_save and not await self._save_now():
+        if needs_save and (saved := await self._save_now()) is not True:
+            if saved:  # a pending choice: take the owner to it
+                yield saved
             return
         yield rx.redirect("/catalog")
 
@@ -2931,7 +3081,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 self.banner, self.banner_tone = CATALOG_FIX_FIRST, "warn"
                 return
             needs_save = self.dirty
-        if needs_save and not await self._save_now():
+        if needs_save and (saved := await self._save_now()) is not True:
+            if saved:  # a pending choice: take the owner to it
+                yield saved
             return
         yield rx.redirect(PAYMENTS_HREF)
 
@@ -2945,7 +3097,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 return
             needs_save = self.dirty
             back = self.resume_href
-        if needs_save and not await self._save_now():
+        if needs_save and (saved := await self._save_now()) is not True:
+            if saved:  # a pending choice: take the owner to it
+                yield saved
             return
         yield rx.redirect(group_href(back))
 
@@ -2959,7 +3113,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 return
             needs_save = self.dirty
             back = self.resume_href
-        if needs_save and not await self._save_now():
+        if needs_save and (saved := await self._save_now()) is not True:
+            if saved:  # a pending choice: take the owner to it
+                yield saved
             return
         yield rx.redirect(order_href(back))
 
@@ -2976,13 +3132,27 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 return
             self.suggest_notice = ""
             needs_save = self.dirty
-        if needs_save and not await self._save_now():
+        if needs_save and (saved := await self._save_now()) is not True:
+            if saved:  # a pending choice: take the owner to it
+                yield saved
             return
         yield rx.redirect("/brand")
 
-    async def _save_now(self) -> bool:
-        """Save the editor as the menu's next version; True when it is on disk."""
+    def _show_conflict(self) -> rx.event.EventSpec:
+        """The choice is on the page: close what covers it and take the focus there (the
+        notice's own `on_mount` only runs the first time)."""
+        self.close_answer_panel()
+        self._drop_import()
+        self._drop_upgrade()
+        self.publish_confirm_open = self.strip_confirm_open = self.new_open = False
+        return _focus_conflict()
+
+    async def _save_now(self) -> bool | rx.event.EventSpec:
+        """Save the editor as the menu's next version; True when it is on disk. When the
+        owner has to choose first (or now), the event the caller must yield."""
         async with self:
+            if self.conflict_latest:
+                return self._show_conflict()
             if not self.can_save or self.publishing or self.opening:
                 return False
             scope = self._scope_value()
@@ -2994,21 +3164,28 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             payload = dict(self._valid_payload)
             menu_id = self.menu.menu_id
             mark = self._editor_mark
+            expected = self.seen_version
             _tenant, tenant_id, _email = await self._session()
         if tenant_id is None:
             async with self:
                 self.saving = False
                 self.banner, self.banner_tone = _NO_SESSION, "error"
             return False
-        detail = await self._save_outside_lock(tenant_id, scope, mark, menu_id, payload)
+        detail = await self._save_outside_lock(
+            tenant_id, scope, mark, menu_id, payload, expected=expected
+        )
+        if isinstance(detail, MenuVersionConflict):
+            async with self:
+                if mark != self._editor_mark:
+                    return False
+                self.conflict_latest = detail.latest
+                return self._show_conflict()
         if detail is None:
             return False
         async with self:
             if mark != self._editor_mark:
                 return False
-            label = detail.versions[0].label.lower() if detail.versions else ""
-            number = label.removeprefix("versión ").strip()
-            self.banner, self.banner_tone = _SAVED.format(n=number), "ok"
+            self.banner, self.banner_tone = _SAVED.format(n=detail.saved_version), "ok"
         return True
 
     @rx.event(background=True)
@@ -3031,6 +3208,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             menu_id, name = self.menu.menu_id, self.menu.name
             mark = self._editor_mark
             version_id = self.editing_version_id
+            expected = self.seen_version
             connection_id = await self._connection_id()
             _tenant, tenant_id, email = await self._session()
         if tenant_id is None:
@@ -3039,15 +3217,23 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 self.banner, self.banner_tone = _NO_SESSION, "error"
             return
         if must_save:
-            detail = await self._save_outside_lock(tenant_id, scope, mark, menu_id, payload)
-            if detail is None or not detail.versions:
+            detail = await self._save_outside_lock(
+                tenant_id, scope, mark, menu_id, payload, expected=expected
+            )
+            if not isinstance(detail, MenuDetail):
+                focus = None
                 async with self:
                     self.publishing = False
+                    if isinstance(detail, MenuVersionConflict) and mark == self._editor_mark:
+                        self.conflict_latest = detail.latest
+                        focus = self._show_conflict()
                     left = self._left_editor(mark)
+                if focus:
+                    yield focus
                 if left:
                     yield rx.toast.warning(_LEFT_UNSAVED.format(menu=name), duration=_LEFT_TOAST_MS)
                 return
-            version_id = detail.versions[0].version_id
+            version_id = detail.saved_id
         async with self:
             # The editor must still hold what was confirmed (no other menu opened meanwhile).
             left = self._left_editor(mark)
@@ -3206,7 +3392,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             picked = self.picker
             if not version_id or menu_id != picked.menu_id or self._card_blocked():
                 return
-            if self.dirty or self.opening:
+            if self.dirty or self.opening or self.conflict_latest:
                 return
             if version_id != picked.version_id:
                 self.banner, self.banner_tone = _CARD_LIST_CHANGED, "warn"
@@ -3463,7 +3649,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 self.banner, self.banner_tone = SAVE_NEEDS_FIX, "warn"
                 return
             needs_save = self.dirty
-        if needs_save and not await self._save_now():
+        if needs_save and (saved := await self._save_now()) is not True:
+            if saved:  # a pending choice: take the owner to it
+                yield saved
             return
         async with self:
             events = self._switch(target)
@@ -3548,6 +3736,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self._payloads = {}
         self.dirty = False
         self.editing_version_id = ""
+        self.conflict_latest = self.seen_version = 0
         self.just_published = False
         self.publish_confirm_open = False
         self.strip_confirm_open = False

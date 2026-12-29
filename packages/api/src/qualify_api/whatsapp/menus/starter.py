@@ -131,20 +131,27 @@ def reachable_nodes(definition: MenuDefinition) -> list[str]:
     """Every step a customer can reach: from the start step and from every entry door
     (keywords, shortcuts, commands, the fallback), along the arrows."""
     entry = definition.entry
-    queue = [
+    roots = [
         definition.start_node,
         *entry.keywords.values(),
         *(ib.node for ib in entry.ice_breakers),
         *(c.node for c in entry.commands),
         *([entry.fallback_node] if entry.fallback_node else []),
     ]
+    return reachable_from(roots, {i: _refs(n) for i, n in definition.nodes.items()})
+
+
+def reachable_from(roots: Iterable[str], refs: Mapping[str, Sequence[str]]) -> list[str]:
+    """`reachable_nodes` over bare arrows (`refs`: step id → where it leads), for a draft
+    that does not validate yet; a root or arrow to a step not in `refs` is ignored."""
+    queue = list(roots)
     seen: list[str] = []
     while queue:
         node_id = queue.pop(0)
-        if node_id in seen or node_id not in definition.nodes:
+        if node_id in seen or node_id not in refs:
             continue
         seen.append(node_id)
-        queue.extend(_refs(definition.nodes[node_id]))
+        queue.extend(refs[node_id])
     return seen
 
 
@@ -607,6 +614,7 @@ __all__ = [
     "gives_payment_data",
     "is_payment_answer",
     "payment_answer",
+    "reachable_from",
     "StarterFacts",
     "assemble_menu",
     "build_starter_menu",

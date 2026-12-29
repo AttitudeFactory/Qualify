@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 import pytest
 from qualify_api.planner.post_reader import (
@@ -641,16 +641,119 @@ def test_timezone_options_cover_the_regions_sorted_west_to_east() -> None:
 def test_tz_labels_are_spanish_with_gmt_offset() -> None:
     assert tz_city("America/Bogota") == "Bogotá"
     assert tz_city("America/Argentina/Buenos_Aires") == "Buenos Aires"
-    assert tz_city("Pacific/Pago_Pago") == "Pago Pago"
+    assert tz_city("Pacific/Pago_Pago") == ""  # no Spanish name: the offset is shown
     assert tz_offset_label(-300) == "GMT-5:00"
     assert tz_offset_label(330) == "GMT+5:30"
+
+
+def test_every_offered_zone_has_its_reviewed_spanish_name() -> None:
+    options = timezone_options(datetime(2026, 9, 25, 12, tzinfo=UTC))
+    for o in options:
+        assert o.value in planner_vm_mod._TZ_CITY_ES, f"{o.value} has no reviewed name"
+        assert o.city == planner_vm_mod._TZ_CITY_ES[o.value]
+        named = o.value in ("UTC", "America/Puerto_Rico")  # the city says it all
+        assert o.country in set(planner_vm_mod._COUNTRY_ES.values()) or named
+        assert "GMT" not in o.city and "_" not in o.city
+    shown = [(o.city, o.country) for o in options]
+    assert len(shown) == len(set(shown))  # no two options read the same
+    by_value = {o.value: (o.city, o.country) for o in options}
+    assert by_value["America/Cancun"] == ("Cancún", "México")
+    assert by_value["Europe/Paris"] == ("París", "Francia")
+    assert by_value["Atlantic/Canary"] == ("Canarias", "España")
+    assert by_value["Europe/Zurich"] == ("Zúrich", "Suiza")
+    assert by_value["America/Indiana/Knox"] == ("Knox, Indiana", "Estados Unidos")
+    assert by_value["America/Curacao"] == ("Willemstad", "Curazao")
+    assert not {"Asia/Tokyo", "America/Buenos_Aires", "America/Montreal"} & set(by_value)
+
+
+def test_a_saved_zone_that_is_not_offered_stays_selectable_and_labelled() -> None:
+    at = datetime(2026, 9, 25, 12, tzinfo=UTC)
+    tokyo = tz_option("Asia/Tokyo", at)
+    assert (tokyo.city, tokyo.country) == ("GMT+9:00", "")
+    day = "2026-09-25"
+    assert search_timezones("", day, "Asia/Tokyo")[0] == tokyo
+    assert [o.value for o in search_timezones("tokyo", day, "Asia/Tokyo")] == ["Asia/Tokyo"]
+    assert search_timezones("tokyo", day) == []
+    # an old name takes the place of its zone: once, with the zone's words
+    alias = "America/Buenos_Aires"
+    hits = search_timezones("buenos aires", day, alias)
+    assert [(o.value, o.city, o.country) for o in hits] == [(alias, "Buenos Aires", "Argentina")]
+    assert [o.value for o in search_timezones("argentina/buenos", day, alias)] == [alias]
+    state = _state()
+    state.tz_name = "Asia/Tokyo"
+    assert state.tz_city_label == "GMT+9:00"
+    assert state.tz_results[0].value == "Asia/Tokyo"
+
+
+def test_an_old_name_works_where_the_tz_database_lacks_it(monkeypatch) -> None:
+    """Some servers ship no old names (CI's Linux): the picker must still open."""
+    real = planner_vm_mod.ZoneInfo
+
+    def without_old_names(key: str):
+        if key in planner_vm_mod._TZ_ALIASES:
+            raise ZoneInfoNotFoundError(key)
+        return real(key)
+
+    monkeypatch.setattr(planner_vm_mod, "ZoneInfo", without_old_names)
+    at = datetime(2026, 9, 25, 12, tzinfo=UTC)
+    for old in planner_vm_mod._TZ_ALIASES:
+        assert tz_option(old, at).city
+
+
+def test_every_old_name_points_at_an_offered_zone() -> None:
+    assert set(planner_vm_mod._TZ_ALIASES.values()) <= set(planner_vm_mod._TZ_CITY_ES)
+    assert not set(planner_vm_mod._TZ_ALIASES) & set(planner_vm_mod._TZ_CITY_ES)
+
+
+def test_without_the_tz_tables_the_list_keeps_the_named_zones(monkeypatch) -> None:
+    monkeypatch.setattr(planner_vm_mod, "_tz_table", lambda name: "")
+    planner_vm_mod.zone_countries.cache_clear()
+    try:
+        options = timezone_options(datetime(2026, 9, 25, 12, tzinfo=UTC))
+    finally:
+        planner_vm_mod.zone_countries.cache_clear()
+    named = set(planner_vm_mod._TZ_CITY_ES)
+    assert {o.value for o in options} == named & available_timezones() | {"UTC"}
 
 
 def test_timezone_search_matches_city_iana_or_offset() -> None:
     day = "2026-09-25"
     assert [o.value for o in search_timezones("bogo", day)] == ["America/Bogota"]
+    assert [o.value for o in search_timezones("new york", day)] == ["America/New_York"]
     assert "America/Caracas" in {o.value for o in search_timezones("gmt-4", day)}
-    assert len(search_timezones("", day)) == 60  # capped
+    assert len(search_timezones("", day)) == len(
+        timezone_options(datetime(2026, 9, 25, tzinfo=UTC))
+    )
+    for plain, accented in (("peru", "perú"), ("canada", "canadá"), ("espana", "españa")):
+        hits = search_timezones(plain, day)
+        assert hits and hits == search_timezones(accented, day)
+    assert "America/Bogota" in {o.value for o in search_timezones("BOGOTÁ", day)}
+
+
+@pytest.mark.parametrize(
+    ("zone", "query"),
+    [
+        ("Europe/Madrid", "madrid"),
+        ("America/Montevideo", "uruguay"),
+        ("America/Buenos_Aires", "buenos aires"),
+        ("America/Caracas", "caracas"),
+        ("Asia/Tokyo", "tokyo"),
+    ],
+)
+def test_the_zone_in_use_comes_first_once(zone: str, query: str) -> None:
+    day = "2026-09-25"
+    for q in ("", query):
+        values = [o.value for o in search_timezones(q, day, zone)]
+        assert values[0] == zone and values.count(zone) == 1
+        assert planner_vm_mod.canonical_tz(zone) == zone or (
+            planner_vm_mod.canonical_tz(zone) not in values
+        )
+    assert zone not in {o.value for o in search_timezones("londres", day, zone)}
+
+
+def test_san_juan_of_puerto_rico_names_its_country_once() -> None:
+    option = tz_option("America/Puerto_Rico", datetime(2026, 9, 25, 12, tzinfo=UTC))
+    assert (option.city, option.country) == ("San Juan, Puerto Rico", "")
 
 
 def test_choosing_the_default_zone_clears_the_override() -> None:
