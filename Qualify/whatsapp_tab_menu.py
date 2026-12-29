@@ -105,6 +105,7 @@ from .whatsapp_menu_route import (
     LOOSE_FORM,
     LOOSE_PUBLISHED,
     LOOSE_STEP,
+    START_STEP,
 )
 from .whatsapp_menu_state import (
     _NO_SESSION,
@@ -1602,7 +1603,7 @@ def _step_row(node: NodeForm, index: rx.Var[int]) -> rx.Component:
                     rx.text(node.label, size="2", weight="medium"),
                     rx.cond(
                         node.node_id == S.start_node,
-                        tag("Inicio"),
+                        tag(START_STEP),
                         rx.fragment(),
                     ),
                     spacing="2",

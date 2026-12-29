@@ -77,6 +77,11 @@ _OUTSIDE = """() => {
 }"""
 
 
+# The foot of the map, buttons and notes, above the foot of the window.
+_FOOT = """() => window.innerHeight
+  - document.querySelector('.qm').getBoundingClientRect().bottom"""
+
+
 def _menu(steps: int) -> dict[str, Any]:
     """The starter menu (14 steps) with fewer or more answers under «Más preguntas»."""
     from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
@@ -172,6 +177,18 @@ def _looks_right(page: Page) -> None:
     assert not looks["over"] and not looks["cut"], looks
 
 
+def _foot_in_view(page: Page, what: str) -> None:
+    """At 1280x800, where opening the map leaves the page: the zoom buttons without scrolling."""
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.locator("#whatsapp-menu-steps").evaluate("e => e.scrollIntoView()")
+    page.wait_for_timeout(500)
+    spare = page.evaluate(_FOOT)
+    print(f"{what}: {spare:.0f} px under the map at 1280x800")
+    assert spare >= 0, (what, spare)
+    for name in ("Alejar", "Acercar", "Ver todo el menú"):
+        expect(page.get_by_role("button", name=name)).to_be_in_viewport(ratio=1)
+
+
 def _panel(page: Page) -> Locator:
     return page.locator("#whatsapp-menu-step-panel")
 
@@ -231,6 +248,7 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     expect(page.get_by_role("heading", name="El mapa de tu menú")).to_be_visible()
     expect(page.get_by_text("Tus clientes todavía no ven este menú.")).to_be_visible()
     _looks_right(page)
+    _foot_in_view(page, "opened")
     _shot(page, "mapa-14")
     page.set_viewport_size({"width": 1440, "height": 900})
     page.get_by_role("button", name="Volver a Paso 4").click()
@@ -322,6 +340,17 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     expect(page.get_by_text("Para guardar, completa lo marcado en rojo.").first).to_be_visible()
     expect(horario).to_contain_text("Revisar")
     _looks_right(page)
+    _foot_in_view(page, "with the error line")
+    page.get_by_role("combobox", name="Ir a un paso").click()
+    expect(page.get_by_role("option", name="Horario · Revisar")).to_be_visible()
+    page.keyboard.press("Escape")
+    # «Ver todo el menú» counts it in its group.
+    page.get_by_role("button", name="Ver todo el menú").click()
+    expect(page.locator(".qm-group", has_text="1 por revisar")).to_be_visible()
+    expect(page.get_by_text("Toca un grupo para acercarte y ver sus pasos.")).to_be_visible()
+    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("option", name="Horario").click()
+    expect(horario).to_be_focused()
     _shot(page, "error")
     page.set_viewport_size({"width": 1440, "height": 900})
     body.fill("Abrimos de martes a domingo.")
@@ -360,9 +389,46 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
         opened = sum(len(m) for m in socket.received)
         whole = max((m for m in socket.received if "map_picture" in m), key=len)
         print(f"{steps} steps, opening the map received {opened}, its message {len(whole)}")
-        first = page.locator(_CARD.format("inicio")).bounding_box()
+        start = page.locator(_CARD.format("inicio"))
+        expect(start.locator(".qm-kind")).to_contain_text("· Inicio")
+        expect(page.locator(".qm-kind", has_text="· Inicio")).to_have_count(1)
+        first = start.bounding_box()
         frame = canvas.bounding_box()
-        assert first["x"] + first["width"] <= frame["x"] + frame["width"], (first, frame)
+        right = frame["x"] + frame["width"]
+        assert frame["x"] <= first["x"] and first["x"] + first["width"] <= right, (first, frame)
+        cards = page.locator(".react-flow__node-step").all()
+        nexts = [b for b in (c.bounding_box() for c in cards) if b["x"] > first["x"] + 1]
+        peek = [
+            b
+            for b in nexts
+            if b["x"] + 40 <= right
+            and b["y"] < frame["y"] + frame["height"]
+            and b["y"] + b["height"] > frame["y"]
+        ]
+        assert peek, (nexts, frame)
+        # One «Alejar» keeps the texts and «Editar»; from farther, a click brings them back.
+        assert page.locator(".qm").get_attribute("data-far") == ""
+        height = canvas.bounding_box()["height"]
+        start.click()
+        page.get_by_role("button", name="Alejar").click()
+        page.wait_for_timeout(500)
+        assert page.locator(".qm").get_attribute("data-far") == ""
+        expect(page.locator(".qm-edit")).to_be_visible()
+        page.get_by_role("button", name="Alejar").click()
+        page.wait_for_timeout(500)
+        assert page.locator(".qm").get_attribute("data-far") == "simple"
+        expect(page.locator(".qm-edit")).to_have_count(0)
+        expect(start.locator(".qm-far-start")).to_have_text("Inicio")
+        start.click()
+        page.wait_for_timeout(500)
+        assert page.locator(".qm").get_attribute("data-far") == ""
+        expect(page.locator(".qm-edit")).to_be_visible()
+        expect(_panel(page)).to_have_count(0)  # it did not open the editor
+        assert canvas.bounding_box()["height"] == height
+        page.get_by_role("radio", name="Lista", exact=True).click()
+        as_map.click()  # opened again, as an owner finds it
+        _canvas(page)
+        page.wait_for_timeout(500)
         _looks_right(page)
         _shot(page, f"mapa-{steps}")
         page.set_viewport_size({"width": 1440, "height": 900})
@@ -424,6 +490,8 @@ def test_a_failed_download_shows_the_list_and_recovers(chats_page: Page) -> None
     page.get_by_role("radio", name="Mapa", exact=True).click()
     expect(page.get_by_text("No pudimos mostrar el mapa.")).to_be_visible(timeout=30_000)
     expect(page.get_by_role("button", name="Quitar paso").first).to_be_visible()
+    expect(page.get_by_text("Mira cómo avanza la conversación")).to_have_count(0)
+    expect(page.get_by_role("button", name="Ir a la lista")).to_have_count(0)
     _shot(page, "falla")
     page.unroute(re.compile("menu_map_canvas"))
     again = page.get_by_role("button", name="Intentar de nuevo")
