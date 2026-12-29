@@ -91,7 +91,7 @@ def order_form_offer() -> rx.Component:
             align_items="start",
         ),
         rx.cond(
-            S.has_menu & S.takes_order_form & ~S.order_form_ready,
+            S.has_menu & S.takes_order_form & ~S.order_form_ready & ~S.row_connects_form,
             _button(OPEN_EDITOR, WhatsAppFormState.open_editor, variant="soft"),
             rx.fragment(),
         ),

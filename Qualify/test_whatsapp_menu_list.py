@@ -29,6 +29,7 @@ from .whatsapp_menu_vm import (
     IceBreakerForm,
     KeywordForm,
     MenuForm,
+    change_kind,
 )
 
 
@@ -176,6 +177,7 @@ def test_a_form_an_entry_still_points_to_offers_no_action_that_does_nothing() ->
     )
     line = _lines(form)[1]
     assert line.is_loose and not line.is_loose_form and not line.is_unused
+    assert not line.can_remove  # the keyword still points to it
 
 
 def test_two_loose_forms_offer_the_action_once() -> None:
@@ -183,6 +185,32 @@ def test_two_loose_forms_offer_the_action_once() -> None:
     _, first, second = _lines(form)
     assert first.is_loose_form and not first.is_spare_form
     assert second.is_spare_form and not second.is_loose_form
+
+
+def test_a_spare_form_another_step_leads_to_is_unused_and_stays() -> None:
+    form = _form(
+        _text("a", "Inicio"),
+        _node(KIND_FLOW, "f"),
+        _node(KIND_FLOW, "g"),
+        _text("b", "Suelto", "g"),
+    )
+    second = _lines(form)[2]
+    assert second.is_unused and not second.is_spare_form and not second.can_remove
+
+
+def test_removing_a_removable_loose_step_adds_no_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _state(monkeypatch)
+    added = _add_loose(state, KIND_TEXT, "Abrimos a las 12.")
+    assert state.step_lines[added].can_remove
+    errors = state.error_count
+    state.remove_node(added)
+    assert state.error_count == errors and len(state.nodes) == added
+
+
+def test_leaving_the_form_kind_drops_only_its_default_text() -> None:
+    born = _node(KIND_FLOW, "f", body=FORM_BODY)
+    assert change_kind(born, KIND_TEXT).body == ""
+    assert change_kind(replace(born, body="Pide aquí."), KIND_TEXT).body == "Pide aquí."
 
 
 def test_a_connected_form_leaves_another_loose_one_as_a_plain_step() -> None:

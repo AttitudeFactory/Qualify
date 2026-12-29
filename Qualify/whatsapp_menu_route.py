@@ -53,6 +53,7 @@ from .whatsapp_menu_vm import (
     node_label,
     node_labels,
     page_size_value,
+    referenced_node_ids,
 )
 
 EXIT_AFTER: Final = "Después"
@@ -435,7 +436,8 @@ class StepLines:
     is_loose: bool = False  # no new customer gets here
     is_unused: bool = False  # loose, and only loose steps point to it
     is_loose_form: bool = False  # the form step to connect, while no form is in the menu
-    is_spare_form: bool = False  # one more loose form besides that one
+    is_spare_form: bool = False  # one more loose form besides that one, safe to remove
+    can_remove: bool = False  # loose, and removing it leaves no dangling target
 
 
 def _names(template: str, names: Sequence[str], shown: int | None = NAMES_SHOWN) -> str:
@@ -517,6 +519,7 @@ def step_lines(form: MenuForm, route: MenuRoute) -> list[StepLines]:
         kinds.setdefault(node.node_id.strip(), node.kind)
     connectable = not _has_form_door(form, route, kinds)
     form_taken = False
+    entry_targets = referenced_node_ids(replace(form, nodes=[]))  # once: runs per keystroke
     out: list[StepLines] = []
     for node in form.nodes:
         step = route.steps.get(node.node_id.strip())
@@ -544,9 +547,9 @@ def step_lines(form: MenuForm, route: MenuRoute) -> list[StepLines]:
         loose_form = connectable and step.is_loose and node.kind == KIND_FLOW
         first_form = loose_form and not form_taken
         form_taken = form_taken or loose_form
-        unused = (
-            step.is_loose and not loose_form and any(i != step.node_id for i in step.from_steps)
-        )
+        led_to = any(i != step.node_id for i in step.from_steps)
+        unused = step.is_loose and not first_form and led_to
+        can_remove = step.is_loose and not led_to and step.node_id not in entry_targets
         comes_from = _names(COMES_FROM, [*_sources(step.from_entries, full=False), *before])
         out.append(
             StepLines(
@@ -564,7 +567,8 @@ def step_lines(form: MenuForm, route: MenuRoute) -> list[StepLines]:
                 is_loose=step.is_loose,
                 is_unused=unused,
                 is_loose_form=first_form,
-                is_spare_form=loose_form and not first_form,
+                is_spare_form=loose_form and not first_form and can_remove,
+                can_remove=can_remove,
             )
         )
     return out

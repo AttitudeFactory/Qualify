@@ -1146,6 +1146,8 @@ def change_kind(node: NodeForm, kind: str) -> NodeForm:
     if KIND_FLOW in (kind, node.kind):
         # «Ver opciones» is no order button, nor «Hacer pedido» a list's: each its own default.
         node = replace(node, button_label="")
+    if node.kind == KIND_FLOW and node.body == FORM_BODY:
+        node = replace(node, body="")  # the form's own text; one the owner wrote stays
     return apply_kind_defaults(replace(node, kind=kind, options=options))
 
 

@@ -1625,7 +1625,8 @@ def _loose_notice(node: NodeForm, index: rx.Var[int]) -> rx.Component:
                 rx.vstack(
                     rx.text(LOOSE_STEP, size="1", color=T.TEXT_MUTED),
                     rx.cond(
-                        S.published_step_ids.contains(node.node_id),
+                        S.step_lines[index].can_remove
+                        & S.published_step_ids.contains(node.node_id),
                         rx.text(LOOSE_PUBLISHED, size="1", color=T.TEXT_MUTED),
                         rx.fragment(),
                     ),
@@ -1633,13 +1634,17 @@ def _loose_notice(node: NodeForm, index: rx.Var[int]) -> rx.Component:
                     align_items="start",
                 ),
             ),
-            rx.button(
-                "Quitar",
-                on_click=S.remove_node(index),
-                variant="ghost",
-                size="3",
-                min_height=TARGET_MIN,
-                **T.tone_scheme("neutral"),
+            rx.cond(
+                S.step_lines[index].can_remove,
+                rx.button(
+                    "Quitar",
+                    on_click=S.remove_node(index),
+                    variant="ghost",
+                    size="3",
+                    min_height=TARGET_MIN,
+                    **T.tone_scheme("neutral"),
+                ),
+                rx.fragment(),
             ),
             spacing="1",
             align_items="start",
