@@ -96,6 +96,7 @@ def ordering_notes() -> rx.Component:
                 padding_left="1.25rem",
                 margin="0",
                 color=T.TEXT_MUTED,
+                font_size="var(--font-size-2)",  # the numbers, as their text
             ),
             rx.fragment(),
         ),

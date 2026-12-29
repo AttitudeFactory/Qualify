@@ -16,7 +16,7 @@ import pytest
 
 pytest.importorskip("playwright")
 
-from playwright.sync_api import Page  # noqa: E402
+from playwright.sync_api import Locator, Page  # noqa: E402
 
 from .conftest import FAKE_ENV, SWITCHES_DIR, expect  # noqa: E402
 from .test_menu_map import _CARD, _canvas, _looks_right, _panel, _toggle_theme  # noqa: E402
@@ -34,9 +34,12 @@ BEFORE = "Antes de pasarte el chat, le preguntamos cómo quiere pagar."
 INSTEAD = "recibe esa información en lugar de este mensaje."
 
 
-def _shot(page: Page, name: str) -> None:
+def _shot(page: Page, name: str, seen: Locator | None = None) -> None:
+    """`seen`: what the picture is about, brought to the middle."""
     if not _SHOTS:
         return
+    if seen:
+        seen.evaluate("e => e.scrollIntoView({block: 'center'})")
     Path(_SHOTS).mkdir(parents=True, exist_ok=True)
     for scheme in ("dark", "light"):
         if scheme == "light":
@@ -46,12 +49,13 @@ def _shot(page: Page, name: str) -> None:
     _toggle_theme(page)
 
 
-def _seed(tenant_id: uuid.UUID, *, connected: bool) -> None:
-    """The demo menu, which ends in a person after the summary, plus the form step."""
+def _seed(tenant_id: uuid.UUID, *, connected: bool, blocked: bool) -> None:
+    """The demo menu, which ends in a person after the summary, plus the form step.
+    `blocked`: the number has a form and WhatsApp blocked it."""
     from qualify_api.whatsapp.menus import PostgresMenuRepository
     from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
     from qualify_api.whatsapp.menus.schema import MenuDefinition
-    from qualify_api.whatsapp.models import WhatsAppPhoneNumber
+    from qualify_api.whatsapp.models import WhatsAppFlow, WhatsAppPhoneNumber
     from qualify_shared.db.session import tenant_session
     from sqlalchemy import select
 
@@ -69,9 +73,27 @@ def _seed(tenant_id: uuid.UUID, *, connected: bool) -> None:
             "next": "formulario",
         }
     with tenant_session(tenant_id) as session:
-        phone_id, brand_id = session.execute(
-            select(WhatsAppPhoneNumber.id, WhatsAppPhoneNumber.brand_id)
+        phone_id, brand_id, waba_id = session.execute(
+            select(
+                WhatsAppPhoneNumber.id, WhatsAppPhoneNumber.brand_id, WhatsAppPhoneNumber.waba_id
+            )
         ).one()
+        if blocked:
+            session.add(
+                WhatsAppFlow(
+                    id=uuid.uuid4(),
+                    tenant_id=tenant_id,
+                    phone_number_row_id=phone_id,
+                    waba_id=waba_id,
+                    meta_flow_id=f"e2e-{uuid.uuid4().hex}",
+                    name="Pedido",
+                    category="OTHER",
+                    status="BLOCKED",
+                    flow_json={"version": "7.3", "screens": []},
+                    json_version="7.3",
+                    pipeline_version="e2e",
+                )
+            )
     repo = PostgresMenuRepository()
     menu = repo.create_menu(
         tenant_id=tenant_id, phone_number_row_id=phone_id, name="Principal", brand_id=brand_id
@@ -84,14 +106,14 @@ def _seed(tenant_id: uuid.UUID, *, connected: bool) -> None:
     )
 
 
-def _open_steps(page: Page, width: int, *, connected: bool) -> None:
+def _open_steps(page: Page, width: int, *, connected: bool = True, blocked: bool = False) -> None:
     from .chat_fixtures import seed_cash_method
 
     if os.environ.get("QUALIFY_E2E_BASE_URL") and not os.environ.get("QUALIFY_E2E_SWITCHES"):
         pytest.skip("the running app's QUALIFY_E2E_SWITCHES is needed here")
     tenant_id = page._qualify_e2e_tenant_id
     seed_cash_method(tenant_id)
-    _seed(tenant_id, connected=connected)
+    _seed(tenant_id, connected=connected, blocked=blocked)
     base = re.match(r"https?://[^/]+", page.url)[0]
     page.set_viewport_size({"width": width, "height": 800})
     page.goto(f"{base}/chats/ajustes/whatsapp")
@@ -107,10 +129,11 @@ def _publish_the_form(page: Page) -> None:
     flag.touch()
     try:
         drawer.get_by_role("button", name="Publicar mi formulario").click()
-        expect(drawer.get_by_text("Publicamos tu formulario.").first).to_be_visible(timeout=60_000)
+        done = drawer.get_by_role("button", name="Listo")  # only once it is published
+        expect(done).to_be_visible(timeout=60_000)
     finally:
         flag.unlink()
-    drawer.get_by_role("button", name="Listo").click()
+    done.click()
     expect(drawer).to_have_count(0)
 
 
@@ -120,9 +143,25 @@ def _fits(page: Page) -> None:
     )
 
 
+def _notes_fit(page: Page) -> None:
+    """The height kept for each note of a card is enough for all its lines."""
+    assert not page.evaluate(
+        "[...document.querySelectorAll('.qm-said span')]"
+        ".filter(e => e.scrollHeight > e.clientHeight + 1).map(e => e.innerText)"
+    )
+
+
+def _go_to(page: Page, step: str, name: str) -> Locator:
+    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("option", name=re.compile(f"^{name}")).click()
+    card = page.locator(_CARD.format(step))
+    expect(card).to_be_focused()
+    return card
+
+
 def test_the_list_says_how_the_form_is_on_a_phone(chats_page: Page) -> None:
     page = chats_page
-    _open_steps(page, 360, connected=True)
+    _open_steps(page, 360)
     row = page.get_by_role("radio", name=re.compile("^Formulario de pedido"))
     expect(row).to_contain_text(MISSING)
     expect(row).to_contain_text("Revisar")
@@ -133,7 +172,8 @@ def test_the_list_says_how_the_form_is_on_a_phone(chats_page: Page) -> None:
     expect(page.get_by_text("Tu cliente escribe lo que quiere.")).to_be_visible()
     expect(page.get_by_role("listitem").filter(has_text="Te llega el pedido")).to_be_visible()
     _fits(page)
-    _shot(page, "lista-360-falta")
+    _shot(page, "lista-360-falta-fila", row)
+    _shot(page, "lista-360-falta", make)
 
     make.click()
     _publish_the_form(page)
@@ -144,16 +184,16 @@ def test_the_list_says_how_the_form_is_on_a_phone(chats_page: Page) -> None:
 
     page.get_by_role("radio", name=re.compile("^Pedir la dirección")).click()
     expect(page.get_by_text(BEFORE)).to_be_visible()
-    _shot(page, "lista-360-antes-de-la-persona")
+    _shot(page, "lista-360-antes-de-la-persona", page.get_by_text(BEFORE))
     page.get_by_role("radio", name=re.compile("^Pedido confirmado")).click()
     expect(page.get_by_text(INSTEAD)).to_be_visible()
     _fits(page)
-    _shot(page, "lista-360-persona")
+    _shot(page, "lista-360-persona", page.get_by_text(INSTEAD))
 
 
 def test_the_map_says_how_the_form_is_and_is_told_when_it_changes(chats_page: Page) -> None:
     page = chats_page
-    _open_steps(page, 1280, connected=True)
+    _open_steps(page, 1280)
     row = page.get_by_role("radio", name=re.compile("^Formulario de pedido"))
     expect(row).to_contain_text(MISSING)
     row.click()
@@ -166,11 +206,14 @@ def test_the_map_says_how_the_form_is_and_is_told_when_it_changes(chats_page: Pa
     expect(page.locator(_CARD.format("pedido_confirmado"))).to_contain_text(INSTEAD)
     page.wait_for_timeout(1_000)
     _looks_right(page)
+    _notes_fit(page)
     _shot(page, "mapa-1280-falta")
+    for step, name in (("direccion", "Pedir la dirección"), ("pedido_confirmado", "Pedido conf")):
+        _go_to(page, step, name)
+        page.wait_for_timeout(600)
+        _shot(page, f"mapa-1280-{step}")
 
-    page.get_by_role("combobox", name="Ir a un paso").click()
-    page.get_by_role("option", name="Formulario de pedido").click()
-    expect(card).to_be_focused()
+    _go_to(page, "formulario", "Formulario de pedido")
     page.keyboard.press("Enter")
     make = _panel(page).get_by_role("button", name="Armar mi formulario")
     expect(make).to_be_visible()
@@ -181,7 +224,32 @@ def test_the_map_says_how_the_form_is_and_is_told_when_it_changes(chats_page: Pa
     expect(card).not_to_contain_text(MISSING)
     page.wait_for_timeout(1_000)
     _looks_right(page)
+    _notes_fit(page)
     _shot(page, "mapa-1280-listo")
+    # The last of the notes can be reached in the room kept for them.
+    notes = page.locator(".qm-notes")
+    notes.locator("p").last.scroll_into_view_if_needed()
+    expect(notes.locator("p").last).to_contain_text("3. Tú le confirmas el total")
+    expect(notes.locator("p").last).to_be_in_viewport(ratio=0.9)
+
+
+def test_a_form_whatsapp_blocked_can_be_read_whole(chats_page: Page) -> None:
+    """The longest text of a card: cut there, whole under the map and in the editor."""
+    page = chats_page
+    _open_steps(page, 1280, blocked=True)
+    row = page.get_by_role("radio", name=re.compile("^Formulario de pedido"))
+    expect(row).to_contain_text("WhatsApp bloqueó")
+    row.click()
+    page.get_by_role("radio", name="Mapa", exact=True).click()
+    _canvas(page)
+    page.wait_for_timeout(1_000)
+    _looks_right(page)
+    card = _go_to(page, "formulario", "Formulario de pedido")
+    expect(card).to_contain_text("WhatsApp bloqueó")
+    page.keyboard.press("Enter")
+    expect(_panel(page).get_by_text("WhatsApp bloqueó")).to_be_visible()
+    expect(_panel(page).get_by_role("button", name="Cambiar mi formulario")).to_have_count(0)
+    _shot(page, "mapa-1280-bloqueado", _panel(page).get_by_text("WhatsApp bloqueó"))
 
 
 @pytest.mark.parametrize("width", [360, 1280])

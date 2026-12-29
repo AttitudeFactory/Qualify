@@ -9,6 +9,9 @@
 .qm .qm-tap svg{width:16px;height:16px}
 .qm-notes{flex:1 1 240px;height:54px;overflow:auto;font-size:13px;line-height:18px;color:var(--gray-11)}
 .qm-notes p{margin:0}
+/* Always drawn, also where the system hides them: the only sign that there is more to read. */
+.qm-notes::-webkit-scrollbar{width:8px}
+.qm-notes::-webkit-scrollbar-thumb{border-radius:4px;background:var(--gray-9)}
 /* Too narrow for the notes to go beside the buttons: in their own row, they take less from the map. */
 @container (max-width:680px){.qm-notes{height:36px}}
 .qm-body{flex:1;min-height:0;display:flex;overflow:hidden;border:1px solid var(--q-map-lane-line);border-radius:16px;background:var(--gray-2)}
