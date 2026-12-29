@@ -85,13 +85,15 @@ const ARIA = {
 };
 
 const far = (zoom) => (zoom < GROUPS ? "groups" : zoom < READABLE ? "simple" : "");
+const pendingOf = (text) => text.notice ?? text.said.find((note) => note.tone);
 const alertOf = (text) =>
-  text.notice ?? (text.loose ? { tone: "warn", text: text.loose, icon: TriangleAlert } : null);
+  pendingOf(text) ??
+  (text.loose ? { tone: "warn", text: text.loose, icon: TriangleAlert } : null);
 const sentences = (...parts) => parts.filter(Boolean).join(". ");
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const Row = ({ icon: Icon, tone = "", children }) => (
-  <div className={`qm-row qm-tag ${tone}`}>
+const Row = ({ icon: Icon, tone = "", height, children }) => (
+  <div className={`qm-row qm-tag ${tone}${height ? " qm-said" : ""}`} style={{ height }}>
     <Icon />
     <span>{children}</span>
   </div>
@@ -166,6 +168,16 @@ const Step = memo(
         ))}
         {text.returns && <Row icon={CornerUpLeft}>{text.returns}</Row>}
         {text.ending && <Row icon={Flag}>{text.ending}</Row>}
+        {text.said.map((note) => (
+          <Row
+            key={note.text}
+            icon={NOTICE_ICONS[note.tone] ?? Info}
+            tone={note.tone}
+            height={note.h}
+          >
+            {note.text}
+          </Row>
+        ))}
         {text.notice && (
           <Row icon={NoticeIcon} tone={text.notice.tone}>
             {text.notice.text}
@@ -408,7 +420,7 @@ function Groups({ picture, texts, tab, onEnter, onStay }) {
         {groups.map((group, i) => {
           const first = texts[group.ids[0]].title;
           const count = group.ids.length;
-          const marked = (tone) => group.ids.filter((id) => texts[id].notice?.tone === tone).length;
+          const marked = (tone) => group.ids.filter((id) => pendingOf(texts[id])?.tone === tone).length;
           const errors = marked("error");
           const pending = marked("warn");
           return (
@@ -770,6 +782,7 @@ function MenuMapView({
                 ...text.options.map((o) => [o.label, o.to].filter(Boolean).join(": ")),
                 text.returns,
                 text.ending,
+                ...text.said.filter((note) => !note.cut).map((note) => note.text),
                 ...text.notes,
               ),
             },

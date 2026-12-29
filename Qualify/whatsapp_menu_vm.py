@@ -156,12 +156,6 @@ _DEFAULT_NO = "No"
 _DEFAULT_REASON = "customer_request"
 _DEFAULT_FIELD = "respuesta"
 DEFAULT_FLOW_CTA = "Hacer pedido"
-#: The «Formulario de pedido» step's one line: what happens after it (it has no «Después»).
-FLOW_STEP_ENDS = (
-    "Aquí termina el menú: te llega el pedido al chat y ya puedes responder. Si tienes formas "
-    "de pago activas, le preguntamos a tu cliente cómo quiere pagar. Si falta confirmar el "
-    "total, se lo confirmas tú."
-)
 
 # What a question stores, in the owner's words (m-24848536: no «Se guarda como» with an
 # identifier). The keys are the ones Chats already labels (`whatsapp_chats_vm.
@@ -4644,7 +4638,6 @@ __all__ = [
     "KIND_FLOW",
     "DEFAULT_FLOW_CTA",
     "FLOW_CTA_MAX_LEN",
-    "FLOW_STEP_ENDS",
     "KIND_LABELS",
     "KIND_LIST",
     "KIND_ORDER_SUMMARY",

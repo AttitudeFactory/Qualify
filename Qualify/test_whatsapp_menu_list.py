@@ -21,7 +21,6 @@ from .test_whatsapp_menu_upgrade import _detail, _fake, _menu, _save, _state, _t
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_upgrade_ui import loose_form_action
 from .whatsapp_menu_vm import (
-    FLOW_STEP_ENDS,
     KIND_BUTTONS,
     KIND_FLOW,
     KIND_PRODUCTS,
@@ -95,7 +94,7 @@ def test_a_way_back_and_a_step_without_an_id() -> None:
 
 
 def test_no_screen_text_counts_twice_or_promises_payment_data() -> None:
-    texts = [r.FALLBACK_FIELD, r.NOTE_FALLBACK, r.FALLBACK_UNSET, FLOW_STEP_ENDS]
+    texts = [r.FALLBACK_FIELD, r.NOTE_FALLBACK, r.FALLBACK_UNSET]
     assert not any("dos veces" in text or "datos" in text for text in texts)
 
 

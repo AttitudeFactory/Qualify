@@ -426,7 +426,7 @@ class WhatsAppState(rx.State):
         return [WhatsAppState.prepare_flow_address, WhatsAppState.load_numbers]
 
     @rx.event
-    async def prepare_flow_address(self) -> None:
+    async def prepare_flow_address(self) -> rx.event.EventSpec | None:
         """Close stale views before reads begin, never after a user has opened a new form."""
         from .whatsapp_campaigns_state import WhatsAppCampaignsState
         from .whatsapp_chats_state import WhatsAppChatsState
@@ -458,7 +458,8 @@ class WhatsAppState(rx.State):
         if flow != "menu":
             (await self.get_state(WhatsAppMenuState)).flow_ready = False
         number = uuid_param(params, "cuenta") or self.selected_connection_id
-        (await self.get_state(WhatsAppFormState)).follow_address(params, number)
+        closed = (await self.get_state(WhatsAppFormState)).follow_address(params, number)
+        return WhatsAppMenuState.refresh_order_form() if closed else None
 
     @rx.event
     async def enter_history(self, lease: dict) -> list[rx.event.EventSpec | rx.event.EventHandler]:
@@ -471,7 +472,7 @@ class WhatsAppState(rx.State):
             # now would only bounce through the new address on the way there.
             signed_in = bool((await self.get_state(AuthState)).session_tenant_id)
             return [rx.redirect(moved, replace=True)] if signed_in else []
-        await self.prepare_flow_address()
+        after = await self.prepare_flow_address()
         before = visit_document({"visit": self.history_ack})
         if self.active_tab == "menu":
             from .whatsapp_menu_state import WhatsAppMenuState
@@ -484,6 +485,7 @@ class WhatsAppState(rx.State):
         return [
             WhatsAppState.load_numbers,
             route_history_ready(panel_route(self.active_tab), lease),
+            *([after] if after else []),
         ]
 
     @rx.event
