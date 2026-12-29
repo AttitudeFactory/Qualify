@@ -16,6 +16,7 @@ from qualify_api.whatsapp.menus import (
     MenuIsAnswering,
     MenuNotFound,
     MenuRecord,
+    MenuVersionConflict,
     MenuVersionNotFound,
     MenuVersionRecord,
 )
@@ -43,9 +44,15 @@ def _tiny() -> dict:
 def test_versions_are_numbered_per_menu_from_one(repo: MemoryMenuRepository) -> None:
     menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="Principal")
     other = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="Navidad")
-    v1 = repo.save_version(tenant_id=TENANT, menu_id=menu.id, definition=BIANKI_DEMO_MENU)
-    v2 = repo.save_version(tenant_id=TENANT, menu_id=menu.id, definition=_tiny())
-    o1 = repo.save_version(tenant_id=TENANT, menu_id=other.id, definition=_tiny())
+    v1 = repo.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=BIANKI_DEMO_MENU, expected_latest=None
+    )
+    v2 = repo.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=_tiny(), expected_latest=None
+    )
+    o1 = repo.save_version(
+        tenant_id=TENANT, menu_id=other.id, definition=_tiny(), expected_latest=None
+    )
     assert (v1.version, v2.version, o1.version) == (1, 2, 1)
     assert v1.engine_version == ENGINE_VERSION
     assert [v.version for v in repo.list_versions(tenant_id=TENANT, menu_id=menu.id)] == [1, 2]
@@ -56,7 +63,10 @@ def test_versions_are_numbered_per_menu_from_one(repo: MemoryMenuRepository) -> 
 def test_a_definition_given_as_json_round_trips(repo: MemoryMenuRepository) -> None:
     menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="Principal")
     saved = repo.save_version(
-        tenant_id=TENANT, menu_id=menu.id, definition=BIANKI_DEMO_MENU.model_dump(mode="json")
+        tenant_id=TENANT,
+        menu_id=menu.id,
+        definition=BIANKI_DEMO_MENU.model_dump(mode="json"),
+        expected_latest=None,
     )
     assert saved.definition == BIANKI_DEMO_MENU
 
@@ -65,14 +75,23 @@ def test_an_invalid_definition_is_refused_and_writes_nothing(repo: MemoryMenuRep
     menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="Principal")
     bad = {"nodes": {"hi": {"kind": "text", "body": "Hola", "next": "missing"}}, "start_node": "hi"}
     with pytest.raises(ValidationError):
-        repo.save_version(tenant_id=TENANT, menu_id=menu.id, definition=bad)
+        repo.save_version(
+            tenant_id=TENANT,
+            menu_id=menu.id,
+            definition=bad,
+            expected_latest=None,
+        )
     assert repo.list_versions(tenant_id=TENANT, menu_id=menu.id) == []
 
 
 def test_publish_stamps_the_version_once_and_points_the_menu(repo: MemoryMenuRepository) -> None:
     menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="Principal")
-    v1 = repo.save_version(tenant_id=TENANT, menu_id=menu.id, definition=_tiny())
-    v2 = repo.save_version(tenant_id=TENANT, menu_id=menu.id, definition=BIANKI_DEMO_MENU)
+    v1 = repo.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=_tiny(), expected_latest=None
+    )
+    v2 = repo.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=BIANKI_DEMO_MENU, expected_latest=None
+    )
     assert repo.get_published(tenant_id=TENANT, menu_id=menu.id) is None
 
     t1 = datetime(2026, 10, 14, 12, 0, tzinfo=UTC)
@@ -100,8 +119,15 @@ def test_publishing_another_menu_on_the_same_number_demotes_the_live_one(
 ) -> None:
     a = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="A")
     b = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="B")
-    va = repo.save_version(tenant_id=TENANT, menu_id=a.id, definition=_tiny())
-    vb = repo.save_version(tenant_id=TENANT, menu_id=b.id, definition=BIANKI_DEMO_MENU)
+    va = repo.save_version(
+        tenant_id=TENANT,
+        menu_id=a.id,
+        definition=_tiny(),
+        expected_latest=None,
+    )
+    vb = repo.save_version(
+        tenant_id=TENANT, menu_id=b.id, definition=BIANKI_DEMO_MENU, expected_latest=None
+    )
     repo.publish_version(tenant_id=TENANT, menu_id=a.id, version_id=va.id, user_id=USER)
     assert repo.load_published_menu_for_phone(PHONE) == (va.definition, va.id)
 
@@ -116,7 +142,9 @@ def test_publishing_another_menu_on_the_same_number_demotes_the_live_one(
 
 def test_a_paused_menu_is_not_loaded_for_the_number(repo: MemoryMenuRepository) -> None:
     menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="Principal")
-    v = repo.save_version(tenant_id=TENANT, menu_id=menu.id, definition=_tiny())
+    v = repo.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=_tiny(), expected_latest=None
+    )
     assert repo.load_published_menu_for_phone(PHONE) is None  # nothing published yet
     repo.publish_version(tenant_id=TENANT, menu_id=menu.id, version_id=v.id, user_id=None)
     assert repo.load_published_menu_for_phone(PHONE) is not None
@@ -133,9 +161,13 @@ def test_a_paused_menu_is_not_loaded_for_the_number(repo: MemoryMenuRepository) 
 def test_unknown_menu_and_foreign_version_are_refused(repo: MemoryMenuRepository) -> None:
     menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="Principal")
     other = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="Otro")
-    v_other = repo.save_version(tenant_id=TENANT, menu_id=other.id, definition=_tiny())
+    v_other = repo.save_version(
+        tenant_id=TENANT, menu_id=other.id, definition=_tiny(), expected_latest=None
+    )
     with pytest.raises(MenuNotFound):
-        repo.save_version(tenant_id=TENANT, menu_id=uuid4(), definition=_tiny())
+        repo.save_version(
+            tenant_id=TENANT, menu_id=uuid4(), definition=_tiny(), expected_latest=None
+        )
     with pytest.raises(MenuNotFound):
         repo.publish_version(
             tenant_id=uuid4(), menu_id=menu.id, version_id=v_other.id, user_id=None
@@ -163,7 +195,9 @@ def _published(
     repo: MemoryMenuRepository, name: str = "Principal"
 ) -> tuple[MenuRecord, MenuVersionRecord]:
     menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name=name)
-    version = repo.save_version(tenant_id=TENANT, menu_id=menu.id, definition=_tiny())
+    version = repo.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=_tiny(), expected_latest=None
+    )
     repo.publish_version(tenant_id=TENANT, menu_id=menu.id, version_id=version.id, user_id=None)
     return menu, version
 
@@ -193,7 +227,9 @@ def test_a_paused_published_menu_is_archived_and_unpublished(repo: MemoryMenuRep
     with pytest.raises(MenuNotFound):
         repo.set_paused(tenant_id=TENANT, menu_id=menu.id, paused=False)
     with pytest.raises(MenuNotFound):
-        repo.save_version(tenant_id=TENANT, menu_id=menu.id, definition=_tiny())
+        repo.save_version(
+            tenant_id=TENANT, menu_id=menu.id, definition=_tiny(), expected_latest=None
+        )
     # Never answers, even «reanudado».
     assert repo.load_published_menu_for_phone(PHONE) is None
 
@@ -216,3 +252,27 @@ def test_another_tenants_menu_cannot_be_archived(repo: MemoryMenuRepository) -> 
     with pytest.raises(MenuNotFound):
         repo.archive_menu(tenant_id=TENANT, menu_id=uuid4())
     assert repo.get_menu(tenant_id=TENANT, menu_id=menu.id) is not None
+
+
+def test_a_save_over_an_unseen_version_is_refused_and_writes_nothing(
+    repo: MemoryMenuRepository,
+) -> None:
+    menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="Principal")
+
+    def save(definition: object, seen: int) -> MenuVersionRecord:
+        return repo.save_version(
+            tenant_id=TENANT, menu_id=menu.id, definition=definition, expected_latest=seen
+        )
+
+    save(_tiny(), 0)
+    other = save(BIANKI_DEMO_MENU, 1)
+    mine = {"nodes": {"hi": {"kind": "text", "body": "Buenas"}}, "start_node": "hi"}
+    with pytest.raises(MenuVersionConflict) as conflict:
+        save(mine, 1)
+    assert conflict.value.latest == 2
+    assert len(repo.list_versions(tenant_id=TENANT, menu_id=menu.id)) == 2
+    # the retry of a save that landed is that same version, not a conflict
+    assert save(BIANKI_DEMO_MENU, 1) == other
+    assert save(mine, conflict.value.latest).version == 3
+    with pytest.raises(MenuNotFound):  # another business learns nothing, not even a number
+        repo.save_version(tenant_id=uuid4(), menu_id=menu.id, definition=mine, expected_latest=0)

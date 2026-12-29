@@ -414,7 +414,7 @@ Tres reglas que sostienen esto:
 
 - **Mismos nombres, mismos iconos, mismas rutas que el sidebar (N1).** La barra no define rutas propias: lee las constantes de `layout.py` (`HOME_ROUTE`, `RESPOND_ROUTE`, …), así cuando Inicio, «Por responder» o «Resultados» cambien de ruta (NAV-4, ATENDER-1, RESULTADOS-5), la barra los sigue sola. «Crear» es la **forma corta aprobada** de «Crear publicación» (la decisión 5 la nombra así); es la única forma corta de la barra.
 - **Los contadores son los del menú** (`NAV_COUNTERS` y `PendingState`, NAV-6 · m-24842963): mismo `tone_badge`, mismo `badge_text` (nada en 0, «99+» pasado el tope), mismo latido. La barra no consulta nada por su cuenta. «Más» cuenta solo lo que **no** está ya a la vista en la barra, para que ningún pendiente se cuente dos veces.
-- **«Más» reemplaza al botón ☰ flotante** (`_mobile_nav_toggle`), que hoy tapa la esquina del título. El cajón, su fondo y su comportamiento no cambian (fuera de alcance de NAV-7); solo cambia el botón que lo abre. Al abrirse, el cajón queda **por encima** de la barra.
+- **«Más» reemplaza al botón ☰ flotante** (`_mobile_nav_toggle`), que hoy tapa la esquina del título. El cajón, su fondo y su comportamiento no cambian (fuera de alcance de NAV-7); solo cambia el botón que lo abre. Al abrirse, el cajón queda **por encima** de la barra. Abierto, el «atrás» del celular lo cierra sin salir de la pantalla (N5), Escape también y el foco vuelve a «Más»; Tab no sale del cajón; al cargar la página siempre está cerrado. Cerrarlo de otra forma o tocar un enlace no deja una entrada de más en el historial (`Qualify/ui/drawer_history.py`, m-25434921).
 
 **Anatomía y tokens** (todo existente; ningún token, color ni sombra nuevos):
 
@@ -675,7 +675,7 @@ El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 
 | Primitiva | Para qué | Regla |
 |---|---|---|
 | `choice_chip(label, selected=, on_click=, count=None)` | una opción de una palabra que se elige o no (filtros de §12.3, «Sí»/«No») | **un solo botón** que cambia de aspecto (así no se pierde el foco): `soft` gris; elegida, `soft` de acento con visto y `aria-pressed`. Nunca `solid`. La cuenta solo se ve si es mayor que 0 |
-| `filter_row(*chips, label=)` | el grupo de `choice_chip` | baja de línea, `role="group"` con nombre |
+| `filter_row(*chips, label=)` | el grupo de `choice_chip` | baja de línea, `role="group"` con nombre. Excepción: en el teléfono, los filtros por tipo del paso «Contenido» de «Programar publicación» (`.q-kind-filters`) van en una sola fila que se desliza, con desvanecido en el borde (m-25434926) |
 | `tab_strip(pestañas, value=, on_change=, label=, select_id=)` | listas hermanas de una pantalla (§12.4) | `segmented_control` size 3 si su columna mide 800 px o más; si no, selector a lo ancho con «Estás viendo» |
 | `filter_select(label, *opciones, select_id=, value=, on_change=)` | un filtro de seis opciones o más | etiqueta visible en la misma línea que el selector |
 | `clear_filters_button(on_click)` | «Quitar filtros» | `ghost` gris; la pantalla decide cuándo se ve |
@@ -2529,6 +2529,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 |---|---|
 | **Pieza** | `tab_strip` (§5.5, `ui/primitives.py`): la usan Por responder, Resultados y Promociones por WhatsApp |
 | **Medida** | Si la columna mide 800 px o más, `segmented_control` size 3, alto `T.TAP`. Si no, un selector a lo ancho, `T.TAP`, con etiqueta visible («Estás viendo»). Se mide la columna y no la pantalla: con el menú abierto, en una tableta los segmentos no caben y el último queda cortado |
+| **Con un chat abierto** | En un celular (menos de 768 px) el selector de Por responder se oculta: el chat ocupa la pantalla con sus últimos mensajes y la caja de respuesta a la vista, y «‹ Por responder» vuelve a la lista y al selector. En una ventana de menos de 500 px de alto y hasta 640 px de ancho (también si el teclado encoge la página) la barra de abajo no aparece mientras haya un chat abierto: ese espacio es de los mensajes (m-25434918) |
 | **Botón** | Ninguno: es un control de lugar, no una acción. La pestaña activa va en gris 12 con el vidrio, como la opción del menú |
 | **Cuándo** | De dos a cinco listas hermanas en la misma pantalla. La cuenta va en el texto: «Quieren comprar · 3» |
 | **Cuándo no** | Para filtrar una lista (§12.3), para pasos (§4.5) o para ir a otra pantalla del menú |

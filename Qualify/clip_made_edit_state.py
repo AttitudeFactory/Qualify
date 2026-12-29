@@ -707,7 +707,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
                 target = COPY_NOTE_ID
         yield rx.call_script(focus_script(target))
         if target == DETAIL_TITLE_ID:
-            yield CreativeState.load_draft
+            yield CreativeState.load_draft(piece)
 
     def _keep_scheduled(self, draft_id: str, href: str) -> None:
         kept = {key: value for key, value in self.scheduled_hrefs.items() if key != draft_id}
@@ -875,7 +875,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
                 target = REDO_TITLE_ID
         yield rx.call_script(focus_script(target))
         if target == DETAIL_TITLE_ID:
-            yield CreativeState.load_draft
+            yield CreativeState.load_draft(piece)
 
     @rx.event
     def show_kind(self, kind: str) -> None:
@@ -977,7 +977,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             if here:  # the detail is replaced while it is read: the focus waits on its title
                 yield rx.call_script(focus_script(DETAIL_TITLE_ID))
             if same_piece:
-                yield CreativeState.load_draft  # the parts' list, and the poll starts
+                yield CreativeState.load_draft(piece)  # the parts' list, and the poll starts
             yield PendingState.refresh_now
         elif not here:
             return
@@ -986,7 +986,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         else:
             yield rx.toast.warning(text)
             yield rx.call_script(focus_script(DETAIL_TITLE_ID))
-            yield CreativeState.load_draft
+            yield CreativeState.load_draft(piece)
 
     # -- «Agregar parte con IA» (m-25142982) ----------------------------------------------------
 
@@ -1041,7 +1041,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             yield rx.toast.warning(parts_vm.ADD_FAILED_TEXT)
         yield rx.call_script(focus_script(target))
         if target == DETAIL_TITLE_ID:
-            yield CreativeState.load_draft
+            yield CreativeState.load_draft(piece)
 
     @rx.event
     def add_nudge(self, step: int) -> None:
@@ -1162,7 +1162,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             if here:  # the detail is replaced while it is read: the focus waits on its title
                 yield rx.call_script(focus_script(DETAIL_TITLE_ID))
             if same_piece:
-                yield CreativeState.load_draft  # the parts' list, and the poll starts
+                yield CreativeState.load_draft(piece)  # the parts' list, and the poll starts
             yield PendingState.refresh_now
         elif not here:
             return
@@ -1171,7 +1171,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         else:
             yield rx.toast.warning(text)
             yield rx.call_script(focus_script(DETAIL_TITLE_ID))
-            yield CreativeState.load_draft
+            yield CreativeState.load_draft(piece)
 
     @rx.event(background=True)
     async def save(self) -> AsyncIterator[Any]:
@@ -1260,14 +1260,14 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             if here:  # the detail is replaced while it is read: the focus waits on its title
                 yield rx.call_script(focus_script(DETAIL_TITLE_ID))
             if same_piece:
-                yield CreativeState.load_draft  # «armando», and the poll starts
+                yield CreativeState.load_draft(piece)  # «armando», and the poll starts
             yield PendingState.refresh_now
         elif not here:
             return
         elif outcome.code == TRIM_BUSY or (outcome.code == TRIM_MOVED and gone):
             yield rx.toast.warning(outcome.text)
             yield rx.call_script(focus_script(DETAIL_TITLE_ID))
-            yield CreativeState.load_draft
+            yield CreativeState.load_draft(piece)
         else:
             if outcome.code == TRIM_MOVED:
                 yield CreativeState.view_version("")
