@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -172,4 +173,62 @@ def test_a_reload_on_step_two_reopens_it_and_it_still_closes(chats_page) -> None
     expect(page.get_by_role("dialog").get_by_text("Paso 2 de 2")).to_be_visible(timeout=40_000)
     page.wait_for_timeout(2_000)
     _button(page, "Cerrar").click()
+    _stays_closed(page)
+
+
+def _close_window_of(tenant_id: uuid.UUID, thread_id: str) -> None:
+    from qualify_api.inbox.models import Thread
+    from qualify_shared.db.session import tenant_session
+
+    with tenant_session(tenant_id) as session:
+        row = session.get(Thread, uuid.UUID(thread_id))
+        row.last_inbound_at = datetime.now(UTC) - timedelta(days=3)
+
+
+@SIZES
+@pytest.mark.parametrize("step", [1, 2, 3])
+def test_the_plus_panel_hands_over_to_it_and_it_stays_open(
+    chats_page, size, step, tmp_path
+) -> None:  # noqa: ANN001, E501
+    """«+» › a photo from the phone; the window closes before «Enviar» (refused, nothing
+    queued), and «Enviar un mensaje aprobado» is tapped from each step of that panel."""
+    from PIL import Image
+
+    page = chats_page
+    page.set_viewport_size(size)
+    _seed_templates(page._qualify_e2e_tenant_id)
+    _list(page, "&filtro=abiertos")
+    _row(page, "Laura Gómez").click()
+    _thread_ready(page)
+    photo = tmp_path / "foto.jpg"
+    Image.new("RGB", (800, 800), "#aa5533").save(photo)
+
+    page.get_by_role("button", name="Enviar algo al cliente").click()
+    page.get_by_role("menuitem", name=re.compile("Fotos y videos")).click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_text(re.compile("celular")).first.click()
+    page.wait_for_timeout(800)
+    dialog.locator("input[type=file]").set_input_files(str(photo))
+    expect(page).to_have_url(re.compile(r"flujo=enviar&paso=3"), timeout=20_000)
+    page.wait_for_timeout(800)
+    _close_window_of(page._qualify_e2e_tenant_id, page._qualify_e2e_chats["whatsapp_open"])
+    before = _queued(page._qualify_e2e_tenant_id)
+    _button(page, "Enviar").click()
+    handover = dialog.get_by_role("button", name=OPENER)
+    expect(handover).to_be_visible(timeout=20_000)
+    for now in range(3, step, -1):
+        dialog.get_by_role("button", name="Atrás").click()
+        expect(page).to_have_url(re.compile(rf"paso={now - 1}"), timeout=20_000)
+        page.wait_for_timeout(500)
+
+    handover.click()
+
+    expect(page.get_by_role("dialog").get_by_text("Paso 1 de 2")).to_be_visible(timeout=20_000)
+    page.wait_for_timeout(3_000)
+    expect(page.get_by_role("dialog")).to_have_count(1)
+    expect(page.get_by_role("dialog").get_by_text("Paso 1 de 2")).to_be_visible()
+    expect(page).to_have_url(re.compile(r"flujo=mensaje-chat&paso=1"))
+    assert _queued(page._qualify_e2e_tenant_id) == before
+    # and it closes in one go, back to the chat
+    _button(page, "Cancelar").click()
     _stays_closed(page)
