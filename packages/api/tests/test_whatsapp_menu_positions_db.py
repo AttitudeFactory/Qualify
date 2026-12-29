@@ -246,7 +246,19 @@ def test_a_save_that_races_an_archive_leaves_nothing_behind(owner: Engine) -> No
 # --- the migration ------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("dsn", [webhook_worker_dsn, webhook_dsn, credential_dsn, admin_dsn])
+def test_admin_reads_and_only_reads() -> None:
+    engine = create_engine(admin_dsn())
+    try:
+        with engine.connect() as conn:
+            conn.execute(text(f"SELECT 1 FROM {TABLE} LIMIT 1"))
+            with pytest.raises(DBAPIError) as exc_info:
+                conn.execute(text(f"DELETE FROM {TABLE} WHERE false"))
+        assert isinstance(exc_info.value.orig, InsufficientPrivilege)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("dsn", [webhook_worker_dsn, webhook_dsn, credential_dsn])
 def test_no_other_role_reads_the_table(dsn) -> None:
     engine = create_engine(dsn())
     try:
@@ -300,7 +312,8 @@ def test_shape_and_round_trip(owner: Engine) -> None:
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
     expected = {
-        "grants": {("qualify_app", p) for p in ("SELECT", "INSERT", "DELETE")},
+        "grants": {("qualify_app", p) for p in ("SELECT", "INSERT", "DELETE")}
+        | {("qualify_admin", "SELECT")},
         "updatable": {"x", "y", "updated_at"},
         "rls": (True, True),
         "policies": [("tenant_isolation", True, True)],

@@ -16,10 +16,9 @@ or one that no longer exists, and the reader ignores the latter.
 - No index besides the primary key: every statement starts from `menu_id`.
 - No provenance columns: a person places each step, nothing is derived.
 
-Grants: `qualify_app` alone (SELECT, INSERT, DELETE, UPDATE of `x, y, updated_at`).
-`qualify_webhook_worker`, the process that answers customers, has none. Neither has
-`qualify_admin`, so `test_rls_policy_shape.py` (which reads the catalogue as that role) does
-not see the table: `test_whatsapp_menu_positions_db.py` pins its RLS instead.
+Grants: `qualify_app` SELECT, INSERT, DELETE and UPDATE of `x, y, updated_at`;
+`qualify_admin` SELECT, as on the other menu tables. `qualify_webhook_worker`, the process
+that answers customers, has none.
 
 Downgrade drops the table: menus open arranged automatically again, nothing else changes.
 """
@@ -60,6 +59,7 @@ def upgrade() -> None:
     )
     op.execute(f"GRANT SELECT, INSERT, DELETE ON {TABLE} TO qualify_app")
     op.execute(f"GRANT UPDATE (x, y, updated_at) ON {TABLE} TO qualify_app")
+    op.execute(f"GRANT SELECT ON {TABLE} TO qualify_admin")
     op.execute(f"ALTER TABLE {TABLE} ENABLE ROW LEVEL SECURITY")
     op.execute(f"ALTER TABLE {TABLE} FORCE ROW LEVEL SECURITY")
     # NULLIF is load-bearing (R7), see 0001's `_enable_rls`.
