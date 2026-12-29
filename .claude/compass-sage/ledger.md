@@ -581,6 +581,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | ux-designer | qualify-ux | m-25434926 | success | model=opus; design=none; escalated=no; blocking: the fold could not be found under 12 publications; gave the measured fix |
 | 2026-12-28 | programador | qualify-copy-es, qualify-ux | m-25420979 | success | model=sonnet; design=none; escalated=no; seconds held by other videos, the not-created and too-long avatar texts |
 | 2026-12-28 | programador | qualify-reflex | m-25434909 | success | model=sonnet; design=none; escalated=no; the piece page no longer draws another piece or stays on its skeleton |
+| 2026-12-28 | programador | qualify-reflex | m-25026640 | partial | model=sonnet; design=none; escalated=no; «Probar esta parte» screen; tests written, not yet run |
 | 2026-12-28 | programador | qualify-dev-env | m-25419927 | success | model=sonnet; design=none; escalated=no; night pass holds one piece at a time, tests strengthened after review |
 | 2026-12-28 | programador | qualify-reflex | m-25129410 | success | model=sonnet; design=none; escalated=no; removed the unreachable retired-video branches; screen tests pass |
 | 2026-12-28 | lector | — | m-25434925 | success | model=haiku; design=none; escalated=no; mapped the steps and rules of «Crear» |
