@@ -280,7 +280,7 @@ async def test_a_refused_cancel_names_the_kind_of_piece(
     from Qualify.creative_vm import PIECE_CANCEL_NOT_AVAILABLE
 
     state = _approvable_state(monkeypatch)
-    state.draft = replace(state.draft, kind=kind)
+    state.draft = replace(state.draft, kind=kind, draft_id=str(_DRAFT_UUID))
 
     async def session(self) -> tuple[UUID, UUID, UUID]:
         return (uuid4(), uuid4(), uuid4())
@@ -315,4 +315,5 @@ def test_the_cancelled_panel_title_follows_the_kind_of_piece(video: bool) -> Non
 
     assert queue_vm(cancelled=True, video=video).video is video
     shown = str(_cancelled_title())
-    assert "Video cancelado" in shown and "Publicación cancelada" in shown
+    # the var spells what is not ASCII as JavaScript escapes
+    assert "Video cancelado" in shown and "Publicaci\\u00f3n cancelada" in shown
