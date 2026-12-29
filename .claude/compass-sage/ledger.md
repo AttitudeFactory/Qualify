@@ -601,5 +601,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-29 | reflex-ui-engineer | qualify-reflex | m-25434920 | success | model=opus; design=open; escalated=no; three rounds; one head script returns the focus for every window opened by state |
 | 2026-12-29 | revisor | review-agent | m-25434920 | success | model=opus; design=none; escalated=no; found the focus moving to another item's button and the page jumping back after a scroll |
 | 2026-12-29 | ux-designer | qualify-ux | m-25434920 | success | model=opus; design=none; escalated=no; found the chat title behind the header and fields too dark in light |
+| 2026-12-29 | reflex-ui-engineer | qualify-reflex | m-25434924 | success | model=opus; design=open; escalated=no; one filled button in Interesados, the WhatsApp menu and Configuración |
+| 2026-12-29 | revisor | review-agent | m-25434924 | success | model=opus; design=none; escalated=no; two rounds; found «Iniciar sesión» filled beside another filled button |
+| 2026-12-29 | ux-designer | qualify-ux | m-25434924 | success | model=opus; design=none; escalated=no; after publishing, the filled button invited to publish again |
+| 2026-12-29 | programador | qualify-reflex | m-25434924 review fixes | success | model=sonnet; design=none; escalated=no; seven decided fixes, 16 browser cases three times |
 | 2026-12-29 | programador | qualify-reflex | m-25434928 | success | model=sonnet; design=none; escalated=no; one shared callout drew its text as a paragraph; 6/6 browser cases failed before |
 | 2026-12-29 | revisor | review-agent | m-25434928 | success | model=opus; design=none; escalated=no; one nit: the browser test proves nothing on a production build |

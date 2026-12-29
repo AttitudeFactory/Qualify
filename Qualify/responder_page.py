@@ -39,6 +39,7 @@ from .conversations_page import (
 from .followups_page import followups_panel
 from .inbox_page import comments_tab
 from .leads_page import leads_tab
+from .leads_state import LeadsState
 from .responder_state import ResponderState
 from .responder_vm import (
     ALL_CLEAR_ACTION,
@@ -161,6 +162,14 @@ def _all_clear() -> rx.Component:
             action=button_link(
                 rx.icon("wand-sparkles", size=T.ICON_SM),
                 ALL_CLEAR_ACTION,
+                # Quiet only while «Interesados» draws its filled «Copiar enlace».
+                variant=rx.cond(
+                    (R.active_tab == TAB_LEADS)
+                    & LeadsState.show_empty_state
+                    & LeadsState.has_form_link,
+                    "soft",
+                    "solid",
+                ),
                 size="3",
                 min_height=_TARGET,
                 href=ALL_CLEAR_HREF,
