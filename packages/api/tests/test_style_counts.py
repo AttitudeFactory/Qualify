@@ -207,7 +207,9 @@ def test_the_piece_never_prints_the_count_and_still_prints_the_owners_line(
         return (result.written or {}).get("product.description", "")
 
     assert tokens(said) != tokens(written(said).rstrip("."))
-    if own != "Hasta dos carnes":  # a deadline word: this line was not printed before either
+    if own.startswith("Evita mencionar"):  # m-25436060: an order about the text, not printed
+        assert not written(own)
+    elif own != "Hasta dos carnes":  # a deadline word: this line was not printed before either
         assert tokens(written(own).rstrip(".")) == tokens(own)
 
 

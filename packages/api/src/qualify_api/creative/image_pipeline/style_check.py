@@ -218,6 +218,30 @@ _DOUBTS = frozenset(
     "quiza quizas antes sabor aroma imitacion tipo estilo apariencia parecido parecida desde "
     "partir compras mayores superiores minimo minima primeros primeras socios miembros".split()
 )
+#: In the owner's clause, what it says is someone else's, ended or past: the text must say the same
+#: word. «falta», «acaba» and «término» depend on the word beside them (`_not_offered`). Of the
+#: words in -aba, the presents and nouns stay: «guayaba», «grabamos».
+_NOT_OFFERED = re.compile(
+    r"competencia|competidor(?:es|as?)?|vecin[oa]s?|agoto|agotaron|agotad\w*"
+    r"|termino|terminaron|descontinuad\w*|ojala|quisier\w*"
+    r"|eran?|fue(?:ron)?|(?:ten|hab|ofrec|tra|vend|inclu|serv|conten)ian?"
+    r"|(?!(?:des)?(?:guay|gr|tr|al|sil|ac|h|b|falt)ab(?:as?|an|amos)$)\w+ab(?:as?|an|amos)"
+)
+#: Before «de» or «con», the thing has just been done, not run out: «acaban de llegar».
+_RAN_OUT = frozenset("acaba acaban acabo acabaron".split())
+_MISSING = frozenset("falta faltan falto faltaron faltaba faltaban".split())
+#: Before one of `_MISSING`, nothing is missing: «nunca falta el queso».
+_NOT_MISSING = frozenset("no nunca jamas sin".split())
+#: Any form of «evitar» and «quitar». They say that something is taken out when they begin the
+#: clause or an infinitive follows: «Aceite que evita la caída» is what the product does.
+_AVOIDS = re.compile(r"(?:evit|quit)(?:(?:a|e|o)(?:n|s|r|mos|ron)?|ad[oa]s?|ando)(?:l[aeo]s?)?")
+_INFINITIVE = re.compile(r"\w*(?:ar|er|ir)(?:se|l[aeo]s?)?")
+#: An order about the text itself: «No menciones el precio», «Omite el teléfono».
+_TEXT_ORDER = re.compile(
+    r"\b(?:(?:evit|olvid|quit|prohibid)\w*|no|sin|nunca|jamas|tampoco) (?:\S+ )?mencion"
+    r"|\bomit(?:e|ir|an|elo|ela)\b"
+)
+_ONE_OF = frozenset({"un", "una", "uno", "1"})
 #: The words of a promise that a customer can hold the business to, normalised: what is free, what
 #: costs less, and all the others.
 _FREE = r"gratis|gratuit\w*|obsequi\w*|regalamos|costo|cargo|recargo|cortesias?"
@@ -337,7 +361,7 @@ _NUMBER_SIGNS = frozenset({"nro", "num", "numero"})
 _MORE_NUMBERS = frozenset(
     "uno cientos ciento doscientas trescientas cuatrocientos cuatrocientas quinientas seiscientos "
     "seiscientas setecientos setecientas ochocientos ochocientas novecientos novecientas mil miles "
-    "millon millones docena docenas medio media".split()
+    "millon millones docena docenas medio media veintiun veintiuna".split()
 )
 #: With «y» and a unit, one number: «treinta y dos».
 _TENS = frozenset("treinta cuarenta cincuenta sesenta setenta ochenta noventa".split())
@@ -996,8 +1020,60 @@ def _support(claim: _Claim, data: Mapping[str, Any], *, after: bool = False) -> 
         numbers = {(n, m) for n, m in claim.numbers if m not in said.implied}
         words = [*said.words, *said.limits] if after else said.words
         in_place = said.key not in _ADDRESS_KEYS or _as_saved(claim, words, said.implied, names)
+        if said.key not in _IMPLIED and _sense_lost(claim, masked(" ".join(said.words), names)):
+            continue
         if in_place and numbers <= _pairs(words) and _proves(words, said.implied, claim):
             yield said
+
+
+def _sense_lost(claim: _Claim, words: Sequence[str]) -> bool:
+    """Whether the owner's clause, `words`, says what `claim` does in another sense: it orders what
+    the text may say, it is not what the business offers, or the claim cut its number."""
+    ordered = _TEXT_ORDER.search(" ".join(words))
+    return bool(ordered) or _not_offered(claim, words) or _number_cut(claim.said, words)
+
+
+def _not_offered(claim: _Claim, words: Sequence[str]) -> bool:
+    """Whether the clause has a word of someone else's, ended or past that the claim's sentence does
+    not say."""
+    first = next((i for i, w in enumerate(words) if w.isalnum()), 0)
+    for i, word in enumerate(words):
+        if word in claim.words:
+            continue
+        before = words[i - 1] if i else ""
+        after = words[i + 1] if i + 1 < len(words) else ""
+        if word in _MISSING:
+            if before not in _NOT_MISSING:
+                return True
+        elif word in _RAN_OUT:
+            if after not in ("de", "con"):
+                return True
+        elif _AVOIDS.fullmatch(word):
+            if i == first or _INFINITIVE.fullmatch(after):
+                return True
+        elif word == "termino" and after == "medio":
+            continue  # how the meat is cooked
+        elif _NOT_OFFERED.fullmatch(word):
+            return True
+        elif word in ("vez", "lugar") and before == "en" and after in ("de", "del"):
+            return True  # «en vez de»
+    return False
+
+
+def _number_cut(said: Sequence[str], words: Sequence[str]) -> bool:
+    """Whether the claim says «una noche», or a measure alone («kilo»), of what the clause, `words`,
+    only has with another number: «treinta y una noches», «medio kilo»."""
+    numbers = {run.end: words[run.start : run.end] for run in _counts(words)}
+    claimed = {run.end for run in _counts(said) if said[run.start : run.end] != ["1"]}
+    for i, (before, word) in enumerate(zip(["", *said], said, strict=False)):
+        alone = word in _MEASURES and (word == "mes" or not word.endswith("s"))
+        # a claim with its own number, «treinta y una noches», cuts nothing: the counts check it
+        if i in claimed or not (word.isalpha() and (before in _ONE_OF or alone)):
+            continue
+        there = [numbers.get(i) for i, w in enumerate(words) if _stem(w) == _stem(word)]
+        if there and all(number and number != ["1"] for number in there):
+            return True
+    return False
 
 
 def _as_saved(claim: _Claim, words: Sequence[str], implied: set[str], names: Sequence[str]) -> bool:
