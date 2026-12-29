@@ -6,6 +6,7 @@ repositories (`test_whatsapp_chats_provider.World`). Nothing reaches Meta, R2 or
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import re
 from datetime import UTC, timedelta
@@ -24,19 +25,28 @@ from .conversations_vm import EMPTY_ACCOUNT
 from .conversations_vm import EMPTY_THREAD as IG_THREAD
 from .conversations_vm import UnsentItem as IgUnsentItem
 from .conversations_vm import build_conversation as build_instagram_conversation
+from .reply_box_vm import UNCONFIRMED_NOTICE
 from .test_conversations_templates_state import _drain
 from .test_whatsapp_chats_provider import NOW, NUMBER, TENANT, USER, World
 from .test_whatsapp_chats_templates_state import FOLLOWUP, _options
-from .whatsapp_chats_state import WhatsAppChatsState, pick_send_error
+from .whatsapp_chats_state import (
+    _ACTION_FAILED,
+    _NEEDS_APPROVAL,
+    _REJECTED,
+    WhatsAppChatsState,
+    pick_send_error,
+)
 from .whatsapp_chats_vm import (
     ACCOUNT_BLOCKED_NOTICE,
     ACCOUNT_DISCONNECTED_LABEL,
     DISCONNECTED_LINE,
+    EMPTY_ORDER,
     EMPTY_THREAD,
     PAYMENT_DISCONNECTED_NOTICE,
     PAYMENT_PAID_DISCONNECTED_TOAST,
     PAYMENT_WINDOW_CLOSED,
     UNSENT_DISCONNECTED,
+    WINDOW_CLOSED_NOTICE,
     UnsentItem,
     build_thread_row,
     failure_label,
@@ -162,6 +172,255 @@ async def test_a_send_that_fails_after_a_chat_switch_says_so_in_a_toast(
     assert any(expected in str(event) for event in events)
     assert state.banner == "" and not state.sending
     assert not world.outbox.rows
+
+
+# --- the chat hidden while a send is on its way (m-25421892) ----------------------------
+
+_HIDE = {
+    "section": lambda state: state.leave_screen(),
+    "tab": lambda state: state.follow_address({"tab": "comentarios"}),
+}
+
+
+def _refused_after(
+    monkeypatch: pytest.MonkeyPatch, world: World, method: str, error: Exception, meanwhile: Any
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        meanwhile()
+        raise error
+
+    monkeypatch.setattr(world.gateway, method, refuse)
+
+
+@pytest.mark.parametrize("hide", _HIDE)
+@pytest.mark.parametrize(
+    ("error", "expected", "banner"),
+    [
+        (
+            AccountDisconnected(),
+            "Tu mensaje a Ana no se envió: ese WhatsApp está desconectado.",
+            "",
+        ),
+        (
+            WindowClosed(None),
+            "Tu mensaje a Ana no se envió: pasaron más de 24 horas desde su último mensaje.",
+            WINDOW_CLOSED_NOTICE,
+        ),
+        (
+            ApprovalRequired("x"),
+            f"Tu mensaje a Ana{_KEPT}ese chat: puedes enviarlo desde ahí.",
+            _NEEDS_APPROVAL,
+        ),
+        (
+            RuntimeError("x"),
+            "No pudimos confirmar tu mensaje a Ana. Revisa ese chat antes de enviarlo de nuevo.",
+            UNCONFIRMED_NOTICE,
+        ),
+    ],
+    ids=["disconnected", "window", "approval", "unknown"],
+)
+async def test_a_send_that_fails_with_its_chat_hidden_says_so_in_a_toast(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    hide: str,
+    error: Exception,
+    expected: str,
+    banner: str,
+) -> None:
+    world, state, _first, _ = chats
+    _refused_after(monkeypatch, world, "send_text", error, lambda: _HIDE[hide](state))
+    state.thread_row = dataclasses.replace(state.thread_row, title="Ana")
+    state.draft_text = "Ya va"
+
+    events = await _drain(WhatsAppChatsState.send_message.fn(state))
+
+    said = [str(event) for event in events if "sonner" in str(event) or "toast" in str(event)]
+    assert any(expected in line for line in said)
+    if isinstance(error, RuntimeError):
+        assert not any("no se envió" in line for line in said)
+    assert state.banner == banner and not state.sending  # waiting in the hidden chat
+    assert state.draft_text == "Ya va"
+    assert not world.outbox.rows
+
+
+async def test_a_send_that_fails_with_its_chat_on_screen_keeps_the_banner(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, _first, _ = chats
+    _refused_after(monkeypatch, world, "send_text", WindowClosed(None), lambda: None)
+    state.draft_text = "Ya va"
+
+    events = await _drain(WhatsAppChatsState.send_message.fn(state))
+
+    assert state.banner == WINDOW_CLOSED_NOTICE
+    assert not any("no se envió" in str(event) for event in events)
+
+
+async def _back_by_address(
+    monkeypatch: pytest.MonkeyPatch, state: WhatsAppChatsState, way: str
+) -> None:
+    params = {"cuenta": str(NUMBER), "chat": state.open_thread_id}
+    if way == "follow_address":
+        state.follow_address(params)
+        return
+    url = type("Url", (), {"query_parameters": params})()
+    router = type("Router", (), {"url": url})()
+    monkeypatch.setattr(WhatsAppChatsState, "router", property(lambda self: router))
+    state._acted = False
+    await WhatsAppChatsState.restore_inbox_address.fn(state)
+
+
+@pytest.mark.parametrize("kind", ["text", "buttons"])
+@pytest.mark.parametrize("still_sending", [False, True])
+@pytest.mark.parametrize("way", ["follow_address", "restore_inbox_address"])
+async def test_a_hidden_unconfirmed_send_warns_when_its_chat_is_back(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    way: str,
+    still_sending: bool,
+    kind: str,
+) -> None:
+    world, state, _first, _ = chats
+    method = f"send_{kind}"
+    working = getattr(world.gateway, method)
+    _refused_after(monkeypatch, world, method, RuntimeError("x"), state.leave_screen)
+    state.draft_text = "Elige"
+    if kind == "buttons":
+        state.compose_mode, state.button_1 = "buttons", "Sí"
+    await _drain(WhatsAppChatsState.send_message.fn(state))
+    assert state.banner == UNCONFIRMED_NOTICE  # waiting in the hidden chat
+    if still_sending:  # another try of the same chat is on its way (it clears the banner)
+        state.sending, state._sending_chat = True, state.draft_chat
+        state.banner = ""
+
+    await _back_by_address(monkeypatch, state, way)
+
+    assert state.has_open_thread
+    assert state.banner == ("" if still_sending else UNCONFIRMED_NOTICE)
+    assert state.draft_text == "Elige"
+
+    state.sending, state._sending_chat = False, ""
+    monkeypatch.setattr(world.gateway, method, working)
+    await _drain(WhatsAppChatsState.send_message.fn(state))
+
+    assert world.outbox.rows
+    assert state.banner == "" and not state._unconfirmed
+
+
+async def test_a_text_in_doubt_with_its_chat_on_screen_is_not_marked(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, _first, _ = chats
+    _refused_after(monkeypatch, world, "send_text", RuntimeError("x"), lambda: None)
+    state.draft_text = "Ya va"
+
+    await _drain(WhatsAppChatsState.send_message.fn(state))
+
+    assert state.banner == _ACTION_FAILED and not state._unconfirmed
+
+
+def _address(monkeypatch: pytest.MonkeyPatch, params: dict[str, str]) -> None:
+    url = type("Url", (), {"query_parameters": params})()
+    router = type("Router", (), {"url": url})()
+    monkeypatch.setattr(WhatsAppChatsState, "router", property(lambda self: router))
+
+
+def _close_by_address(state: WhatsAppChatsState) -> None:
+    """«Atrás» from a hidden chat to the list: it closes (`_address` says where)."""
+    state.follow_address({})
+    asyncio.run(WhatsAppChatsState.restore_inbox_address.fn(state))
+
+
+async def _reopen(state: WhatsAppChatsState, thread: UUID) -> None:
+    state._open_here(str(NUMBER), str(thread))
+    await _drain(WhatsAppChatsState.load_conversation.fn(state))
+    assert state.conv_ready
+
+
+@pytest.mark.parametrize("lands", ["before_the_close", "after_the_close"])
+async def test_a_text_in_doubt_warns_after_its_hidden_chat_was_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    lands: str,
+) -> None:
+    world, state, first, _ = chats
+    _address(monkeypatch, {})
+
+    def meanwhile() -> None:
+        state.leave_screen()
+        if lands == "after_the_close":
+            _close_by_address(state)
+
+    _refused_after(monkeypatch, world, "send_text", RuntimeError("x"), meanwhile)
+    state.draft_text = "Ya va"
+    await _drain(WhatsAppChatsState.send_message.fn(state))
+    if lands == "before_the_close":
+        await asyncio.to_thread(_close_by_address, state)
+    assert not state.open_thread_id and state.banner == ""
+
+    await _reopen(state, first)
+
+    assert state.banner == UNCONFIRMED_NOTICE
+    assert state.draft_text == "Ya va"
+
+
+async def test_a_text_in_doubt_with_another_chat_open_warns_on_its_own_chat_only(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, first, second = chats
+
+    def meanwhile() -> None:
+        state._change_chat(str(NUMBER), str(second))
+        _open(state, second)
+
+    _refused_after(monkeypatch, world, "send_text", RuntimeError("x"), meanwhile)
+    state.draft_text = "Ya va"
+
+    await _drain(WhatsAppChatsState.send_message.fn(state))
+    assert state.banner == ""
+    await _reopen(state, second)
+    assert state.banner == ""
+
+    await _reopen(state, first)
+    assert state.banner == UNCONFIRMED_NOTICE
+    assert state.draft_text == "Ya va"
+
+
+async def test_a_definite_refusal_waits_in_its_hidden_chat(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, first, _ = chats
+    _refused_after(monkeypatch, world, "send_text", ValueError("x"), state.leave_screen)
+    state.draft_text = "Ya va"
+    await _drain(WhatsAppChatsState.send_message.fn(state))
+
+    await _reopen(state, first)
+
+    assert state.banner == _REJECTED and not state._unconfirmed
+
+
+@pytest.mark.parametrize("way", ["follow_address", "tap"])
+async def test_a_hidden_order_ready_in_doubt_never_says_it_did_not_go(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    way: str,
+) -> None:
+    world, state, first, _ = chats
+    _refused_after(monkeypatch, world, "send_order_ready", RuntimeError("x"), state.leave_screen)
+    state.order = dataclasses.replace(EMPTY_ORDER, present=True)
+
+    events = await _drain(WhatsAppChatsState.send_order_ready.fn(state))
+    if way == "tap":
+        await _reopen(state, first)
+    else:
+        await _back_by_address(monkeypatch, state, way)
+
+    assert state.has_open_thread
+    assert state.banner == (
+        "No pudimos confirmar el aviso de pedido listo. Revisa el chat antes de enviarlo de nuevo."
+    )
+    assert state.banner_tone == "warn" and not state._unconfirmed
+    assert any("No pudimos confirmar el aviso de pedido listo" in str(e) for e in events)
 
 
 # --- a disconnected number ------------------------------------------------------------
