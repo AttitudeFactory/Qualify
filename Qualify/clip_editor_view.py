@@ -1959,7 +1959,7 @@ def _ai_try() -> rx.Component:
             on_mount=S.refresh_clip_try,
         ),
         rx.cond(
-            ~view["hidden"].bool(),
+            view["label"].bool() & ~view["hidden"].bool(),  # {} shows no button
             rx.button(
                 rx.cond(
                     view["busy"] == "1",
@@ -2183,7 +2183,7 @@ def _ai_part() -> rx.Component:
     made = S.clip_ai_trim_panel["label"].bool()
     locked = S.clip_try_panel["locked"] == "1"  # m-25026640: being tried
     return rx.cond(
-        row["id"] != "",
+        row["id"].bool(),
         rx.vstack(
             # ED-06 (design D6): the whole video's context first, folded to its line
             _whole_video(),
@@ -2381,7 +2381,7 @@ def _avatar_panel() -> rx.Component:
     (and «Crear» waits), its voice, who speaks, and «Se crea al tocar «Crear»»."""
     row = S.clip_avatar_chosen
     return rx.cond(
-        row["id"] != "",
+        row["id"].bool(),
         rx.vstack(
             rx.text(row["not_created"], size="1", color=T.TEXT_MUTED),
             # 1 · ¿Quién habla?, with what the chosen kind is under it
