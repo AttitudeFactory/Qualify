@@ -585,6 +585,53 @@ def lost_final_usage(
     )
 
 
+def lost_preview_usage(
+    pricing: Any,
+    adapter: Any,
+    request: GenerationRequest,
+    *,
+    provider: str,
+    task_id: str,
+    result: GenerationResult | None,
+) -> MediaUsage:
+    """m-25419940: the spend of a video ordered and never delivered (Seedance or OmniHuman):
+    from the vendor's answer, or — without one — the estimate the price guard used."""
+    params = request.params
+    payload = result.payload if result is not None and isinstance(result.payload, dict) else {}
+    if provider == OMNIHUMAN:
+        seconds = Decimal(str(params.get("audio_seconds") or 0))
+        cost = (
+            adapter.estimate_cost_usd(request, pricing)
+            if result is None
+            else omnihuman_cost_usd(
+                pricing,
+                str(payload.get("req_key") or result.model_revision or ""),
+                int(payload.get("resolution") or params.get("resolution") or 720),
+                seconds,
+            )
+        )
+        return MediaUsage(
+            provider=OMNIHUMAN,
+            model_id=adapter.model_id,
+            unit="second",
+            quantity=math.ceil(seconds),
+            cost_usd=cost,
+            vendor_task_id=task_id,
+        )
+    if result is not None:
+        resolution = str(payload.get("resolution") or params.get("resolution") or "720p")
+        return replace(_seedance_spend(pricing, result, resolution), vendor_task_id=task_id)
+    seconds = params.get("duration_seconds")
+    return MediaUsage(
+        provider=SEEDANCE,
+        model_id=str(params.get("model") or adapter.model),
+        unit="second",
+        quantity=seconds if isinstance(seconds, int) else 5,
+        cost_usd=adapter.estimate_cost_usd(request, pricing),
+        vendor_task_id=task_id,
+    )
+
+
 #: The task id in an `OmniHumanTimeout`'s text as the router keeps it (`Hop.reason` is
 #: "<Exception>: <message>", and every timeout message says "OmniHuman task <id> …").
 _TIMED_OUT_TASK = re.compile(r"OmniHumanTimeout\b.*?\btask (\S+)")
