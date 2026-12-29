@@ -303,6 +303,16 @@ def owed_again(status: str, videos: int, given_back: int, reason: str | None) ->
     return status == CHARGED and 0 < videos <= given_back and reason == VIDEO_INCOMPLETE
 
 
+def paid_video_row_sql(alias: str) -> str:
+    """SQL over `creation_charges AS alias`: the row paid its videos — it holds some and they
+    are not owed again (`owed_again`)."""
+    return (
+        f"{alias}.videos > 0 AND NOT ({alias}.status = '{CHARGED}'"
+        f" AND {alias}.final_refund_reason IS NOT DISTINCT FROM '{VIDEO_INCOMPLETE}'"
+        f" AND cardinality({alias}.final_refunded_assets) >= {alias}.videos)"
+    )
+
+
 @dataclass(frozen=True)
 class VideoCharge:
     """One generation's videos to charge at approval: how many videos it holds and their
@@ -1630,6 +1640,7 @@ __all__ = [
     "next_month_start",
     "not_enough_text",
     "owed_again",
+    "paid_video_row_sql",
     "quota_for",
     "refund_in_session",
     "refunded_seconds",

@@ -6271,6 +6271,11 @@ class ContentService:
         )
         # D6/D29: every part's REQUESTED seconds, together, all or nothing (a refusal rolls
         # back the revisions `_to_charge` opened); a part already paid is skipped
+        # m-25434896: a final to be charged again that could never be sent refuses the
+        # approval here, before anything is charged, with the queue or without it
+        for child in children:
+            if child.status != GENERATED and self._owed_again(tenant_id, child) is not None:
+                _refuse_unsendable(self._waiting_drafts(tenant_id, child.id))
         charges: list[VideoCharge] = []
         for child in children:
             item = self._to_charge(tenant_id, child)
@@ -6335,17 +6340,7 @@ class ContentService:
                             tenant_id, child.id, waiting, manual=False, schedule_for=parent_id
                         )
                     elif child.id in again:
-                        # m-25434896: charged again, so ordered as a new final — never one
-                        # «Reintentar» would refuse to send twice
-                        _refuse_unsendable(waiting)
-                        self._order_finals(
-                            tenant_id,
-                            child.id,
-                            waiting,
-                            manual=False,
-                            schedule_for=parent_id,
-                            again=True,
-                        )
+                        self._order_again(tenant_id, child.id, waiting, schedule_for=parent_id)
                     elif any(
                         final_retryable(draft_state(a.params), now, approved=True) for a in waiting
                     ):
@@ -6906,15 +6901,7 @@ class ContentService:
                             schedule_for=clip_id,
                         )
                     elif child.id in again:
-                        # m-25434896: charged again, so ordered as a new final
-                        self._order_finals(
-                            tenant_id,
-                            child.id,
-                            assets,
-                            manual=False,
-                            schedule_for=clip_id,
-                            again=True,
-                        )
+                        self._order_again(tenant_id, child.id, assets, schedule_for=clip_id)
                     elif any(
                         final_retryable(draft_state(a.params), now, approved=True) for a in assets
                     ):
@@ -7686,6 +7673,31 @@ class ContentService:
                 tenant_id, draft_id, "final_not_ordered", tuple(a.id for a in assets)
             )
             raise
+
+    def _order_again(
+        self,
+        tenant_id: UUID,
+        draft_id: UUID,
+        assets: tuple[ImageRecord, ...],
+        *,
+        schedule_for: UUID,
+    ) -> None:
+        """m-25434896: the finals of an approved child charged again. One whose vendor task
+        is paid is finished with that job, one already on its way is left alone
+        (`final_retries.resume_paid_final`); only the others are ordered anew, at the next
+        attempt."""
+        if getattr(self.dispatcher, "supports_deferred_final", False):
+            from qualify_api.creative.final_retries import resume_paid_final  # noqa: PLC0415
+
+            assets = tuple(
+                asset
+                for asset in assets
+                if resume_paid_final(tenant_id=tenant_id, draft_id=draft_id, asset_id=asset.id)
+                == "order"
+            )
+        self._order_finals(
+            tenant_id, draft_id, assets, manual=False, schedule_for=schedule_for, again=True
+        )
 
     def _next_attempt(
         self, tenant_id: UUID, draft_id: UUID, asset: ImageRecord

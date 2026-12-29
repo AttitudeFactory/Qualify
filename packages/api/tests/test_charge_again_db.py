@@ -12,11 +12,17 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from qualify_creative.creations import load_weights
+from qualify_creative.queue_errors import UNCERTAIN_VIDEO_TEXT
 from qualify_creative.schemas import CopyPayload
+from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
 from qualify_api.creative import character_scene as cs
+from qualify_api.creative import clip_avatar as ca
+from qualify_api.creative import creations
+from qualify_api.creative import job_queue as q
 from qualify_api.creative.creations import (
     VIDEO_INCOMPLETE,
     InMemoryCreationsLedger,
@@ -27,6 +33,11 @@ from qualify_api.creative.creations import (
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.parts import PartChanges
 from qualify_api.creative.service import PostgresContentRepository
+from qualify_api.creative.worker.downloads import DownloadGate
+from qualify_api.creative.worker.executor import JobContext, TaskPoll
+from qualify_api.creative.worker.runner import MAX_FINISH_ATTEMPTS, CreativeWorker, WorkerConfig
+from qualify_api.creative.worker.store import PostgresQueueStore
+from qualify_api.plans.catalog import load_plans
 
 from . import test_approve_after_kept_version_db as own
 from . import test_clip_mixed_db as mixed
@@ -38,6 +49,7 @@ from .test_clip_ai_parts import (
     assembly_files,
     no_normalize_jobs,
 )
+from .test_clip_final_db import Dispatcher
 from .test_creation_charges_db import TENANT_A, _brand
 from .test_creation_packs_db import RecordingTeamNotifier
 from .test_creative_part_final_db import world as parts_world
@@ -346,6 +358,47 @@ def test_seconds_of_an_expired_pack_are_paid_by_what_lives_now() -> None:
     assert sources == [("pack", 0), ("plan", 10)]
 
 
+@pytest.mark.parametrize("plan", ["videos_v2", "ilimitado"])
+def test_a_plan_in_videos_and_an_unlimited_one_are_charged_again(
+    monkeypatch: pytest.MonkeyPatch, plan: str
+) -> None:
+    weights = load_weights()
+    if plan == "videos_v2":
+        weights = load_weights("pesos-creaciones-v2")
+    else:
+        monkeypatch.setattr(
+            creations, "plan_in_session", lambda *_a, **_kw: load_plans().get("ilimitado")
+        )
+    ledger = PostgresCreationsLedger(weights=weights)
+    brand, draft, asset = _brand(TENANT_A), uuid4(), uuid4()
+    used = lambda: ledger.balance(tenant_id=TENANT_A, brand_id=brand).videos_used  # noqa: E731
+    unit = 1 if plan == "videos_v2" else 10
+    _charge_video(ledger, brand, draft)
+    assert used() == unit
+    ledger.refund_final(
+        tenant_id=TENANT_A,
+        draft_id=draft,
+        revision=1,
+        reason=VIDEO_INCOMPLETE,
+        asset_ids=(asset,),
+    )
+    assert used() == 0
+    (again,) = _charge_video(ledger, brand, draft)
+    assert again.recharges == (asset,) and used() == unit
+    assert _charge_video(ledger, brand, draft) == []
+    held = _rows(
+        TENANT_A,
+        "SELECT a.dimension, a.plan_code, sum(a.units - a.reversed_units) "
+        "FROM creation_allocations a JOIN creation_charges c ON c.id = a.charge_id "
+        "WHERE c.draft_id = :d GROUP BY 1, 2",
+        d=draft,
+    )
+    dimension = "videos" if plan == "videos_v2" else "video_seconds"
+    assert [(row[0], row[2]) for row in held] == [(dimension, unit)]
+    if plan == "ilimitado":
+        assert held[0][1] == "ilimitado"
+
+
 def test_a_later_refund_never_forgets_the_video_was_closed() -> None:
     for ledger in (PostgresCreationsLedger(), InMemoryCreationsLedger()):
         brand, draft, first, second = _brand(TENANT_A), uuid4(), uuid4(), uuid4()
@@ -373,6 +426,210 @@ def test_a_later_refund_never_forgets_the_video_was_closed() -> None:
         assert set(again.recharges) == {first, second}
 
 
+# -- a final paid and not finished -------------------------------------------------------------
+
+
+def _job(tenant: UUID, draft: UUID) -> Any:
+    with tenant_session(tenant) as session:
+        return session.execute(
+            text(
+                "SELECT id, status, vendor_task_id, final_attempt, charge_id "
+                "FROM creative_jobs WHERE draft_id = :d AND kind = 'final'"
+            ),
+            {"d": draft},
+        ).one()
+
+
+def _final_fails(tenant: UUID, draft: UUID, how: str) -> None:
+    """The draft's final job ends failed: the vendor failed it (`vendor_failed`), or the
+    vendor made it and finishing it here failed (`finish_failed`), with its result saved
+    (`saved_result`)."""
+    error = "finish_failed" if how == "finish_failed" else "failed"
+    with tenant_session(tenant) as session:
+        session.execute(
+            text(
+                "UPDATE creative_jobs SET status='failed', finished_at=now(), "
+                "vendor_task_id='task-paid', last_error=:e WHERE kind='final' AND draft_id=:d"
+            ),
+            {"d": draft, "e": error},
+        )
+        if how == "saved_result":
+            saved = session.execute(
+                text(
+                    "UPDATE creative_pipeline_steps SET result='{}', error=NULL WHERE job_id IN "
+                    "(SELECT id FROM creative_jobs WHERE kind='final' AND draft_id=:d)"
+                ),
+                {"d": draft},
+            )
+            if not saved.rowcount:
+                session.execute(
+                    text("""
+                    INSERT INTO creative_pipeline_steps
+                        (tenant_id, draft_id, revision, phase, step, job_id, request, result)
+                    SELECT j.tenant_id, j.draft_id, j.revision, r.phase, 0, j.id, '{}', '{}'
+                    FROM creative_jobs j JOIN creative_pipeline_runs r
+                      ON r.draft_id = j.draft_id AND r.revision = j.revision
+                     AND r.phase LIKE 'final:%'
+                    WHERE j.kind = 'final' AND j.draft_id = :d
+                """),
+                    {"d": draft},
+                )
+
+
+def _assert_resumed(tenant: UUID, draft: UUID, before: Any) -> None:
+    """The same job goes on, with its paid task: nothing new is asked of the vendor."""
+    job = _job(tenant, draft)  # `one()`: no second job
+    assert (job.id, job.status, job.vendor_task_id, job.final_attempt) == (
+        before.id,
+        "queued",
+        "task-paid",
+        0,
+    )
+    assert job.charge_id == _row(tenant, draft).id
+    (asset,) = _assets(tenant, draft)
+    block = _rows(tenant, "SELECT params->'draft' FROM image_assets WHERE id = :a", a=asset)[0][0]
+    assert (block["status"], block["error"]) == ("rendering", None)
+
+
+class _Vendor:
+    """The queue's executor with no vendor behind it: counts sends; `broken` fails to
+    finish."""
+
+    def __init__(self) -> None:
+        self.sent: list[UUID] = []
+        self.finished: list[UUID] = []
+        self.broken = False
+
+    def submit(self, job: JobContext) -> str:
+        self.sent.append(job.draft_id)
+        return "task-paid"
+
+    def poll(self, job: JobContext, vendor_task_id: str) -> TaskPoll:
+        return TaskPoll("succeeded")
+
+    def finish(self, job: JobContext, vendor_task_id: str | None, status: str) -> None:
+        if self.broken:
+            raise RuntimeError("the file could not be kept")
+        self.finished.append(job.draft_id)
+
+
+def _set_job(tenant: UUID, draft: UUID, status: str, task: str | None) -> Any:
+    """The draft's final job as `status` (with the vendor's `task`), its video still waiting."""
+    if status == "claimed":  # the worker's own columns, with the lease a claim has
+        with creative_worker_session() as session:
+            session.execute(
+                text(
+                    "UPDATE creative_jobs SET status='claimed', claimed_by='test', "
+                    "claim_token=claim_token+1, lease_until=now() + interval '5 minutes' "
+                    "WHERE id=:j"
+                ),
+                {"j": _job(tenant, draft).id},
+            )
+    else:
+        with tenant_session(tenant) as session:
+            session.execute(
+                text(
+                    "UPDATE creative_jobs SET status=:s, vendor_task_id=:t "
+                    "WHERE kind='final' AND draft_id=:d"
+                ),
+                {"d": draft, "s": status, "t": task},
+            )
+    return _job(tenant, draft)
+
+
+def _settle(tenant: UUID, draft: UUID) -> None:
+    """A job left «on its way» counts against the vendor's pool for every business: end it."""
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("UPDATE creative_jobs SET status='failed' WHERE kind='final' AND draft_id=:d"),
+            {"d": draft},
+        )
+
+
+UNDERWAY = [("claimed", None), ("submitted", "task-paid"), ("queued", "task-paid")]
+
+
+@pytest.mark.parametrize(("status", "task"), UNDERWAY + [("queued", None)])
+def test_a_part_whose_final_is_on_its_way_is_not_asked_again(
+    parts_world,  # noqa: ANN001
+    status: str,
+    task: str | None,
+) -> None:
+    service, _, _, tenant, _, _, _, ids = parts_world
+    byparts._approve(parts_world)
+    byparts._finals_and_join(parts_world)
+    job = _set_job(tenant, ids[1], status, task)
+    (asset,) = _assets(tenant, ids[1])
+    service.repository.set_video_draft(
+        tenant_id=tenant, asset_id=asset, changes={"status": "failed"}
+    )
+    for child in ids:
+        _give_back(tenant, child)
+    _fix(parts_world, 3)
+    byparts._approve(parts_world)
+    if (status, task) == ("queued", None):  # never sent: it may be asked
+        assert _job_count(tenant, ids[1]) == 2
+    else:
+        assert _job(tenant, ids[1]) == job  # `one()`: no new job, the same one untouched
+        _settle(tenant, ids[1])
+
+
+def test_a_resumed_final_is_finished_by_the_worker_with_one_send_in_all(
+    parts_world,  # noqa: ANN001
+) -> None:
+    _, _, media, tenant, _, _, parent, ids = parts_world
+    media.fail.add(ids[1])  # part 2 has no final yet
+    byparts._approve(parts_world)
+    byparts._finals_and_join(parts_world)
+    media.fail.clear()
+    vendor = _Vendor()
+    worker = CreativeWorker(
+        PostgresQueueStore(),
+        {q.SEEDANCE_POOL: vendor},
+        WorkerConfig(pools={q.SEEDANCE_POOL: 10}, tenant_ids=(tenant,)),
+        downloads=DownloadGate(2),
+    )
+
+    def work() -> str:
+        """One turn of the real worker over part 2's final. Claimed by id: what the pool
+        holds for other businesses is not this test's business."""
+        job = _job(tenant, ids[1]).id
+        with tenant_session(tenant) as session:
+            session.execute(
+                text("UPDATE creative_jobs SET not_before=now() WHERE id=:j"), {"j": job}
+            )
+        with creative_worker_session() as session:
+            session.execute(  # one finishing try left
+                text("UPDATE creative_jobs SET attempts=:a WHERE id=:j"),
+                {"j": job, "a": MAX_FINISH_ATTEMPTS},
+            )
+            claim = q.claim_job(
+                session,
+                job_id=job,
+                vendor_model=q.SEEDANCE_POOL,
+                size=50,
+                worker_id="test",
+                lease=timedelta(minutes=5),
+                now=datetime.now(UTC) + timedelta(seconds=5),
+            )
+        assert claim is not None
+        return worker.process(claim)
+
+    vendor.broken = True
+    assert work() == "failed"  # sent and made; finishing it here failed for good
+    assert _job(tenant, ids[1]).status == "failed"
+    for child in ids:
+        _give_back(tenant, child)
+    _fix(parts_world, 3)
+    byparts._approve(parts_world)
+    vendor.broken = False
+    assert work() == "succeeded"
+    assert vendor.sent == [ids[1]] and vendor.finished == [ids[1]]
+    assert (_job(tenant, ids[1]).status, _job(tenant, ids[1]).final_attempt) == ("succeeded", 0)
+    byparts._finals_and_join(parts_world)
+    assert byparts._join_row(tenant, parent).params["draft"]["status"] == "final_ready"
+
+
 # -- a video by parts ---------------------------------------------------------------------------
 
 
@@ -387,36 +644,37 @@ def _fix(world: tuple[Any, ...], index: int) -> None:
         user_id=user,
     )
     service.run_generation(tenant_id=tenant, draft_id=ids[index - 1])
-    byparts._worker_pass(service, tenant)  # the new joined preview
+    # two passes: the worker takes runs by draft id, so one may try the join before the part
+    byparts._finals_and_join(world)  # the new joined preview
 
 
-@pytest.mark.parametrize("failed", [False, True])
+@pytest.mark.parametrize("missing", [None, "vendor_failed", "finish_failed", "saved_result"])
 def test_a_video_by_parts_is_charged_whole_once_asking_only_what_is_missing(
     parts_world,  # noqa: ANN001
-    failed: bool,
+    missing: str | None,
 ) -> None:
-    """Part 2's final is missing (`failed`) or made; the owner makes part 3 again."""
+    """Part 2's final is made, or missing; the owner makes part 3 again."""
     service, _, media, tenant, brand, _, parent, ids = parts_world
-    if failed:
+    if missing is not None:
         media.fail.add(ids[1])
     left = byparts._seconds_left(brand, tenant)
     byparts._approve(parts_world)
-    byparts._finals_and_join(parts_world) if failed else byparts._worker_pass(service, tenant)
-    if failed:
-        with tenant_session(tenant) as session:  # the executor's side: that job failed
-            session.execute(
-                text(
-                    "UPDATE creative_jobs SET status='failed', finished_at=now(), "
-                    "vendor_task_id='task-failed', last_error='failed' "
-                    "WHERE kind='final' AND draft_id=:d"
-                ),
-                {"d": ids[1]},
-            )
+    byparts._finals_and_join(parts_world)
+    if missing is not None:
+        _final_fails(tenant, ids[1], missing)
         media.fail.clear()
+    if missing == "saved_result":  # the old order ran out of time and of local retries
+        (asset,) = _assets(tenant, ids[1])
+        service.repository.set_video_draft(
+            tenant_id=tenant,
+            asset_id=asset,
+            changes={"final_deadline": "2000-01-01T00:00:00+00:00", "final_local_retries": 9},
+        )
     for child in ids:
         _give_back(tenant, child)
     assert byparts._seconds_left(brand, tenant) == left
     jobs = {child: _job_count(tenant, child) for child in ids}
+    failed_job = _job(tenant, ids[1])
     asked = list(media.finals)
 
     _fix(parts_world, 3)
@@ -431,34 +689,77 @@ def test_a_video_by_parts_is_charged_whole_once_asking_only_what_is_missing(
         [(ids[0], 1, 1, first), (ids[1], 1, 1, second), (ids[2], 1, 1, third)]
         + [(ids[2], 2, 1, third)]
     )
-    assert [_job_count(tenant, c) - jobs[c] for c in ids] == [0, int(failed), 1]
+    ordered = int(missing == "vendor_failed")
+    assert [_job_count(tenant, c) - jobs[c] for c in ids] == [0, ordered, 1]
+    if missing in ("finish_failed", "saved_result"):
+        _assert_resumed(tenant, ids[1], failed_job)
     byparts._approve(parts_world)  # twice
     assert byparts._seconds_left(brand, tenant) == total
-    byparts._finals_and_join(parts_world)
-    assert sorted(media.finals[len(asked) :]) == sorted(([ids[1]] if failed else []) + [ids[2]])
-    assert byparts._join_row(tenant, parent).params["draft"]["status"] == "final_ready"
+    if missing in (None, "vendor_failed"):
+        byparts._finals_and_join(parts_world)
+        assert sorted(media.finals[len(asked) :]) == sorted(
+            ([ids[1]] if ordered else []) + [ids[2]]
+        )
+        assert byparts._join_row(tenant, parent).params["draft"]["status"] == "final_ready"
 
 
-def test_a_cancelled_part_is_never_sent_again_by_approving(
+@pytest.mark.parametrize("closed", [False, True])
+def test_a_free_retry_that_came_out_is_charged_again_only_after_a_closing(
     parts_world,  # noqa: ANN001
+    closed: bool,
 ) -> None:
-    service, _, _, tenant, brand, _, _, ids = parts_world
+    service, _, media, tenant, brand, _, parent, ids = parts_world
+    media.fail.add(ids[1])
+    left = byparts._seconds_left(brand, tenant)
     byparts._approve(parts_world)
+    byparts._finals_and_join(parts_world)
+    _final_fails(tenant, ids[1], "vendor_failed")
+    media.fail.clear()
+    service.retry_final(tenant_id=tenant, draft_id=parent)  # «Reintentar»: free
+    byparts._finals_and_join(parts_world)
+    first, second, third = byparts.SECONDS
+    assert byparts._seconds_left(brand, tenant) == left - first - third
+    if closed:
+        for child in ids:
+            _give_back(tenant, child)
+        assert byparts._seconds_left(brand, tenant) == left
+
+    _fix(parts_world, 3)
+    byparts._approve(parts_world)
+    # a closing charges every part once; without one the free retry stays free
+    spent = first + second + third if closed else first + third + third
+    assert byparts._seconds_left(brand, tenant) == left - spent
+
+
+@pytest.mark.parametrize("queued", [True, False])
+@pytest.mark.parametrize("why", ["cancelled", "uncertain"])
+def test_a_final_never_to_be_sent_again_refuses_before_any_charge(
+    parts_world,  # noqa: ANN001
+    queued: bool,
+    why: str,
+) -> None:
+    service, _, _, tenant, brand, _, parent, ids = parts_world
+    byparts._approve(parts_world)
+    byparts._finals_and_join(parts_world)
     (asset,) = _assets(tenant, ids[1])
+    reason = "cancelled" if why == "cancelled" else UNCERTAIN_VIDEO_TEXT
     service.repository.set_video_draft(
         tenant_id=tenant,
         asset_id=asset,
-        changes={"status": "failed", "failure_reason": "cancelled"},
+        changes={"status": "failed", "failure_reason": reason},
     )
     for child in ids:
         _give_back(tenant, child)
     _fix(parts_world, 3)
     left = byparts._seconds_left(brand, tenant)
     before = [_row(tenant, child) for child in ids]
+    if not queued:
+        service.dispatcher = Dispatcher()
     with pytest.raises(InvalidTransition):
         byparts._approve(parts_world)
     assert byparts._seconds_left(brand, tenant) == left
     assert [_row(tenant, child) for child in ids] == before
+    assert byparts._status(tenant, parent) == "generated"
 
 
 # -- a Clip with AI parts, a scene and an avatar -------------------------------------------------
@@ -503,11 +804,13 @@ def _mixed_clip(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], UUID, 
     return world, made.clip_id, variant.id, (*made.part_ids, scene, *made.block_ids)
 
 
-@pytest.mark.parametrize("missing", [False, True])
+@pytest.mark.parametrize(
+    "missing", [None, "vendor_failed", "finish_failed", "saved_result", "underway"]
+)
 def test_a_clip_is_charged_whole_once_with_its_parts_scene_and_avatar(
-    monkeypatch: pytest.MonkeyPatch, missing: bool
+    monkeypatch: pytest.MonkeyPatch, missing: str | None
 ) -> None:
-    """`missing`: the first part's final failed; only that one is asked of the vendor."""
+    """`missing`: how the first part's final failed; a paid one is finished, not asked again."""
     world, clip, variant, children = _mixed_clip(monkeypatch)
     tenant, content, user = world["tenant"], world["content"], world["user"]
     ledger, brand = content.creations, world["brand"]
@@ -530,26 +833,34 @@ def test_a_clip_is_charged_whole_once_with_its_parts_scene_and_avatar(
             tenant_id=tenant, asset_id=asset, changes={"status": "part_final"}
         )
     if missing:
-        with tenant_session(tenant) as session:
-            session.execute(
-                text(
-                    "UPDATE creative_jobs SET status='failed', vendor_task_id='v', "
-                    "last_error='failed' WHERE draft_id=:d AND kind='final'"
-                ),
-                {"d": finals[0]},
-            )
+        if missing == "underway":
+            _set_job(tenant, finals[0], "submitted", "task-paid")
+        else:
+            _final_fails(tenant, finals[0], missing)
         (asset,) = _assets(tenant, finals[0])
         content.repository.set_video_draft(
             tenant_id=tenant, asset_id=asset, changes={"status": "failed"}
         )
+        failed_job = _job(tenant, finals[0])
     jobs = [_job_count(tenant, c) for c in children]
     for child in children:
         _give_back(tenant, child)
     assert used() == 0
     spend = _spend(tenant)
 
+    blocks = ca.PostgresClipAvatarStore()
+    scenes = cs.PostgresCharacterSceneStore()
+
+    def pending() -> tuple[int, int]:
+        return (
+            blocks.pending_block_seconds(tenant_id=tenant, brand_id=brand)[0],
+            scenes.pending_scene_seconds(tenant_id=tenant, brand_id=brand)[0],
+        )
+
+    assert pending() == (0, 0)  # the Clip is approved
     copy = CopyPayload(hook="", caption="Pruébala mañana", script="")
     assert not content.edit_variant(tenant_id=tenant, variant_id=variant, copy=copy, user_id=user)
+    assert pending() == (1, 1)  # given back: the month still has to pay them
     assert content.approval_videos(tenant_id=tenant, draft_id=clip)[0] == total
     approve()
     approve()  # twice
@@ -562,10 +873,18 @@ def test_a_clip_is_charged_whole_once_with_its_parts_scene_and_avatar(
             "SELECT count(*) FROM creation_charges WHERE draft_id=:d AND videos > 0",
             d=child,
         ) == [(1,)]
-    expected = [n + int(missing and c == finals[0]) for c, n in zip(children, jobs, strict=True)]
+    expected = [
+        n + int(missing == "vendor_failed" and c == finals[0])
+        for c, n in zip(children, jobs, strict=True)
+    ]
     assert [_job_count(tenant, c) for c in children] == expected
     assert _spend(tenant) == spend
-    if missing:  # a job of its own, paid by the row charged again
+    if missing in ("finish_failed", "saved_result"):
+        _assert_resumed(tenant, finals[0], failed_job)
+    if missing == "underway":  # left alone: the same job, still on its way
+        assert _job(tenant, finals[0]) == failed_job
+        _settle(tenant, finals[0])
+    if missing == "vendor_failed":  # a job of its own, paid by the row charged again
         assert _rows(
             tenant,
             "SELECT j.final_attempt, j.charge_id = c.id FROM creative_jobs j "

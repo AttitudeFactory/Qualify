@@ -210,7 +210,7 @@ def _decide(
             return _Retry("blocked" if _never_charged(session, draft) else "initial")
         previous = earlier.job
     if previous["status"] in {"queued", "claimed", "submitted"}:
-        return _Retry("inflight")
+        return _Retry("inflight", previous)
     checkpoint = (
         session.execute(
             text("""
@@ -426,22 +426,7 @@ def retry_final_asset(
             asset.params = {**dict(asset.params or {}), "draft": block}
             return "exhausted"
         if plan.action == "resume":
-            session.execute(
-                text("""
-                UPDATE creative_jobs SET status='queued', not_before=:now, finished_at=NULL,
-                  last_error=NULL WHERE id=:job AND status IN ('failed','succeeded')
-            """),
-                {"job": plan.previous["id"], "now": moment},
-            )
-            session.execute(
-                text("""
-                UPDATE creative_pipeline_runs SET dirty_version=dirty_version+1
-                WHERE draft_id=:draft AND revision=:revision AND phase=:phase
-            """),
-                {"draft": draft_id, "revision": plan.previous["revision"], "phase": plan.phase},
-            )
-            block.update(status="rendering", error=None, final_local_retries=plan.local_retries + 1)
-            asset.params = {**dict(asset.params or {}), "draft": block}
+            _resume(session, draft, asset, block, plan, moment)
             return "resumed"
         if plan.action != "new":
             return plan.action
@@ -454,6 +439,80 @@ def retry_final_asset(
             deadline=plan.previous["deadline"],
         )
         return "created"
+
+
+def _resume(
+    session: Session,
+    draft: orm.ContentDraft,
+    asset: orm.ImageAsset,
+    block: dict[str, Any],
+    plan: _Retry,
+    moment: datetime,
+) -> None:
+    """Finish the paid task or result of `plan` (`_decide` said `resume`): its own job again,
+    nothing sent to the vendor. The caller holds the piece's locks."""
+    session.execute(
+        text("""
+        UPDATE creative_jobs SET status='queued', not_before=:now, finished_at=NULL,
+          last_error=NULL WHERE id=:job AND status IN ('failed','succeeded')
+    """),
+        {"job": plan.previous["id"], "now": moment},
+    )
+    session.execute(
+        text("""
+        UPDATE creative_pipeline_runs SET dirty_version=dirty_version+1
+        WHERE draft_id=:draft AND revision=:revision AND phase=:phase
+    """),
+        {"draft": draft.id, "revision": plan.previous["revision"], "phase": plan.phase},
+    )
+    block.update(status="rendering", error=None, final_local_retries=plan.local_retries + 1)
+    asset.params = {**dict(asset.params or {}), "draft": block}
+
+
+#: What became of a final charged again (`resume_paid_final`): its paid job goes on
+#: (`resumed`), a job already on its way is left alone (`underway`), or it has to be
+#: ordered anew (`order`).
+PaidFinal = Literal["resumed", "underway", "order"]
+
+
+def resume_paid_final(
+    *, tenant_id: UUID, draft_id: UUID, asset_id: UUID, now: datetime | None = None
+) -> PaidFinal:
+    """m-25434896: a final charged again never asks the vendor twice. A paid task that only
+    has to be finished (`_decide` says `resume`) goes on with its job; a job claimed,
+    submitted, or queued with its vendor task is left as it is; a queued one never sent may
+    be ordered. The new charge paid for a fresh try, so the old order's deadline and the
+    local retries it used up do not count."""
+    from qualify_api.creative.parts import lock_finals
+
+    moment = now or datetime.now(UTC)
+    with tenant_session(tenant_id) as session:
+        lock_finals(session, draft_id)
+        draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
+        asset = session.get(orm.ImageAsset, asset_id, with_for_update=True)
+        if (
+            draft is None
+            or asset is None
+            or asset.draft_id != draft_id
+            or draft.status != "approved"
+        ):
+            return "order"
+        before = dict(asset.params or {})
+        block = {
+            **(draft_state(before) or {}),
+            "final_local_retries": 0,
+            "final_retry_exhausted": False,
+            "final_deadline": None,
+        }
+        asset.params = {**before, "draft": block}
+        plan = _decide(session, draft, asset, moment=moment, automatic=False, lock=True)
+        if plan.action != "resume":
+            asset.params = before
+            job = plan.previous if plan.action == "inflight" else None
+            sent = job is not None and (job["status"] != "queued" or bool(job["vendor_task_id"]))
+            return "underway" if sent else "order"
+        _resume(session, draft, asset, {**block, "failure_reason": None}, plan, moment)
+        return "resumed"
 
 
 def retry_answer(session: Session, draft: orm.ContentDraft, *, moment: datetime) -> str | None:

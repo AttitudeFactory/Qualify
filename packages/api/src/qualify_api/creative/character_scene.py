@@ -1332,9 +1332,11 @@ class PostgresCharacterSceneStore:
         from qualify_shared.db.session import tenant_session  # noqa: PLC0415
         from sqlalchemy import text  # noqa: PLC0415
 
+        from qualify_api.creative.creations import paid_video_row_sql  # noqa: PLC0415
+
         with tenant_session(tenant_id) as session:
             rows = session.execute(
-                text("""
+                text(f"""
                 SELECT COALESCE((b.media->'character_scenes'->0->>'duration')::int, 0) AS s
                 FROM content_drafts d
                 JOIN content_briefs b ON b.id = d.brief_id
@@ -1344,7 +1346,7 @@ class PostgresCharacterSceneStore:
                   AND p.status NOT IN ('approved', 'staged', 'published', 'failed')
                   AND p.media_purged_at IS NULL AND d.media_purged_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM creation_charges c
-                                  WHERE c.draft_id = d.id AND c.videos > 0)
+                                  WHERE c.draft_id = d.id AND {paid_video_row_sql("c")})
             """),
                 {"brand": brand_id},
             ).all()
