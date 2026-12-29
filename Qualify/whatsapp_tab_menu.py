@@ -2106,7 +2106,7 @@ def _step_detail() -> rx.Component:
 
 def _undo_key() -> rx.Component:
     return rx.box(
-        rx.el.button(id=UNDO_KEY_ID, type="button", on_click=S.undo_change(0)),
+        rx.el.button(id=UNDO_KEY_ID, type="button", on_click=S.undo_change(0, False)),
         display="none",
         on_mount=rx.call_script(_UNDO_KEY_ARM),
         on_unmount=rx.call_script(_UNDO_KEY_DISARM),
@@ -2117,8 +2117,10 @@ def _undo_button() -> rx.Component:
     return rx.button(
         rx.icon("undo-2", size=T.ICON_SM),
         UNDO_LABEL,
-        on_click=S.undo_change(0),
-        disabled=~S.can_undo,
+        on_click=S.undo_change(0, False),
+        # Not the native `disabled`: it would drop the focus after the last undo.
+        aria_disabled=rx.cond(S.can_undo, "false", "true"),
+        class_name=rx.cond(S.can_undo, "", "q-button-off"),
         variant="soft",
         size="1",
         min_height=TARGET_MIN,

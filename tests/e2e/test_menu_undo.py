@@ -8,7 +8,7 @@ import pytest
 
 pytest.importorskip("playwright")
 
-from playwright.sync_api import Page  # noqa: E402
+from playwright.sync_api import Locator, Page  # noqa: E402
 
 from .conftest import expect  # noqa: E402
 from .test_menu_order_form_upgrade import _seed  # noqa: E402
@@ -17,6 +17,12 @@ pytestmark = pytest.mark.e2e
 
 _SHOTS = os.environ.get("QUALIFY_E2E_SHOTS", "")  # a folder: saves the screens for a UX review
 UNDONE = "Deshicimos tu último cambio."
+REMOVED = "Quitamos el paso"
+
+
+def _header_undo(page: Page) -> Locator:
+    """The list's «Deshacer», not the one a toast carries."""
+    return page.get_by_role("button", name="Deshacer").and_(page.locator(".rt-Button"))
 
 
 def _shot(page: Page, name: str) -> None:
@@ -28,7 +34,7 @@ def _shot(page: Page, name: str) -> None:
             _toggle_theme(page)
         for device, size in (("360", (360, 800)), ("desktop", (1280, 800))):
             page.set_viewport_size({"width": size[0], "height": size[1]})
-            page.get_by_role("button", name="Deshacer").scroll_into_view_if_needed()
+            _header_undo(page).scroll_into_view_if_needed()
             page.wait_for_timeout(500)
             page.screenshot(path=Path(_SHOTS) / f"{name}-{device}-{scheme}.png")
     _toggle_theme(page)
@@ -47,7 +53,7 @@ def test_undo_button_and_ctrl_z(chats_page: Page) -> None:
     page.goto(f"{base}/chats/ajustes/whatsapp")
     page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
 
-    undo = page.get_by_role("button", name="Deshacer")
+    undo = _header_undo(page)
     toast = page.locator("[data-sonner-toast]").filter(has_text=UNDONE)
     steps = page.get_by_role("button", name="Quitar paso")
     title = page.get_by_label("Nombre del paso").or_(
@@ -88,12 +94,32 @@ def test_undo_button_and_ctrl_z(chats_page: Page) -> None:
     expect(horario).to_have_count(0)
     expect(leads).not_to_have_text(before, use_inner_text=True)
 
-    undo.click()
+    removed = page.locator("[data-sonner-toast]").filter(has_text=REMOVED)
+    expect(removed).to_be_visible()
+    action = removed.get_by_role("button", name="Deshacer")
+    expect(action).to_be_in_viewport()
+    action.click()
     expect(toast).to_be_visible()
+    if _SHOTS:  # the toast lasts a few seconds: only the phone, one shot per scheme
+        for scheme in ("dark", "light"):
+            if scheme == "light":
+                _toggle_theme(page)
+            page.wait_for_timeout(500)
+            page.screenshot(path=Path(_SHOTS) / f"toast-360-{scheme}.png")
+        _toggle_theme(page)
     expect(horario).to_have_text(body_of_row, use_inner_text=True)
     expect(leads).to_have_text(before, use_inner_text=True)
     horario.click()
     expect(page.locator("textarea").first).not_to_have_value("")
+    toast_gone()
+
+    # The header's own button, on another change.
+    page.get_by_role("button", name="Agregar paso").click()
+    page.get_by_role("menuitem", name="Texto").click()
+    expect(steps).to_have_count(start + 2)
+    undo.click()
+    expect(toast).to_be_visible()
+    expect(steps).to_have_count(start + 1)
     toast_gone()
 
     # Ctrl+Z inside a text field is the browser's own: no toast, our history untouched.

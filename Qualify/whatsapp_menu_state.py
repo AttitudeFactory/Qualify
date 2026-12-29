@@ -193,6 +193,7 @@ from .whatsapp_menu_vm import (
     REPLY_LIST,
     RESUMED_TOAST,
     SAVE_NEEDS_FIX,
+    STEP_REMOVED,
     SUGGEST_ANSWER,
     SUGGEST_FAILED,
     SUGGEST_GREETING,
@@ -209,8 +210,11 @@ from .whatsapp_menu_vm import (
     TEMPLATE_EMPTY,
     TEMPLATE_FAST_FOOD,
     TEMPLATE_TELL,
+    UNDO_LABEL,
     UNDO_STALE,
+    UNDO_STEP_STALE,
     UNDONE,
+    UNDONE_HINT,
     AnswersVM,
     AnswerVM,
     CatalogRowVM,
@@ -751,6 +755,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     _undo_last: tuple[bytes, ...] = ()
     _undo_key: str = ""
     _undo_serial: int = 0
+    _undone: set[int] = set()  # changes already undone: their toast has nothing to say
+    # The stored form on screen, with its version id: a later save under an edit moves the
+    # id, so an older copy never passes for what is saved.
+    _stored: tuple[str, tuple[bytes, ...]] = ("", ())
     # New each time the editor's content is replaced: a write that waited compares it.
     _editor_mark: int = mark_field()
 
@@ -1196,17 +1204,31 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self._undo_stack = []
         self._undo_key = ""
 
+    def _undo_toast(self, text: str, *, removed_step: bool = False) -> rx.event.EventSpec:
+        """`text` with a «Deshacer» of the newest change only."""
+        return rx.toast.info(
+            text,
+            duration=_ANSWERS_UNDO_MS,
+            action={
+                "label": UNDO_LABEL,
+                "on_click": WhatsAppMenuState.undo_change(self._undo_stack[-1][0], removed_step),
+            },
+        )
+
     @rx.event
-    def undo_change(self, serial: int = 0) -> rx.event.EventSpec | None:
+    def undo_change(self, serial: int = 0, removed_step: bool = False) -> rx.event.EventSpec | None:
         """«Deshacer» and Ctrl/Cmd+Z: the form from before the newest change, as unsaved
-        edits — never a saved version nor what is published. `serial` (a move's toast)
-        undoes only while that change is still the newest one, and says so when it is not."""
+        edits — never a saved version nor what is published. `serial` (a toast's) undoes
+        only while that change is still the newest one, and says so when it is not, in the
+        words of a removed step (`removed_step`) or of a moved answer."""
         if not self.can_undo:
             return None
         if serial and self._undo_stack[-1][0] != serial:
-            newer = self._undo_stack[-1][0] > serial  # else that move is already undone
-            return rx.toast.info(UNDO_STALE) if newer else None
-        *rest, (_serial, before) = self._undo_stack
+            if serial in self._undone or self._undo_stack[-1][0] < serial:
+                return None
+            return rx.toast.info(UNDO_STEP_STALE if removed_step is True else UNDO_STALE)
+        *rest, (undone, before) = self._undo_stack
+        self._undone = {*self._undone, undone}
         selected = self.nodes[self.selected_node].node_id if self.has_selected else ""
         ids = [oid for oid, _label in self._answer_ids()]
         open_id = ids[self.answer_open] if 0 <= self.answer_open < len(ids) else ""
@@ -1223,7 +1245,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         if open_id in ids:
             self.answer_open = ids.index(open_id)
         self._prune_suggestions()
-        return rx.toast.info(UNDONE)
+        if self._stored == (self.editing_version_id, self._undo_last):
+            self.dirty = False  # back to exactly what is saved
+        return rx.toast.info(UNDONE, description=UNDONE_HINT)
 
     def _prune_suggestions(self) -> None:
         """A field that no longer holds its proposal loses the proposal's own «Deshacer»."""
@@ -1274,6 +1298,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self._clear_undo()
         self.dirty = False
         self.editing_version_id = version_id
+        self._stored = (version_id, self._undo_last if definition is not None else ())
         self.seen_version = _newest_number(self.versions)
         self.conflict_latest = 0
         self._rebuild_cards()  # the select always shows what the editor holds
@@ -1748,13 +1773,15 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.selected_node = len(self.nodes) - 1
 
     @rx.event
-    def remove_node(self, index: int) -> None:
+    def remove_node(self, index: int) -> rx.event.EventSpec | None:
         if not 0 <= index < len(self.nodes) or len(self.nodes) <= 1:
-            return
+            return None
+        name = self.nodes[index].label
         nodes = [n for k, n in enumerate(self.nodes) if k != index]
         if self.selected_node >= index:
             self.selected_node = max(0, self.selected_node - 1)
         self._apply(replace(self._form(), nodes=nodes))
+        return self._undo_toast(STEP_REMOVED.format(name=name), removed_step=True)
 
     @rx.event
     def set_node_field(self, field: str, value: str) -> None:
@@ -2328,14 +2355,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             return None
         note = button_swap_text(*swap)
         self.answers_announce = f"{place}. {note}"
-        return rx.toast.info(
-            note,
-            duration=_ANSWERS_UNDO_MS,
-            action={
-                "label": "Deshacer",
-                "on_click": WhatsAppMenuState.undo_change(self._undo_stack[-1][0]),
-            },
-        )
+        return self._undo_toast(note)
 
     @rx.event
     def move_answer_to(self, option_id: str, to: int) -> rx.event.EventSpec | None:
@@ -3079,8 +3099,11 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             if mark != self._editor_mark:
                 self._absorb_if_listed(detail)
                 return detail
+            self._stored = ("", ())
             if self._valid_payload == (payload if editor is None else editor):
                 self.dirty = False
+                if editor is None:  # else the screen still shows the form before `payload`
+                    self._stored = (detail.saved_id, self._undo_last)
             self._forget_answer_moves()  # the database has this order now
             self._show_detail(detail, load_form=False)
             self.editing_version_id = detail.saved_id

@@ -18,9 +18,12 @@ from .whatsapp_menu_undo import COMPUTED, UNDO_LIMIT, Snapshot, change_key, pack
 from .whatsapp_menu_vm import (
     KIND_BUTTONS,
     KIND_TEXT,
+    STEP_REMOVED,
     UNDO_LABEL,
     UNDO_STALE,
+    UNDO_STEP_STALE,
     UNDONE,
+    UNDONE_HINT,
     CommandForm,
     IceBreakerForm,
     KeywordForm,
@@ -118,6 +121,7 @@ def test_each_kind_of_change_is_undone() -> None:
         lambda: state.set_welcome("Hola de nuevo"),
         lambda: state.set_guided_question("¿Qué necesitas?"),
     ]
+    stored = _now(state)
     for edit in edits:
         before = _now(state)
         edit()
@@ -125,7 +129,7 @@ def test_each_kind_of_change_is_undone() -> None:
         assert after != before and state.can_undo
         assert UNDONE in _undo(state)
         assert _now(state) == before
-        assert state.dirty
+        assert state.dirty == (before != stored)
         state._apply(unpack(after))  # keep it: the next one runs over a changed menu
 
 
@@ -245,7 +249,10 @@ def test_every_other_text_field_is_one_change_per_run() -> None:
 def test_the_button_and_the_key_listener_are_on_the_screen() -> None:
     button = str(whatsapp_tab_menu._undo_button())
     assert UNDO_LABEL in button and whatsapp_tab_menu.TARGET_MIN == "44px"
-    assert "44px" in button and "disabled" in button and "can_undo" in button
+    assert "44px" in button and "can_undo" in button
+    # focusable while off: never the native attribute
+    assert "aria-disabled" in button and "q-button-off" in button
+    assert "disabled:" not in button.replace("aria-disabled", "aria")
     for other in ("saving", "publishing"):
         assert other not in button  # one condition, `can_undo`
     screen = str(whatsapp_tab_menu.menu_tab())
@@ -406,6 +413,81 @@ def test_the_history_never_reaches_the_browser() -> None:
     sent = delta + str(state.dict())
     for name in ("_undo_stack", "_undo_last", "_undo_key", "_undo_serial"):
         assert name not in sent
+
+
+def _said(event: object) -> str:
+    return json.dumps(str(event), ensure_ascii=False)
+
+
+def test_removing_a_step_offers_to_undo_that_removal() -> None:
+    state = _state()
+    count = len(state.nodes)
+    name = state.nodes[1].label
+    said = _said(state.remove_node(1))
+    assert STEP_REMOVED.format(name=name) in said and UNDO_LABEL in said
+    serial = state._undo_stack[-1][0]
+    assert UNDONE_HINT in _said(state.undo_change(serial, True))
+    assert len(state.nodes) == count
+    assert state.remove_node(count) is None  # nothing removed: no toast
+
+
+def test_an_older_removals_toast_says_how_to_get_the_step_back() -> None:
+    state = _state()
+    count = len(state.nodes)
+    state.remove_node(1)
+    first = state._undo_stack[-1][0]
+    state.remove_node(1)
+    second = state._undo_stack[-1][0]
+    assert UNDO_STEP_STALE in _said(state.undo_change(first, True))
+    assert len(state.nodes) == count - 2
+    state.undo_change(second, True)
+    state.set_welcome("Otro cambio")
+    assert state.undo_change(second, True) is None  # undone, even with a newer change
+    state.undo_change(0)
+    state.undo_change(first, True)
+    assert len(state.nodes) == count
+
+
+def test_undoing_back_to_what_is_stored_leaves_nothing_unsaved() -> None:
+    state = _state()
+    assert not state.dirty
+    state.set_welcome("Uno")
+    state.remove_node(1)
+    state.undo_change(0)
+    assert state.dirty
+    state.undo_change(0)
+    assert not state.dirty
+
+
+def test_a_form_that_is_not_stored_is_never_marked_clean() -> None:
+    state = _state()
+    state._load_definition(None)  # a menu with no saved version
+    state.set_welcome("x")
+    state.undo_change(0)
+    assert state.dirty
+    # an unsaved proposal replaces the form, then the owner types and undoes
+    state = _state()
+    state._apply(replace(state._form(), welcome="Propuesta"))
+    state.set_guided_question("¿Qué?")
+    state.undo_change(0)
+    assert state.welcome == "Propuesta" and state.dirty
+    # another version took the screen's place without loading (a save under an edit)
+    state = _state()
+    state.set_welcome("y")
+    state.editing_version_id = "otra"
+    state.undo_change(0)
+    assert state.dirty
+
+
+async def test_undoing_to_the_newly_saved_form_is_clean(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    state = _savable(monkeypatch)
+    state.set_welcome("Guardado")
+    await _save(state)
+    state.set_guided_question("¿Qué?")
+    state.undo_change(0)
+    assert state.welcome == "Guardado" and not state.dirty
+    state.undo_change(0)
+    assert state.dirty
 
 
 def _big_state() -> WhatsAppMenuState:

@@ -1971,7 +1971,16 @@ def remove_confirm_text(label: str) -> str:
 #: m-25434821: «Deshacer» of the editor (the button and Ctrl/Cmd+Z).
 UNDO_LABEL: Final = "Deshacer"
 UNDONE: Final = "Deshicimos tu último cambio."
-UNDO_STALE: Final = "Ya hiciste otro cambio después de mover esta respuesta."
+UNDONE_HINT: Final = "Tus clientes no ven los cambios hasta que publiques."
+UNDO_STALE: Final = (
+    "No la devolvimos a su lugar porque ya hiciste otro cambio después. Si quieres, muévela "
+    "de nuevo."
+)
+STEP_REMOVED: Final = "Quitamos el paso «{name}»."
+UNDO_STEP_STALE: Final = (
+    "No lo deshicimos porque ya hiciste otro cambio después. Toca «Deshacer» en la lista de "
+    "pasos hasta que vuelva el paso."
+)
 
 #: m-24955644: step 2's help, above the list.
 ANSWERS_DRAG_HELP: Final = (

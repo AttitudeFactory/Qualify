@@ -158,12 +158,12 @@ def test_drag_out_and_back_to_the_same_place_says_nothing() -> None:
     assert "Listo:" not in json.dumps(str(events), ensure_ascii=False)
 
 
-def test_deshacer_restores_the_order_as_an_unsaved_edit() -> None:
+def test_deshacer_restores_the_order_and_what_is_saved_is_not_pending() -> None:
     state = _state()
     start = _order(state)
     state.move_answer_to(_id(state, start[4]), 0)
     state.undo_change(0)
-    assert _order(state) == start and state.dirty
+    assert _order(state) == start and not state.dirty
     state.undo_change(0)  # one move: nothing more to undo
     assert _order(state) == start
 
