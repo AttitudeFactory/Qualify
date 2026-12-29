@@ -5,6 +5,7 @@ checks and saves in ONE zone, the one it opened with. The real provider and
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -14,12 +15,19 @@ from zoneinfo import ZoneInfo
 import pytest
 from qualify_api.planner.service import InvalidSchedule
 
-from . import planner_provider, planner_state
+from . import planner_drawer, planner_provider, planner_state
+from .auth_state import AuthState
 from .mentions_provider import DISPLAY_ZONE
 from .planner_provider import event_detail, load_week, reschedule_event, schedule_post, view_zone
 from .planner_state import MODE_RESCHEDULE, PlannerState
-from .planner_vm import now_slot
-from .test_planner_refresh_delta import Session, session, week  # noqa: F401 — fixtures
+from .planner_vm import ConnectionChoiceVM, now_slot
+from .test_planner_refresh_delta import (  # noqa: F401 — fixtures
+    Session,
+    _address,
+    _post,
+    session,
+    week,
+)
 from .test_waiting_counts import CONN, TENANT, _World
 
 BOGOTA, CARACAS, MONTEVIDEO = "America/Bogota", "America/Caracas", "America/Montevideo"
@@ -37,6 +45,8 @@ class _ZonedWorld(_World):
         monkeypatch.setattr(planner_provider, "view_zone", _REAL_VIEW_ZONE)
         monkeypatch.setattr(planner_provider, "tenant_timezone", lambda _t: self.zone)
         monkeypatch.setattr(planner_provider, "acting_user_id", lambda _t: UUID(int=7))
+        # the membership check of «Confirmar» is not what is under test
+        monkeypatch.setattr(planner_state, "acting_session", lambda _login: nullcontext())
         self.event_id = self.schedule(0)
         self.put(NIGHT)
 
@@ -75,7 +85,8 @@ def test_each_business_opens_in_its_zone_and_the_stored_instant_stays(
     assert data.monday_iso == monday and data.total_events == 1
     detail = event_detail(TENANT, str(world.event_id))
     assert (detail.local_date, detail.local_time, detail.tz_name) == (day, hour, zone)
-    assert detail.when_label.endswith(f"({zone})")
+    city = {BOGOTA: "Bogotá", CARACAS: "Caracas", MONTEVIDEO: "Montevideo"}[zone]
+    assert detail.when_label.endswith(f" · Hora de {city}")
     assert world.row == before
 
 
@@ -301,13 +312,141 @@ def test_the_form_checks_the_day_and_hour_on_its_own_clock() -> None:
 # -- the picker -----------------------------------------------------------------------------
 
 
-def test_picking_the_business_zone_clears_the_pick() -> None:
+async def test_picking_the_business_zone_is_dropped_by_the_load(
+    session: Session,  # noqa: F811
+) -> None:
+    await session.load()  # the business is in Caracas
+    async with session.state:
+        session.state.choose_tz(CARACAS)
+        assert session.state.view_tz == CARACAS and not session.state.other_zone_shown
+    await session.load()
+    assert session.state.view_tz == "" and not session.state.other_zone_shown
+
+
+async def test_a_pick_is_kept_when_the_business_zone_on_screen_is_stale(
+    session: Session,  # noqa: F811
+    week: dict[str, Any],  # noqa: F811
+) -> None:
+    await session.load()  # Caracas, until the country changes behind the tab
+    week["tenant_tz"] = BOGOTA
+    async with session.state:
+        session.state.choose_tz(CARACAS)
+    week["tz_name"] = CARACAS
+    await session.load()
+    assert session.state.view_tz == CARACAS and session.state.other_zone_shown
+
+
+def test_a_lone_suggestion_listed_below_is_hidden() -> None:
     state = PlannerState()
-    state.tenant_tz = BOGOTA
-    state.choose_tz(CARACAS)
-    assert state.view_tz == CARACAS
-    state.choose_tz(BOGOTA)
-    assert state.view_tz == ""
+    assert not state.tz_suggestions_shown  # nothing read yet
+    state.tenant_tz = state.tz_name = BOGOTA
+    assert not state.tz_suggestions_shown and state.tz_results[0].value == BOGOTA
+    state.tz_query = "bogota"
+    assert not state.tz_suggestions_shown
+    state.tz_query = "madrid"  # the search leaves the current zone out: it stays above
+    assert state.tz_suggestions_shown and [o.value for o in state.tz_suggestions] == [BOGOTA]
+    state.tz_query, state.tz_name = "", MONTEVIDEO
+    assert state.tz_suggestions_shown
+
+
+def test_the_drawer_says_whose_hour_it_is() -> None:
+    chip = str(planner_drawer._step_schedule())
+    assert chip.count('"Hora de "+') >= 2 and "form_tz_city" in chip
+
+
+# -- a tab open across the deploy ---------------------------------------------------------
+
+#: 9:00 a. m. in Caracas, 8:00 a. m. in Bogotá
+MORNING = datetime(2099, 7, 14, 13, 0, tzinfo=UTC)
+
+
+async def _old_tab(tab: Session, world: _ZonedWorld, spec: dict[str, Any]) -> Any:
+    """A tab as the version before the deploy left it: the week read in Caracas, and the
+    event's detail without its zone."""
+    world.put(MORNING)
+    spec.update(
+        connections=[ConnectionChoiceVM(id=str(CONN), label="@demo", platform="instagram")],
+        schedulable=[_post(100, post_id=str(world.posts[0].post_id))],
+    )
+    detail = event_detail(TENANT, str(world.event_id), CARACAS)
+    await tab.load()
+    async with tab.state:
+        auth = await tab.state.get_state(AuthState)
+        auth.session_tenant_id = auth._auth_user_id = str(TENANT)
+        tab.state.detail = replace(detail, tz_name="")
+    return detail
+
+
+async def _business_in_bogota_after_the_deploy(world: _ZonedWorld, spec: dict[str, Any]) -> None:
+    world.zone = BOGOTA
+    spec.update(tz_name=BOGOTA, tenant_tz=BOGOTA)
+
+
+async def test_a_move_left_with_back_and_reopened_keeps_its_instant(
+    session: Session,  # noqa: F811
+    week: dict[str, Any],  # noqa: F811
+    world: _ZonedWorld,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _old_tab(session, world, week)
+    async with session.state:
+        session.state.reschedule_from_detail()
+        session.state.leave_flow()
+        session.state._form_tz = ""  # the old version had no such field
+    await _business_in_bogota_after_the_deploy(world, week)
+    await session.load()
+    _address(monkeypatch, "reprogramar", 2, str(world.event_id))
+    async with session.state:
+        session.state.restore_flow()
+    assert session.state.form_open
+    await _submit(session)
+    assert world.row.scheduled_at == MORNING
+    assert session.state._form_tz == ""  # saved: the next form is in the zone on screen
+    async with session.state:
+        session.state._open_assign()
+    assert session.state.form_tz_city == "Bogotá"
+
+
+async def test_a_detail_open_while_the_week_changes_zone_moves_nothing(
+    session: Session,  # noqa: F811
+    week: dict[str, Any],  # noqa: F811
+    world: _ZonedWorld,
+) -> None:
+    await _old_tab(session, world, week)
+    async with session.state:
+        session.state.detail_open = True
+    await _business_in_bogota_after_the_deploy(world, week)
+    await session.refresh()
+    assert session.state.tz_name == BOGOTA
+    async with session.state:
+        session.state.reschedule_from_detail()
+    assert session.state.plan_items[0].time == "09:00"
+    await _submit(session)
+    assert world.row.scheduled_at == MORNING
+
+
+async def test_a_new_form_after_a_discarded_one_uses_the_zone_on_screen(
+    session: Session,  # noqa: F811
+    week: dict[str, Any],  # noqa: F811
+    world: _ZonedWorld,
+) -> None:
+    await _old_tab(session, world, week)
+    async with session.state:
+        session.state.reschedule_from_detail()
+        session.state.close_form()
+        session.state._form_tz = ""
+    await _business_in_bogota_after_the_deploy(world, week)
+    await session.load()
+    known = set(world.repo._rows)
+    async with session.state:
+        session.state._open_assign(
+            post_id=str(world.posts[0].post_id), day_iso="2099-07-15", hour=9
+        )
+    assert session.state.form_tz_city == "Bogotá"
+    await _submit(session)
+    (new,) = [row for key, row in world.repo._rows.items() if key not in known]
+    assert new.scheduled_at == datetime(2099, 7, 15, 14, 0, tzinfo=UTC)
+    assert world.row.scheduled_at == MORNING
 
 
 def test_the_other_zone_is_said_only_when_it_is_another() -> None:

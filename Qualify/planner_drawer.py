@@ -1541,9 +1541,9 @@ def _step_schedule() -> rx.Component:
             ),
             rx.box(
                 rx.icon("globe", size=12),
-                rx.text(PlannerState.form_tz_city, as_="span"),
+                rx.text("Hora de " + PlannerState.form_tz_city, as_="span"),
                 class_name="q-tz-chip",
-                title=PlannerState.form_tz_city,
+                title="Hora de " + PlannerState.form_tz_city,
             ),
             justify="between",
             align="center",

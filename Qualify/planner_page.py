@@ -1426,8 +1426,15 @@ def _timezone_filter() -> rx.Component:
             PlannerState.set_tz_query,
             "Buscar ciudad o país",
         ),
-        rx.text("Sugerencias", size="1", color=T.TEXT_MUTED, weight="medium"),
-        rx.vstack(rx.foreach(PlannerState.tz_suggestions, _tz_row), spacing="0", width="100%"),
+        rx.cond(
+            PlannerState.tz_suggestions_shown,
+            rx.fragment(
+                rx.text("Sugerencias", size="1", color=T.TEXT_MUTED, weight="medium"),
+                rx.vstack(
+                    rx.foreach(PlannerState.tz_suggestions, _tz_row), spacing="0", width="100%"
+                ),
+            ),
+        ),
         rx.text("Todas las zonas horarias", size="1", color=T.TEXT_MUTED, weight="medium"),
         rx.vstack(
             rx.foreach(PlannerState.tz_results, _tz_row),

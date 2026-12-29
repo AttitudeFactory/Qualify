@@ -117,6 +117,7 @@ from .planner_vm import (
     repeat_note,
     status_label,
     time_label_12h,
+    tz_option,
     week_label,
 )
 from .promotion_unpublished_provider import story_ad_offers
@@ -1270,7 +1271,10 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
         approved=post is not None and post.approval.value == "approved",
         status_label=s_label,
         status_tone=s_tone,
-        when_label=f"{date_label(local.date())} · {time_label_12h(local)} ({tz_name})",
+        when_label=(
+            f"{date_label(local.date())} · {time_label_12h(local)}"
+            f" · Hora de {tz_option(tz_name, event.scheduled_at).city}"
+        ),
         platform=platform,
         account_label=account,
         revision=event.revision,

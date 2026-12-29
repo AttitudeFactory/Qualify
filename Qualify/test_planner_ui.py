@@ -756,15 +756,15 @@ def test_san_juan_of_puerto_rico_names_its_country_once() -> None:
     assert (option.city, option.country) == ("San Juan, Puerto Rico", "")
 
 
-def test_choosing_the_business_zone_clears_the_override() -> None:
+def test_a_zone_pick_is_stored_as_chosen() -> None:
     state = _state()
     state.tenant_tz = "America/Bogota"
     state.choose_tz("Europe/Madrid")
     assert state.view_tz == "Europe/Madrid"
     state.choose_tz("America/Caracas")  # no longer anyone's default: a pick like any other
     assert state.view_tz == "America/Caracas"
-    state.choose_tz("America/Bogota")
-    assert state.view_tz == ""
+    state.choose_tz("America/Bogota")  # the business's own: the load drops it
+    assert state.view_tz == "America/Bogota" and not state.other_zone_shown
 
 
 @pytest.mark.parametrize("own", ["America/Bogota", "America/Caracas", "America/Montevideo"])

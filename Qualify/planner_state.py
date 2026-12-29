@@ -744,6 +744,15 @@ class PlannerState(rx.State):
             names.append(self.tz_name)
         return [tz_option(name, datetime.now(UTC)) for name in names]
 
+    @rx.var
+    def tz_suggestions_shown(self) -> bool:
+        """A lone suggestion that «Todas las zonas horarias» also lists would be the same
+        row twice: hidden. A search that leaves it out keeps it here."""
+        suggested = [canonical_tz(o.value) for o in self.tz_suggestions]
+        if len(suggested) != 1:
+            return bool(suggested)
+        return suggested[0] not in {canonical_tz(o.value) for o in self.tz_results}
+
     # -- tags -----------------------------------------------------------------
 
     @rx.var
@@ -1100,8 +1109,12 @@ class PlannerState(rx.State):
             _set_if_changed(self, "today_iso", data.today_iso)
             _set_if_changed(self, "week_label", data.week_label)
             _set_if_changed(self, "month_label", data.month_label)
-            if self.form_open and not self._form_tz:  # a form kept from before this field
+            # A tab from before the form kept its zone: what is filled in (open, or left
+            # with «Atrás») and the loaded detail have their hours in the zone replaced now.
+            if not self._form_tz and (self.form_open or self.plan_items):
                 self._form_tz = self.tz_name or data.tz_name
+            if self.detail.event_id and not self.detail.tz_name and self.tz_name:
+                self.detail = replace(self.detail, tz_name=self.tz_name)
             _set_if_changed(self, "tz_name", data.tz_name)
             # The business's own zone (or no zone at all) is no pick: an old session's
             # override is dropped — unless another was picked while this week was read.
@@ -1330,8 +1343,9 @@ class PlannerState(rx.State):
 
     @rx.event
     def choose_tz(self, value: str):
-        own = bool(self.tenant_tz) and same_zone(value, self.tenant_tz)
-        self.view_tz = "" if own else value
+        # Stored as picked: `tenant_tz` may be stale here, and `_load_week` drops a pick
+        # that turns out to be the business's own zone.
+        self.view_tz = value
         self.tz_query = ""
         return PlannerState.load
 
@@ -2552,6 +2566,7 @@ class PlannerState(rx.State):
         self.form_open = False
         self.flow_ready = False
         self.plan_items = []
+        self._form_tz = ""
         # Close the drawer's own history entries first, so «atrás» never reopens it empty.
         href = story_ad_href(post_id, self.week_return_query)
         return [rx.call_script(close_flow_then_go_script(flow, href))]
@@ -2790,6 +2805,7 @@ class PlannerState(rx.State):
             # Spent: kept, it is resent every tick and «Adelante» (or «Atrás», if the pop never
             # ran) shows it again; with no event id, a move's address reads the event afresh.
             self.plan_items = []
+            self._form_tz = ""
             self.form_event_id = ""
             self.form_goals = []
             self.form_reached = STEP_POST

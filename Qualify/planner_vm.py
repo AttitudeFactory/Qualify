@@ -1603,7 +1603,7 @@ class EventDetailVM:
     approved: bool = False
     status_label: str = ""
     status_tone: str = "neutral"
-    when_label: str = ""  # "Lun 28 sep · 3:00 p. m. (America/Bogota)"
+    when_label: str = ""  # "Lun 28 sep · 3:00 p. m. · Hora de Bogotá"
     platform: str = ""
     account_label: str = ""
     revision: int = 0
