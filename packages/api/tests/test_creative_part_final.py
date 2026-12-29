@@ -34,6 +34,7 @@ from qualify_api.creative.part_final import (
     JOIN_FINAL_PENDING,
     NOT_READY,
     STALE,
+    JoinOutcome,
     approval_problem,
     final_parts,
     join_final,
@@ -148,6 +149,7 @@ class FinalJoins:
     def __init__(self, snapshot: PartsToJoin) -> None:
         self.snapshot = snapshot
         self.failed: list[str] = []
+        self.parts_changed = False
 
     def read(self, *, tenant_id: UUID, parent_id: UUID) -> PartsToJoin | None:
         return self.snapshot if parent_id == self.snapshot.parent_id else None
@@ -155,8 +157,11 @@ class FinalJoins:
     def save_final(self, **_: Any) -> bool:
         return True
 
-    def fail_final(self, *, tenant_id: UUID, parent_id: UUID, error: str) -> bool:
+    def fail_final(
+        self, *, tenant_id: UUID, parent_id: UUID, error: str, parts_changed: bool = False
+    ) -> bool:
         self.failed.append(error)
+        self.parts_changed = parts_changed
         return True
 
 
@@ -377,7 +382,7 @@ def test_the_final_join_reads_the_raw_finals_at_1080p_and_lays_the_logo_once() -
     store = Store({**_raw_files(*parts), LOGO_KEY: _logo_png()})
     joiner = Joiner()
 
-    write = join_final(store, FinalJoins(snapshot), TENANT, PARENT, joiner=joiner)
+    write = join_final(store, FinalJoins(snapshot), TENANT, PARENT, joiner=joiner).write
 
     assert write is not None and len(joiner.calls) == 1
     assert joiner.overlays[0] is not None  # one overlay over the whole video
@@ -397,7 +402,7 @@ def test_the_final_join_reads_the_raw_finals_at_1080p_and_lays_the_logo_once() -
     ]
 
     # the same final again: the kept file is reused, never encoded twice
-    again = join_final(store, FinalJoins(snapshot), TENANT, PARENT, joiner=joiner)
+    again = join_final(store, FinalJoins(snapshot), TENANT, PARENT, joiner=joiner).write
     assert again is not None and again.object_key == write.object_key and len(joiner.calls) == 1
     assert again.params["draft"]["final_sha256"] == block["final_sha256"]
 
@@ -406,14 +411,19 @@ def test_nothing_is_joined_before_the_approval_or_once_the_final_is_made() -> No
     parts = (_final(1), _final(2))
     store, joiner = Store(_raw_files(*parts)), Joiner()
     not_approved = _snapshot(*parts)
-    assert join_final(store, FinalJoins(not_approved), TENANT, PARENT, joiner=joiner) is None
+    result = join_final(store, FinalJoins(not_approved), TENANT, PARENT, joiner=joiner)
+    assert result.outcome == JoinOutcome.MOVED_ON
     made = _approved(not_approved)
     made = replace(made, joined_block={**made.joined_block, "status": "final_ready"})
-    assert join_final(store, FinalJoins(made), TENANT, PARENT, joiner=joiner) is None
+    result = join_final(store, FinalJoins(made), TENANT, PARENT, joiner=joiner)
+    assert result.outcome == JoinOutcome.MOVED_ON
     # parts that are not the approved versions never become a final
     other = _approved(not_approved)
     other = replace(other, joined_block={**other.joined_block, "approved_fingerprint": "zz"})
-    assert join_final(store, FinalJoins(other), TENANT, PARENT, joiner=joiner) is None
+    refused = FinalJoins(other)
+    result = join_final(store, refused, TENANT, PARENT, joiner=joiner)
+    assert result.outcome == JoinOutcome.FAILED and result.write is None
+    assert refused.failed == [part_final.JOIN_PARTS_CHANGED_TEXT] and refused.parts_changed
     assert joiner.calls == []
 
 
@@ -422,7 +432,8 @@ def test_an_undecodable_raw_final_fails_the_join_for_good_and_an_io_error_retrie
     snapshot = _approved(_snapshot(*parts))
     joins = FinalJoins(snapshot)
     store = Store(_raw_files(*parts))
-    assert join_final(store, joins, TENANT, PARENT, joiner=Joiner(JoinError("bad data"))) is None
+    result = join_final(store, joins, TENANT, PARENT, joiner=Joiner(JoinError("bad data")))
+    assert result.outcome == JoinOutcome.FAILED
     assert joins.failed == [part_final.JOIN_FINAL_FAILED_TEXT]
 
     error = JoinError("disk full")
@@ -432,8 +443,48 @@ def test_an_undecodable_raw_final_fails_the_join_for_good_and_an_io_error_retrie
 
     gone = FinalJoins(snapshot)
     missing = Store({str(part_final.raw_key(parts[0])): b"raw-1"})
-    assert join_final(missing, gone, TENANT, PARENT, joiner=Joiner()) is None
+    assert join_final(missing, gone, TENANT, PARENT, joiner=Joiner()).write is None
     assert gone.failed == [part_final.JOIN_FINAL_FAILED_TEXT]
+
+
+def _recipe(parts: tuple[PartPreview, ...]) -> dict[str, Any]:
+    """`params.join` of the joined preview of `parts`, as far as `approved_recipe` reads."""
+    return {
+        "parts": [
+            {
+                "draft_id": str(p.draft_id),
+                "part_index": p.part_index,
+                "version_id": str(p.version_id),
+                "object_key": p.object_key,
+                "joined_key": p.join_source,
+                "start_s": 0.0,
+                "end_s": 3.5,
+            }
+            for p in parts
+        ]
+    }
+
+
+def test_the_approved_recipe_is_read_only_when_everything_is_what_was_approved() -> None:
+    parts = (_final(1), _final(2))
+    snapshot = replace(_approved(_snapshot(*parts)), joined_recipe=_recipe(parts))
+    recipe = part_final.approved_recipe(snapshot, parts)
+    assert recipe is not None
+    assert recipe.spans == ((0.0, 3.5), (0.0, 3.5)) and recipe.transitions == (None, None)
+
+    for name, value in (
+        ("version_id", str(uuid4())),
+        ("joined_key", "t/other.mp4"),
+        ("object_key", None),
+        ("start_s", None),
+        ("end_s", 0.0),
+    ):
+        changed = _recipe(parts)
+        changed["parts"][1][name] = value
+        assert part_final.approved_recipe(replace(snapshot, joined_recipe=changed), parts) is None
+    fewer = {"parts": _recipe(parts)["parts"][:1]}
+    for other in (None, {}, fewer, {**_recipe(parts), "transitions": [None]}):
+        assert part_final.approved_recipe(replace(snapshot, joined_recipe=other), parts) is None
 
 
 def test_the_real_final_join_lays_the_logo_on_every_frame(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
@@ -451,8 +502,8 @@ def test_the_real_final_join_lays_the_logo_on_every_frame(tmp_path: Path, monkey
     shown["approved_fingerprint"] = shown["fingerprint"]
     branded = replace(plain, joined_block=shown, joined_fingerprint=shown["fingerprint"])
     store_a, store_b = Store(files), Store({**files, LOGO_KEY: _logo_png()})
-    a = join_final(store_a, FinalJoins(plain), TENANT, PARENT)
-    b = join_final(store_b, FinalJoins(branded), TENANT, PARENT)
+    a = join_final(store_a, FinalJoins(plain), TENANT, PARENT).write
+    b = join_final(store_b, FinalJoins(branded), TENANT, PARENT).write
     assert a is not None and b is not None
     frames_a = _frames(store_a.files[a.object_key], tmp_path)
     frames_b = _frames(store_b.files[b.object_key], tmp_path)
@@ -528,7 +579,8 @@ def test_the_final_join_with_a_crashed_child_retries_and_never_fails_the_row() -
         join_final(Store(_raw_files(*parts)), joins, TENANT, PARENT, joiner=crashing)
     assert joins.failed == []
     # and a typed parts error in the child is the existing permanent path
-    assert join_final(Store(_raw_files(*parts)), joins, TENANT, PARENT) is None
+    result = join_final(Store(_raw_files(*parts)), joins, TENANT, PARENT)
+    assert result.outcome == JoinOutcome.FAILED
     assert joins.failed == [part_final.JOIN_FINAL_FAILED_TEXT]  # "raw-1" is no video
 
 
@@ -649,7 +701,7 @@ def test_the_final_join_keeps_each_segment_and_a_retry_encodes_only_the_missing(
     assert not any(k.endswith(".mp4") and "raw" in k for k in kept)
     write = join_final(
         store, FinalJoins(snapshot), TENANT, PARENT, segmenter=segmenter, concat=concat
-    )
+    ).write
     assert write is not None
     assert encoded == [b"raw-1", b"raw-2", b"raw-3", b"raw-3"]  # 1 and 2 never again
     assert store.files[write.object_key] == b"seg:raw-1|seg:raw-2|seg:raw-3"
@@ -851,7 +903,8 @@ def test_a_child_killed_three_times_fails_the_join_instead_of_looping() -> None:
         with pytest.raises(JoinError):  # retried by the next pass
             join_final(store, joins, TENANT, PARENT, segmenter=killed)
         assert joins.failed == []
-    assert join_final(store, joins, TENANT, PARENT, segmenter=killed) is None
+    result = join_final(store, joins, TENANT, PARENT, segmenter=killed)
+    assert result.outcome == JoinOutcome.FAILED
     assert joins.failed == [part_final.JOIN_FINAL_FAILED_TEXT]
 
 

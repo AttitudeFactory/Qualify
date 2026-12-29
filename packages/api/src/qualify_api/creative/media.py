@@ -267,6 +267,7 @@ from .voice_access import (
 if TYPE_CHECKING:
     from qualify_creative.video.cut import CutWindow
 
+    from .part_final import JoinResult
     from .part_join import PartJoinStore
 
 logger = logging.getLogger(__name__)
@@ -2697,10 +2698,10 @@ class MediaProducer:
             return False
         return self._part_joins.save(tenant_id=tenant_id, parent_id=parent_id, write=write)
 
-    def join_final(self, tenant_id: UUID, parent_id: UUID) -> MediaWrite | None:
+    def join_final(self, tenant_id: UUID, parent_id: UUID) -> JoinResult | None:
         """VE-10b: the 1080p final of an approved video by parts, joined from its parts'
-        kept raw finals with the logo once, already in R2 — or None (a part's final
-        still on its way, or made already). Cost 0, no vendor (`part_final.join_final`)."""
+        kept raw finals with the logo once, already in R2 — its outcome and the write
+        (`part_final.join_final`, cost 0, no vendor); None: nothing here can join."""
         if self._part_joins is None:
             return None
         from qualify_api.creative.part_final import join_final  # noqa: PLC0415

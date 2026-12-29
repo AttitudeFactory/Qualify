@@ -33,6 +33,7 @@ from PIL import Image
 from qualify_creative.schemas import CopyPayload
 from qualify_creative.video.join import JoinedVideo, JoinError, JoinSegment
 from qualify_shared.db.admin import admin_session
+from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
@@ -41,6 +42,7 @@ from qualify_api.creative.creations import NotEnoughCreations, PostgresCreations
 from qualify_api.creative.draft_mode import draft_pending
 from qualify_api.creative.final_review import FinalIdentity, confirm_final
 from qualify_api.creative.fsm import APPROVED, GENERATED
+from qualify_api.creative.idle_joins import MAX_REOPENS, reopen_idle_joins
 from qualify_api.creative.media import FinalOutcome
 from qualify_api.creative.part_final import (
     JOIN_FINAL_PENDING,
@@ -754,8 +756,6 @@ def test_another_version_is_refused_while_the_parts_final_is_being_made_db(world
     _, parts, _, tenant, brand, user, parent, ids = world
     _approve(world)
     left = _seconds_left(brand, tenant)
-    from qualify_shared.db.creative_worker import creative_worker_session
-
     from qualify_api.creative import job_queue as q
 
     job = _scalar(
@@ -1055,3 +1055,151 @@ def test_a_new_text_of_the_video_leaves_its_parts_finals_in_the_queue_db(world) 
     assert _final_jobs(tenant, ids) == jobs
     for child in ids:
         _worker_accepts({"tenant": tenant, "content": service}, child)
+
+
+# ---------------------------------------------------------------------------
+# m-25434911: a video whose parts are all made never waits forever
+
+
+def _trims_changed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A deploy between approving and joining changes what a part keeps."""
+    monkeypatch.setattr(part_final, "part_span", lambda params: (0.25, 3.25))
+
+
+def _spans(entries: list[dict[str, Any]]) -> list[tuple[float, float | None]]:
+    return [(entry["start_s"], entry["end_s"]) for entry in entries]
+
+
+def _leave_idle(tenant: UUID, parent: UUID) -> None:
+    """The final join's run is done with nothing saved: how a stuck video looks."""
+    with tenant_session(tenant) as session:
+        session.execute(
+            text(
+                "UPDATE creative_pipeline_runs SET prepared_version=dirty_version "
+                "WHERE draft_id=:p AND phase='join_final'"
+            ),
+            {"p": parent},
+        )
+
+
+def test_trims_changed_after_approval_joins_with_the_approved_ones_db(
+    world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, _, media, tenant, brand, _, parent, ids = world
+    preview = _join_row(tenant, parent).params["join"]["parts"]
+    _approve(world)
+    _worker_pass(world[0], tenant)  # the parts' finals
+    left, paid = _seconds_left(brand, tenant), list(media.finals)
+    _trims_changed(monkeypatch)
+    _worker_pass(world[0], tenant)
+    row = _join_row(tenant, parent)
+    assert row.params["draft"]["status"] == "final_ready"
+    assert _spans(row.params["join_final"]["parts"]) == _spans(preview)
+    assert row.params["join_final"]["spans_from"] == "approved_preview"
+    assert _seconds_left(brand, tenant) == left and media.finals == paid
+    assert sorted(paid) == sorted(ids)
+
+
+def test_a_join_failed_before_the_deploy_is_retried_with_the_approved_trims_db(
+    world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, _, media, tenant, brand, _, parent, _ = world
+    _approve(world)
+    media.segments.error = JoinError("the raw part cannot be decoded")
+    _finals_and_join(world)
+    assert _join_row(tenant, parent).params["draft"]["status"] == "failed"
+    left, paid = _seconds_left(brand, tenant), list(media.finals)
+    media.segments.error = None
+    _trims_changed(monkeypatch)
+    service.retry_final(tenant_id=tenant, draft_id=parent)
+    _worker_pass(service, tenant)
+    assert _join_row(tenant, parent).params["draft"]["status"] == "final_ready"
+    assert _seconds_left(brand, tenant) == left and media.finals == paid
+
+
+@pytest.mark.parametrize("change", ["file", "version", "no_record"])
+def test_parts_that_are_not_the_approved_ones_fail_with_a_way_out_db(
+    world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+) -> None:
+    service, _, media, tenant, brand, _, parent, ids = world
+    _approve(world)
+    _worker_pass(service, tenant)  # the parts' finals
+    left, paid = _seconds_left(brand, tenant), list(media.finals)
+    if change == "file":
+        with tenant_session(tenant) as session:
+            session.execute(
+                text(
+                    "UPDATE image_assets SET object_key = object_key || '.other' "
+                    "WHERE draft_id=:d AND media_type='video'"
+                ),
+                {"d": ids[1]},
+            )
+    else:
+        _trims_changed(monkeypatch)
+        sql = (
+            "UPDATE image_assets SET params = params - 'join' WHERE id=:a"
+            if change == "no_record"
+            else "UPDATE image_assets SET params = jsonb_set(params, '{join,parts,1,version_id}', "
+            "to_jsonb(CAST(gen_random_uuid() AS text))) WHERE id=:a"
+        )
+        asset = _join_row(tenant, parent).id
+        with tenant_session(tenant) as session:
+            session.execute(text(sql), {"a": asset})
+    _worker_pass(service, tenant)
+    block = _join_row(tenant, parent).params["draft"]
+    assert block["status"] == "failed" and block["join_parts_changed"] is True
+    assert block["error"] == part_final.JOIN_PARTS_CHANGED_TEXT
+    assert media.segments.calls == [] and media.finals == paid
+    assert _seconds_left(brand, tenant) == left
+
+
+def test_an_idle_final_join_is_reopened_once_and_the_video_comes_out_db(world) -> None:  # noqa: ANN001
+    service, _, media, tenant, brand, _, parent, _ = world
+    _approve(world)
+    _worker_pass(service, tenant)  # the parts' finals
+    _leave_idle(tenant, parent)
+    _worker_pass(service, tenant)
+    assert _join_row(tenant, parent).params["draft"]["status"] == JOIN_FINAL_PENDING  # stuck
+    left, paid = _seconds_left(brand, tenant), list(media.finals)
+    # what the worker's own role can read is enough to find the business
+    with creative_worker_session() as session:
+        found = session.scalars(text("SELECT DISTINCT tenant_id FROM creative_jobs")).all()
+    assert tenant in found
+    # another business sees nothing of it (RLS)
+    assert reopen_idle_joins((uuid4(),)) == 0
+    assert reopen_idle_joins((tenant,)) == 1
+    assert reopen_idle_joins((tenant,)) == 0  # its run has work: nothing more
+    assert _join_row(tenant, parent).params["draft"]["join_reopens"] == 1
+    _worker_pass(service, tenant)
+    block = _join_row(tenant, parent).params["draft"]
+    assert block["status"] == "final_ready" and "join_reopens" not in block
+    assert reopen_idle_joins((tenant,)) == 0
+    assert _seconds_left(brand, tenant) == left and media.finals == paid
+
+
+def test_a_final_join_that_stays_idle_fails_after_three_reopens_db(world) -> None:  # noqa: ANN001
+    service, _, media, tenant, brand, _, parent, _ = world
+    _approve(world)
+    _worker_pass(service, tenant)  # the parts' finals
+    left = _seconds_left(brand, tenant)
+    for _ in range(MAX_REOPENS):
+        _leave_idle(tenant, parent)
+        assert reopen_idle_joins((tenant,)) == 1
+    _leave_idle(tenant, parent)
+    assert reopen_idle_joins((tenant,)) == 0
+    block = _join_row(tenant, parent).params["draft"]
+    assert block["status"] == "failed" and block["error"] == part_final.JOIN_FINAL_FAILED_TEXT
+    assert reopen_idle_joins((tenant,)) == 0
+    assert media.segments.calls == [] and _seconds_left(brand, tenant) == left
+
+
+def test_a_part_still_on_its_way_is_left_alone_db(world) -> None:  # noqa: ANN001
+    tenant, parent = world[3], world[6]
+    _approve(world)  # the finals wait for tonight
+    before = _join_row(tenant, parent).params
+    assert reopen_idle_joins((tenant,)) == 0
+    assert _join_row(tenant, parent).params == before

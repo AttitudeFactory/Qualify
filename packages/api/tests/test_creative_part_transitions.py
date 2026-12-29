@@ -207,7 +207,7 @@ def test_the_final_puts_the_transition_between_the_two_parts_segments() -> None:
         segmenter=segmenter,
         concat=concat,
         transitioner=transitioner,
-    )
+    ).write
     assert write is not None
     assert calls == [
         ("segment", b"raw-1", {"fade_in": False, "fade_out": False, "drop_tail": 12,
@@ -252,7 +252,7 @@ def test_a_final_with_only_cuts_calls_the_segmenter_as_before() -> None:
         segmenter=segmenter,
         concat=concat,
         transitioner=transitioner,
-    )
+    ).write
     assert write is not None and "transitions" not in write.params["join_final"]
     assert [set(o) for o in seen] == [{"fade_in", "fade_out", "size", "overlay"}] * 2
 
