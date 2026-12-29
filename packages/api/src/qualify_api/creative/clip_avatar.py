@@ -103,6 +103,8 @@ from qualify_api.creative.heavy_video import LocalVideoWait
 from qualify_api.creative.pieces import top_level_piece
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
     from qualify_api.creative.final_video import PreviewUse
 
 logger = logging.getLogger(__name__)
@@ -703,6 +705,49 @@ def _block_kind(kind: str) -> str:
     return "presenter" if kind == ContentKind.AVATAR_VIDEO.value else "animated"
 
 
+def _taken_out(session: Session, blocks: Sequence[Any]) -> set[UUID]:
+    """m-25389196: of the made blocks (`id`, `clip_id`), those an earlier video of their
+    Clip played and its recipe no longer does. One statement over all of them, each table
+    read once: `image_assets` has no index on `draft_id`."""
+    from sqlalchemy import text  # noqa: PLC0415
+
+    rows = session.execute(
+        text("""
+        SELECT 'file' AS source, f.draft_id AS owner, f.object_key AS key
+        FROM image_assets f
+        WHERE f.draft_id = ANY(CAST(:blocks AS uuid[])) AND f.object_key IS NOT NULL
+        UNION ALL
+        SELECT 'laid', v.draft_id, s->>'key' FROM image_assets v
+        CROSS JOIN LATERAL jsonb_array_elements(
+            CASE WHEN jsonb_typeof(v.params->'local'->'segments') = 'array'
+                 THEN v.params->'local'->'segments' ELSE '[]'::jsonb END) s
+        WHERE v.draft_id = ANY(CAST(:clips AS uuid[]))
+        UNION ALL
+        SELECT 'recipe', p.id, s->>'key' FROM content_drafts p
+        JOIN content_briefs pb ON pb.id = p.brief_id
+        CROSS JOIN LATERAL jsonb_array_elements(
+            CASE WHEN jsonb_typeof(pb.media->'segments') = 'array'
+                 THEN pb.media->'segments' ELSE '[]'::jsonb END) s
+        WHERE p.id = ANY(CAST(:clips AS uuid[]))
+    """),
+        {
+            "blocks": [block.id for block in blocks],
+            "clips": list({block.clip_id for block in blocks}),
+        },
+    ).all()
+    keys: dict[tuple[str, UUID], set[str]] = {}
+    for row in rows:
+        keys.setdefault((row.source, row.owner), set()).add(row.key)
+    out: set[UUID] = set()
+    for block in blocks:
+        files = keys.get(("file", block.id), set())
+        if files & keys.get(("laid", block.clip_id), set()) and not files & keys.get(
+            ("recipe", block.clip_id), set()
+        ):
+            out.add(block.id)
+    return out
+
+
 class PostgresClipAvatarStore:
     """The blocks as Postgres keeps them — every read through `tenant_session` (RLS)."""
 
@@ -788,7 +833,8 @@ class PostgresClipAvatarStore:
         with tenant_session(tenant_id) as session:
             rows = session.execute(
                 text(f"""
-                SELECT COALESCE(b.media->>'own_script', '') AS script
+                SELECT d.id, d.status, p.id AS clip_id,
+                       COALESCE(b.media->>'own_script', '') AS script
                 FROM content_drafts d
                 JOIN content_briefs b ON b.id = d.brief_id
                 JOIN content_drafts p ON p.tenant_id = d.tenant_id AND p.id = d.parent_draft_id
@@ -799,27 +845,14 @@ class PostgresClipAvatarStore:
                   AND p.media_purged_at IS NULL AND d.media_purged_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM creation_charges c
                                   WHERE c.draft_id = d.id AND {paid_video_row_sql("c")})
-                  AND NOT (d.status <> 'drafting'
-                      -- an earlier video of the Clip played it ...
-                      AND EXISTS (SELECT 1 FROM image_assets v
-                          CROSS JOIN LATERAL jsonb_array_elements(
-                              CASE WHEN jsonb_typeof(v.params->'local'->'segments') = 'array'
-                                   THEN v.params->'local'->'segments' ELSE '[]'::jsonb END) s
-                          JOIN image_assets f
-                            ON f.draft_id = d.id AND f.object_key = s->>'key'
-                          WHERE v.draft_id = p.id)
-                      -- ... and its recipe now does not
-                      AND NOT EXISTS (SELECT 1 FROM content_briefs pb
-                          CROSS JOIN LATERAL jsonb_array_elements(
-                              CASE WHEN jsonb_typeof(pb.media->'segments') = 'array'
-                                   THEN pb.media->'segments' ELSE '[]'::jsonb END) s
-                          JOIN image_assets f
-                            ON f.draft_id = d.id AND f.object_key = s->>'key'
-                          WHERE pb.id = p.brief_id))
             """),
                 {"brand": brand_id},
             ).all()
-        return len(rows), sum(script_seconds(str(row.script)) for row in rows)
+            # one being made holds whatever the video plays
+            made = [row for row in rows if row.status != "drafting"]
+            out = _taken_out(session, made) if made else set()
+        held = [row for row in rows if row.id not in out]
+        return len(held), sum(script_seconds(str(row.script)) for row in held)
 
     def blocks_made_today(self, *, tenant_id: UUID) -> int:
         """The business's avatar ATTEMPTS started today (its own day, `tenants.timezone`,

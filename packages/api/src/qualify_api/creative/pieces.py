@@ -72,7 +72,7 @@ def unplayed_parts_sql(
     return f"""SELECT uc.id FROM content_drafts uc
         JOIN content_briefs ub ON ub.id = uc.brief_id
           AND ub.kind = 'clip' AND jsonb_typeof(ub.media->'part') = 'object'
-        JOIN content_drafts up ON up.id = uc.parent_draft_id AND up.tenant_id = uc.tenant_id
+        JOIN content_drafts up ON up.id = uc.parent_draft_id
         JOIN content_briefs upb ON upb.id = {brief}
         JOIN image_assets us ON us.draft_id = up.id AND us.media_type = 'video'
           AND (us.version_id IS NULL OR us.version_id = {version})
@@ -87,6 +87,13 @@ def unplayed_parts_sql(
               CONCAT('/generated/', CAST(uc.id AS text), '/')) > 0)"""
 
 
+#: m-25389196: narrows `unplayed_parts_sql` to the parts a `failed` final could warn of
+#: (any version: a superset of the ones `final_failed_piece` reads). The rule reads the
+#: files of every part it is given, so Inicio gives it these alone.
+PARTS_WITH_A_FAILED_FINAL = """uc.id IN (SELECT ff.draft_id FROM image_assets ff
+    WHERE ff.media_type = 'video' AND ff.params->'draft'->>'status' = 'failed')"""
+
+
 def final_failed_piece(alias: str) -> str:
     """m-25406906: the SQL condition of an approved piece whose video final failed — the ONE
     rule behind Inicio's count and the list its notice opens. `alias` is the outer
@@ -97,6 +104,7 @@ def final_failed_piece(alias: str) -> str:
     `failed` final — never a part its Clip no longer plays (`unplayed_parts_sql`). A
     final half-made or never ordered does not count."""
     d = alias
+    unplayed = unplayed_parts_sql(f"uc.status = 'approved' AND {PARTS_WITH_A_FAILED_FINAL}")
     # Nothing inside the subqueries names the outer row, so each runs once per query and
     # not once per piece: `image_assets` has no index on `draft_id`.
     return f"""{d}.status = 'approved' AND {top_level_piece(d)} AND
@@ -111,7 +119,7 @@ def final_failed_piece(alias: str) -> str:
                       JOIN content_briefs fb ON fb.id = fc.brief_id
                       JOIN image_assets fp ON fp.draft_id = fc.id
                       WHERE fc.status = 'approved' AND fc.part_removed_at IS NULL
-                        AND fc.id NOT IN ({unplayed_parts_sql("uc.status = 'approved'")})
+                        AND fc.id NOT IN ({unplayed})
                         AND (fb.kind = 'character_scene'
                           OR fb.kind = 'clip' AND fb.media->>'part' IS NOT NULL)
                         AND (fp.version_id IS NULL OR fp.version_id = fc.active_version_id)

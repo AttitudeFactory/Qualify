@@ -15,24 +15,26 @@ from uuid import UUID
 import pytest
 from qualify_creative.schemas import SourceSegment, VideoPartPlan
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import text
+from sqlalchemy import event, text
+from sqlalchemy.engine import Engine
 
 from qualify_api.creative import clip_avatar as ca
 from qualify_api.creative import clip_final as cf
 from qualify_api.creative.clip_approved_edit import ClipApprovedEdit
 from qualify_api.creative.clip_copy import _refuse_unsupported
-from qualify_api.creative.creations import NotEnoughCreations
+from qualify_api.creative.creations import NotEnoughCreations, paid_video_row_sql
 from qualify_api.creative.failed_final_discard import failed_final_discardable
 from qualify_api.creative.final_orders import _release_expired
 from qualify_api.creative.final_retries import retry_final_asset
 from qualify_api.creative.media import MediaOutcome
-from qualify_api.creative.pieces import final_failed_piece
+from qualify_api.creative.pieces import PARTS_WITH_A_FAILED_FINAL, final_failed_piece
 from qualify_api.creative.video_pipeline.recipe import CLIP_BLOCK_TRANSITIONS_SWITCH
 
 from .test_clip_ai_parts_db import _avatar, _clip, _world
 from .test_clip_edit_save_db import _approve, _brief, _laid, _new_version_made, _save
 from .test_clip_mixed_db import (
     _assembled,
+    _avatar_made,
     _drain_month_to,
     _final_jobs,
     _key,
@@ -42,7 +44,7 @@ from .test_clip_mixed_db import (
 pytestmark = pytest.mark.db
 
 
-def _made_three(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+def _made_three(monkeypatch: pytest.MonkeyPatch, avatars: tuple[int, ...] = (1,)) -> dict[str, Any]:
     """A mixed Clip with the owner's stretch, an avatar and three AI parts, assembled."""
     monkeypatch.setenv(ca.PRESENTER_SWITCH, "on")
     monkeypatch.setenv(CLIP_BLOCK_TRANSITIONS_SWITCH, "on")
@@ -69,10 +71,12 @@ def _made_three(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         brand_id=brand,
         user_id=world["user"],
         brief=base.model_copy(update={"media": media}),
-        avatar_blocks=(_avatar(at=1),),
+        avatar_blocks=tuple(_avatar(at=at) for at in avatars),
     )
     content = world["service"]._content  # noqa: SLF001
     world = {**world, "made": made, "content": content, "repo": content.repository}
+    for block in made.block_ids[1:]:  # `_assembled` makes the first one alone
+        _avatar_made(world, block)
     _assembled(world)
     _laid(world)
     return world
@@ -725,3 +729,151 @@ def test_the_copy_of_an_approved_clip_needs_no_1080p_of_a_part_taken_out(
     assert [p.draft_id for p in family.parts] == [first, second]
     assert third in family.retired_part_ids
     _refuse_unsupported(family)  # no «a part's 1080p is not ready»
+
+
+def _old_warning(alias: str) -> str:
+    """`final_failed_piece` before it narrowed the parts it reads: the oracle."""
+    new = final_failed_piece(alias)
+    old = new.replace(f" AND {PARTS_WITH_A_FAILED_FINAL}", "")
+    assert old != new
+    return old
+
+
+def _waiting_on_finals(
+    monkeypatch: pytest.MonkeyPatch, *, taken_out: bool, failed: bool, no_version: bool = False
+) -> dict[str, Any]:
+    """An approved Clip waiting on its 1080p, its third part approved."""
+    world = _made_three(monkeypatch)
+    tenant, made, content = world["tenant"], world["made"], world["content"]
+    third = made.part_ids[2]
+    _approve(world)
+    content.reject(tenant_id=tenant, draft_id=made.clip_id, reason="otra", user_id=world["user"])
+    if taken_out:
+        _without(world, third)
+    _sql(
+        tenant,
+        "UPDATE content_drafts SET status = 'approved' WHERE id IN (:c, :d)",
+        c=made.clip_id,
+        d=third,
+    )
+    _sql(
+        tenant,
+        "UPDATE image_assets SET params = jsonb_set(COALESCE(params, '{}'::jsonb), '{draft}', "
+        "jsonb_build_object('finish', 'clip_final', 'status', 'clip_final_pending')) "
+        "WHERE draft_id = :c AND version_id IS NOT DISTINCT FROM "
+        "(SELECT active_version_id FROM content_drafts WHERE id = :c)",
+        c=made.clip_id,
+    )
+    if failed:
+        _fail_final(world, third)
+    if no_version:
+        # the video on screen and the Clip lose the version, the earlier ones keep theirs
+        _sql(
+            tenant,
+            "UPDATE image_assets SET version_id = NULL WHERE draft_id = :c AND version_id = "
+            "(SELECT active_version_id FROM content_drafts WHERE id = :c)",
+            c=made.clip_id,
+        )
+        _sql(
+            tenant,
+            "UPDATE content_drafts SET active_version_id = NULL WHERE id = :c",
+            c=made.clip_id,
+        )
+    return world
+
+
+def _ids(tenant: UUID, condition: str) -> list[UUID]:
+    with tenant_session(tenant) as session:
+        return list(
+            session.scalars(text(f"SELECT d.id FROM content_drafts d WHERE {condition} ORDER BY 1"))
+        )
+
+
+def test_inicio_reads_the_same_rows_with_the_parts_narrowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cases = [
+        ({"taken_out": False, "failed": True}, True),
+        ({"taken_out": True, "failed": True}, False),
+        ({"taken_out": False, "failed": False}, False),
+        ({"taken_out": True, "failed": False}, False),
+        ({"taken_out": False, "failed": True, "no_version": True}, True),
+        ({"taken_out": True, "failed": True, "no_version": True}, False),
+    ]
+    # each case is a business of its own, all in the same tables
+    worlds = [(_waiting_on_finals(monkeypatch, **case), warned) for case, warned in cases]
+    for world, warned in worlds:
+        tenant = world["tenant"]
+        found = _ids(tenant, final_failed_piece("d"))
+        assert found == _ids(tenant, _old_warning("d"))
+        assert found == ([world["made"].clip_id] if warned else [])
+
+
+_OLD_HELD = f"""
+    SELECT COALESCE(b.media->>'own_script', '') AS script
+    FROM content_drafts d
+    JOIN content_briefs b ON b.id = d.brief_id
+    JOIN content_drafts p ON p.tenant_id = d.tenant_id AND p.id = d.parent_draft_id
+    WHERE d.brand_id = :brand
+      AND d.part_removed_at IS NULL AND d.status <> 'failed'
+      AND COALESCE((b.media->>'clip_avatar_block')::boolean, false)
+      AND p.status NOT IN ('approved', 'staged', 'published', 'failed')
+      AND p.media_purged_at IS NULL AND d.media_purged_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM creation_charges c
+                      WHERE c.draft_id = d.id AND {paid_video_row_sql("c")})
+      AND NOT (d.status <> 'drafting'
+          AND EXISTS (SELECT 1 FROM image_assets v
+              CROSS JOIN LATERAL jsonb_array_elements(
+                  CASE WHEN jsonb_typeof(v.params->'local'->'segments') = 'array'
+                       THEN v.params->'local'->'segments' ELSE '[]'::jsonb END) s
+              JOIN image_assets f ON f.draft_id = d.id AND f.object_key = s->>'key'
+              WHERE v.draft_id = p.id)
+          AND NOT EXISTS (SELECT 1 FROM content_briefs pb
+              CROSS JOIN LATERAL jsonb_array_elements(
+                  CASE WHEN jsonb_typeof(pb.media->'segments') = 'array'
+                       THEN pb.media->'segments' ELSE '[]'::jsonb END) s
+              JOIN image_assets f ON f.draft_id = d.id AND f.object_key = s->>'key'
+              WHERE pb.id = p.brief_id))
+"""
+
+
+def _held_as_before(world: dict[str, Any]) -> tuple[int, int]:
+    with tenant_session(world["tenant"]) as session:
+        scripts = list(session.scalars(text(_OLD_HELD), {"brand": world["brand"]}))
+    return len(scripts), sum(ca.script_seconds(str(script)) for script in scripts)
+
+
+def _statements_of(world: dict[str, Any]) -> tuple[tuple[int, int], list[str]]:
+    seen: list[str] = []
+
+    def capture(conn: Any, cursor: Any, statement: str, *_: Any) -> None:
+        seen.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", capture)
+    try:
+        held = _held(world)
+    finally:
+        event.remove(Engine, "before_cursor_execute", capture)
+    return held, [s for s in seen if "image_assets" in s]
+
+
+@pytest.mark.parametrize("avatars", [(1,), (1, 3)])
+def test_the_seconds_held_are_the_same_read_at_once(
+    monkeypatch: pytest.MonkeyPatch, avatars: tuple[int, ...]
+) -> None:
+    world = _made_three(monkeypatch, avatars=avatars)
+    made = world["made"]
+    assert len(made.block_ids) == len(avatars)
+
+    def same(blocks: int) -> None:
+        held, read = _statements_of(world)
+        assert held == _held_as_before(world)
+        assert held[0] == blocks
+        assert len(read) == 1  # the files and stretches of them all, at once
+
+    same(len(avatars))
+    _without(world, made.block_ids[0])
+    same(len(avatars) - 1)
+    _approve(world)  # nothing pending: no file nor stretch is read
+    assert _statements_of(world) == ((0, 0), [])
+    assert _held_as_before(world) == (0, 0)
