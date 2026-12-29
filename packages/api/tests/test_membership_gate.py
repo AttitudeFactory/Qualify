@@ -11,9 +11,23 @@ from uuid import UUID, uuid4
 import pytest
 
 from qualify_api.auth import NOT_A_MEMBER_MESSAGE, ActiveBusiness, NotAMember, membership
+from qualify_api.creative.service import ContentService
 from qualify_api.tenancy.acting import acting_login, current_acting_login, require_acting_member
 from qualify_api.whatsapp.chats import ChatService, MemoryChatRepository, TextSend
 from qualify_api.whatsapp.outbox import MemoryOutboxRepository
+
+from .test_content_service import (
+    TENANT_ID,
+    USER_ID,
+    FakeRouter,
+    InMemoryRepository,
+    copy_dict,
+    make_brief,
+    make_kit,
+    make_service,
+    make_voice,
+    ok_outcome,
+)
 
 LOGIN = uuid4()
 TENANT = uuid4()
@@ -214,6 +228,9 @@ def _gated() -> list[object]:
         PostgresMenuRepository.archive_menu,
         IceBreakerService.publish,
         IceBreakerService.remove,
+        ContentService.approve,
+        ContentService.approve_version,
+        ContentService.approve_parts,
     ]
 
 
@@ -225,3 +242,61 @@ def test_every_publish_or_send_door_calls_the_gate(door: object) -> None:
     assert "require_acting_member(tenant_id)" in source or (
         "to_thread(require_acting_member, tenant_id)" in source
     )
+
+
+# -- the approval doors (m-25435800) ----------------------------------------------------
+
+
+def _approvable() -> tuple[ContentService, InMemoryRepository, UUID, UUID]:
+    router = FakeRouter([ok_outcome(copy_dict())])
+    service, repo, _ = make_service(router=router, kit=make_kit(), voice=make_voice())
+    draft_id = repo.seed_draft(make_brief(variants=1))
+    service.run_generation(tenant_id=TENANT_ID, draft_id=draft_id)
+    (variant,) = repo.variants_for(tenant_id=TENANT_ID, draft_id=draft_id)
+    return service, repo, draft_id, variant.id
+
+
+@pytest.mark.parametrize("door", ["approve", "approve_version", "approve_parts"])
+def test_approval_by_a_removed_login_writes_nothing(directory: FakeDirectory, door: str) -> None:
+    service, repo, draft_id, variant_id = _approvable()
+    arguments: dict[str, object] = {
+        "tenant_id": TENANT_ID,
+        "variant_id": variant_id,
+        "user_id": USER_ID,
+    }
+    if door == "approve_parts":
+        arguments["parent_id"] = draft_id
+    else:
+        arguments["draft_id"] = draft_id
+    if door == "approve_version":
+        arguments["version_id"] = uuid4()
+    before = repo.drafts[draft_id]
+    directory.members.clear()
+
+    with acting_login(LOGIN), pytest.raises(NotAMember):
+        getattr(service, door)(**arguments)
+
+    assert repo.drafts[draft_id] == before
+
+
+def test_approval_with_no_login_marked_checks_nothing(directory: FakeDirectory) -> None:
+    service, _repo, draft_id, variant_id = _approvable()
+    directory.members.clear()
+
+    detail = service.approve(
+        tenant_id=TENANT_ID, draft_id=draft_id, variant_id=variant_id, user_id=USER_ID
+    )
+
+    assert detail.status == "approved" and directory.calls == 0
+
+
+def test_approval_by_a_member_is_checked_and_goes_through(directory: FakeDirectory) -> None:
+    service, _repo, draft_id, variant_id = _approvable()
+    directory.members.add((LOGIN, TENANT_ID))
+
+    with acting_login(LOGIN):
+        detail = service.approve(
+            tenant_id=TENANT_ID, draft_id=draft_id, variant_id=variant_id, user_id=USER_ID
+        )
+
+    assert detail.status == "approved" and directory.calls == 1
