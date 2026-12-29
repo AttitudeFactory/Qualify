@@ -34,18 +34,22 @@ BEFORE = "Antes de pasarte el chat, le preguntamos cómo quiere pagar."
 INSTEAD = "recibe esa información en lugar de este mensaje."
 
 
+def _picture(page: Page, name: str) -> None:
+    if _SHOTS:
+        page.wait_for_timeout(500)
+        page.screenshot(path=Path(_SHOTS) / f"{name}.png", full_page=True)
+
+
 def _shot(page: Page, name: str, seen: Locator | None = None) -> None:
     """`seen`: what the picture is about, brought to the middle."""
     if not _SHOTS:
         return
     if seen:
         seen.evaluate("e => e.scrollIntoView({block: 'center'})")
-    Path(_SHOTS).mkdir(parents=True, exist_ok=True)
     for scheme in ("dark", "light"):
         if scheme == "light":
             _toggle_theme(page)
-        page.wait_for_timeout(500)
-        page.screenshot(path=Path(_SHOTS) / f"{name}-{scheme}.png", full_page=True)
+        _picture(page, f"{name}-{scheme}")
     _toggle_theme(page)
 
 
@@ -246,6 +250,7 @@ def test_a_form_whatsapp_blocked_can_be_read_whole(chats_page: Page) -> None:
     _looks_right(page)
     card = _go_to(page, "formulario", "Formulario de pedido")
     expect(card).to_contain_text("WhatsApp bloqueó")
+    expect(page.locator(".qm-notes")).to_contain_text("Escríbenos y lo revisamos contigo.")
     page.keyboard.press("Enter")
     expect(_panel(page).get_by_text("WhatsApp bloqueó")).to_be_visible()
     expect(_panel(page).get_by_role("button", name="Cambiar mi formulario")).to_have_count(0)
@@ -260,10 +265,12 @@ def test_a_loose_form_is_told_before_publishing(chats_page: Page, width: int) ->
     _publish_the_form(page)
     publish = page.get_by_role("button", name="Publicar en mi WhatsApp").first
     expect(publish).to_be_enabled()
-    publish.click()
     window = page.get_by_role("alertdialog")
-    expect(window.get_by_text(LOOSE)).to_be_visible()
-    expect(window.get_by_role("button", name="Sí, publicar")).to_be_enabled()
-    _shot(page, f"publicar-{width}-suelto")
-    window.get_by_role("button", name="Cancelar").click()
-    expect(window).to_have_count(0)
+    for scheme in ("dark", "light"):  # the theme button is out of reach behind the window
+        publish.click()
+        expect(window.get_by_text(LOOSE)).to_be_visible()
+        expect(window.get_by_role("button", name="Sí, publicar")).to_be_enabled()
+        _picture(page, f"publicar-{width}-suelto-{scheme}")
+        window.get_by_role("button", name="Cancelar").click()
+        expect(window).to_have_count(0)
+        _toggle_theme(page)
