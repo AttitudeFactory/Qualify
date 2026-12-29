@@ -1,5 +1,7 @@
 """The map view of the menu editor (m-25434829). Part of `WhatsAppMenuState`, which owns the
-draft and the one way to change it (`_apply`): nothing here edits, saves or publishes.
+draft and the one way to change it (`_apply`): nothing here edits, saves or publishes. What it
+does store is where each step was put (m-25434838), which is not part of the menu: no draft, no
+version, no «Deshacer» of the draft.
 
 The map is a view of «Más opciones» with its own address (`flujo=mapa`): `paso=1` the map,
 `paso=2` with a step open in the editor. `map_selected` is the step marked on the map;
@@ -8,15 +10,24 @@ in the draft every time. While the map is closed nothing is computed or sent."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Final
+from uuid import UUID
 
 import reflex as rx
+from sqlalchemy.exc import SQLAlchemyError
 
 from .menu_map_vm import changed_texts, live_line, map_draft, map_picture, menu_map_mode
 from .nav_url import close_flow_script, uuid_param
+from .whatsapp_menu_provider import (
+    InvalidStepPositions,
+    MenuNotFound,
+    clear_step_positions,
+    save_step_positions,
+)
 from .whatsapp_menu_route import MenuRoute
-from .whatsapp_menu_vm import GUIDED_STEPS
+from .whatsapp_menu_vm import GUIDED_STEPS, UNDO_LABEL
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +44,11 @@ STEP_PANEL_ID: Final = "whatsapp-menu-step-panel"
 MAP_FAILED: Final = (
     "No pudimos mostrar el mapa. Tus cambios siguen aquí: puedes continuar en la lista."
 )
+
+ORDER_FAILED: Final = "No pudimos guardar el orden del mapa. Tu menú no cambió."
+TIDIED: Final = "Ordenamos tu mapa. Tu menú no cambió."
+_TIDY_UNDO_MS: Final = 6000
+_STORE_ERRORS: Final = (SQLAlchemyError, MenuNotFound, InvalidStepPositions)
 
 
 def _after_paint(script: str) -> rx.event.EventSpec:
@@ -65,6 +81,11 @@ class MenuMapView(rx.State, mixin=True):
     map_picture: dict[str, Any] = {}
     map_texts: dict[str, dict[str, Any]] = {}
     map_patch: dict[str, dict[str, Any]] = {}
+    #: {"at": {step id: [x, y]}, "answered": n, "menu": id}: the places as stored and the last
+    #: move answered, in one var so that the browser gets both at once.
+    map_moves: dict[str, Any] = {}
+    _map_places: dict[str, tuple[int, int]] = {}  # of the open menu; it may name lost steps
+    _map_tidied: tuple[Any, ...] = ()  # (serial, menu id, places) of the last «Ordenar»
     map_key: int = 0  # new when the editor holds another menu or version
     _map_shape: Any = None
     _map_from: dict[str, Any] = {}  # the address it was opened from, as `_form_from`
@@ -134,6 +155,22 @@ class MenuMapView(rx.State, mixin=True):
     def _drop_map_data(self) -> None:
         self._map_shape = None
         self.map_picture, self.map_texts, self.map_patch = {}, {}, {}
+        self.map_moves = {}
+
+    def _send_places(self, answered: int = 0) -> None:
+        answered = max(answered, self.map_moves.get("answered", 0))
+        at = {step: list(place) for step, place in self._map_places.items()}
+        moves = {"at": at, "answered": answered, "menu": self.menu.menu_id}
+        if moves != self.map_moves:
+            self.map_moves = moves
+
+    async def _map_store(self) -> tuple[Any, Any, UUID] | None:
+        """Where the places of the open menu are written, or None when they cannot be."""
+        _tenant, tenant_id, _email = await self._session()
+        scope = self._scope_value()
+        if menu_map_mode() == "off" or tenant_id is None or scope is None:
+            return None
+        return tenant_id, scope, UUID(self.menu.menu_id)
 
     def _refresh_map(self, route: MenuRoute) -> None:
         """Called by `_apply` with the draft already on screen. Typing sends that step's text;
@@ -165,6 +202,7 @@ class MenuMapView(rx.State, mixin=True):
             if draft is None:  # turned off while it was open
                 self._close_map()
                 return
+            self._send_places()
             if draft.shape != self._map_shape:
                 self.map_picture = map_picture(draft.shape)
                 self.map_texts, self.map_patch = draft.texts, {}
@@ -262,6 +300,77 @@ class MenuMapView(rx.State, mixin=True):
     def map_select(self, step_id: str) -> None:
         if menu_map_mode() != "off" and self.map_shown and self._step_index(step_id) >= 0:
             self.map_selected = step_id
+
+    # The three below hold the state while they write, unlike the slow events of this screen: two
+    # moves of one step are then stored in the order they were made.
+
+    @rx.event
+    async def map_move(self, moves: dict[str, Any], turn: int, menu_id: str) -> Any:
+        """Steps dropped on the map: one message with all of them. Refused or failed, the
+        places on screen go back to the stored ones."""
+        if not self.map_shown:
+            return None
+        store = await self._map_store()
+        ids = {n.node_id.strip() for n in self.nodes}
+        stored: dict[str, tuple[int, int]] | None = None
+        if store and isinstance(moves, dict) and menu_id == self.menu.menu_id:
+            try:
+                stored = await asyncio.to_thread(save_step_positions, *store, moves, ids)
+            except _STORE_ERRORS as exc:
+                logger.error("whatsapp menu step positions failed: %s", type(exc).__name__)
+        self._map_places = {**self._map_places, **(stored or {})}
+        self._send_places(turn if type(turn) is int else 0)
+        # A step removed meanwhile is not a failure; one of the draft that was not stored is.
+        if stored is None or any(step in ids and step not in stored for step in moves):
+            return rx.toast.error(ORDER_FAILED)
+        self._log_map("map_step_moved")
+        return None
+
+    @rx.event
+    async def map_tidy(self) -> Any:
+        """«Ordenar automáticamente»."""
+        if not self.map_shown:
+            return None
+        store = await self._map_store()
+        if store is None:
+            return rx.toast.error(ORDER_FAILED)
+        try:
+            before = await asyncio.to_thread(clear_step_positions, *store)
+        except _STORE_ERRORS as exc:
+            logger.error("whatsapp menu step positions failed: %s", type(exc).__name__)
+            return rx.toast.error(ORDER_FAILED)
+        serial = self._map_tidied[0] + 1 if self._map_tidied else 1
+        self._map_tidied = (serial, self.menu.menu_id, before)
+        self._map_places = {}
+        self._send_places()
+        self._log_map("map_tidied")
+        undo = {"label": UNDO_LABEL, "on_click": type(self).map_untidy(serial)}
+        return rx.toast.info(TIDIED, duration=_TIDY_UNDO_MS, **({"action": undo} if before else {}))
+
+    @rx.event
+    async def map_untidy(self, serial: int) -> Any:
+        """Its «Deshacer»: what was forgotten, except the steps moved since."""
+        if not self._map_tidied or self._map_tidied[0] != serial:
+            return None
+        _serial, menu_id, before = self._map_tidied
+        here = menu_id == self.menu.menu_id  # or another menu was opened since
+        since = self._map_places if here else {}
+        places = {step: at for step, at in before.items() if step not in since}
+        store = await self._map_store()
+        if store is None:
+            return rx.toast.error(ORDER_FAILED)
+        try:
+            stored = await asyncio.to_thread(
+                save_step_positions, *store[:2], UUID(menu_id), places, set(places)
+            )
+        except _STORE_ERRORS as exc:
+            logger.error("whatsapp menu step positions failed: %s", type(exc).__name__)
+            return rx.toast.error(ORDER_FAILED)
+        if here:
+            self._map_places = {**self._map_places, **stored}
+            if self.map_shown:
+                self._send_places()
+        return None
 
     @rx.event
     def map_edit(self, step_id: str) -> rx.event.EventSpec | None:

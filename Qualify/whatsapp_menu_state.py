@@ -1409,6 +1409,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         self._payloads = detail.payloads
         self._absorb_detail(detail)
         if load_form:
+            self._map_places = dict(detail.positions)
             newest = detail.versions[0].version_id if detail.versions else ""
             self._load_definition(detail.latest, newest)
 
@@ -1422,6 +1423,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         self.publish_confirm_open = False
         self.map_open = False
         self.map_selected = self.map_editing = self._map_leaving_to = ""
+        self._map_places, self._map_tidied = {}, ()
         self._drop_map_data()
         self.menus = []
         self.menu = EMPTY_MENU
