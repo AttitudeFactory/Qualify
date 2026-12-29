@@ -14,7 +14,11 @@ lists let some through. The work is split so that no answer of a model can appro
    customer could hold the business to (`states_something`).
 2. **The code proves each claim** (`proof`): ONE clause of ONE of the owner's values must say every
    word of it, with the same negation. «pan sin gluten: no» proves neither «sin gluten» nor «apto
-   para celíacos»; «12 % de fruta» does not prove «todo es fruta».
+   para celíacos»; «12 % de fruta» does not prove «todo es fruta». A count is the owner's whole
+   number, range or fraction with the same word after it («Treinta y dos alitas» is not «Dos
+   alitas», «2 a 3 noches» is not «3 noches»). A count of things comes with all that its part of the
+   clause says («Dos carnes jugosas» is not «Dos carnes»); a measure, with what changes its sense
+   («Hasta 12 cuotas» is not «12 cuotas»).
 
 3. **No claim may lose its condition**, whatever its words: what the owner's clause says from «en»,
    «los», «para», «con»… on has to be in the text's sentence too. «La bebida va por la casa» is not
@@ -57,7 +61,7 @@ from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from itertools import dropwhile, groupby, pairwise, takewhile, zip_longest
-from typing import Any
+from typing import Any, NamedTuple
 
 from qualify_creative.layer_spec.text_rules import (
     AMOUNT_AFTER,
@@ -84,6 +88,7 @@ from qualify_api.claude_tools import (
 )
 from qualify_api.creative.image_pipeline.style_line_breaks import IS_OVER
 from qualify_api.creative.image_pipeline.style_text_rules import (
+    MEASURE_WORDS,
     count_and_unit,
     hours_facts,
     masked,
@@ -209,9 +214,9 @@ _DENIALS = frozenset(
 #: In the owner's clause, they leave the rest in doubt or under a condition: the text must say it.
 _DOUBTS = frozenset(
     "opcional opcionales adicional adicionales aparte extra consulta consultar consultanos "
-    "proximamente pronto agotado agotada agotados casi quiza quizas antes sabor aroma imitacion "
-    "tipo estilo apariencia parecido parecida desde partir compras mayores superiores minimo "
-    "minima primeros primeras socios miembros".split()
+    "proximamente pronto agotado agotada agotados agotadas casi "
+    "quiza quizas antes sabor aroma imitacion tipo estilo apariencia parecido parecida desde "
+    "partir compras mayores superiores minimo minima primeros primeras socios miembros".split()
 )
 #: The words of a promise that a customer can hold the business to, normalised: what is free, what
 #: costs less, and all the others.
@@ -320,6 +325,34 @@ _IMPLIED = {
     "formas_de_pago": "aceptamos recibimos formas medios",
 }
 _IMPLIED["lugar"] = _IMPLIED["direccion"]
+#: Number words besides those of `count_and_unit`: «ciento dos», «doscientas», «media docena».
+_MORE_NUMBERS = frozenset(
+    "uno cientos ciento doscientas trescientas cuatrocientos cuatrocientas quinientas seiscientos "
+    "seiscientas setecientos setecientas ochocientos ochocientas novecientos novecientas mil miles "
+    "millon millones docena docenas medio media".split()
+)
+#: With «y» and a unit, one number: «treinta y dos».
+_TENS = frozenset("treinta cuarenta cincuenta sesenta setenta ochenta noventa".split())
+_ONES = frozenset("un una uno dos tres cuatro cinco seis siete ocho nueve".split())
+#: After «y», part of the number before: «uno y medio».
+_HALVES = frozenset({"medio", "media"})
+#: Numbers only on one side of a range: «una o dos».
+_AS_NUMBERS = frozenset({"un", "una", "uno"})
+#: Between two numbers, one range, alternative or fraction: «2 a 3», «una o dos», «24/48», «½».
+_RANGE_JOINS = frozenset("o a - – / ⁄".split())
+#: Before one of these a number measures and counts no things: «45 cm», «3 noches», «12 cuotas».
+_MEASURES = MEASURE_WORDS | frozenset(
+    "ano anos mes meses semana semanas dia dias noche noches minuto minutos min segundo segundos "
+    "cuota cuotas cc oz onza onzas km m2".split()
+)
+#: In the owner's part with a count, they change what it says: «Hasta dos carnes», «Una o dos».
+_CHANGES_SENSE = frozenset("hasta desde entre si cuando o u ella ellas ellos".split())
+#: The only words a text may leave out of a count of the product itself: «las dos carnes».
+_ARTICLES = frozenset("el la los las un una unos unas y".split())
+#: They only say that the product has what follows: «Rinde diez porciones».
+_SAYS_WHAT_IT_HAS = frozenset("rinde rinden incluye incluyen contiene contienen".split())
+#: What parts two items of a list: «queso, lechuga y dos carnes».
+_LIST_JOINS = frozenset(", y e / +".split())
 
 
 def _stem(word: str) -> str:
@@ -525,11 +558,189 @@ def _proves(clause: Sequence[str], implied: set[str], claim: _Claim) -> bool:
     return not doubts and _denials(clause, min(places), max(places)) == claim.denied
 
 
+class _Run(NamedTuple):
+    """A whole number of a clause, `words[start:end]`, and the word after it, "" if none."""
+
+    start: int
+    end: int
+    stems: tuple[str, ...]
+    next_stem: str
+    next_word: str
+    #: an amount of money written in words: a count to find whole, and no count of things
+    money: bool = False
+    #: in a claim, the words of the sentence that says it, names written out
+    sentence: frozenset[str] = frozenset()
+    #: in a claim, the clause it is written in, cut at each line break too, and the text from
+    #: that clause on, without its marks
+    line: tuple[str, ...] = ()
+    onward: tuple[str, ...] = ()
+
+    @property
+    def key(self) -> tuple[tuple[str, ...], str]:
+        """What another clause has to say to have this count."""
+        return self.stems, self.next_stem
+
+
+def _is_number(word: str) -> bool:
+    return count_and_unit(word)[0].isdigit() or word in _MORE_NUMBERS
+
+
+def _run_end(words: Sequence[str], end: int) -> int:
+    """Where the number that goes up to `end` goes on to, `end` if it stops there."""
+    if end < len(words) and _is_number(words[end]):
+        return end + 1
+    if end + 1 >= len(words):
+        return end
+    before, joint, after = words[end - 1], words[end], words[end + 1]
+    if joint == "y" and (before in _TENS and after in _ONES or after in _HALVES):
+        return end + 2
+    if joint in _RANGE_JOINS and (_is_number(after) or after in _AS_NUMBERS):
+        return end + 2
+    return end
+
+
+def _counts(words: Sequence[str]) -> list[_Run]:
+    """Every whole run of number words or digits («treinta y dos», «media docena», «2 a 3»)."""
+    found: list[_Run] = []
+    start, n = 0, len(words)
+    while start < n:
+        word, end = words[start], start + 1
+        ranged = word in _AS_NUMBERS and end < n and words[end] in _RANGE_JOINS
+        if not (_is_number(word) or ranged and _run_end(words, end) > end):
+            start = end
+            continue
+        while (further := _run_end(words, end)) > end:
+            end = further
+        after = words[end] if end < n and (words[end].isalpha() or words[end] == "%") else ""
+        stems = tuple(map(_stem, words[start:end]))
+        found.append(_Run(start, end, stems, _stem(after) if after else "", after))
+        start = end
+    return found
+
+
+def _inside(words: Sequence[str], names: Iterable[str]) -> set[int]:
+    """Where `words` write a catalog name whole, as `masked` finds them."""
+    found: set[int] = set()
+    for name in sorted((tokens(n) for n in names), key=len, reverse=True):
+        for i in range(len(words) - len(name) + 1):
+            there = range(i, i + len(name))
+            if name and list(words[i : i + len(name)]) == name and found.isdisjoint(there):
+                found.update(there)
+    return found
+
+
+def _joins(whole: Sequence[str], data: Mapping[str, Any]) -> set[int]:
+    """Where `whole` writes one whole clause of the owner's after another, so no number goes across:
+    «Arepas x 2» and «1 gaseosa» are not «2 1 gaseosas», with or without the line break."""
+    at = [i for i, w in enumerate(whole) if not _CLAUSE.fullmatch(w)]
+    words = [whole[i] for i in at]
+    clauses = [[w for w in said.words if not _CLAUSE.fullmatch(w)] for said in _evidence(data)]
+    ends = {
+        i + len(c) for c in clauses if c for i in range(len(words)) if words[i : i + len(c)] == c
+    }
+    return {
+        at[j]
+        for j in ends
+        if j < len(words) and any(c == words[j : j + len(c)] for c in clauses if c)
+    }
+
+
+def _claim_counts(said: Sequence[str], text: str, data: Mapping[str, Any]) -> list[list[_Run]]:
+    """The counts that a claim of the words `said` touches in `text`, where the names are written
+    out, so that each has its real next word: apart for each place the text has the claim (one
+    place, all the text, if it has it nowhere) and for each clause of it, leaving out those with
+    none. Each count whole, also when the claim cuts it («Dos alitas»). A number of a name («Combo
+    para dos») is no count, nor an amount of money in digits."""
+    whole, breaks, n = tokens(_one(text)), [0], len(said)
+    for line in text.split("\n"):
+        breaks.append(breaks[-1] + len(tokens(_one(line))))
+    places = [i for i in range(len(whole) - n + 1) if n and list(whole[i : i + n]) == list(said)]
+    spans = [(i, i + n) for i in places] or [(0, len(whole))]
+    ends = [i for i, w in enumerate(whole) if _CLAUSE.fullmatch(w)]
+    named = _inside(whole, names_of(data))
+    joins = _joins(whole, data)
+    counts = [
+        run._replace(start=a + run.start, end=a + run.end)
+        for a, b in pairwise(sorted({0, len(whole), *joins}))
+        for run in _counts(whole[a:b])
+        if not named.issuperset(range(a + run.start, a + run.end))
+    ]
+    breaks = [*breaks, *joins]
+    found = []
+    for a, b in spans:
+        start = max((i + 1 for i in ends if i < a), default=0)
+        end = min((i for i in ends if i >= b), default=len(whole))
+        sentence = frozenset(whole[start:end])
+        there = []
+        for run in counts:
+            if run.start >= b or run.end <= a:
+                continue
+            before = run.start and _amount(whole, run.start - 1)
+            money = bool(before or _amount(whole, run.start))
+            if not (money and whole[run.start][0].isdigit()):
+                lo = max(k for k in [*breaks, *(i + 1 for i in ends)] if k <= run.start)
+                hi = min(k for k in [*breaks, *ends, len(whole)] if k >= run.end)
+                line = tuple(whole[lo:hi])
+                onward = tuple(w for w in whole[lo:] if not _CLAUSE.fullmatch(w))
+                there.append(run._replace(money=money, sentence=sentence, line=line, onward=onward))
+        # what is said in two sentences is proven in each
+        found += [list(group) for _, group in groupby(there, key=lambda run: run.line)]
+    return found
+
+
+def _list_items(words: Sequence[str]) -> list[list[str]]:
+    """A clause cut at what parts a list, never inside a number."""
+    inside = {i for run in _counts(words) for i in range(run.start, run.end)}
+    items: list[list[str]] = [[]]
+    for i, word in enumerate(words):
+        if word in _LIST_JOINS and i not in inside:
+            items.append([])
+        else:
+            items[-1].append(word)
+    return [item for item in items if item]
+
+
+def _must_be_said(item: Sequence[str], *, own_noun: bool = False) -> set[str]:
+    """The stems of what a text may not leave out of an item of the owner's. With `own_noun`, the
+    item counts the product itself, and that is every word but articles: «Lleva dos quesos»."""
+    stated = set(_needed(item).values())
+    if own_noun:
+        more = {w for w in item if w.isalnum() and w not in _ARTICLES}
+    else:
+        stated -= _SAYS_WHAT_IT_HAS
+        more = _CHANGES_SENSE.intersection(item)
+    return {_stem(w) for w in stated | more | _DENIALS.intersection(item)}
+
+
+def _changes_a_measure(item: Sequence[str]) -> set[str]:
+    """The stems of what a text may not leave out of an item with a measure: «Hasta 12 cuotas»,
+    «Más de 3 noches»."""
+    changes = _CHANGES_SENSE | _DENIALS | {"mas", "menos"}
+    return {_stem(w) for w in changes.intersection(item)}
+
+
+def _is_one_item(item: Sequence[str], nouns: Collection[str]) -> bool:
+    """Whether a part of a list names one thing («con queso», «2 jugos»), after the product's own
+    name if it begins with it. «Ya se acabaron el queso» says more."""
+    skipped = _ARTICLES | {"con", "de", "del"}
+    left = [w for w in item if (w.isalnum() or w == "%") and w not in skipped]
+    if left and _stem(left[0]) in nouns:
+        left = left[1:]
+    runs = _counts(left)
+    number = runs[0].end if runs and runs[0].start == 0 else 0
+    return len(left) <= number + 1 and not _DENIALS.intersection(item)
+
+
 class _Claim:
     """Something a text states, with what its sentence adds to it."""
 
     def __init__(
-        self, phrase: str, text: Sequence[str], verbs: Mapping[str, str] | None = None
+        self,
+        phrase: str,
+        text: Sequence[str],
+        verbs: Mapping[str, str] | None = None,
+        *,
+        places: Sequence[Sequence[_Run]],
     ) -> None:
         #: a verb of the text with its pronoun -> without it, as the owner may have written it
         self.verbs = verbs or {}
@@ -545,6 +756,8 @@ class _Claim:
         self.needed = _needed([*said, *(w for w in sentence if w in _ABSOLUTE)])
         self.denied = _denials(sentence, at - start, at - start + len(said) - 1)
         self.numbers = _pairs(said)
+        #: `_claim_counts`
+        self.places = places
 
 
 def _pairs(words: Sequence[str]) -> set[tuple[str, str]]:
@@ -566,11 +779,16 @@ def _verbs(text: str) -> dict[str, str]:
     return {whole: verb for whole, verb in said.items() if not _GIVES_BACK.fullmatch(whole)}
 
 
-def proof(claim: str, text: str, data: Mapping[str, Any]) -> str | None:
-    """The owner's datum with a clause that says what `claim`, words of `text`, states."""
+def proof(
+    claim: str, text: str, data: Mapping[str, Any], *, whole: str | None = None, cut: bool = False
+) -> str | None:
+    """The owner's datum with a clause that says what `claim`, words of `text`, states. `whole`:
+    the text as written, when `text` is a part of it that lost the catalog names; `cut`, when
+    there is no such text to give."""
     names = names_of(data)
     nouns = _nouns(names)
     verbs = _verbs(text)
+    whole = whole or text  # as written: `_one` loses its line breaks
     claim, text = _one(claim), _one(text)
     said, rest = tokens(claim), masked(text, names)
     for name in names:  # «2 dólares» of «Combo 2 dólares»: only how the product is called
@@ -585,17 +803,25 @@ def proof(claim: str, text: str, data: Mapping[str, Any]) -> str | None:
         found = [proof(" ".join(p), text, ways) for p in parts]
         if all(found):
             return " · ".join(dict.fromkeys(datum for datum in found if datum))
-    one = _Claim(" ".join(words), rest, verbs)
+    places = _claim_counts(said, whole, data)
+    one = _Claim(" ".join(words), rest, verbs, places=places)
     if not one.needed:
         return None
     called = [names[0]] if nouns.keys() >= one.needed.keys() and not one.denied else []
     one.needed = {stem: w for stem, w in one.needed.items() if stem not in nouns}
     kept = {_stem(w) for w in one.words} | {_stem(w) for name in names for w in tokens(name)}
-    for said_it in () if called else _support(one, data):
-        claimed = {*one.needed, *(_stem(verbs.get(w, w)) for w in one.needed.values())}
-        if not _dropped(said_it, claimed) - kept:
-            return said_it.datum
-    return next(iter(called), None)
+    claimed = {*one.needed, *(_stem(verbs.get(w, w)) for w in one.needed.values())}
+    support = [] if called else list(_support(one, data))
+    plain = next((s for s in support if not _dropped(s, claimed) - kept), None)
+    if plain is None:
+        return next(iter(called), None)
+    # each place of the claim has its own clause: «12 alitas picantes. 12 alitas dulces»
+    found = []
+    for runs in one.places:
+        there = kept | {_stem(w) for w in runs[0].sentence}
+        fits = [s for s in support if not _dropped(s, claimed) - there]
+        found.append(_counted(one, runs, fits, data, cut=cut))
+    return (found or [plain])[0].datum if all(found) else None
 
 
 #: Where the owner writes advice, or what a product is.
@@ -753,6 +979,86 @@ def _support(claim: _Claim, data: Mapping[str, Any], *, after: bool = False) -> 
         words = [*said.words, *said.limits] if after else said.words
         if numbers <= _pairs(words) and _proves(words, said.implied, claim):
             yield said
+
+
+def _counted(
+    claim: _Claim,
+    runs: Sequence[_Run],
+    support: Sequence[_Said],
+    data: Mapping[str, Any],
+    *,
+    after: bool = False,
+    cut: bool = False,
+) -> _Said | None:
+    """The first clause of `support` that keeps the counts of one place of the claim, `runs`.
+    With `cut`, the text lost its catalog names and was parted at each: a clause of the owner's
+    may be read the same way, «Envío gratis con 12 .», each piece alone. A line that is a clause
+    of the owner's, word for word and followed by what limits it, needs no other: «Sin 2 salsas»,
+    beside «2 alitas»."""
+    for said in _evidence(data):
+        words = tuple(w for w in said.words if not _CLAUSE.fullmatch(w))
+        limited = words + tuple(w for w in said.limits if not _CLAUSE.fullmatch(w))
+        if runs[0].line == words and runs[0].onward[: len(limited)] == limited:
+            return said
+    names = names_of(data)
+    called = {_stem(w) for name in names for w in tokens(name)}
+    nouns = _nouns(filter(None, map(clean_name, _listed(data.get("productos")))))
+    for said in support:
+        views = [(said, after)]
+        if cut:
+            words = [*said.about, *(said.limits if after else [])]
+            pieces = groupby(masked(" ".join(words), names), key=lambda w: w == ".")
+            for stop, piece in pieces:
+                if not stop:
+                    part = list(piece)
+                    views.append((replace(said, words=part, about=part), False))
+        for view, limited in views:
+            if _keeps_counts(claim, runs, view, after=limited, nouns=nouns, called=called):
+                return said
+    return None
+
+
+def _keeps_counts(
+    claim: _Claim,
+    runs: Sequence[_Run],
+    said: _Said,
+    *,
+    after: bool,
+    nouns: Collection[str],
+    called: set[str],
+) -> bool:
+    """Whether the owner's clause has each of the `runs` as it is there, and, for a count of
+    things, whether the claim's sentence says all that its item says (`called`, the words of the
+    names, apart). Another item of the list may be left out only if it names one thing. For a
+    measure («3 noches») the item only has to keep what changes its sense."""
+    mine = [
+        run
+        for run in runs
+        if run.next_stem not in said.implied and run.stems[0] not in said.implied
+    ]
+    limits = said.limits if after else []
+    # in an address only the number: «#5-20 Barrio Centro» is also «#5-20, Barrio Centro»
+    bare = said.key == "direccion"
+    own = {run.stems if bare else run.key for run in _counts([*said.words, *limits])}
+    if any((run.stems if bare else run.key) not in own for run in mine):
+        return False
+    counted = {run.key for run in mine if run.next_word and not run.money}
+    measured = {run.key for run in mine if run.key in counted and run.next_word in _MEASURES}
+    things = counted - measured
+    if not counted or said.key in _IMPLIED:
+        return True
+    words = mine[0].sentence
+    told = {_stem(w) for w in words} | {_stem(claim.verbs.get(w, w)) for w in words} | called
+    for item in _list_items([*said.about, *limits]):
+        there = {run.key for run in _counts(item)}
+        if measured & there and _changes_a_measure(item) - told:
+            return False
+        if here := things & there:
+            if _must_be_said(item, own_noun=any(noun in nouns for _, noun in here)) - told:
+                return False
+        elif things and _must_be_said(item) - told and not _is_one_item(item, nouns):
+            return False
+    return True
 
 
 def names_of(data: Mapping[str, Any]) -> list[str]:
@@ -933,32 +1239,41 @@ def offers_in(text: str, names: Iterable[str] = ()) -> set[str]:
     return found
 
 
-def promise_proof(sentence: str, data: Mapping[str, Any]) -> str | None:
-    """The owner's datum that makes the whole promise of `sentence`, with no limit left out."""
+def promise_proof(sentence: str, data: Mapping[str, Any], text: str = "") -> str | None:
+    """The owner's datum that makes the whole promise of `sentence`, with no limit left out.
+    `text`: where the sentence is from, with the catalog names that the sentence lost."""
     names = names_of(data)
     words = tokens(_one(sentence))
-    whole = _kept(words, words, data, names)
+    whole = _kept(words, words, data, names, text)
     if whole:
         return whole
     parts = _parts(words)
-    found = [_kept(p, words, data, names) for p in parts if set(_needed(p).values()) - _INVITES]
+    found = [
+        _kept(p, words, data, names, text) for p in parts if set(_needed(p).values()) - _INVITES
+    ]
     if len(parts) < 2 or not found or not all(found):
         return None
     return " · ".join(dict.fromkeys(datum for datum in found if datum))
 
 
 def _kept(
-    part: Sequence[str], sentence: Sequence[str], data: Mapping[str, Any], names: Sequence[str]
+    part: Sequence[str],
+    sentence: Sequence[str],
+    data: Mapping[str, Any],
+    names: Sequence[str],
+    text: str,
 ) -> str | None:
     """The datum that says `part`, if `sentence` keeps the limits of every datum that says it."""
     if not _promised(part):
-        return proof(" ".join(part), " ".join(sentence), data)
-    claim = _Claim(" ".join(part), part)
+        said = " ".join(sentence)
+        return proof(" ".join(part), said, data, whole=text or None, cut=not text)
+    places = _claim_counts(part, text or " ".join(sentence), data)
+    claim = _Claim(" ".join(part), part, places=places)
     nouns, needed = _nouns(names), claim.needed.items()
     claim.needed = {stem: w for stem, w in needed if stem not in nouns and w not in _INVITES}
-    support = list(_support(claim, data))
+    support, after = list(_support(claim, data)), False
     if not support:  # «para pedidos por WhatsApp», said in the sentence after it
-        support = list(_support(claim, data, after=True))
+        support, after = list(_support(claim, data, after=True)), True
     kept = {_stem(w) for w in sentence} | {_stem(w) for name in names for w in tokens(name)}
     promised = _promised(part)
     for said in support:
@@ -966,7 +1281,11 @@ def _kept(
         plain = promised <= {"inclu"}
         if (_dropped(said, claim.needed) if plain else _limits(said, promised)) - kept:
             return None
-    return support[0].datum if support else None
+    # the limits are those of every clause that says it; the counts, of one for each place
+    found = [
+        _counted(claim, runs, support, data, after=after, cut=not text) for runs in claim.places
+    ]
+    return (found or support)[0].datum if support and all(found) else None
 
 
 def _limits(said: _Said, promised: set[str]) -> set[str]:
@@ -1256,7 +1575,7 @@ def judge(
         there = [ok for words, ok in both if _at(words, said) >= 0 or _at(said, words) >= 0]
         return data if there and all(there) else priced
 
-    made = {sentence: promise_proof(sentence, known(tokens(sentence))) for sentence in promised}
+    made = {s: promise_proof(s, known(tokens(s)), text) for s in promised}
 
     def datum(claim: str) -> str | None:
         """A promise is proven with its whole sentence, and so is what is said in it."""
