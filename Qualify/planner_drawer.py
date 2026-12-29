@@ -107,6 +107,7 @@ from .post_card import (
     color_swatches,
     destination_badge,
     destination_icon,
+    grid_src,
     kind_chip,
     media_fill,
     temperature_badge,
@@ -295,7 +296,7 @@ def _tile(post) -> rx.Component:
     )
     return rx.el.button(
         rx.box(
-            media_fill(post.thumbnail_url, post.video_url, post.kind),
+            media_fill(grid_src(post.grid_url, post.thumbnail_url), post.video_url, post.kind),
             rx.box(class_name="q-tile-shade"),
             rx.box(kind_chip(post.kind, post.kind_label, glass=True), class_name="q-tile-tl"),
             rx.cond(
@@ -1429,7 +1430,7 @@ def _plan_card(row) -> rx.Component:
     return rx.box(
         rx.box(
             rx.box(
-                media_fill(row.thumbnail_url, row.video_url, row.kind),
+                media_fill(grid_src(row.grid_url, row.thumbnail_url), row.video_url, row.kind),
                 class_name="q-plan-thumb",
                 style={"aspect_ratio": row.aspect},
             ),
@@ -1568,7 +1569,7 @@ def _avatar() -> rx.Component:
 
 def _story_mock(row) -> rx.Component:
     return rx.box(
-        media_fill(row.thumbnail_url, row.video_url, row.kind),
+        media_fill(grid_src(row.grid_url, row.thumbnail_url), row.video_url, row.kind),
         rx.box(class_name="q-mock-top-shade"),
         rx.box(
             rx.box(class_name="q-story-bar q-story-bar--on"),
@@ -1596,7 +1597,7 @@ def _story_mock(row) -> rx.Component:
 
 def _reel_mock(row) -> rx.Component:
     return rx.box(
-        media_fill(row.thumbnail_url, row.video_url, row.kind),
+        media_fill(grid_src(row.grid_url, row.thumbnail_url), row.video_url, row.kind),
         rx.box(class_name="q-mock-bottom-shade"),
         rx.text("Reels", class_name="q-mock-reels"),
         rx.vstack(
@@ -1634,7 +1635,7 @@ def _feed_mock(row) -> rx.Component:
             class_name="q-mock-feed-head",
         ),
         rx.box(
-            media_fill(row.thumbnail_url, row.video_url, row.kind),
+            media_fill(grid_src(row.grid_url, row.thumbnail_url), row.video_url, row.kind),
             rx.cond(
                 row.mock == "carousel",
                 rx.box("1/3", class_name="q-mock-counter"),

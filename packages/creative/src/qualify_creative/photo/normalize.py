@@ -59,6 +59,7 @@ def load_normalized(
     max_aspect_ratio: float | None = None,
     decode_width: int | None = None,
     flatten_transparency: bool = True,
+    keep_alpha: bool = False,
 ) -> Image.Image:
     """Open any operator photo and return an upright, sRGB, RGB image.
 
@@ -71,6 +72,7 @@ def load_normalized(
     - Transparency is composited onto white. Dropping the alpha channel instead exposes
       the colour hidden under it, usually black, with jagged edges.
       `flatten_transparency=False` drops the alpha channel instead.
+    - `keep_alpha=True` returns RGBA when the source carries transparency.
     """
     _ensure_heif()
     image = Image.open(io.BytesIO(data))
@@ -88,7 +90,12 @@ def load_normalized(
     image = ImageOps.exif_transpose(image)
 
     icc = image.info.get("icc_profile")  # read first: flattening drops `info`
-    if flatten_transparency and image.has_transparency_data:
+    alpha = None
+    if keep_alpha and image.has_transparency_data:
+        image = image.convert("RGBA")
+        alpha = image.getchannel("A")
+        image = image.convert("RGB")  # the profile applies to colour only
+    elif flatten_transparency and image.has_transparency_data:
         image = _flatten(image)
     if icc:
         try:
@@ -100,6 +107,8 @@ def load_normalized(
             image = image.convert("RGB")
     else:
         image = image.convert("RGB")
+    if alpha is not None:
+        image.putalpha(alpha)
     return image
 
 

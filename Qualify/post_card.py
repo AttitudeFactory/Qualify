@@ -106,6 +106,11 @@ def _video_poster_props(thumbnail_url: rx.Var[str]) -> dict[str, rx.Var]:
     }
 
 
+def grid_src(grid_url: rx.Var[str], original: rx.Var[str]) -> rx.Var[str]:
+    """A grid's picture. `original` covers a tab whose saved state predates `grid_url`."""
+    return rx.cond(grid_url != "", grid_url, original)
+
+
 def card_media(thumbnail_url: rx.Var[str], video_url: rx.Var[str], size: str) -> rx.Component:
     """A card's picture: the first frame of the POST's R2-only video when it has one (a
     muted, controls-less `<video>` that only loads metadata — served with HTTP Range, so
@@ -349,7 +354,7 @@ def post_card(
     with `on_drag_start` the card becomes draggable (the calendar's «Sin programar»).
     The left edge, the pill and the word all carry the gallery state (P1)."""
     body = rx.hstack(
-        card_media(post.thumbnail_url, post.video_url, size),
+        card_media(grid_src(post.grid_url, post.thumbnail_url), post.video_url, size),
         rx.vstack(
             rx.text(post.title, size="2", weight="medium", class_name="q-clamp-2"),
             rx.flex(

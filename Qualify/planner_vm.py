@@ -1360,6 +1360,8 @@ class EventCardVM:
     # m-25026486: the published events of one batch share this key
     # (`batch_group_keys`); "" for an event that is not in a batch of two or more.
     group_key: str = ""
+    #: The card's picture in the week: the small copy, or `thumbnail_url`.
+    grid_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -1552,6 +1554,9 @@ class PostOptionVM:
     #: m-25120706: a «Publicación del mes» says the date it was made for
     #: (`occasion_label_text`); "" for every other publication.
     occasion_label: str = ""
+    #: The picture of a grid tile: the small copy, or `thumbnail_url` (which stays the one
+    #: that is shared, enlarged and published).
+    grid_url: str = ""
 
 
 def retention_badge(state: str, days_left: int | None) -> tuple[str, str]:
@@ -1715,6 +1720,7 @@ class CardInput:
     campaign_name: str = ""  # QUA-143: `PostSummary.campaign.name`, "" when independent
     campaign_color: str = ""
     permalink: str = ""  # m-25019217: `publish_attempts.permalink` of the event's attempt
+    grid_url: str = ""  # the small copy of `thumbnail_url`, "" when there is none
 
 
 #: The event panel's heading (m-25019224, UX review): planned, or already out.
@@ -1813,6 +1819,7 @@ def build_card(
         title=item.post_title if item.post_title is not None else "Publicación no disponible",
         caption_excerpt=item.caption_excerpt,
         thumbnail_url=item.thumbnail_url or "",
+        grid_url=item.grid_url or item.thumbnail_url or "",
         platform=platform,
         account_label=account,
         category_label=category_label(item.category, item.item_count),
@@ -2950,6 +2957,8 @@ class PlanRowVM:
     # plan's «No pudimos leer…» note. Both flags are False in a reschedule: there the
     # destination cannot change, so only the row's own warning speaks.
     story_length_unknown: bool = False
+    #: The picture of the plan's small frames: the small copy, or `thumbnail_url`.
+    grid_url: str = ""
 
 
 CAMPAIGN_NONE = "none"  # the selector's «Sin campaña» (same value as the POST detail)
@@ -3196,6 +3205,7 @@ def build_plan_row(
         title=post.title,
         caption_excerpt=post.caption_excerpt,
         thumbnail_url=post.thumbnail_url,
+        grid_url=post.grid_url or post.thumbnail_url,
         video_url=post.video_url,
         kind=key,
         kind_label=label,
