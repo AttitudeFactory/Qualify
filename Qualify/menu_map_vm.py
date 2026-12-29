@@ -32,6 +32,7 @@ from .whatsapp_menu_route import (
     LOOSE_FORM,
     LOOSE_STEP,
     RETURN_TO,
+    START_STEP,
     MenuRoute,
     RouteEntry,
     RouteExit,
@@ -152,10 +153,12 @@ def map_draft(
     for node, name, line in zip(form.nodes, node_labels(form.nodes), lines, strict=True):
         if node.node_id.strip():
             steps.setdefault(node.node_id.strip(), (node, name, line))
-    names = {step_id: name for step_id, (_, name, _) in steps.items()}
     ordering: dict[str, OrderNotes] = {}
     for node, order in zip(form.nodes, orders):
         ordering.setdefault(node.node_id.strip(), order)
+    # Quoted one by one: on a card «Ver menú y pedir» reads as part of the sentence.
+    names = {step_id: f"«{name}»" for step_id, (_, name, _) in steps.items()}
+    first = form.start_node.strip()
 
     boxes: list[StepBox] = []
     links: dict[Link, None] = {}
@@ -198,6 +201,7 @@ def map_draft(
             "title": name,
             "kind": node.kind,
             "kindLabel": KIND_LABELS[node.kind],
+            "start": START_STEP if step_id == first else "",
             "text": excerpt(" ".join(node.body.replace("{total}", "…").split()), TEXT_SHOWN),
             "options": options,
             "returns": _names(RETURN_TO.format(step="{names}"), back),

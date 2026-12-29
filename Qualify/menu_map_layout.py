@@ -36,6 +36,9 @@ _LANE_TOP, _LANE_BOTTOM, _LANE_GAP, _LANE_MIN = 42, 22, 14, 60
 _SIDE = 28  # air at both ends of the lanes
 _TRACK_START, _TRACK, _TRACK_END = 24, 11, 32  # the corridor between two columns
 _LOOPS = 6  # bound of every «until nothing improves»
+#: Pieces of line over which the crossings are no longer searched for: that search grows with
+#: their square, and it runs on the event loop (5 s with 60 lists of 10 options).
+_DENSE = 300
 
 
 @dataclass(frozen=True)
@@ -116,6 +119,10 @@ class _Graph:
     before: dict[str, list[_Segment]] = field(default_factory=lambda: defaultdict(list))
     after: dict[str, list[_Segment]] = field(default_factory=lambda: defaultdict(list))
 
+    @property
+    def dense(self) -> bool:
+        return sum(map(len, self.gaps)) > _DENSE
+
 
 _Order = list[list[list[str]]]  # [column][lane] → items from top to bottom
 
@@ -126,12 +133,20 @@ def layout(shape: MapShape, direction: Direction = "LR") -> MapLayout:
     main = [s for s in shape.steps if not s.loose]
     loose = [s for s in shape.steps if s.loose]
     cap = isqrt(len(shape.steps))
-    tries = [_solve(main, shape.links, shape.entries, shape.lanes, cap + n) for n in range(3)]
-    cost, drawn = min(tries, key=lambda t: (t[0], t[1].width * t[1].height))
+    tries = []
+    for n in range(3):
+        graph = _graph(main, shape.links, shape.entries, shape.lanes, cap + n)
+        if graph.dense and tries:  # its crossings are not counted: it would always win
+            break
+        tries.append(_place(graph, _sort(graph)))
+        if graph.dense:
+            break
+    _, drawn = min(tries, key=lambda t: (t[0], t[1].width * t[1].height))
     if not loose:
         return drawn
     alone = [replace(s, lane=0) for s in loose]
-    _, below = _solve(alone, shape.links, (), 1, ceil(sqrt(len(loose)) / 1.5))
+    graph = _graph(alone, shape.links, (), 1, ceil(sqrt(len(loose)) / 1.5))
+    _, below = _place(graph, _sort(graph))
     down = drawn.height + _LANE_GAP
     drawn.at.update({i: (x, y + down) for i, (x, y) in below.at.items()})
     drawn.paths.update({k: [(x, y + down) for x, y in p] for k, p in below.paths.items()})
@@ -139,17 +154,6 @@ def layout(shape: MapShape, direction: Direction = "LR") -> MapLayout:
     drawn.width = max(drawn.width, below.width)
     drawn.height = down + below.height
     return drawn
-
-
-def _solve(
-    steps: Sequence[StepBox],
-    links: Sequence[Link],
-    entries: Sequence[EntryBox],
-    lanes: int,
-    cap: int,
-) -> tuple[float, MapLayout]:
-    graph = _graph(steps, links, entries, lanes, max(1, cap))
-    return _place(graph, _sort(graph))
 
 
 def _depths(ids: Sequence[str], links: Sequence[tuple[str, str]]) -> dict[str, int]:
@@ -240,7 +244,9 @@ def _graph(
 
 
 def _sort(graph: _Graph) -> _Order:
-    """The order inside each column and lane with the fewest crossings found."""
+    """The order inside each column and lane with the fewest crossings found. A dense graph
+    only gets each item near the ones it is joined to."""
+    dense = graph.dense
     items, columns = graph.items, len(graph.gaps)
     place: dict[str, float] = {}
 
@@ -274,7 +280,7 @@ def _sort(graph: _Graph) -> _Order:
 
     best: _Order = []
     fewest = float("inf")
-    for backwards in (False, True):
+    for backwards in (False,) if dense else (False, True):
         order: _Order = [[[] for _ in range(graph.lanes)] for _ in range(columns)]
         for i, item in items.items():
             order[item.column][item.lane].append(i)
@@ -299,7 +305,7 @@ def _sort(graph: _Graph) -> _Order:
                     for ids in order[c]:
                         ids.sort(key=wish.__getitem__)
                     settle(order[c])
-                for _ in range(_LOOPS):
+                for _ in range(0 if dense else _LOOPS):
                     moved = False
                     for column in order:
                         for ids in column:
@@ -311,6 +317,9 @@ def _sort(graph: _Graph) -> _Order:
                                     moved = True
                     if not moved:
                         break
+            if dense:
+                best = order
+                continue
             total = crossings()
             if total < fewest:
                 fewest = total
@@ -378,7 +387,7 @@ def _place(graph: _Graph, order: _Order) -> tuple[float, MapLayout]:
     tracks: list[dict[str, int]] = []
     cost = 0.0
     for gap in graph.gaps:
-        track, crossed = _corridor(gap, y)
+        track, crossed = _corridor(gap, y, graph.dense)
         cost += crossed
         start = x[-1] + STEP_W + _TRACK_START
         tracks.append({net: start + n * _TRACK for net, n in track.items()})
@@ -401,8 +410,11 @@ def _place(graph: _Graph, order: _Order) -> tuple[float, MapLayout]:
     return cost, MapLayout(at, paths, lanes, width, top - _LANE_GAP)
 
 
-def _corridor(gap: Sequence[_Segment], y: dict[str, float]) -> tuple[dict[str, int], float]:
-    """A vertical track for each net between two columns, and the crossings that remain."""
+def _corridor(
+    gap: Sequence[_Segment], y: dict[str, float], dense: bool
+) -> tuple[dict[str, int], float]:
+    """A vertical track for each net between two columns, and the crossings that remain (not
+    counted in a dense graph, where each net takes the first track that is free)."""
     nets: dict[str, list[tuple[float, float, _Segment]]] = defaultdict(list)
     for s in gap:
         nets[s.net].append((y[s.left] + s.out, y[s.right] + s.into, s))
@@ -410,6 +422,16 @@ def _corridor(gap: Sequence[_Segment], y: dict[str, float]) -> tuple[dict[str, i
         net: (min(min(a, b) for a, b, _ in parts), max(max(a, b) for a, b, _ in parts))
         for net, parts in nets.items()
     }
+
+    if dense:
+        ends: list[float] = []  # of the last net in each track
+        track = {}
+        for net in sorted(nets, key=lambda k: (span[k][0], k)):
+            top, bottom = span[net]
+            n = next((n for n, end in enumerate(ends) if end + 20 <= top), len(ends))
+            ends[n : n + 1] = [bottom]
+            track[net] = n
+        return track, 0.0
 
     def crossed(first: str, second: str) -> float:
         """With `first` on the left."""
@@ -448,7 +470,7 @@ def _corridor(gap: Sequence[_Segment], y: dict[str, float]) -> tuple[dict[str, i
             insert(net)
         if row == before:
             break
-    track: dict[str, int] = {}
+    track = {}
     cost = 0.0
     for n, net in enumerate(row):
         free = 0

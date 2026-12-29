@@ -1,14 +1,16 @@
 /* The drawing of the menu map (m-25434829), over docs/design-system-mapa-menu.md. The heights are
    the ones of menu_map_layout.py. React Flow's own styles live in `@layer xyflow`, so these win.
    No shadows, filters or animated lines: with 60 steps they show. */
-.qm{display:flex;flex-direction:column;gap:8px;height:100%;color:var(--gray-12);--q-map-z:1}
+.qm{container-type:inline-size;display:flex;flex-direction:column;gap:8px;height:100%;color:var(--gray-12);--q-map-z:1}
 .qm *,.qm ::before,.qm ::after{box-sizing:border-box}
 .qm svg{flex:none}
 .qm-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .qm .qm-tap{min-height:var(--q-tap)}
 .qm .qm-tap svg{width:16px;height:16px}
-.qm-notes{flex:1 1 240px;max-height:72px;overflow:auto;font-size:13px;line-height:18px;color:var(--gray-11)}
+.qm-notes{flex:1 1 240px;height:54px;overflow:auto;font-size:13px;line-height:18px;color:var(--gray-11)}
 .qm-notes p{margin:0}
+/* Too narrow for the notes to go beside the buttons: in their own row, they take less from the map. */
+@container (max-width:680px){.qm-notes{height:36px}}
 .qm-body{flex:1;min-height:0;display:flex;overflow:hidden;border:1px solid var(--q-map-lane-line);border-radius:16px;background:var(--gray-2)}
 .qm-canvas{position:relative;flex:1;min-width:0;overflow:hidden}
 
@@ -70,12 +72,14 @@
 
 /* From far: the same box with another drawing. The name grows as the map shrinks: 12 px or more. */
 .qm-simple{display:none;position:absolute;inset:0;padding:max(4px,calc(4px/var(--q-map-z))) max(6px,calc(6px/var(--q-map-z)))}
-.qm-far-name{max-height:100%;overflow:hidden;overflow-wrap:break-word;font-size:max(20px,calc(12.1px/var(--q-map-z)));font-weight:600;line-height:1.18}
+.qm-simple{flex-direction:column}
+.qm-far-start{flex:none;font-size:max(13px,calc(12.1px/var(--q-map-z)));line-height:1.18;color:var(--gray-11)}
+.qm-far-name{min-height:0;overflow:hidden;overflow-wrap:break-word;font-size:max(20px,calc(12.1px/var(--q-map-z)));font-weight:600;line-height:1.18}
 .qm-far-name svg{display:inline-block;width:1em;height:1em;vertical-align:-.12em;color:var(--gray-11)}
 .qm-mark{position:absolute;right:calc(-10px/var(--q-map-z));top:calc(-12px/var(--q-map-z));display:grid;padding:calc(3px/var(--q-map-z));border:calc(1px/var(--q-map-z)) solid;border-radius:50%;background:var(--amber-3);color:var(--amber-ink)}
 .qm-mark.error{background:var(--tomato-3);color:var(--q-map-error-ink)}
 .qm-mark svg{width:calc(13px/var(--q-map-z));height:calc(13px/var(--q-map-z))}
-[data-far=simple] .qm-simple{display:block}
+[data-far=simple] .qm-simple{display:flex}
 [data-far=simple] .qm-step>:not(.qm-simple,.qm-port){visibility:hidden}
 [data-far=simple] .qm-step .qm-port:not(.is-off){visibility:visible}
 [data-far=simple] .qm-entry{padding:0 12px}

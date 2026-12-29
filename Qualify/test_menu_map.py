@@ -39,6 +39,7 @@ from .whatsapp_menu_route import (
     FALLBACK_UNSET,
     LOOSE_STEP,
     START_LABEL,
+    START_STEP,
     menu_route,
     step_lines,
 )
@@ -170,10 +171,11 @@ def test_words_and_notes_are_the_ones_of_the_list() -> None:
         text = drawn.texts[node.node_id]
         assert text["ending"] == line.ending
         assert [n for n in text["notes"] if n != LOOSE_STEP] == line.notes
-        assert text["returns"] == line.returns
-    assert drawn.texts["b"]["returns"] == "Vuelve a Saludo"
+        assert text["returns"].replace("«", "").replace("»", "") == line.returns
+        assert text["start"] == (START_STEP if node.node_id == "a" else "")
+    assert drawn.texts["b"]["returns"] == "Vuelve a «Saludo»"
     assert drawn.texts["b"]["options"] == [
-        {"label": "Después", "to": "Vuelve a Saludo", "line": False}
+        {"label": "Después", "to": "Vuelve a «Saludo»", "line": False}
     ]
     assert drawn.texts["x"]["notes"][0] == LOOSE_STEP
 
@@ -181,7 +183,7 @@ def test_words_and_notes_are_the_ones_of_the_list() -> None:
 def test_a_text_that_only_goes_back_says_it_once() -> None:
     drawn = _draft(_form(_buttons("a", "b", title="Saludo"), _node(KIND_TEXT, "b", next="a")))
     assert drawn.texts["b"]["options"] == []
-    assert drawn.texts["b"]["returns"] == "Vuelve a Saludo"
+    assert drawn.texts["b"]["returns"] == "Vuelve a «Saludo»"
     assert [(e.source, e.target) for e in drawn.shape.links] == [("a", "b")]
 
 
@@ -217,10 +219,10 @@ def test_each_line_leaves_from_its_option_and_the_hidden_ones_from_y_n_mas() -> 
     links = [(e.source, e.row, e.target) for e in drawn.shape.links]
     assert links == [("a", 0, "b"), ("a", 1, "c"), ("a", 3, "b"), ("a", 3, "c")]
     assert drawn.texts["a"]["options"] == [
-        {"label": "Opción 0", "to": "Lleva a Persona", "line": True},
-        {"label": "Opción 1", "to": "Lleva a Otra", "line": True},
-        {"label": "Opción 2", "to": "Vuelve a Saludo", "line": False},
-        {"label": "y 3 más", "to": "Lleva a Persona, Otra", "line": True},
+        {"label": "Opción 0", "to": "Lleva a «Persona»", "line": True},
+        {"label": "Opción 1", "to": "Lleva a «Otra»", "line": True},
+        {"label": "Opción 2", "to": "Vuelve a «Saludo»", "line": False},
+        {"label": "y 3 más", "to": "Lleva a «Persona», «Otra»", "line": True},
     ]
     picture = vm.map_picture(drawn.shape)
     assert len({e["id"] for e in picture["edges"]}) == len(picture["edges"])
@@ -263,7 +265,7 @@ def test_loose_steps_go_below_and_draw_no_line_into_the_menu() -> None:
     links = [(e.source, e.target) for e in drawn.shape.links]
     assert links == [("a", "b"), ("b", "c"), ("x", "y")]
     options = [(o["to"], o["line"]) for o in drawn.texts["x"]["options"]]
-    assert options[:2] == [("Lleva a Saludo", False), ("Lleva a Persona", False)]
+    assert options[:2] == [("Lleva a «Saludo»", False), ("Lleva a «Persona»", False)]
     assert options[2][1]
     assert drawn.texts["x"]["loose"] == vm.LOOSE_SHORT
     picture = vm.map_picture(drawn.shape)
@@ -278,7 +280,8 @@ def test_loose_steps_go_below_and_draw_no_line_into_the_menu() -> None:
 def test_without_a_start_step_nothing_is_called_loose() -> None:
     drawn = _draft(replace(_tree(3), start_node="gone"))
     assert not any(s.loose for s in drawn.shape.steps)
-    assert vm.map_picture(drawn.shape)["start"] == "s0"
+    assert vm.map_picture(drawn.shape)["start"] == "s0"  # where it opens, not «Inicio»
+    assert not any(text.get("start") for text in drawn.texts.values())
 
 
 def _random_shape(count: int, seed: int) -> MapShape:
@@ -482,11 +485,36 @@ def test_the_payload_stays_small(count: int, limit: int) -> None:
     assert size < limit, size
 
 
-def test_sixty_steps_are_ready_in_reasonable_time() -> None:
-    """Far above what it takes (see the PR), to catch only a layout that explodes."""
-    started = time.perf_counter()
-    vm.map_picture(_draft(_tree(60)).shape)
-    assert time.perf_counter() - started < 5
+def _lists(count: int, options: int) -> MenuForm:
+    """`count` lists of `options` options that lead anywhere: the cost follows the lines."""
+    rand = random.Random(0)
+    return _form(
+        *(
+            _node(
+                KIND_LIST,
+                f"s{i}",
+                options=[
+                    OptionForm(f"o{n}", f"Opción {n}", "", f"s{rand.randrange(count)}", "")
+                    for n in range(options)
+                ],
+            )
+            for i in range(count)
+        )
+    )
+
+
+@pytest.mark.parametrize("form", [_tree(60), _lists(14, 10), _lists(25, 10), _lists(60, 10)])
+def test_the_picture_does_not_hold_the_event_loop(form: MenuForm) -> None:
+    """Without its bound, 25 lists took 0.5 s and 60 took 5 s. Processor time and the best of
+    three, so a busy machine does not fail it."""
+    shape = _draft(form).shape
+    _check_picture(shape, "LR")
+    took = []
+    for _ in range(3):
+        started = time.process_time()
+        vm.map_picture(shape)
+        took.append(time.process_time() - started)
+    assert min(took) < 0.4, took
 
 
 @pytest.mark.parametrize(

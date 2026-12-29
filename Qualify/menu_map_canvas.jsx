@@ -50,7 +50,7 @@ const ROW_H = 30;
 const READABLE = 0.78; // under it, the simple card
 const GROUPS = 0.3; // under it, groups of steps
 const GROUP_W = 150; // on screen, at least
-const OPENS_AT = 0.9;
+const OPENS_AT = 0.95; // one «Alejar» still shows the texts
 const MANY = 15; // over it, only the lines of the entries and of the selected step
 const CTRL = ["Meta", "Control"];
 
@@ -76,9 +76,9 @@ const ARIA = {
 };
 
 const far = (zoom) => (zoom < GROUPS ? "groups" : zoom < READABLE ? "simple" : "");
+const pendingOf = (text) => text.notice ?? text.said.find((note) => note.tone);
 const alertOf = (text) =>
-  text.notice ??
-  text.said.find((note) => note.tone) ??
+  pendingOf(text) ??
   (text.loose ? { tone: "warn", text: text.loose, icon: TriangleAlert } : null);
 const sentences = (...parts) => parts.filter(Boolean).join(". ");
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -117,7 +117,7 @@ const Step = memo(
               {editing ? (
                 <span className="qm-editing">
                   <FilePenLine />
-                  Editando ahora
+                  Editando ahora{text.start && ` · ${text.start}`}
                 </span>
               ) : text.loose ? (
                 <span className="qm-loose">
@@ -125,7 +125,10 @@ const Step = memo(
                   {text.loose}
                 </span>
               ) : (
-                <span>{text.kindLabel}</span>
+                <span>
+                  {text.kindLabel}
+                  {text.start && ` · ${text.start}`}
+                </span>
               )}
               {text.notes.length > 0 && <Info />}
             </div>
@@ -168,6 +171,7 @@ const Step = memo(
         )}
         {/* The same box seen from far; the styles choose one, so zooming redraws no step. */}
         <div className="qm-simple">
+          {text.start && <div className="qm-far-start">{text.start}</div>}
           <div className="qm-far-name">
             <Icon /> {text.title}
           </div>
@@ -401,7 +405,9 @@ function Groups({ picture, texts, tab, onEnter, onStay }) {
         {groups.map((group, i) => {
           const first = texts[group.ids[0]].title;
           const count = group.ids.length;
-          const alerts = group.ids.filter((id) => alertOf(texts[id])).length;
+          const marked = (tone) => group.ids.filter((id) => pendingOf(texts[id])?.tone === tone).length;
+          const errors = marked("error");
+          const pending = marked("warn");
           return (
             <button
               key={group.ids[0]}
@@ -420,13 +426,35 @@ function Groups({ picture, texts, tab, onEnter, onStay }) {
               <b>{count > 1 ? `Desde «${first}»` : first}</b>
               <span>
                 {count === 1 ? "1 paso" : `${count} pasos`}
-                {alerts > 0 && ` · ${alerts} por revisar`}
+                {errors > 0
+                  ? ` · ${errors} por revisar`
+                  : pending > 0 && ` · ${pending} por completar`}
               </span>
             </button>
           );
         })}
       </div>
     </ViewportPortal>
+  );
+}
+
+// What to know of the chosen step, or how to use the groups. Always there and always as tall, so
+// that choosing a step does not change the height of the map.
+function Notes({ text }) {
+  const groups = far(useViewport().zoom) === "groups";
+  return (
+    <div className="qm-notes">
+      {groups ? (
+        <p>Toca un grupo para acercarte y ver sus pasos.</p>
+      ) : (
+        text?.notes?.map((note, i) => (
+          <p key={note}>
+            {i === 0 && <b>{text.title}: </b>}
+            {note}
+          </p>
+        ))
+      )}
+    </div>
   );
 }
 
@@ -495,7 +523,10 @@ function MenuMapView({ picture, texts: sent, patch, selected = "", editing = "",
   const onNodeClick = (event, node) => {
     if (node.type === "entry") onEntry?.(node.id);
     else if (event.detail === 0) edit(node.id); // a screen reader, which was told «Editar»
-    else select(node.id);
+    else {
+      select(node.id);
+      if (flow.getZoom() < READABLE) center(node.id, OPENS_AT); // to read it, and to «Editar»
+    }
   };
 
   const nearest = (from, key) => {
@@ -614,6 +645,7 @@ function MenuMapView({ picture, texts: sent, patch, selected = "", editing = "",
               `Editar ${text.title}`,
               s.id === editing && "Editando ahora",
               text.kindLabel !== text.title && text.kindLabel,
+              text.start,
               text.loose,
               text.notice?.text,
             ),
@@ -661,8 +693,9 @@ function MenuMapView({ picture, texts: sent, patch, selected = "", editing = "",
       const { clientHeight, clientWidth } = box.current.querySelector(".react-flow__renderer");
       const { x, y, h } = places.get(picture.start);
       flow.setViewport({
-        // The entries are at the left end; a narrow frame gives them up to show the whole step.
-        x: Math.min(0, clientWidth - (x + STEP_W) * OPENS_AT - 24),
+        // The entries are at the left end. A frame too narrow for them and the step gives them up,
+        // so that the next steps show at the right.
+        x: (x + STEP_W) * OPENS_AT + 24 > clientWidth ? 20 - x * OPENS_AT : 0,
         y: clientHeight / 2 - (y + h / 2) * OPENS_AT,
         zoom: OPENS_AT,
       });
@@ -678,7 +711,6 @@ function MenuMapView({ picture, texts: sent, patch, selected = "", editing = "",
       { padding: { x: 0.04, y: 0.04, ...(fits < GROUPS && { right: "120px" }) }, duration },
     );
   };
-  const shown = texts[current];
 
   return (
     <div className="qm" ref={box}>
@@ -706,6 +738,7 @@ function MenuMapView({ picture, texts: sent, patch, selected = "", editing = "",
               .map((s) => (
                 <Select.Item key={s.id} value={s.id}>
                   {texts[s.id].title}
+                  {texts[s.id].notice && ` · ${texts[s.id].notice.text}`}
                 </Select.Item>
               ))}
           </Select.Content>
@@ -813,13 +846,7 @@ function MenuMapView({ picture, texts: sent, patch, selected = "", editing = "",
           <Maximize />
           Ver todo el menú
         </Button>
-        {shown?.notes?.length > 0 && (
-          <div className="qm-notes">
-            {shown.notes.map((note) => (
-              <p key={note}>{note}</p>
-            ))}
-          </div>
-        )}
+        <Notes text={steps.has(current) ? texts[current] : null} />
       </div>
     </div>
   );

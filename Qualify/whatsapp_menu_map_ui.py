@@ -82,7 +82,13 @@ def open_as_map(*, soft: bool = False) -> rx.Component:
 
 def menu_map() -> rx.Component:
     return rx.vstack(
-        rx.text(rx.cond(S.nodes.length() == 1, ONE_STEP, MAP_HELP), size="2", color=T.TEXT_MUTED),
+        rx.cond(
+            S.map_broken,  # there is no map to look at, and the list is already below
+            rx.fragment(),
+            rx.text(
+                rx.cond(S.nodes.length() == 1, ONE_STEP, MAP_HELP), size="2", color=T.TEXT_MUTED
+            ),
+        ),
         rx.hstack(
             rx.box(
                 rx.match(
@@ -97,7 +103,13 @@ def menu_map() -> rx.Component:
                 flex="1 1 18rem",
                 min_width="0",
             ),
-            rx.button(TO_LIST, on_click=S.leave_map(True), variant="ghost", size="2", **_NEUTRAL),
+            rx.cond(
+                S.map_broken,
+                rx.fragment(),
+                rx.button(
+                    TO_LIST, on_click=S.leave_map(True), variant="ghost", size="2", **_NEUTRAL
+                ),
+            ),
             rx.button(
                 GO_PUBLISH,
                 on_click=rx.cond(
