@@ -111,16 +111,17 @@ def _seed_leads(tenant_id: uuid.UUID) -> None:
             )
 
 
-def _look(page: Any, person: str) -> tuple[str, str]:
+def _look(page: Any, person: str) -> list[str]:
     """How the button that writes to ``person`` is painted."""
     link = page.get_by_role("link", name=f"Escribirle a {person} por WhatsApp")
     expect(link).to_be_visible(timeout=60_000)
-    box = link.bounding_box()
-    assert box and box["height"] >= 43.5
-    return link.evaluate(
-        "el => { const s = getComputedStyle(el);"
-        " return [s.backgroundColor, s.backgroundImage, s.color]; }"
+    page.wait_for_timeout(700)  # the list reads again after the page opens
+    height, *look = link.evaluate(
+        "el => { const s = getComputedStyle(el); return [el.getBoundingClientRect().height,"
+        " s.backgroundColor, s.backgroundImage, s.color]; }"
     )
+    assert height >= 43.5
+    return look
 
 
 @pytest.mark.parametrize("width", [360, 1280])
@@ -150,6 +151,7 @@ def test_interesados_shows_who_is_still_waiting(signed_up_page, width: int) -> N
 
 def _step(page: Any, number: int) -> None:
     expect(page.get_by_text(f"Paso {number} de 4").first).to_be_visible(timeout=60_000)
+    page.wait_for_timeout(700)  # the step also lands in the address; a tap before that is lost
 
 
 def _tap(page: Any, name: str) -> None:
@@ -201,7 +203,9 @@ def test_the_menu_notices_leave_one_filled_button(chats_page, width: int) -> Non
     for number in (2, 1):
         _tap(page, "Atrás")
         _step(page, number)
-    page.get_by_role("textbox", name="Tu saludo").fill("Hola, bienvenido a la arepera.")
+    greeting = page.get_by_role("textbox", name="Tu saludo")
+    greeting.fill("Hola, bienvenido a la arepera.")
+    greeting.blur()  # on a phone the foot hides while a field has the focus
     count.state("menu-sin-guardar", main="Siguiente")
 
     _tap(page, "Más opciones (avanzado)")
