@@ -325,6 +325,11 @@ _IMPLIED = {
     "formas_de_pago": "aceptamos recibimos formas medios",
 }
 _IMPLIED["lugar"] = _IMPLIED["direccion"]
+#: The fields that hold an address, what only joins its parts, and what after it makes it another
+#: place: «Calle 12 sur», «Carrera 7 B».
+_ADDRESS_KEYS = frozenset({"direccion", "lugar"})
+_ADDRESS_JOINS = frozenset("de del el en la las los".split())
+_OTHER_PLACE = frozenset("sur norte este oeste bis oriente occidente".split())
 #: Number words besides those of `count_and_unit`: «ciento dos», «doscientas», «media docena».
 _MORE_NUMBERS = frozenset(
     "uno cientos ciento doscientas trescientas cuatrocientos cuatrocientas quinientas seiscientos "
@@ -751,6 +756,8 @@ class _Claim:
         ends = [i for i, w in enumerate(text) if _CLAUSE.fullmatch(w)]
         start = max((i + 1 for i in ends if i < at), default=0)
         end = min((i for i in ends if i >= at + len(said)), default=len(text))
+        #: the phrase in its order, or the whole text when the phrase is not words of it
+        self.said = said
         sentence = text[start:end]
         self.words = set(sentence)
         self.needed = _needed([*said, *(w for w in sentence if w in _ABSOLUTE)])
@@ -974,11 +981,35 @@ def _limit_at(part: Sequence[str], claimed: set[str]) -> int:
 
 def _support(claim: _Claim, data: Mapping[str, Any], *, after: bool = False) -> Iterator[_Said]:
     """Each clause of the owner that says what `claim` states, `after` with those that limit it."""
+    names = names_of(data)
     for said in _evidence(data):
         numbers = {(n, m) for n, m in claim.numbers if m not in said.implied}
         words = [*said.words, *said.limits] if after else said.words
-        if numbers <= _pairs(words) and _proves(words, said.implied, claim):
+        in_place = said.key not in _ADDRESS_KEYS or _as_saved(claim, words, names)
+        if in_place and numbers <= _pairs(words) and _proves(words, said.implied, claim):
             yield said
+
+
+def _as_saved(claim: _Claim, words: Sequence[str], names: Sequence[str]) -> bool:
+    """Whether what `claim` says of an address is one run of the saved `words`, in their order:
+    «Calle 7 # 10» is not «Calle 10 # 7», nor «Calle 12» the «Calle 12 sur», unless the claim's
+    sentence says «sur» too. The claim lost the catalog `names`, so the saved words do too."""
+    saved = masked(" ".join(words), names)
+    own = [w for w in saved if w.isalnum() and w not in _ADDRESS_JOINS]
+    stems = [_stem(w) for w in own]
+    mine = [_stem(w) for w in claim.said if w.isalnum() and w not in _ADDRESS_JOINS]
+    mine = [stem for stem in mine if stem in stems]
+    if not mine:
+        return True
+    for i in range(len(stems) - len(mine) + 1):
+        if stems[i : i + len(mine)] != mine:
+            continue
+        after = next(iter(own[i + len(mine) :]), "")
+        letter = len(after) == 1 and after.isalpha() and after != "y"  # «y» only joins
+        other = after in _OTHER_PLACE or letter
+        if not other or after in claim.words:
+            return True
+    return False
 
 
 def _counted(
