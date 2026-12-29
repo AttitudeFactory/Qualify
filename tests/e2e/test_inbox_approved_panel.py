@@ -232,3 +232,28 @@ def test_the_plus_panel_hands_over_to_it_and_it_stays_open(
     # and it closes in one go, back to the chat
     _button(page, "Cancelar").click()
     _stays_closed(page)
+
+
+@SIZES
+def test_browser_forward_never_brings_back_a_message_that_went(chats_page, size) -> None:  # noqa: ANN001
+    page = chats_page
+    _expired_chat(page, size)
+    before = _queued(page._qualify_e2e_tenant_id)
+    _open(page)
+    _button(page, "Enviar").click()
+    _stays_closed(page)
+
+    for _ in range(3):
+        page.evaluate("history.forward()")
+        page.wait_for_timeout(2_000)
+        _stays_closed(page)
+    assert _queued(page._qualify_e2e_tenant_id) == before + 1
+
+    # asked for on purpose, it opens at step 1 and a second send works
+    page.get_by_role("button", name=OPENER).click()
+    expect(page.get_by_role("dialog").get_by_text("Paso 1 de 2")).to_be_visible(timeout=20_000)
+    page.wait_for_timeout(1_000)
+    _choose(page, FIRST)
+    _button(page, "Enviar").click()
+    _stays_closed(page)
+    assert _queued(page._qualify_e2e_tenant_id) == before + 2

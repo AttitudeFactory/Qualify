@@ -15,6 +15,7 @@ from uuid import UUID
 import pytest
 from qualify_api.assisted.approval import ApprovalRequired
 from qualify_api.whatsapp.chats import AccountDisconnected, WindowClosed
+from reflex.istate.data import RouterData
 
 from . import whatsapp_chats_state as state_module
 from . import whatsapp_tab_chats
@@ -446,16 +447,74 @@ def test_an_address_without_the_panel_closes_it_in_the_same_update(
     assert state.tpl_open is state.flow_ready is asked
 
 
+def _at(state: WhatsAppChatsState, thread: UUID, flow: str = "") -> None:
+    """The tab's address: this chat, with `flow`'s panel at its first step when given."""
+    path = f"/responder?tab=mensajes&cuenta={NUMBER}&chat={thread}"
+    if flow:
+        path += f"&flujo={flow}&paso=1"
+    state.router = RouterData.from_router_data({"asPath": path, "pathname": "/responder"})
+
+
+@pytest.mark.parametrize("switched", [False, True])
+async def test_an_address_never_reopens_the_panel_of_a_message_that_went(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    switched: bool,
+) -> None:
+    """The browser's «adelante» (and a reload) brought it back, ready to send it again."""
+    world, state, first, second = chats
+    _expired_with_choice(state)
+
+    def send(*args: object) -> None:
+        if switched:
+            state._reset_templates()
+            _open(state, second)
+
+    monkeypatch.setattr(world.gateway, "send_template", send)
+    await _drain(WhatsAppChatsState.send_template.fn(state))
+    _open(state, first)
+    state.thread_row = dataclasses.replace(state.thread_row, window_open=False)
+    state._apply_template_options(_options(with_ask=False))
+    _at(state, first, "mensaje-chat")
+
+    event = state.restore_flow()
+    state._apply_flow_step()  # a list that finishes loading opens nothing either
+
+    assert not state.tpl_open and not state.flow_ready
+    assert "history.go" in str(event)
+
+    state.open_templates()  # asked for with the button: the address may follow again
+    state.tpl_open = state.flow_ready = False
+    state.restore_flow()
+
+    assert state.tpl_open and state.flow_ready
+
+
+@pytest.mark.parametrize("flow", ["", "enviar"])
+def test_the_hand_over_is_only_armed_when_there_is_a_send_panel_to_pop(
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID], flow: str
+) -> None:
+    _world, state, first, _ = chats
+    _at(state, first, flow)
+    state.pick_window_closed, state._pick_thread = True, str(first)
+
+    assert state.pick_to_templates()
+
+    assert state._tpl_handoff is bool(flow)
+
+
 def test_the_closing_of_the_send_panel_does_not_close_the_one_it_hands_over_to(
     chats: tuple[World, WhatsAppChatsState, UUID, UUID],
 ) -> None:
     _world, state, first, _ = chats
     params = {"cuenta": str(NUMBER), "chat": str(first)}
+    _at(state, first, "enviar")
     state.pick_window_closed, state._pick_thread = True, str(first)
     assert state.pick_to_templates()
     state.tpl_open = state.flow_ready = True  # `open_templates`
 
     state.follow_address(params)  # the pop of the «+» panel's closing
+    _at(state, first)
     state.restore_flow()
 
     assert state.tpl_open and state.flow_ready

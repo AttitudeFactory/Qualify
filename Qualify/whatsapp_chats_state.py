@@ -682,6 +682,9 @@ class WhatsAppChatsState(rx.State):
     #: The «+» panel is handing over to this one: the history pop of its closing carries
     #: an address without the panel, which must not close it.
     _tpl_handoff: bool = False
+    #: Chats whose approved message went: until it is asked for again with its button, an
+    #: address (the browser's «adelante», a reload) never reopens the panel on them.
+    _tpl_sent_threads: set[str] = set()
     # The picker's generation (bumped on every open and close), the chat it opened on,
     # the «Enviar» intent's key, and what the number's business is (read once per number).
     _pick_session: int = mark_field()
@@ -1891,7 +1894,7 @@ class WhatsAppChatsState(rx.State):
     def _apply_flow_step(self) -> None:
         params = self.router.url.query_parameters
         requested = flow_param(params, "mensaje-chat", 2)
-        if not requested:
+        if not requested or self.open_thread_id in self._tpl_sent_threads:
             return
         chosen = uuid_param(params, "objeto")
         if chosen and self._tpl_option(chosen) is not None:
@@ -1912,6 +1915,10 @@ class WhatsAppChatsState(rx.State):
             return None
         if not self.open_thread_id:
             return None
+        if self.open_thread_id in self._tpl_sent_threads:
+            self.tpl_open = False
+            self.flow_ready = False
+            return rx.call_script(close_flow_script("mensaje-chat"))
         if not self._tpl_options:
             self.tpl_open = True
             return WhatsAppChatsState.load_templates
@@ -1924,6 +1931,7 @@ class WhatsAppChatsState(rx.State):
         may receive. Nothing is sent here."""
         if not self.show_send_approved or not self.open_thread.account_ok:
             return None
+        self._tpl_sent_threads = self._tpl_sent_threads - {self.open_thread_id}
         self.tpl_open = True
         self.flow_ready = True
         return WhatsAppChatsState.load_templates
@@ -2107,6 +2115,7 @@ class WhatsAppChatsState(rx.State):
                 await self._read_templates(keep_error=True)
             return
         async with self:
+            self._tpl_sent_threads = self._tpl_sent_threads | {thread_id}
             same_chat = self.open_thread_id == thread_id
             # Another chat, or another message picked meanwhile: that panel is not this send's.
             current = same_chat and self._tpl_request_key == request_key
@@ -2738,7 +2747,8 @@ class WhatsAppChatsState(rx.State):
         thread_id = self._pick_thread
         self._reset_picker()
         self._mark_window_closed(thread_id)
-        self._tpl_handoff = True
+        # Only an address naming the «+» panel pops: armed otherwise, the flag stayed on.
+        self._tpl_handoff = bool(flow_param(self.router.url.query_parameters, PICK_FLOW, 3))
         return [rx.call_script(close_flow_script(PICK_FLOW)), WhatsAppChatsState.open_templates]
 
     def _mark_window_closed(self, thread_id: str) -> None:
