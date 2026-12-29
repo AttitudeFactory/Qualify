@@ -161,6 +161,8 @@ def _all_clear() -> rx.Component:
             action=button_link(
                 rx.icon("wand-sparkles", size=T.ICON_SM),
                 ALL_CLEAR_ACTION,
+                # «Interesados» has its own filled button: «Copiar enlace», with no one yet.
+                variant=rx.cond(R.active_tab == TAB_LEADS, "soft", "solid"),
                 size="3",
                 min_height=_TARGET,
                 href=ALL_CLEAR_HREF,

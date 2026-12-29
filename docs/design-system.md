@@ -2361,6 +2361,7 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 - El error de leer tiene su propio mensaje, donde iría el contenido y con «Reintentar» al lado (`retry_callout`); lo ya leído se queda y los avisos de acciones siguen arriba.
 - No poder leer no es lo mismo que no tener: si falla la lectura de las formas de pago, no se muestra el estado vacío ni «Agregar».
 - Con la lista vacía hay un solo botón sólido, el de la cabecera, y por eso el del estado vacío es `soft`. Es la **excepción** de §12.5, no la regla: sin un botón sólido en la cabecera, el del estado vacío es el sólido.
+- Un solo botón sólido a la vez (m-25434924). En los 4 pasos del menú es el del pie («Siguiente» o «Publicar en mi WhatsApp»), también después de publicar; lo que sale dentro del paso («Publicar», «Agruparlos», «Quedarme con lo mío», «Crear mi código QR») es `soft`. En «Más opciones (avanzado)», sin pie, es «Publicar en mi WhatsApp» y, ya publicado, el siguiente paso. En el perfil es «Guardar», y en una ventana con pie, el del pie.
 - Todo botón, selector y campo mide 44 px, y los textos largos de un botón bajan de línea en el teléfono de 375 px.
 - `TEXT_FAINT` es solo para lo decorativo; el texto que se lee usa `TEXT_MUTED`.
 
@@ -2369,7 +2370,7 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 - Cada lectura tiene su propio error y su «Reintentar» (`retry_callout`): el aviso por correo, el país y la moneda, el plan y la página web; fallar al guardar usa otro mensaje, no oculta lo ya leído y, si la sesión terminó, ofrece «Iniciar sesión».
 - Lo que no se pudo leer no se dibuja con su valor de arranque: el interruptor del correo y el formulario de país y moneda salen solo cuando se leyeron; mientras tanto, un esqueleto de la misma altura.
 - `/settings#tu-pagina-web` lleva a la sección completa (título incluido, con `SCROLL_MARGIN_TOP`): la tarjeta se monta después del salto del navegador, así que al terminar de leer se hace el desplazamiento.
-- Solo son sólidos los dos botones de formulario («Guardar país y moneda», «Cambiar contraseña»); «Pedir más a Qualify» aquí, «Ver tu página web» y «Escribir al equipo» son `soft`.
+- Un solo botón sólido: «Guardar país y moneda» (m-25434924). «Cambiar contraseña», «Pedir más a Qualify», «Ver tu página web» y «Escribir al equipo» son `soft`.
 - «Sí» y «No» marcan `aria-pressed`; los botones con texto largo bajan de línea en 320 px; al pedirle al equipo solo queda el aviso verde.
 - Los valores de `kv` parten línea en vez de salirse; con `stack=True` la etiqueta va arriba del valor en el teléfono. Los campos de contraseña llevan etiqueta visible.
 

@@ -310,7 +310,8 @@ def _save_conflict() -> rx.Component:
             rx.vstack(
                 callout(SAVE_CONFLICT, "warn", live=False),
                 rx.flex(
-                    _choice(KEEP_MINE, KEEP_MINE_HINT, S.keep_mine),
+                    # soft: the step's foot (or «Publicar») is the filled button
+                    _choice(KEEP_MINE, KEEP_MINE_HINT, S.keep_mine, variant="soft"),
                     _choice(
                         USE_THEIRS,
                         USE_THEIRS_HINT,
@@ -684,7 +685,8 @@ def _warn_mark() -> rx.Component:
 def _publish_draft_action() -> rx.Component:
     """Changes customers do not have yet: the editor's own «Publicar en mi WhatsApp» (its
     confirmation, its `can_publish`). Not in «Más opciones» nor in step 4, where the
-    same button already sits right there."""
+    same button already sits right there. Soft: in steps 1 to 3 the filled button is the
+    foot's «Siguiente»."""
     blocked = S.publish_block_reason != ""
     return rx.cond(
         S.advanced_open | (S.guided_step == 4),
@@ -696,6 +698,7 @@ def _publish_draft_action() -> rx.Component:
                 on_click=S.set_publish_confirm_open(True),
                 disabled=~S.can_publish,
                 loading=S.publishing,
+                variant="soft",
                 size="3",
                 min_height=TARGET_MIN,
                 aria_describedby=rx.cond(blocked, CARD_PUBLISH_REASON_ID, ""),
@@ -1226,9 +1229,15 @@ def _actions() -> rx.Component:
     )
 
 
+def _after_publishing_variant() -> rx.Var[str]:
+    """In «Más opciones» what comes after publishing replaces «Publicar» and is the filled
+    button; in step 4 the foot keeps «Publicar en mi WhatsApp» filled."""
+    return rx.cond(S.advanced_open, "solid", "soft")
+
+
 def _next_step() -> rx.Component:
     """Guide N3: after publishing, «listo» and the next job — the QR for the counter —
-    with one solid button to it and a soft one to go back to the editor."""
+    with the button to it and a grey one to go back to the editor."""
     return rx.vstack(
         rx.hstack(
             rx.icon("circle-check", size=T.ICON_MD, color=T.tone_color("ok", 11)),
@@ -1251,6 +1260,7 @@ def _next_step() -> rx.Component:
                 rx.icon("qr-code", size=T.ICON_SM),
                 "Crear mi código QR",
                 on_click=WhatsAppState.select_tab(TAB_QR),
+                variant=_after_publishing_variant(),
                 size="3",
                 min_height=TARGET_MIN,
             ),
@@ -1277,7 +1287,7 @@ def _next_step() -> rx.Component:
 
 def _published_but_paused() -> rx.Component:
     """Published while paused: the pause stays, so «listo» would be false. Say so, and
-    offer the resume as the one solid action (the same handler as the switch)."""
+    offer the resume first (the same handler as the switch)."""
     return rx.vstack(
         callout(PUBLISHED_BUT_PAUSED, "warn"),
         rx.flex(
@@ -1286,6 +1296,7 @@ def _published_but_paused() -> rx.Component:
                 RESUME_BUTTON,
                 on_click=S.toggle_pause(False),
                 loading=S.pausing,
+                variant=_after_publishing_variant(),
                 size="3",
                 min_height=TARGET_MIN,
             ),
@@ -3301,6 +3312,7 @@ def _guided_products() -> rx.Component:
                         GROUP_BUTTON,
                         on_click=S.save_and_open_group,
                         disabled=leave_blocked | S.saving | S.publishing,
+                        variant="soft",
                         size="3",
                         min_height=TARGET_MIN,
                     ),
@@ -3345,6 +3357,7 @@ def _guided_products() -> rx.Component:
                     on_click=S.save_and_open_catalog,
                     disabled=leave_blocked | S.saving | S.publishing,
                     loading=S.saving & ~S.publishing,
+                    variant="soft",  # the filled button is the foot's «Siguiente»
                     size="3",
                     min_height=TARGET_MIN,
                 ),
@@ -4016,6 +4029,7 @@ def _import_category_field() -> rx.Component:
             rx.button(
                 "Listo",
                 on_click=S.save_import_category,
+                variant="soft",  # one row of the window; its filled button is at the end
                 size="2",
                 min_height=TARGET_MIN,
                 type="button",

@@ -1,0 +1,283 @@
+"""m-25434924: «Interesados», the WhatsApp menu with its sections and «Configuración»
+show at most one filled button at a time, at 360 and 1280 px, and in «Interesados» someone
+already contacted does not look like someone still waiting.
+
+A filled button is a visible `solid` one: a chosen chip (`aria-pressed`) is not. With a
+window open, only the window's own buttons count.
+With QUALIFY_E2E_SHOTS set, every state writes a screenshot (light and dark) and its count.
+
+Nothing is sent, published or generated: seeded rows, and the menu's text edited on screen.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from .chat_fixtures import seed_cash_method, seed_products_and_offer
+from .conftest import expect
+from .test_menu_propose import _seed as _seed_menu
+from .test_tu_numero_moved import _set_number
+
+pytestmark = pytest.mark.e2e
+
+_SHOTS = os.environ.get("QUALIFY_E2E_SHOTS", "")
+_MENU = "/chats/ajustes/whatsapp"
+_WAITING, _CONTACTED = "Ana Pendiente", "Luis Contactado"
+
+_FILLED = """
+() => {
+  const shown = el => el.getClientRects().length
+    && getComputedStyle(el).visibility !== 'hidden'
+    && el.getBoundingClientRect().width > 1;
+  const windows = [...document.querySelectorAll('[role=dialog], [role=alertdialog]')]
+    .filter(shown);
+  const root = windows.at(-1) || document.body;
+  return [...root.querySelectorAll('.rt-BaseButton.rt-variant-solid')]
+    .filter(el => shown(el) && !el.hasAttribute('aria-pressed'))
+    .map(el => (el.innerText || el.getAttribute('aria-label') || '').trim());
+}
+"""
+
+
+class _Count:
+    """Counts the filled buttons of each state and keeps every excess for the end."""
+
+    def __init__(self, page: Any, width: int) -> None:
+        self.page, self.width = page, width
+        self.found: dict[str, list[str]] = {}
+        page.set_viewport_size({"width": width, "height": 800})
+
+    def state(self, name: str, *, main: str | None = None) -> None:
+        """``main`` is the button that has to be the filled one."""
+        self.page.wait_for_timeout(700)
+        found = self.found[name] = self.page.evaluate(_FILLED)
+        if main is not None:
+            assert main in found, f"{name}: {found}"
+        if not _SHOTS:
+            return
+        out = Path(_SHOTS)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"{name}-{self.width}.json").write_text(json.dumps(found, ensure_ascii=False))
+        # The shell scrolls inside: a tall window shows the whole screen.
+        self.page.set_viewport_size({"width": self.width, "height": 1800})
+        for theme in ("light", "dark"):
+            # The app's own switch, tapped from the page: a window covers it for the mouse.
+            self.page.evaluate(
+                "t => document.documentElement.classList.contains(t) || document"
+                ".querySelector('[aria-label=\"Cambiar entre tema claro y oscuro\"]').click()",
+                theme,
+            )
+            self.page.wait_for_timeout(500)
+            path = str(out / f"{name}-{self.width}-{theme}.png")
+            self.page.screenshot(path=path, animations="disabled")
+        self.page.set_viewport_size({"width": self.width, "height": 800})
+
+    def done(self) -> None:
+        extra = {name: found for name, found in self.found.items() if len(found) > 1}
+        assert not extra, f"more than one filled button at {self.width} px: {extra}"
+
+
+def _open(page: Any, path: str) -> None:
+    page.goto(re.match(r"https?://[^/]+", page.url)[0] + path)
+
+
+def _seed_leads(tenant_id: uuid.UUID) -> None:
+    from qualify_api.leads.models import Lead
+    from qualify_shared.db.session import tenant_session
+
+    now = datetime.now(UTC)
+    with tenant_session(tenant_id) as session:
+        for number, (name, contacted) in enumerate(
+            [(_WAITING, None), ("Beto Pendiente", None), (_CONTACTED, now - timedelta(hours=2))]
+        ):
+            session.add(
+                Lead(
+                    tenant_id=tenant_id,
+                    full_name=name,
+                    whatsapp_phone=f"+57300555010{number}",
+                    interest="Arepa con queso",
+                    consent_at=now - timedelta(days=1),
+                    consent_policy_version="e2e",
+                    contacted_at=contacted,
+                )
+            )
+
+
+def _look(page: Any, person: str) -> tuple[str, str]:
+    """How the button that writes to ``person`` is painted."""
+    link = page.get_by_role("link", name=f"Escribirle a {person} por WhatsApp")
+    expect(link).to_be_visible(timeout=60_000)
+    box = link.bounding_box()
+    assert box and box["height"] >= 43.5
+    return link.evaluate(
+        "el => { const s = getComputedStyle(el);"
+        " return [s.backgroundColor, s.backgroundImage, s.color]; }"
+    )
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_interesados_shows_who_is_still_waiting(signed_up_page, width: int) -> None:  # noqa: ANN001
+    page = signed_up_page
+    count = _Count(page, width)
+    _open(page, "/responder?tab=interesados")
+    expect(page.get_by_text("Todavía no hay interesados").first).to_be_visible(timeout=60_000)
+    count.state("interesados-vacio")
+
+    _seed_leads(page._qualify_e2e_tenant_id)
+    page.reload()
+    waiting, contacted = _look(page, _WAITING), _look(page, _CONTACTED)
+    count.state("interesados-lista")
+    assert waiting != contacted
+    # The words say it too: the difference never rests on the colour alone.
+    expect(page.get_by_text("Pendiente", exact=True)).to_have_count(2)
+    expect(page.get_by_text("Ya le escribiste", exact=True)).to_have_count(1)
+
+    page.get_by_role("button", name="Marcar como pendiente").click()
+    expect(page.get_by_text("Pendiente", exact=True)).to_have_count(3)
+    page.mouse.move(0, 0)
+    page.wait_for_timeout(500)
+    assert _look(page, _CONTACTED) == waiting
+    count.done()
+
+
+def _step(page: Any, number: int) -> None:
+    expect(page.get_by_text(f"Paso {number} de 4").first).to_be_visible(timeout=60_000)
+
+
+def _tap(page: Any, name: str) -> None:
+    page.get_by_role("button", name=name, exact=True).first.click()
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_the_four_steps_of_the_menu_fill_only_their_foot(chats_page, width: int) -> None:  # noqa: ANN001
+    page = chats_page
+    count = _Count(page, width)
+    _seed_menu(page._qualify_e2e_tenant_id)
+    _open(page, _MENU)
+    _step(page, 1)
+    count.state("menu-paso-1", main="Siguiente")
+    _tap(page, "Siguiente")
+    _step(page, 2)
+    count.state("menu-paso-2", main="Siguiente")
+    page.get_by_role("button", name=re.compile("^Editar")).first.click()
+    expect(page.get_by_role("dialog")).to_be_visible()
+    count.state("menu-ventana-respuesta")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    _tap(page, "Siguiente")
+    _step(page, 3)
+    count.state("menu-paso-3-sin-productos", main="Siguiente")
+    _tap(page, "Siguiente")
+    _step(page, 4)
+    count.state("menu-paso-4", main="Publicar en mi WhatsApp")
+    count.done()
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_the_menu_notices_leave_one_filled_button(chats_page, width: int) -> None:  # noqa: ANN001
+    from qualify_api.whatsapp.menus import PostgresMenuRepository
+    from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
+
+    page, tenant_id = chats_page, chats_page._qualify_e2e_tenant_id
+    count = _Count(page, width)
+    _phone_id, menu_id = _seed_menu(tenant_id)
+    seed_products_and_offer(tenant_id, page._qualify_e2e_user_id)
+    _open(page, _MENU)
+    _step(page, 1)
+    for number in (2, 3):
+        _tap(page, "Siguiente")
+        _step(page, number)
+    expect(page.get_by_role("button", name="Agruparlos")).to_be_visible()
+    count.state("menu-paso-3-por-agrupar", main="Siguiente")
+
+    for number in (2, 1):
+        _tap(page, "Atrás")
+        _step(page, number)
+    page.get_by_role("textbox", name="Tu saludo").fill("Hola, bienvenido a la arepera.")
+    count.state("menu-sin-guardar", main="Siguiente")
+
+    _tap(page, "Más opciones (avanzado)")
+    back = page.get_by_role("button", name="Volver a los 4 pasos").first
+    expect(back).to_be_visible()
+    count.state("menu-avanzado", main="Publicar en mi WhatsApp")
+
+    # Another device saves first: the owner's own save then asks which one stays.
+    PostgresMenuRepository().save_version(
+        tenant_id=tenant_id,
+        menu_id=menu_id,
+        definition=build_starter_menu(StarterFacts(business_name="Otra")),
+        expected_latest=1,
+    )
+    _tap(page, "Guardar sin publicar")
+    expect(page.get_by_role("button", name="Quedarme con lo mío")).to_be_visible()
+    count.state("menu-dos-guardados-avanzado", main="Publicar en mi WhatsApp")
+    back.click()
+    _step(page, 1)
+    count.state("menu-dos-guardados", main="Siguiente")
+    count.done()
+
+
+_SECTIONS = {
+    "ajustes": "/chats/ajustes",
+    "sin-menu": _MENU,
+    "perfil": f"{_MENU}/perfil",
+    "codigos-qr": f"{_MENU}/codigos-qr",
+    "formas-de-pago": "/chats/ajustes/formas-de-pago",
+    "promociones": "/whatsapp/promociones",
+    "mensajes": "/whatsapp/promociones?tab=plantillas",
+    "clientes": "/whatsapp/promociones?tab=contactos",
+}
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_the_whatsapp_sections_have_one_filled_button(  # noqa: ANN201
+    chats_page,  # noqa: ANN001
+    width: int,
+) -> None:
+    page = chats_page
+    count = _Count(page, width)
+    seed_cash_method(page._qualify_e2e_tenant_id)
+    for status in ("conectado", "pausado"):
+        if status == "pausado":
+            _set_number(page._qualify_e2e_tenant_id, platform_status="BANNED")
+        for name, path in _SECTIONS.items():
+            _open(page, path)
+            expect(page.locator(".q-page-header h1")).to_be_visible(timeout=60_000)
+            page.wait_for_timeout(2_500)
+            count.state(f"whatsapp-{name}-{status}")
+            if name == "formas-de-pago" and status == "conectado":
+                _payment_window(page, count)
+    count.done()
+
+
+def _payment_window(page: Any, count: _Count) -> None:
+    page.get_by_role("button", name=re.compile("^Agregar")).first.click()
+    window = page.get_by_role("dialog")
+    window.locator("#q-pay-name").fill("Nequi")
+    for number in (2, 3):
+        window.get_by_role("button", name="Siguiente").click()
+        expect(window.get_by_text(re.compile(rf"Paso {number} de"))).to_be_visible()
+        if number == 2:
+            window.get_by_role("textbox").first.fill("Paga al número 300 555 0101")
+    count.state("whatsapp-ventana-qr-de-pago", main="Siguiente")
+    page.keyboard.press("Escape")
+    expect(window).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_configuracion_has_one_filled_button(signed_up_page, width: int) -> None:  # noqa: ANN001
+    page = signed_up_page
+    count = _Count(page, width)
+    _open(page, "/settings")
+    for name in ("Guardar país y moneda", "Cambiar contraseña"):
+        expect(page.get_by_role("button", name=name)).to_be_visible(timeout=60_000)
+    count.state("configuracion", main="Guardar país y moneda")
+    count.done()

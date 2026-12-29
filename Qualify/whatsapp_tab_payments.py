@@ -430,6 +430,7 @@ def _step_qr() -> rx.Component:
                 rx.button(
                     rx.icon("image-plus", size=T.ICON_SM),
                     QR_DROP,
+                    variant="soft",  # the window's filled button is «Siguiente»
                     type="button",
                     **_BIG,
                 ),
