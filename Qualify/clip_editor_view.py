@@ -62,6 +62,7 @@ from . import parts_start_vm as start_vm
 from .catalog_vm import BRAND_KIT_PATH
 from .clip_text_ai_state import ClipTextAiState
 from .clip_text_ai_view import clip_text_ai
+from .clip_wait_ui import _SR_ONLY
 from .creative_provider import public_voices
 from .creative_state import CreativeState
 from .parts_start_state import PartsStartState
@@ -86,6 +87,7 @@ from .ui.primitives import (
     choice_card_number,
     drawer,
     dropzone,
+    loading_spinner,
     media_thumb,
     progress_panel,
     tone_badge,
@@ -255,6 +257,11 @@ def _idea() -> rx.Component:
             aria_describedby="clip-edit-idea-help",
             rows="4",
             width="100%",
+            read_only=S.clip_try_any_locked,  # m-25026640: being tried
+        ),
+        rx.cond(
+            S.clip_try_any_locked,
+            rx.text(ai_vm.TRY_LOCKED_LINE, size="1", color=T.TEXT_MUTED),
         ),
         rx.text(
             vm.IDEA_HELP + " " + vm.IDEA_EXAMPLE,
@@ -776,6 +783,7 @@ _AI_DESCRIPTION_ID = ai_vm.DESCRIPTION_FIELD_ID
 _AI_DESCRIPTION_DEBOUNCE_MS = 400
 _AI_SECONDS_ID = "q-ai-part-seconds-why"
 _AI_TRY_ID = "q-ai-part-try-why"
+_AI_TRY_STATUS_ID = "q-ai-part-try-status"
 _AI_MERGE_ID = "q-ai-part-merge-why"
 
 
@@ -898,7 +906,10 @@ def _ai_description() -> rx.Component:
             on_change=lambda value: S.set_clip_ai_description(row["id"], value).debounce(
                 _AI_DESCRIPTION_DEBOUNCE_MS
             ),
-            on_blur=lambda value: S.set_clip_ai_description(row["id"], value),
+            on_blur=lambda value: [
+                S.set_clip_ai_description(row["id"], value),
+                S.refresh_clip_try,  # m-25026640: quoted when the field is left
+            ],
             id=_AI_DESCRIPTION_ID,
             max_length=PART_DESCRIPTION_MAX,
             width="100%",
@@ -1886,13 +1897,13 @@ def _left_out_stretches() -> rx.Component:
 
 
 def _ai_actions() -> rx.Component:
-    """«Probar esta parte» (off until PR 2, its reason beside it), «Juntar con la
+    """«Probar esta parte» (`_ai_try`), «Juntar con la
     siguiente» (a short part of a reel). «Quitar» is the bar's, never twice.
     m-25143223: «Cambiar por otro tramo del reel» on a part that comes from a cut reel."""
     row = S.clip_ai_chosen
     return rx.vstack(
         rx.cond(
-            S.clip_left_out_shortcut,
+            S.clip_left_out_shortcut & (S.clip_try_panel["locked"] != "1"),
             rx.button(
                 rx.icon("replace", size=T.ICON_SM, aria_hidden="true"),
                 left_out_vm.SHORTCUT_LABEL,
@@ -1907,19 +1918,10 @@ def _ai_actions() -> rx.Component:
             row["problem"] != "",
             callout(row["problem"], "warn"),
         ),
+        _ai_try(),
         rx.flex(
-            rx.button(
-                rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
-                ai_vm.TRY_LABEL,
-                type="button",
-                variant="soft",
-                min_height="44px",
-                aria_disabled=rx.cond(row["try_reason"] != "", "true", "false"),
-                aria_describedby=_AI_TRY_ID,
-                class_name=rx.cond(row["try_reason"] != "", "q-button-off", ""),
-            ),
             rx.cond(
-                row["merge_shown"] == "1",
+                (row["merge_shown"] == "1") & (S.clip_try_panel["locked"] != "1"),
                 rx.button(
                     ai_vm.MERGE_LABEL,
                     type="button",
@@ -1934,15 +1936,78 @@ def _ai_actions() -> rx.Component:
             wrap="wrap",
             gap="0.5rem",
         ),
-        rx.text(
-            rx.cond(row["try_reason"] != "", row["try_reason"], row["try_line"]),
-            size="1",
-            color=T.TEXT_MUTED,
-            id=_AI_TRY_ID,
-        ),
         rx.cond(
             row["merge_reason"] != "",
             rx.text(row["merge_reason"], size="1", color=T.TEXT_MUTED, id=_AI_MERGE_ID),
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _ai_try() -> rx.Component:
+    """«Probar esta parte» (m-25026640): one button that stays mounted (the focus is not
+    lost), its cost line, the live status and, once asked, the try's video."""
+    view = S.clip_try_panel
+    off = view["off"].bool()  # `.bool()`: a missing key of {} is off, not "something"
+    return rx.vstack(
+        clip_player_script(),  # «Ver la prueba»'s player (mounting it twice is harmless)
+        rx.box(
+            display="none",
+            key=S.clip_try_reader_key,
+            on_mount=S.refresh_clip_try,
+        ),
+        rx.cond(
+            view["label"].bool() & ~view["hidden"].bool(),  # {} shows no button
+            rx.button(
+                rx.cond(
+                    view["busy"] == "1",
+                    loading_spinner("sm", decorative=True),
+                    rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
+                ),
+                view["label"],
+                type="button",
+                variant="soft",
+                min_height=T.TAP,
+                height="auto",
+                white_space="normal",
+                on_click=S.tap_clip_try,
+                aria_disabled=rx.cond(off, "true", "false"),
+                aria_describedby=_AI_TRY_ID + " " + _AI_TRY_STATUS_ID,
+                class_name=rx.cond(off, "q-button-off", ""),
+                custom_attrs={
+                    "aria-busy": rx.cond(view["busy"] == "1", "true", "false"),
+                    "aria-expanded": rx.cond(
+                        view["expanded"].bool(), view["expanded"], rx.Var.create(None)
+                    ),
+                },
+            ),
+        ),
+        rx.text(view["line"], size="1", color=T.TEXT_MUTED, id=_AI_TRY_ID),
+        # one live region that stays, for a screen reader; the same words are seen below,
+        # except while it is made (the panel above already shows them)
+        rx.box(view["status"], id=_AI_TRY_STATUS_ID, role="status", style=_SR_ONLY),
+        rx.cond(~view["quiet"].bool(), rx.text(view["status"], size="2", aria_hidden="true")),
+        rx.cond(
+            view["video"].bool(),
+            rx.box(
+                clip_player(
+                    rx.center(
+                        rx.icon("film", size=T.ICON_MD, aria_hidden="true"),
+                        width="100%",
+                        height="100%",
+                    ),
+                    src=BACKEND_BASE + view["video"],
+                    label=view["play_label"],
+                    pause_label=view["pause"],
+                    key=view["video"],
+                    framed=True,
+                    width="100%",
+                    aspect_ratio="9 / 16",  # on the player: its picture is out of flow
+                ),
+                width="min(100%, 180px)",
+            ),
         ),
         spacing="2",
         width="100%",
@@ -2078,11 +2143,30 @@ def _ai_trim(
             on_nudge,
         ),
         rx.text(trim["free"], size="1", color=T.TEXT_MUTED),
-        rx.cond(trim["says"] != "", callout(trim["says"], "warn")),
+        rx.cond(trim["says"].bool(), callout(trim["says"], "warn")),
         spacing="2",
         width="100%",
         align_items="start",
         custom_attrs={"data-ai-trim": trim["label"]},
+    )
+
+
+def _ai_being_made() -> rx.Component:
+    """Design 04B: while its try is made, the part's fields give way to what happens and
+    that they cannot change for now."""
+    return rx.vstack(
+        rx.text(S.clip_try_panel["state_word"], size="2", weight="bold"),
+        rx.text(ai_vm.CREATING_NOTE, size="2"),
+        rx.hstack(
+            rx.icon("info", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
+            rx.text(ai_vm.TRY_LOCKED_LINE, size="1", color=T.TEXT_MUTED),
+            spacing="2",
+            align="start",
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+        custom_attrs={"data-ai-locked": ""},
     )
 
 
@@ -2094,19 +2178,34 @@ def _ai_part() -> rx.Component:
     hacemos?» and its actions. No «Velocidad», «Girar» nor «Cortar»: an AI part goes at
     ×1 (contract §2)."""
     row = S.clip_ai_chosen
-    made = S.clip_ai_trim_panel["label"] != ""
+    # truthiness, not `!= ""`: the panel of a part not created is {}, and in the browser a
+    # missing key is `undefined`, which is not ""
+    made = S.clip_ai_trim_panel["label"].bool()
+    locked = S.clip_try_panel["locked"] == "1"  # m-25026640: being tried
     return rx.cond(
-        row["id"] != "",
+        row["id"].bool(),
         rx.vstack(
             # ED-06 (design D6): the whole video's context first, folded to its line
             _whole_video(),
-            rx.cond(~made, rx.text(row["not_created"], size="1", color=T.TEXT_MUTED)),
-            # ux review: what happens first, then what it looks at and its seconds; once it
-            # is created (m-25205615, PR 2) its stretch is trimmed instead
-            _ai_description(),
-            _ai_refs_box(),
-            rx.cond(made, _ai_trim(), _ai_seconds()),
-            _ai_mode(),
+            rx.cond(
+                locked,
+                _ai_being_made(),
+                rx.vstack(
+                    rx.cond(
+                        ~made & (S.clip_try_panel["tried"] != "1"),
+                        rx.text(row["not_created"], size="1", color=T.TEXT_MUTED),
+                    ),
+                    # ux review: what happens first, then what it looks at and its seconds;
+                    # once it is created (m-25205615, PR 2) its stretch is trimmed instead
+                    _ai_description(),
+                    _ai_refs_box(),
+                    rx.cond(made, _ai_trim(), _ai_seconds()),
+                    _ai_mode(),
+                    spacing="4",
+                    width="100%",
+                    align_items="start",
+                ),
+            ),
             _ai_actions(),
             spacing="4",
             width="100%",
@@ -2282,7 +2381,7 @@ def _avatar_panel() -> rx.Component:
     (and «Crear» waits), its voice, who speaks, and «Se crea al tocar «Crear»»."""
     row = S.clip_avatar_chosen
     return rx.cond(
-        row["id"] != "",
+        row["id"].bool(),
         rx.vstack(
             rx.text(row["not_created"], size="1", color=T.TEXT_MUTED),
             # 1 · ¿Quién habla?, with what the chosen kind is under it
@@ -2667,6 +2766,8 @@ def _timeline_body() -> rx.Component:
     # ED-07 (review): the session's business, for the AI parts' file checks — always read
     # when the timeline mounts (the switch is the server's, never the compile's)
     tenant = rx.box(display="none", on_mount=S.remember_clip_tenant)
+    # m-25026640: the live tries are read again on coming back; leaving ends the poll
+    tries = rx.box(display="none", on_mount=S.refresh_clip_try, on_unmount=S.stop_clip_try)
     # m-25188444: the reels the AI parts come from, read once each on the server (never
     # in a var), mounted again when the parts come from other reels
     guides = rx.box(
@@ -2674,7 +2775,7 @@ def _timeline_body() -> rx.Component:
         key=GUIDE_KEY_PREFIX + S.clip_ai_guide_key,
         on_mount=S.load_clip_ai_guides,
     )
-    return rx.fragment(_timeline_layout(), reader, strips, tenant, guides)
+    return rx.fragment(_timeline_layout(), reader, strips, tenant, guides, tries)
 
 
 def _sum_line() -> rx.Component:

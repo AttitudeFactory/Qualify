@@ -805,6 +805,10 @@ _FINGERPRINT_FIELDS = frozenset(
 )
 
 
+#: m-25026640: where a part's reference sits on the tracks — never in its fingerprint.
+_PLACE_OF_A_REFERENCE = ("start_s", "end_s", "row")
+
+
 def part_fingerprint(
     child: ContentBrief,
     *,
@@ -815,12 +819,17 @@ def part_fingerprint(
     previous: str | None = None,
 ) -> str:
     """m-25205601 (D5, D16): what a tried part was made from, as a sha256 of the canonical JSON of
-    its stamped child brief WITHOUT its place on the timeline (`media.part.index`, and
-    `follows_try`), with the voice and pipeline versions, its price (`weight_for`) and the
-    version of the price table. Two parts with the same fingerprint make the same video at the
-    same cost, wherever they sit — so «Crear» can take a try as its own part instead of making
-    and charging it again. Pure and deterministic; a change of anything the recipe, the brand
-    or the price table says gives another one.
+    its stamped child brief WITHOUT its place on the timeline, with the voice and pipeline
+    versions, its price (`weight_for`) and the version of the price table. Two parts with the
+    same fingerprint make the same video at the same cost, wherever they sit — so «Crear» can
+    take a try as its own part instead of making and charging it again. Pure and
+    deterministic; a change of anything the recipe, the brand or the price table says gives
+    another one.
+
+    The place left out: `media.part.index`, `follows_try` and, m-25026640, `start_s`, `end_s`
+    and `row` of each of `media.part.references` (moving or trimming another block shifts
+    them; only their `key`, `kind`, origin and order reach the video). `extend_own`'s seconds
+    stay: they say which stretch is continued. The stored brief is not touched.
 
     `previous`: the fingerprint of the try an `extend` part right after another AI part
     continues — part of the answer, so a change in the previous part changes this one too."""
@@ -829,6 +838,9 @@ def part_fingerprint(
     if isinstance(part, dict):
         part.pop("index", None)
         part.pop("follows_try", None)
+        for reference in part.get("references") or ():
+            for name in _PLACE_OF_A_REFERENCE:
+                reference.pop(name, None)
     weights = load_weights() if weights_version is None else load_weights(weights_version)
     payload = {
         "brief": dumped,
