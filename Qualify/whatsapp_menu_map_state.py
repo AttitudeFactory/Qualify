@@ -68,6 +68,7 @@ class MenuMapView(rx.State, mixin=True):
     map_key: int = 0  # new when the editor holds another menu or version
     _map_shape: Any = None
     _map_from: dict[str, Any] = {}  # the address it was opened from, as `_form_from`
+    _map_leaving_to: str = ""  # an origin, from «‹ Pasos» to the «atrás» it causes
     _map_remembered: bool = False  # the last view of «Pasos» in this session
     _map_used: bool = False
 
@@ -105,6 +106,7 @@ class MenuMapView(rx.State, mixin=True):
             return False
         self.map_open = self.advanced_open = self._map_used = True
         self.map_origin = origin
+        self._map_leaving_to = ""
         self.map_broken = False
         self.map_editing, self.map_panel = "", PANEL_PREVIEW
         self._refresh_map(self._route(self._form()))
@@ -195,6 +197,11 @@ class MenuMapView(rx.State, mixin=True):
     def _map_left_to(self, params: dict[str, Any]) -> str:
         """Closes the map when the address is no longer its own; where it was opened from,
         when `params` is that address."""
+        if self._map_leaving_to:
+            # The address is where the button led, even when a lost session forgot which one it
+            # was; the second restore of the same «atrás» finds it in `_map_from`.
+            self.map_origin, self._map_leaving_to = self._map_leaving_to, ""
+            self._map_from = dict(params)
         back = self.map_origin if dict(params) == dict(self._map_from) else ""
         if self.map_open:
             if back == ORIGIN_LIST:
@@ -243,6 +250,7 @@ class MenuMapView(rx.State, mixin=True):
             self.flow_ready = True
             return None
         self.flow_ready = False  # its marker waits for the «atrás» of the close
+        self._map_leaving_to = self.map_origin
         return rx.call_script(close_flow_script(MAP_FLOW))
 
     @rx.event
@@ -297,6 +305,8 @@ class MenuMapView(rx.State, mixin=True):
         """«Intentar de nuevo» worked."""
         if self.map_broken:
             self.map_broken = False
+            # The list was used meanwhile: no step stays open that is not the one in the panel.
+            self.map_editing, self.map_panel = "", PANEL_PREVIEW
             if self.map_shown and 0 <= self.selected_node < len(self.nodes):
                 self.map_selected = self.nodes[self.selected_node].node_id.strip()
 

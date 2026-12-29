@@ -232,6 +232,42 @@ def test_the_browser_can_fail_and_recover(state: WhatsAppMenuState) -> None:
     assert not state.map_broken and state.map_selected == _ids(state)[1]
 
 
+def test_a_recovered_map_has_no_other_step_open(
+    state: WhatsAppMenuState, address: dict[str, Any]
+) -> None:
+    state.open_map(ORIGIN_LIST)
+    state.map_edit(_ids(state)[1])
+    state.map_failed()
+    state.add_node(KIND_TEXT)
+    assert state.map_editing == "" and state.selected_node == len(state.nodes) - 1
+    _go(address, EDITOR)
+    state.restore_flow()  # «adelante», with the list under the notice
+    state.select_node(1)
+    state.map_ready()
+    assert (state.map_editing, state.map_selected) == ("", _ids(state)[1])
+    state.map_edit(_ids(state)[2])
+    assert state.selected_node == 2
+
+
+@pytest.mark.parametrize("to_list", [True, False])
+def test_after_a_lost_session_the_map_still_leaves_to_the_list(
+    state: WhatsAppMenuState, address: dict[str, Any], to_list: bool
+) -> None:
+    state.advanced_open = False
+    _go(address, MAP)
+    state.restore_flow()  # nothing remembered: neither the origin nor its address
+    assert state.map_shown and not state._map_from
+    state.leave_map(to_list)
+    _go(address, {**STEP_4, "paso": "1"})
+    for _ in range(2):  # one «atrás» restores twice
+        state.flow_ready = False
+        state.restore_flow()
+        assert state.advanced_open and not state.map_open
+    _go(address, STEP_4)  # another address is not that one
+    state.restore_flow()
+    assert not state.advanced_open
+
+
 def test_the_logs_carry_the_business_and_no_words(
     state: WhatsAppMenuState, caplog: pytest.LogCaptureFixture
 ) -> None:

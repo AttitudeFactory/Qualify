@@ -1794,7 +1794,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         node = new_node(kind, fresh_node_id(form, title), title)
         self._apply(replace(form, nodes=[*form.nodes, node]))
         self.selected_node = len(self.nodes) - 1
-        if self.map_shown:
+        if self.map_shown and not self.map_broken:  # broken, it is the list that shows
             self._edit_on_map(node.node_id)
 
     @rx.event
