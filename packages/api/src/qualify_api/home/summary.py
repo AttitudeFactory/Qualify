@@ -16,9 +16,8 @@ number the owner finds on arrival:
 - `drafts_to_approve` — publications generated and waiting for the human gate
   (`content_drafts.status = 'generated'`, the creative FSM's HITL #2; the planner reads
   it as `ApprovalStatus.PENDING`). This is only the fallback: Inicio's provider
-  (`Qualify/home_provider.py`) replaces it with the gallery's «Por completar» count
-  (`planner.gallery.gallery_state`), which also includes approved publications that
-  cannot go out yet — the list the card opens.
+  (`Qualify/home_provider.py`) replaces it with the menu's «Por aprobar» count over the
+  planner's posts (`pending_vm.count_to_approve`), the rule of the list the card opens.
 - `videos_expiring_soon` — publications waiting for approval whose vista previa can
   give its video final for 2 more days at most (a Seedance draft lasts 7 days from its
   `created_at`; founder, 2026-10-24): «{n} videos vencen pronto».

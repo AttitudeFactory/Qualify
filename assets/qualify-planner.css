@@ -34,7 +34,10 @@
   .q-plist-time.q-plist-time { padding-top: 0; min-width: 0; }
   .q-plist-item > .q-lift { width: 100%; }
   .q-plist-body.q-plist-body { flex-wrap: wrap; }
-  .q-plist-pills.q-plist-pills { flex-direction: row; flex-basis: 100%; align-items: center; }
+  /* m-25434923: the pills wrap to the next line, and a long one wraps its words (Radix
+     keeps a badge from shrinking, hence the max-width). */
+  .q-plist-pills.q-plist-pills { flex-direction: row; flex-wrap: wrap; flex-basis: 100%; align-items: center; }
+  .q-plist-pills .rt-Badge { max-width: 100%; white-space: normal; height: auto; }
 }
 
 /* «Por programar» (m-24842982): the panel opens by itself only from Radix's `lg`

@@ -335,6 +335,8 @@ def _detail(versions: list[MenuVersionVM], published: bool = False) -> MenuDetai
         versions=versions,
         latest=BIANKI_DEMO_MENU,
         payloads={v.version_id: payload for v in versions},
+        saved_id=versions[0].version_id,
+        saved_version=int(versions[0].label.split()[-1]),
     )
 
 
@@ -424,7 +426,7 @@ async def test_publishing_from_the_steps_logs_how_long_it_took(
 ) -> None:
     state = _state(monkeypatch)
 
-    def save(*a: object) -> MenuDetail:
+    def save(*a: object, **_: object) -> MenuDetail:
         return _detail([_version(V2, 2), _version(V1, 1)])
 
     async def publish(*a: object, **kw: object) -> PublishOutcome:
@@ -456,7 +458,7 @@ async def test_going_to_the_catalog_saves_first_or_says_what_to_fix(
     state = _state(monkeypatch)
     saved: list[object] = []
 
-    def save(*a: object) -> MenuDetail:
+    def save(*a: object, **_: object) -> MenuDetail:
         saved.append(a)
         return _detail([_version(V2, 2), _version(V1, 1)])
 

@@ -521,7 +521,9 @@ def test_publishing_a_menu_with_the_order_form_needs_a_published_flow(seeded) ->
     menu = menus.create_menu(
         tenant_id=TENANT, phone_number_row_id=seeded["phone_a"], name=f"m-{uuid4()}"
     )
-    version = menus.save_version(tenant_id=TENANT, menu_id=menu.id, definition=definition)
+    version = menus.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=definition, expected_latest=None
+    )
     with pytest.raises(MenuNeedsOrderFlow):
         menus.publish_version(
             tenant_id=TENANT, menu_id=menu.id, version_id=version.id, user_id=None

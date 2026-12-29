@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -34,6 +35,7 @@ from qualify_creative.schemas import LOCAL_TOTAL_MIN_S
 
 from . import clip_text_ai_vm as ai_vm
 from . import editor_preview_contract as contract
+from . import reel_parts_vm
 
 # -- the block --------------------------------------------------------------------------
 
@@ -489,53 +491,220 @@ def _seconds(count: int) -> str:
     return "1 segundo" if count == 1 else f"{count} segundos"
 
 
-def _videos(count: int) -> str:
-    return "1 video" if count == 1 else f"{count} videos"
+# -- what the month says of the avatars (m-25420979): approved texts, all here -------------
+
+#: Beside «Crear» when the month's free video does not cover the avatars.
+FOOT_NO_VIDEO_SECONDS = "No te alcanzan los segundos de video."
+#: «Intentar de nuevo» refused for the month's video.
+NOT_ENOUGH_SECONDS_TEXT = (
+    "No te alcanzan los segundos de video de este mes para crear este avatar. No usamos "
+    "ninguna vista previa. Quítalo y armamos tu video con lo demás."
+)
 
 
-def cost_line(
-    *,
-    seconds: int,
-    blocks: int,
-    video_in_seconds: bool,
-    left: int | None,
-    free: int | None,
-    pending_seconds: int,
-    pending_blocks: int,
-) -> tuple[str, bool]:
-    """What the avatars use of the plan once the video is approved, and what other
-    videos' avatars already hold (`avatar_quota`, `plan_seconds`) — `(words, short)`;
-    `short` True when the server would refuse («Crear» waits). ("", False) with no avatar
-    or a month with no limit."""
-    if blocks <= 0 or left is None or free is None:
-        return "", False
-    # the app's own words for the month («segundos de video de este mes»); a plan that
-    # counts videos says how many, with no «unos» (ux review)
-    asked = seconds if video_in_seconds else blocks
-    use = f"unos {_seconds(seconds)} de video" if video_in_seconds else _videos(blocks)
-    held = pending_seconds if video_in_seconds else pending_blocks
-    words = _seconds if video_in_seconds else _videos
-    one = "Otro segundo ya está reservado" if video_in_seconds else "Otro video ya está reservado"
-    reserved = (
-        f" {one if held == 1 else f'Otros {words(held)} ya están reservados'} para videos "
-        "que aún no apruebas."
-        if held > 0
-        else ""
-    )
-    # ux review: the use, then what is left AFTER it, then what others hold
-    if asked > free:
-        return (
-            f"Tus avatares usan {use} de este mes y solo te quedan {words(free)} libres. "
-            f"Quita un avatar o acorta lo que dice para crear tu video.{reserved}",
-            True,
+def _day(renews: str) -> str:
+    return renews or "próximo mes"
+
+
+def _several_cost(uses: int, parts: int) -> str:
+    """The cost of a «Crear» that uses more than one vista previa (before «Te quedan»)."""
+    what = "cada avatar y cada parte con IA" if parts else "cada avatar"
+    return f"Ahora, al crear: {uses} vistas previas, una por {what}."
+
+
+def _short_previews(uses: int, left: int, avatars: int, parts: int, renews: str) -> str:
+    """The vistas previas reach some of what «Crear» makes, not all."""
+    drop = uses - left
+    if parts:
+        remove = (
+            "Quita un avatar o una parte con IA,"
+            if drop == 1
+            else f"Quita {drop} entre avatares y partes con IA,"
         )
-    after = free - asked
+    else:
+        remove = "Quita 1 avatar" if drop == 1 else f"Quita {drop} avatares"
+    have = "te queda 1" if left == 1 else f"te quedan {left}"
     return (
-        f"Tus avatares usan {use} de este mes cuando apruebes el video. Después te "
-        f"{'quedará' if after == 1 else 'quedarán'} {words(after)} "
-        f"{'libre' if after == 1 else 'libres'}.{reserved}",
-        False,
+        f"Crear tu video usa {uses} vistas previas y este mes {have}. {remove} o espera al "
+        f"{_day(renews)}."
     )
+
+
+def _no_previews(quota: int, avatars: int, parts: int, renews: str, own_media: bool) -> str:
+    """No vista previa left: the month's words and the way to make the video today."""
+    who = "el avatar" if avatars == 1 else "los avatares"
+    if parts:
+        who += " y la parte con IA" if parts == 1 else " y las partes con IA"
+    if not own_media and parts:
+        way = f"Cambia {who} por fotos o videos tuyos para crear tu video ahora."
+    else:
+        way = f"Quita {who} para crear tu video ahora."
+    if quota == 1:
+        used = f"Ya usaste tu vista previa de este mes. Vuelve el {_day(renews)}."
+    else:
+        used = f"Ya usaste tus {quota} vistas previas de este mes. Vuelven el {_day(renews)}."
+    return f"{used} {way}"
+
+
+def _short_video(avatars: int, seconds: int, free: int, renews: str) -> str:
+    """The month's free video does not cover the avatars (only theirs are checked at
+    «Crear»)."""
+    one = avatars == 1
+    if free <= 0:
+        who = "el avatar" if one else "los avatares"
+        return (
+            f"Este mes no te quedan segundos de video libres. Vuelven el {_day(renews)}. "
+            f"Quita {who} para crear tu video ahora."
+        )
+    subject = "Tu avatar usa" if one else "Tus avatares usan"
+    have = "te queda 1 s libre" if free == 1 else f"te quedan {free} s libres"
+    way = "Acorta lo que dice o quítalo" if one else "Acorta lo que dicen o quita uno"
+    return f"{subject} unos {seconds} s de video y este mes {have}. {way} para crear tu video."
+
+
+def _held_video(avatars: int, seconds: int, free: int, left: int, held: int) -> str:
+    """The month's balance covers more than what is free: other videos' avatars, not
+    approved yet, hold the rest. `left` is the balance the side panel says."""
+    one = avatars == 1
+    have = "te queda 1 s" if left == 1 else f"te quedan {left} s"
+    if free <= 0 or held >= left:
+        kept = "está apartado" if left == 1 else "están apartados"
+        who = "el avatar" if one else "los avatares"
+        return (
+            f"Este mes {have} de video, pero {kept} para otros videos que aún no apruebas. "
+            f"Quita {who} para crear tu video ahora."
+        )
+    subject = "Tu avatar usa" if one else "Tus avatares usan"
+    kept = "1 s está apartado" if held == 1 else f"{held} s están apartados"
+    way = "Acorta lo que dice o quítalo" if one else "Acorta lo que dicen o quita uno"
+    return (
+        f"{subject} unos {seconds} s de video. Este mes {have}, pero {kept} para otros videos "
+        f"que aún no apruebas. {way} para crear tu video."
+    )
+
+
+def approval_warning(quota: Any, seconds: int, avatars: int) -> str:
+    """A Clip with avatars and AI parts that «Crear» accepts but could not be approved
+    today: `seconds` (its parts' and avatars') pass `AvatarQuota.left`, what approval
+    checks (`creations.py`, `_charge_videos`: `video_shortfall` of this Clip's sum against
+    `videos_left`; what other videos hold is not taken off). "" when it fits, with no
+    limit or unread, or in a plan that counts videos. It never turns «Crear» off."""
+    if quota is None or quota.left is None or not quota.video_in_seconds:
+        return ""
+    if seconds <= quota.left:
+        return ""
+    have = "te queda 1 s" if quota.left == 1 else f"te quedan {quota.left} s"
+    whose = "tu avatar" if avatars == 1 else "tus avatares"
+    says = "dice" if avatars == 1 else "dicen"
+    return (
+        f"Este video usa unos {seconds} s y este mes {have}: todavía no te alcanza para "
+        f"aprobarlo. Quita un avatar o una parte con IA, o acorta lo que {says} {whose}."
+    )
+
+
+def approve_line(
+    head: str,
+    *,
+    avatars: int,
+    seconds: int,
+    month: str,
+    parts: int = 0,
+    parts_seconds: int = 0,
+    parts_note: str = "",
+) -> str:
+    """«Después, al aprobar» with avatars: their seconds are charged then too. `month` is
+    « Este mes te quedan 40 s.» or "" (no limit, or unknown)."""
+    whose = "tu avatar" if avatars == 1 else "tus avatares"
+    mine = "tu parte con IA" if parts == 1 else "tus partes con IA"
+    if not parts:
+        return f"{head}: unos {seconds} s de video, los de {whose}.{month}"
+    return (
+        f"{head}: unos {parts_seconds + seconds} s de video: {parts_seconds} s de "
+        f"{mine}{parts_note} y unos {seconds} s de {whose}.{month}"
+    )
+
+
+# -- the vistas previas each avatar uses (m-25420979) -----------------------------------
+
+
+@dataclass(frozen=True)
+class Previews:
+    """The month's vistas previas (`ClipAvatarService.create_preview_use`). `left` —
+    «te quedan» — is what is left BEFORE the tap that spends; `renews` the day as the
+    owner reads it («1 de enero», "" when unknown)."""
+
+    left: int
+    quota: int
+    unlimited: bool = False
+    renews: str = ""
+
+    @property
+    def counted(self) -> bool:
+        """There is a number to say and to block on."""
+        return not self.unlimited and self.quota > 0
+
+
+#: Under the cost, before «Crear».
+AVATAR_NOT_COUNTED_LINE = "Si un avatar no se puede crear, te devolvemos su vista previa."
+
+
+def create_uses(avatars: int, parts: int = 0) -> int:
+    """What this «Crear» uses: one per avatar (the server's price) and per AI part it
+    makes."""
+    return avatars * server.clip_avatar_block_price().videos + parts
+
+
+def create_cost_line(previews: Previews | None, avatars: int, parts: int = 0) -> str:
+    """Before «Crear», with an avatar on the video ("" without one). The count of what is
+    left is said only when it is known and there is something left."""
+    if avatars <= 0:
+        return ""
+    uses = create_uses(avatars, parts)
+    line = "Usa 1 vista previa." if uses == 1 else _several_cost(uses, parts)
+    if previews is None or not previews.counted or previews.left <= 0:
+        return line
+    left = "Te queda 1." if previews.left == 1 else f"Te quedan {previews.left}."
+    return f"{line} {left}"
+
+
+def create_block(
+    previews: Previews | None, avatars: int, parts: int = 0, *, own_media: bool = True
+) -> tuple[str, str]:
+    """Why «Crear» is off for the vistas previas with an avatar on the video — (body, beside
+    the button); ("", "") when they reach, when the number is unknown (the server still
+    checks) or without an avatar."""
+    if avatars <= 0 or previews is None or not previews.counted:
+        return "", ""
+    uses = create_uses(avatars, parts)
+    if uses <= previews.left:
+        return "", ""
+    if previews.left > 0:
+        body = _short_previews(uses, previews.left, avatars, parts, previews.renews)
+        return body, reel_parts_vm.FOOT_SHORT
+    body = _no_previews(previews.quota, avatars, parts, previews.renews, own_media)
+    return body, reel_parts_vm.FOOT_NO_PREVIEWS
+
+
+def seconds_block(
+    quota: Any, avatars: int, seconds: int, renews: str = "", left: int | None = None
+) -> tuple[str, str]:
+    """Why «Crear» is off for the month's video — (body, beside the button). The server's
+    own count at «Crear» (`_refuse_without_quota`): the avatars' seconds against
+    `AvatarQuota.free`, what is left minus what other avatars not approved yet hold. AI
+    parts are not checked at «Crear», so they are not here: the screen is never stricter
+    than the server. `quota` None or `free` None (unread, no limit) never blocks, nor does
+    a plan that counts videos (no words for it: the server checks at «Crear»). `left` is
+    the balance to name when something is held (default: `quota.left`)."""
+    if avatars <= 0 or quota is None or quota.free is None or not quota.video_in_seconds:
+        return "", ""
+    if seconds <= quota.free:
+        return "", ""
+    balance = quota.left if left is None else left
+    if quota.pending_seconds > 0 and balance > 0:
+        body = _held_video(avatars, seconds, quota.free, balance, quota.pending_seconds)
+    else:
+        body = _short_video(avatars, seconds, quota.free, renews)
+    return body, FOOT_NO_VIDEO_SECONDS
 
 
 # -- «Crear» ----------------------------------------------------------------------------
@@ -564,6 +733,11 @@ RETRY = "Intentar de nuevo"
 REMOVE = "Quitar avatar"
 #: Beside «Quitar avatar», on its row, as the cost is beside «Intentar de nuevo».
 REMOVE_NOTE = "Gratis. Armamos tu video con lo demás."
+#: In its place when the avatar came out too long (`clip_too_long`): it was made, so its
+#: vista previa stays used.
+REMOVE_TOO_LONG_NOTE = (
+    "Quitarlo es gratis, pero su vista previa ya se usó. Armamos tu video con lo demás."
+)
 #: Accessible names (the visible words are the same, `aria-label` adds which avatar).
 RETRY_ARIA = "Intentar de nuevo: {name}"
 REMOVE_ARIA = "Quitar avatar: {name}"
@@ -625,13 +799,14 @@ def polls(state: str) -> bool:
 def wait_until_line(when: datetime | None) -> str:
     """With `block_failed`: until when the video waits for the owner's choice (in the
     business's zone, already converted) and what happens then: «Si no eliges antes del
-    sábado 28 de noviembre a las 3:40 p. m., no armamos este video y no se cobran los
-    avatares.»"""
+    sábado 28 de noviembre a las 3:40 p. m., no armamos este video y te devolvemos sus
+    vistas previas.» (a Clip that never delivered gives every child's back:
+    `refund_clip_previews_in_session`)."""
     if when is None:
         return ""
     return (
         f"Si no eliges antes del {day_time_text(when)}, no armamos "
-        "este video y no se cobran los avatares."
+        "este video y te devolvemos sus vistas previas."
     )
 
 
@@ -643,17 +818,27 @@ def day_time_text(when: datetime) -> str:
     return f"{day} a las {hour}:{when.minute:02d} {half}"
 
 
-def retry_cost(cap: int) -> str:
+def retry_cost(cap: int, previews: Previews | None = None) -> str:
     """Beside «Intentar de nuevo», on the same row (D5: no confirmation window, the cost is
-    said before the tap): «Usa 1 de tus 3 avatares de hoy». `cap` is the server's."""
-    return f"Usa 1 de tus {_avatars(int(cap))} de hoy"
+    said before the tap): «Usa 1 vista previa (te quedan 12) y 1 de tus 3 avatares de hoy.»
+    «Te quedan» is before this tap; without a number (unknown, no limit) it is left out."""
+    left = ""
+    if previews is not None and previews.counted and previews.left > 0:
+        word = "te queda 1" if previews.left == 1 else f"te quedan {previews.left}"
+        left = f" ({word})"
+    return f"Usa {create_uses(1)} vista previa{left} y 1 de tus {_avatars(int(cap))} de hoy."
 
 
-#: The owner's own words for what the server refuses with no text of its own.
-NOT_ENOUGH_CREATIONS_TEXT = (
-    "Ya no te quedan creaciones este mes para crear este avatar. No se usó nada de tu mes. "
-    "Quítalo y armamos tu video con lo demás."
-)
+def retry_no_previews(renews: str = "") -> str:
+    """No vista previa left: «Intentar de nuevo» is off, and what the owner can do."""
+    return (
+        f"Este mes no te quedan vistas previas. Vuelven el {renews or 'próximo mes'}. "
+        "Quita el avatar y armamos tu video con lo demás."
+    )
+
+
+def previews_spent(previews: Previews | None) -> bool:
+    return previews is not None and previews.counted and previews.left < create_uses(1)
 
 
 def retry_spent(cap: int) -> str:
@@ -675,6 +860,7 @@ def block_row(block: Any, clip_id: str, n: int) -> dict[str, str]:
     words = str(getattr(block, "owner_text", "") or "") if state == "failed" else ""
     if words == server.BLOCK_FAILED_TEXT:
         words = ""
+    too_long = getattr(block, "failure_code", None) == "clip_too_long"
     return {
         "clip_id": clip_id,
         "block_id": str(getattr(block, "block_id", "") or ""),
@@ -683,6 +869,7 @@ def block_row(block: Any, clip_id: str, n: int) -> dict[str, str]:
         "text": words,
         "retry": "1" if "retry" in actions else "",
         "remove": "1" if "remove" in actions else "",
+        "remove_note": REMOVE_TOO_LONG_NOTE if too_long else REMOVE_NOTE,
     }
 
 
@@ -734,24 +921,33 @@ def queue_off_text() -> str:
     return _refusal_texts()["queue_off"]
 
 
-def retry_off_reason(*, day_left: int, queue_on: bool, cap: int) -> str:
-    """Why «Intentar de nuevo» is off ("" = it is on): the generation queue is off, or
+def retry_off_reason(
+    *, day_left: int, queue_on: bool, cap: int, previews: Previews | None = None
+) -> str:
+    """Why «Intentar de nuevo» is off ("" = it is on): the generation queue is off, no
+    vista previa is left (said before the day's cap: tomorrow would not be enough), or
     today's avatars are spent. An off button never calls the server."""
     if not queue_on:
         return queue_off_text()
+    if previews is not None and previews_spent(previews):
+        return retry_no_previews(previews.renews)
     if day_left == 0:
         return retry_spent(cap)
     return ""
 
 
-def action_refusal_text(exc: BaseException, cap: int = server.AVATAR_DAILY_CAP) -> str:
+def action_refusal_text(
+    exc: BaseException, cap: int = server.AVATAR_DAILY_CAP, renews: str = ""
+) -> str:
     """«Intentar de nuevo» / «Quitar avatar» refused: the text of its `code` (`queue_off`,
     `too_long`, `kind_change`, `switched_off`, `block_not_failed`…), else the server's own
     `owner_message`, else a plain line. Not enough creations has its own, and the day's cap
     says what the row already says (`retry_spent`): the server's own words promise «tu
     video queda guardado», which is false for a video waiting on this avatar."""
     if type(exc).__name__ == "NotEnoughCreations":
-        return NOT_ENOUGH_CREATIONS_TEXT
+        if getattr(exc, "missing_previews", 0) > 0:
+            return retry_no_previews(renews)
+        return NOT_ENOUGH_SECONDS_TEXT
     code = str(getattr(exc, "code", "") or "")
     if code == server.AVATAR_DAILY_CAP_CODE:
         return retry_spent(cap)

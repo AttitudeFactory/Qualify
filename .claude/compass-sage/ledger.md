@@ -376,6 +376,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | programador | qualify-reflex | m-25418608 CONS-4 white text on filled buttons, with three fix rounds | success | model=sonnet; design=none; escalated=no; PR 1197; the first version missed Radix surfaces |
 | 2026-12-27 | revisor | review-agent | m-25418608 CONS-4 review (three passes) | fit in the third | model=opus; design=none; escalated=no; caught menu items unreadable when highlighted |
 | 2026-12-27 | ux-designer | qualify-ux | m-25418608 CONS-4 UX review | success | model=opus; design=none; escalated=no |
+| 2026-12-28 | programador | qualify-reflex | m-25434572 «Botones», its X and the added buttons keep the first press with the suggestions sheet open, with browser tests | success | model=sonnet; design=none; escalated=no; two rounds, the second because the first fix moved the lost press to the panel's X |
+| 2026-12-28 | revisor | review-agent | m-25434572 review, two passes | success | model=opus; design=none; escalated=no; its question uncovered the lost press on the panel's X |
+| 2026-12-28 | ux-designer | qualify-ux | m-25434572 pre-PR UX review on three phone sizes | success | model=opus; design=none; escalated=no; no defect of the change, 6 suggestions left pending |
 | 2026-12-27 | programador | qualify-reflex | m-25418609 CONS-5 green and amber text in light, with one fix round | success | model=sonnet; design=none; escalated=no; PR 1199 |
 | 2026-12-27 | revisor | review-agent | m-25418609 CONS-5 review and re-review | 0 blocker, 1 should-fix, 4 nit | model=opus; design=none; escalated=no; four mutations survived the first guard |
 | 2026-12-27 | ux-designer | qualify-ux | m-25418609 CONS-5 UX review | 4 suggestions, all applied | model=opus; design=none; escalated=no; links stopped reading as links once darker |
@@ -415,6 +418,11 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | programador | qualify-reflex | m-25419953 unsent reply kept per chat, both channels, plus the review rounds | success | model=sonnet; design=coordinator; escalated=no; several hand-backs were empty or refused by the tool and had to be asked for again |
 | 2026-12-27 | revisor | review-agent | m-25419953 review of the change and re-reviews up to 80f158dbb | success | model=opus; design=none; escalated=no; each fix round brought a narrower finding; the last fix (0206947d7) was read by the main thread only |
 | 2026-12-27 | ux-designer | qualify-ux | m-25419953 UX review in the running app, 375 and 1280 | success | model=opus; design=none; escalated=no; 8 suggestions, 2 left pending |
+| 2026-12-27 | tickets | meegle-ticket | m-25421222 create the ticket | failure | model=haiku; design=none; escalated=yes; the Meegle CLI has no login on this machine, so the main thread used the connector |
+| 2026-12-27 | programador | qualify-reflex | m-25421222 hearts and failure notices stay in their own Instagram chat, plus review and UX rounds | success | model=sonnet; design=coordinator; escalated=no; |
+| 2026-12-27 | programador | qualify-dev-env | m-25421222 browser test at 375 and 1280 px | success | model=sonnet; design=none; escalated=no; used private databases because the shared qualify_test has a drifted migration 0140 |
+| 2026-12-27 | revisor | review-agent | m-25421222 review of the change and re-reviews up to fa481aba3 | success | model=opus; design=none; escalated=no; the later move of two constants was read by the main thread only |
+| 2026-12-27 | ux-designer | qualify-ux | m-25421222 UX review from code and screenshots | success | model=opus; design=none; escalated=no; 6 suggestions, 1 left pending |
 | 2026-12-28 | programador | qualify-reflex | m-25418611 one `tab_strip` for three screens | success | model=sonnet; design=none; escalated=no; caps could not drop: the copies held no counted sizes |
 | 2026-12-28 | revisor | review-agent | m-25418611 pre-PR review, first pass | success | model=opus; design=none; escalated=no; its question uncovered tabs cut off at 768–884 px |
 | 2026-12-28 | revisor | review-agent | m-25418611 re-review of the column-width fix | success | model=opus; design=none; escalated=no; 2 minor fixed |
@@ -478,6 +486,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | revisor | review-agent | m-25418626 | success | model=opus; design=none; escalated=no; plural title for several stories, fixed |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418626 | success | model=opus; design=none; escalated=no; story title lingered from the menu, fixed; steps 2-3 from code |
 | 2026-12-27 | creative-engineer | skills | m-25419928 review fixes: approving again never orders a paid final twice, a tap never gives back one the vendor has, three 404 in a row before it is lost, tests with their own vendor slots, ADR 41 | success | model=opus; design=none; escalated=no; no migration; db tests on a temp base with a fake vendor |
+| 2026-12-27 | programador | skills | m-25420730 «Enviar» keeps the first press with the suggestions sheet open, sends the whole text, waits its turn in the tab's queue; tests; merge of Reflex 0.12 | success | model=sonnet; design=none; escalated=no; two rounds, the second for the reviewer's stale-text race |
+| 2026-12-27 | revisor | review-agent | m-25420730 review, two passes | success | model=opus; design=none; escalated=no; found a stale-text race the browser tests missed |
+| 2026-12-27 | ux-designer | qualify-ux | m-25420730 pre-PR review, 9 cases on three phone sizes | success | model=opus; design=none; escalated=no; no defect of the change, 4 older suggestions |
 | 2026-12-28 | creative-engineer | skills | m-25419928 second review: the approved Clip edit cases and a screen double follow the final recovery rule, ADR 41 wording | success | model=opus; design=none; escalated=no; tests and docs only |
 | 2026-12-28 | programador | qualify-ux, qualify-copy-es, reflex-docs | m-25419928 PR 2: the screens say a final is still on its way, the page keeps watching it, every tap on the retry is answered | success | model=sonnet; design=none; escalated=no; no billing or worker change; db tests on a temp base |
 | 2026-12-28 | programador | qualify-reflex | m-25367364 PR 2 review fixes: a late script send no longer undoes the chosen version, reused places start a new card | success | model=sonnet; design=none; escalated=no; two review findings |
@@ -517,13 +528,33 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25418628 | success | model=sonnet; design=none; escalated=no; the logo once and texts about the business, then the first review fixes |
 | 2026-12-28 | revisor | review-agent | m-25418628 | success | model=opus; design=none; escalated=no; four passes; found the logo unreachable and the card leaving before its save |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418628 | success | model=opus; design=none; escalated=no; six suggestions, four applied |
+| 2026-12-28 | programador | qualify-copy-es, qualify-ux | m-25420979 | success | model=sonnet; design=none; escalated=no; the screen says the vista previa each clip avatar uses before «Crear» and «Intentar de nuevo», and blocks both without enough |
 | 2026-12-28 | programador | qualify-reflex | m-25418627 | success | model=sonnet; design=none; escalated=no; products first in Galería, then the first review and UX fixes |
 | 2026-12-28 | revisor | review-agent | m-25418627 | success | model=opus; design=none; escalated=no; three passes; found a hidden Pinterest error and a WhatsApp summary nobody could dismiss |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418627 | success | model=opus; design=none; escalated=no; five suggestions, four applied |
 | 2026-12-28 | revisor | review-agent | m-25419928 | success | model=sonnet; design=none; escalated=no; third pass: fit |
+| 2026-12-28 | programador | qualify-copy-es, qualify-ux | m-25420979 | success | model=sonnet; design=none; escalated=no; after review: the seconds avatars charge at approval, the block without them and the approved texts |
+| 2026-12-28 | programador | qualify-copy-es, qualify-ux | m-25420979 | success | model=sonnet; design=none; escalated=no; second review: warning before an approval the month cannot cover, one balance on screen |
 | 2026-12-28 | general-purpose | qualify-dev-env | m-25418631 | success | model=sonnet; design=none; escalated=no; CONS-30 measurements of 70 screens and states |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418631 | success | model=opus; design=none; escalated=no; CONS-30 closing audit |
 | 2026-12-28 | programador | qualify-reflex | m-25434917 | success | model=sonnet; design=none; escalated=no; contrast of the remaining texts, then the review fixes |
 | 2026-12-28 | revisor | review-agent | m-25434917 | success | model=opus; design=none; escalated=no; found icons that turned invisible on a selected goal |
 | 2026-12-28 | ux-designer | qualify-ux | m-25434917 | success | model=opus; design=none; escalated=no; local review before the PR |
 | 2026-12-28 | programador | qualify-copy-es | m-25419929 | success | model=sonnet; design=none; escalated=no; cancel and queue words of a piece that is not a video; tests written, not run |
+| 2026-12-28 | lector | qualify-context | m-25434918 | success | model=haiku; design=none; escalated=no; mapped the phone chat layout and why the reply box fell off screen |
+| 2026-12-28 | reflex-ui-engineer | qualify-reflex | m-25434918 | success | model=opus; design=open; escalated=no; chat fits the phone screen, CSS only; two regressions fixed after the UX review |
+| 2026-12-28 | revisor | review-agent | m-25434918 | success | model=opus; design=none; escalated=no; found vacuous focus assertions in the new unit test |
+| 2026-12-28 | ux-designer | qualify-ux | m-25434918 | success | model=opus; design=none; escalated=no; found «Enviar» under the suggestions sheet at 360 px |
+| 2026-12-28 | programador | qualify-reflex | m-25434922 | success | model=sonnet; design=none; escalated=no; Inicio counts like its list; reported the kept «Tipo» filter that also broke the number |
+| 2026-12-28 | revisor | review-agent | m-25434922 | success | model=opus; design=none; escalated=no; no findings to fix; both new tests fail on the old code |
+| 2026-12-28 | ux-designer | qualify-ux | m-25434922 | success | model=opus; design=none; escalated=no; Inicio says «Todo al día» while approved ones lack something |
+| 2026-12-28 | lector | qualify-context | m-25434921 | success | model=haiku; design=none; escalated=no; mapped the phone «Más» menu and the history pattern to reuse |
+| 2026-12-28 | lector | qualify-context | m-25434923 | success | model=haiku; design=none; escalated=no; located the code; the cuts need measuring in the running app |
+| 2026-12-28 | reflex-ui-engineer | qualify-reflex | m-25434921 | success | model=opus; design=open; escalated=no; one history entry owned by the drawer; second round fixed the review findings |
+| 2026-12-28 | revisor | review-agent | m-25434921 | success | model=opus; design=none; escalated=no; found the business switch leaving the old screen one back |
+| 2026-12-28 | ux-designer | qualify-ux | m-25434921 | success | model=opus; design=none; escalated=no; no blocking findings; four things that were already there |
+| 2026-12-28 | lector | graphify | m-25434926 | success | model=haiku; design=none; escalated=no; mapped the schedule drawer and the zone names |
+| 2026-12-28 | programador | qualify-reflex | m-25434923 | success | model=sonnet; design=none; escalated=no; measured the cause first; the review found a long pill still wider than its row |
+| 2026-12-28 | revisor | review-agent | m-25434923 | success | model=opus; design=none; escalated=no; found the pill that did not shrink and the test that could not see it |
+| 2026-12-28 | ux-designer | qualify-ux | m-25434923 | success | model=opus; design=none; escalated=no; no blocking findings; tablet overlaps that were already there |
+| 2026-12-28 | programador | qualify-copy-es, qualify-ux | m-25420979 | success | model=sonnet; design=none; escalated=no; seconds held by other videos, the not-created and too-long avatar texts |

@@ -46,6 +46,9 @@ class NavState(rx.State):
 
     zen: bool = False
     mobile_open: bool = False
+    #: The page load the drawer was opened on: after a reload it is closed
+    #: (`layout.drawer_open`), whatever ``mobile_open`` still says.
+    mobile_page_load: str = ""
     assist_closed: bool = False
     assist_sheet: bool = False
     assist_opened: bool = False
@@ -55,8 +58,9 @@ class NavState(rx.State):
         self.zen = not self.zen
 
     @rx.event
-    def toggle_mobile_nav(self) -> rx.event.EventSpec | None:
-        self.mobile_open = not self.mobile_open
+    def toggle_mobile_nav(self, page_load: str = "") -> rx.event.EventSpec | None:
+        self.mobile_open = not (self.mobile_open and self.mobile_page_load == page_load)
+        self.mobile_page_load = page_load
         # The drawer is a dialog in all but name: opening it moves the focus inside.
         return rx.call_script(FOCUS_DRAWER_CLOSE) if self.mobile_open else None
 
