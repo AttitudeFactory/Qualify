@@ -28,6 +28,7 @@ FORM_WORKING: Final = "Tu formulario está funcionando en tu menú."
 FORM_MENU_UNPUBLISHED: Final = (
     "Tu formulario está listo. Falta publicar tu menú para que tus clientes lo vean."
 )
+FORM_NOT_CONNECTED: Final = "Tu formulario está listo, pero todavía no está conectado a tu menú."
 FORM_MENU_PAUSED: Final = "Tu formulario está listo, pero tu menú está en pausa."
 FORM_CHANGED: Final = (
     "Tus clientes ven el formulario anterior. Publica tus cambios para que vean el nuevo."
@@ -73,10 +74,11 @@ class OrderFormStatus:
 
 
 def order_form_status(
-    *, ready: bool, notice: str, facts: Mapping[str, object] | None
+    *, ready: bool, notice: str, facts: Mapping[str, object] | None, loose: bool = False
 ) -> OrderFormStatus:
     """`ready`: customers can get a form now. `notice`: WhatsApp's warning about it. `facts`:
-    `whatsapp_form_provider.order_form_facts`; empty = they could not be read."""
+    `whatsapp_form_provider.order_form_facts`; empty = they could not be read. `loose`: in the
+    menu on screen no customer gets to the form."""
     if notice:
         if ready:
             return OrderFormStatus(notice, EDIT_EDITOR, ACTION_EDIT, asks_help=True, warns=True)
@@ -91,12 +93,15 @@ def order_form_status(
     # The service compares with the form it can publish over; when only the one with today's
     # prices works there is none, and «no es el mismo» would not mean unpublished changes.
     comparable = facts["published_status"] in SENDABLE_FLOW_STATUSES
-    if saved and comparable and not facts["same_as_published"]:
+    use = facts["menu_use"]
+    if use == "live" and saved and comparable and not facts["same_as_published"]:
         text = FORM_CHANGED
+    elif use == "paused":
+        text = FORM_MENU_PAUSED
+    elif loose:
+        text = FORM_NOT_CONNECTED
     else:
-        text = {"live": FORM_WORKING, "paused": FORM_MENU_PAUSED}.get(
-            str(facts["menu_use"]), FORM_MENU_UNPUBLISHED
-        )
+        text = FORM_WORKING if use == "live" else FORM_MENU_UNPUBLISHED
     return OrderFormStatus(text, EDIT_EDITOR, ACTION_EDIT)
 
 
@@ -114,17 +119,18 @@ class OrderNotes:
 
 
 def order_notes(
-    form: MenuForm, route: MenuRoute, *, live_form: bool, payments: int
+    form: MenuForm, route: MenuRoute, *, live_form: bool, payments: int, blocked: bool = False
 ) -> list[OrderNotes]:
     """Parallel to `form.nodes`. `live_form`: the form has the products and today's prices.
-    `payments`: active payment methods, -1 = could not be read."""
+    `payments`: active payment methods, -1 = could not be read. `blocked`: WhatsApp blocked the
+    form, so its step takes the customer straight to a person."""
     kinds = {node_id: _kind(form, node_id) for node_id in route.steps}
     exits, people = _before_person(route, kinds) if payments > 0 else ({}, set())
     found: list[OrderNotes] = []
     for node in form.nodes:
         node_id = node.node_id.strip()
         if node.kind == KIND_FLOW:
-            found.append(_form_notes(live_form, payments))
+            found.append(OrderNotes() if blocked else _form_notes(live_form, payments))
         elif node.kind == KIND_ORDER_SUMMARY and payments <= 0:
             unread = payments < 0
             found.append(

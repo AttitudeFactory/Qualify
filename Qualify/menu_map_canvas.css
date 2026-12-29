@@ -57,7 +57,7 @@
 .qm-tag{font-size:12px;color:var(--gray-11)}
 .qm-said{align-items:flex-start;padding:6px 12px 7px;line-height:16px}
 .qm-said svg{margin-top:1px}
-.qm-row.qm-said span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;white-space:normal;overflow-wrap:anywhere}
+.qm-row.qm-said span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:8;white-space:normal;overflow-wrap:anywhere}
 .qm-tag.error{background:var(--tomato-3);color:var(--q-map-error-ink)}
 .qm-tag.warn{background:var(--amber-3);color:var(--amber-ink)}
 .qm-tag:nth-last-child(2){border-radius:0 0 11px 11px}
@@ -90,12 +90,13 @@
 [data-far=simple] .qm-entry span{white-space:nowrap;text-overflow:ellipsis;font-size:max(13px,calc(12.1px/var(--q-map-z)));line-height:1.18}
 [data-far=simple] .qm-entry em{display:none}
 [data-far=groups] :is(.react-flow__node,.react-flow__edges){visibility:hidden!important}
-.qm-group{position:absolute;z-index:6;display:flex;flex-direction:column;justify-content:center;padding:0 8px;overflow:hidden;pointer-events:all;cursor:pointer;text-align:left;font-size:13px;line-height:15px;color:var(--gray-12);background:var(--q-map-node-bg);border:1px solid var(--q-map-node-line);border-radius:8px;transform:scale(calc(1/var(--q-map-z)));transform-origin:0 0}
+.qm-group{position:absolute;z-index:6;display:flex;flex-direction:column;justify-content:center;padding:0 8px;overflow:hidden;pointer-events:all;cursor:pointer;text-align:left;font-size:13px;line-height:15px;color:var(--gray-12);background:var(--q-map-node-bg);border:1px solid var(--q-map-node-line);border-radius:8px;transform:scale(calc(1/var(--q-map-z)));transform-origin:0 0;container-type:size}
 .qm-group:hover{background:var(--gray-3);border-color:var(--slate-11)}
 .qm-group:focus-visible{outline:2px solid var(--gray-12);outline-offset:-4px}
 .qm-group b,.qm-group span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qm-group b{font-weight:600}
 .qm-group span{font-size:12px;color:var(--gray-11)}
+@container (min-height:46px){.qm-group span{white-space:normal}}
 
 /* Lines: on the screen, never thinner than their token. */
 .qm-line{--w:var(--q-map-edge-w);fill:none;stroke:var(--q-map-edge);stroke-width:max(var(--w),calc(var(--w)/var(--q-map-z)))}

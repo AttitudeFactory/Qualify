@@ -58,7 +58,7 @@ from .whatsapp_menu_vm import (
     excerpt,
     node_labels,
 )
-from .whatsapp_order_form_vm import OrderFormStatus, OrderNotes
+from .whatsapp_order_form_vm import FORM_NOT_CONNECTED, OrderFormStatus, OrderNotes
 
 #: `off` (default), `view` or `edit`; anything else is `off`.
 MENU_MAP_SWITCH: Final = "QUALIFY_MENU_MAP"
@@ -80,7 +80,7 @@ LINE_SEEN: Final = "Esto es lo que ven tus clientes."
 OPTIONS_SHOWN: Final = 3
 TEXT_SHOWN: Final = 90  # what fits in the two lines of the card
 #: A note of the card: letters that surely fit in one of its lines, and lines before it is cut.
-_NOTE_CHARS, NOTE_LINES = 28, 5
+_NOTE_CHARS, NOTE_LINES = 28, 8
 
 #: Lanes by who acts, top to bottom; the loose steps go below them.
 LANES: Final = (
@@ -211,10 +211,9 @@ def map_draft(
             "notice": notice,
             "notes": [
                 *(s["text"] for s in said if s["cut"]),
-                *_loose_note(line),
+                *_loose_note(line, form_status),
                 *line.notes,
                 *([order.intro] if order.intro else []),
-                *(f"{n}. {text}" for n, text in enumerate(order.then, 1)),
                 *([order.payment] if order.payment else []),
             ],
         }
@@ -313,12 +312,12 @@ def _card_note(text: str, *, warns: bool = False) -> dict[str, Any]:
     }
 
 
-def _loose_note(line: StepLines) -> list[str]:
+def _loose_note(line: StepLines, form: OrderFormStatus | None) -> list[str]:
     """Why nobody gets to this step, as its editor explains it."""
     if not line.is_loose:
         return []
     if line.is_loose_form:
-        return [LOOSE_FORM]
+        return [] if form and form.text == FORM_NOT_CONNECTED else [LOOSE_FORM]
     if line.is_spare_form:
         return [FORM_SPARE]
     return [line.unused_note or LOOSE_STEP]

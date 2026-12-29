@@ -257,6 +257,7 @@ from .whatsapp_order_form_ui import (
     note,
     ordering_notes,
 )
+from .whatsapp_order_form_vm import FORM_NOT_CONNECTED
 from .whatsapp_state import WhatsAppState
 from .whatsapp_vm import (
     CHAT_SETTINGS_TITLE,
@@ -1166,12 +1167,16 @@ def _publish_dialog() -> rx.Component:
             rx.alert_dialog.title(PUBLISH_BUTTON),
             rx.alert_dialog.description(PUBLISH_CONFIRM, size="2"),
             rx.vstack(
-                rx.foreach(
-                    S.publish_confirm_lines,
-                    lambda line: rx.text(line, size="2", color=T.TEXT_MUTED),
+                rx.vstack(
+                    rx.foreach(
+                        S.publish_confirm_lines,
+                        lambda line: rx.text(line, size="2", color=T.TEXT_MUTED),
+                    ),
+                    spacing="1",
+                    align_items="start",
                 ),
                 rx.cond(S.has_loose_form, callout(LOOSE_FORM, "warn", live=False), rx.fragment()),
-                spacing="1",
+                spacing="3",
                 align_items="start",
                 margin_top="0.5rem",
             ),
@@ -1616,7 +1621,7 @@ def _step_row(node: NodeForm, index: rx.Var[int]) -> rx.Component:
                 _line(lines.broken, warn=True),
                 rx.cond(node.kind == KIND_FLOW, _line(S.order_form_status.text), rx.fragment()),
                 rx.cond(
-                    node.has_issue | ((node.kind == KIND_FLOW) & ~S.order_form_ready),
+                    node.has_issue | ((node.kind == KIND_FLOW) & S.order_form_status.warns),
                     signal_pill("Revisar", "warn"),
                     rx.fragment(),
                 ),
@@ -1651,7 +1656,11 @@ def _loose_notice(node: NodeForm, index: rx.Var[int]) -> rx.Component:
             rx.cond(
                 S.order_form_ready,
                 rx.vstack(
-                    rx.text(LOOSE_FORM, size="1", color=T.TEXT_MUTED),
+                    rx.cond(  # else the row says it
+                        S.order_form_status.text == FORM_NOT_CONNECTED,
+                        rx.fragment(),
+                        rx.text(LOOSE_FORM, size="1", color=T.TEXT_MUTED),
+                    ),
                     loose_form_action(node.has_issue),
                     spacing="1",
                     align_items="start",

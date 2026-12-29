@@ -1223,7 +1223,11 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
 
     def _note_orders(self, form: MenuForm, route: MenuRoute) -> None:
         notes = order_notes(
-            form, route, live_form=self.order_form_live, payments=self.payments_offered
+            form,
+            route,
+            live_form=self.order_form_live,
+            payments=self.payments_offered,
+            blocked=bool(self.order_form_notice) and not self.order_form_ready,
         )
         if notes != self.order_notes:
             self.order_notes = notes
@@ -1235,6 +1239,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             ready=self.order_form_ready,
             notice=self.order_form_notice,
             facts=self._order_form_facts,
+            loose=self.has_loose_form,
         )
 
     @rx.var
@@ -1543,8 +1548,11 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             connection_id = await self._connection_id()
             if not connection_id or self.loading_for == connection_id:
                 return
-            if not force and self.loaded_for == connection_id:
-                return
+            revisit = not force and self.loaded_for == connection_id
+        if revisit:  # the form or the payment methods may have changed in another tab
+            yield WhatsAppMenuState.refresh_order_form()
+            return
+        async with self:
             if self.loaded_for != connection_id:
                 # A new number (or a retry after a failed read): drop the old number's
                 # data and its banner. A forced re-read of the number on screen keeps the
@@ -1626,8 +1634,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
 
     @rx.event(background=True)
     async def refresh_order_form(self) -> None:
-        """Read the number's form again (its status and which one customers get): after its
-        editor closes, after a menu that may use it changes, and on «Intentar de nuevo». The
+        """Read the number's form (its status and which one customers get) and the payment
+        methods again: on coming back to the tab, after the form's editor closes, after a menu
+        that may use it changes, and on «Intentar de nuevo». Only the database is read, and the
         menu being edited is not touched."""
         async with self:
             connection_id = await self._connection_id()
@@ -1640,18 +1649,28 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             read = self._order_form_read = fresh_mark()
             self.order_form_reading = True
         try:
+            options = await asyncio.to_thread(_payment_options, tenant_id, scope.brand_id)
             order_form = await asyncio.to_thread(_read_order_form, tenant_id, scope.phone_row_id)
         except SQLAlchemyError as exc:
             logger.error("whatsapp order form refresh failed: %s", type(exc).__name__)
-            order_form = None
+            options = order_form = None
         async with self:
             if read != self._order_form_read or await self._connection_id() != connection_id:
                 return
             self.order_form_reading = False
             if order_form is None:
-                self._order_form_facts = {}
+                # What WhatsApp said may be over; `order_form_ready` stays, so that a failed
+                # read never stops a publish.
+                self._order_form_facts, self.order_form_notice = {}, ""
             else:
                 self._show_order_form(order_form)
+            # Unread methods are told as such, and the gaps keep the last ones known.
+            self.payments_offered = len(options) if options is not None else -1
+            if options is not None and list(options) != self._payment_options:
+                self._payment_options = list(options)
+                if self.nodes:
+                    self._apply(self._form(), edited=False)
+                    return
             form = self._form()
             route = self._route(form)
             self._note_orders(form, route)

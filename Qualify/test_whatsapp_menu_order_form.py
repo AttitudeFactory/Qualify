@@ -60,8 +60,10 @@ CHANGE, EDIT = "Cambiar mi formulario", vm.ACTION_EDIT
 NOTICE = "WhatsApp limitó tu formulario."
 
 
-def _status(ready: bool = True, notice: str = "", **facts: object) -> vm.OrderFormStatus:
-    return vm.order_form_status(ready=ready, notice=notice, facts=FACTS | facts)
+def _status(
+    ready: bool = True, notice: str = "", loose: bool = False, **facts: object
+) -> vm.OrderFormStatus:
+    return vm.order_form_status(ready=ready, notice=notice, facts=FACTS | facts, loose=loose)
 
 
 # --- how the form is ------------------------------------------------------------------------
@@ -127,11 +129,23 @@ def test_a_form_that_could_not_be_read_claims_nothing(ready: bool) -> None:
         )
 
 
-def test_the_notice_goes_first_then_the_changes_then_the_menu() -> None:
-    changed = {"same_as_published": False, "menu_use": "paused"}
+def test_the_notice_goes_first_then_the_menu_then_the_changes() -> None:
+    """No customer sees «el formulario anterior» while no live menu has the form."""
+    changed: dict[str, Any] = {"same_as_published": False}
     assert _status(notice=NOTICE, **changed).text == NOTICE
     assert vm.order_form_status(ready=True, notice=NOTICE, facts={}).text == NOTICE
-    assert _status(**changed).text == vm.FORM_CHANGED
+    assert _status(**changed, menu_use="paused").text == vm.FORM_MENU_PAUSED
+    assert _status(**changed, menu_use="none").text == vm.FORM_MENU_UNPUBLISHED
+    assert _status(**changed, menu_use="live").text == vm.FORM_CHANGED
+
+
+def test_a_loose_form_that_works_says_it_is_not_connected() -> None:
+    loose = "Tu formulario está listo, pero todavía no está conectado a tu menú."
+    for use in ("live", "none"):
+        assert _status(loose=True, menu_use=use) == vm.OrderFormStatus(loose, CHANGE, EDIT)
+    assert _status(loose=True, menu_use="paused").text == vm.FORM_MENU_PAUSED
+    assert _status(loose=True, notice=NOTICE).text == NOTICE
+    assert _status(loose=True, ready=False, **NEVER_PUBLISHED).text == vm.FORM_UNPUBLISHED
 
 
 def test_nothing_saved_is_never_told_as_changes() -> None:
@@ -154,6 +168,12 @@ def _with(**changes: dict[str, Any]) -> MenuDefinition:
 
 
 FORM_STEP = {"kind": "flow", "body": "Pide aquí", "cta": "Hacer pedido"}
+
+
+def _connected() -> MenuDefinition:
+    data = _with(formulario=FORM_STEP).model_dump(mode="json")
+    data["nodes"]["inicio"]["options"][1]["next"] = "formulario"
+    return MenuDefinition.model_validate(data)
 
 
 def _notes(
@@ -212,6 +232,15 @@ def test_a_form_with_unreadable_payment_methods(live_form: bool) -> None:
         intro=vm.PICKS_PRODUCT if live_form else vm.TYPES_PRODUCT,
         payment="No pudimos revisar tus formas de pago.",
     )
+
+
+def test_a_blocked_form_tells_no_steps() -> None:
+    form = definition_to_form(_with(formulario=FORM_STEP))
+    for payments in (-1, 0, 1):
+        notes = vm.order_notes(
+            form, menu_route(form), live_form=False, payments=payments, blocked=True
+        )
+        assert notes[[n.node_id for n in form.nodes].index("formulario")] == vm.OrderNotes()
 
 
 BEFORE = "Antes de pasarte el chat, le preguntamos cómo quiere pagar."
@@ -332,6 +361,7 @@ class Number:
         self.ready, self.live, self.facts = True, None, dict(FACTS)
         self.fail: Exception | None = None
         self.during = lambda: None
+        self.payments: tuple[PaymentOption, ...] | None = None
 
         def ready(*_: object) -> bool:
             if self.fail:
@@ -348,6 +378,7 @@ class Number:
         ):
             monkeypatch.setattr(module, name, fake)
         self.menu = _state(monkeypatch)
+        monkeypatch.setattr(module, "_payment_options", lambda *_: self.payments)
         self.menu.loaded_for = CONNECTION
 
     async def refresh(self) -> None:
@@ -365,8 +396,8 @@ async def test_publishing_another_kind_of_form_shows_it_and_keeps_the_draft(
     """The number used the form with today's prices; the owner published other questions, so
     customers get the one where they type the product."""
     menu = number.menu
-    menu._apply(definition_to_form(_with(formulario=FORM_STEP)), edited=False)
-    menu.payments_offered, number.live = 1, ""
+    menu._apply(definition_to_form(_connected()), edited=False)
+    number.payments, number.live = (METHOD,), ""
     await number.refresh()
     at = [n.node_id for n in menu.nodes].index("formulario")
     assert menu.order_form_live and menu.order_notes[at].intro == vm.PICKS_PRODUCT
@@ -400,6 +431,61 @@ async def test_a_refresh_that_fails_says_so_and_changes_nothing_else(number: Num
     number.fail = None
     await number.refresh()  # «Intentar de nuevo»
     assert menu.order_form_status.text == vm.FORM_WORKING
+
+
+async def test_a_refresh_that_fails_drops_what_whatsapp_said_before(number: Number) -> None:
+    menu = number.menu
+    number.live = NOTICE
+    await number.refresh()
+    assert menu.order_form_status.text == NOTICE
+    number.fail = SQLAlchemyError()
+    await number.refresh()
+    assert menu.order_form_status.text == vm.FORM_UNREADABLE and menu.order_form_ready
+
+
+async def test_coming_back_reads_the_payment_methods_and_the_form_and_keeps_the_draft(
+    number: Number, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """«Agregar formas de pago» leaves the tab with the number loaded."""
+    menu = number.menu
+    number.payments = ()
+    menu._apply(definition_to_form(_with(formulario=FORM_STEP)), edited=False)
+    await number.refresh()
+    at = [n.node_id for n in menu.nodes].index("formulario")
+    assert menu.order_notes[at].adds_payments
+    menu.set_welcome("Sin guardar")
+    before = (menu._form(), menu.dirty, list(menu._undo_stack), menu._undo_last)
+
+    monkeypatch.setattr(module, "menu_overview", lambda *_: pytest.fail("loaded all again"))
+    number.payments, number.facts = (METHOD,), FACTS | {"menu_use": "paused"}
+    events = await _run(WhatsAppMenuState.ensure_loaded, menu)
+    assert len(events) == 1 and "refresh_order_form" in str(events)
+    await number.refresh()
+
+    assert menu.payments_offered == 1 and menu._payment_options == [METHOD]
+    assert menu.order_notes[at].then and not menu.order_notes[at].adds_payments
+    assert menu.order_form_status.text == vm.FORM_MENU_PAUSED
+    assert (menu._form(), menu.dirty, list(menu._undo_stack), menu._undo_last) == before
+    assert menu.dirty and not menu.loading_for
+
+
+async def test_a_published_menu_with_a_loose_form_does_not_say_it_works(number: Number) -> None:
+    menu = number.menu
+    menu._apply(definition_to_form(_with(formulario=FORM_STEP)), edited=False)
+    number.facts = FACTS | {"menu_use": "none"}  # as the service answers for a loose step
+    await number.refresh()
+    assert menu.has_loose_form and menu.order_form_status.text == vm.FORM_NOT_CONNECTED
+
+
+async def test_a_form_blocked_shows_no_steps_in_the_editor(number: Number) -> None:
+    menu = number.menu
+    menu._apply(definition_to_form(_with(formulario=FORM_STEP)), edited=False)
+    menu.selected_node = [n.node_id for n in menu.nodes].index("formulario")
+    await number.refresh()
+    assert menu.selected_orders.intro
+    number.ready, number.live = False, NOTICE
+    await number.refresh()
+    assert menu.selected_orders == vm.OrderNotes()
 
 
 async def test_a_tab_from_before_the_deploy_offers_to_try_again(number: Number) -> None:
@@ -526,7 +612,7 @@ async def test_the_open_map_shows_the_form_read_again_and_the_closed_one_compute
     monkeypatch.setenv(MENU_MAP_SWITCH, "view")
     draft = map_module.map_draft
     monkeypatch.setattr(map_module, "map_draft", lambda *a, **k: pytest.fail("computed closed"))
-    menu._apply(definition_to_form(_with(formulario=FORM_STEP)), edited=False)
+    menu._apply(definition_to_form(_connected()), edited=False)
     await number.refresh()
     assert menu.map_texts == {}
 
@@ -568,5 +654,6 @@ def test_each_exit_and_step_places_its_note() -> None:
     assert "adds_payments" in screen
     dialog = str(tab._publish_dialog())
     assert "has_loose_form" in dialog and json.dumps(LOOSE_FORM)[1:-1] in dialog
+    # The row marks what the card marks: `warns`.
     row = str(tab._step_row(WhatsAppMenuState.nodes[0], WhatsAppMenuState.selected_node))
-    assert "order_form_status" in row and "order_form_ready" in row
+    assert '["warns"]' in row

@@ -30,6 +30,7 @@ _SHOTS = os.environ.get("QUALIFY_E2E_SHOTS", "")
 MISSING = "Todavía no tienes tu formulario de pedido"
 READY = "Tu formulario está listo. Falta publicar tu menú para que tus clientes lo vean."
 LOOSE = "Tu formulario todavía no está conectado a tu menú."
+NOT_CONNECTED = "Tu formulario está listo, pero todavía no está conectado a tu menú."
 BEFORE = "Antes de pasarte el chat, le preguntamos cómo quiere pagar."
 INSTEAD = "recibe esa información en lugar de este mensaje."
 
@@ -53,9 +54,9 @@ def _shot(page: Page, name: str, seen: Locator | None = None) -> None:
     _toggle_theme(page)
 
 
-def _seed(tenant_id: uuid.UUID, *, connected: bool, blocked: bool) -> None:
+def _seed(tenant_id: uuid.UUID, *, connected: bool, flow_status: str) -> None:
     """The demo menu, which ends in a person after the summary, plus the form step.
-    `blocked`: the number has a form and WhatsApp blocked it."""
+    `flow_status`: what WhatsApp says of the number's form; "" = it has none."""
     from qualify_api.whatsapp.menus import PostgresMenuRepository
     from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
     from qualify_api.whatsapp.menus.schema import MenuDefinition
@@ -82,7 +83,7 @@ def _seed(tenant_id: uuid.UUID, *, connected: bool, blocked: bool) -> None:
                 WhatsAppPhoneNumber.id, WhatsAppPhoneNumber.brand_id, WhatsAppPhoneNumber.waba_id
             )
         ).one()
-        if blocked:
+        if flow_status:
             session.add(
                 WhatsAppFlow(
                     id=uuid.uuid4(),
@@ -92,7 +93,7 @@ def _seed(tenant_id: uuid.UUID, *, connected: bool, blocked: bool) -> None:
                     meta_flow_id=f"e2e-{uuid.uuid4().hex}",
                     name="Pedido",
                     category="OTHER",
-                    status="BLOCKED",
+                    status=flow_status,
                     flow_json={"version": "7.3", "screens": []},
                     json_version="7.3",
                     pipeline_version="e2e",
@@ -110,14 +111,14 @@ def _seed(tenant_id: uuid.UUID, *, connected: bool, blocked: bool) -> None:
     )
 
 
-def _open_steps(page: Page, width: int, *, connected: bool = True, blocked: bool = False) -> None:
+def _open_steps(page: Page, width: int, *, connected: bool = True, flow_status: str = "") -> None:
     from .chat_fixtures import seed_cash_method
 
     if os.environ.get("QUALIFY_E2E_BASE_URL") and not os.environ.get("QUALIFY_E2E_SWITCHES"):
         pytest.skip("the running app's QUALIFY_E2E_SWITCHES is needed here")
     tenant_id = page._qualify_e2e_tenant_id
     seed_cash_method(tenant_id)
-    _seed(tenant_id, connected=connected, blocked=blocked)
+    _seed(tenant_id, connected=connected, flow_status=flow_status)
     base = re.match(r"https?://[^/]+", page.url)[0]
     page.set_viewport_size({"width": width, "height": 800})
     page.goto(f"{base}/chats/ajustes/whatsapp")
@@ -230,17 +231,17 @@ def test_the_map_says_how_the_form_is_and_is_told_when_it_changes(chats_page: Pa
     _looks_right(page)
     _notes_fit(page)
     _shot(page, "mapa-1280-listo")
-    # The last of the notes can be reached in the room kept for them.
+    # The numbered steps are in the editor of the step only.
     notes = page.locator(".qm-notes")
-    notes.locator("p").last.scroll_into_view_if_needed()
-    expect(notes.locator("p").last).to_contain_text("3. Tú le confirmas el total")
-    expect(notes.locator("p").last).to_be_in_viewport(ratio=0.9)
+    expect(notes).to_contain_text("Tu cliente escribe lo que quiere.")
+    expect(notes).not_to_contain_text("Tú le confirmas el total")
 
 
 def test_a_form_whatsapp_blocked_can_be_read_whole(chats_page: Page) -> None:
-    """The longest text of a card: cut there, whole under the map and in the editor."""
+    """The longest text of a card, whole there and in the editor, and no steps that would not
+    happen."""
     page = chats_page
-    _open_steps(page, 1280, blocked=True)
+    _open_steps(page, 1280, flow_status="BLOCKED")
     row = page.get_by_role("radio", name=re.compile("^Formulario de pedido"))
     expect(row).to_contain_text("WhatsApp bloqueó")
     row.click()
@@ -250,15 +251,43 @@ def test_a_form_whatsapp_blocked_can_be_read_whole(chats_page: Page) -> None:
     _looks_right(page)
     card = _go_to(page, "formulario", "Formulario de pedido")
     expect(card).to_contain_text("WhatsApp bloqueó")
-    expect(page.locator(".qm-notes")).to_contain_text("Escríbenos y lo revisamos contigo.")
+    expect(card).to_contain_text("Escríbenos y lo revisamos contigo.")
+    _notes_fit(page)
     page.keyboard.press("Enter")
     expect(_panel(page).get_by_text("WhatsApp bloqueó")).to_be_visible()
     expect(_panel(page).get_by_role("button", name="Cambiar mi formulario")).to_have_count(0)
+    expect(_panel(page).get_by_text("Tu cliente escribe lo que quiere.")).to_have_count(0)
     _shot(page, "mapa-1280-bloqueado", _panel(page).get_by_text("WhatsApp bloqueó"))
 
 
 @pytest.mark.parametrize("width", [360, 1280])
-def test_a_loose_form_is_told_before_publishing(chats_page: Page, width: int) -> None:
+def test_a_form_whatsapp_limited_is_marked_and_can_be_changed(chats_page: Page, width: int) -> None:
+    page = chats_page
+    _open_steps(page, width, flow_status="THROTTLED")
+    row = page.get_by_role("radio", name=re.compile("^Formulario de pedido"))
+    expect(row).to_contain_text("WhatsApp limitó")
+    expect(row).to_contain_text("Revisar")
+    row.click()
+    change = page.get_by_role("button", name="Cambiar mi formulario")
+    expect(change).to_be_visible()
+    _fits(page)
+    _shot(page, f"lista-{width}-limitado-fila", row)
+    _shot(page, f"lista-{width}-limitado", change)
+    if width < 1280:
+        return
+    page.get_by_role("radio", name="Mapa", exact=True).click()
+    _canvas(page)
+    page.wait_for_timeout(1_000)
+    _looks_right(page)
+    card = _go_to(page, "formulario", "Formulario de pedido")
+    expect(card).to_contain_text("toma ahí los pedidos que falten.")
+    _notes_fit(page)
+    page.wait_for_timeout(600)
+    _shot(page, "mapa-1280-limitado")
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_a_loose_form_is_told_before_and_after_publishing(chats_page: Page, width: int) -> None:
     page = chats_page
     _open_steps(page, width, connected=False)
     page.get_by_role("button", name="Armar mi formulario").first.click()
@@ -274,3 +303,25 @@ def test_a_loose_form_is_told_before_publishing(chats_page: Page, width: int) ->
         window.get_by_role("button", name="Cancelar").click()
         expect(window).to_have_count(0)
         _toggle_theme(page)
+
+    # Published like that, nobody gets the form: it is never told as working.
+    publish.click()
+    window.get_by_role("button", name="Sí, publicar").click()
+    expect(window).to_have_count(0)
+    expect(page.get_by_text("ya está activo en WhatsApp").first).to_be_visible()
+    row = page.get_by_role("radio", name=re.compile("^Formulario de pedido"))
+    expect(row).to_contain_text(NOT_CONNECTED)
+    row.click()
+    expect(page.get_by_text(LOOSE)).to_have_count(0)  # said once, by the row
+    _fits(page)
+    _shot(page, f"lista-{width}-suelto-publicado", row)
+    if width < 1280:
+        return
+    page.get_by_role("radio", name="Mapa", exact=True).click()
+    _canvas(page)
+    page.wait_for_timeout(1_000)
+    _looks_right(page)
+    expect(_go_to(page, "formulario", "Formulario de pedido")).to_contain_text(NOT_CONNECTED)
+    _notes_fit(page)
+    page.wait_for_timeout(600)
+    _shot(page, "mapa-1280-suelto-publicado")

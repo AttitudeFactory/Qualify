@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from qualify_api.whatsapp.flow_status import flow_status_notice
 from qualify_api.whatsapp.menus.starter import PAYMENT_ANSWER_NODE_ID
 
 from . import menu_map_vm as vm
@@ -37,6 +38,7 @@ from .whatsapp_menu_route import (
     END_HERE,
     END_PERSON,
     FALLBACK_UNSET,
+    LOOSE_FORM,
     LOOSE_STEP,
     START_LABEL,
     START_STEP,
@@ -396,7 +398,7 @@ def test_the_notes_of_the_order_have_their_height_and_one_warning_shows() -> Non
         if step_id in height:
             assert height[step_id] - plain[step_id] == sum(n["h"] for n in text["said"])
     assert drawn.texts["f"]["said"][0]["tone"] == "warn" and height["f"] > plain["f"]
-    assert drawn.texts["f"]["notes"] == ["Escribe.", "1. Llega.", "2. Paga.", "Acuerdas."]
+    assert drawn.texts["f"]["notes"] == ["Escribe.", "Acuerdas."]  # the steps, in its editor
     _check_picture(drawn.shape, "LR")
 
     nodes = [form.nodes[0], replace(form.nodes[1], has_issue=True), form.nodes[2]]
@@ -405,8 +407,25 @@ def test_the_notes_of_the_order_have_their_height_and_one_warning_shows() -> Non
     assert typed.texts["f"]["notice"] and typed.texts["f"]["said"][0]["tone"] == ""
 
 
+def test_what_whatsapp_says_of_the_form_fits_in_its_card() -> None:
+    for status, ready in (("BLOCKED", False), ("THROTTLED", True)):
+        told = order_vm.order_form_status(
+            ready=ready, notice=flow_status_notice(status, "Pedido"), facts={}
+        )
+        text = _draft(_form(_node(KIND_FLOW, "f")), form_status=told).texts["f"]
+        assert told.warns and [n["cut"] for n in text["said"]] == [False]
+
+
+def test_a_loose_form_is_told_once_on_the_map() -> None:
+    form = _form(_buttons("a", "b"), _node(KIND_TEXT, "b"), _node(KIND_FLOW, "f"))
+    ready = order_vm.OrderFormStatus(order_vm.FORM_NOT_CONNECTED)
+    assert _draft(form, form_status=ready).texts["f"]["notes"] == []
+    missing = order_vm.OrderFormStatus(order_vm.FORM_UNPUBLISHED, warns=True)
+    assert LOOSE_FORM in _draft(form, form_status=missing).texts["f"]["notes"]
+
+
 def test_a_long_notice_is_cut_on_the_card_and_whole_under_the_map() -> None:
-    long = "WhatsApp limitó tu formulario de pedido. " * 6
+    long = "WhatsApp limitó tu formulario de pedido. " * 8
     status = order_vm.OrderFormStatus(long, warns=True)
     text = _draft(_form(_node(KIND_FLOW, "f")), form_status=status).texts["f"]
     assert text["said"][0]["h"] == NOTE_PAD + NOTE_LINE_H * vm.NOTE_LINES
