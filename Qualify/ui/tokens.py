@@ -27,6 +27,13 @@ PAGE_X = "var(--q-page-x)"
 SCROLL_MARGIN_TOP = "var(--q-sticky-header-height, 8rem)"
 """Measured sticky header height of the nearest page or drawer; safe before JS loads."""
 
+MAP_HEIGHT = f"clamp(30rem, calc(100vh - {SCROLL_MARGIN_TOP} - 11rem), 52rem)"
+"""The menu map: what is left of the window under the header, the title and the fixed line, so
+the zoom buttons at its foot are in sight without scrolling."""
+
+SIDE_PANEL_MAX_HEIGHT = f"calc(100vh - {SCROLL_MARGIN_TOP} - 8rem)"
+"""A panel pinned under the header, below its own row of tabs, that scrolls by itself."""
+
 
 def pinned_header_js(root: str) -> str:
     """A JS expression: the part of the page header in ``root`` (a JS expression for an
