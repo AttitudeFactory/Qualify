@@ -159,7 +159,7 @@ def test_a_part_split_into_two_stretches_is_not_cut() -> None:
     ("media", "code"),
     [
         ({"character_scenes": ("a scene",)}, "character_scenes"),
-        ({"clip_reference_mode": "reference"}, "not_local"),
+        ({"clip_reference_mode": "motion"}, "not_local"),
     ],
 )
 def test_a_clip_that_cannot_be_edited_is_refused(media: dict[str, Any], code: str) -> None:
@@ -497,7 +497,7 @@ def test_without_joins_the_windows_are_the_same_as_before() -> None:
         _own(3.3, OTHER, speed=1.5),
         SourceSegment(key=OTHER, start_s=0.7, end_s=2.8),
         _own(0.1),
-        _own(7.77, speed=0.9),
+        _own(7.77, speed=1.25),
     )
     lengths = [s.output_seconds for s in segments]
     for blocks in ((), (0,), (1, 3), (4, 2, 2), (0, 1, 2, 3, 4), (9,)):
@@ -514,7 +514,7 @@ def test_joins_never_refuse_what_the_lengths_alone_accepted() -> None:
                     "transition_in": EffectUse(
                         effect_id="fundido",
                         version=2,
-                        params={"duration_s": rng.choice((0.3, 0.5, 1.0))},
+                        params={"duration_s": rng.choice((0.3, 0.5, 0.8))},
                     )
                     if at and rng.random() < 0.6
                     else None
@@ -538,11 +538,11 @@ def test_joins_never_refuse_what_the_lengths_alone_accepted() -> None:
     assert relaxed
 
 
-_FADE = EffectUse(effect_id="fundido", version=2, params={"duration_s": 1.0})
+_FADE = EffectUse(effect_id="fundido", version=2, params={"duration_s": 0.8})
 
 
 def _around_the_avatar(m: Mixed, join: bool) -> tuple[tuple[SourceSegment, ...], float, float]:
-    """The first part, then the avatar (a 1 s fade into it with `join`), then the rest:
+    """The first part, then the avatar (a 0.8 s fade into it with `join`), then the rest:
     the recipe, and where the avatar starts and ends on the video that comes out."""
     avatar, first, *rest = m.brief().media.segments
     segments = (
@@ -550,15 +550,18 @@ def _around_the_avatar(m: Mixed, join: bool) -> tuple[tuple[SourceSegment, ...],
         avatar.model_copy(update={"transition_in": _FADE if join else None}),
         *rest,
     )
-    start = first.output_seconds - (1.0 if join else 0.0)
+    start = first.output_seconds - (0.8 if join else 0.0)
     return segments, start, start + avatar.output_seconds
 
 
 def _assembly_refuses(m: Mixed, brief: ContentBrief, monkeypatch: pytest.MonkeyPatch) -> bool:
     """What the assembly decides of `brief` about effects over the avatar (no render)."""
 
+    reached: list[bool] = []
+
     def rendered(*_: Any, **__: Any) -> None:
-        raise local.LocalVideoFailed("invalid_parameters", "reached the render")
+        reached.append(True)
+        raise local.LocalVideoFailed("invalid_parameters", "stop: no render in this test")
 
     with monkeypatch.context() as patched:
         patched.setattr(local, "render_local_part", rendered)
@@ -572,8 +575,9 @@ def _assembly_refuses(m: Mixed, brief: ContentBrief, monkeypatch: pytest.MonkeyP
                 tenant_id=TENANT_ID, keys=[s.key for s in brief.media.segments]
             ),
         )
-    assert outcome.detail in (ca.AVATAR_EFFECT_TEXT, "reached the render")
-    return outcome.detail == ca.AVATAR_EFFECT_TEXT
+    # refused over the avatar before the render, or on its way to it: never anything else
+    assert bool(reached) is (outcome.detail != ca.AVATAR_EFFECT_TEXT)
+    return not reached
 
 
 @pytest.mark.parametrize(
@@ -584,7 +588,7 @@ def _assembly_refuses(m: Mixed, brief: ContentBrief, monkeypatch: pytest.MonkeyP
         (False, lambda start, end: (end + 0.1, end + 0.9), False),
         (True, lambda start, end: (start + 1.2, start + 1.8), True),
         # over the fade only: by the lengths alone it is before the avatar, so it is kept
-        (True, lambda start, end: (start + 0.2, start + 0.8), False),
+        (True, lambda start, end: (start + 0.1, start + 0.7), False),
         # just past the avatar, inside where its blocks' lengths alone would put it
         (True, lambda start, end: (end + 0.1, end + 0.9), False),
         (True, lambda start, end: (start - 0.8, start - 0.2), False),
