@@ -182,6 +182,7 @@ async def test_no_method_means_nothing_new() -> None:
 
     assert shop.rows == [] and CTX_PAYMENT_PENDING not in shop.context()
     assert shop.order_record() is not None
+    assert shop.state().paused_at is not None  # the order still goes to a person
 
 
 async def test_an_unreadable_form_and_a_failing_loader_never_ask_or_lose_the_order() -> None:

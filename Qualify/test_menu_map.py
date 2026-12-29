@@ -9,13 +9,18 @@ import time
 from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
+from typing import Any
 
 import pytest
+from qualify_api.whatsapp.flow_status import flow_status_notice
 from qualify_api.whatsapp.menus.starter import PAYMENT_ANSWER_NODE_ID
 
 from . import menu_map_vm as vm
+from . import whatsapp_order_form_vm as order_vm
 from .menu_map_layout import (
     CARD_H,
+    NOTE_LINE_H,
+    NOTE_PAD,
     NOTICE_H,
     PORT_IN,
     PORT_OUT,
@@ -33,6 +38,7 @@ from .whatsapp_menu_route import (
     END_HERE,
     END_PERSON,
     FALLBACK_UNSET,
+    LOOSE_FORM,
     LOOSE_STEP,
     START_LABEL,
     START_STEP,
@@ -93,10 +99,10 @@ def _tree(count: int) -> MenuForm:
     return _form(*nodes, *([_node(KIND_HANDOFF, "loose")] if loose else []))
 
 
-def _draft(form: MenuForm, *, payments_offered: bool = False) -> vm.MapDraft:
+def _draft(form: MenuForm, *, payments_offered: bool = False, **more: Any) -> vm.MapDraft:
     route = menu_route(form, payments_offered=payments_offered)
     lines = step_lines(form, route)
-    drawn = vm.map_draft(form, route, lines, payments_offered=payments_offered)
+    drawn = vm.map_draft(form, route, lines, payments_offered=payments_offered, **more)
     assert drawn
     return drawn
 
@@ -284,7 +290,13 @@ def _random_shape(count: int, seed: int) -> MapShape:
     """Any shape, loops included: the layout must not trust its input."""
     rand = random.Random(seed)
     steps = tuple(
-        StepBox(f"s{i}", rand.choice([0, 1, 1, 1, 2]), rand.randint(0, 6), rand.random() < 0.1)
+        StepBox(
+            f"s{i}",
+            rand.choice([0, 1, 1, 1, 2]),
+            rand.randint(0, 6),
+            rand.random() < 0.1,
+            rand.choice([0, 0, 30, 94, 200]),
+        )
         for i in range(count)
     )
     loose = {s.id: s.loose for s in steps}
@@ -370,6 +382,56 @@ def test_typing_moves_nothing_and_sends_one_step() -> None:
     assert vm.changed_texts(after.texts, after.texts) == {}
 
 
+def test_the_notes_of_the_order_have_their_height_and_one_warning_shows() -> None:
+    status = order_vm.OrderFormStatus(order_vm.FORM_UNPUBLISHED, warns=True)
+    form = _form(_buttons("a", "f", "p"), _node(KIND_FLOW, "f"), _node(KIND_HANDOFF, "p"))
+    orders = [
+        order_vm.OrderNotes(),
+        order_vm.OrderNotes(intro="Escribe.", then=["Llega.", "Paga."], payment="Acuerdas."),
+        order_vm.OrderNotes(person_note=order_vm.PAYMENT_REPLACES_MESSAGE),
+    ]
+    drawn = _draft(form, orders=orders, form_status=status)
+    height = {s.id: s.height for s in drawn.shape.steps}
+    plain = {s.id: s.height for s in _draft(form).shape.steps}
+    assert {n["text"] for n in drawn.texts["p"]["said"]} == {order_vm.PAYMENT_REPLACES_MESSAGE}
+    for step_id, text in drawn.texts.items():
+        if step_id in height:
+            assert height[step_id] - plain[step_id] == sum(n["h"] for n in text["said"])
+    assert drawn.texts["f"]["said"][0]["tone"] == "warn" and height["f"] > plain["f"]
+    assert drawn.texts["f"]["notes"] == ["Escribe.", "Acuerdas."]  # the steps, in its editor
+    _check_picture(drawn.shape, "LR")
+
+    nodes = [form.nodes[0], replace(form.nodes[1], has_issue=True), form.nodes[2]]
+    typed = _draft(replace(form, nodes=nodes), orders=orders, form_status=status)
+    assert typed.shape == drawn.shape  # typing still moves nothing
+    assert typed.texts["f"]["notice"] and typed.texts["f"]["said"][0]["tone"] == ""
+
+
+def test_what_whatsapp_says_of_the_form_fits_in_its_card() -> None:
+    for status, ready in (("BLOCKED", False), ("THROTTLED", True)):
+        told = order_vm.order_form_status(
+            ready=ready, notice=flow_status_notice(status, "Pedido"), facts={}
+        )
+        text = _draft(_form(_node(KIND_FLOW, "f")), form_status=told).texts["f"]
+        assert told.warns and [n["cut"] for n in text["said"]] == [False]
+
+
+def test_a_loose_form_is_told_once_on_the_map() -> None:
+    form = _form(_buttons("a", "b"), _node(KIND_TEXT, "b"), _node(KIND_FLOW, "f"))
+    ready = order_vm.OrderFormStatus(order_vm.FORM_NOT_CONNECTED_HERE, says_loose=True)
+    assert _draft(form, form_status=ready).texts["f"]["notes"] == []
+    missing = order_vm.OrderFormStatus(order_vm.FORM_UNPUBLISHED, warns=True)
+    assert LOOSE_FORM in _draft(form, form_status=missing).texts["f"]["notes"]
+
+
+def test_a_long_notice_is_cut_on_the_card_and_whole_under_the_map() -> None:
+    long = "WhatsApp limitó tu formulario de pedido. " * 8
+    status = order_vm.OrderFormStatus(long, warns=True)
+    text = _draft(_form(_node(KIND_FLOW, "f")), form_status=status).texts["f"]
+    assert text["said"][0]["h"] == NOTE_PAD + NOTE_LINE_H * vm.NOTE_LINES
+    assert text["notes"][0] == long
+
+
 def test_a_new_option_does_change_the_shape() -> None:
     assert _draft(_form(_buttons("a", "a"))).shape != _draft(_form(_buttons("a", "a", "a"))).shape
 
@@ -393,6 +455,9 @@ def test_the_canvas_draws_with_the_measures_of_the_layout() -> None:
     assert f".qm-head{{height:{head}px" in css
     assert f"height:{text}px;margin:0 12px {gap}px" in css
     assert f".qm-row{{height:{ROW_H}px" in css
+    assert NOTE_PAD + NOTE_LINE_H == ROW_H
+    assert f"padding:6px 12px 7px;line-height:{NOTE_LINE_H}px" in css  # and its 1px border
+    assert f"-webkit-line-clamp:{vm.NOTE_LINES};white-space:normal" in css
     for name, value in (("STEP_W", STEP_W), ("PORT_IN", PORT_IN), ("PORT_OUT", PORT_OUT)):
         assert f"const {name} = {value};" in canvas
     assert f"const ROW_H = {ROW_H};" in canvas

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import ceil, isqrt, sqrt
 from typing import Final, Literal
 
@@ -28,6 +28,9 @@ GAP: Final = 40  # between two steps of a column: «Editar» shows there
 #: Kept free under every step: its notice hangs there, so that typing moves nothing.
 NOTICE_H: Final = ROW_H
 RANK_GAP: Final = 80
+#: A note that wraps: this air and one line of text per `NOTE_LINE_H`; one line is a `ROW_H`.
+NOTE_PAD: Final = 14
+NOTE_LINE_H: Final = 16
 
 _LANE_TOP, _LANE_BOTTOM, _LANE_GAP, _LANE_MIN = 42, 22, 14, 60
 _SIDE = 28  # air at both ends of the lanes
@@ -44,10 +47,11 @@ class StepBox:
     lane: int
     rows: int  # under the text, without the notice
     loose: bool = False
+    notes_h: int = 0  # px of the notes that wrap, under the rows
 
     @property
     def height(self) -> int:
-        return CARD_H + ROW_H * self.rows
+        return CARD_H + ROW_H * self.rows + self.notes_h
 
 
 @dataclass(frozen=True)
@@ -140,7 +144,7 @@ def layout(shape: MapShape, direction: Direction = "LR") -> MapLayout:
     _, drawn = min(tries, key=lambda t: (t[0], t[1].width * t[1].height))
     if not loose:
         return drawn
-    alone = [StepBox(s.id, 0, s.rows) for s in loose]
+    alone = [replace(s, lane=0) for s in loose]
     graph = _graph(alone, shape.links, (), 1, ceil(sqrt(len(loose)) / 1.5))
     _, below = _place(graph, _sort(graph))
     down = drawn.height + _LANE_GAP

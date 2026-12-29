@@ -107,6 +107,7 @@ from .tenant import tenant_uuid
 from .ui.steps import step_settle_script
 from .ui.steps_vm import DIR_NEXT, guard_step, step_direction
 from .upload_names import safe_upload_name
+from .whatsapp_form_provider import order_form_facts
 from .whatsapp_menu_map_state import FOCUS_MAP, MAP_FLOW, ORIGIN_LIST, MenuMapView
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_state import MenuProposing
@@ -314,6 +315,7 @@ from .whatsapp_menu_vm import (
     validate_menu_name,
     with_review_notes,
 )
+from .whatsapp_order_form_vm import OrderFormStatus, OrderNotes, order_form_status, order_notes
 from .whatsapp_provider import UnknownWhatsAppNumber
 from .whatsapp_state import WhatsAppState
 from .whatsapp_templates_provider import list_order_forms
@@ -520,6 +522,17 @@ def _notice_show_for(tenant_id: UUID, brand_id: UUID | None) -> bool:
         return False
 
 
+def _read_order_form(tenant_id: UUID, phone_row_id: UUID) -> tuple[bool, bool, str, dict[str, Any]]:
+    """Blocking: (a menu with the form can be published, it is the form with today's prices,
+    WhatsApp's notice, `order_form_facts`). What customers get: the live form's own notice wins
+    over the fixed one's."""
+    ready = has_order_flow(tenant_id, phone_row_id)
+    forms = list_order_forms(tenant_id, phone_row_id)
+    live = live_form_notice(tenant_id, phone_row_id)
+    notice = order_form_notice(forms) if live is None else live
+    return ready, live is not None, notice, order_form_facts(tenant_id, phone_row_id)
+
+
 def _catalog_rows(items: tuple[CatalogItem, ...]) -> list[dict[str, Any]]:
     """Backend-var form of the preview catalog: plain JSON, Decimals as strings."""
     return [
@@ -670,6 +683,12 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
     # WhatsApp's warning about that form (`flow_status_notice`), for the number on screen.
     order_form_ready: bool = False
     order_form_notice: str = ""
+    #: m-25434832: `order_form_facts` ({} = could not read them) and the newest read of the
+    #: form: an older one that ends later is dropped.
+    _order_form_facts: dict[str, Any] = {}
+    _order_form_read: int = mark_field()
+    order_form_reading: bool = False  # «Intentar de nuevo» is at work
+    order_notes: list[OrderNotes] = []  # parallel to `nodes`; set by `_apply`
     _payment_options: list[Any] = []
     #: m-24955838 — the import review's category being edited (index in the proposal).
     import_category_editing: int = -1
@@ -911,7 +930,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
     def row_connects_form(self) -> bool:
         """The list is on screen and its form row already has the way to connect it."""
         list_shown = self.advanced_open and (not self.map_shown or self.map_broken)
-        return list_shown and any(line.is_loose_form for line in self.step_lines)
+        return list_shown and self.has_loose_form
 
     @rx.var
     def uses_order_form(self) -> bool:
@@ -1179,6 +1198,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         lines = step_lines(annotated, route)
         if lines != self.step_lines:  # an assigned field is resent, equal or not
             self.step_lines = lines
+        self._note_orders(annotated, route)
         self._refresh_map(route)
         self._valid_payload = (
             result.definition.model_dump(mode="json") if result.definition is not None else {}
@@ -1200,6 +1220,38 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         if edited:
             self.dirty = True
             self.just_published = False
+
+    def _note_orders(self, form: MenuForm, route: MenuRoute) -> None:
+        notes = order_notes(
+            form,
+            route,
+            live_form=self.order_form_live,
+            payments=self.payments_offered,
+            blocked=bool(self.order_form_notice) and not self.order_form_ready,
+        )
+        if notes != self.order_notes:
+            self.order_notes = notes
+
+    @rx.var
+    def order_form_status(self) -> OrderFormStatus:
+        """What the «Formulario de pedido» step says of the number's form, and its button."""
+        return order_form_status(
+            ready=self.order_form_ready,
+            notice=self.order_form_notice,
+            facts=self._order_form_facts,
+            loose=self.has_loose_form,
+        )
+
+    @rx.var
+    def selected_orders(self) -> OrderNotes:
+        """The ordering notes of the open step."""
+        if 0 <= self.selected_node < len(self.order_notes):
+            return self.order_notes[self.selected_node]
+        return OrderNotes()
+
+    @rx.var
+    def has_loose_form(self) -> bool:
+        return any(line.is_loose_form for line in self.step_lines)
 
     def _record(self, packed: tuple[bytes, ...], group: str) -> None:
         """Remember the form on screen before it becomes `packed` (m-25434821)."""
@@ -1448,10 +1500,14 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         self.catalog = []
         self.order_form_ready = self.order_form_live = self.takes_order_form = False
         self.order_form_notice = ""
+        self._order_form_facts = {}
+        self._order_form_read = fresh_mark()
+        self.order_form_reading = False
         self._payloads = {}
         self.catalog_text = ""
         self.nodes = []
         self.step_lines = []
+        self.order_notes = []
         self.keywords = []
         self.ice_breakers = []
         self.commands = []
@@ -1492,16 +1548,21 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             connection_id = await self._connection_id()
             if not connection_id or self.loading_for == connection_id:
                 return
-            if not force and self.loaded_for == connection_id:
-                return
-            if self.loaded_for != connection_id:
-                # A new number (or a retry after a failed read): drop the old number's
-                # data and its banner. A forced re-read of the number on screen keeps the
-                # banner — it may be the outcome of the action that asked for the re-read.
-                self._reset_number_scoped()
-            self.load_error = ""
-            self.loading_for = connection_id
-            _tenant, tenant_id, _email = await self._session()
+            revisit = not force and self.loaded_for == connection_id
+            if not revisit:  # claimed under the same lock as the check: React may mount twice
+                if self.loaded_for != connection_id:
+                    # A new number (or a retry after a failed read): drop the old number's
+                    # data and its banner. A forced re-read of the number on screen keeps the
+                    # banner — it may be the outcome of the action that asked for the re-read.
+                    self._reset_number_scoped()
+                self.load_error = ""
+                self.loading_for = connection_id
+                form_read = self._order_form_read = fresh_mark()
+                self.order_form_reading = False
+                _tenant, tenant_id, _email = await self._session()
+        if revisit:  # the form or the payment methods may have changed in another tab
+            yield WhatsAppMenuState.refresh_order_form()
+            return
         if tenant_id is None:
             async with self:
                 self.loading_for = ""
@@ -1514,10 +1575,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             catalog = await asyncio.to_thread(preview_catalog, tenant_id, scope.brand_id)
             notice_show = await asyncio.to_thread(_notice_show_for, tenant_id, scope.brand_id)
             options = await asyncio.to_thread(_payment_options, tenant_id, scope.brand_id)
-            form_ready = await asyncio.to_thread(has_order_flow, tenant_id, scope.phone_row_id)
-            forms = await asyncio.to_thread(list_order_forms, tenant_id, scope.phone_row_id)
-            # What customers get: the live form's own notice wins over the fixed one's.
-            live_notice = await asyncio.to_thread(live_form_notice, tenant_id, scope.phone_row_id)
+            order_form = await asyncio.to_thread(_read_order_form, tenant_id, scope.phone_row_id)
         except (SQLAlchemyError, UnknownWhatsAppNumber) as exc:
             logger.error("whatsapp menus load failed: %s", type(exc).__name__)
             async with self:
@@ -1544,11 +1602,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             self._notice_show = notice_show
             self._payment_options = list(options) if options is not None else []
             self.payments_offered = len(options) if options is not None else -1
-            self.order_form_ready = form_ready
-            self.order_form_live = live_notice is not None
-            self.order_form_notice = (
-                order_form_notice(forms) if live_notice is None else live_notice
-            )
+            if form_read == self._order_form_read:  # else `refresh_order_form` read it later
+                self._show_order_form(order_form)
             await self._count_uncategorized()
             if self.nodes:  # «Ver menú y pedir» says whether the catalog is empty
                 self._apply(self._form(), edited=False)
@@ -1572,6 +1627,59 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
                 self.conflict_latest = self.seen_version = 0
         if target:
             yield WhatsAppMenuState.open_menu(target)
+
+    def _show_order_form(self, read: tuple[bool, bool, str, dict[str, Any]]) -> None:
+        self.order_form_ready, self.order_form_live, self.order_form_notice, facts = read
+        self._order_form_facts = facts
+
+    @rx.event(background=True)
+    async def refresh_order_form(self) -> None:
+        """Read the number's form (its status and which one customers get) and the payment
+        methods again: on coming back to the tab, after the form's editor closes, after a menu
+        that may use it changes, and on «Intentar de nuevo». Only the database is read, and the
+        menu being edited is not touched."""
+        async with self:
+            connection_id = await self._connection_id()
+            scope = self._scope_value()
+            if scope is None or self.loaded_for != connection_id:
+                return  # `_load` reads it
+            _tenant, tenant_id, _email = await self._session()
+            if tenant_id is None:
+                return
+            read = self._order_form_read = fresh_mark()
+            self.order_form_reading = True
+        try:
+            options = await asyncio.to_thread(_payment_options, tenant_id, scope.brand_id)
+            order_form = await asyncio.to_thread(_read_order_form, tenant_id, scope.phone_row_id)
+        except SQLAlchemyError as exc:
+            logger.error("whatsapp order form refresh failed: %s", type(exc).__name__)
+            options = order_form = None
+        async with self:
+            if read != self._order_form_read or await self._connection_id() != connection_id:
+                return
+            self.order_form_reading = False
+            if order_form is None:
+                # What WhatsApp said may be over; `order_form_ready` stays, so that a failed
+                # read never stops a publish.
+                self._order_form_facts, self.order_form_notice = {}, ""
+            else:
+                self._show_order_form(order_form)
+            # Unread methods are told as such, and the gaps keep the last ones known.
+            self.payments_offered = len(options) if options is not None else -1
+            if options is not None and list(options) != self._payment_options:
+                self._payment_options = list(options)
+                if self.nodes:
+                    self._apply(self._form(), edited=False)
+                    return
+            form = self._form()
+            route = self._route(form)
+            self._note_orders(form, route)
+            self._refresh_map(route)
+
+    def _after_menu_change(self) -> list[rx.event.EventSpec]:
+        """Whether the menu that answers has the form may have changed; without a form that
+        works, its status does not say so."""
+        return [WhatsAppMenuState.refresh_order_form()] if self.order_form_ready else []
 
     @rx.event(background=True)
     async def open_menu(self, menu_id: str, version_id: str = "") -> None:
@@ -3463,9 +3571,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
                 self.publishing = False
                 if self._scope_value() == scope:  # a fact about the number, not the menu
                     self.order_form_ready = False
-                if not self._left_editor(mark):
-                    return
-            yield unconfirmed
+                left = self._left_editor(mark)
+            if left:
+                yield unconfirmed
+            yield WhatsAppMenuState.refresh_order_form()
             return
         except (SQLAlchemyError, MenuNotFound, MenuVersionNotFound) as exc:
             logger.error("whatsapp menu publish failed: %s", type(exc).__name__)
@@ -3520,9 +3629,11 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
                 )
         if outcome.auth_error:
             yield WhatsAppState.load_numbers
+        for event in self._after_menu_change():
+            yield event
 
     @rx.event(background=True)
-    async def toggle_pause(self, paused: bool) -> None:
+    async def toggle_pause(self, paused: bool) -> list[rx.event.EventSpec] | None:
         async with self:
             if self.pausing or self.card_busy or not self.has_menu:
                 return
@@ -3552,6 +3663,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             self.pausing = False
             self._show_detail(detail, load_form=False)
             self.banner, self.banner_tone = (_PAUSED, "warn") if paused else (_RESUMED, "ok")
+            return self._after_menu_change()
 
     # ==================================================================================
     # «Menús de este número»: the cards (m-24955645)
@@ -3638,6 +3750,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
                     self.card_busy = self.card_busy_action = ""
                     self.order_form_ready = False
                     self.banner, self.banner_tone = MenuNeedsOrderFlow.message, "warn"
+            yield WhatsAppMenuState.refresh_order_form()
             return
         except (SQLAlchemyError, MenuNotFound, MenuVersionNotFound) as exc:
             logger.error("whatsapp menu card publish failed: %s", type(exc).__name__)
@@ -3661,6 +3774,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
                     self.banner_tone = "ok"
         if outcome.auth_error:
             yield WhatsAppState.load_numbers
+        for event in self._after_menu_change():
+            yield event
 
     @rx.event(background=True)
     async def pause_card(self, menu_id: str, paused: bool) -> AsyncIterator[rx.event.EventSpec]:
@@ -3712,6 +3827,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
                     "on_click": WhatsAppMenuState.pause_card(menu_id, True),
                 },
             )
+        for event in self._after_menu_change():
+            yield event
 
     # ==================================================================================
     # «Menú y versión», the pause switch and «Eliminar» (m-24986800, m-25142807)
@@ -3937,6 +4054,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         if target:
             yield WhatsAppMenuState.open_menu(target)
         yield _focus_after_delete()
+        for event in self._after_menu_change():
+            yield event
 
     def _clear_open_menu(self) -> None:
         """The editor without a menu (`has_menu` False): what the tab shows after the open
