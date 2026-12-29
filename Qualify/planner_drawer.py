@@ -902,6 +902,7 @@ def _repeat(row) -> rx.Component:
                 rx.icon("repeat", size=14, color=T.TEXT_MUTED),
                 rx.text("Repetir cada semana", size="2", weight="medium"),
                 align="center",
+                class_name="q-tap-phone",
                 spacing="2",
             ),
             rx.cond(
@@ -2004,7 +2005,13 @@ def _detail_tag(tag) -> rx.Component:
 def _detail_add_tag() -> rx.Component:
     return rx.dropdown_menu.root(
         rx.dropdown_menu.trigger(
-            rx.button(rx.icon("plus", size=12), "Etiqueta", size="1", variant="ghost"),
+            rx.button(
+                rx.icon("plus", size=12),
+                "Etiqueta",
+                size="1",
+                variant="ghost",
+                class_name="q-tap-phone",
+            ),
         ),
         rx.dropdown_menu.content(
             rx.cond(

@@ -1449,6 +1449,7 @@ def _entry_card() -> rx.Component:
                     aria_label="Responder al primer mensaje",
                 ),
                 rx.text("Responder al primer mensaje", size="2", weight="medium"),
+                class_name="q-tap-phone",
                 spacing="3",
                 align="center",
             ),

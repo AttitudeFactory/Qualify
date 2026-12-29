@@ -2077,6 +2077,7 @@ def _edit_actions() -> rx.Component:
                         | redo_open()
                         | (CreativeState.image_text_position >= 0),
                         size="2",
+                        class_name="q-tap-phone",
                     ),
                     rx.cond(redo_open(), rx.text(TEXT_WAITS_FOR_PARTS, size="2")),
                     align="center",
@@ -3686,6 +3687,7 @@ def _campaign_field() -> rx.Component:
                         on_click=s.start_create,
                         variant="soft",
                         size="2",
+                        class_name="q-tap-phone",
                         disabled=s.busy | s.loading,
                     ),
                     align="center",

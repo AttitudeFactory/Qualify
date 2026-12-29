@@ -3913,7 +3913,7 @@ def _slide_generated_fields() -> rx.Component:
                 on_change=lambda value: CreativeState.set_slide_field(index, "seconds", value),
                 size="2",
                 width="100%",
-                class_name="q-seg-fit q-seg-fit--nowrap",
+                class_name="q-seg-fit q-seg-fit--nowrap q-tap-phone",
             ),
             # § request 2026-10-23: the gallery's video may bring its sound — off by default
             _audio_switch(
@@ -4383,6 +4383,7 @@ def _subtitles_switch() -> rx.Component:
                 on_change=CreativeState.set_media_subtitles,
             ),
             rx.text("Subtítulos", size="2"),
+            class_name="q-tap-phone",
             spacing="2",
             align="center",
         ),
@@ -4473,7 +4474,7 @@ def _duration_select() -> rx.Component:
             ),
             value=CreativeState.media_duration,
             on_change=CreativeState.set_media_duration,
-            class_name="q-seg-fit q-seg-fit--nowrap",
+            class_name="q-seg-fit q-seg-fit--nowrap q-tap-phone",
         ),
         spacing="1",
         width="100%",
@@ -4994,12 +4995,15 @@ def _section_channel() -> rx.Component:
         form_field(
             "Tipo de publicación",
             rx.select.root(
-                rx.select.trigger(width="100%", aria_label="Tipo de publicación"),
+                rx.select.trigger(
+                    width="100%", aria_label="Tipo de publicación", class_name="q-tap-phone"
+                ),
                 rx.select.content(
                     rx.foreach(
                         CreativeState.content_type_choices,
                         lambda pair: rx.select.item(pair[1], value=pair[0]),
                     ),
+                    class_name="q-tap-phone",
                 ),
                 value=CreativeState.brief_content_type,
                 on_change=CreativeState.set_content_type,
@@ -5033,7 +5037,7 @@ def _section_channel() -> rx.Component:
                     on_change=CreativeState.set_media_duration,
                     size="2",
                     aria_label="Duración",
-                    class_name="q-seg-fit q-seg-fit--nowrap",
+                    class_name="q-seg-fit q-seg-fit--nowrap q-tap-phone",
                 ),
             ),
         ),
@@ -5054,7 +5058,7 @@ def _section_channel() -> rx.Component:
                         on_change=CreativeState.set_clip_duration,
                         size="2",
                         aria_label="Duración",
-                        class_name="q-seg-fit q-seg-fit--nowrap",
+                        class_name="q-seg-fit q-seg-fit--nowrap q-tap-phone",
                     ),
                     # VE-21 U1: the seconds this length will use, before creating it
                     rx.cond(
