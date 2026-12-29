@@ -10,6 +10,8 @@ When it is read:
 - **on every screen** — the sidebar mounts with each page and asks (`on_shell_mount`);
 - **every `POLL_S` seconds, only while something is being made** — one background loop
   per session, which ends on the first read that finds nothing. Idle, nothing polls;
+  while all that is left is a video being recovered (up to 72 h), every
+  `RECOVERY_POLL_S`;
 - **right away** when the generator starts watching a piece or one lands
   (`refresh`): the ring lights the moment the work starts and drops when it ends.
 
@@ -30,6 +32,7 @@ import time
 from uuid import UUID, uuid4
 
 import reflex as rx
+from qualify_api.creative.in_flight import RECOVERING
 
 from .auth_state import AuthState
 from .creative_vm import CREATING_LABEL
@@ -40,18 +43,21 @@ logger = logging.getLogger(__name__)
 
 #: Seconds between two reads while a generation is in flight.
 POLL_S = 8.0
-#: A loop silent this long is treated as dead (a worker restart mid-sleep), so a new
-#: mount can start another one — the ring can never freeze on.
-LOOP_STALE_S = 3 * POLL_S
+#: …and while all that is left is a paid video being recovered (m-25419940).
+RECOVERY_POLL_S = 60.0
+#: A loop silent for this many of its own waits is treated as dead (a worker restart
+#: mid-sleep), so a new mount can start another one — the ring can never freeze on.
+STALE_WAITS = 3
+LOOP_STALE_S = STALE_WAITS * POLL_S
 
 #: What the menu entry says while busy (screen readers and the collapsed menu's label):
 #: the generator's own words for the same state, so the two never disagree.
 BUSY_TEXT = CREATING_LABEL
 
 
-def loop_alive(beat: float, now: float) -> bool:
+def loop_alive(beat: float, now: float, wait: float = POLL_S) -> bool:
     """Whether a watching loop is still running (pure — tested directly)."""
-    return beat > 0 and now - beat < LOOP_STALE_S
+    return beat > 0 and now - beat < STALE_WAITS * wait
 
 
 class GenerationState(rx.State):
@@ -61,6 +67,7 @@ class GenerationState(rx.State):
     # and which loop owns the watch (a newer one retires an older one).
     _loop_beat: float = 0.0
     _loop_id: str = ""
+    _loop_wait: float = POLL_S  # how long that loop sleeps after its last beat
 
     @rx.event(background=True)
     async def on_shell_mount(self) -> None:
@@ -85,7 +92,7 @@ class GenerationState(rx.State):
                 self.busy = False
                 self._loop_beat = 0.0
                 return
-            alive = loop_alive(self._loop_beat, time.time())
+            alive = loop_alive(self._loop_beat, time.time(), self._loop_wait)
             if alive and not force:
                 return
             owns_loop = not alive
@@ -95,8 +102,10 @@ class GenerationState(rx.State):
                 loop_id = uuid4().hex
                 self._loop_id = loop_id
                 self._loop_beat = time.time()
+                self._loop_wait = POLL_S
         while True:
             busy = await self._read(tenant_id)
+            wait = RECOVERY_POLL_S if busy == RECOVERING else POLL_S
             async with self:
                 if await self._tenant() != tenant_id:
                     # the session left this business (logout, switch): stop quietly,
@@ -108,17 +117,18 @@ class GenerationState(rx.State):
                 if owns_loop and self._loop_id != loop_id:
                     return  # a newer loop took over (this one was slow or outlived)
                 if busy is not None:
-                    self.busy = busy
+                    self.busy = bool(busy)
                 if not owns_loop:
                     return
                 if not self.busy:
                     self._loop_beat = 0.0
                     return
                 self._loop_beat = time.time()
-            await asyncio.sleep(POLL_S)
+                self._loop_wait = wait
+            await asyncio.sleep(wait)
 
     @staticmethod
-    async def _read(tenant_id: UUID) -> bool | None:
+    async def _read(tenant_id: UUID) -> bool | str | None:
         try:
             return await asyncio.to_thread(read_in_flight, tenant_id)
         except Exception as exc:  # noqa: BLE001 — a hint, keep the last answer

@@ -88,6 +88,7 @@ class _Fake:
         self.busy = False
         self._loop_beat = 0.0
         self._loop_id = ""
+        self._loop_wait = gs.POLL_S
         self.tenant = tenant
         self.answers = answers
         self.reads = 0
@@ -124,6 +125,20 @@ def test_the_flag_is_on_while_something_is_made_and_off_when_it_lands(monkeypatc
     assert slept == [True, True]  # polled only while busy
     assert fake.busy is False
     assert fake._loop_beat == 0.0  # the loop ended: the next mount reads again
+
+
+def test_only_a_video_being_recovered_is_asked_less_often(monkeypatch) -> None:
+    """m-25419940: up to 72 h, so one read a minute — and fast again once something is made."""
+    slept: list[float] = []
+
+    async def _sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    fake = _Fake(uuid4(), [in_flight.RECOVERING, True, False])
+    monkeypatch.setattr(gs.asyncio, "sleep", _sleep)
+    asyncio.run(GenerationState._watch(fake, force=False))
+    assert slept == [gs.RECOVERY_POLL_S, gs.POLL_S]
+    assert fake.busy is False
 
 
 def test_nothing_running_means_one_read_and_no_poll(monkeypatch) -> None:

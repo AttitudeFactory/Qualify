@@ -395,6 +395,7 @@ def _conversation_header() -> rx.Component:
     thread = S.open_thread
     return thread_header(
         channel=CHANNEL_WHATSAPP,
+        chat_id=S.open_thread_id,
         title=thread.title,
         initials=thread.initials,
         avatar_url=_NO_PICTURE,

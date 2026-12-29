@@ -103,6 +103,7 @@ from .tab_relink import install as install_tab_relink
 from .tiktok_state import TikTokConnectionsState, TikTokDraftState
 from .ui.drawer_history import DRAWER_HISTORY
 from .ui.layout import ASSIST_POP_HOOK
+from .ui.window_focus import WINDOW_FOCUS
 from .upload_route import upload_fallback
 from .variations_state import VariationsState
 from .voice_lab import VoiceLabState
@@ -205,6 +206,8 @@ app = QualifyApp(
     head_components=[
         # inline and first: it must listen before the router does (m-25249767)
         rx.el.script(ASSIST_POP_HOOK + DRAWER_HISTORY),
+        # m-25434920: a closed window gives the focus back; an opened chat takes it
+        rx.el.script(WINDOW_FOCUS),
         rx.script(src="/deck-drag.js"),
         rx.script(src="/rank-drag.js"),
         # m-24842964 (NAV-7): Reflex's own viewport meta plus `viewport-fit=cover`, so
@@ -708,6 +711,7 @@ app.add_page(
         CreativeState.load_create,
         CreativeState.load_catalog_products,
         CreativeState.enter_create_step,
+        CreativeState.resume_recovery_poll,
         # m-24842973 (N4): back from «Agregar producto» in Variaciones with the product
         VariationsState.load_from_query,
         # CM-7: `?medios=` — the photos and videos chosen in Galería

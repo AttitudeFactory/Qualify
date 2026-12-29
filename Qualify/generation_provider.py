@@ -8,11 +8,12 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from qualify_api.creative.in_flight import generation_in_flight
+from qualify_api.creative.in_flight import generation_activity
 
 
-def read_in_flight(tenant_id: UUID) -> bool:
-    return generation_in_flight(tenant_id)
+def read_in_flight(tenant_id: UUID) -> bool | str:
+    """True, False, or `in_flight.RECOVERING`."""
+    return generation_activity(tenant_id)
 
 
 __all__ = ["read_in_flight"]

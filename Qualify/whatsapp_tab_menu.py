@@ -217,6 +217,7 @@ from .whatsapp_menu_vm import (
     TEMPLATE_EMPTY,
     TEMPLATE_FAST_FOOD,
     TEMPLATE_TELL,
+    UNDO_LABEL,
     UNSAVED_TAG,
     USE_THEIRS_HINT,
     AnswerVM,
@@ -268,6 +269,25 @@ _UNDER_HEADER = f"calc({T.SCROLL_MARGIN_TOP} + 1rem)"
 #: The rows' pointer script (`ui.asset_script`, guarded against running twice).
 _RANK_DRAG_JS = asset_script("rank-drag.js")
 
+#: m-25434821: Ctrl/Cmd+Z presses this hidden button, in the list and the guided view.
+UNDO_KEY_ID = "q-menu-undo-key"
+# In a text field the browser's own undo rules; behind a dialog or a menu, nothing.
+_UNDO_KEY_ARM = (
+    "if (window.__qMenuUndo) { document.removeEventListener('keydown', window.__qMenuUndo); } "
+    "window.__qMenuUndo = function (e) { "
+    "if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.defaultPrevented) return; "
+    "if (String(e.key).toLowerCase() !== 'z') return; "
+    "var t = e.target; "
+    "if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return; "
+    "if (document.querySelector('[role=dialog],[role=alertdialog],[role=menu]')) return; "
+    f"var b = document.getElementById('{UNDO_KEY_ID}'); "
+    "if (b) { e.preventDefault(); b.click(); } }; "
+    "document.addEventListener('keydown', window.__qMenuUndo);"
+)
+_UNDO_KEY_DISARM = (
+    "if (window.__qMenuUndo) { document.removeEventListener('keydown', window.__qMenuUndo); }"
+)
+
 
 #: Where «keep mine» and «use theirs» leave the focus: below the sticky header.
 _BANNER_TARGET = {"id": BANNER_ID, "tab_index": -1, "scroll_margin_top": _UNDER_HEADER}
@@ -310,7 +330,14 @@ def _save_conflict() -> rx.Component:
             rx.vstack(
                 callout(SAVE_CONFLICT, "warn", live=False),
                 rx.flex(
-                    _choice(KEEP_MINE, KEEP_MINE_HINT, S.keep_mine),
+                    # Filled where «Publicar» (off during a conflict) was; soft in steps 1
+                    # to 3, whose «Siguiente» stays on.
+                    _choice(
+                        KEEP_MINE,
+                        KEEP_MINE_HINT,
+                        S.keep_mine,
+                        variant=rx.cond(S.advanced_open | (S.guided_step == 4), "solid", "soft"),
+                    ),
                     _choice(
                         USE_THEIRS,
                         USE_THEIRS_HINT,
@@ -361,7 +388,9 @@ def _hint(text: str) -> rx.Component:
     return rx.text(text, size="1", color=T.TEXT_MUTED)
 
 
-def _section_title(title: str, *extra: rx.Component, heading_id: str = "") -> rx.Component:
+def _section_title(
+    title: str, *extra: rx.Component, heading_id: str = "", wrap: str = "nowrap"
+) -> rx.Component:
     ids = {"id": heading_id, "tab_index": -1} if heading_id else {}
     return rx.hstack(
         rx.heading(title, size="3", as_="h2", **ids),
@@ -369,6 +398,7 @@ def _section_title(title: str, *extra: rx.Component, heading_id: str = "") -> rx
         *extra,
         width="100%",
         align="center",
+        wrap=wrap,
     )
 
 
@@ -684,7 +714,8 @@ def _warn_mark() -> rx.Component:
 def _publish_draft_action() -> rx.Component:
     """Changes customers do not have yet: the editor's own «Publicar en mi WhatsApp» (its
     confirmation, its `can_publish`). Not in «Más opciones» nor in step 4, where the
-    same button already sits right there."""
+    same button already sits right there. Soft: in steps 1 to 3 the filled button is the
+    foot's «Siguiente»."""
     blocked = S.publish_block_reason != ""
     return rx.cond(
         S.advanced_open | (S.guided_step == 4),
@@ -696,6 +727,7 @@ def _publish_draft_action() -> rx.Component:
                 on_click=S.set_publish_confirm_open(True),
                 disabled=~S.can_publish,
                 loading=S.publishing,
+                variant="soft",
                 size="3",
                 min_height=TARGET_MIN,
                 aria_describedby=rx.cond(blocked, CARD_PUBLISH_REASON_ID, ""),
@@ -1228,7 +1260,7 @@ def _actions() -> rx.Component:
 
 def _next_step() -> rx.Component:
     """Guide N3: after publishing, «listo» and the next job — the QR for the counter —
-    with one solid button to it and a soft one to go back to the editor."""
+    with the button to it and a grey one to go back to the editor."""
     return rx.vstack(
         rx.hstack(
             rx.icon("circle-check", size=T.ICON_MD, color=T.tone_color("ok", 11)),
@@ -1277,7 +1309,7 @@ def _next_step() -> rx.Component:
 
 def _published_but_paused() -> rx.Component:
     """Published while paused: the pause stays, so «listo» would be false. Say so, and
-    offer the resume as the one solid action (the same handler as the switch)."""
+    offer the resume first (the same handler as the switch)."""
     return rx.vstack(
         callout(PUBLISHED_BUT_PAUSED, "warn"),
         rx.flex(
@@ -2086,10 +2118,35 @@ def _step_detail() -> rx.Component:
     )
 
 
+def _undo_key() -> rx.Component:
+    return rx.box(
+        rx.el.button(id=UNDO_KEY_ID, type="button", on_click=S.undo_change(0, False)),
+        display="none",
+        on_mount=rx.call_script(_UNDO_KEY_ARM),
+        on_unmount=rx.call_script(_UNDO_KEY_DISARM),
+    )
+
+
+def _undo_button() -> rx.Component:
+    return rx.button(
+        rx.icon("undo-2", size=T.ICON_SM),
+        UNDO_LABEL,
+        on_click=S.undo_change(0, False),
+        # Not the native `disabled`: it would drop the focus after the last undo.
+        aria_disabled=rx.cond(S.can_undo, "false", "true"),
+        class_name=rx.cond(S.can_undo, "", "q-button-off"),
+        variant="soft",
+        size="1",
+        min_height=TARGET_MIN,
+        **T.tone_scheme("neutral"),
+    )
+
+
 def _steps_card() -> rx.Component:
     return card(
         rx.vstack(
-            _section_title("Pasos", _add_step_menu()),
+            # Two buttons do not fit beside the title on a phone: they go below, together.
+            _section_title("Pasos", rx.hstack(_undo_button(), _add_step_menu()), wrap="wrap"),
             rx.text(
                 "Cada paso es un mensaje: texto, botones, una lista, el catálogo, el resumen "
                 "del pedido, una pregunta, un formulario de pedido o pasar a una persona. "
@@ -3301,6 +3358,7 @@ def _guided_products() -> rx.Component:
                         GROUP_BUTTON,
                         on_click=S.save_and_open_group,
                         disabled=leave_blocked | S.saving | S.publishing,
+                        variant="soft",
                         size="3",
                         min_height=TARGET_MIN,
                     ),
@@ -3345,6 +3403,7 @@ def _guided_products() -> rx.Component:
                     on_click=S.save_and_open_catalog,
                     disabled=leave_blocked | S.saving | S.publishing,
                     loading=S.saving & ~S.publishing,
+                    variant="soft",  # the filled button is the foot's «Siguiente»
                     size="3",
                     min_height=TARGET_MIN,
                 ),
@@ -4016,6 +4075,7 @@ def _import_category_field() -> rx.Component:
             rx.button(
                 "Listo",
                 on_click=S.save_import_category,
+                variant="soft",  # one row of the window; its filled button is at the end
                 size="2",
                 min_height=TARGET_MIN,
                 type="button",
@@ -4264,6 +4324,7 @@ def menu_tab() -> rx.Component:
         ),
         _banner(S.banner, S.banner_tone),
         _save_conflict(),
+        rx.cond(ready & S.has_menu, _undo_key(), rx.fragment()),
         # A failed read shows its error where the menus go; menus already read stay.
         rx.cond(
             S.load_error != "",
@@ -4308,6 +4369,8 @@ def menu_step_frame() -> rx.Component:
             primary_disabled=S.saving | S.publishing | ((S.guided_step == 4) & ~S.can_publish),
             primary_loading=S.saving | S.publishing,
             reason=rx.cond(S.guided_step == 4, S.publish_block_reason, ""),
+            # Just published: what comes next, in the step's body, is the filled button.
+            primary_variant=rx.cond((S.guided_step == 4) & S.just_published, "soft", "solid"),
         ),
         # The editor and the preview own native inputs; history uses flow_sync and
         # the route's existing POP listener, so changing steps need not remount them.
