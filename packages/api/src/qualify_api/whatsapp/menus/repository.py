@@ -20,8 +20,13 @@ Invariants that live HERE because they are properties of the write itself:
   or its JSON and stores `model_dump(mode="json")` plus the `ENGINE_VERSION` it was
   validated against; an invalid definition raises `pydantic.ValidationError` and writes
   nothing. Numbering is `max(version) + 1` under a row lock on the menu, so two editors
-  saving at once get 3 and 4, not two 3s (and `uq_wa_menu_version` would refuse the
-  second anyway).
+  saving at once never get two 3s (and `uq_wa_menu_version` would refuse the second
+  anyway).
+- **No save over unseen work (m-25434820).** `save_version` takes `expected_latest`, the
+  newest version number the person had seen, and compares it under that same lock: another
+  one raises `MenuVersionConflict` and writes nothing. Saving again exactly what the newest
+  version holds returns that version (the retry of a save whose answer was lost). `None`
+  means the caller has nothing to compare and appends.
 - **Publishing is atomic and exclusive per number.** `publish_version` stamps the
   version (`published_at`/`published_by_user_id`, only the first time), demotes any
   other published menu on the same number and points the menu at the version — one
@@ -55,7 +60,7 @@ from uuid import UUID, uuid4
 from pydantic import ValidationError
 from qualify_shared.db.session import tenant_session
 from qualify_shared.db.webhook import webhook_worker_session
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, select, update
 
 from qualify_api.tenancy.acting import require_acting_member
 from qualify_api.whatsapp.flows import find_order_flow
@@ -74,6 +79,14 @@ class MenuNotFound(LookupError):
 
 class MenuVersionNotFound(LookupError):
     """No version with that id belonging to that menu."""
+
+
+class MenuVersionConflict(Exception):
+    """A version the person had not seen is stored; `latest` is its number."""
+
+    def __init__(self, latest: int) -> None:
+        super().__init__(latest)
+        self.latest = latest
 
 
 class MenuNeedsOrderFlow(Exception):
@@ -158,6 +171,7 @@ class MenuRepository(Protocol):
         tenant_id: UUID,
         menu_id: UUID,
         definition: MenuDefinition | Mapping[str, Any],
+        expected_latest: int | None,
     ) -> MenuVersionRecord: ...
 
     def list_versions(self, *, tenant_id: UUID, menu_id: UUID) -> list[MenuVersionRecord]: ...
@@ -270,12 +284,20 @@ class MemoryMenuRepository:
         tenant_id: UUID,
         menu_id: UUID,
         definition: MenuDefinition | Mapping[str, Any],
+        expected_latest: int | None,
     ) -> MenuVersionRecord:
         self._require(tenant_id, menu_id)
         parsed = coerce_definition(definition)
-        current = max(
-            (v.version for v in self._versions.values() if v.menu_id == menu_id), default=0
+        newest = max(
+            (v for v in self._versions.values() if v.menu_id == menu_id),
+            key=lambda v: v.version,
+            default=None,
         )
+        current = newest.version if newest else 0
+        if expected_latest is not None and expected_latest != current:
+            if newest and newest.definition == parsed and newest.engine_version == ENGINE_VERSION:
+                return newest
+            raise MenuVersionConflict(current)
         record = MenuVersionRecord(
             id=uuid4(),
             tenant_id=tenant_id,
@@ -500,22 +522,33 @@ class PostgresMenuRepository:
         tenant_id: UUID,
         menu_id: UUID,
         definition: MenuDefinition | Mapping[str, Any],
+        expected_latest: int | None,
     ) -> MenuVersionRecord:
         parsed = coerce_definition(definition)
         with tenant_session(tenant_id) as session:
             menu = session.scalars(_live_menu(menu_id).with_for_update()).one_or_none()
             if menu is None:
                 raise MenuNotFound(str(menu_id))
-            current = session.scalar(
-                select(func.coalesce(func.max(WhatsAppMenuVersion.version), 0)).where(
-                    WhatsAppMenuVersion.menu_id == menu_id
-                )
-            )
+            newest = session.scalars(
+                select(WhatsAppMenuVersion)
+                .where(WhatsAppMenuVersion.menu_id == menu_id)
+                .order_by(WhatsAppMenuVersion.version.desc())
+                .limit(1)
+            ).one_or_none()
+            current = newest.version if newest else 0
+            payload = parsed.model_dump(mode="json")
+            if expected_latest is not None and expected_latest != current:
+                if newest and (newest.definition, newest.engine_version) == (
+                    payload,
+                    ENGINE_VERSION,
+                ):
+                    return _version_record(newest)
+                raise MenuVersionConflict(current)
             row = WhatsAppMenuVersion(
                 tenant_id=tenant_id,
                 menu_id=menu_id,
-                version=int(current or 0) + 1,
-                definition=parsed.model_dump(mode="json"),
+                version=current + 1,
+                definition=payload,
                 engine_version=ENGINE_VERSION,
             )
             session.add(row)

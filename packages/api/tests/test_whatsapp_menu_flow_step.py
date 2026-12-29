@@ -326,7 +326,9 @@ def test_a_menu_with_the_step_is_not_published_without_a_flow() -> None:
     phone = uuid4()
     repo = MemoryMenuRepository()
     menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=phone, name="Principal")
-    version = repo.save_version(tenant_id=TENANT, menu_id=menu.id, definition=MENU)
+    version = repo.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=MENU, expected_latest=None
+    )
 
     with pytest.raises(MenuNeedsOrderFlow) as refused:
         repo.publish_version(tenant_id=TENANT, menu_id=menu.id, version_id=version.id, user_id=None)
@@ -338,7 +340,9 @@ def test_a_menu_with_the_step_is_not_published_without_a_flow() -> None:
 
     ready = MemoryMenuRepository(order_flow=lambda phone_row_id: phone_row_id == phone)
     menu = ready.create_menu(tenant_id=TENANT, phone_number_row_id=phone, name="Principal")
-    version = ready.save_version(tenant_id=TENANT, menu_id=menu.id, definition=MENU)
+    version = ready.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=MENU, expected_latest=None
+    )
     published = ready.publish_version(
         tenant_id=TENANT, menu_id=menu.id, version_id=version.id, user_id=None
     )

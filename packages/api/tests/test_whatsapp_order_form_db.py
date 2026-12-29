@@ -614,6 +614,7 @@ def test_menu_use(world: World) -> None:
             "nodes": {"pedido": {"kind": "flow", "body": "Llena.", "cta": "Hacer pedido"}},
             "start_node": "pedido",
         },
+        expected_latest=None,
     )
     assert world.service.menu_use(world.tenant, world.phone) == "none"
     menus.publish_version(

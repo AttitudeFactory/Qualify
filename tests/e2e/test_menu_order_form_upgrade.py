@@ -64,7 +64,10 @@ def _seed(tenant_id: uuid.UUID, *, two_buttons: bool) -> uuid.UUID:
         tenant_id=tenant_id, phone_number_row_id=phone_id, name="Principal", brand_id=brand_id
     )
     repo.save_version(
-        tenant_id=tenant_id, menu_id=menu.id, definition=MenuDefinition.model_validate(data)
+        tenant_id=tenant_id,
+        menu_id=menu.id,
+        definition=MenuDefinition.model_validate(data),
+        expected_latest=None,
     )
     return menu.id
 

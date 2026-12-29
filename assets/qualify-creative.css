@@ -315,6 +315,12 @@ a.q-gcard-media { display: block; text-decoration: none; color: inherit; }
   background: var(--q-card-fill);
   box-shadow: inset 0 1px 0 var(--q-card-hi);
 }
+/* m-25434923: on a phone «Descargar» goes to its own line, at the right, instead of
+   covering the file's name. */
+@media (max-width: 47.99em) {
+  .q-rv-mediabar.q-rv-mediabar { flex-wrap: wrap; }
+  .q-rv-mediabar > .rt-Button { margin-left: auto; }
+}
 /* Dark: the lit ground shows through the card, and gray-11 measured 4.09:1 (m-25434917). */
 :is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-rv-mediabar,
 .radix-themes:is(.dark, .dark-theme) .q-rv-mediabar { --gray-11: var(--gray-12); }
