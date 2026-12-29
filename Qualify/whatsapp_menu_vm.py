@@ -549,9 +549,10 @@ def _ref(value: str) -> str | None:
     return None if value in ("", NONE_VALUE) else value
 
 
-def _page_size(value: str) -> int | str:
+def page_size_value(value: str) -> int | str:
+    """The typed page size as a number, else the text for the schema to refuse."""
     cleaned = value.strip()
-    return int(cleaned) if cleaned.isdigit() else cleaned
+    return int(cleaned) if cleaned.isdecimal() else cleaned
 
 
 @dataclass(frozen=True)
@@ -619,7 +620,7 @@ def _node_payload(node: NodeForm) -> tuple[dict[str, Any], dict, dict]:
             **interactive,
             "button_label": node.button_label,
             "more_label": node.more_label,
-            "page_size": _page_size(node.page_size),
+            "page_size": page_size_value(node.page_size),
             "next_after_pick": node.next_after_pick,
             "empty_body": node.empty_body,
         }
@@ -1266,6 +1267,13 @@ CATALOG_FIX_FIRST: Final = (
     "Corrige lo marcado en rojo antes de salir, o se pierde lo que escribiste."
 )
 SAVE_NEEDS_FIX: Final = "Para guardar, completa lo marcado en rojo."
+PUBLISH_CHOOSE_FIRST: Final = "Antes de publicar, elige arriba con cuál menú te quedas."
+SAVE_CONFLICT: Final = (
+    "Este menú se guardó desde otra pestaña u otro teléfono mientras lo cambiabas. Lo que "
+    "escribiste sigue aquí. Elige con cuál te quedas."
+)
+KEEP_MINE_HINT: Final = "Se guarda como una versión nueva. La otra no se borra."
+USE_THEIRS_HINT: Final = "Se pierden los cambios que hiciste aquí."
 SAVE_NOTHING_NEW: Final = "Ya está guardado. Puedes salir y seguir después."
 BUTTON_LABEL_MAX: Final = 20  # WhatsApp cuts a reply button's text at 20 characters
 _ADDRESS_PROMPT = "¿A qué dirección te lo llevamos? Escríbela completa, con barrio."

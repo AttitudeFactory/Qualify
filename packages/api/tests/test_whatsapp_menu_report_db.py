@@ -110,7 +110,9 @@ def _number(
         phone_id = phone.id
     repo = PostgresMenuRepository()
     menu = repo.create_menu(tenant_id=tenant_id, phone_number_row_id=phone_id, name="Principal")
-    version = repo.save_version(tenant_id=tenant_id, menu_id=menu.id, definition=_DEFINITION)
+    version = repo.save_version(
+        tenant_id=tenant_id, menu_id=menu.id, definition=_DEFINITION, expected_latest=None
+    )
     repo.publish_version(tenant_id=tenant_id, menu_id=menu.id, version_id=version.id, user_id=None)
     if paused:
         repo.set_paused(tenant_id=tenant_id, menu_id=menu.id, paused=True)

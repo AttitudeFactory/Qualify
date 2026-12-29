@@ -11,13 +11,14 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
 import reflex as rx
 from pydantic import ValidationError
 from qualify_api.menu_proposals import ProposalLimitReached
-from qualify_api.whatsapp.menus import MenuNotFound
+from qualify_api.whatsapp.menus import MenuNotFound, MenuVersionConflict
 from qualify_api.whatsapp.menus.import_ai import ImportSource, SourceUnsupported
 from qualify_api.whatsapp.menus.propose_ai import MAX_DESCRIPTION_CHARS, MenuProposal
 from sqlalchemy.exc import SQLAlchemyError
@@ -112,6 +113,16 @@ class MenuProposing(rx.State, mixin=True):
         self._drop_import()
         self.banner, self.banner_tone = text, "warn"
 
+    def _show_newer_than_proposal(self, stored: MenuDetail, base: dict[str, Any]) -> None:
+        """Another save came first: it is opened and the proposal stays, to be saved over it."""
+        if self._upgrade_edited(base):
+            self._stop_proposal(vm.EDITED_MEANWHILE)
+            return
+        kept = self._keeping_proposal()
+        self._show_detail(stored, load_form=True)
+        self._restore_proposal(kept, vm.REVIEW)
+        self.propose_error = vm.CHANGED_ELSEWHERE
+
     def _show_propose(self, phase: str) -> rx.event.EventSpec:
         self.import_phase = phase
         self.propose_error = self.propose_failure = self.import_error = ""
@@ -127,6 +138,8 @@ class MenuProposing(rx.State, mixin=True):
         """«Armar otra versión con mis palabras»."""
         if not self.has_menu or self.saving or self.publishing or self.opening:
             return None
+        if self.conflict_latest:  # nothing to save over until the owner chooses
+            return self._show_conflict()
         start = self._start_proposal(new=False)
         return self._show_propose(vm.UNSAVED) if self.dirty else start
 
@@ -136,6 +149,9 @@ class MenuProposing(rx.State, mixin=True):
             if self.import_phase != vm.UNSAVED:
                 return
         saved = await self._save_now()
+        if not isinstance(saved, bool):  # the choice is on the page, not in this dialog
+            yield saved
+            return
         async with self:
             if self.import_phase != vm.UNSAVED:
                 return
@@ -318,6 +334,8 @@ class MenuProposing(rx.State, mixin=True):
     async def save_proposal(self) -> AsyncIterator[rx.event.EventSpec]:
         """«Guardar sin publicar»: always a new version. `save_upgrade`'s checks; here a
         menu changed elsewhere is opened and the proposal stays, to be saved over it."""
+        from .whatsapp_menu_state import _newest_number  # noqa: PLC0415 — cycle
+
         async with self:
             if self.import_phase != vm.REVIEW or not self._proposal or self._upgrade_busy():
                 return
@@ -329,6 +347,7 @@ class MenuProposing(rx.State, mixin=True):
                 return
             payload = dict(self._proposal["payload"])
             menu_id, mark, base = self.menu.menu_id, self._editor_mark, self._valid_payload
+            expected = self.seen_version
             newest = self.versions[0].version_id if self.versions else ""
             _tenant, tenant_id, _email = await self._session()
             if tenant_id is None:
@@ -338,7 +357,6 @@ class MenuProposing(rx.State, mixin=True):
             self.propose_error = self.banner = ""
             self.just_published = False
         try:
-            # shortcut: read, then write — as `save_upgrade`, two saves at once both land.
             try:
                 stored = await asyncio.to_thread(menu_detail, tenant_id, scope, UUID(menu_id))
             except (SQLAlchemyError, MenuNotFound, ValidationError) as exc:
@@ -359,22 +377,28 @@ class MenuProposing(rx.State, mixin=True):
                 if landed:
                     self.saving = False
                     self._show_detail(stored, load_form=False)
+                    number = _newest_number(stored.versions)
+                    stored = replace(stored, saved_id=found, saved_version=number)
+                    self.seen_version, self.conflict_latest = number, 0
                 elif self._upgrade_edited(base):
                     self.saving = False
                     self._stop_proposal(vm.EDITED_MEANWHILE)
                     return
                 elif found != newest:
                     self.saving = False
-                    kept = self._keeping_proposal()
-                    self._show_detail(stored, load_form=True)
-                    self._restore_proposal(kept, vm.REVIEW)
-                    self.propose_error = vm.CHANGED_ELSEWHERE
+                    self._show_newer_than_proposal(stored, base)
                     return
             detail: MenuDetail | None = stored
             if not landed:
                 detail = await self._save_outside_lock(
-                    tenant_id, scope, mark, menu_id, payload, editor=base
+                    tenant_id, scope, mark, menu_id, payload, expected=expected, editor=base
                 )
+                if isinstance(detail, MenuVersionConflict):  # saved between read and write
+                    stored = await asyncio.to_thread(menu_detail, tenant_id, scope, UUID(menu_id))
+                    async with self:
+                        if mark == self._editor_mark:
+                            self._show_newer_than_proposal(stored, base)
+                    return
             async with self:
                 if mark != self._editor_mark:
                     return
@@ -382,15 +406,15 @@ class MenuProposing(rx.State, mixin=True):
                     self.banner = ""  # said inside the dialog, which covers the banner
                     self.propose_error = vm.SAVE_FAILED
                     return
-                saved = detail.versions[0]
-                number = saved.label.lower().removeprefix("versión ").strip()
+                saved_id, number = detail.saved_id, detail.saved_version
                 if self._upgrade_edited(base):  # the edit stays; the new version waits
-                    self.editing_version_id = saved.version_id
+                    self.editing_version_id = saved_id
                     self._rebuild_cards()
                     self._stop_proposal(vm.EDIT_KEPT.format(n=number))
                     return
                 kept = self._keeping_proposal()
-                self._open_version(saved.version_id)
+                self._open_version(saved_id)
+                self.seen_version = number  # never a version that landed after ours
                 self.review_answers = dict(kept["_proposal"]["checks"])
                 self.answers = with_review_notes(self.answers, self.review_answers)
                 self.propose_saved = vm.SAVED.format(n=number)
