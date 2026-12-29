@@ -774,7 +774,12 @@ class PostgresClipAvatarStore:
 
         m-25119867 (P6, Deivid 2026-11-25): nor does a block whose Clip FAILED — a failed
         Clip is never approved, so its blocks would hold the month until the retention.
-        Read from the Clip's status, so it holds from the moment it fails."""
+        Read from the Clip's status, so it holds from the moment it fails.
+
+        m-25389196: nor does a MADE block the owner took out of the video when saving —
+        one an earlier video of its Clip played and the Clip's recipe no longer does. A
+        block being made, or made and not placed yet, still holds; using a version that
+        plays it holds it again."""
         from qualify_shared.db.session import tenant_session  # noqa: PLC0415
         from sqlalchemy import text  # noqa: PLC0415
 
@@ -794,6 +799,23 @@ class PostgresClipAvatarStore:
                   AND p.media_purged_at IS NULL AND d.media_purged_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM creation_charges c
                                   WHERE c.draft_id = d.id AND {paid_video_row_sql("c")})
+                  AND NOT (d.status <> 'drafting'
+                      -- an earlier video of the Clip played it ...
+                      AND EXISTS (SELECT 1 FROM image_assets v
+                          CROSS JOIN LATERAL jsonb_array_elements(
+                              CASE WHEN jsonb_typeof(v.params->'local'->'segments') = 'array'
+                                   THEN v.params->'local'->'segments' ELSE '[]'::jsonb END) s
+                          JOIN image_assets f
+                            ON f.draft_id = d.id AND f.object_key = s->>'key'
+                          WHERE v.draft_id = p.id)
+                      -- ... and its recipe now does not
+                      AND NOT EXISTS (SELECT 1 FROM content_briefs pb
+                          CROSS JOIN LATERAL jsonb_array_elements(
+                              CASE WHEN jsonb_typeof(pb.media->'segments') = 'array'
+                                   THEN pb.media->'segments' ELSE '[]'::jsonb END) s
+                          JOIN image_assets f
+                            ON f.draft_id = d.id AND f.object_key = s->>'key'
+                          WHERE pb.id = p.brief_id))
             """),
                 {"brand": brand_id},
             ).all()

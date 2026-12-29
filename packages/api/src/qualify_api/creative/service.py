@@ -90,7 +90,7 @@ from qualify_creative.schemas import (
 )
 from qualify_shared import observability
 from qualify_shared.db.session import tenant_session, tenant_unit_of_work
-from sqlalchemy import select, text, update
+from sqlalchemy import or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
@@ -940,6 +940,14 @@ class ContentRepository(Protocol):
         """Only the videos of the draft made as a Seedance draft (`params ? 'draft'`,
         m-24820142), in order — what approving and finishing read, without every
         other media row."""
+        ...
+
+    def every_video_of(
+        self, *, tenant_id: UUID, draft_id: UUID, version_id: UUID | None = None
+    ) -> tuple[ImageRecord, ...]:
+        """m-25389196: the draft's video rows of EVERY version (of `version_id` only when
+        given), whichever is active. Optional, read through `getattr`: without it no AI
+        part of a Clip is ever left out of an approval."""
         ...
 
     def failed_attempt(
@@ -2283,6 +2291,18 @@ class PostgresContentRepository:
                 )
                 .order_by(*_MEDIA_ORDER)
             )
+            return tuple(_image_record(row) for row in rows)
+
+    def every_video_of(
+        self, *, tenant_id: UUID, draft_id: UUID, version_id: UUID | None = None
+    ) -> tuple[ImageRecord, ...]:
+        wanted = [orm.ImageAsset.draft_id == draft_id, orm.ImageAsset.media_type == "video"]
+        if version_id is not None:
+            wanted.append(
+                or_(orm.ImageAsset.version_id == version_id, orm.ImageAsset.version_id.is_(None))
+            )
+        with tenant_session(tenant_id) as session:
+            rows = session.scalars(select(orm.ImageAsset).where(*wanted).order_by(*_MEDIA_ORDER))
             return tuple(_image_record(row) for row in rows)
 
     def get_variant(self, *, tenant_id: UUID, variant_id: UUID) -> VariantRecord | None:
@@ -6612,12 +6632,18 @@ class ContentService:
 
     # -- a Clip with AI children, approved on ONE path (m-25129408, ADR 50 §13.4) -------
 
-    def _clip_ai_children(self, tenant_id: UUID, record: DraftRecord) -> tuple[Any, ...]:
-        """The AI children of a top-level Clip — its «parte con IA» children and its
-        character scenes (`clip_final.ClipChild`), by slot; () for anything else, for a
-        Clip without them, and without the children its owner removed. An avatar block is
-        not one (its seconds go with `_charge_clip_blocks`). Fails closed: a Clip that
-        may have AI children on a repository that cannot list them raises."""
+    def _clip_ai_children(
+        self, tenant_id: UUID, record: DraftRecord, version_id: UUID | None = None
+    ) -> tuple[Any, ...]:
+        """The AI children the Clip plays — THE list that approving, what approving
+        charges, the finals, their assembly and «Intentar de nuevo» all read: the «parte
+        con IA» children and character scenes (`clip_final.ClipChild`) of a top-level
+        Clip, by slot; () for anything else, for a Clip without them, and without the
+        children its owner removed, by «Quitar parte» or by leaving its video out of the
+        Clip (`_without_unplayed_parts`). `version_id`: as the Clip would be using that
+        saved version (`record` carries its brief). An avatar block is not one (its
+        seconds go with `_charge_clip_blocks`). Fails closed: a Clip that may have AI
+        children on a repository that cannot list them raises."""
         if record.parent_draft_id is not None:
             return ()
         kind_of = getattr(self._repo, "brief_kind", None)
@@ -6651,7 +6677,57 @@ class ContentService:
             what = child_kind(child_brief)
             if what is not None and child_brief is not None:
                 found.append(ClipChild(child, what, child_brief))
-        return tuple(found)
+        return self._without_unplayed_parts(tenant_id, record, tuple(found), version_id)
+
+    def _without_unplayed_parts(
+        self,
+        tenant_id: UUID,
+        record: DraftRecord,
+        children: tuple[Any, ...],
+        version_id: UUID | None,
+    ) -> tuple[Any, ...]:
+        """m-25389196: `children` without the AI parts whose video, in no version of the
+        part (its 480p files nor its kept 1080p), sounds in the Clip — neither in its
+        recipe nor in the video it shows. Such a part is not charged and gets no final.
+        Never left out without knowing: a part with no file yet, files or a shown video
+        that cannot be read, a recipe still with AI blocks to assemble — the part stays,
+        and `_clip_plays_children` refuses as before. Character scenes always stay."""
+        every = getattr(self._repo, "every_video_of", None)
+        if not callable(every) or not any(c.kind == "ai_part" for c in children):
+            return children
+        brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
+        if brief is None or any(s.ai_part_at is not None for s in brief.media.segments):
+            return children
+        if version_id is None:
+            shown = self._clip_video(tenant_id, record)
+        else:
+            videos = every(tenant_id=tenant_id, draft_id=record.id, version_id=version_id)
+            shown = min(videos, key=lambda m: m.position, default=None)
+        local = (shown.params or {}).get("local") if shown is not None else None
+        laid = local.get("segments") if isinstance(local, Mapping) else None
+        if not laid:
+            return children
+        from qualify_api.creative.clip_final import child_final_key, preview_key_of  # noqa: PLC0415
+
+        sounding = {s.key for s in brief.media.segments if s.kind == "video"}
+        sounding |= {str(entry.get("key")) for entry in laid if isinstance(entry, Mapping)}
+
+        def sounds_or_unknown(child: Any) -> bool:
+            assets = every(tenant_id=tenant_id, draft_id=child.id)
+            if not assets or any(not a.object_key for a in assets):
+                return True
+            return any(
+                key in sounding
+                for a in assets
+                for key in (
+                    a.object_key,
+                    child_final_key(a.params, a.object_key),
+                    preview_key_of(a),
+                    (draft_state(a.params) or {}).get("part_final_key"),
+                )
+            )
+
+        return tuple(c for c in children if c.kind != "ai_part" or sounds_or_unknown(c))
 
     def _clip_video(self, tenant_id: UUID, record: DraftRecord) -> ImageRecord | None:
         """The Clip's assembled video (its active version's)."""
@@ -7442,17 +7518,19 @@ class ContentService:
             from qualify_api.creative.versions import version_row
 
             with tenant_session(tenant_id) as session:
-                version_row(session, draft_id, version_id)
-            # using it is a new revision waiting for approval (`versions.restore`)
+                saved_brief = version_row(session, draft_id, version_id).brief_id
+            # using it is a new revision waiting for approval (`versions.restore`), with
+            # the brief that version was made from
             record = replace(
                 record,
+                brief_id=saved_brief or record.brief_id,
                 active_version_id=version_id,
                 status=GENERATED,
                 revision=record.revision + 1,
             )
         elif record.status != GENERATED:
             return None
-        children = self._clip_ai_children(tenant_id, record)
+        children = self._clip_ai_children(tenant_id, record, version_id)
         if self._clip_is_dead(tenant_id, children):
             return None  # m-25406905: approving charges nothing
         videos, seconds = self._videos_of(tenant_id, record)

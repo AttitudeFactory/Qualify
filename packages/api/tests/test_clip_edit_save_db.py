@@ -7,6 +7,7 @@ approved before — with no 1080p ordered twice. No vendor, no render, no R2."""
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
@@ -68,11 +69,32 @@ def _approve(world: dict[str, Any]) -> None:
     )
 
 
+def _stretches(world: dict[str, Any]) -> list[dict[str, Any]]:
+    """The stretches a video records it was made of, as the assembly does."""
+    return [s.model_dump(mode="json") for s in _brief(world).media.segments]
+
+
+def _laid(world: dict[str, Any]) -> None:
+    """The Clip's shown video records the stretches of its recipe."""
+    with tenant_session(world["tenant"]) as session:
+        session.execute(
+            text("""
+            UPDATE image_assets a SET params = jsonb_set(
+                COALESCE(a.params, '{}'::jsonb), '{local}',
+                jsonb_build_object('segments', CAST(:s AS jsonb)))
+            FROM content_drafts d
+            WHERE d.id = a.draft_id AND d.id = :c AND a.media_type = 'video'
+              AND a.version_id IS NOT DISTINCT FROM d.active_version_id
+        """),
+            {"c": world["made"].clip_id, "s": json.dumps(_stretches(world))},
+        )
+
+
 def _new_version_made(world: dict[str, Any]) -> None:
     """The Clip's saved version came out, as the worker leaves it."""
     tenant, clip = world["tenant"], world["made"].clip_id
     key = f"t/{tenant}/generated/{clip}/r{_revision(world, clip)}/local.mp4"
-    _finish(world, clip, _video(key, "qualify", {"local": {}}))
+    _finish(world, clip, _video(key, "qualify", {"local": {"segments": _stretches(world)}}))
     with tenant_session(tenant) as session:
         session.execute(
             text("UPDATE creative_jobs SET status = 'succeeded' WHERE draft_id = :c"), {"c": clip}
