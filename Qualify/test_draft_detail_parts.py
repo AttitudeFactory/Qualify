@@ -157,6 +157,11 @@ def _creative(
 
     monkeypatch.setattr(CreativeState, "_session_ids", session_ids)
     monkeypatch.setattr(CreativeState, "_edit_login_context", login_context)
+
+    async def signed_in(self: CreativeState) -> bool:
+        return True
+
+    monkeypatch.setattr(CreativeState, "_signed_in", signed_in)
     monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: route)
     # the dynamic route arg `/drafts/[draft_id]` installs (no app in these tests)
     route_text = raw if raw is not None else ("" if route is None else str(route))
@@ -190,13 +195,24 @@ def test_the_page_branches_on_the_parents_kind(monkeypatch: pytest.MonkeyPatch) 
     assert cp.PARTS_PARENT_KIND == "shot_video"
     _stub(monkeypatch, _parts_parent_detail="BRANCH-PARTS", _single_piece_detail="BRANCH-SINGLE")
     page = str(cp.draft_detail_index())
-    body = page[page.index(".detail_loading_rx_state_?(") :]
+    body = page[page.rindex(".detail_loading_rx_state_", 0, page.index("BRANCH-PARTS")) :]
     has_draft = body.index("isTrue(" + _CREATIVE + ".draft_rx_state_)?")
     kind = body.index('=== "shot_video"', has_draft)
     parts, single = body.index("BRANCH-PARTS"), body.index("BRANCH-SINGLE")
     assert has_draft < kind < parts < single
     # no draft: an empty fragment right after the two branches close
     assert re.match(r'BRANCH-SINGLE"\)+:\(jsx\(Fragment,\{\},\)\)', body[single:])
+
+
+def test_nothing_read_yet_shows_the_skeleton_not_a_gap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25421989: until the server answers there is no piece, no error and no loading."""
+    _stub(monkeypatch, _parts_parent_detail="BRANCH-PARTS", _single_piece_detail="BRANCH-SINGLE")
+    monkeypatch.setattr(cp, "skeleton_rows", lambda *_, **__: rx.text("SKELETON"))
+    page = str(cp.draft_detail_index())
+    condition = page[: page.index("SKELETON")].rsplit("(pyOr(", 1)[1]
+    assert condition.startswith(f"{_CREATIVE}.detail_loading_rx_state_,")
+    assert f"!(isTrue({_CREATIVE}.draft_rx_state_))" in condition
+    assert f'{_CREATIVE}.detail_error_rx_state_?.valueOf?.() === ""' in condition
 
 
 def test_every_other_kind_keeps_its_own_review() -> None:
@@ -297,7 +313,6 @@ def test_both_header_badges_hide_on_a_failed_read(monkeypatch: pytest.MonkeyPatc
 # -- a failed read after a parent, evaluated ------------------------------------------------
 
 
-@needs_node
 @pytest.mark.parametrize(
     ("route", "raw"), [(FOREIGN, None), (None, "junk")], ids=["another business", "junk id"]
 )
@@ -306,14 +321,12 @@ async def test_a_failed_read_after_a_drafting_parent_shows_nothing_of_it(
 ) -> None:
     """Review: an id of another business (RLS gives nothing back) or a junk id, opened
     right after a parent still `drafting`, kept showing that parent's wait, its queue
-    with «Cancelar» and its badges. `load_draft` keeps the previous draft (it is not
-    ours to change); the page must not draw it."""
+    with «Cancelar» and its badges. `load_draft` drops another piece's draft
+    (m-25434909), so the page has nothing of it to draw."""
     state = _creative(monkeypatch, route, raw)
     monkeypatch.setattr(creative_state_module, "draft_detail", lambda tenant, draft: None)
     await _drain(CreativeState.load_draft.fn(state))
-    seen = _seen(state)
-    assert seen["draft"]["is_drafting"] and seen["detail_error"] != ""  # kept, said why
-    assert _evaluate(cp._parts_parent_stale(), seen) is True
+    assert state.draft is None and state.detail_error != ""  # dropped, said why
 
 
 async def _open_elsewhere_while_polling(
@@ -329,7 +342,6 @@ async def _open_elsewhere_while_polling(
     return state
 
 
-@needs_node
 @pytest.mark.parametrize(
     ("route", "raw"), [(FOREIGN, str(FOREIGN)), (None, "junk")], ids=["another", "junk"]
 )
@@ -342,8 +354,7 @@ async def test_a_poll_left_behind_never_paints_the_wait_back(
     monkeypatch.setattr(creative_state_module, "_POLL_BUDGET_SECONDS", 0.0)
     await _drain(CreativeState.poll_draft.fn(state))
     assert state.detail_error == creative_state_module._DRAFT_GONE  # the read's own
-    assert state.poll_timed_out is False
-    assert _evaluate(cp._parts_parent_stale(), _seen(state)) is True
+    assert state.poll_timed_out is False and state.draft is None
 
 
 async def test_a_poll_left_behind_never_refreshes_the_other_url(
@@ -357,7 +368,7 @@ async def test_a_poll_left_behind_never_refreshes_the_other_url(
         creative_state_module, "draft_detail", lambda tenant, draft: _parent("generated")
     )
     events = await _drain(CreativeState.poll_draft.fn(state))
-    assert state.draft.status == "drafting" and state.draft.is_drafting  # not repainted
+    assert state.draft is None  # not painted back
     assert state.poll_elapsed_label == ""
     assert len(events) > 1  # the poll still ended with its own notice
     assert state._polling_draft_id == ""

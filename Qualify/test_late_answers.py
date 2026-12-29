@@ -363,7 +363,6 @@ async def test_a_late_list_error_is_dropped(
         raise _down()
 
     monkeypatch.setattr(inbox, "context", lambda t: None)
-    monkeypatch.setattr(inbox, "numbers", lambda t: [])
     monkeypatch.setattr(inbox, "counts", counts)
     state = InboxListState()
     state._clear_list()

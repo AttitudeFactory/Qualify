@@ -1402,7 +1402,7 @@ def test_the_page_order_and_the_side_panel(editor_on: None) -> None:
         for name in ("q-edit__preview", "q-edit__timeline", "q-edit__main", "q-edit__parts")
     ]
     assert order == sorted(order)
-    drawer_at = rendered.index("q-drawer")
+    drawer_at = rendered.index('className:"q-drawer"')  # the element, not a selector in a script
     assert drawer_at > order[-1]  # the side panel is not part of the page's flow
     assert "MEDIA-BODY-MARK" in rendered[drawer_at:]
     assert "clip_flow_drawer_open" in rendered and "set_clip_flow_drawer_open" in rendered

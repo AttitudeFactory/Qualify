@@ -189,30 +189,56 @@ def test_messages_always_open_conversations() -> None:
     assert not vm.week_quiet
 
 
-def test_drafts_to_review_follows_the_gallery_rule() -> None:
-    from uuid import uuid4
-
+def test_drafts_to_review_is_what_its_link_lists(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25434922: Inicio said 7 and its link listed 4, the approved ones that lack
+    something being in «Aprobados»."""
+    from qualify_api.creative import fsm as draft_fsm
     from qualify_api.planner.post_reader import ApprovalStatus, PostSummary
 
-    from .home_provider import count_needs_review
+    from . import home_provider
+    from .gallery_state import GalleryState
+    from .planner_provider import _post_option
 
-    def post(approval: ApprovalStatus, publishable: bool) -> PostSummary:
+    def post(approval: ApprovalStatus, lifecycle: str, *, publishable: bool = False) -> PostSummary:
         return PostSummary(
             post_id=uuid4(),
             brand_id=uuid4(),
             title="x",
             approval=approval,
-            lifecycle_status="generated",
+            lifecycle_status=lifecycle,
             is_publishable=publishable,
         )
 
-    posts = [
-        post(ApprovalStatus.PENDING, False),  # waits for review → Por completar
-        post(ApprovalStatus.APPROVED, False),  # approved but cannot go out → Por completar
-        post(ApprovalStatus.APPROVED, True),  # Listo
-        post(ApprovalStatus.REJECTED, False),  # Desechado
+    waiting = [
+        post(ApprovalStatus.PENDING, draft_fsm.GENERATED, publishable=True),
+        post(ApprovalStatus.PENDING, draft_fsm.GENERATED),
     ]
-    assert count_needs_review(posts) == 2
+    lacking = post(ApprovalStatus.APPROVED, draft_fsm.APPROVED)
+    posts = [
+        *waiting,
+        lacking,
+        post(ApprovalStatus.APPROVED, draft_fsm.APPROVED, publishable=True),
+        post(ApprovalStatus.REJECTED, draft_fsm.REJECTED),
+        post(ApprovalStatus.NOT_READY, draft_fsm.DRAFTING),
+        post(ApprovalStatus.NOT_READY, draft_fsm.FAILED),
+    ]
+
+    class Planner:
+        def list_posts(self, **_kwargs: object) -> list[PostSummary]:
+            return posts
+
+    monkeypatch.setattr(home_provider, "default_brand_id", lambda _tenant: uuid4())
+    monkeypatch.setattr(home_provider, "production_planner_service", Planner)
+
+    gallery = GalleryState()
+    gallery.posts = [_post_option(p) for p in posts]
+    slug = parse_qs(urlparse(DRAFTS_TO_APPROVE_URL).query)["estado"][0]
+    gallery.set_state_filter(gallery_filter_from_param(slug) or "")
+
+    listed = {p.post_id for p in gallery.visible}
+    assert listed == {str(p.post_id) for p in waiting}
+    assert home_provider._drafts_to_review(uuid4()) == len(listed)
+    assert str(lacking.post_id) in {p.post_id for p in gallery.approved}
 
 
 def test_session_lost_offers_login_not_retry() -> None:
@@ -363,3 +389,22 @@ def test_quiet_week_gives_its_button_up_when_all_clear_has_it() -> None:
 
     html = str(_week())
     assert "nadie te escrib" in html and "(!(" in html and "all_clear" in html.split("nadie")[1]
+
+
+def test_today_goes_first_and_each_draft_is_mounted_once() -> None:
+    from .home_page import home_index
+
+    html = str(home_index())
+    order = [
+        "Hoy tienes",
+        "Tu men",  # the render escapes the accents
+        "Tu publicaci",
+        "Te qued",
+        "Para tu primera publicaci",
+        "Todo al d",
+        "ltimos 7 d",  # «Así te fue»: the subtitle repeats its title
+    ]
+    positions = [html.index(text) for text in order]
+    assert positions == sorted(positions)
+    for draft in order[1:4]:
+        assert html.count(draft) == 1, draft

@@ -1443,6 +1443,8 @@ class DraftVM:
     waiting_vendor: bool = False
     #: still generating, and its design takes about three minutes (`LONG_DESIGN_TEXT`)
     long_design: bool = False
+    #: m-25419928: `DraftDetail.final_retry` of the tap this was read by ("" = none).
+    final_retry: str = ""
     #: What the composition had to leave out (ticket 24803289: a catalog price that
     #: could not be printed whole), in the operator's words.
     warnings: tuple[str, ...] = ()
@@ -1520,6 +1522,10 @@ VIDEO_FINAL_READY = "final_ready"
 VIDEO_FINAL = "final"
 VIDEO_FAILED = "failed"
 VIDEO_EXPIRED = "expired"
+#: How the server's words for a lost paid final start (`draft_mode.says_lost`).
+LOST_WORDS_START = "No pudimos recuperar "
+#: `draft_mode.FINAL_RECOVERING_TEXT` (founder's words): on its way, nothing to tap.
+FINAL_RECOVERING_TEXT = "Tu video final sigue en camino. No tienes que hacer nada."
 APPROVE_VERSION_LABEL = "Aprobar esta versión"
 
 
@@ -1555,6 +1561,10 @@ class VideoDraftVM:
     #: That Clip's final can no longer be made (expired, in doubt or cancelled), or an
     #: approved video's was cancelled: nothing to wait for any more.
     final_expired: bool = False
+    #: m-25419928: a final on its way that no tap moves: `note` says so, no retry.
+    recovering: bool = False
+    #: m-25419928: the server's words say a paid final was lost.
+    lost: bool = False
 
     @property
     def expired(self) -> bool:
@@ -1596,6 +1606,7 @@ def clip_final_video_vm(view: ClipFinal) -> VideoDraftVM | None:
             view.owner_text,
             rendering=True,
             clip_final=True,
+            recovering=view.owner_text == FINAL_RECOVERING_TEXT,
         )
     return VideoDraftVM(
         VIDEO_FAILED,
@@ -1605,6 +1616,7 @@ def clip_final_video_vm(view: ClipFinal) -> VideoDraftVM | None:
         can_retry=view.can_retry,
         clip_final=True,
         final_expired=view.state == "expired",
+        lost=view.owner_text.startswith(LOST_WORDS_START),
     )
 
 
@@ -1693,6 +1705,8 @@ def approval_notice(
         from .final_review_vm import FINAL_READY_NOTE
 
         return ApprovalNotice("info", FINAL_READY_NOTE, ready, bool(elsewhere))
+    if video.recovering:
+        return ApprovalNotice("info", video.note, ready, bool(elsewhere))
     if video.clip_final:
         # in the piece's own tone; elsewhere its label, since the server's words point at
         # what only the piece's page has («aquí», «Intentar de nuevo»)
@@ -1749,11 +1763,32 @@ def follow_focus_script(element_id: str) -> str:
     )
 
 
+#: m-25419928 (founder's text): a tap the server cannot act on for now.
+RETRY_BLOCKED_TEXT = "Ahora no podemos preparar tu video final. Inténtalo más tarde."
+
+
+def retry_response(video: VideoDraftVM, outcome: str) -> tuple[str, str] | None:
+    """m-25419928: the (toast kind, words) that answer a tap on «Intentar de nuevo», from
+    what the server did (`DraftDetail.final_retry`) and the video as it reads afterwards;
+    None when there is nothing to say."""
+    if outcome == "blocked" and video.can_retry:
+        return "warning", RETRY_BLOCKED_TEXT
+    if outcome == "uncertain":
+        return "warning", UNCERTAIN_VIDEO_TEXT
+    if outcome == "inflight" and not video.rendering:
+        return "info", FINAL_RECOVERING_TEXT
+    if not video.note:
+        return None
+    if video.rendering:
+        return "info", video.note
+    return {"error": "error", "ok": "success"}.get(video.tone, "warning"), video.note
+
+
 def final_pending_note(video: VideoDraftVM) -> str:
     """Why an approved publication cannot be given a day and time because of its own
     video (m-24820142): its 1080p final is being made, or could not be ordered. Empty
     when its video does not hold it back."""
-    if video.clip_final:
+    if video.clip_final or video.recovering:
         return video.note
     if video.state == VIDEO_FINAL_SCHEDULED:
         return "Tu video final estará listo mañana temprano."
@@ -1789,6 +1824,7 @@ def video_draft_vm(
     *,
     still_rendering: bool = False,
     approved: bool = False,
+    recovering: bool = False,
 ) -> VideoDraftVM:
     """The draft facts `draft_mode.draft_summary` returned, as the screen shows them.
     `still_rendering` (`draft_mode.draft_rendering`): some video of the piece has its
@@ -1796,7 +1832,8 @@ def video_draft_vm(
     piece is approved — only then can a failed final be ordered again (`can_retry`);
     otherwise approving it again is what orders it. `cost_usd` is never shown: the
     owner never sees money (founder decision 8, m-24851824) — the spend stays recorded
-    for the team, not on this screen."""
+    for the team, not on this screen. `recovering`: a final of the piece is on its way and
+    no tap moves it (`draft_mode.FINAL_RECOVERING`)."""
     del cost_usd
     # m-25418467: the piece was approved between the screen's two reads; a mark is never text
     if approved and error in (FINAL_LEFT_BEHIND_MARK, FINAL_UNDERWAY_MARK):
@@ -1823,6 +1860,15 @@ def video_draft_vm(
             "warn",
             "Tu video final está listo. Míralo y confírmalo para que salga.",
             can_review_final=True,
+        )
+    if state == VIDEO_RENDERING and recovering and approved:
+        return VideoDraftVM(
+            state,
+            FINAL_PREPARING_LABEL,
+            "info",
+            FINAL_RECOVERING_TEXT,
+            rendering=True,
+            recovering=True,
         )
     if state == VIDEO_RENDERING:
         note = FINAL_RENDERING_NOTE

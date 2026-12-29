@@ -132,6 +132,7 @@ from .ui import (
     filter_row,
     loading_spinner,
     media_thumb,
+    more_options,
     signal_pill,
     skeleton_card,
     stepper,
@@ -256,6 +257,20 @@ def _label(text: str) -> rx.Component:
 
 # ---------------------------------------------------------------------------
 # Step «Contenido» — the grid
+
+
+#: On a phone the filters slide in one row (m-25434926): a chip focused by keyboard is
+#: brought in whole, 32 px short of the right edge (the fade) or 4 px from the left (the
+#: ring). Only the row moves, never the drawer; a mouse or finger press leaves it still.
+_SHOW_FOCUSED_FILTER = """(() => {
+  const c = document.activeElement;
+  const r = c?.closest('.q-kind-filters');
+  if (!r || !c.matches(':focus-visible') || r.scrollWidth <= r.clientWidth) return;
+  const chip = c.getBoundingClientRect(), row = r.getBoundingClientRect();
+  const past = chip.right - (row.right - 32), short = row.left + 4 - chip.left;
+  if (past > 0) r.scrollLeft += Math.ceil(past);
+  else if (short > 0) r.scrollLeft -= Math.ceil(short);
+})()"""
 
 
 def _kind_filter(key: str, label: str) -> rx.Component:
@@ -395,7 +410,7 @@ def _legend() -> rx.Component:
         _legend_item(
             rx.box(class_name="q-legend-dashed"),
             "Aún no está lista",
-            "Marco punteado: falta aprobación, texto o media.",
+            "Marco punteado: falta aprobación, texto, foto o video.",
         ),
         _legend_item(
             rx.box(
@@ -710,8 +725,13 @@ def _step_grid() -> rx.Component:
         width="100%",
     )
     return rx.vstack(
-        # How to read a tile comes first, then the question and the pieces.
-        rx.cond(PlannerState.schedulable.length() > 0, _legend()),
+        # How to read a tile comes first, then the question and the pieces; on a phone
+        # it is folded under the header, and `.q-content-step` tightens the step so the
+        # pieces are in sight (m-25434926).
+        rx.cond(
+            PlannerState.schedulable.length() > 0,
+            rx.box(_legend(), display=rx.breakpoints(initial="none", sm="block"), width="100%"),
+        ),
         # The question and how to pick, in one header panel.
         rx.box(
             _section_title(
@@ -725,9 +745,25 @@ def _step_grid() -> rx.Component:
                 filter_row(
                     *[_kind_filter(key, label) for key, label in _KIND_FILTERS],
                     label="Tipo de publicación",
+                    class_name="q-kind-filters",
+                    # Tab leaves a half-cut chip where it is: bring it in (bubbles up)
+                    on_focus=rx.call_script(_SHOW_FOCUSED_FILTER),
                 ),
             ),
-            class_name="q-step-panel",
+            class_name="q-step-panel q-content-head",
+        ),
+        rx.cond(
+            PlannerState.schedulable.length() > 0,
+            rx.box(
+                more_options(
+                    _legend(),
+                    is_open=PlannerState.legend_open,
+                    on_toggle=PlannerState.toggle_legend,
+                    label="Cómo leer las publicaciones",
+                ),
+                display=rx.breakpoints(initial="block", sm="none"),
+                width="100%",
+            ),
         ),
         # m-25026384: «Subir foto o video» is always the first card, with or without
         # ready publications.
@@ -739,6 +775,7 @@ def _step_grid() -> rx.Component:
         rx.cond(PlannerState.schedulable.length() == 0, empty),
         spacing="4",
         width="100%",
+        class_name="q-content-step",
     )
 
 
@@ -1500,7 +1537,7 @@ def _step_schedule() -> rx.Component:
                 rx.icon("globe", size=12),
                 rx.text(PlannerState.tz_city_label, as_="span"),
                 class_name="q-tz-chip",
-                title=PlannerState.tz_name,
+                title=PlannerState.tz_city_label,
             ),
             justify="between",
             align="center",
@@ -1927,6 +1964,7 @@ def assign_drawer() -> rx.Component:
             ),
             margin_top="1.25rem",
             width="100%",
+            class_name="q-assign-step",
         ),
         open=PlannerState.form_open,
         on_open_change=PlannerState.set_form_open,
@@ -2151,18 +2189,23 @@ def _detail_body() -> rx.Component:
     )
     notes = rx.fragment(
         rx.cond(
-            # QUA-115: an expired event will NOT publish when it is ready — only a
-            # reschedule brings it back, so the expiry note replaces the readiness one.
-            d.expired,
-            callout(EXPIRED_NOTE, "warn"),
+            # m-25419928: the video is on its way or lost: neither note below is true
+            d.video_note != "",
+            callout(d.video_note, "warn"),
             rx.cond(
-                d.publish_note != "",
-                callout(
-                    "No se publicará hasta completarlo: "
-                    + d.publish_note
-                    + " La publicación sigue programada y sale en el siguiente minuto en que "
-                    "esté lista.",
-                    "warn",
+                # QUA-115: an expired event will NOT publish when it is ready — only a
+                # reschedule brings it back, so the expiry note replaces the readiness one.
+                d.expired,
+                callout(EXPIRED_NOTE, "warn"),
+                rx.cond(
+                    d.publish_note != "",
+                    callout(
+                        "No se publicará hasta completarlo: "
+                        + d.publish_note
+                        + " La publicación sigue programada y sale en el siguiente minuto en que "
+                        "esté lista.",
+                        "warn",
+                    ),
                 ),
             ),
         ),

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+from qualify_creative.queue_errors import uncertain_error
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -17,14 +18,45 @@ from qualify_api.creative import job_queue as q
 from qualify_api.creative import models as orm
 from qualify_api.creative.draft_mode import (
     DRAFT_FAILED,
+    DRAFT_FINAL_SCHEDULED,
     DRAFT_READY,
-    draft_expired,
+    DRAFT_RENDERING,
+    FINAL_FAILURE_DUE,
+    FINAL_LOST,
     draft_state,
     final_retryable,
+    preview_expired,
 )
 from qualify_api.creative.versions import visible_version
 
 MAX_FINAL_ATTEMPTS = 3
+
+#: What a tap on «Intentar de nuevo» did, or why it did nothing (m-25419928):
+#: `created` a new order; `resumed` the same paid task, only its file; `initial` a final never
+#: asked, which the caller orders; `inflight` on its way, nothing to do; `uncertain` nobody
+#: knows whether the vendor took it; `expired` its file or its days are gone; `exhausted` no
+#: tries left; `blocked` any other refusal. Only the first three move something.
+RetryOutcome = Literal[
+    "created", "resumed", "initial", "inflight", "uncertain", "expired", "exhausted", "blocked"
+]
+#: Of a piece with several videos the owner reads one: what moved first, then what is still
+#: coming, then why the rest cannot.
+_OUTCOME_ORDER: tuple[str, ...] = (
+    "created",
+    "initial",
+    "resumed",
+    "inflight",
+    "uncertain",
+    "expired",
+    "exhausted",
+    "blocked",
+)
+
+
+def one_outcome(outcomes: Iterable[str]) -> str | None:
+    return min(outcomes, key=_OUTCOME_ORDER.index, default=None)
+
+
 UNPREPARED = datetime(9999, 1, 1, tzinfo=UTC)
 # BytePlus's documented temporary failures, never moderation or bad inputs:
 # https://docs.byteplus.com/en/docs/modelark/error-codes
@@ -93,7 +125,9 @@ def automatic_retry_window(block: Mapping[str, object], *, now: datetime, timezo
 class _Retry:
     """What `retry_final_asset` would do with a failed final, decided before any write."""
 
-    action: Literal["resume", "new", "initial", "inflight", "blocked", "exhausted"]
+    action: Literal[
+        "resume", "new", "initial", "inflight", "uncertain", "expired", "exhausted", "blocked"
+    ]
     previous: Mapping[str, Any] | None = None
     phase: str = ""
     local_retries: int = 0
@@ -110,6 +144,20 @@ def _clip_gone(session: Session, draft: orm.ContentDraft) -> bool:
         select(orm.ContentDraft.status).where(orm.ContentDraft.id == draft.parent_draft_id)
     )
     return status != "approved"
+
+
+def _never_charged(session: Session, draft: orm.ContentDraft) -> bool:
+    """A part approved while its Clip could have no final: nothing was charged for it, so the
+    worker would refuse its final (`_validate_reservation`). A piece of its own is charged by
+    its approval."""
+    return draft.parent_draft_id is not None and not session.scalar(
+        text("""
+        SELECT EXISTS (SELECT 1 FROM creation_charges
+            WHERE draft_id = :d AND status = 'charged' AND videos > 0
+              AND revision IN (:r, (SELECT v.revision FROM piece_versions v WHERE v.id = :v)))
+    """),
+        {"d": draft.id, "r": draft.revision, "v": draft.active_version_id},
+    )
 
 
 def _decide(
@@ -131,13 +179,17 @@ def _decide(
     if not approving and _clip_gone(session, draft):
         return _Retry("blocked")
     block = dict(draft_state(asset.params) or {})
+    if block.get(FINAL_LOST):
+        return _Retry("expired")
+    if uncertain_error(block.get("failure_reason")) or uncertain_error(block.get("error")):
+        return _Retry("uncertain")
     tenant = session.get(Tenant, draft.tenant_id)
     timezone = tenant.timezone if tenant else "UTC"
     if automatic and not automatic_retry_window(block, now=moment, timezone=timezone):
         return _Retry("blocked")
     deadline_raw = block.get("final_deadline")
     if isinstance(deadline_raw, str) and datetime.fromisoformat(deadline_raw) <= moment:
-        return _Retry("blocked")
+        return _Retry("expired")
     previous = (
         session.execute(
             text(f"""
@@ -156,7 +208,7 @@ def _decide(
         # the revision that ordered it, where its charge is
         earlier = earlier_order(session, draft, asset)
         if earlier is None:
-            return _Retry("initial")
+            return _Retry("blocked" if _never_charged(session, draft) else "initial")
         previous = earlier.job
     if previous["status"] in {"queued", "claimed", "submitted"}:
         return _Retry("inflight")
@@ -171,11 +223,11 @@ def _decide(
         .first()
     )
     has_result = checkpoint is not None and checkpoint["result"] is not None
-    if previous["vendor_task_id"] and (has_result or previous["last_error"] == "finish_failed"):
+    if previous["vendor_task_id"] and (has_result or previous["last_error"] == q.FINISH_FAILED):
         # Existing paid task/result: resume local work, without changing its id.
         local_retries = int(block.get("final_local_retries") or 0)
         if local_retries >= MAX_FINAL_ATTEMPTS:
-            return _Retry("blocked")
+            return _Retry("exhausted")
         phase = (
             checkpoint["phase"]
             if checkpoint is not None
@@ -213,11 +265,12 @@ def retry_outlook(
 
     status = (draft_state(asset.params) or {}).get("status")
     if status != "failed":
-        paid = unclosed_blocks(session, draft.id).get(asset.id)
-        if paid is not None:  # no tap moves it: lost only once nothing can be recovered
-            return "closed" if paid.get("final_lapsed") else "wait"
+        if asset.id in unclosed_blocks(session, draft.id):
+            return "wait"  # no tap moves it: `final_recovery` does
         order = last_order(session, draft_id=draft.id, asset_id=asset.id, position=asset.position)
-        gone = not approving and _clip_gone(session, draft)
+        gone = (not approving and _clip_gone(session, draft)) or (
+            order is None and _never_charged(session, draft)
+        )
         if order is None and status in (None, DRAFT_READY):
             return "closed" if gone else "works"  # never asked: a tap orders it
         live = order is not None and (
@@ -229,7 +282,7 @@ def retry_outlook(
     ).action
     if action == "inflight":
         return "wait"
-    return "closed" if action in ("blocked", "exhausted") else "works"
+    return "works" if action in ("resume", "new", "initial") else "closed"
 
 
 def unfixable_videos(
@@ -239,16 +292,16 @@ def unfixable_videos(
     no retry can make (`retry_outlook`), and whether a tap still has seconds to give back.
     Reads only."""
     from qualify_api.creative.final_orders import (
+        coming_blocks,
         refundable_stranded,
         shown_blocks,
-        unclosed_blocks,
     )
 
     closed: list[tuple[UUID, Mapping[str, Any]]] = []
     settle = False
     # a part's final is never left behind by a new revision: nothing to look for
     own = draft.parent_draft_id is None
-    shown = shown_blocks(session, draft.id) if own else unclosed_blocks(session, draft.id)
+    shown = shown_blocks(session, draft.id) if own else coming_blocks(session, draft.id)
     refundable = refundable_stranded(session, draft) if own and shown else frozenset()
     for asset in session.scalars(
         select(orm.ImageAsset).where(
@@ -260,11 +313,9 @@ def unfixable_videos(
         block = shown.get(asset.id) or dict(draft_state(asset.params) or {})
         if not final_retryable(block, moment.timestamp(), approved=True):
             continue
-        if block.get("final_lapsed"):
-            closed.append((asset.id, block))  # paid and past recovering: nothing to give here
-        elif asset.id in shown:
+        if asset.id in shown:
             settle = settle or asset.id in refundable
-        elif draft_expired(block, moment.timestamp()):
+        elif preview_expired(block, moment.timestamp()):
             # `retry_final` marks it; a final that failed gave its seconds back already (D9)
             settle = settle or block.get("status") != DRAFT_FAILED
         elif retry_outlook(session, draft, asset, moment=moment, approving=approving) == "closed":
@@ -277,7 +328,7 @@ def _set_dead(session: Session, draft: orm.ContentDraft, *, moment: datetime) ->
     Clip — has one that will never be made: then nothing more of it is asked of the vendor
     (m-25406905). Reads only."""
     from qualify_api.creative.clip_final import child_final_state
-    from qualify_api.creative.final_orders import shown_blocks, unclosed_blocks
+    from qualify_api.creative.final_orders import coming_blocks, shown_blocks
 
     pieces = [draft]
     if draft.parent_draft_id is not None:
@@ -294,7 +345,7 @@ def _set_dead(session: Session, draft: orm.ContentDraft, *, moment: datetime) ->
                 )
             )
     for piece in pieces:
-        reader = shown_blocks if piece.parent_draft_id is None else unclosed_blocks
+        reader = shown_blocks if piece.parent_draft_id is None else coming_blocks
         shown = reader(session, piece.id)
         for asset in session.scalars(
             select(orm.ImageAsset).where(
@@ -329,12 +380,13 @@ def retry_final_asset(
     asset_id: UUID,
     now: datetime | None = None,
     automatic: bool = False,
-) -> str:
-    """Return created/resumed/inflight/blocked/initial; every decision is row locked.
+) -> RetryOutcome:
+    """What the retry did (`RetryOutcome`); every decision is row locked.
 
     A failed paid vendor task gets a NEW final attempt and a NEW preparation phase.
     A paid success whose local assembly failed reuses its result/id, never another
-    POST. Ambiguous submission failures are deliberately not retried automatically.
+    POST. A paid final the worker gave up closing is `inflight`: `final_recovery` brings
+    it, whoever taps. An ambiguous submission is never sent again.
     A part of a Clip that is not approved any more is `blocked`.
     """
     from qualify_api.creative.final_orders import last_order
@@ -363,7 +415,9 @@ def retry_final_asset(
                 is None
                 and not _clip_gone(session, draft)
             )
-            return "initial" if never_asked else "inflight"
+            if not never_asked:
+                return "inflight"
+            return "blocked" if _never_charged(session, draft) else "initial"
         plan = _decide(session, draft, asset, moment=moment, automatic=automatic, lock=True)
         asks = plan.action in ("resume", "new", "initial")
         if automatic and asks and _set_dead(session, draft, moment=moment):
@@ -371,24 +425,9 @@ def retry_final_asset(
         if plan.action == "exhausted":
             block.update(error=FINAL_FAILED_TEXT, final_retry_exhausted=True)
             asset.params = {**dict(asset.params or {}), "draft": block}
-            return "blocked"
+            return "exhausted"
         if plan.action == "resume":
-            session.execute(
-                text("""
-                UPDATE creative_jobs SET status='queued', not_before=:now, finished_at=NULL,
-                  last_error=NULL WHERE id=:job AND status IN ('failed','succeeded')
-            """),
-                {"job": plan.previous["id"], "now": moment},
-            )
-            session.execute(
-                text("""
-                UPDATE creative_pipeline_runs SET dirty_version=dirty_version+1
-                WHERE draft_id=:draft AND revision=:revision AND phase=:phase
-            """),
-                {"draft": draft_id, "revision": plan.previous["revision"], "phase": plan.phase},
-            )
-            block.update(status="rendering", error=None, final_local_retries=plan.local_retries + 1)
-            asset.params = {**dict(asset.params or {}), "draft": block}
+            _resume(session, draft, asset, block, plan, moment)
             return "resumed"
         if plan.action != "new":
             return plan.action
@@ -401,6 +440,201 @@ def retry_final_asset(
             deadline=plan.previous["deadline"],
         )
         return "created"
+
+
+def _resume(
+    session: Session,
+    draft: orm.ContentDraft,
+    asset: orm.ImageAsset,
+    block: dict[str, Any],
+    plan: _Retry,
+    moment: datetime,
+) -> None:
+    """Finish the paid task or result of `plan` (`_decide` said `resume`): its own job again,
+    nothing sent to the vendor. The caller holds the piece's locks."""
+    session.execute(
+        text("""
+        UPDATE creative_jobs SET status='queued', not_before=:now, finished_at=NULL,
+          last_error=NULL WHERE id=:job AND status IN ('failed','succeeded')
+    """),
+        {"job": plan.previous["id"], "now": moment},
+    )
+    session.execute(
+        text("""
+        UPDATE creative_pipeline_runs SET dirty_version=dirty_version+1
+        WHERE draft_id=:draft AND revision=:revision AND phase=:phase
+    """),
+        {"draft": draft.id, "revision": plan.previous["revision"], "phase": plan.phase},
+    )
+    block.update(status="rendering", error=None, final_local_retries=plan.local_retries + 1)
+    asset.params = {**dict(asset.params or {}), "draft": block}
+
+
+#: What became of a final charged again (`resume_paid_final`): its paid job goes on
+#: (`resumed`), the video waits again for the job already on its way (`underway`), nobody
+#: knows whether the vendor was asked (`doubt`: never sent again), or it has to be ordered
+#: anew (`order`).
+PaidFinal = Literal["resumed", "underway", "doubt", "order"]
+
+
+def _latest_job(
+    session: Session, draft_id: UUID, position: int, *, lock: bool
+) -> Mapping[str, Any] | None:
+    """The video's last final job, whatever revision ordered it."""
+    return (
+        session.execute(
+            text(f"""
+            SELECT * FROM creative_jobs
+            WHERE draft_id=:draft AND kind='final' AND position=:position
+            ORDER BY revision DESC, final_attempt DESC LIMIT 1 {"FOR UPDATE" if lock else ""}
+        """),
+            {"draft": draft_id, "position": position},
+        )
+        .mappings()
+        .first()
+    )
+
+
+def _in_doubt(session: Session, job: Mapping[str, Any], asset_id: UUID) -> bool:
+    """Whether the vendor may have been asked for this job and no task says so. A job a
+    worker holds is not in doubt: it is being sent."""
+    from qualify_api.creative.queue_visibility import sent_step_sql
+
+    if job["status"] in ("claimed", "submitted") or job["vendor_task_id"]:
+        return False
+    return bool(
+        session.execute(
+            text(f"""
+            SELECT {sent_step_sql("r")} FROM creative_pipeline_runs r
+            WHERE r.draft_id=:draft AND r.revision=:revision AND r.phase=:phase
+        """),
+            {
+                "draft": job["draft_id"],
+                "revision": job["revision"],
+                "phase": final_phase(asset_id, job["final_attempt"]),
+            },
+        ).scalar()
+    )
+
+
+def final_in_doubt(*, tenant_id: UUID, draft_id: UUID, asset_id: UUID) -> bool:
+    """Whether the video's last final may have been sent with nothing to show it (`_in_doubt`),
+    so it is never ordered again. Reads only."""
+    with tenant_session(tenant_id) as session:
+        asset = session.get(orm.ImageAsset, asset_id)
+        if asset is None:
+            return False
+        job = _latest_job(session, draft_id, asset.position, lock=False)
+        return job is not None and _in_doubt(session, job, asset_id)
+
+
+# Race left as is: the job's `finish` may end between its read of the video and this write.
+# The video then comes out undelivered with its seconds given back once; nothing is asked
+# again.
+def _wait_for(
+    session: Session, asset: orm.ImageAsset, block: dict[str, Any], job: Mapping[str, Any]
+) -> None:
+    """The video waits again for `job`, on its way: the worker only delivers a video that is
+    `rendering` (or scheduled) at the job's own attempt. `rendering`, as a resumed job, also
+    for one back in the queue: the vendor already has its task, or a worker holds it.
+    A recovery of this job told to only close it delivers it again."""
+    from qualify_api.creative.final_recovery import RECOVERY
+
+    recovery = block.get(RECOVERY)
+    if isinstance(recovery, Mapping) and recovery.get("job") == str(job["id"]):
+        block = {**block, RECOVERY: {**recovery, "closing": False}}
+    block = {key: value for key, value in block.items() if key != FINAL_FAILURE_DUE}
+    block.update(
+        status="rendering",
+        error=None,
+        failure_reason=None,
+        rendering_at=None,
+        final_attempt=job["final_attempt"],
+    )
+    asset.params = {**dict(asset.params or {}), "draft": block}
+    session.execute(
+        text("""
+        UPDATE creative_pipeline_runs SET dirty_version=dirty_version+1
+        WHERE draft_id=:draft AND revision=:revision AND phase=:phase
+    """),
+        {
+            "draft": job["draft_id"],
+            "revision": job["revision"],
+            "phase": final_phase(asset.id, job["final_attempt"]),
+        },
+    )
+
+
+def resume_paid_final(
+    *, tenant_id: UUID, draft_id: UUID, asset_id: UUID, now: datetime | None = None
+) -> PaidFinal:
+    """m-25434896: a final charged again never asks the vendor twice. A paid task that only
+    has to be finished (`_decide` says `resume`) goes on with its job; for a job claimed,
+    submitted, or queued with its vendor task the video waits again; one that may have been
+    sent is left in doubt; only one never sent may be ordered. The new charge paid for a
+    fresh try, so the old order's deadline and the local retries it used up do not count.
+    Called only for a final this approval has just charged again."""
+    from qualify_api.creative.parts import lock_finals
+
+    moment = now or datetime.now(UTC)
+    with tenant_session(tenant_id) as session:
+        lock_finals(session, draft_id)
+        draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
+        asset = session.get(orm.ImageAsset, asset_id, with_for_update=True)
+        if (
+            draft is None
+            or asset is None
+            or asset.draft_id != draft_id
+            or draft.status != "approved"
+        ):
+            return "order"
+        before = dict(asset.params or {})
+        block = {
+            **(draft_state(before) or {}),
+            "final_local_retries": 0,
+            "final_retry_exhausted": False,
+            "final_deadline": None,
+        }
+        asset.params = {**before, "draft": block}
+        plan = _decide(session, draft, asset, moment=moment, automatic=False, lock=True)
+        if plan.action != "resume":
+            asset.params = before
+            job = _latest_job(session, draft_id, asset.position, lock=True)
+            if job is None:
+                return "order"
+            if job["status"] in ("claimed", "submitted") or (
+                job["status"] == "queued" and job["vendor_task_id"]
+            ):
+                _wait_for(session, asset, block, job)
+                return "underway"
+            return "doubt" if _in_doubt(session, job, asset_id) else "order"
+        _resume(session, draft, asset, {**block, "failure_reason": None}, plan, moment)
+        return "resumed"
+
+
+def retry_answer(session: Session, draft: orm.ContentDraft, *, moment: datetime) -> str | None:
+    """Why a tap moves nothing of an approved piece, in the same words as a tap that does
+    (`one_outcome`); None when none of its videos waits for a final. Reads only."""
+    found: list[str] = []
+    for asset in session.scalars(
+        select(orm.ImageAsset).where(
+            orm.ImageAsset.draft_id == draft.id,
+            visible_version(orm.ImageAsset),
+            orm.ImageAsset.params.has_key("draft"),
+        )
+    ):
+        status = (draft_state(asset.params) or {}).get("status")
+        if status in (DRAFT_RENDERING, DRAFT_FINAL_SCHEDULED):
+            found.append("inflight")
+        elif status == DRAFT_FAILED:
+            action = _decide(
+                session, draft, asset, moment=moment, automatic=False, lock=False
+            ).action
+            # one that could go again stopped for another video of the piece
+            found.append("blocked" if action in ("resume", "new", "initial") else action)
+        elif status in (None, DRAFT_READY):
+            found.append("blocked")
+    return one_outcome(found)
 
 
 def order_new_attempt(

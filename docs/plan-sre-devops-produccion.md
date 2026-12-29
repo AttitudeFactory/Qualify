@@ -33,7 +33,7 @@ Referencia: `reflex-dev/reflex` → `docker-example/production-compose` (Dockerf
 2. **Estado en disco con 1 worker** (`GRANIAN_WORKERS=1`, volumen `reflex_states`). El ejemplo robusto usa `REFLEX_REDIS_URL` y `2·CPU+1` workers; Redis ya está en el stack. **Cuidado:** el login vive en el estado del backend (`Qualify/auth_state.py`) — antes de cambiar, verificar la expiración de tokens del state manager de Redis (`redis_token_expiration` en `rx.Config`) para no cerrar sesiones antes de tiempo, y que Redis persista (`--save` ya está).
 3. **bun lo descarga Reflex en cada build** (por eso la etapa instala `curl`/`unzip`). El ejemplo hace `COPY --from=oven/bun:1 /usr/local/bin/bun` + `--mount=type=cache,target=/root/.bun/install/cache`.
 4. La imagen `app` instala `curl`/`unzip` "por si acaso"; el ejemplo no los necesita en runtime.
-5. Menor: `precompressed` sólo `gzip` (el ejemplo admite `br zstd` si se activan en `frontend_compression_formats`).
+5. Resuelto (m-25421989): `precompressed br gzip`; los dos formatos salen de `frontend_compression_formats` en `rxconfig.py`.
 
 ## 4. Trabajo pendiente, en orden
 

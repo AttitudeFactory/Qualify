@@ -25,9 +25,13 @@ Deivid's decisions (2026-11-24), all enforced here or where named:
   voice track, before OmniHuman (the expensive call) is ordered.
 - **Model.** OmniHuman 1.5 (`AVATAR_BLOCK_REQ_KEY`): the producer refuses a block before
   any spend if the platform's OmniHuman is another one.
-- **Quota.** A block takes nothing when it is made: its charge row is written at weight
-  0 (`weight_for` → 0), as `create_draft` writes one for every piece — the queue reads
-  the generation's reservation from it. Its seconds are counted from the month's video
+- **Quota.** A block takes ONE vista previa and no creation when it is made
+  (`weight_for`, m-25420979), on its own charge row — the queue reads the generation's
+  reservation from it; each new attempt takes another, an attempt that does not come out
+  gives its own back, and a Clip that fails gives back what the owner never got
+  (`refund_clip_previews_in_session`). Creating is refused, with nothing written, when
+  the month cannot pay the vistas previas of everything the same request makes
+  (`NotEnoughCreations`). Its seconds are counted from the month's video
   when the CLIP is approved (`clip_block_charges`, charged by `ContentService.approve`)
   on the BLOCK's own row, so approving another version of the Clip never charges it
   again. Its creation is refused when the month cannot pay its seconds plus those of
@@ -59,16 +63,23 @@ from __future__ import annotations
 import logging
 import math
 import os
+import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from qualify_creative.adapters.byteplus_omnihuman import OMNIHUMAN_15
-from qualify_creative.creations import CHARS_PER_SECOND, own_script_seconds, weight_for
+from qualify_creative.creations import (
+    CHARS_PER_SECOND,
+    CreationPrice,
+    clip_avatar_block_price,
+    own_script_seconds,
+    weight_for,
+)
 from qualify_creative.enums import (
     AvatarSource,
     ContentFormat,
@@ -91,6 +102,9 @@ from qualify_creative.schemas import (
 
 from qualify_api.creative.heavy_video import LocalVideoWait
 from qualify_api.creative.pieces import top_level_piece
+
+if TYPE_CHECKING:
+    from qualify_api.creative.final_video import PreviewUse
 
 logger = logging.getLogger(__name__)
 
@@ -455,6 +469,7 @@ class AvatarBlockRequest(BaseModel):
     #: light provenance mark; the script is read word for word either way.
     script_suggested: bool = False
     script_prompt_version: str | None = Field(default=None, max_length=60)
+    script_model_id: str | None = Field(default=None, max_length=60)
 
     @model_validator(mode="after")
     def _who_speaks(self) -> AvatarBlockRequest:
@@ -502,6 +517,9 @@ def block_brief(
             "avatar_image_key": image_key,
             "avatar_rights_confirmed": rights,
             "own_script": request.script.strip(),
+            "own_script_suggested": request.script_suggested,
+            "own_script_prompt_version": request.script_prompt_version,
+            "own_script_model_id": request.script_model_id,
             "subtitles": False,
             "video_engine": VideoEngine.OMNIHUMAN,
             "background_key": request.background_key,
@@ -596,8 +614,8 @@ class GeneratedSource:
     #: False: no asset row says what made this file (`ai_stretches`' fail-safe): its
     #: `provider` says why it counts as AI (`unknown_generated`, `brand_avatar`).
     recorded: bool = True
-    #: A block whose seconds a Clip's approval already took (its own charge row, at its
-    #: revision, has videos): never charged again, whatever Clip version is approved.
+    #: A block whose seconds a Clip's approval already took (a charge row of its own, of
+    #: any revision, has videos): never charged again, whatever Clip version is approved.
     charged: bool = False
     #: m-25129406 (ADR 50 §13): the file is a «parte con IA» of a Clip — its child's
     #: `media.part` as stored (mode, seconds, reel, `mode_reason`…); None otherwise.
@@ -761,9 +779,11 @@ class PostgresClipAvatarStore:
         from qualify_shared.db.session import tenant_session  # noqa: PLC0415
         from sqlalchemy import text  # noqa: PLC0415
 
+        from qualify_api.creative.creations import paid_video_row_sql  # noqa: PLC0415
+
         with tenant_session(tenant_id) as session:
             rows = session.execute(
-                text("""
+                text(f"""
                 SELECT COALESCE(b.media->>'own_script', '') AS script
                 FROM content_drafts d
                 JOIN content_briefs b ON b.id = d.brief_id
@@ -774,7 +794,7 @@ class PostgresClipAvatarStore:
                   AND p.status NOT IN ('approved', 'staged', 'published', 'failed')
                   AND p.media_purged_at IS NULL AND d.media_purged_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM creation_charges c
-                                  WHERE c.draft_id = d.id AND c.videos > 0)
+                                  WHERE c.draft_id = d.id AND {paid_video_row_sql("c")})
             """),
                 {"brand": brand_id},
             ).all()
@@ -901,6 +921,8 @@ class PostgresClipAvatarStore:
         """Every key of `keys` the generator made for this business (its asset rows),
         with whether it is AI imagery and whether it is an avatar block. A key with
         several rows (versions) is AI when any of them is."""
+        from qualify_api.creative.creations import paid_video_row_sql  # noqa: PLC0415
+
         candidates = sorted({key for key in keys if is_generated_file(tenant_id, key)})
         if not candidates:
             return {}
@@ -909,17 +931,24 @@ class PostgresClipAvatarStore:
 
         with tenant_session(tenant_id) as session:
             rows = session.execute(
-                text("""
+                text(f"""
                 SELECT a.object_key, a.id AS asset_id, a.provider, a.model_id, a.media_type,
                        a.params->>'model_revision' AS model_revision,
                        a.params->>'duration_seconds' AS seconds,
                        a.params->'ai_generated' AS params_ai,
-                       d.id AS block_id, d.parent_draft_id, d.revision, d.pipeline_version,
+                       d.id AS block_id, d.parent_draft_id, d.pipeline_version,
+                       -- m-25420979: a block whose new attempt did not come out shows
+                       -- the version before: its seconds go on THAT revision's row (the
+                       -- attempt's was refunded, and a refunded row is never charged)
+                       CASE WHEN COALESCE((b.media->>'clip_avatar_block')::boolean, false)
+                            THEN COALESCE(v.revision, d.revision)
+                            ELSE d.revision END AS revision,
                        d.requires_ai_disclosure, b.kind,
                        COALESCE((b.media->>'clip_avatar_block')::boolean, false) AS block,
+                       -- any revision's row, as `pending_block_seconds`
                        EXISTS (SELECT 1 FROM creation_charges c
-                               WHERE c.draft_id = d.id AND c.revision = d.revision
-                                 AND c.videos > 0) AS charged,
+                               WHERE c.draft_id = d.id AND {paid_video_row_sql("c")}
+                       ) AS charged,
                        -- m-25129406: a «parte con IA» of a Clip (a part under a CLIP)
                        CASE WHEN pb.kind = 'clip' AND jsonb_typeof(b.media->'part') = 'object'
                             THEN b.media->'part' END AS ai_part,
@@ -931,6 +960,7 @@ class PostgresClipAvatarStore:
                 FROM image_assets a
                 JOIN content_drafts d ON d.id = a.draft_id
                 JOIN content_briefs b ON b.id = d.brief_id
+                LEFT JOIN piece_versions v ON v.id = d.active_version_id
                 LEFT JOIN content_drafts p ON p.id = d.parent_draft_id
                 LEFT JOIN content_briefs pb ON pb.id = p.brief_id
                 WHERE a.object_key IN :keys
@@ -1410,9 +1440,10 @@ CLIP_AVATAR_OWNER_WAIT = timedelta(hours=72)
 #: The Clip's failure reason then (a typed code; kept out of `FailureReason` until the
 #: screens map it — m-25112921 reads it with `failure_detail`).
 AVATAR_BLOCK_FAILED = "avatar_block_failed"
-#: «No se cobró nada de los avatares» holds: a block's charge row is of weight 0 and its
-#: seconds are only taken when its Clip is approved — a Clip that fails never is; the
-#: Clip's own creations are given back by the run's refund.
+#: «No se cobró nada de los avatares» holds: a block's seconds are only taken when its
+#: Clip is approved — a Clip that fails never is — and its vista previa comes back with
+#: the failure when the Clip never delivered (m-25420979); the Clip's own creations are
+#: given back by the run's refund.
 AVATAR_BLOCK_FAILED_TEXT = (
     "Tu video no se armó: uno de tus avatares no se pudo crear y pasaron 3 días sin que "
     "eligieras qué hacer. No se cobró nada de los avatares. Créalo de nuevo cuando quieras."
@@ -1679,7 +1710,7 @@ class ClipAvatarService:
         nothing written nor paid (`ClipAvatarRefused`, `NotEnoughCreations`,
         `BrandNotReady`, `RouteBlockedByPolicy`, `UnknownDraft`) when its kind is switched
         off, the script lasts over 30 s, the Clip is not an own-video Clip ready to show,
-        it has no free slot or the month cannot pay the block's seconds."""
+        it has no free slot or the month cannot pay the block's vista previa or seconds."""
         from qualify_api.creative.service import DuplicateDraftRequest  # noqa: PLC0415
 
         refuse_if_off(request.kind, self._env)  # before anything is read
@@ -1720,7 +1751,7 @@ class ClipAvatarService:
                 # click, a retry of the screen) is that block; two blocks asked at once
                 # never both fit
                 lambda: self._made_already(tenant_id, request_key),
-                lambda: self._refuse_without_quota(tenant_id, clip.brand_id, seconds),
+                lambda: self._refuse_block(tenant_id, clip.brand_id, seconds, weight_for(stamped)),
                 lambda: self._insert_and_charge(
                     tenant_id,
                     user_id,
@@ -1821,8 +1852,8 @@ class ClipAvatarService:
         keyed: dict[str, UUID],
     ) -> UUID:
         """The block's draft and, as `create_draft` writes for every piece, its charge
-        row of revision 1 — weight 0 (`weight_for` of a block): nothing is taken from
-        the month, but the queue finds the generation's reservation
+        row of revision 1 — one vista previa, no creation (`weight_for` of a block): the
+        queue finds the generation's reservation there
         (`PipelineExecutor._validate_reservation`) and refuses none of its paid calls."""
         draft_id = self._insert(
             tenant_id, user_id, clip.id, brief, voice_version, pipeline_version, slots, keyed
@@ -1951,6 +1982,52 @@ class ClipAvatarService:
         if short is not None:
             raise short
 
+    def _refuse_block(
+        self, tenant_id: UUID, brand_id: UUID, seconds: int, price: CreationPrice
+    ) -> None:
+        """Before one block is written: the month's video, then its vista previa."""
+        self._refuse_without_quota(tenant_id, brand_id, seconds)
+        self._refuse_without_previews(tenant_id, brand_id, (price,))
+
+    def _refuse_without_previews(
+        self, tenant_id: UUID, brand_id: UUID, prices: Sequence[CreationPrice]
+    ) -> None:
+        """m-25420979: what one request charges at creation (`prices`), all or nothing,
+        checked before any row."""
+        from qualify_api.creative.creations import PreviewCharge, summed_price  # noqa: PLC0415
+
+        creations = self._content.creations
+        if creations is None:
+            return
+        total = summed_price(
+            [PreviewCharge(draft_id=UUID(int=n), revision=1, price=p) for n, p in enumerate(prices)]
+        )
+        short = creations.balance(tenant_id=tenant_id, brand_id=brand_id).shortfall(total)
+        if short is not None:
+            raise short
+
+    def create_preview_use(
+        self, *, tenant_id: UUID, brand_id: UUID, avatars: int, parts: int = 0
+    ) -> PreviewUse | None:
+        """What one «Crear» with `avatars` avatar blocks and `parts` AI parts it makes (not
+        the ones it adopts from a try) uses of the month's vistas previas, and how many
+        are left — what the screen says before «Crear»; `short` when the server would
+        refuse. None without a quota. Free."""
+        from qualify_api.creative.final_video import PreviewUse  # noqa: PLC0415
+
+        creations = self._content.creations
+        if creations is None:
+            return None
+        balance = creations.balance(tenant_id=tenant_id, brand_id=brand_id)
+        return PreviewUse(
+            # one each, as `weight_for` of a block and of a «parte con IA» price it
+            uses=avatars * clip_avatar_block_price().videos + parts,
+            left=balance.previews_left,
+            quota=balance.preview_quota,
+            unlimited=balance.unlimited,
+            renews_on=balance.renews_on,
+        )
+
     # -- option B: the avatar at the Clip's first «Crear» (m-25119867) -------------------
 
     def _check_placements(self, placements: Sequence[ClipAvatarPlacement]) -> None:
@@ -2029,8 +2106,9 @@ class ClipAvatarService:
         only start in the worker, after the commit): the switches, 30 s per block, the
         number of blocks, an own-video Clip with 3 s of the owner's own, the recipe with
         the blocks at their estimated length, the brand, today's cap, the month's video
-        for every uncharged block, the Clip's own price. `request_key`: the same «Crear»
-        again returns what it made and dispatches nothing. With the generation queue off (or
+        for every uncharged block, the Clip's own price and one vista previa per block.
+        `request_key`: the same «Crear» again returns what it made and dispatches nothing.
+        With the generation queue off (or
         a malformed switch) it is refused first (`queue_off`, as `retry_block`): before any
         read, write, charge or dispatch, with the same words as every other path."""
         from qualify_api.creative.service import DuplicateDraftRequest  # noqa: PLC0415
@@ -2124,6 +2202,14 @@ class ClipAvatarService:
                 self._store, tenant_id=tenant_id, asking=len(placements), first_create=True
             )
             self._refuse_without_quota(tenant_id, brand_id, seconds, blocks=len(placements))
+            self._refuse_without_previews(
+                tenant_id,
+                brand_id,
+                [
+                    *([inputs.price] if inputs.price is not None else []),
+                    *(weight_for(stamped) for stamped, _, _ in prepared),
+                ],
+            )
             insert = self._bare_insert()
             clip_id = insert(
                 tenant_id=tenant_id,
@@ -2357,17 +2443,32 @@ class ClipAvatarService:
         self, *, tenant_id: UUID, user_id: UUID, clip_id: UUID, block_id: UUID
     ) -> bool:
         """«Quitar avatar» (`_remove_block_once`), read again once when the Clip's brief
-        changed under the lock."""
+        changed under the lock. A row held by another transaction rolls it all back and is
+        tried again (`clip_avatar_unsent.BUSY_TRIES`), then refused with nothing written
+        (`busy`)."""
+        from sqlalchemy.exc import OperationalError  # noqa: PLC0415
+
+        from qualify_api.creative import clip_avatar_unsent as unsent  # noqa: PLC0415
+
         args = {
             "tenant_id": tenant_id,
             "user_id": user_id,
             "clip_id": clip_id,
             "block_id": block_id,
         }
-        try:
-            return self._remove_block_once(**args)
-        except _ClipBriefMoved:
-            return self._remove_block_once(**args)
+        for attempt in range(unsent.BUSY_TRIES):
+            try:
+                try:
+                    return self._remove_block_once(**args)
+                except _ClipBriefMoved:
+                    return self._remove_block_once(**args)
+            except OperationalError as exc:
+                if not unsent.is_busy(exc):
+                    raise
+                if attempt + 1 == unsent.BUSY_TRIES:
+                    raise ClipAvatarRefused("busy", unsent.BUSY_TEXT, raw=str(exc)) from exc
+                time.sleep(0.1)
+        raise AssertionError("unreachable")
 
     def _retry_block_once(
         self,
@@ -2381,7 +2482,8 @@ class ClipAvatarService:
         """«Intentar de nuevo» of a failed avatar block of a Clip waiting for its plan (a
         block that failed, or one the Clip refused as it came out — `clip_too_long`):
         a NEW revision of the block (`PART_RETRY`; a refused one through reject and
-        regenerate), its charge row at 0, dispatched after the commit. With `request` its
+        regenerate), its charge row of one vista previa, dispatched after the commit.
+        With `request` its
         words, voice or who speaks change first — never its kind. The block's id.
 
         Refused with nothing written nor paid (`ClipAvatarRefused`, `NotEnoughCreations`):
@@ -2527,10 +2629,13 @@ class ClipAvatarService:
     ) -> bool:
         """«Quitar avatar» of a failed block of a Clip waiting for its plan: MARKED removed
         (`content_drafts.part_removed_at`, as «Quitar parte») — nothing deleted, nothing
-        charged. The Clip goes on without it: with the others made, or none left, it is
-        assembled (its `generation` run is woken). True when this call removed it, False
-        when it was removed already (idempotent). Refused with nothing written: the Clip
-        no longer waits, or the block did not fail (`block_not_removable`)."""
+        charged. m-25434848: one still `drafting` (its kind switched off) that the avatar
+        provider was never asked for is also cancelled and gets its vista previa back, in
+        this same transaction (`clip_avatar_unsent`). The Clip goes on without it: with the
+        others made, or none left, it is assembled (its `generation` run is woken). True
+        when this call removed it, False when it was removed already (idempotent). Refused
+        with nothing written: the Clip no longer waits, or the block did not fail
+        (`block_not_removable`)."""
         rows = self._store.blocks_of(tenant_id=tenant_id, clip_id=clip_id)
         row = next((r for r in rows if r.id == block_id), None)
         if row is None:
@@ -2540,18 +2645,46 @@ class ClipAvatarService:
         if row.removed:
             return False
         clip, clip_brief = self._waiting_clip(tenant_id, clip_id)
-        _row, planned = self._planned_block(tenant_id, clip_id, clip_brief, block_id)
+        try:
+            _row, planned = self._planned_block(tenant_id, clip_id, clip_brief, block_id)
+        except ClipAvatarRefused as exc:
+            if str(exc) != "removed":
+                raise
+            return False  # a double tap: the other one removed it between the two reads
         if planned.state != "failed":
             # the Clip still waits (checked above): this block simply did not fail
             raise ClipAvatarRefused("block_not_removable", BLOCK_NOT_REMOVABLE_TEXT)
         repo = self._content.repository
         removed: list[bool] = []
+        given_back: list[bool] = []
 
         def write() -> list[UUID]:
-            current = self._lock_rows(tenant_id, clip, block_id)
+            from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+
+            from qualify_api.creative.clip_avatar_unsent import (  # noqa: PLC0415
+                cancel_unsent,
+                lock_unsent,
+            )
+
+            run_revision = None
+            if self._is_postgres():
+                with tenant_session(tenant_id) as session:
+                    run_revision = lock_unsent(session, clip_id=clip_id, block_id=block_id)
+            # NOWAIT: a block that fails takes itself and then the Clip's run we hold
+            current = self._lock_rows(tenant_id, clip, block_id, nowait=True)
             if current is None or current.removed:
                 removed.append(False)  # another tab removed it while we waited
                 return []
+            if current.status == "drafting" and run_revision == current.revision:
+                with tenant_session(tenant_id) as session:
+                    given_back.append(
+                        cancel_unsent(
+                            session,
+                            block_id=block_id,
+                            revision=current.revision,
+                            now=datetime.now(UTC),
+                        )
+                    )
             removed.append(
                 bool(
                     repo.mark_part_removed(tenant_id=tenant_id, draft_id=block_id, user_id=user_id)
@@ -2562,7 +2695,12 @@ class ClipAvatarService:
 
         self._write_and_dispatch(tenant_id, write)
         if removed and removed[0]:
-            logger.info("clip %s: avatar block %s removed by its owner", clip_id, block_id)
+            logger.info(
+                "clip %s: avatar block %s removed by its owner (preview given back: %s)",
+                clip_id,
+                block_id,
+                any(given_back),
+            )
         return bool(removed and removed[0])
 
     def clips_needing_attention(self, *, tenant_id: UUID) -> int:
@@ -2658,14 +2796,17 @@ class ClipAvatarService:
 
         return isinstance(self._content.repository, PostgresContentRepository)
 
-    def _lock_rows(self, tenant_id: UUID, clip: ClipRow, block_id: UUID) -> _Locked | None:
+    def _lock_rows(
+        self, tenant_id: UUID, clip: ClipRow, block_id: UUID, *, nowait: bool = False
+    ) -> _Locked | None:
         """Inside the unit of work (Postgres): the Clip, then the block, `FOR UPDATE` — the
         order the Clip's own wait takes them, so the two never cross. The Clip must still
         wait (`drafting`, else `clip_not_waiting`) with the brief we read: another brief —
         the Clip's pass stamped a failure meanwhile — is `_ClipBriefMoved`, which the
         caller reads again ONCE. The block as it is now (status, revision, removed); None
         when it is not this Clip's any more. Without Postgres, the same read of the
-        doubles."""
+        doubles. `nowait` («Quitar avatar», which already holds the Clip's preparation
+        run): a row held elsewhere raises instead of waiting."""
         if not self._is_postgres():
             repo = self._content.repository
             now = repo.get_draft(tenant_id=tenant_id, draft_id=clip.id)
@@ -2688,9 +2829,10 @@ class ClipAvatarService:
         from qualify_shared.db.session import tenant_session  # noqa: PLC0415
         from sqlalchemy import text  # noqa: PLC0415
 
+        lock = "FOR UPDATE NOWAIT" if nowait else "FOR UPDATE"
         with tenant_session(tenant_id) as session:
             locked = session.execute(
-                text("SELECT status, brief_id FROM content_drafts WHERE id = :c FOR UPDATE"),
+                text(f"SELECT status, brief_id FROM content_drafts WHERE id = :c {lock}"),
                 {"c": clip.id},
             ).first()
             if locked is None or str(locked.status) != "drafting":
@@ -2698,9 +2840,9 @@ class ClipAvatarService:
             if locked.brief_id != clip.brief_id:
                 raise _ClipBriefMoved()
             block = session.execute(
-                text("""
+                text(f"""
                 SELECT status, revision, part_removed_at IS NOT NULL AS removed
-                FROM content_drafts WHERE id = :b AND parent_draft_id = :c FOR UPDATE
+                FROM content_drafts WHERE id = :b AND parent_draft_id = :c {lock}
             """),
                 {"b": block_id, "c": clip.id},
             ).first()

@@ -228,7 +228,9 @@ def _seed_menus(tenant_id, connection_id: str) -> None:  # noqa: ANN001
         created = create_menu(tenant_id, scope, name, TEMPLATE_EMPTY, repo=repo)
         menu_id = UUID(created.summary.menu_id)
         for n in range(1, versions + 1):
-            saved = save_version(tenant_id, scope, menu_id, payload(n), repo=repo)
+            saved = save_version(
+                tenant_id, scope, menu_id, payload(n), repo=repo, expected_latest=None
+            )
             if live is not None and n <= live:
                 repo.publish_version(
                     tenant_id=tenant_id,

@@ -29,6 +29,7 @@ import re
 import time
 import urllib.parse
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -129,6 +130,7 @@ from . import (
     clip_joins_vm,
     clip_photos_vm,
     clip_refs_vm,
+    clip_text_ai_vm,
     clip_texts_vm,
     edit_sequence,
     editor_idea_vm,
@@ -171,6 +173,7 @@ from .create_style_gate import FOCUS_SCRIPT, StyleGate
 from .creative_provider import (
     CLIP_FINAL_POLL_WINDOW_SECONDS,
     FINAL_POLL_WINDOW_SECONDS,
+    FINAL_RECOVERY_POLL_WINDOW_SECONDS,
     TRIM_CAP,
     TRIM_MOVED,
     TRIM_OTHER,
@@ -195,10 +198,12 @@ from .creative_provider import (
     clip_ai_parts_read,
     clip_approval_facts,
     clip_avatar_kinds,
+    clip_avatar_month,
     clip_avatar_reads,
     clip_part_new_failure,
     clip_placement_advice,
     clip_text_look,
+    clip_text_on,
     configured_video_engine,
     creations_balance,
     default_brand_id,
@@ -317,6 +322,7 @@ from .creative_vm import (
     refresh_price_fact,
     remove_phrase,
     renewal_day_label,
+    retry_response,
     rules_hint,
     seen_label,
     video_seconds_use_notice,
@@ -465,7 +471,10 @@ def _align_below_head_js(element_id: str) -> str:
         " box = box.parentElement; }"
         " const scroller = box && box !== document.body ? box : document.scrollingElement;"
         " const head = " + pinned_header_js("field.closest('main')") + ";"
-        " const floor = head ? head.getBoundingClientRect().bottom : 0;"
+        # in a side panel there is no page header: its body is what starts lower down
+        " const panel = field.closest('.q-drawer-body');"
+        " const floor = head ? head.getBoundingClientRect().bottom"
+        " : panel ? panel.getBoundingClientRect().top : 0;"
         " const delta = field.getBoundingClientRect().top - floor - 12;"
         " const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;"
         " if (smooth || Math.abs(delta) > 4) {"
@@ -549,22 +558,40 @@ def _show_action_error(element_id: str = ACTION_ERROR_ID) -> list[rx.event.Event
     ]
 
 
+#: m-25434909: the piece the page read when the action now running began
+_ACTION_PIECE: ContextVar[str | None] = ContextVar("action_piece", default=None)
+
+
 def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
     """For every handler that writes `action_error`: when it did (the same text again
-    counts), end with `_show_action_error`. Success adds nothing."""
+    counts), end with `_show_action_error`. Success adds nothing. A reason for a piece the
+    page no longer reads is not written (`CreativeState.__setattr__`)."""
 
-    async def failures(state: Any) -> int:
+    async def start(state: Any) -> tuple[int, str]:
         async with state:
-            return getattr(state, "_action_failures", 0)
+            return getattr(state, "_action_failures", 0), getattr(state, "detail_for", "")
+
+    async def failed(state: Any, before: int) -> bool:
+        async with state:
+            return getattr(state, "_action_failures", 0) != before
 
     if inspect.isasyncgenfunction(handler):
 
         @functools.wraps(handler)
         async def stream(self: Any, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
-            before = await failures(self)
-            async for event in handler(self, *args, **kwargs):
+            before, piece = await start(self)
+            events = handler(self, *args, **kwargs)
+            while True:
+                # set only while the handler runs: what it yields must not inherit it
+                token = _ACTION_PIECE.set(piece)
+                try:
+                    event = await anext(events)
+                except StopAsyncIteration:
+                    break
+                finally:
+                    _ACTION_PIECE.reset(token)
                 yield event
-            if await failures(self) != before:
+            if await failed(self, before):
                 for event in _show_action_error():
                     yield event
 
@@ -572,9 +599,13 @@ def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(handler)
     async def single(self: Any, *args: Any, **kwargs: Any) -> Any:
-        before = await failures(self)
-        result = await handler(self, *args, **kwargs)
-        return _show_action_error() if await failures(self) != before else result
+        before, piece = await start(self)
+        token = _ACTION_PIECE.set(piece)
+        try:
+            result = await handler(self, *args, **kwargs)
+        finally:
+            _ACTION_PIECE.reset(token)
+        return _show_action_error() if await failed(self, before) else result
 
     return single
 
@@ -1599,6 +1630,7 @@ _FINAL_POLL_SECONDS = 5.0
 _FINAL_POLL_BUDGET_SECONDS = float(FINAL_POLL_WINDOW_SECONDS)
 _CLIP_FINAL_POLL_BUDGET_SECONDS = float(CLIP_FINAL_POLL_WINDOW_SECONDS)
 _CLIP_FINAL_POLL_SLOW_SECONDS = 30.0
+_FINAL_RECOVERY_POLL_BUDGET_SECONDS = float(FINAL_RECOVERY_POLL_WINDOW_SECONDS)
 
 #: The generation stages the progress indicator names (§6.4: a real per-stage
 #: indicator, not a blind spinner). The MVP pipeline generates copy, then verifies.
@@ -1698,6 +1730,10 @@ class CreativeState(StyleGate, rx.State):
     """State for /brand, /brand/voice, /create, /drafts and /drafts/[draft_id]."""
 
     def __setattr__(self, name: str, value: Any) -> None:
+        if name == "action_error" and value:
+            piece = _ACTION_PIECE.get()
+            if piece is not None and piece != self.detail_for:
+                return  # m-25434909: the reason of the piece left behind
         super().__setattr__(name, value)
         if name == "action_error" and value:
             self._action_failures = fresh_mark()
@@ -2352,6 +2388,12 @@ class CreativeState(StyleGate, rx.State):
     _clip_avatar_cap: int = 0
     _clip_avatar_brand_ready: bool = False
     _clip_avatar_read: bool = False
+    #: m-25420979: the month's vistas previas, read with the above and again with the
+    #: month's balance (None = no quota or unread).
+    _clip_avatar_previews: clip_avatar_vm.Previews | None = None
+    #: …and the month's video for avatars (`ClipAvatarService.avatar_quota`; None = no
+    #: quota or unread).
+    _clip_avatar_quota: Any = None
     #: the seconds an avatar's bar had when a key began to move it, and whether its text
     #: still moved them (Escape gives both back)
     _clip_avatar_secs_before: dict[str, tuple[int, bool]] = {}
@@ -2500,6 +2542,9 @@ class CreativeState(StyleGate, rx.State):
     clip_brand_font: str = ""
     clip_brand_font_path: str = ""
     clip_brand_palette: list[str] = []
+    #: m-25367364: counts the Clips this tab's editor has held, so «Mejorar con IA» keeps
+    #: the cards of one Clip's `t1` / `a1` apart from the next one's.
+    clip_edit_epoch: int = 0
     #: Why the last choice in the text's panel was not taken («Abajo» with the
     #: subtitles on), "" = nothing.
     clip_text_error: str = ""
@@ -2642,6 +2687,15 @@ class CreativeState(StyleGate, rx.State):
     draft: DraftVM | None = None
     detail_loading: bool = False
     detail_error: str = ""
+    #: m-25434909: the button under `detail_error`: "retry" (the read failed), "login"
+    #: (no session) or "" (none)
+    detail_way_out: str = ""
+    _detail_load: int = 0  # m-25434909: the latest `load_draft`; an older one writes nothing
+    #: m-25434909: the piece the latest `load_draft` read for, as 32 hex digits
+    #: ("-" for a junk address, "" before any read). The page compares it with the
+    #: browser's own address: the server's can lag (a chained event carries the one of
+    #: the screen it started on).
+    detail_for: str = ""
     # m-24842981: «Ya probada» / «Por probar» and its help on the publication's page
     # ("" while unknown — the page then shows nothing rather than a guess).
     draft_history_word: str = ""
@@ -2698,6 +2752,10 @@ class CreativeState(StyleGate, rx.State):
     finishing_gallery: bool = False
     #: m-24820142: the draft whose 1080p final is being polled ("" = none).
     _final_polling_id: str = ""
+    #: m-25419928: one loop per watch (`poll_final`), and when the mounted page last said it
+    #: is on screen (`final_wait_heartbeat`).
+    _final_poll_token: int = mark_field()
+    _final_seen_at: float = 0.0
 
     # -- computed -----------------------------------------------------------
 
@@ -3692,6 +3750,8 @@ class CreativeState(StyleGate, rx.State):
                 return True
             if self._clip_refs_over():
                 return True  # m-25142725: an AI part over its cap, off any step
+            if self._clip_avatar_quota_block()[0]:
+                return True  # m-25420979: the vistas previas do not reach (reason beside)
             if self._clip_ai_create_off() or self._clip_blocks_queue_off():
                 return (
                     True  # the generation queue is off for AI parts or avatars (its reason beside)
@@ -3731,6 +3791,8 @@ class CreativeState(StyleGate, rx.State):
             return self._clip_refs_over()[0]  # m-25142725: not on the editor's step only
         if self.gen_is_last_view and self._clip_blocks_queue_off():
             return self._clip_blocks_queue_off()  # AI parts or avatars need the queue on
+        if self.gen_is_last_view and self._clip_avatar_quota_block()[1]:
+            return self._clip_avatar_quota_block()[1]  # m-25420979
         if self.gen_is_last_view and self._clip_ai_create_off():
             return ai_block_vm.CREATE_OFF_SHORT  # ED-07: until PR 2 (the body says the rest)
         return ""
@@ -7384,6 +7446,13 @@ class CreativeState(StyleGate, rx.State):
         )
 
     @rx.var
+    def lost_final_note(self) -> str:
+        """m-25419928: the server's words for a paid final of the piece that was lost
+        ("" = none): what a video by parts' page says above its card."""
+        video = self.draft.video_draft if self.draft is not None else None
+        return video.note if video is not None and video.lost else ""
+
+    @rx.var
     def clip_notes_line(self) -> str:
         """What the categories could not add, in one line under the grid."""
         return clip_gallery_vm.notes_line(self.clip_notes)
@@ -7984,6 +8053,7 @@ class CreativeState(StyleGate, rx.State):
         self.clip_avatars = [*self.clip_avatars, entry]
         self._clip_edit_changed(before)
         events: list[Any] = list(self._clip_choose(block))
+        events += self._clip_ai_card_gone(clip_text_ai_vm.AVATAR_SCRIPT, block)
         placed = self._clip_tl_media()
         spot = next((n for n, m in enumerate(placed) if m["id"] == block), len(placed))
         self.clip_edit_playhead = clip_editor_vm.block_start(placed, spot)
@@ -8013,7 +8083,10 @@ class CreativeState(StyleGate, rx.State):
         self.clip_edit_notice = self._clip_with_follow(
             self._clip_with_gone(clip_avatar_vm.REMOVED_LINE.format(n=number), gone)
         )
-        return self._clip_removed(track, place)
+        return [
+            *self._clip_removed(track, place),
+            *self._clip_ai_card_gone(clip_text_ai_vm.AVATAR_SCRIPT, block_id),
+        ]
 
     def _clip_avatar_set_seconds(
         self,
@@ -8096,12 +8169,14 @@ class CreativeState(StyleGate, rx.State):
                 self.clip_edit_notice = self._clip_with_follow(" ".join([*line, *said]))
 
     @rx.event
-    def set_clip_avatar_script(self, block: str, text: str) -> None:
+    def set_clip_avatar_script(self, block: str, text: str, rev: str = "") -> None:
         """«Escribe lo que dirá tu avatar»: kept as typed, up to the server's ceiling. Until
         the owner sizes the block by hand, its seconds follow the text (`seconds_of`).
-        Said to nobody and no `_clip_edit_changed`: this runs at every pause of the typing."""
+        Said to nobody and no `_clip_edit_changed`: this runs at every pause of the typing.
+        `rev`: the field that sends it (`ai_rev`); a late send of a field already repainted
+        by a chosen version is ignored."""
         entry = self._clip_avatar_entry(block)
-        if not entry:
+        if not entry or (rev and rev != str(entry.get("ai_rev") or "0")):
             return
         words = str(text or "")[: clip_avatar_vm.MAX_SECONDS * clip_avatar_vm.CHARS_PER_SECOND * 2]
         if words == entry.get("script", ""):
@@ -8110,7 +8185,135 @@ class CreativeState(StyleGate, rx.State):
         grown = {**entry, "script": words}
         if clip_avatar_vm.follows_text(entry):
             grown[clip_avatar_vm.BY_HAND] = ""  # an older entry without text now follows
+        if not words.strip():  # emptied: what is typed next is theirs alone
+            grown = clip_text_ai_vm.unmarked(grown)
         self._clip_avatar_put(block, grown)
+
+    # -- m-25367364: «Mejorar con IA» on the editor's texts -------------------------------
+
+    @rx.var
+    def clip_text_ai_on(self) -> bool:
+        """`QUALIFY_CLIP_TEXT_AI`: off, the editor draws no card at all."""
+        return clip_text_on()
+
+    @rx.var
+    def clip_text_ai_key(self) -> str:
+        return f"c{self.clip_edit_epoch}"
+
+    @rx.var
+    def clip_avatar_ai_seconds(self) -> int:
+        """How long the chosen avatar's suggested script may last: the time the owner set
+        by hand (0 = none set, the card takes up to 15 s)."""
+        entry = self._clip_avatar_entry(self.clip_edit_block)
+        if not entry or clip_avatar_vm.follows_text(entry):
+            return 0
+        return clip_avatar_vm.seconds_of(entry)
+
+    @rx.var
+    def clip_text_ai_seconds(self) -> float:
+        """How long the panel's text is on screen."""
+        uid = self._clip_text_current()
+        use = next((u for u in self._clip_text_resolved() if u["uid"] == uid), None)
+        if use is None:
+            return 0.0
+        return round(float(use["end"]) - float(use["start"]), 1)  # type: ignore[arg-type]
+
+    @rx.event
+    def use_suggested_clip_text(
+        self,
+        uid: str,
+        text: str,
+        used: bool,
+        prompt_version: str,
+        model_id: str,
+        facts: str,
+        about: str,
+    ) -> None:
+        """A version (or the owner's text back) goes into the field as if typed."""
+        if not self._clip_text_has(uid):
+            return
+        self.set_clip_text_value(uid, text)
+        card = clip_text_ai_vm.Card(
+            prompt_version=prompt_version, model_id=model_id, facts=facts, about=about
+        )
+        self.clip_text_uses = [
+            u
+            if u["uid"] != uid
+            else clip_text_ai_vm.marked(u, str(u["text"]), card)
+            if used
+            else clip_text_ai_vm.unmarked(u)
+            for u in self.clip_text_uses
+        ]
+        self.commit_clip_text(uid)
+
+    @rx.event
+    def use_suggested_clip_script(
+        self,
+        block: str,
+        text: str,
+        used: bool,
+        prompt_version: str,
+        model_id: str,
+        facts: str,
+        about: str,
+    ) -> rx.event.EventSpec | None:
+        """The same for an avatar's script: its block's time follows the editor's own rules.
+        The field is uncontrolled, so its key moves to repaint it."""
+        if not self._clip_avatar_entry(block):
+            return None
+        self.set_clip_avatar_script(block, text)
+        entry = self._clip_avatar_entry(block)
+        card = clip_text_ai_vm.Card(
+            prompt_version=prompt_version, model_id=model_id, facts=facts, about=about
+        )
+        entry = (
+            clip_text_ai_vm.marked(entry, entry["script"], card)
+            if used
+            else clip_text_ai_vm.unmarked(entry)
+        )
+        entry["ai_rev"] = str(int(entry.get("ai_rev") or 0) + 1)
+        self._clip_avatar_put(block, entry)
+        return rx.call_script(clip_avatar_vm.focus_id(clip_avatar_vm.SCRIPT_FIELD_ID))
+
+    def _clip_ai_card_gone(self, target: str, element: str) -> list[Any]:
+        """The event that empties the card of a place whose text or avatar is gone or new
+        (`t1` / `a1` are reused), so it never shows another's versions ([] off the switch)."""
+        if not clip_text_on():
+            return []
+        from .clip_text_ai_state import ClipTextAiState  # noqa: PLC0415 — it imports this
+
+        slot = clip_text_ai_vm.slot_of(f"c{self.clip_edit_epoch}", target, element)
+        return [ClipTextAiState.drop(slot)]
+
+    def _clip_ai_missing_rows(self) -> list[tuple[str, str]]:
+        """`(label, value)` for each text of the video that came from a version and lacks
+        one of the owner's data nothing else in the video says: said before «Crear», never
+        blocking it."""
+        numbers = {
+            str(m["avatar"]): int(m.get("avatar_n") or 0)  # type: ignore[call-overload]
+            for m in self._clip_tl_media()
+            if m.get("kind") == clip_avatar_vm.KIND
+        }
+        # `(label, entry, words, words quoted in the row)` of what will be in the video
+        made: list[tuple[str, Mapping[str, Any], str, str]] = []
+        for entry in sorted(
+            self._clip_avatar_entries(), key=lambda e: numbers.get(str(e["uid"]), 0)
+        ):
+            script = str(entry.get("script") or "").strip()
+            name = clip_avatar_vm.name_of(numbers.get(str(entry["uid"]), 1))
+            made.append((name, entry, script, ""))
+        for use in self._clip_text_resolved():
+            text = str(use["text"]).strip()
+            made.append((clip_texts_vm.TITLE, use, text, text))
+        lines = clip_text_ai_vm.summary_missing(
+            [(entry, words) for _label, entry, words, _quoted in made],
+            [words for _label, _entry, words, _quoted in made if words],
+        )
+        return [
+            (label, clip_text_ai_vm.summary_value(missing, quoted))
+            for (label, _entry, _words, quoted), missing in zip(made, lines, strict=True)
+            if missing
+        ]
 
     @rx.event
     def set_clip_avatar_field(self, block: str, field: str, value: str) -> None:
@@ -8188,10 +8391,64 @@ class CreativeState(StyleGate, rx.State):
         tenant_id, brand_id, _ = ids
         reads = await asyncio.to_thread(clip_avatar_reads, tenant_id, brand_id)
         async with self:
+            auth = await self.get_state(AuthState)
+            if tenant_uuid(brand_tenant_id(auth) or "") != tenant_id:
+                return  # another business meanwhile: its numbers are not these
             self._clip_avatar_used = reads.used
             self._clip_avatar_cap = reads.cap
             self._clip_avatar_brand_ready = reads.brand_ready
             self._clip_avatar_read = reads.read
+            self._clip_avatar_previews = reads.previews
+            self._clip_avatar_quota = reads.quota
+
+    def _clip_avatar_quota_block(self) -> tuple[str, str]:
+        """Why «Crear» is off for the month with avatars on the video — its video first,
+        then its vistas previas, as the server checks them (`clip_avatar_vm.seconds_block`,
+        `create_block`): `(body, beside the button)`; ("", "") = it is on."""
+        if not self.clip_avatars:
+            return "", ""
+        entries = self._clip_avatar_entries()
+        previews = self._clip_avatar_previews
+        found = self._clip_avatar_seconds_block()
+        if found[0]:
+            return found
+        return clip_avatar_vm.create_block(
+            previews,
+            len(entries),
+            len(self._clip_ai_tokens()),
+            own_media=any(m.get("kind") in ("photo", "video") for m in self._clip_tl_media()),
+        )
+
+    def _clip_avatar_seconds_block(self) -> tuple[str, str]:
+        """`clip_avatar_vm.seconds_block` of the avatars on the video."""
+        entries = self._clip_avatar_entries()
+        previews = self._clip_avatar_previews
+        return clip_avatar_vm.seconds_block(
+            self._clip_avatar_quota,
+            len(entries),
+            # the server's own sum (`plan_seconds`)
+            sum(clip_avatar_vm.script_seconds(str(e.get("script") or "")) for e in entries),
+            previews.renews if previews else self.creations_renews,
+            # the balance the side panel says (`creations_left_text`)
+            self.videos_left if self.creations_left >= 0 else None,
+        )
+
+    def _clip_approval_overrun(self) -> str:
+        """`clip_avatar_vm.approval_warning` of a video with avatars AND AI parts, by the
+        numbers the review says; "" without both."""
+        entries = self._clip_avatar_entries()
+        if not entries or not self._clip_ai_tokens():
+            return ""
+        seconds = ai_block_vm.ai_seconds_used(ai_block_vm.plans(self.clip_ai_parts))
+        seconds += sum(clip_avatar_vm.block_seconds(e) for e in entries)
+        return clip_avatar_vm.approval_warning(self._clip_avatar_quota, seconds, len(entries))
+
+    def _clip_approval_warning(self) -> str:
+        """The overrun, said before «Crear» only when nothing keeps it off."""
+        warning = self._clip_approval_overrun()
+        if not warning or self._form_problem() or self._clip_refs_over():
+            return ""
+        return warning
 
     def _clip_avatar_placements(self) -> list[dict[str, Any]]:
         """The avatars for «Crear»: `ClipAvatarPlacement`'s fields in the timeline's order,
@@ -8610,7 +8867,8 @@ class CreativeState(StyleGate, rx.State):
             "id": block,
             "name": clip_avatar_vm.name_of(self._clip_avatar_number(block)),
             "script": script,
-            "key": f"{block}-{kind}",
+            "key": f"{block}-{kind}-{entry.get('ai_rev', '0')}",
+            "ai_rev": str(entry.get("ai_rev") or "0"),
             "seconds": str(seconds),
             "seconds_text": f"{seconds} s",
             **clip_avatar_vm.panel_lines(entry),  # «fit», «used», «help»
@@ -9964,24 +10222,39 @@ class CreativeState(StyleGate, rx.State):
         """«Revisa y crea» with AI parts (design D12, 04A): the two spends apart — «Ahora,
         al crear» and «Después, al aprobar» —, «Si una parte no sale…» and why «Crear» is
         off for now ({} without AI parts on the timeline)."""
-        if not self._clip_ai_tokens():
+        parts, avatars = len(self._clip_ai_tokens()), len(self._clip_avatar_entries())
+        if not parts and not avatars:
             return {}
         wired = self.creations_left >= 0
-        plans = ai_block_vm.plans(self.clip_ai_parts)
+        plans = ai_block_vm.plans(self.clip_ai_parts) if parts else []
+        quota = self._clip_avatar_quota
+        # one balance on screen, the side panel's: none here when other videos' avatars
+        # hold part of it, or when this video's seconds pass it (then «Crear» is off or
+        # the approval warning says its own)
+        avatar_seconds = sum(clip_avatar_vm.block_seconds(e) for e in self._clip_avatar_entries())
+        seconds_left, seconds_quota = self.videos_left, self.videos_quota if wired else 0
+        if avatars and quota is not None and quota.free is not None and quota.video_in_seconds:
+            parts_seconds = ai_block_vm.ai_seconds_used(plans)
+            if quota.free != seconds_left or parts_seconds + avatar_seconds > quota.free:
+                seconds_quota = 0
         lines = ai_block_vm.review_cost_lines(
             self._clip_ai_segments(),
             plans,
             previews_left=self.previews_left,
             previews_quota=self.previews_quota if wired else 0,
-            seconds_left=self.videos_left,
-            seconds_quota=self.videos_quota if wired else 0,
+            seconds_left=seconds_left,
+            seconds_quota=seconds_quota,
+            avatar_line=clip_avatar_vm.create_cost_line(self._clip_avatar_previews, avatars, parts),
+            avatars=avatars,
+            avatar_seconds=avatar_seconds,
+            in_seconds=quota is None or bool(quota.video_in_seconds),
         )
         return {**lines, "off": self._clip_ai_create_off() or self._clip_blocks_queue_off()}
 
     @rx.var
     def clip_ai_review_shown(self) -> bool:
-        """«Revisa y crea» shows what the AI parts use (they are on the timeline)."""
-        return bool(self._clip_ai_tokens())
+        """«Revisa y crea» shows what the AI parts and the avatars use (on the timeline)."""
+        return bool(self._clip_ai_tokens() or self._clip_avatar_entries())
 
     # -- m-25142725: the reference tracks under «Fotos y videos» --------------------------
 
@@ -13321,6 +13594,7 @@ class CreativeState(StyleGate, rx.State):
         self._clip_refs_sync()
 
     def _reset_clip_editor(self) -> None:
+        self.clip_edit_epoch += 1
         self.clip_edit_block = ""
         self.clip_edit_playhead = 0.0
         self._clip_clear_legacy_text()
@@ -13360,6 +13634,8 @@ class CreativeState(StyleGate, rx.State):
         self._clip_ai_secs_before = {}
         # m-25112921: and the avatars (what was read of the day stays: it is the business's)
         self.clip_avatars = []
+        self._clip_avatar_previews = None
+        self._clip_avatar_quota = None
         self._clip_avatar_secs_before = {}
         # m-25142725: and so do their references
         self.clip_refs = []
@@ -13505,6 +13781,9 @@ class CreativeState(StyleGate, rx.State):
         avatar = self._clip_avatar_problem()[0] if self.clip_avatars else ""
         if avatar:
             return avatar, "warn"
+        short = self._clip_avatar_quota_block()[0]
+        if short:
+            return short, "warn"
         if not self._clip_ai_tokens():
             queue = self._clip_blocks_queue_off()
             return (queue, "info") if queue else found
@@ -14103,6 +14382,8 @@ class CreativeState(StyleGate, rx.State):
             self._clip_text_before = self._clip_edit_snapshot()
         uses = clip_texts_vm.set_text(self.clip_text_uses, uid, value)
         lowered = clip_texts_vm.size_went_down(self.clip_text_uses, uses, uid)
+        if not value.strip():  # emptied: what is typed next is theirs alone
+            uses = [clip_text_ai_vm.unmarked(u) if u["uid"] == uid else u for u in uses]
         self.clip_text_uses = uses
         self.clip_text_error = ""
         if lowered:  # round 4: written past «Grande»'s limit, it went back to «Mediana»
@@ -14638,6 +14919,7 @@ class CreativeState(StyleGate, rx.State):
             before_s = self.clip_edit_playhead
             uid = self._clip_text_new()
             if uid:
+                events += self._clip_ai_card_gone(clip_text_ai_vm.ON_SCREEN, uid)
                 # m-25114465: put elsewhere than the marker, the preview goes there first
                 # (an empty text has no block yet: the timeline scrolls to it once it is
                 # written and its panel closes, `_clip_choose`)
@@ -15381,7 +15663,10 @@ class CreativeState(StyleGate, rx.State):
         self.clip_text_uses = clip_texts_vm.remove_text(self.clip_text_uses, uid)
         self._clip_edit_changed(before)
         self.clip_edit_notice = clip_texts_vm.TEXT_REMOVED_LINE
-        return self._clip_removed(track or timeline_vm.TRACK_TEXT, max(place, 0))
+        return [
+            *self._clip_removed(track or timeline_vm.TRACK_TEXT, max(place, 0)),
+            *self._clip_ai_card_gone(clip_text_ai_vm.ON_SCREEN, uid),
+        ]
 
     # -- ED-03 m-25026623: the trim handles of the own video's pieces ----------------------
 
@@ -19668,6 +19953,9 @@ class CreativeState(StyleGate, rx.State):
         above Crear says so) or with no quota."""
         if self.creations_left < 0 or not self._on_summary() or self._reel_plan_open():
             return ""  # UI-6: by parts, «Lo que usa de tu mes» says it
+        warning = self._clip_approval_warning()
+        if warning:
+            return warning  # m-25420979: «Crear» stays on
         price = self._creations_price()
         if price is None or price.weight > self.creations_left or self._previews_short(price):
             return ""
@@ -19787,6 +20075,13 @@ class CreativeState(StyleGate, rx.State):
                 ) = balance[:7]
                 self._set_extras(balance[7] if len(balance) > 7 else (0, "", 0, "", 0, ""))
                 self._fit_duration()
+        if self.clip_avatars and self._clip_avatar_on():
+            previews, quota = await asyncio.to_thread(clip_avatar_month, tenant_id, brand_id)
+            async with self:
+                auth = await self.get_state(AuthState)
+                if tenant_uuid(brand_tenant_id(auth) or "") == tenant_id:
+                    self._clip_avatar_previews = previews
+                    self._clip_avatar_quota = quota
 
     def _set_extras(self, extras: tuple[int, str, int, str, int, str]) -> None:
         (
@@ -19990,6 +20285,10 @@ class CreativeState(StyleGate, rx.State):
                 CLIP_SUBTITLES_SUMMARY if self.clip_subtitles else "Sin subtítulos",
                 "channel" + SHOW_MORE_SUFFIX,
             )
+        if local:
+            # m-25367364: the owner's data a suggested text does not say
+            for label, value in self._clip_ai_missing_rows():
+                row(label, value, "reference")
         facts = " · ".join(f"{name}: {fact}" for name, fact in self._highlight_pairs())
         # m-25026509: the price the answer hid is said, never shown as «Ninguno»
         empty = AUDIENCE_SUMMARY_NO_PRICE if self._price_hidden_by_audience() else "Ninguno"
@@ -20542,9 +20841,12 @@ class CreativeState(StyleGate, rx.State):
             await self._refresh_creations(tenant_id, brand_id)
             async with self:
                 self.is_submitting = False
-                self.create_error = (
+                self.create_error = self._clip_avatar_quota_block()[0] or (
                     self._not_enough_text(exc.missing)
                     if exc.missing
+                    # no figure: `exc.videos` also counts what other videos hold
+                    else clip_avatar_vm.FOOT_NO_VIDEO_SECONDS
+                    if exc.missing_videos > 0
                     else previews_short_text(
                         exc.previews,
                         exc.previews_left,
@@ -20720,7 +21022,11 @@ class CreativeState(StyleGate, rx.State):
         route = self._route_draft_id()
         return route is not None and route != draft_id
 
-    def _apply_detail(self, vm: DraftVM) -> None:
+    def _apply_detail(self, vm: DraftVM) -> bool:
+        """Puts `vm` on the piece's page — False, writing nothing, when that page reads
+        another piece by now (m-25434909: a late answer)."""
+        if self.detail_for and vm.draft_id.replace("-", "").lower() != self.detail_for:
+            return False
         keep_edit = (
             self.edit_mode
             and self.draft is not None
@@ -20745,6 +21051,7 @@ class CreativeState(StyleGate, rx.State):
             self.selected_variant_id = vm.variants[0].variant_id if vm.variants else ""
         if not keep_edit:
             self._fill_edit_fields()
+        return True
 
     version_loading: bool = False
 
@@ -20992,11 +21299,37 @@ class CreativeState(StyleGate, rx.State):
                 self.edit_cta_query = ""
                 return
 
+    async def _signed_in(self) -> bool:
+        """A real session, not the pre-login draft's (caller holds the lock)."""
+        return bool((await self.get_state(AuthState)).session_tenant_id)
+
+    async def _say_no_session(self) -> None:
+        """`_NO_SESSION` with «Iniciar sesión» only when the session is what is missing —
+        not a brand or a user (caller holds the lock)."""
+        self.detail_error = _NO_SESSION
+        self.detail_way_out = "" if await self._signed_in() else "login"
+
+    @rx.event
+    def retry_draft(self) -> list[rx.event.EventSpec] | None:
+        """«Reintentar» under a failed read. The button goes at once, so a second tap finds
+        nothing to retry; the focus waits on the page's title."""
+        from .clip_made_edit_state import DETAIL_TITLE_ID, focus_script  # noqa: PLC0415
+
+        if self.detail_way_out != "retry":
+            return None
+        self.detail_error = self.detail_way_out = ""
+        self.detail_loading = True
+        return [rx.call_script(focus_script(DETAIL_TITLE_ID)), CreativeState.load_draft]
+
     @rx.event(background=True)
-    async def load_draft(self) -> AsyncIterator[None]:
+    async def load_draft(self, expected: str = "") -> AsyncIterator[None]:
+        """Read the address's piece. A read chained from another event names the piece it
+        is for (`expected`): the server's address may be an older screen's (m-25434909)."""
         async with self:
+            if expected and self.detail_for not in ("", expected.replace("-", "").lower()):
+                return  # the page reads another piece by now
             self.detail_loading = True
-            self.detail_error = ""
+            self.detail_error = self.detail_way_out = ""
             self.action_error = ""
             self.poll_timed_out = False
             self.edit_mode = False
@@ -21005,37 +21338,50 @@ class CreativeState(StyleGate, rx.State):
             # what approving uses belongs to the piece that was on screen
             self.approve_videos_text = self.approve_videos_line = ""
             self.approve_videos_short = False
-            draft_id = self._route_draft_id()
+            draft_id = tenant_uuid(expected) if expected else self._route_draft_id()
             context = await self._edit_login_context()
+            self._detail_load = mark = fresh_mark()
+            self.detail_for = draft_id.hex if draft_id else "-"
+            # m-25434909: the page never draws a piece that is not its address's
+            if self.draft is not None and self.draft.draft_id != str(draft_id):
+                self.draft = None
         if draft_id is None:
             async with self:
                 self.detail_loading = False
                 self.detail_error = _DRAFT_GONE
             return
-        ids = await self._session_ids()
-        if ids is None:
-            async with self:
-                self.detail_loading = False
-                self.detail_error = _NO_SESSION
-            return
-        tenant_id, brand_id, _ = ids
+        ids = vm = None
+        failed = False
         try:
-            vm = await asyncio.to_thread(draft_detail, tenant_id, draft_id)
-        except SQLAlchemyError as exc:
+            ids = await self._session_ids()
+            if ids is not None:
+                vm = await asyncio.to_thread(draft_detail, ids[0], draft_id)
+        except Exception as exc:  # noqa: BLE001 — whatever it is, the skeleton must end
             logger.error("draft load failed: %s", type(exc).__name__)
-            async with self:
-                self.detail_loading = False
-                self.detail_error = _DB_ERROR
-            return
+            failed = True
         async with self:
-            if self._route_draft_id() != draft_id or await self._edit_login_context() != context:
+            # the mark, not the server's address: that one can lag behind the browser's
+            if self._detail_load != mark:
                 return
             self.detail_loading = False
+            if await self._edit_login_context() != context:
+                self.draft = None  # read for another login: nothing of it is shown
+                await self._say_no_session()
+                return
+            if failed:
+                # a re-read keeps what this piece showed
+                self.detail_error, self.detail_way_out = _DB_ERROR, "retry"
+                return
             self.draft_history_word = ""
             self.draft_history_help = ""
-            if vm is None:
-                self.detail_error = _DRAFT_GONE
+            if ids is None or vm is None:
+                self.draft = None
+                if ids is None:
+                    await self._say_no_session()
+                else:
+                    self.detail_error = _DRAFT_GONE
                 return
+            tenant_id, brand_id, _ = ids
             self._apply_detail(vm)
             should_poll = vm.is_drafting and not self._draft_poll_busy(str(draft_id))
             if should_poll:
@@ -21132,6 +21478,7 @@ class CreativeState(StyleGate, rx.State):
                         ):
                             self.poll_timed_out = True
                             self.detail_error = LATE_DESIGN_TEXT if long_design else _POLL_TIMEOUT
+                            self.detail_way_out = ""
                         # decided to go: a wake must not find the slot taken
                         if self._polling_draft_id == polling_id:
                             self._polling_draft_id = ""
@@ -21484,11 +21831,15 @@ class CreativeState(StyleGate, rx.State):
             return
         ready, note = await self._schedule_readiness(tenant_id, str(draft_uuid))
         async with self:
-            self._apply_detail(vm)
-            self.just_approved = True
-            self.approved_ready = ready
-            self.approved_note = note
-            start_poll = self._starts_final_poll(vm)
+            applied = self._apply_detail(vm)
+            if applied:
+                self.just_approved = True
+                self.approved_ready = ready
+                self.approved_note = note
+                start_poll = self._starts_final_poll(vm)
+        if not applied:  # approved from a page the owner already left
+            yield PendingState.refresh_now  # no toast: it would read as this piece's
+            return
         # The toast goes with the card, never instead of it — and it never says or
         # suggests the publication is already out. It follows the piece, not whether a
         # poll had to start (one may already run for it): a 1080p final being made or
@@ -21893,15 +22244,30 @@ class CreativeState(StyleGate, rx.State):
         rendering = False
         async with self:
             if vm is not None:
-                self._apply_detail(vm)
+                if not self._apply_detail(vm):
+                    return
                 rendering = self._starts_final_poll(vm)
             if vm is None or error:
                 self.action_error = error
         # the button was disabled while it worked, and may be gone: the focus stays here
         button = vm is None or vm.video_draft.can_retry
         yield rx.call_script(follow_focus_script(VIDEO_RETRY_ID if button else VIDEO_NOTICE_ID))
+        # m-25419928: every tap is answered, also the one that moves nothing
+        if vm is not None and not error:
+            if said := retry_response(vm.video_draft, getattr(vm, "final_retry", "")):
+                yield getattr(rx.toast, said[0])(said[1])
         if rendering:
             yield CreativeState.poll_final
+
+    @rx.event
+    def final_wait_heartbeat(self) -> list[rx.event.EventSpec]:
+        """The piece's page, its final being made, is still on screen (every
+        `REEL_WAIT_HEARTBEAT_MS`): keeps the watch alive, and restarts one that stopped
+        while the connection was lost."""
+        self._final_seen_at = time.time()
+        if self.draft is None or not self._starts_final_poll(self.draft):
+            return []
+        return [CreativeState.poll_final]
 
     @rx.event(background=True)
     async def poll_final(self) -> AsyncIterator[rx.event.EventSpec]:
@@ -21923,6 +22289,10 @@ class CreativeState(StyleGate, rx.State):
         yield GenerationState.refresh
         async with self:
             polling_id = self._final_polling_id
+            if polling_id:  # this loop takes over: an older one of the same piece stops
+                self._final_poll_token = fresh_mark()
+                self._final_seen_at = time.time()
+            token = self._final_poll_token
             shown = (
                 self.draft.video_draft
                 if self.draft is not None and self.draft.draft_id == polling_id
@@ -21937,26 +22307,42 @@ class CreativeState(StyleGate, rx.State):
                 self._final_polling_id = ""
             return
         tenant_id, _, _ = ids
+
+        def mine() -> bool:
+            # caller holds the lock
+            return self._final_poll_token == token and self._final_poll_on_screen(polling_id)
+
         started = time.monotonic()
+        recovered = False
         try:
             while True:
                 clip = shown is not None and shown.clip_final
-                slow = clip and time.monotonic() - started >= _FINAL_POLL_BUDGET_SECONDS
+                # m-25419928: a recovery takes up to a day; once seen, watched to its end
+                recovered = recovered or (shown is not None and shown.recovering)
+                long = clip or recovered
+                slow = long and time.monotonic() - started >= _FINAL_POLL_BUDGET_SECONDS
                 await asyncio.sleep(_CLIP_FINAL_POLL_SLOW_SECONDS if slow else _FINAL_POLL_SECONDS)
                 budget = _CLIP_FINAL_POLL_BUDGET_SECONDS if clip else _FINAL_POLL_BUDGET_SECONDS
+                if recovered:
+                    budget = _FINAL_RECOVERY_POLL_BUDGET_SECONDS
                 last_tick = time.monotonic() - started >= budget
                 async with self:
-                    if not self._final_poll_on_screen(polling_id):
+                    if not mine():
                         return  # another piece is on screen, or another poll took over
-                    # a Clip's long watch also stops when the owner goes elsewhere (the
-                    # piece stays loaded there); opening it again starts it again
-                    if clip and self.router.url.path.rstrip("/") != f"/drafts/{polling_id}":
+                    on_page = self.router.url.path.rstrip("/") == f"/drafts/{polling_id}"
+                    # a long watch also stops when the owner goes elsewhere (the piece
+                    # stays loaded there); opening it again starts it again
+                    if long and not on_page:
+                        return
+                    # the tab is gone (closed, offline) and the path still says the piece:
+                    # its page stopped saying it is there
+                    if on_page and time.time() - self._final_seen_at >= _REEL_CLIENT_GONE_SECONDS:
                         return
                 try:
                     if os.environ.get("QUALIFY_CREATIVE_DISPATCHER", "inline") == "queue":
                         queue = await asyncio.to_thread(draft_queue, tenant_id, draft_id)
                         async with self:
-                            if self._final_poll_on_screen(polling_id):
+                            if mine():
                                 import dataclasses
 
                                 self.draft = dataclasses.replace(self.draft, queue=queue)
@@ -21976,7 +22362,7 @@ class CreativeState(StyleGate, rx.State):
                         logger.error("final poll reload failed: %s", type(exc).__name__)
                         vm = None
                     async with self:
-                        if not self._final_poll_on_screen(polling_id):
+                        if not mine():
                             return
                         if vm is not None:
                             self._refresh_video(vm)
@@ -21995,7 +22381,7 @@ class CreativeState(StyleGate, rx.State):
                     # (m-24842978), and offers «Elegir día y hora» only then
                     ready, note = await self._schedule_readiness(tenant_id, polling_id)
                     async with self:
-                        if not self._final_poll_on_screen(polling_id):
+                        if not mine():
                             return
                         self.approved_ready = ready
                         self.approved_note = note
@@ -22003,13 +22389,13 @@ class CreativeState(StyleGate, rx.State):
                 elif step == FINAL_POLL_FAILED:
                     yield rx.toast.error(
                         video.note
-                        if video.clip_final
+                        if video.clip_final or not video.can_retry
                         else "No pudimos generar el video final. Puedes reintentarlo."
                     )
                 return
         finally:
             async with self:
-                if self._final_polling_id == polling_id:
+                if self._final_polling_id == polling_id and self._final_poll_token == token:
                     self._final_polling_id = ""
 
     @rx.event

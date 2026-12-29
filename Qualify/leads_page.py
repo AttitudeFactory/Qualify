@@ -40,10 +40,11 @@ from .ui import (
     tag,
 )
 from .ui import tokens as T
-from .ui.layout import RESPOND_ROUTE
 
 #: N12: every tap target on this screen is at least this tall.
 _TARGET = "44px"
+_FORMS_LABEL = "Ver formularios de anuncios"
+_FORMS_HREF = "/promotions/forms"
 
 
 def _status(lead: LeadVM) -> rx.Component:
@@ -207,13 +208,14 @@ def _empty_state() -> rx.Component:
             "user-plus",
             EMPTY_TITLE,
             EMPTY_NO_LINK,
-            # N8 (m-24842961): meanwhile, the people already writing to the business.
+            # N8 (m-24842961): where a form is made. This tab is already «Por responder»
+            # (m-25418623).
             action=button_link(
-                "Ir a Por responder",
+                _FORMS_LABEL,
                 variant="soft",
                 size="3",
                 min_height=_TARGET,
-                href=RESPOND_ROUTE,
+                href=_FORMS_HREF,
             ),
             card=True,
         ),
@@ -237,10 +239,11 @@ def leads_tab() -> rx.Component:
     page's description as the tab's opening line."""
     return rx.vstack(
         rx.text(INTRO, size="2", color=T.TEXT_MUTED),
-        rx.link(
-            "Ver formularios de anuncios",
-            href="/promotions/forms",
-            min_height=_TARGET,
+        # The empty state without a form link already has this as its button.
+        rx.cond(
+            LeadsState.show_empty_state & ~LeadsState.has_form_link,
+            rx.fragment(),
+            rx.link(_FORMS_LABEL, href=_FORMS_HREF, min_height=_TARGET),
         ),
         _body(),
         spacing="3",

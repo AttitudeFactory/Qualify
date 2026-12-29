@@ -45,6 +45,7 @@ from qualify_api.planner.recurrence import (
     weekly_days_on,
 )
 
+from .brand_answers_vm import lowercase_without_accents
 from .creative_vm import (
     CONTENT_TYPE_LABELS,
     FINAL_PREPARING_LABEL,
@@ -520,50 +521,242 @@ def waiting_copy(
 # Palette keys a planning tag may use (migration 0025). They are Radix scale names.
 TAG_COLORS: tuple[str, ...] = ("teal", "blue", "violet", "pink", "amber", "green", "orange", "gray")
 
-_TZ_REGIONS = (
-    "Africa/",
-    "America/",
-    "Antarctica/",
-    "Asia/",
-    "Atlantic/",
-    "Australia/",
-    "Europe/",
-    "Indian/",
-    "Pacific/",
-)
-# Spanish names for the zones this product's customers actually use; everything else
-# shows the IANA city with underscores as spaces.
+# The Spanish city name of every zone the picker offers (m-25434926): the zone.tab
+# zones of the countries in `_COUNTRY_ES`, plus UTC. Reviewed by eye, all of them.
 _TZ_CITY_ES: dict[str, str] = {
-    "America/Bogota": "Bogotá",
-    "America/Caracas": "Caracas",
-    "America/Mexico_City": "Ciudad de México",
-    "America/Lima": "Lima",
-    "America/Guayaquil": "Guayaquil",
-    "America/Panama": "Panamá",
-    "America/Santiago": "Santiago de Chile",
+    # AR
     "America/Argentina/Buenos_Aires": "Buenos Aires",
+    "America/Argentina/Cordoba": "Córdoba",
+    "America/Argentina/Salta": "Salta",
+    "America/Argentina/Jujuy": "Jujuy",
+    "America/Argentina/Tucuman": "Tucumán",
+    "America/Argentina/Catamarca": "Catamarca",
+    "America/Argentina/La_Rioja": "La Rioja",
+    "America/Argentina/San_Juan": "San Juan",
+    "America/Argentina/Mendoza": "Mendoza",
+    "America/Argentina/San_Luis": "San Luis",
+    "America/Argentina/Rio_Gallegos": "Río Gallegos",
+    "America/Argentina/Ushuaia": "Ushuaia",
+    # AW
+    "America/Aruba": "Oranjestad",
+    # BE
+    "Europe/Brussels": "Bruselas",
+    # BO
+    "America/La_Paz": "La Paz",
+    # BQ
+    "America/Kralendijk": "Kralendijk",
+    # BR
+    "America/Noronha": "Fernando de Noronha",
+    "America/Belem": "Belém",
+    "America/Fortaleza": "Fortaleza",
+    "America/Recife": "Recife",
+    "America/Araguaina": "Araguaína",
+    "America/Maceio": "Maceió",
+    "America/Bahia": "Salvador de Bahía",
     "America/Sao_Paulo": "São Paulo",
-    "America/Santo_Domingo": "Santo Domingo",
+    "America/Campo_Grande": "Campo Grande",
+    "America/Cuiaba": "Cuiabá",
+    "America/Santarem": "Santarém",
+    "America/Porto_Velho": "Porto Velho",
+    "America/Boa_Vista": "Boa Vista",
+    "America/Manaus": "Manaos",
+    "America/Eirunepe": "Eirunepé",
+    "America/Rio_Branco": "Río Branco",
+    # CA
+    "America/St_Johns": "San Juan de Terranova",
+    "America/Halifax": "Halifax",
+    "America/Glace_Bay": "Glace Bay",
+    "America/Moncton": "Moncton",
+    "America/Goose_Bay": "Goose Bay",
+    "America/Blanc-Sablon": "Blanc-Sablon",
+    "America/Toronto": "Toronto",
+    "America/Iqaluit": "Iqaluit",
+    "America/Atikokan": "Atikokan",
+    "America/Winnipeg": "Winnipeg",
+    "America/Resolute": "Resolute",
+    "America/Rankin_Inlet": "Rankin Inlet",
+    "America/Regina": "Regina",
+    "America/Swift_Current": "Swift Current",
+    "America/Edmonton": "Edmonton",
+    "America/Cambridge_Bay": "Cambridge Bay",
+    "America/Inuvik": "Inuvik",
+    "America/Vancouver": "Vancouver",
+    "America/Creston": "Creston",
+    "America/Dawson_Creek": "Dawson Creek",
+    "America/Fort_Nelson": "Fort Nelson",
+    "America/Whitehorse": "Whitehorse",
+    "America/Dawson": "Dawson",
+    # CH
+    "Europe/Zurich": "Zúrich",
+    # CL
+    "America/Santiago": "Santiago de Chile",
+    "America/Coyhaique": "Coyhaique",
+    "America/Punta_Arenas": "Punta Arenas",
+    "Pacific/Easter": "Isla de Pascua",
+    # CO
+    "America/Bogota": "Bogotá",
+    # CR
+    "America/Costa_Rica": "San José",
+    # CU
     "America/Havana": "La Habana",
-    "America/New_York": "Nueva York",
-    "America/Los_Angeles": "Los Ángeles",
+    # CW
+    "America/Curacao": "Willemstad",
+    # DE
+    "Europe/Berlin": "Berlín",
+    "Europe/Busingen": "Büsingen",
+    # DO
+    "America/Santo_Domingo": "Santo Domingo",
+    # EC
+    "America/Guayaquil": "Guayaquil",
+    "Pacific/Galapagos": "Galápagos",
+    # ES
     "Europe/Madrid": "Madrid",
+    "Africa/Ceuta": "Ceuta",
+    "Atlantic/Canary": "Canarias",
+    # FR
+    "Europe/Paris": "París",
+    # GB
     "Europe/London": "Londres",
+    # GT
+    "America/Guatemala": "Ciudad de Guatemala",
+    # HN
+    "America/Tegucigalpa": "Tegucigalpa",
+    # IT
+    "Europe/Rome": "Roma",
+    # MX
+    "America/Mexico_City": "Ciudad de México",
+    "America/Cancun": "Cancún",
+    "America/Merida": "Mérida",
+    "America/Monterrey": "Monterrey",
+    "America/Matamoros": "Matamoros",
+    "America/Chihuahua": "Chihuahua",
+    "America/Ciudad_Juarez": "Ciudad Juárez",
+    "America/Ojinaga": "Ojinaga",
+    "America/Mazatlan": "Mazatlán",
+    "America/Bahia_Banderas": "Bahía de Banderas",
+    "America/Hermosillo": "Hermosillo",
+    "America/Tijuana": "Tijuana",
+    # NI
+    "America/Managua": "Managua",
+    # NL
+    "Europe/Amsterdam": "Ámsterdam",
+    # PA
+    "America/Panama": "Panamá",
+    # PE
+    "America/Lima": "Lima",
+    # PR
+    "America/Puerto_Rico": "San Juan, Puerto Rico",
+    # PT
+    "Europe/Lisbon": "Lisboa",
+    "Atlantic/Madeira": "Madeira",
+    "Atlantic/Azores": "Azores",
+    # PY
+    "America/Asuncion": "Asunción",
+    # SV
+    "America/El_Salvador": "San Salvador",
+    # TT
+    "America/Port_of_Spain": "Puerto España",
+    # US
+    "America/New_York": "Nueva York",
+    "America/Detroit": "Detroit",
+    "America/Kentucky/Louisville": "Louisville",
+    "America/Kentucky/Monticello": "Monticello, Kentucky",
+    "America/Indiana/Indianapolis": "Indianápolis",
+    "America/Indiana/Vincennes": "Vincennes, Indiana",
+    "America/Indiana/Winamac": "Winamac, Indiana",
+    "America/Indiana/Marengo": "Marengo, Indiana",
+    "America/Indiana/Petersburg": "Petersburg, Indiana",
+    "America/Indiana/Vevay": "Vevay, Indiana",
+    "America/Chicago": "Chicago",
+    "America/Indiana/Tell_City": "Tell City, Indiana",
+    "America/Indiana/Knox": "Knox, Indiana",
+    "America/Menominee": "Menominee",
+    "America/North_Dakota/Center": "Center, Dakota del Norte",
+    "America/North_Dakota/New_Salem": "New Salem, Dakota del Norte",
+    "America/North_Dakota/Beulah": "Beulah, Dakota del Norte",
+    "America/Denver": "Denver",
+    "America/Boise": "Boise",
+    "America/Phoenix": "Phoenix",
+    "America/Los_Angeles": "Los Ángeles",
+    "America/Anchorage": "Anchorage",
+    "America/Juneau": "Juneau",
+    "America/Sitka": "Sitka",
+    "America/Metlakatla": "Metlakatla",
+    "America/Yakutat": "Yakutat",
+    "America/Nome": "Nome",
+    "America/Adak": "Adak",
+    "Pacific/Honolulu": "Honolulu",
+    # UY
+    "America/Montevideo": "Montevideo",
+    # VE
+    "America/Caracas": "Caracas",
     "UTC": "UTC",
 }
 
 
-# Spanish country names for the markets this product serves; any other country keeps the
-# English name from the tz database's own iso3166.tab.
+# Old names (tz database links) a session or a business may still have saved, by the
+# zone they stand for. They are not offered; they read as that zone.
+_TZ_LINKS: dict[str, str] = {
+    "America/Argentina/Buenos_Aires": "America/Buenos_Aires",
+    "America/Argentina/Catamarca": "America/Catamarca America/Argentina/ComodRivadavia",
+    "America/Argentina/Cordoba": "America/Cordoba America/Rosario",
+    "America/Argentina/Jujuy": "America/Jujuy",
+    "America/Argentina/Mendoza": "America/Mendoza",
+    "America/Indiana/Indianapolis": "America/Indianapolis America/Fort_Wayne US/East-Indiana",
+    "America/Indiana/Knox": "America/Knox_IN US/Indiana-Starke",
+    "America/Kentucky/Louisville": "America/Louisville",
+    "America/New_York": "US/Eastern",
+    "America/Detroit": "US/Michigan",
+    "America/Chicago": "US/Central",
+    "America/Denver": "America/Shiprock US/Mountain Navajo",
+    "America/Phoenix": "US/Arizona",
+    "America/Los_Angeles": "US/Pacific",
+    "America/Anchorage": "US/Alaska",
+    "America/Adak": "America/Atka US/Aleutian",
+    "Pacific/Honolulu": "Pacific/Johnston US/Hawaii",
+    "America/Toronto": "America/Montreal America/Nipigon America/Thunder_Bay Canada/Eastern",
+    "America/Winnipeg": "America/Rainy_River Canada/Central",
+    "America/Edmonton": "America/Yellowknife Canada/Mountain",
+    "America/Iqaluit": "America/Pangnirtung",
+    "America/Halifax": "Canada/Atlantic",
+    "America/St_Johns": "Canada/Newfoundland",
+    "America/Vancouver": "Canada/Pacific",
+    "America/Regina": "Canada/Saskatchewan",
+    "America/Whitehorse": "Canada/Yukon",
+    "America/Tijuana": "America/Ensenada America/Santa_Isabel Mexico/BajaNorte",
+    "America/Mazatlan": "Mexico/BajaSur",
+    "America/Mexico_City": "Mexico/General",
+    "America/Rio_Branco": "America/Porto_Acre Brazil/Acre",
+    "America/Sao_Paulo": "Brazil/East",
+    "America/Manaus": "Brazil/West",
+    "America/Noronha": "Brazil/DeNoronha",
+    "America/Santiago": "Chile/Continental",
+    "Pacific/Easter": "Chile/EasterIsland",
+    "America/Havana": "Cuba",
+    "Europe/London": "Europe/Belfast GB",
+    "Europe/Lisbon": "Portugal",
+    "UTC": "Etc/UTC Etc/UCT Etc/Universal Etc/Zulu UCT Universal Zulu",
+}
+_TZ_ALIASES: dict[str, str] = {
+    old: zone for zone, links in _TZ_LINKS.items() for old in links.split()
+}
+
+
+# The countries whose zones the picker offers, by ISO code.
 _COUNTRY_ES: dict[str, str] = {
     "AR": "Argentina",
+    "AW": "Aruba",
+    "BE": "Bélgica",
     "BO": "Bolivia",
+    "BQ": "Caribe Neerlandés",
     "BR": "Brasil",
     "CA": "Canadá",
+    "CH": "Suiza",
     "CL": "Chile",
     "CO": "Colombia",
     "CR": "Costa Rica",
     "CU": "Cuba",
+    "CW": "Curazao",
     "DE": "Alemania",
     "DO": "República Dominicana",
     "EC": "Ecuador",
@@ -575,12 +768,14 @@ _COUNTRY_ES: dict[str, str] = {
     "IT": "Italia",
     "MX": "México",
     "NI": "Nicaragua",
+    "NL": "Países Bajos",
     "PA": "Panamá",
     "PE": "Perú",
     "PR": "Puerto Rico",
     "PT": "Portugal",
     "PY": "Paraguay",
     "SV": "El Salvador",
+    "TT": "Trinidad y Tobago",
     "US": "Estados Unidos",
     "UY": "Uruguay",
     "VE": "Venezuela",
@@ -599,18 +794,13 @@ def _tz_table(name: str) -> str:
 
 @lru_cache(maxsize=1)
 def zone_countries() -> dict[str, str]:
-    """IANA zone → country name (Spanish where we have it), from zone.tab + iso3166.tab."""
-    names: dict[str, str] = {}
-    for line in _tz_table("iso3166.tab").splitlines():
-        if line and not line.startswith("#"):
-            code, _, country = line.partition("\t")
-            names[code] = _COUNTRY_ES.get(code, country.strip())
+    """IANA zone → Spanish country name, for the zone.tab zones of `_COUNTRY_ES`."""
     zones: dict[str, str] = {}
     for line in _tz_table("zone.tab").splitlines():
         if line and not line.startswith("#"):
             parts = line.split("\t")
-            if len(parts) >= 3:
-                zones[parts[2].strip()] = names.get(parts[0], parts[0])
+            if len(parts) >= 3 and parts[0] in _COUNTRY_ES:
+                zones[parts[2].strip()] = _COUNTRY_ES[parts[0]]
     return zones
 
 
@@ -642,13 +832,24 @@ def auto_publish_state(*, worker_covers_tenant: bool, has_active_connection: boo
 CALENDAR_DEFAULT_TZ = "America/Caracas"
 
 
+def canonical_tz(name: str) -> str:
+    """The zone an old name stands for («America/Buenos_Aires»); any other, itself."""
+    return _TZ_ALIASES.get(name, name)
+
+
 def tz_city(name: str) -> str:
-    return _TZ_CITY_ES.get(name, name.rsplit("/", 1)[-1].replace("_", " "))
+    """The Spanish city name of a zone, "" when there is none."""
+    zone = canonical_tz(name)
+    city = _TZ_CITY_ES.get(zone, "")
+    if not city and zone in zone_countries():  # a zone newer than the list above
+        city = zone.rsplit("/", 1)[-1].replace("_", " ")
+    return city
 
 
 def tz_offset(name: str, at: datetime) -> int:
     """UTC offset of zone `name` at instant `at`, in minutes."""
-    offset = at.astimezone(ZoneInfo(name)).utcoffset()
+    # a server's tz database may lack the old names: ask for the zone they point at
+    offset = at.astimezone(ZoneInfo(canonical_tz(name))).utcoffset()
     return int(offset.total_seconds() // 60) if offset is not None else 0
 
 
@@ -664,27 +865,31 @@ class TzOptionVM:
     city: str
     country: str  # "" for UTC and a few oceanic zones
     offset_label: str  # "GMT-5:00"
-    search: str  # lowercase haystack for the picker's filter
+    search: str  # lowercase, unaccented haystack for the picker's filter
 
 
 def tz_option(name: str, at: datetime) -> TzOptionVM:
-    city = tz_city(name)
-    country = zone_countries().get(name, "")
+    country = zone_countries().get(canonical_tz(name), "")
     label = tz_offset_label(tz_offset(name, at))
+    city = tz_city(name) or label  # never the database's English name
+    if country and city.endswith(f", {country}"):
+        country = ""  # the city already says it: «San Juan, Puerto Rico»
     return TzOptionVM(
         value=name,
         city=city,
         country=country,
         offset_label=label,
-        search=f"{city} {country} {name} {label}".lower(),
+        search=lowercase_without_accents(f"{city} {country} {name} {label}"),
     )
 
 
 def timezone_options(at: datetime) -> list[TzOptionVM]:
-    """Every regional IANA zone plus UTC, west to east, then by city."""
-    names = [n for n in available_timezones() if n.startswith(_TZ_REGIONS)] + ["UTC"]
+    """The zones of the countries we name in Spanish, plus UTC, west to east, then by city.
+    Without the tz tables, the zones of `_TZ_CITY_ES`."""
+    offered = zone_countries() or _TZ_CITY_ES
+    names = set(offered) & available_timezones() | {"UTC"}
     return sorted(
-        (tz_option(n, at) for n in set(names)),
+        (tz_option(n, at) for n in names),
         key=lambda o: (tz_offset(o.value, at), o.city),
     )
 
@@ -1308,6 +1513,8 @@ class PostOptionVM:
     # expired, the card offers «Crearla otra vez».
     expiry_note: str = ""
     preview_expired: bool = False
+    #: m-25419928: its paid final was lost: only another publication gets the video.
+    final_lost: bool = False
     #: m-25406906: approved, its final failed and nothing holds it: «Descartar».
     can_discard_failed: bool = False
     # …and what «Crearla otra vez» uses, before it is pressed («Usa 1 de tus vistas
@@ -1404,6 +1611,9 @@ class EventDetailVM:
     # the "publishes in the next minute it is ready" wording, which is false until the
     # event is rescheduled. `publish_note` keeps the POST's own reason for the form.
     expired: bool = False
+    #: m-25419928: its video final is on its way or was lost — the card's words, which
+    #: replace both notes above ("" otherwise).
+    video_note: str = ""
     # Backend path (`r2_media`) of the POST's R2-only video, "" when there is none.
     video_url: str = ""
     # Pre-filled values for the reschedule form.
@@ -1496,6 +1706,7 @@ class CardInput:
     final_badge: str = ""
     final_tone: str = ""
     final_note: str = ""
+    final_lost: bool = False
     expired: bool = False  # QUA-115: `PlannedEvent.expired` — past the execution window
     output_port: str | None = None  # MP-11: `EventRecord.output_port`
     destination: str | None = None  # QUA-118 v2: `EventRecord.destination`
@@ -1579,11 +1790,17 @@ def build_card(
         from .final_review_vm import final_state
 
         badge, tone, note = final_state(
-            item.final_state, overdue=item.overdue, expired=item.expired, hour=time_label_12h(local)
+            item.final_state,
+            overdue=item.overdue,
+            expired=item.expired,
+            hour=time_label_12h(local),
+            lost=item.final_lost,
         )
         # «No salió a las…» and «Vencido» are said first
         if item.final_note and not (item.overdue or item.expired):
             badge, tone, note = item.final_badge, item.final_tone, item.final_note
+        elif item.final_lost:  # under «No salió a las…», what happened to the video
+            note = f"{note} {item.final_note}"
         ready = Readiness(badge, badge, tone, note)
     s_label, s_tone = status_label(item.status, pending=pending, expired=item.expired)
     return EventCardVM(

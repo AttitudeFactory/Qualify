@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import reflex as rx
 from qualify_creative.ad_destination import AD_CTA_LABELS
+from reflex.utils.imports import ImportVar
+from reflex.vars import VarData
 
 from . import clip_avatar_vm, clip_text_ai_vm, contact_sheet_vm
 from .campaign_provider import COLOR_LABELS, NO_CAMPAIGN
@@ -34,6 +36,7 @@ from .creative_state import (
     ACTION_ERROR_ID,
     APPROVED_NEXT_ID,
     GENERATION_STAGES,
+    REEL_WAIT_HEARTBEAT_MS,
     CreativeState,
     _scroll_field_into_view,
 )
@@ -125,6 +128,7 @@ from .ui import (
     page_body,
     page_header,
     progress_panel,
+    retry_callout,
     signal_pill,
     skeleton_rows,
     soon_badge,
@@ -1103,7 +1107,11 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
                 spacing="1",
                 width="100%",
             ),
-            _card_main_button(post, approved=approved),
+            rx.cond(
+                post.final_lost,
+                create_another_button(),
+                _card_main_button(post, approved=approved),
+            ),
         ),
         # founder 2026-11-16 (UX review): right under the main button
         _story_share(post),
@@ -2549,13 +2557,37 @@ def draft_assistant() -> rx.Component:
     )
 
 
+#: m-25434909: `/drafts/[draft_id]` as the browser has it, written as `detail_for` is
+#: (32 hex digits), or "-" for no id at all (junk, the prerender).
+_ROUTE_PIECE: rx.Var[str] = rx.Var(
+    _js_expr=(
+        '((String(draftRoute["draft_id"] ?? "").toLowerCase()'
+        '.replace(/urn:|uuid:|[{}-]/g, "").match(/^[0-9a-f]{32}$/) ?? ["-"])[0])'
+    ),
+    _var_data=VarData(
+        imports={"react-router": ImportVar(tag="useParams")},
+        hooks={"const draftRoute = useParams();": None},
+    ),
+).to(str)
+
+
+def _detail_behind() -> rx.Var[bool]:
+    """What the page's vars hold was not read for the address on the browser."""
+    return CreativeState.detail_for != _ROUTE_PIECE
+
+
+def _detail_reading() -> rx.Var[bool]:
+    """The page has nothing of its own address to draw yet."""
+    return CreativeState.detail_loading | _detail_behind()
+
+
 def _assist_shown() -> rx.Var[bool]:
     """Panel and toggle only while the owner edits a generated piece; elsewhere there is no
     help to give (§11.12-h)."""
     return (
         CreativeState.edit_mode
         & CreativeState.draft
-        & ~CreativeState.detail_loading
+        & ~_detail_reading()
         & ~CreativeState.draft.is_own_media
         & ~_is_parts_parent()
         # no editor on screen while it is made, or when it failed with nothing to review
@@ -3506,13 +3538,13 @@ def _decision_buttons() -> rx.Component:
 def _decision_foot() -> rx.Component:
     """The decision's buttons, always in view: mounted while a single piece waits for a
     decision and nothing is being edited (§11.12-h: the edit bar wins). Not after a failed
-    read: the page still holds the previous piece, and the buttons act on the address's."""
+    read: what the page holds of this piece may be out of date."""
     from .clip_made_edit_view import editing_open, redo_open  # noqa: PLC0415
 
     draft = CreativeState.draft
     read_failed = (CreativeState.detail_error != "") & ~CreativeState.poll_timed_out
     return rx.cond(
-        ~CreativeState.detail_loading & ~read_failed,
+        ~_detail_reading() & ~read_failed,
         rx.cond(
             CreativeState.draft & ~_is_parts_parent(),
             rx.cond(
@@ -3763,9 +3795,9 @@ def _is_parts_parent() -> rx.Var[bool]:
 
 
 def _parts_parent_stale() -> rx.Var[bool]:
-    """The open draft is a video by parts but the page's last read failed — another
-    business's id, a junk id, no session or a database error: `load_draft` keeps the
-    previous `draft` and says why in `detail_error`. Nothing of that video is shown
+    """The open draft is a video by parts and reading it again failed: `load_draft` keeps
+    that same piece's `draft` (another one's is dropped, m-25434909) and says why in
+    `detail_error`. Nothing of that video is shown
     then — not its parts (they would poll for a video this URL is not), not its wait
     and queue (whose «Cancelar» would act on it), not its badges. `detail_error` is
     only ever set by those reads and by the drafting poll's timeout; the timeout is the
@@ -3929,10 +3961,20 @@ def _parts_parent_made() -> rx.Component:
         # m-25016656 (Deivid, «Sí, opción A»): the whole video on top, then the parts'
         # one status line and the parts that wait for a decision (the generator keeps
         # the panel above the card: `content_generator._parts_video_result`)
+        # m-25419928: the card below says nothing of a paid final that was lost
+        rx.cond(
+            CreativeState.lost_final_note != "",
+            rx.vstack(
+                callout(CreativeState.lost_final_note, "warn"),
+                create_another_button(),
+                spacing="2",
+                width="100%",
+            ),
+        ),
         final_video_card(draft.draft_id, layout=COLUMNS),
         # founder 2026-11-26: the same phone actions as a single piece, under the video
         story_page_phone_actions(draft.draft_id),
-        part_progress_panel(draft.draft_id),
+        part_progress_panel(draft.draft_id, with_card=True),
         _parts_post_text(),
         # m-24921083 (Deivid, 2026-11-13): the reel it is inspired by, above «Campaña»
         _inspiration_card(draft.draft_id),
@@ -3978,6 +4020,19 @@ def _parts_parent_detail() -> rx.Component:
     )
 
 
+def _detail_error() -> rx.Component:
+    """Why the piece was not read, with its way out when there is one (m-25434909)."""
+    return rx.cond(
+        CreativeState.detail_way_out != "",
+        retry_callout(
+            CreativeState.detail_error,
+            CreativeState.retry_draft,
+            session_lost=CreativeState.detail_way_out == "login",
+        ),
+        _error_callout(CreativeState.detail_error),
+    )
+
+
 def draft_detail_index() -> rx.Component:
     """«Revisar publicación» (`/drafts/<id>`): a single piece's review, or — for a video
     by parts' parent (m-25016656) — its parts and «Tu video completo», as right after
@@ -3995,7 +4050,7 @@ def draft_detail_index() -> rx.Component:
         _padded(
             rx.hstack(
                 rx.cond(
-                    ~CreativeState.detail_loading,
+                    ~_detail_reading(),
                     rx.cond(
                         CreativeState.draft & ~_parts_parent_stale(),
                         rx.badge(
@@ -4008,7 +4063,7 @@ def draft_detail_index() -> rx.Component:
                 ),
                 rx.spacer(),
                 rx.cond(
-                    CreativeState.detail_loading,
+                    _detail_reading(),
                     rx.fragment(),
                     rx.cond(
                         CreativeState.draft & ~_parts_parent_stale(),
@@ -4018,15 +4073,19 @@ def draft_detail_index() -> rx.Component:
                 width="100%",
                 align="center",
             ),
-            rx.cond(CreativeState.detail_error != "", _error_callout(CreativeState.detail_error)),
             rx.cond(
-                CreativeState.action_error != "",
+                (CreativeState.detail_error != "") & ~_detail_behind(),
+                _detail_error(),
+            ),
+            rx.cond(
+                (CreativeState.action_error != "") & ~_detail_behind(),
                 # m-25381945: a failed action moves the focus here; `role="alert"` stays
                 # for when the focus is left in a field
                 callout(CreativeState.action_error, "error", id=ACTION_ERROR_ID, tab_index=-1),
             ),
             rx.cond(
-                CreativeState.detail_loading,
+                # no piece and no error: the server has not answered, or `load_draft` not begun
+                _detail_reading() | (~CreativeState.draft & (CreativeState.detail_error == "")),
                 skeleton_rows(1, height="18rem", radius=T.RADIUS_CARD),
                 rx.cond(
                     CreativeState.draft,
@@ -4036,6 +4095,15 @@ def draft_detail_index() -> rx.Component:
                         _single_piece_detail(),
                     ),
                     rx.fragment(),
+                ),
+            ),
+            # m-25419928: the watch of a final lasts while the page says it is on screen
+            rx.cond(
+                CreativeState.draft.video_draft.rendering,
+                rx.moment(
+                    interval=REEL_WAIT_HEARTBEAT_MS,
+                    on_change=lambda _tick: CreativeState.final_wait_heartbeat,
+                    display="none",
                 ),
             ),
         ),

@@ -20,6 +20,9 @@
    gray-11 measured 3.64–4.3:1 at 360 px where the lit ground shows through (m-25386971). */
 :is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-auth-stage .q-card,
 .radix-themes:is(.dark, .dark-theme) .q-auth-stage .q-card { --gray-11: var(--gray-12); }
+/* The soft link button («Crear mi marca») too: its step 11 measured 4.28:1 (m-25434917). */
+:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-auth-stage .q-card .rt-Button.rt-variant-soft,
+.radix-themes:is(.dark, .dark-theme) .q-auth-stage .q-card .rt-Button.rt-variant-soft { color: var(--accent-12); }
 
 /* The selectable local card is `ui.choice_card` now (qualify.css, "Shared primitives"). */
 

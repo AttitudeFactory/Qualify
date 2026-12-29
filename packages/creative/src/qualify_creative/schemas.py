@@ -998,6 +998,7 @@ class VideoTextLayer(BaseModel):
     #: it. Not serialized while unset, so a stored text keeps its shape (and every digest).
     suggested: bool = False
     prompt_version: str | None = Field(default=None, max_length=60)
+    model_id: str | None = Field(default=None, max_length=60)
     #: EF-05: the fade in the owner chose (`VIDEO_TEXT_FADE_MIN_S`-`VIDEO_TEXT_FADE_MAX_S`);
     #: a stored text without it reads as `VIDEO_TEXT_FADE_DEFAULT_S`. ED-13: how long its
     #: entrance and its exit take («Tarda en entrar y salir»; «Letra por letra» times its own).
@@ -1065,6 +1066,8 @@ class VideoTextLayer(BaseModel):
                 data.pop("suggested", None)
             if self.prompt_version is None:
                 data.pop("prompt_version", None)
+            if self.model_id is None:
+                data.pop("model_id", None)
         return data
 
     @property
@@ -2037,6 +2040,11 @@ class MediaInputs(BaseModel):
     avatar_rights_confirmed: bool = False
     #: The operator's own script for a video — read word for word instead of Claude's.
     own_script: str = Field(default="", max_length=SCRIPT_MAX)
+    #: m-25367364: `own_script` is a «Mejorar con IA» version as it came, with its prompt
+    #: version and model (not serialized while unset).
+    own_script_suggested: bool = False
+    own_script_prompt_version: str | None = Field(default=None, max_length=60)
+    own_script_model_id: str | None = Field(default=None, max_length=60)
     #: Avatar video (m-24828920): burn in subtitles of what the presenter says, in the
     #: brand's font and colours. The operator's choice when creating the video; off for
     #: a brief from before it existed.
@@ -2188,9 +2196,16 @@ class MediaInputs(BaseModel):
         """A brief without these marks dumps exactly as one stored before the fields."""
         data = handler(self)
         if isinstance(data, dict):
-            for name in ("owner_rebuild", "copied_from"):
+            for name in (
+                "owner_rebuild",
+                "copied_from",
+                "own_script_prompt_version",
+                "own_script_model_id",
+            ):
                 if getattr(self, name) is None:
                     data.pop(name, None)
+            if not self.own_script_suggested:
+                data.pop("own_script_suggested", None)
         return data
 
     #: m-24820842 (founder, 2026-11-02): a reel replica may put the Brand Kit's approved

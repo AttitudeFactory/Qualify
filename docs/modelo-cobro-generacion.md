@@ -46,7 +46,7 @@ duplican y cuadruplican cada cupo (D15):
 |---|---:|---|---|
 | **Creaciones** | 30 | Imágenes, carruseles, plantillas, guiones y el presentador (5/9/13/25 creaciones para 5/10/15/30 s) | Al crear; se devuelve si la generación falla |
 | **Videos** | 4 | Cada video generado con Seedance (clip, avatar de Seedance, cada diapositiva animada de un carrusel), de 5 o 10 s | **Al aprobar**, que es cuando se encarga el video final en alta calidad |
-| **Vistas previas** | 20 | Cada versión en calidad baja de un video, para decidir antes de aprobar | Al crear; no se devuelve salvo que el proveedor no haya entregado nada, o que un Clip termine fallido (con los límites de D7) |
+| **Vistas previas** | 20 | Cada versión en calidad baja de un video, para decidir antes de aprobar, y cada avatar pagado dentro de un Clip (presentador o personaje animado) | Al crear; no se devuelve salvo que el proveedor no haya entregado nada, o que un Clip termine fallido (con los límites de D7) |
 
 **La devolución va junto con el fallo.** Marcar fallida una creación (o el video final) y devolver
 lo que costó se guardan juntos o no se guardan. Así nunca queda algo fallido y cobrado, aunque el
@@ -292,6 +292,12 @@ qué evidencia.
 - **Lo que no está medido:** no hay ningún presentador en producción (`template_runs` = 0 y cero
   presentadores, medición §2); los pesos salen solo de la tabla de precios.
 - **Estado:** PR #299.
+- **Reemplazada solo para el avatar DENTRO de un Clip (2026-12-27, decidió Herwin, m-25420979):**
+  cada avatar pagado dentro de un Clip (presentador o personaje animado) gasta **1 vista previa del
+  mes y 0 creaciones** al crearse, y sus segundos de video se cuentan al aprobar el Clip (ADR 50
+  §9). Cada «Intentar de nuevo» gasta otra; se devuelve según D7. Es la condición para poder
+  encender `QUALIFY_CLIP_AVATAR_PRESENTER` y `QUALIFY_CLIP_AVATAR_ANIMATED`, que siguen apagados.
+  El «Video con avatar» suelto sigue en creaciones, con los pesos de esta decisión.
 
 ### D5 — Los videos de Seedance tienen cupo propio: 4 al mes, de hasta 10 s; un carrusel con N diapositivas animadas usa N videos (2026-10-24)
 
@@ -354,6 +360,23 @@ qué evidencia.
 - **Límites de la excepción (m-25389799):** un Clip que ya había entregado una versión conserva el
   cobro de lo que entregó (solo vuelve la vista previa de un intento que falló sin entregar video),
   y cancelar un video que está en la cola deja cobradas las vistas previas de las escenas.
+- **Avatares de un Clip (2026-12-27, decidió Herwin, m-25420979):** cada avatar pagado cuenta 1
+  vista previa al crearse (D4) y sigue las mismas reglas que las partes con IA: la devuelve el
+  intento que no entrega video; si el Clip termina fallido sin haber entregado nunca una versión,
+  vuelven las de todos sus avatares; si ya había entregado una, solo la del intento que falló sin
+  entregar. Un avatar que el Clip rechazó por largo (`clip_too_long`) sí se entregó: su vista
+  previa queda gastada mientras el Clip no falle. Sin vistas previas para todo lo que pide un
+  «Crear» (avatares y partes), se rechaza antes de escribir o pagar nada.
+- **Cancelar un Clip con avatares (m-25420979):** si en la primera creación algún avatar ya está
+  hecho o pagándose (aunque después se haya quitado), no se puede cancelar y la pantalla no ofrece
+  «Cancelar». Si ninguno se hizo ni se envió al proveedor, se puede cancelar y vuelven las vistas
+  previas de todos los avatares, una sola vez. La regla de las escenas con personaje no cambia.
+- **Quitar un avatar que nunca se envió (m-25434848):** si el dueño toca «Quitar avatar» en uno
+  que todavía esperaba su turno (su tipo se apagó) y el video del avatar nunca se pidió al
+  proveedor, vuelve su vista previa en ese momento, una sola vez, aunque el presentador y la voz
+  ya estén hechos. Si ya está tomado, pagándose o en duda, solo se quita, y vuelve únicamente si
+  ese intento falla. Un avatar ya hecho no devuelve, y las versiones anteriores entregadas siguen
+  cobradas.
 - **Quién:** fundador, 2026-10-24.
 - **Por qué hace falta:** D6 hace gratis probar desde el punto de vista del dueño; alguien tiene
   que poner el límite. Una vista previa sí le cuesta al equipo: USD 0,60 (5 s) a 1,12 (10 s)
@@ -430,6 +453,27 @@ qué evidencia.
   hipótesis: cruzar la primera factura tarea por tarea (§7).
 - **Estado:** reutilización de `raw_final` y reintentos en `main` (#304); devolución del video
   en el PR #299.
+- **Volver a cobrar lo devuelto (m-25434896, 2026-12-28).** La regla que manda: cuando un video se
+  **cierra** porque ya no se puede completar (motivo `video_incomplete`) y el dueño lo aprueba
+  otra vez, se cobran **todas sus partes una vez**, incluida una que había salido con un reintento
+  gratis antes del cierre. Sin cierre, un reintento gratis que salió bien no se recobra.
+  - Final ya hecho: se cobra la misma fila, en el mes de la nueva aprobación (el mes anterior queda
+    en cero para esa fila), y no se pide nada al proveedor.
+  - Final no hecho y pieza que espera aprobación: se cobra en una **fila nueva** (revisión nueva).
+  - Final no hecho en una parte que sigue aprobada: se cobra su misma fila. Si el proveedor ya
+    entregó y cobró la tarea y solo faltó terminarla aquí, se **retoma** ese trabajo sin pedido
+    nuevo; si no, se pide un intento nuevo. En video por partes, una parte que agotó sus 3
+    intentos recibe **solo uno más**, sin reintento gratis.
+  - Un final cancelado o en duda nunca se vuelve a enviar. En video por partes la aprobación se
+    rechaza sin cobrar; en el Clip se aprueba sin cobrar ni pedir nada y queda sin final (ya era
+    así; la salida llega en cambios posteriores).
+  - Un trabajo que sigue en camino (tomado, enviado o en cola ya enviado al proveedor) no se pide
+    otra vez: el video vuelve a esperar ese mismo trabajo y se entrega con él; si el proveedor
+    falla, sus segundos se devuelven una vez.
+  - Un trabajo en cola sin tarea del proveedor pero que **pudo haberse enviado** (envío sin
+    respuesta) cuenta como en duda. Solo se pide de nuevo el que nunca se envió.
+  - Si el mes no alcanza, no se escribe nada. Las demás devoluciones siguen como arriba. Todavía
+    nada escribe ese motivo: el cierre automático es un cambio posterior.
 
 ### D10 — Decisiones anteriores reemplazadas
 

@@ -34,7 +34,10 @@
   .q-plist-time.q-plist-time { padding-top: 0; min-width: 0; }
   .q-plist-item > .q-lift { width: 100%; }
   .q-plist-body.q-plist-body { flex-wrap: wrap; }
-  .q-plist-pills.q-plist-pills { flex-direction: row; flex-basis: 100%; align-items: center; }
+  /* m-25434923: the pills wrap to the next line, and a long one wraps its words (Radix
+     keeps a badge from shrinking, hence the max-width). */
+  .q-plist-pills.q-plist-pills { flex-direction: row; flex-wrap: wrap; flex-basis: 100%; align-items: center; }
+  .q-plist-pills .rt-Badge { max-width: 100%; white-space: normal; height: auto; }
 }
 
 /* «Por programar» (m-24842982): the panel opens by itself only from Radix's `lg`
@@ -537,6 +540,8 @@
 }
 .q-stage-top { position: absolute; top: 0.75rem; left: 0.75rem; right: 0.75rem; z-index: 2; }
 .q-stage-bottom { position: absolute; bottom: 0.8rem; left: 0; right: 0; display: flex; justify-content: center; z-index: 2; }
+/* It sits on the picture, light or dark: its soft tint goes over an opaque ground. */
+.q-stage-bottom .q-dest-badge { background: linear-gradient(var(--dest-soft), var(--dest-soft)), var(--color-panel-solid); }
 .q-detail-media {
   position: relative; z-index: 1;
   width: 11.5rem; max-width: 100%; aspect-ratio: 9 / 16;
@@ -620,6 +625,8 @@
   width: 1.3rem; height: 1.3rem; border-radius: 999px;
   color: var(--dest-ink); background: var(--dest-soft);
 }
+/* An icon alone needs 3:1, not 4.5:1: it keeps the blue that tells it from the violet story. */
+.q-dest-dot.q-dest-post svg { color: var(--blue-ink); }  /* step 11 inside an svg */
 .q-dest-seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.45rem; width: 100%; }
 .q-dest-btn {
   position: relative;
@@ -732,6 +739,31 @@
   background: linear-gradient(135deg, var(--accent-a2), transparent 55%), var(--q-card-fill);
   box-shadow: inset 0 1px 0 var(--q-card-hi);
 }
+/* m-25434926: on a phone, step «Contenido» alone gives up air so a publication is in
+   sight under the header, and its type filters stay in one row that slides sideways (the
+   `.q-reply-tools` pattern: a fade at the edge says there is more). */
+@media (max-width: 47.99em) {
+  .q-drawer-body:has(.q-content-step) { padding-top: 0.5rem; }
+  .q-drawer-body .q-assign-step:has(.q-content-step) { margin-top: 0; }
+  .q-drawer-body .q-content-step { gap: 0.5rem; }
+  .q-content-step > .q-content-head { padding-block: 0.75rem; }
+  .q-content-head .q-kind-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    /* room for the focus ring, which a scrolling box would clip */
+    margin: -4px;
+    width: calc(100% + 8px);
+    padding: 4px 2rem 4px 4px;
+    scroll-padding-inline: 4px 2rem;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
+  }
+  .q-content-head .q-kind-filters::-webkit-scrollbar { display: none; }
+  .q-content-head .q-kind-filters > * { flex-shrink: 0; }
+}
+
 .q-legend-box {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
@@ -823,6 +855,8 @@
 .q-tile > * { position: relative; z-index: 1; }
 .q-tile.q-chip-temp--cold,
 .q-gcard.q-chip-temp--cold { border-color: var(--sky-a8); }
+/* The glow lies under the tile's words, where gray-11 measured 4.16:1 (m-25434917). */
+.q-tile:is(.q-chip-temp--hot, .q-chip-temp--cold) .q-tile-body { --gray-11: var(--gray-12); }
 .q-tile.q-chip-temp--cold {
   box-shadow: inset 0 1px 0 var(--q-card-hi), 0 0 0 3px var(--sky-a4), 0 14px 30px -20px var(--sky-a9);
 }

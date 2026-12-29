@@ -62,6 +62,7 @@ from .primitives import (
     tone_badge,
 )
 from .state import FOCUS_MORE, MORE_ID, NavState
+from .steps_vm import DOCUMENT_JS
 
 LANDING_URL = "https://qualify.la"
 
@@ -893,6 +894,18 @@ def _guest_islands() -> rx.Component:
     )
 
 
+#: This page load, read in the browser (never while prerendering: see `drawer_open`).
+_PAGE_LOAD = rx.Var(_js_expr=DOCUMENT_JS, _var_type=str).guess_type()
+
+
+def drawer_open() -> rx.Var[bool]:
+    """The phone's «Más» drawer is open, and was opened on this page load. The server
+    keeps `NavState` across a reload; the comparison is made in the browser, so a loaded
+    page never shows the drawer, not even for a moment. `&` stops at a closed drawer, so
+    the prerender never reaches `window`."""
+    return NavState.mobile_open & (NavState.mobile_page_load == _PAGE_LOAD)
+
+
 def sidebar() -> rx.Component:
     return rx.el.nav(
         rx.script(_ZEN_SHORTCUT),
@@ -960,9 +973,11 @@ def sidebar() -> rx.Component:
         ],
         class_name=rx.cond(
             NavState.zen,
-            rx.cond(NavState.mobile_open, "q-sidebar q-zen q-mobile-open", "q-sidebar q-zen"),
-            rx.cond(NavState.mobile_open, "q-sidebar q-mobile-open", "q-sidebar"),
+            rx.cond(drawer_open(), "q-sidebar q-zen q-mobile-open", "q-sidebar q-zen"),
+            rx.cond(drawer_open(), "q-sidebar q-mobile-open", "q-sidebar"),
         ),
+        # What `drawer_history.DRAWER_HISTORY` watches.
+        custom_attrs={"data-mobile-open": rx.cond(drawer_open(), "true", "false")},
         display="flex",
         flex_direction="column",
         gap=T.GAP,
@@ -1221,7 +1236,11 @@ def bottom_bar_more(
         aria_expanded=rx.cond(expanded, "true", "false"),
         aria_controls=SIDEBAR_ID,
         # The real bar's «Más» has the id the drawer's × sends the focus back to.
-        **({"id": MORE_ID, "on_click": NavState.toggle_mobile_nav} if interactive else {}),
+        **(
+            {"id": MORE_ID, "on_click": NavState.toggle_mobile_nav(_PAGE_LOAD)}
+            if interactive
+            else {}
+        ),
     )
 
 
@@ -1271,7 +1290,7 @@ def _bottom_bar() -> rx.Component:
             active=on_none,
             badge=more_badge,
             aria_label=PendingState.more_aria,
-            expanded=NavState.mobile_open,
+            expanded=drawer_open(),
         )
     )
     return bottom_bar_frame(*cells)
@@ -1356,6 +1375,8 @@ if (!window.__qKeepBarStill) {
 # adds its own as the app starts. Only a listener already there can hide a pop from it.
 ASSIST_POP_HOOK = (
     "window.addEventListener('popstate', function (e) {"
+    # The «Más» drawer covers the sheet, so its entry is the one on top (m-25434921).
+    " if (window.__qMenuPop && window.__qMenuPop()) { e.stopImmediatePropagation(); return; }"
     " if (window.__qAssistPop) window.__qAssistPop(e); });"
 )
 
@@ -1586,7 +1607,7 @@ def app_shell(
     a `.q-work` box that takes the panel's place in the ground — side by side on a wide
     desktop, the sheet under the work narrower. Without it the tree is the one above.
     """
-    chrome = [rx.cond(NavState.mobile_open, _mobile_nav_backdrop()), sidebar()] if rail else []
+    chrome = [rx.cond(drawer_open(), _mobile_nav_backdrop()), sidebar()] if rail else []
     after: list[rx.Component] = [_bottom_bar()] if rail else []
     if rail:
         # m-25192045: the «new message» sound (script + «activa el sonido» notice), last.

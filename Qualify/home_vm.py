@@ -207,8 +207,8 @@ def _today(counts: HomeCounts, style_options: int = 0) -> list[TodayCardVM]:
             counts.finals_failed,
             _plural(
                 counts.finals_failed,
-                "1 video final no se pudo preparar",
-                "{n} videos finales no se pudieron preparar",
+                "Revisa 1 video final que no se pudo preparar",
+                "Revisa {n} videos finales que no se pudieron preparar",
             ),
             "/planner?revisar=videos&fallos=1",
             "triangle-alert",
