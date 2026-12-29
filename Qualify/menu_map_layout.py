@@ -132,6 +132,8 @@ def layout(shape: MapShape, direction: Direction = "LR") -> MapLayout:
     tries = []
     for n in range(3):
         graph = _graph(main, shape.links, shape.entries, shape.lanes, cap + n)
+        if graph.dense and tries:  # its crossings are not counted: it would always win
+            break
         tries.append(_place(graph, _sort(graph)))
         if graph.dense:
             break

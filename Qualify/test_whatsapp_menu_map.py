@@ -268,6 +268,19 @@ def test_after_a_lost_session_the_map_still_leaves_to_the_list(
     assert not state.advanced_open
 
 
+def test_a_close_without_atras_does_not_change_a_later_one(
+    state: WhatsAppMenuState, address: dict[str, Any]
+) -> None:
+    _go(address, MAP)
+    state.restore_flow()
+    state.leave_map(True)  # opened by its address: no «atrás» follows
+    state.set_advanced(False)
+    state.set_advanced(True)
+    _go(address, STEP_4)
+    state.restore_flow()
+    assert not state.advanced_open
+
+
 def test_the_logs_carry_the_business_and_no_words(
     state: WhatsAppMenuState, caplog: pytest.LogCaptureFixture
 ) -> None:

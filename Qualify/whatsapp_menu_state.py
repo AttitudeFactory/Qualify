@@ -1421,7 +1421,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         self.resume_pending = False
         self.publish_confirm_open = False
         self.map_open = False
-        self.map_selected = self.map_editing = ""
+        self.map_selected = self.map_editing = self._map_leaving_to = ""
         self._drop_map_data()
         self.menus = []
         self.menu = EMPTY_MENU
@@ -1978,6 +1978,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             self.guided_direction = step_direction(self.guided_step, step, self.guided_direction)
             self.guided_step = step
             self.flow_ready = True
+            self._map_leaving_to = ""
             return self._guided_settle()
         return None
 
@@ -2040,6 +2041,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
     @rx.event
     def set_advanced(self, value: bool) -> rx.event.EventSpec | None:
         """«Más opciones (avanzado)» ↔ «Volver a los 4 pasos»: same form, other view."""
+        self._map_leaving_to = ""
         if not value:
             self._leave_advanced()
         else:

@@ -293,7 +293,10 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     page.mouse.wheel(0, 200)
     page.wait_for_timeout(500)
     assert page.evaluate(_AT) == at
-    assert canvas.bounding_box()["y"] < box["y"] - 100
+    now = canvas.bounding_box()
+    assert now["y"] < box["y"] - 100
+    # The page moved under the pointer: put it back on what is in view of the map.
+    page.mouse.move(now["x"] + now["width"] / 2, now["y"] + now["height"] - 60)
     page.keyboard.down("Control")
     page.mouse.wheel(0, 200)
     page.keyboard.up("Control")
