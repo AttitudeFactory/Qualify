@@ -47,6 +47,7 @@ from .creative_provider import (
     clip_try_video,
     submit_clip_try,
 )
+from .fresh_mark import fresh_mark, mark_field
 
 logger = logging.getLogger(__name__)
 
@@ -138,11 +139,11 @@ class ClipPartTryMixin(rx.State, mixin=True):
     _clip_try_sending_token: str = ""
     #: The read under way (0 = none), and how many times the editor was left.
     _clip_try_reading: int = 0
-    _clip_try_closes: int = 0
+    _clip_try_closes: int = mark_field()
     #: «business:brand» everything above belongs to.
     _clip_try_owner: str = ""
     _clip_try_token: str = ""
-    _clip_try_reads_made: int = 0
+    _clip_try_reads_made: int = mark_field()
 
     # -- what the screen reads -------------------------------------------------------
 
@@ -318,7 +319,7 @@ class ClipPartTryMixin(rx.State, mixin=True):
     @rx.event
     def stop_clip_try(self) -> None:
         """The editor is left: the poll ends at its next tick."""
-        self._clip_try_closes += 1
+        self._clip_try_closes = fresh_mark()
         self._clip_try_token = ""
         self._clip_try_drop_orphan()
         self._clip_try_unwatch()
@@ -351,8 +352,7 @@ class ClipPartTryMixin(rx.State, mixin=True):
             if not (ai_block_vm.AI_TRY_BUILT and self._clip_ai_on() and self._clip_ai_tokens()):
                 return False
             self._clip_try_own(tenant_id, brand_id)
-            self._clip_try_reads_made += 1
-            mine = self._clip_try_reads_made
+            mine = self._clip_try_reads_made = fresh_mark()
             self._clip_try_reading = mine
         try:
             return await self._clip_try_quote(ids, mine)
@@ -502,8 +502,8 @@ class ClipPartTryMixin(rx.State, mixin=True):
         ]
 
     async def _clip_try_follow(self, closes: int) -> None:
-        """Poll the tries being made, until none is (or a stop rule). `closes`: how often
-        the editor had been left when this began — left since, nothing is watched."""
+        """Poll the tries being made, until none is (or a stop rule). `closes`: the
+        mark of the editor's last leaving when this began — left since, nothing is watched."""
         try:
             ids = await self._session_ids()
         except Exception as exc:  # noqa: BLE001 — unwatched below
