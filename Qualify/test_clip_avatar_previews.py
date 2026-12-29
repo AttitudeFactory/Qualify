@@ -289,7 +289,7 @@ def test_the_review_says_the_avatars_seconds_too() -> None:
     assert counted["later"] == "Después, al aprobar: unos 18 s de video, los de tus avatares."
 
 
-def _review(parts: int, adopted: int, avatars: int = 1) -> dict[str, str]:
+def _mixed_review(parts: int, adopted: int, avatars: int = 1) -> dict[str, str]:
     """`review_cost_lines` as the screen asks it: the avatars' line counts what «Crear»
     still makes; approval charges every part's seconds."""
     return ai_block_vm.review_cost_lines(
@@ -307,17 +307,17 @@ def _review(parts: int, adopted: int, avatars: int = 1) -> dict[str, str]:
 
 
 def test_an_adopted_try_is_not_counted_again() -> None:
-    mixed = _review(parts=2, adopted=1)  # one part tried, one not, one avatar
+    mixed = _mixed_review(parts=2, adopted=1)  # one part tried, one not, one avatar
     line = (
         "Ahora, al crear: 2 vistas previas, una por cada avatar y cada parte con IA. Te quedan 12."
     )
     assert mixed["now"] == mixed["foot"] == line
     assert mixed["not_counted"] == f"{ai_block_vm.NOT_COUNTED_LINE} {_NOT_OUT}"
-    every = _review(parts=2, adopted=2)
+    every = _mixed_review(parts=2, adopted=2)
     assert every["now"] == every["foot"] == "Usa 1 vista previa. Te quedan 12."
     assert every["not_counted"] == _NOT_OUT
     # the seconds of a tried part are still charged at approval
-    assert mixed["later"] == every["later"] == _review(parts=2, adopted=0)["later"]
+    assert mixed["later"] == every["later"] == _mixed_review(parts=2, adopted=0)["later"]
     assert vm.create_block(vm.Previews(left=2, quota=20), 1, 1) == ("", "")
 
 
