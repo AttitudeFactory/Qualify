@@ -3975,10 +3975,15 @@ def _parts_parent_made() -> rx.Component:
                 width="100%",
             ),
         ),
-        # m-25434911: the final being made, or one that failed and is ordered again here.
-        # The card says nothing of either once approved, and a lost one is said above
+        # m-25434911: the final being made, ready for the owner to confirm («Revisar video»,
+        # until confirmed) or failed and ordered again here. The card says nothing of any of
+        # them once approved, and a lost one is said above
         rx.cond(
-            (draft.video_draft.can_retry | draft.video_draft.rendering)
+            (
+                draft.video_draft.can_retry
+                | draft.video_draft.rendering
+                | draft.video_draft.can_review_final
+            )
             & (CreativeState.lost_final_note == ""),
             _video_draft_notice(),
         ),

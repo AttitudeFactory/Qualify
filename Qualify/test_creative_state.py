@@ -757,6 +757,21 @@ async def test_a_final_poll_stops_when_another_piece_takes_the_slot(monkeypatch)
     assert state._final_polling_id == piece_b
 
 
+async def test_the_end_of_a_parts_videos_wait_reads_its_card_again(monkeypatch) -> None:
+    """m-25434911: the card shows the joined video without a reload."""
+    piece = str(UUID(int=15))
+    state, _, _ = _polling(monkeypatch, piece, [_video("final_ready")])
+    ready = _final_vm(piece, "final_ready")
+    ready.kind = "shot_video"
+    monkeypatch.setattr(creative_state_module, "draft_detail", lambda t, d: ready)
+    monkeypatch.setattr(
+        creative_state_module, "load_gallery", lambda t: _gallery_with(schedulable=False)
+    )
+    events = _no_tiktok([e async for e in CreativeState.poll_final.fn(state)])
+
+    assert any("refresh" in str(e) and piece in str(e) for e in events)
+
+
 async def test_a_final_poll_stops_when_another_piece_is_opened(monkeypatch) -> None:
     """Review round 3: the operator opened a piece WITHOUT a final of its own (nothing
     took the slot): the poll for the old one stops on its next tick, says nothing on

@@ -22618,6 +22618,10 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                         # m-24945954: the final settled — the TikTok card asks the gate
                         # again, so «Enviar a TikTok» appears without a reload
                         yield _tiktok_check_final()
+                        if getattr(vm, "kind", "") == "shot_video":  # its card reads it too
+                            from .final_video_card_state import FinalVideoState  # noqa: PLC0415
+
+                            yield FinalVideoState.refresh(polling_id)
                 if step == FINAL_POLL_CONTINUE:
                     if last_tick:
                         return

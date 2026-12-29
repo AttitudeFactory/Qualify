@@ -261,6 +261,22 @@ def test_the_parent_says_the_wait_and_keeps_its_watch_alive() -> None:
     assert made.index("final_wait_heartbeat") < made.index("final_video_state.load")
 
 
+def test_the_parents_notice_goes_from_the_wait_to_ready_and_gone_once_confirmed() -> None:
+    """m-25434911: the three moments of a final, as the notice's condition reads them."""
+    made = _js(cp._parts_parent_made())
+    assert "video_draft_rx_state_?.can_review_final" in made
+    assert "revisar=videos&pieza=" in made
+    shown = [
+        video.can_retry or video.rendering or video.can_review_final
+        for video in (
+            video_draft_vm("rendering", None, approved=True),
+            video_draft_vm("final_ready", None, approved=True),
+            video_draft_vm("final", None, approved=True),
+        )
+    ]
+    assert shown == [True, True, False]
+
+
 def test_the_parent_offers_the_retry_above_its_card() -> None:
     made = _js(cp._parts_parent_made())
     button = _at("Intentar de nuevo", made)
