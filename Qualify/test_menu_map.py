@@ -127,19 +127,6 @@ def test_off_computes_and_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None
     assert vm.map_draft(form, route, lines) is None
 
 
-def test_no_screen_imports_the_map_yet() -> None:
-    """While no screen imports it, nothing of the map runs, travels or downloads.
-    m-25434828 leaves it unmounted; the story that shows it replaces this test."""
-    imports = re.compile(r"^\s*(from|import)\b.*\bmenu_map", re.MULTILINE)
-    found = [
-        path.name
-        for path in Path(__file__).parent.rglob("*.py")
-        if not path.name.startswith(("test_", "menu_map", "tmp_"))
-        and imports.search(path.read_text(encoding="utf-8"))
-    ]
-    assert found == []
-
-
 def test_the_eight_kinds_fill_a_card_in_the_lane_of_who_acts() -> None:
     drawn = _draft(
         _form(
@@ -179,11 +166,10 @@ def test_words_and_notes_are_the_ones_of_the_list() -> None:
         text = drawn.texts[node.node_id]
         assert text["ending"] == line.ending
         assert [n for n in text["notes"] if n != LOOSE_STEP] == line.notes
-        # The list's words, with each step name in quotes.
-        assert re.sub("[«»]", "", text["returns"]) == line.returns
-    assert drawn.texts["b"]["returns"] == "Vuelve a «Saludo»"
+        assert text["returns"] == line.returns
+    assert drawn.texts["b"]["returns"] == "Vuelve a Saludo"
     assert drawn.texts["b"]["options"] == [
-        {"label": "Después", "to": "Vuelve a «Saludo»", "line": False}
+        {"label": "Después", "to": "Vuelve a Saludo", "line": False}
     ]
     assert drawn.texts["x"]["notes"][0] == LOOSE_STEP
 
@@ -191,7 +177,7 @@ def test_words_and_notes_are_the_ones_of_the_list() -> None:
 def test_a_text_that_only_goes_back_says_it_once() -> None:
     drawn = _draft(_form(_buttons("a", "b", title="Saludo"), _node(KIND_TEXT, "b", next="a")))
     assert drawn.texts["b"]["options"] == []
-    assert drawn.texts["b"]["returns"] == "Vuelve a «Saludo»"
+    assert drawn.texts["b"]["returns"] == "Vuelve a Saludo"
     assert [(e.source, e.target) for e in drawn.shape.links] == [("a", "b")]
 
 
@@ -227,10 +213,10 @@ def test_each_line_leaves_from_its_option_and_the_hidden_ones_from_y_n_mas() -> 
     links = [(e.source, e.row, e.target) for e in drawn.shape.links]
     assert links == [("a", 0, "b"), ("a", 1, "c"), ("a", 3, "b"), ("a", 3, "c")]
     assert drawn.texts["a"]["options"] == [
-        {"label": "Opción 0", "to": "Lleva a «Persona»", "line": True},
-        {"label": "Opción 1", "to": "Lleva a «Otra»", "line": True},
-        {"label": "Opción 2", "to": "Vuelve a «Saludo»", "line": False},
-        {"label": "y 3 más", "to": "Lleva a «Persona», «Otra»", "line": True},
+        {"label": "Opción 0", "to": "Lleva a Persona", "line": True},
+        {"label": "Opción 1", "to": "Lleva a Otra", "line": True},
+        {"label": "Opción 2", "to": "Vuelve a Saludo", "line": False},
+        {"label": "y 3 más", "to": "Lleva a Persona, Otra", "line": True},
     ]
     picture = vm.map_picture(drawn.shape)
     assert len({e["id"] for e in picture["edges"]}) == len(picture["edges"])
@@ -273,7 +259,7 @@ def test_loose_steps_go_below_and_draw_no_line_into_the_menu() -> None:
     links = [(e.source, e.target) for e in drawn.shape.links]
     assert links == [("a", "b"), ("b", "c"), ("x", "y")]
     options = [(o["to"], o["line"]) for o in drawn.texts["x"]["options"]]
-    assert options[:2] == [("Lleva a «Saludo»", False), ("Lleva a «Persona»", False)]
+    assert options[:2] == [("Lleva a Saludo", False), ("Lleva a Persona", False)]
     assert options[2][1]
     assert drawn.texts["x"]["loose"] == vm.LOOSE_SHORT
     picture = vm.map_picture(drawn.shape)
@@ -455,3 +441,19 @@ def test_sixty_steps_are_ready_in_reasonable_time() -> None:
     started = time.perf_counter()
     vm.map_picture(_draft(_tree(60)).shape)
     assert time.perf_counter() - started < 5
+
+
+@pytest.mark.parametrize(
+    ("errors", "paused", "live", "seen", "said"),
+    [
+        (True, True, "3", True, (vm.SAVE_NEEDS_FIX, "error")),
+        (False, True, "3", True, (vm.PAUSED_HELP, "warn")),
+        (False, False, "", False, (vm.LINE_NOTHING_LIVE, "info")),
+        (False, False, "3", False, (vm.LINE_OLDER_LIVE.format(n="3"), "info")),
+        (False, False, "3", True, (vm.LINE_SEEN, "ok")),
+    ],
+)
+def test_the_fixed_line_says_the_first_that_holds(
+    errors: bool, paused: bool, live: str, seen: bool, said: tuple[str, str]
+) -> None:
+    assert vm.live_line(errors=errors, paused=paused, live_number=live, seen=seen) == said

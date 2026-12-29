@@ -39,6 +39,8 @@ from .whatsapp_menu_vm import (
     KIND_ORDER_SUMMARY,
     KIND_PRODUCTS,
     KIND_TEXT,
+    PAUSED_HELP,
+    SAVE_NEEDS_FIX,
     MenuForm,
     NodeForm,
     _node_payload,
@@ -55,6 +57,13 @@ MORE_OPTIONS: Final = "y {n} más"
 LOOSE_SHORT: Final = "Nadie llega aquí"
 NOTICE_ERROR: Final = "Revisar"
 NOTICE_PENDING: Final = "Falta completar"
+
+#: The fixed line above the map: the first that holds (`live_line`).
+LINE_OLDER_LIVE: Final = (
+    "Tus clientes siguen viendo la versión {n}. Publica para que vean tus cambios."
+)
+LINE_NOTHING_LIVE: Final = "Tus clientes todavía no ven este menú."
+LINE_SEEN: Final = "Esto es lo que ven tus clientes."
 
 OPTIONS_SHOWN: Final = 3
 TEXT_SHOWN: Final = 90  # what fits in the two lines of the card
@@ -84,6 +93,20 @@ def menu_map_mode() -> str:
     """Read on every call: the server decides at run time, never the export."""
     value = os.environ.get(MENU_MAP_SWITCH, "").strip().lower()
     return value if value in ("view", "edit") else "off"
+
+
+def live_line(*, errors: bool, paused: bool, live_number: str, seen: bool) -> tuple[str, str]:
+    """(text, tone): whether customers see what is on screen. `live_number` is the version of
+    this menu they get ("" = none); `seen`, that it is the one on screen, unchanged."""
+    if errors:
+        return SAVE_NEEDS_FIX, "error"
+    if paused:
+        return PAUSED_HELP, "warn"
+    if not live_number:
+        return LINE_NOTHING_LIVE, "info"
+    if not seen:
+        return LINE_OLDER_LIVE.format(n=live_number), "info"
+    return LINE_SEEN, "ok"
 
 
 @dataclass(frozen=True)
@@ -238,7 +261,7 @@ def _conversation_order(route: MenuRoute) -> list[str]:
 
 
 def _targets(exits: Sequence[RouteExit], names: dict[str, str]) -> list[str]:
-    return [f"«{names[t]}»" for t in dict.fromkeys(e.target for e in exits if e.target)]
+    return [names[t] for t in dict.fromkeys(e.target for e in exits if e.target)]
 
 
 def _loose_note(line: StepLines) -> list[str]:

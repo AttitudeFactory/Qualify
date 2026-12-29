@@ -20,6 +20,7 @@ import {
   CircleDashed,
   ClipboardList,
   CornerUpLeft,
+  FilePenLine,
   Flag,
   Info,
   List,
@@ -87,7 +88,7 @@ const Row = ({ icon: Icon, tone = "", children }) => (
 );
 
 const Step = memo(
-  function Step({ data: { text, down, spell }, selected, isConnectable }) {
+  function Step({ data: { text, down, spell, editing }, selected, isConnectable }) {
     const [Icon, family] = KINDS[text.kind];
     const notice = alertOf(text);
     const NoticeIcon = notice && (notice.icon ?? NOTICE_ICONS[notice.tone]);
@@ -110,7 +111,12 @@ const Step = memo(
               {text.title}
             </div>
             <div className="qm-kind">
-              {text.loose ? (
+              {editing ? (
+                <span className="qm-editing">
+                  <FilePenLine />
+                  Editando ahora
+                </span>
+              ) : text.loose ? (
                 <span className="qm-loose">
                   <TriangleAlert />
                   {text.loose}
@@ -166,7 +172,8 @@ const Step = memo(
     a.isConnectable === b.isConnectable &&
     a.data.text === b.data.text &&
     a.data.down === b.data.down &&
-    a.data.spell === b.data.spell,
+    a.data.spell === b.data.spell &&
+    a.data.editing === b.data.editing,
 );
 
 function Entry({ data: { text, down } }) {
@@ -410,7 +417,7 @@ function Groups({ picture, texts, tab, onEnter, onStay }) {
   );
 }
 
-function MenuMapView({ picture, texts: sent, patch, selected = "", onSelect, onEdit, onEntry }) {
+function MenuMapView({ picture, texts: sent, patch, selected = "", editing = "", onSelect, onEdit, onEntry }) {
   const flow = useReactFlow();
   const box = useRef(null);
   const point = useRef(() => {});
@@ -587,11 +594,12 @@ function MenuMapView({ picture, texts: sent, patch, selected = "", onSelect, onE
           "step",
           s,
           [port("target", "in", down ? -6 : PORT_IN - 5), ...out],
-          { text, spell: !few && !all && s.id !== current },
+          { text, spell: !few && !all && s.id !== current, editing: s.id === editing },
           {
             selected: s.id === current,
             ariaLabel: sentences(
               `Editar ${text.title}`,
+              s.id === editing && "Editando ahora",
               text.kindLabel !== text.title && text.kindLabel,
               text.loose,
               text.notice?.text,
@@ -610,7 +618,7 @@ function MenuMapView({ picture, texts: sent, patch, selected = "", onSelect, onE
         );
       });
     return [...entries, ...cards];
-  }, [picture, texts, current, tab, all, few, down]);
+  }, [picture, texts, current, editing, tab, all, few, down]);
 
   const edges = useMemo(() => {
     const own = (e) => e.source === current || e.target === current;

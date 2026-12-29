@@ -1,9 +1,9 @@
-"""The menu map, our only wrapper of React Flow (m-25434828, m-25434829). Not on any screen yet.
+"""The menu map, our only wrapper of React Flow (m-25434828, m-25434829).
 
 The small `menu_map.jsx` travels with the page; `menu_map_canvas.jsx` (React Flow and the
 styles) is downloaded when the component is first mounted. The npm pin is in `rxconfig.py`,
-so the lock keeps it while no screen mounts the map. Mount it only with `menu_map_vm` data,
-inside a box with a height.
+so the lock keeps it. Mount it only with `menu_map_vm` data, inside a box with a height and
+with a `key` that changes with the menu or its version.
 """
 
 from __future__ import annotations
@@ -27,7 +27,12 @@ class MenuMap(rx.Component):
     patch: rx.Var[dict[str, dict[str, Any]]]  # `changed_texts` over `texts`, while typing
     selected: rx.Var[str]  # a step id, or ""; a change made elsewhere brings it into view
 
+    editing: rx.Var[str]  # the step open in the editor, or ""
+
     # One message per finished action. Moving around, zooming and hovering send none.
     on_select: rx.EventHandler[passthrough_event_spec(str)]  # a step id
     on_edit: rx.EventHandler[passthrough_event_spec(str)]  # a step id, which is selected too
     on_entry: rx.EventHandler[passthrough_event_spec(str)]  # an entry key
+    on_fail: rx.EventHandler[rx.event.no_args_event_spec]  # its notice is on screen
+    on_ready: rx.EventHandler[rx.event.no_args_event_spec]  # drawn after a failure
+    on_narrow: rx.EventHandler[rx.event.no_args_event_spec]  # under `lg`: it is not drawn
