@@ -1172,6 +1172,11 @@ class WhatsAppChatsState(rx.State):
             self._connection_id,
             self.open_thread_id,
         )
+        if not flow_param(params, "mensaje-chat", 2):
+            # Here, with the history ack: left to `restore_flow`, chained after it, the
+            # panel's step marker wrote its address back and «atrás» took two presses.
+            self.tpl_open = False
+            self.flow_ready = False
 
     def leave_screen(self) -> None:
         """The page was left: the open chat is hidden and a tap still being checked is
@@ -2099,6 +2104,8 @@ class WhatsAppChatsState(rx.State):
             self.flow_ready = False
             self._clear_template_choice()
             self._mark_paused(thread_id, True)
+        # Left in the address, a reload reopened the panel ready to send it again.
+        yield rx.call_script(close_flow_script("mensaje-chat"))
         yield rx.toast.success(_QUEUED, duration=_TOAST_MS)
         yield WhatsAppChatsState.refresh
         yield _inbox_list_refresh()

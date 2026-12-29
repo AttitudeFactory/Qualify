@@ -391,6 +391,37 @@ def _expired_with_choice(state: WhatsAppChatsState) -> None:
     state.tpl_open = True
 
 
+async def test_an_approved_message_that_went_takes_the_panels_address_with_it(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    """Left in the address, a reload reopened the panel ready to send it a second time."""
+    world, state, _first, _ = chats
+    _expired_with_choice(state)
+    monkeypatch.setattr(world.gateway, "send_template", lambda *args: None)
+
+    events = await _drain(WhatsAppChatsState.send_template.fn(state))
+
+    assert not state.tpl_open
+    assert any("mensaje-chat" in str(event) and "history.go" in str(event) for event in events)
+
+
+@pytest.mark.parametrize("asked", [False, True])
+def test_an_address_without_the_panel_closes_it_in_the_same_update(
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID], asked: bool
+) -> None:
+    """Left to the chained restore, its step marker wrote the panel back on «atrás»."""
+    _world, state, _first, _ = chats
+    _expired_with_choice(state)
+    state.flow_ready = True
+    params = {"cuenta": str(NUMBER), "chat": state.open_thread_id}
+    if asked:
+        params |= {"flujo": "mensaje-chat", "paso": "1"}
+
+    state.follow_address(params)
+
+    assert state.tpl_open is state.flow_ready is asked
+
+
 def test_a_disconnected_number_turns_the_approved_message_off_and_back_on(
     chats: tuple[World, WhatsAppChatsState, UUID, UUID],
 ) -> None:

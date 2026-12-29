@@ -64,12 +64,15 @@ _FLOW_INSTALL_SCRIPT = r"""
       const value = mark.dataset[key];
       const valid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const id = value && valid.test(value) ? value : '';
-      if ((u.searchParams.get(key) || '') !== id) same = false;
+      // An id gained or lost on the way is the same draft; another id is another one.
+      const old = u.searchParams.get(key);
+      if (old && id && old !== id) same = false;
       if (id) u.searchParams.set(key, id); else u.searchParams.delete(key);
     }
     const target = u.pathname + u.search + u.hash;
     const current = window.location.pathname + window.location.search + window.location.hash;
     if (target === current) return;
+    if (same && n === oldStep) { window.history.replaceState(st, '', target); return; }
     if (same && Number(n) < Number(oldStep)) {
       if (st.qFlowPrevStep === n) {
        if (window.__qFlowBackTarget === target) return;

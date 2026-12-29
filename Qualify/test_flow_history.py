@@ -572,3 +572,66 @@ console.log(JSON.stringify({{pos,href:entries[pos].href}}));
         assert result["href"].startswith(href) and f"flujo={flow}&paso=2" in result["href"]
     else:
         assert result == {"pos": 0, "href": href}
+
+
+_OBJ_A = "a0000000-0000-4000-8000-000000000001"
+_OBJ_B = "b0000000-0000-4000-8000-000000000001"
+_CHAT = "/responder?tab=mensajes&cuenta=a&chat=b"
+
+
+def _walk(flow: str, steps: str) -> dict:
+    """The chat's drawer through `steps` (JS over `drawer.dataset`, `sync()`, `seen()`)."""
+    script = (
+        _HARNESS
+        + f"""
+entries[0].href={json.dumps(_CHAT)};apply();
+const code={json.dumps(_FLOW_SCRIPT)};
+const sync=()=>eval(code);
+const seen=()=>({{pos,length:entries.length,href:entries[pos].href,
+ depth:window.history.state.qFlowDepth}});
+const out={{}};
+drawer={{dataset:{{flow:{json.dumps(flow)},step:'1'}}}};sync();
+const A={json.dumps(_OBJ_A)}, B={json.dumps(_OBJ_B)};
+{steps}
+console.log(JSON.stringify(out));
+"""
+    )
+    return _node(script)
+
+
+@pytest.mark.parametrize("flow", ["mensaje-chat", "enviar"])
+def test_an_id_gained_on_the_way_is_the_same_flow_and_closes_in_one_go(flow: str) -> None:
+    """The panel that reopened after ✕: step 2 carries `objeto`, step 1 does not."""
+    out = _walk(
+        flow,
+        "drawer.dataset.step='2';drawer.dataset.objeto=A;sync();out.two=seen();"
+        + close_flow_script(flow)
+        + "out.closed=seen();",
+    )
+    assert out["two"]["depth"] == 2 and out["two"]["pos"] == 2
+    assert out["closed"] == {"pos": 0, "length": 3, "href": _CHAT}
+
+
+@pytest.mark.parametrize("kept", [True, False])
+def test_back_from_the_second_step_leaves_one_press_per_step(kept: bool) -> None:
+    """Step 1 again, with the choice still marked or not: nothing new is written over it."""
+    out = _walk(
+        "mensaje-chat",
+        "drawer.dataset.step='2';drawer.dataset.objeto=A;sync();"
+        "window.history.back();"
+        + ("" if kept else "delete drawer.dataset.objeto;")
+        + "drawer.dataset.step='1';sync();out.one=seen();"
+        "window.history.back();out.chat=seen();",
+    )
+    assert out["one"]["pos"] == 1 and out["one"]["length"] == 3
+    assert out["one"]["depth"] == 1
+    assert out["chat"]["pos"] == 0 and out["chat"]["href"] == _CHAT
+
+
+def test_two_different_ids_still_start_a_separate_flow() -> None:
+    out = _walk(
+        "mensaje-chat",
+        "drawer.dataset.step='2';drawer.dataset.objeto=A;sync();"
+        "drawer.dataset.objeto=B;sync();out.other=seen();",
+    )
+    assert out["other"]["depth"] == 1 and out["other"]["pos"] == 3
