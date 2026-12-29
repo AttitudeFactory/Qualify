@@ -160,6 +160,7 @@ def test_back_goes_from_the_editor_to_the_map_and_to_step_4(
     state.restore_flow()
     assert state.map_shown and not state.map_editing
     _go(address, STEP_4)
+    state.flow_ready = False  # `prepare_flow_address`, on every «atrás»
     state.restore_flow()
     assert not state.map_open and not state.advanced_open and state.guided_step == 4
     state.set_advanced(True)
@@ -176,9 +177,13 @@ def test_back_to_the_list_keeps_the_unsaved_change(
     state.map_edit(_ids(state)[1])
     state.set_node_field("body", "Sin guardar")
     _go(address, origin)
+    state.flow_ready = False
     state.restore_flow()
     assert state.advanced_open and not state.map_open
     assert state.dirty and state.nodes[1].body == "Sin guardar"
+    state.open_map(ORIGIN_LIST)
+    state.restore_flow()  # the second one of the same «atrás», late
+    assert state.map_shown
 
 
 def test_the_last_view_of_the_steps_is_remembered(
