@@ -1529,7 +1529,7 @@ def _line(text: rx.Var[str], *, warn: bool = False, back: bool = False) -> rx.Co
             rx.text.span("↩ ", aria_hidden="true") if back else rx.fragment(),
             text,
             size="1",
-            color=rx.color("amber", 11) if warn else T.TEXT_MUTED,
+            color=T.tone_color("warn", 11) if warn else T.TEXT_MUTED,
             text_align="left",
             overflow_wrap="anywhere",
         ),
