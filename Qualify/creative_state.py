@@ -29,6 +29,7 @@ import re
 import time
 import urllib.parse
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextlib import nullcontext
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,7 @@ from uuid import UUID, uuid4
 
 import reflex as rx
 from pydantic import ValidationError
+from qualify_api.auth import NotAMember
 from qualify_api.catalog.read import price_label
 from qualify_api.catalog.service import CatalogError, UnknownProduct
 from qualify_api.creative.brand_references import BrandReferenceError
@@ -150,6 +152,7 @@ from . import (
     upload_preview_state,
 )
 from . import editor_preview_contract as editor_contract
+from .acting import acting_session
 from .ask_more_vm import PREVIEWS as EXHAUSTED_PREVIEWS
 from .ask_more_vm import VIDEOS as EXHAUSTED_VIDEOS
 from .ask_more_vm import exhausted_kind, exhausted_text
@@ -4199,6 +4202,12 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         if user_id is None:
             return None
         return tenant_id, brand_id, user_id
+
+    async def _approval_login(self) -> tuple[UUID | None, str]:
+        """The pre-login draft's business, if any, and the session's login, read together."""
+        async with self:
+            auth = await self.get_state(AuthState)
+            return tenant_uuid(auth.guest_tenant_id), auth._auth_user_id
 
     async def _edit_login_context(self) -> tuple[str, str, str]:
         """Read identity under the caller's state lock; never acquire a nested lock."""
@@ -21984,28 +21993,35 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                 self.action_error = _NO_SESSION
             return
         tenant_id, _, user_id = ids
+        guest_tenant_id, login = await self._approval_login()
         # m-25017288: what is on screen goes with the approval
         seen = draft.images_seen
         try:
-            if draft.viewing_previous_version:
-                vm = await asyncio.to_thread(
-                    approve_draft_version,
-                    tenant_id,
-                    draft_uuid,
-                    UUID(variant.variant_id),
-                    user_id,
-                    UUID(draft.viewed_version_id),
-                    seen,
-                )
-            else:
-                vm = await asyncio.to_thread(
-                    approve_draft,
-                    tenant_id,
-                    draft_uuid,
-                    UUID(variant.variant_id),
-                    user_id,
-                    seen,
-                )
+            # a guest draft has no login to check
+            with acting_session(login) if tenant_id != guest_tenant_id else nullcontext():
+                if draft.viewing_previous_version:
+                    vm = await asyncio.to_thread(
+                        approve_draft_version,
+                        tenant_id,
+                        draft_uuid,
+                        UUID(variant.variant_id),
+                        user_id,
+                        UUID(draft.viewed_version_id),
+                        seen,
+                    )
+                else:
+                    vm = await asyncio.to_thread(
+                        approve_draft,
+                        tenant_id,
+                        draft_uuid,
+                        UUID(variant.variant_id),
+                        user_id,
+                        seen,
+                    )
+        except NotAMember as exc:
+            async with self:
+                self.action_error = exc.message
+            return
         except ApprovalUnseen as exc:
             await self._reload_detail()  # the images as they are now, then the reason
             async with self:

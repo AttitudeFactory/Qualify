@@ -136,6 +136,7 @@ def _ways_in() -> rx.Component:
                 on_click=L.save_link,
                 disabled=L.busy | L.reading | (L.link_text == ""),
                 aria_busy=rx.cond(L.reading | L.busy, "true", "false"),
+                variant="soft",  # the filled one is the profile's «Guardar»
                 size="2",
                 min_height=T.TAP,
             ),

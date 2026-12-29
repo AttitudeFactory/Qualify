@@ -15,11 +15,14 @@ from __future__ import annotations
 import dataclasses
 import typing
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 import reflex as rx
+from qualify_api.auth import NotAMember
+from qualify_api.tenancy.acting import current_acting_login
 from qualify_api.whatsapp.client import TemplateCreateResult, TemplateInfo, WhatsAppApiError
 from qualify_api.whatsapp.templates import (
     MemoryTemplateRepository,
@@ -27,7 +30,7 @@ from qualify_api.whatsapp.templates import (
     TemplateService,
 )
 
-from . import whatsapp_tab_templates
+from . import whatsapp_tab_templates, whatsapp_templates_state
 from .whatsapp_campaigns_vm import EMPTY_TEMPLATE
 from .whatsapp_templates_provider import (
     create_template,
@@ -577,3 +580,44 @@ def test_tab_renders() -> None:
     rendered = str(component.render())
     for text in ("Ver si ya los aprobaron", "Crear un mensaje", "Enviar a aprobaci", "Paso "):
         assert text in rendered, text
+
+
+# --- m-25435800: create and delete run with the session's login marked as acting ---
+
+
+@pytest.mark.parametrize("handler", ["submit", "delete"])
+async def test_the_handler_marks_the_login_and_shows_the_refusal(
+    monkeypatch: pytest.MonkeyPatch, handler: str
+) -> None:
+    login, template_id = uuid4(), str(uuid4())
+    acting: list[UUID | None] = []
+
+    async def get_state(self: object, cls: object) -> SimpleNamespace:
+        return SimpleNamespace(
+            selected_connection_id=str(uuid4()),
+            session_tenant_id=str(uuid4()),
+            _auth_user_id=str(login),
+        )
+
+    async def refuse(*_: object) -> None:
+        acting.append(current_acting_login())
+        raise NotAMember()
+
+    monkeypatch.setattr(WhatsAppTemplatesState, "get_state", get_state)
+    monkeypatch.setattr(whatsapp_templates_state, "create_template", refuse)
+    monkeypatch.setattr(whatsapp_templates_state, "delete_template", refuse)
+    monkeypatch.setattr(whatsapp_templates_state, "validate_template_form", lambda form: "")
+    state = WhatsAppTemplatesState()
+    if handler == "submit":
+        state.step = STEP_REVIEW
+        async for _ in WhatsAppTemplatesState.submit.fn(state):
+            pass
+        assert state.form_error == NotAMember.message
+        assert not state.submitting and not state.form_done
+    else:
+        state.templates = [dataclasses.replace(EMPTY_TEMPLATE, template_id=template_id)]
+        async for _ in WhatsAppTemplatesState.delete.fn(state, template_id):
+            pass
+        assert state.banner == NotAMember.message
+        assert state.deleting_id == "" and len(state.templates) == 1
+    assert acting == [login]

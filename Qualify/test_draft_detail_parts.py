@@ -610,7 +610,11 @@ async def test_approving_on_the_videos_page_rereads_its_status(
     async def identity(self: FinalVideoState) -> tuple[UUID, UUID]:
         return card_tests.TENANT, card_tests.USER
 
+    async def login(self: FinalVideoState) -> str:
+        return fake.login
+
     monkeypatch.setattr(FinalVideoState, "_identity", identity)
+    monkeypatch.setattr(FinalVideoState, "_login", login)
     monkeypatch.setattr(card_module.provider, "read_card", fake.read_card)
     monkeypatch.setattr(card_module.provider, "approve", fake.approve)
 
@@ -633,7 +637,11 @@ async def test_a_refused_approval_rereads_nothing(monkeypatch: pytest.MonkeyPatc
     async def identity(self: FinalVideoState) -> tuple[UUID, UUID]:
         return card_tests.TENANT, card_tests.USER
 
+    async def login(self: FinalVideoState) -> str:
+        return fake.login
+
     monkeypatch.setattr(FinalVideoState, "_identity", identity)
+    monkeypatch.setattr(FinalVideoState, "_login", login)
     monkeypatch.setattr(card_module.provider, "read_card", fake.read_card)
     monkeypatch.setattr(card_module.provider, "approve", fake.approve)
     monkeypatch.setattr(FinalVideoState, "_on_piece_page", lambda self: True)

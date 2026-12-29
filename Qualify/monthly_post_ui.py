@@ -106,6 +106,7 @@ def _product_picker() -> rx.Component:
                     NO_PRODUCTS_LINK,
                     variant="soft",
                     size="3",
+                    class_name="q-tap-phone",
                     href=NO_PRODUCTS_HREF,
                 ),
                 spacing="2",

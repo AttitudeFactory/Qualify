@@ -278,6 +278,10 @@ PUBLISHED_NO_MENU: Final = (
     "«Formulario de pedido»."
 )
 PUBLISHED_ONLY: Final = "Publicamos tu formulario."
+#: The menu on screen can start using it (m-25434825).
+PUBLISHED_CONNECT: Final = (
+    "Tu formulario está listo. Ahora conéctalo a tu menú con «Usar mi formulario de pedido»."
+)
 PUBLISHED_NOT_LAST: Final = (
     "Publicamos tu formulario, pero sin lo último que cambiaste. Para que tus clientes lo vean, "
     "publícalo otra vez."

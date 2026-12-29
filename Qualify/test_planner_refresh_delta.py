@@ -165,7 +165,9 @@ class Session:
         # Reflex takes the state under the lock and hands it to a background task once released.
         token = BaseStateToken(ident=self.token, cls=PlannerState)
         async with context.modify_state(token) as root:
-            (await root.get_state(AuthState)).session_tenant_id = str(TENANT)
+            auth = await root.get_state(AuthState)
+            auth.session_tenant_id = str(TENANT)
+            auth._auth_user_id = str(TENANT)
             self.state = await root.get_state(PlannerState)
             root._clean()
         return self

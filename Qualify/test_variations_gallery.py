@@ -100,7 +100,11 @@ async def _fake_session_ids(self: VariationsState) -> tuple[UUID, UUID, UUID]:
 
 
 def _state(monkeypatch: pytest.MonkeyPatch) -> VariationsState:
+    async def login(self: VariationsState) -> str:
+        return str(_USER_ID)
+
     monkeypatch.setattr(VariationsState, "_session_ids", _fake_session_ids)
+    monkeypatch.setattr(VariationsState, "_login", login)
     monkeypatch.setattr(module, "_POLL_SECONDS", 0.0)
     return VariationsState()
 

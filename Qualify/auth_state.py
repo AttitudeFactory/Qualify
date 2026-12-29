@@ -67,10 +67,12 @@ from qualify_api.auth import (
     SignupNotAllowed,
     authorize_signup,
     change_password,
+    check_membership,
     complete_password_reset,
     default_auth_provider,
     login_throttle,
     lookup_invite,
+    membership_cache,
     memberships_for,
     open_business,
     register_business,
@@ -251,6 +253,63 @@ def _open_business_blocking(auth_user_id: str, tenant_id: str) -> ActiveBusiness
     """The fresh membership check (ADR 43 §2.1): `NotAMember` unless the login still
     has a seat in that business. Both ids come from server-side state, never the client."""
     return open_business(UUID(auth_user_id), UUID(tenant_id))
+
+
+#: How long a page load or a heartbeat waits for the membership check.
+_MEMBERSHIP_CHECK_SECONDS = 3.0
+
+
+def _check_membership_blocking(auth_user_id: str, tenant_id: str) -> None:
+    """The page-load check (ADR 43 F5, cached 60 s): `NotAMember` when the seat is gone."""
+    check_membership(UUID(auth_user_id), UUID(tenant_id))
+
+
+async def _membership_refusal(auth_user_id: str, tenant_id: str) -> str | None:
+    """None keeps the session; a text closes it and is what /login shows.
+
+    A session without two readable ids is refused. A database failure or a slow answer
+    keeps the session: the page's data comes from the same database, and a blip must not
+    sign everyone out. A failed check caches nothing, so the next page load or heartbeat
+    checks again (a slow one still finishes in its thread and may cache a yes)."""
+    try:
+        ids = UUID(auth_user_id), UUID(tenant_id)
+    except (ValueError, TypeError, AttributeError):
+        return NotAMember.message
+    try:
+        if membership_cache().get(*ids) is not None:
+            return None  # a fresh yes needs no thread
+        await asyncio.wait_for(
+            asyncio.to_thread(_check_membership_blocking, auth_user_id, tenant_id),
+            _MEMBERSHIP_CHECK_SECONDS,
+        )
+    except NotAMember as exc:
+        return exc.message
+    except (SQLAlchemyError, TimeoutError) as exc:
+        logger.warning("membership unchecked: %s", type(exc).__name__)
+    except Exception as exc:  # noqa: BLE001 — escaping would skip the rest of the gate
+        logger.error("membership check failed: %s", type(exc).__name__)
+    return None
+
+
+def _closed_session_events() -> list[rx.event.EventSpec]:
+    """What the browser does after `_close_business_session`."""
+    return [
+        # as in `logout`: no toast and no tab title of the business follows the person out
+        rx.toast.dismiss(),
+        rx.call_script(FORGET_TITLE_BUSINESS_JS),
+        rx.redirect("/login", replace=True),
+    ]
+
+
+def _lost_access_redirect(state: AuthState) -> rx.event.EventSpec | None:
+    """A gate that finds no session while /login still owes the lost-access notice (the
+    heartbeat or another load closed it) goes to plain /login: no `volver`, no Brand
+    Kit. A pre-login draft keeps its own way."""
+    if state.session_tenant_id or state.guest_tenant_id:
+        return None
+    if state._login_notice != NotAMember.message:
+        return None
+    return rx.redirect("/login", replace=True)
 
 
 def _memberships_blocking(auth_user_id: str) -> list[tuple[str, str]]:
@@ -759,7 +818,9 @@ class AuthState(rx.State):
     _choice_ids: list[str] = []
     # Where a login waiting on the selector goes once a business is open.
     _choice_next: str = ""
-    # A notice the next /login shows once (its on_load clears every other error).
+    # A notice the next /login shows once (its on_load clears every other error), except
+    # the lost-access one: it stays until the next sign-in attempt, opened session or new
+    # draft.
     _login_notice: str = ""
     # m-24976899: which tenant `business_logo_src` belongs to and when it was minted
     # (time.time()); 0 = read it again on the next shell mount.
@@ -827,8 +888,47 @@ class AuthState(rx.State):
     def is_guest(self) -> bool:
         return not self.session_tenant_id and bool(self.guest_tenant_id)
 
+    async def _close_business_session(self, message: str) -> str:
+        """End this tab's session with a notice for /login; returns the client token to
+        `forget_tab`. No provider sign-out: it is global and would also close the login's
+        other businesses. Inside `async with self` in a background event."""
+        client_token = self.router.session.client_token
+        await self._reset_business_states()
+        self.reset()
+        self._login_notice = message
+        return client_token
+
+    async def _close_if_refused(self) -> list[rx.event.EventSpec] | None:
+        """The page gates' membership check: None to go on (also without a session)."""
+        if not self.session_tenant_id:
+            return None
+        message = await _membership_refusal(self._auth_user_id, self.session_tenant_id)
+        if message is None:
+            return None
+        client_token = await self._close_business_session(message)
+        await asyncio.to_thread(forget_tab, client_token)
+        return _closed_session_events()
+
+    @rx.event(background=True)
+    async def watch_membership(self):
+        """The menu's heartbeat: an open page closes too once the seat is gone."""
+        async with self:
+            auth_user_id, tenant_id = self._auth_user_id, self.session_tenant_id
+        if not tenant_id:
+            return
+        message = await _membership_refusal(auth_user_id, tenant_id)
+        if message is None:
+            return
+        async with self:
+            if (self._auth_user_id, self.session_tenant_id) != (auth_user_id, tenant_id):
+                return  # logged out or switched business while the check ran
+            client_token = await self._close_business_session(message)
+        await asyncio.to_thread(forget_tab, client_token)
+        for event in _closed_session_events():
+            yield event
+
     @rx.event
-    def require_login(self) -> rx.event.EventSpec | None:
+    async def require_login(self) -> rx.event.EventSpec | list[rx.event.EventSpec] | None:
         """First `on_load` event of every protected page. Without a session a guest already
         in a pre-login draft goes back to it (/brand); anyone else goes to /login, with
         `?volver=` so the login returns to the page asked for. Founder, 2026-12-18
@@ -837,7 +937,12 @@ class AuthState(rx.State):
         because an expired session on a saved link must not look like a lost account.
         A session whose business has no finished Brand Kit is sent to make it (/brand: the
         question, or the wizard it left halfway) — the Brand Kit's own pages use
-        `require_brand_access`."""
+        `require_brand_access`.
+        With a session it first checks the seat: a removed member's session closes here."""
+        if self.session_tenant_id and (closed := await self._close_if_refused()):
+            return closed
+        if lost := _lost_access_redirect(self):
+            return lost
         if not self.session_tenant_id:
             from urllib.parse import urlencode
 
@@ -858,46 +963,65 @@ class AuthState(rx.State):
         return None
 
     @rx.event
-    def require_session(self) -> rx.event.EventSpec | None:
+    async def require_session(self) -> rx.event.EventSpec | list[rx.event.EventSpec] | None:
         """`on_load` of the account's own settings: a login is enough. Unlike
         `require_login` it does not send an unfinished Brand Kit to /brand — changing
-        the password must never wait on the kit. A pre-login draft does not pass."""
+        the password must never wait on the kit. A pre-login draft does not pass.
+        It checks the seat because settings shows that business; a database failure still
+        lets the person in to change the password."""
+        if self.session_tenant_id and (closed := await self._close_if_refused()):
+            return closed
+        if lost := _lost_access_redirect(self):
+            return lost
         if not self.session_tenant_id:
             return rx.redirect("/login")
         return None
 
     @rx.event
-    def require_brand_access(self) -> rx.event.EventSpec | None:
+    async def require_brand_access(self) -> rx.event.EventSpec | list[rx.event.EventSpec] | None:
         """First `on_load` of the Brand Kit's pages: a login OR a pre-login draft. With
-        neither, the first view asks for the email (/brand/start)."""
+        neither, the first view asks for the email (/brand/start). A session's seat is
+        checked first: these pages read and write its business."""
+        if self.session_tenant_id and (closed := await self._close_if_refused()):
+            return closed
+        if lost := _lost_access_redirect(self):
+            return lost
         if not self.session_tenant_id and not self.guest_tenant_id:
             return rx.redirect(BRAND_START_ROUTE)
         return None
 
     @rx.event
-    def require_login_or_brand_start(self) -> rx.event.EventSpec | None:
+    async def require_login_or_brand_start(
+        self,
+    ) -> rx.event.EventSpec | list[rx.event.EventSpec] | None:
         """`on_load` of `/`: the Brand Kit comes before the login (§ 2026-10-02), so an
         anonymous visitor lands on its first view — which links to /login.
 
         PASOS-4 (m-24852243, N2): a session opens Inicio even with Tu marca half done —
         «‹ Inicio» and «Seguir después» lead there from every step, and Inicio lists
         «Termina tu marca» first (`home_vm`). Every other page still sends an
-        unfinished kit to /brand (`require_login`)."""
+        unfinished kit to /brand (`require_login`).
+        A session's seat is checked first: Inicio shows that business's figures."""
         if self.session_tenant_id:
-            return None
+            return await self._close_if_refused()
+        if lost := _lost_access_redirect(self):
+            return lost
         return rx.redirect("/brand" if self.guest_tenant_id else BRAND_START_ROUTE)
 
     @rx.event
     def redirect_if_authenticated(self) -> rx.event.EventSpec | None:
         """`on_load` of /login, the signup and /forgot: an authenticated session skips
         them; otherwise each opens clean (no error or eye state left by another) — except
-        the one notice a business choice or switch left on purpose (`_login_notice`).
+        the one notice a business choice or switch left on purpose (`_login_notice`). The
+        lost-access notice is not consumed here, because two loads of /login can overlap:
+        it stays until the next sign-in attempt, opened session or new draft.
 
         A login that was still waiting on the business selector (the owner pressed «atrás»
         on it) is dropped here: entering again starts over."""
         self.auth_error = ""
         self.login_notice = self._login_notice
-        self._login_notice = ""
+        if self._login_notice != NotAMember.message:
+            self._login_notice = ""
         self.show_password = False
         self.reset_sent_to = ""
         self.signup_open = signup_open()
@@ -1070,6 +1194,7 @@ class AuthState(rx.State):
         async with self:
             self.guest_tenant_id = str(draft.tenant_id)
             self.guest_email = draft.email
+            self.login_notice = self._login_notice = ""
             self.is_authenticating = False
         yield rx.redirect(destination)
 
@@ -1119,7 +1244,7 @@ class AuthState(rx.State):
         async with self:
             self.is_authenticating = True
             self.auth_error = ""
-            self.login_notice = ""
+            self.login_notice = self._login_notice = ""
         # The attempt is reserved BEFORE the provider is called (check + count under one
         # lock), keyed case-insensitively: parallel guesses, or the same email in other
         # capitalisations, share the one window. Only a wrong password keeps the count.
@@ -1198,6 +1323,7 @@ class AuthState(rx.State):
         if result.needs_business_choice:
             async with self:
                 self._forget_business_choice()
+                self._login_notice = ""
                 self.awaiting_business_choice = True
                 self.business_names = [m.tenant_name for m in memberships]
                 self._choice_ids = [str(m.tenant_id) for m in memberships]
@@ -1249,6 +1375,7 @@ class AuthState(rx.State):
         if tenant_id != self.session_tenant_id:
             self.business_logo_src = ""
         self._logo_fetched_at = 0.0
+        self._login_notice = ""
         self.session_tenant_id = tenant_id
         self.business_name = business_name
         self.user_email = email
@@ -1429,9 +1556,11 @@ class AuthState(rx.State):
             logger.warning("memberships unreadable: %s", type(exc).__name__)
             return
         async with self:
+            if self._auth_user_id != auth_user_id:
+                return  # the session closed while the list was read
             ids = [tenant for tenant, _name in rows]
             if self.session_tenant_id and self.session_tenant_id not in ids:
-                return  # S5 decides what happens to a session whose own seat is gone
+                return  # the next page load or heartbeat closes this session
             self._choice_ids = ids
             self.business_names = [name for _tenant, name in rows]
             self.active_business_index = (
@@ -1874,62 +2003,55 @@ class AuthState(rx.State):
         new = str(form_data.get("password", ""))
         confirm = str(form_data.get("confirm", ""))
         async with self:
+            login = self._auth_user_id
             email = self.user_email
             self.is_authenticating = True
             self.auth_error = ""
             self.password_saved = False
-        if not email:
+
+        async def settle(**changes: object) -> None:
+            """A late write, skipped once this tab no longer holds that login."""
             async with self:
-                self.is_authenticating = False
-                self.auth_error = _SESSION_STALE
+                if self._auth_user_id == login:
+                    for name, value in changes.items():
+                        setattr(self, name, value)
+
+        if not email:
+            await settle(is_authenticating=False, auth_error=_SESSION_STALE)
             return
         # Same reservation as the login: the current password is a guess until the
         # provider says otherwise; every other outcome gives the attempt back.
         key = throttle_key(email)
         wait = login_throttle.try_acquire(key)
         if wait:
-            async with self:
-                self.is_authenticating = False
-                self.auth_error = _wait_message(wait)
+            await settle(is_authenticating=False, auth_error=_wait_message(wait))
             return
         try:
             token = await asyncio.to_thread(_change_password_blocking, email, current, new, confirm)
         except InvalidCredentials:
-            async with self:
-                self.is_authenticating = False
-                self.auth_error = "La contraseña actual no es correcta."
+            await settle(is_authenticating=False, auth_error="La contraseña actual no es correcta.")
             return
         except (PasswordChangeInvalid, PasswordRejected) as exc:
             login_throttle.forgive(key)
-            async with self:
-                self.is_authenticating = False
-                self.auth_error = exc.message
+            await settle(is_authenticating=False, auth_error=exc.message)
             return
         except SessionExpired:
             login_throttle.forgive(key)
-            async with self:
-                self.is_authenticating = False
-                self.auth_error = _SESSION_STALE
+            await settle(is_authenticating=False, auth_error=_SESSION_STALE)
             return
         except RateLimited:
             login_throttle.forgive(key)
-            async with self:
-                self.is_authenticating = False
-                self.auth_error = _RATE_LIMITED
+            await settle(is_authenticating=False, auth_error=_RATE_LIMITED)
             return
         except (AuthProviderError, AuthNotConfigured) as exc:
             logger.error("password change failed: %s", type(exc).__name__)
             login_throttle.forgive(key)
-            async with self:
-                self.is_authenticating = False
-                self.auth_error = _AUTH_DOWN
+            await settle(is_authenticating=False, auth_error=_AUTH_DOWN)
             return
         login_throttle.clear(key)
-        async with self:
-            self._access_token = token
-            self.is_authenticating = False
-            self.show_password = False
-            self.password_saved = True
+        await settle(
+            _access_token=token, is_authenticating=False, show_password=False, password_saved=True
+        )
         yield rx.call_script("document.getElementById('q-password-form')?.reset()")
         yield rx.toast.success("Contraseña actualizada.")
 
