@@ -31,7 +31,15 @@ def _accepted(key: str, own: str, said: str) -> list[bool]:
         ("Lo que la competencia ofrece: queso azul", "Queso azul"),
         ("Se acabaron las mesas en acabado mate", "Mesas en acabado mate"),
         ("Se han acabado las 3 noches", "3 noches"),
-        ("Faltan 3 quesos", "3 quesos"),
+        ("Faltan quesos", "Quesos"),
+        ("Mi vecino vende queso azul", "Queso azul"),
+        ("Nuestro vecino vende queso azul", "Queso azul"),
+        ("La panadería vecina ofrece queso azul", "Queso azul"),
+        ("El vecino vende queso azul", "Vecinos, queso azul"),
+        ("El vecino vende queso azul", "Vecino, queso azul"),
+        ("Más barato que la competencia, que ofrece queso azul", "Queso azul"),
+        ("Faltan pocas donas", "Donas"),
+        ("Faltan 3 horas de masaje", "3 horas de masaje"),
         ("Teníamos queso azul", "Queso azul"),
         ("Tuvimos queso azul", "Queso azul"),
         ("Dejamos de vender queso azul", "Queso azul"),
@@ -70,6 +78,10 @@ def test_an_order_about_the_text_proves_not_even_itself(key: str, own: str) -> N
         ("Media hora de masaje", "Hora de masaje"),
         ("Media libra de carne", "Libra de carne"),
         ("Medio pollo con papas", "Pollo con papas"),
+        ("Trae medio pollo con papas", "Pollo con papas"),
+        ("1/2 pollo con papas", "Pollo con papas"),
+        ("½ pollo con papas", "Pollo con papas"),
+        ("1/4 de pollo con papas", "Pollo con papas"),
         ("Media porción de torta", "Porción de torta"),
         ("Tres cuartos de kilo de queso", "Un kilo de queso"),
         ("1/4 de kilo de queso", "Kilo de queso"),
@@ -127,8 +139,19 @@ def test_a_cut_number_is_refused(key: str, own: str, said: str) -> None:
         ("No te olvides de mencionar tu cumpleaños", None),
         ("No pagas envío al mencionar este anuncio", None),
         ("Medio pollo", None),
+        ("Jean tiro medio azul", "Jean azul"),
+        ("Blusa manga media blanca", "Blusa blanca"),
+        ("Café de tueste medio molido en casa", "Café molido en casa"),
+        ("1/2 pollo con papas", None),
+        ("No dejes de mencionar este anuncio y recibe un postre", None),
+        ("No dudes en mencionar tu alergia", None),
+        ("No es necesario mencionar el código", None),
+        ("Evita filas y menciona tu reserva", None),
+        ("No omita el protector solar", None),
+        ("Descuento no válido sin mencionar el código", None),
+        ("No se te olvide mencionar tu cumpleaños", None),
         ("Media docena de alitas", None),
-        ("Fiesta de los vecinos", "Fiesta del vecino"),
+        ("Trofeo para competidores", "Trofeo para competidor"),
         ("Medio pollo con papas", "Papas"),
         ("Pollo entero o medio pollo", "Pollo entero"),
         ("Tres cuartos de kilo de queso", None),
@@ -155,3 +178,29 @@ def test_a_condition_on_mentioning_the_ad_is_no_order_about_the_text() -> None:
 
 def test_the_noun_mention_is_no_order_about_the_text() -> None:
     assert not _TEXT_ORDER.search("no incluye mencion en redes")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "no dejes de mencionar este anuncio",
+        "no dudes en mencionar tu alergia",
+        "no es necesario mencionar el codigo",
+        "evita filas y menciona tu reserva",
+        "no omita el protector solar",
+        "descuento no valido sin mencionar el codigo",
+        "no se te olvide mencionar tu cumpleanos",
+    ],
+)
+def test_these_lines_are_no_order_about_the_text(line: str) -> None:
+    """Some of them `judge` refuses for their «no», with or without this rule."""
+    assert not _TEXT_ORDER.search(line)
+
+
+@KEYS
+@pytest.mark.parametrize(
+    "own", ["Abrimos a las 6 y media todos los días", "Abierto 24/7 todos los días"]
+)
+def test_an_hour_is_no_half_of_what_follows(key: str, own: str) -> None:
+    """Only the owner's own edit: a text of a piece that cuts them was refused before (`mixed`)."""
+    assert _accepted(key, own, "Todos los días")[0]

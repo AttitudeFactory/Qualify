@@ -226,9 +226,13 @@ _NOT_OFFERED = re.compile(
     r"|eran?|fue(?:ron)?|tuvo|tuvimos|(?:ten|hab|ofrec|tra|vend|inclu|serv|conten)ia(?:n|mos)?"
     r"|(?!(?:des)?(?:guay|gr|tr|al|sil|ac|h|b|falt)ab(?:a|an|amos)$)\w+ab(?:a|an|amos)"
 )
-#: «el vecino» is someone else; «Vecinos, llegó el pan» talks to the customers.
+#: «el vecino», «mi vecina» are someone else; «Vecino, llegó el pan» greets the customer, and
+#: «una zona con vecinos amables» is about a place: the plural needs one of these before it.
 _NEIGHBOUR = re.compile(r"vecin[oa]s?")
-_BEFORE_THE_NEIGHBOUR = frozenset("el la los las un una del al".split())
+_BEFORE_THE_NEIGHBOURS = frozenset(
+    "el la los las un una del al mi mis tu tus su sus nuestro nuestra nuestros nuestras otro otra "
+    "otros otras".split()
+)
 #: Before «de» or «con», the thing has just been done; before «la espera», the wait is what ended.
 _RAN_OUT = frozenset("acaba acaban acabo acabaron".split())
 _ENDED = frozenset({"termino", "terminaron"})
@@ -238,13 +242,15 @@ _NOT_MISSING = frozenset("no nunca jamas sin".split())
 #: «Faltan 3 días» counts down to something: nothing is missing.
 _TIME_LEFT = frozenset("dia dias semana semanas hora horas".split())
 #: An order about the text itself: «No menciones el precio», «Omite el teléfono». Not «No olvides
-#: mencionar», nor «No pagas si mencionas».
+#: mencionar», «No dejes de mencionar este anuncio», «No pagas si mencionas» nor «No omita el
+#: protector».
 _TEXT_ORDER = re.compile(
     r"(?:\b(?:no|nunca|tampoco|jamas|(?:evit|quit|prohibid)\w*)"
-    r"|(?<!\bno )(?<!\bnunca )(?<!\bno te )(?<!\bno se )\bolvid(?:a|e|en|ar|ate|ese)\b)"
-    r"(?: (?!(?:si|al)\b|olvid)\w+){0,2}"
-    r" mencion(?:a|as|an|o|e|es|en|ar|amos|emos|ado|ando)(?:l[aeo]s?)?\b"
-    r"|\bomit(?:a|e|ir|an|elo|ela)\b"
+    r"|(?<!\bno )(?<!\bnunca )(?<!\bno te )(?<!\bno se )(?<!\bse te )(?<!\bse le )"
+    r"\bolvid(?:a|e|en|ar|ate|ese)\b)"
+    r"(?: (?!(?:si|al|y|e|sin|de|en|hace)\b|necesari|necesit|olvid)\w+){0,2}"
+    r" mencion(?:a|as|an|o|e|es|en|ar|amos|emos|ado)(?:l[aeo]s?)?\b"
+    r"|(?<!\bno )(?<!\bnunca )\bomit(?:a|e|ir|an|elo|ela)\b"
 )
 _ONE_OF = frozenset({"un", "una", "uno", "1"})
 #: The words of a promise that a customer can hold the business to, normalised: what is free, what
@@ -382,6 +388,12 @@ _MEASURES = MEASURE_WORDS | frozenset(
     "ano anos mes meses semana semanas dia dias noche noches minuto minutos min segundo segundos "
     "cuota cuotas cc oz onza onzas km m2".split()
 )
+#: Before «medio», what has a middle one, so it halves nothing: «jean tiro medio».
+_HAS_A_MIDDLE = frozenset(
+    "tiro manga largo termino tueste cobertura curado talla rubio corte".split()
+)
+#: The fractions of a portion, written in digits: «24/7» is not one.
+_FRACTIONS = frozenset({("1", "2"), ("1", "3"), ("2", "3"), ("1", "4"), ("3", "4"), ("1", "8")})
 #: The same for a number cut from a claim (`_number_cut`), where a pound and a pair count too.
 _CUT_MEASURES = _MEASURES | {"libra", "libras", "par", "pares"}
 #: In the owner's part with a count, they change what it says: «Hasta dos carnes», «Una o dos».
@@ -790,6 +802,8 @@ class _Claim:
         ends = [i for i, w in enumerate(text) if _CLAUSE.fullmatch(w)]
         start = max((i + 1 for i in ends if i < at), default=0)
         end = min((i for i in ends if i >= at + len(said)), default=len(text))
+        #: the sentence the phrase is in, in its order
+        self.sentence = sentence = text[start:end]
         #: the phrase in its order, or the whole text when the phrase is not words of it
         self.said = said
         #: the next words after the phrase at each place the text has it, none at its end
@@ -799,7 +813,6 @@ class _Claim:
             for i in range(len(text) - n + 1)
             if list(text[i : i + n]) == said
         }
-        sentence = text[start:end]
         self.words = set(sentence)
         self.needed = _needed([*said, *(w for w in sentence if w in _ABSOLUTE)])
         self.denied = _denials(sentence, at - start, at - start + len(said) - 1)
@@ -1049,15 +1062,18 @@ def _not_offered(claim: _Claim, words: Sequence[str]) -> bool:
         after = words[i + 1] if i + 1 < len(words) else ""
         # «ha acabado» ran out, though the text says «acabado mate»
         has_run_out = word == "acabado" and before in ("ha", "han")
-        if _stem(word) in told and not (has_run_out and before not in claim.words):
+        if _NEIGHBOUR.fullmatch(word):
+            # the same word and not only as a greeting: «Vecinos» does not say «el vecino»
+            said = claim.sentence
+            excused = any(w == word and not _greets(said, j) for j, w in enumerate(said))
+        else:
+            excused = _stem(word) in told and not (has_run_out and before not in claim.words)
+        if excused:
             continue
         waited = list(words[i + 1 : i + 3]) == ["la", "espera"]
         if word in _MISSING:
-            count = after[:1].isdigit() or after in WRITTEN
-            soon = after in ("poco", "pocos", "pocas") or (
-                count and i + 2 < len(words) and words[i + 2] in _TIME_LEFT
-            )
-            lost = before not in _NOT_MISSING and not (word in ("falta", "faltan") and soon)
+            soon = word in ("falta", "faltan") and _counts_down(words[i + 1 :])
+            lost = before not in _NOT_MISSING and not soon
         elif word in _RAN_OUT or has_run_out:
             lost = after not in ("de", "con") and not waited
         elif word in _ENDED:
@@ -1065,9 +1081,11 @@ def _not_offered(claim: _Claim, words: Sequence[str]) -> bool:
         elif word in ("dejamos", "deje"):
             lost = after == "de" and before not in _NOT_MISSING
         elif _NEIGHBOUR.fullmatch(word):
-            lost = before in _BEFORE_THE_NEIGHBOUR
+            plural = word.endswith("s")
+            lost = before in _BEFORE_THE_NEIGHBOURS if plural else not _greets(words, i)
         elif word == "competencia":  # «de competencia» is a kind, «que la competencia.» a boast
             boast = before == "la" and words[i - 2 : i - 1] == ["que"] and not after.isalnum()
+            boast = boast and words[i + 2 : i + 3] != ["que"]  # «, que ofrece queso» says more
             lost = before != "de" and not boast
         elif word in ("vez", "lugar"):
             lost = before == "en" and after in ("de", "del")  # «en vez de»
@@ -1076,6 +1094,24 @@ def _not_offered(claim: _Claim, words: Sequence[str]) -> bool:
         if lost:
             return True
     return False
+
+
+def _greets(words: Sequence[str], i: int) -> bool:
+    """Whether the word at `i` only calls someone: first of the sentence and set apart."""
+    after = "".join(words[i + 1 : i + 2])
+    return not any(w.isalnum() for w in words[:i]) and not after.isalnum()
+
+
+def _counts_down(rest: Sequence[str]) -> bool:
+    """Whether what follows «faltan» is only time left: «poco para…», «3 días y…»."""
+    words = [*rest, "", ""]
+    if words[0] in ("poco", "pocos", "pocas"):
+        end = 2 if words[1] in _TIME_LEFT else 1
+    elif (words[0][:1].isdigit() or words[0] in WRITTEN) and words[1] in _TIME_LEFT:
+        end = 2
+    else:
+        return False
+    return words[end] in ("para", "y") or not words[end].isalnum()
 
 
 def _number_cut(said: Sequence[str], words: Sequence[str]) -> bool:
@@ -1095,8 +1131,8 @@ def _number_cut(said: Sequence[str], words: Sequence[str]) -> bool:
         if not there:
             continue
         measure = word in _CUT_MEASURES
-        if not (measure and _fraction_of(said, i)) and all(
-            (j and words[j - 1] in _HALVES) or (measure and _fraction_of(words, j)) for j in there
+        if not _is_part(said, i, measure) and all(
+            _halved(words, j) or _is_part(words, j, measure) for j in there
         ):
             return True
         alone = measure and (word == "mes" or not word.endswith("s"))
@@ -1107,11 +1143,28 @@ def _number_cut(said: Sequence[str], words: Sequence[str]) -> bool:
     return False
 
 
-def _fraction_of(words: Sequence[str], i: int) -> bool:
-    """Whether the measure at `i` is a fraction: «cuarto de kilo», «1/4 de libra»."""
+def _halved(words: Sequence[str], i: int) -> bool:
+    """Whether «medio» before `i` is a half: not in «tiro medio» nor in «las seis y media»."""
     head = list(words[:i])
-    part = head[-2:-1] in (["cuarto"], ["cuartos"]) or head[-3:-2] in (["/"], ["⁄"])
-    return head[-1:] == ["de"] and part
+    if head[-1:] not in (["medio"], ["media"]):
+        return False
+    before = "".join(head[-2:-1])
+    if before == "y":
+        hour = "".join(head[-3:-2])
+        return not (hour in _ONE_OF or hour and _is_number(hour))
+    return before not in _HAS_A_MIDDLE
+
+
+def _is_part(words: Sequence[str], i: int, measure: bool) -> bool:
+    """Whether what is at `i` is a fraction: «1/2 pollo», «½ de torta», and of a measure «cuarto
+    de kilo» too, which of anything else is a room («cuarto de baño»)."""
+    head = list(words[:i])
+    if head[-1:] == ["de"]:
+        if measure and head[-2:-1] in (["cuarto"], ["cuartos"]):
+            return True
+        head.pop()
+    part = head[-3:]
+    return len(part) == 3 and part[1] in ("/", "⁄") and (part[0], part[2]) in _FRACTIONS
 
 
 def _over_a_hundred(words: Sequence[str], i: int) -> bool:
