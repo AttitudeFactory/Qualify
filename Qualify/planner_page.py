@@ -1203,7 +1203,7 @@ def _toolbar() -> rx.Component:
                 # The zone moved into «Filtros»; when it is not the business's own,
                 # it stays in sight so nobody plans another city's hours unaware.
                 rx.cond(
-                    PlannerState.view_tz != "",
+                    PlannerState.other_zone_shown,
                     rx.text("Horas de " + PlannerState.tz_city_label, size="1", color=T.TEXT_MUTED),
                 ),
                 spacing="0",
@@ -1426,8 +1426,15 @@ def _timezone_filter() -> rx.Component:
             PlannerState.set_tz_query,
             "Buscar ciudad o país",
         ),
-        rx.text("Sugerencias", size="1", color=T.TEXT_MUTED, weight="medium"),
-        rx.vstack(rx.foreach(PlannerState.tz_suggestions, _tz_row), spacing="0", width="100%"),
+        rx.cond(
+            PlannerState.tz_suggestions_shown,
+            rx.fragment(
+                rx.text("Sugerencias", size="1", color=T.TEXT_MUTED, weight="medium"),
+                rx.vstack(
+                    rx.foreach(PlannerState.tz_suggestions, _tz_row), spacing="0", width="100%"
+                ),
+            ),
+        ),
         rx.text("Todas las zonas horarias", size="1", color=T.TEXT_MUTED, weight="medium"),
         rx.vstack(
             rx.foreach(PlannerState.tz_results, _tz_row),
