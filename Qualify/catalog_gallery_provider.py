@@ -57,7 +57,7 @@ from .catalog_gallery_vm import (
     trimmed_job_ids,
     videos_waiting,
 )
-from .r2_media import issue_view_path
+from .r2_media import issue_thumb_path, issue_view_path
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +115,17 @@ def _url_for(tenant_id: UUID):
     return mint
 
 
+def _grid_url_for(tenant_id: UUID):
+    def mint(key: str) -> str | None:
+        try:
+            return issue_thumb_path(tenant_id, key)
+        except Exception as exc:  # noqa: BLE001 — the original still shows
+            logger.warning("gallery small picture not issued: %s", type(exc).__name__)
+            return None
+
+    return mint
+
+
 def load_gallery(tenant_id: UUID, brand_id: UUID) -> GallerySnapshot:
     """Blocking (DB + Redis): the section as the service has it now."""
     service = _service()
@@ -126,7 +137,8 @@ def load_gallery(tenant_id: UUID, brand_id: UUID) -> GallerySnapshot:
     media = tuple(m for m in media if m.title != STYLE_MEDIA_TITLE)
     # the business's zone dates the detail sheet (m-25264112); no media, no read
     zone = ZoneInfo(tenant_timezone(tenant_id)) if media else UTC
-    items = build_gallery_items(media, jobs, mint, zone)
+    grid = _grid_url_for(tenant_id)
+    items = build_gallery_items(media, jobs, mint, zone, grid)
     waiting = videos_waiting(jobs)
     cutting = any(j.status in ACTIVE_STATUSES for j in cuts)
     return GallerySnapshot(
@@ -137,7 +149,7 @@ def load_gallery(tenant_id: UUID, brand_id: UUID) -> GallerySnapshot:
         busy=waiting > 0 or cutting,
         trimmed_ids=tuple(trimmed_job_ids(jobs)),
         cuts=tuple((str(j.id), j.status, len(j.part_ids)) for j in cuts),
-        cut_cards=tuple(build_cut_cards(cuts, media, mint)),
+        cut_cards=tuple(build_cut_cards(cuts, media, mint, grid)),
         cutting=cutting,
         style_items=tuple(build_style_images(style, mint)),
     )

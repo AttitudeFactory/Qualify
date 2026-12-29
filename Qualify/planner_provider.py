@@ -122,7 +122,7 @@ from .planner_vm import (
 )
 from .promotion_unpublished_provider import story_ad_offers
 from .publish_wizard_vm import account_handle
-from .r2_media import is_r2_key, issue_view_path
+from .r2_media import is_r2_key, issue_thumb_path, issue_view_path
 from .story_mark_vm import next_live_event, scheduled_event_href
 
 logger = logging.getLogger(__name__)
@@ -293,6 +293,28 @@ def _thumbnail_url(tenant_id: UUID, url: str | None) -> str | None:
         return None
 
 
+def _grid_url(tenant_id: UUID, key: str | None, original: str | None) -> str:
+    """The picture of a grid card: the small copy of `key`, else `original` (what
+    `_thumbnail_url` gave, which stays the one enlarged, shared and published)."""
+    if key and is_r2_key(key):
+        try:
+            if small := issue_thumb_path(tenant_id, key):
+                return small
+        except Exception as exc:  # noqa: BLE001 — the original still shows
+            logger.warning("planner small picture not issued: %s", type(exc).__name__)
+    return original or ""
+
+
+def _grid_urls(
+    tenant_id: UUID, posts: Iterable[PostSummary], originals: dict[str, str | None]
+) -> dict[str, str]:
+    """`_grid_url` of each POST, by its id."""
+    return {
+        str(p.post_id): _grid_url(tenant_id, p.thumbnail_url, originals.get(str(p.post_id)))
+        for p in posts
+    }
+
+
 def _post_option(
     post: PostSummary,
     occupied: dict[str | None, EventRecord] | None = None,
@@ -300,6 +322,7 @@ def _post_option(
     zone: ZoneInfo | None = None,
     connections: dict[str, tuple[str, str]] | None = None,
     thumbnails: dict[str, str | None] | None = None,
+    grid_url: str = "",
     video_url: str = "",
     final_rendering: bool = False,
     video: VideoDraftVM | None = None,
@@ -371,6 +394,7 @@ def _post_option(
         occasion_label=occasion_label,
         can_discard_failed=can_discard_failed,
     )
+    vm = replace(vm, grid_url=grid_url or vm.thumbnail_url)
     if (
         video is not None
         and video.state in {"final_ready", "failed", "final_scheduled", "rendering"}
@@ -512,6 +536,8 @@ def load_gallery(tenant_id: UUID) -> GalleryData:
     }
     states = {p.post_id: _video_state(tenant_id, p) for p in posts}
     occasions = _occasion_labels(tenant_id, [p.post_id for p in posts])
+    thumbnails = {str(p.post_id): _thumbnail_url(tenant_id, p.thumbnail_url) for p in posts}
+    grid_urls = _grid_urls(tenant_id, posts, thumbnails)
     discardable = _failed_discardable(tenant_id, posts)
     options = [
         _post_option(
@@ -519,7 +545,8 @@ def load_gallery(tenant_id: UUID) -> GalleryData:
             occupied.get(p.post_id),
             zone=zone,
             connections=index,
-            thumbnails={str(p.post_id): _thumbnail_url(tenant_id, p.thumbnail_url)},
+            thumbnails=thumbnails,
+            grid_url=grid_urls[str(p.post_id)],
             video_url=videos.get(str(p.post_id), ""),
             final_rendering=(video := states[p.post_id]) is not None and video.rendering,
             video=video,
@@ -608,6 +635,7 @@ def _card_input(
     thumbnails: dict[str, str | None] | None = None,
     video_states: dict[str, VideoDraftVM | None] | None = None,
     permalinks: dict[UUID, str] | None = None,
+    grid_urls: dict[str, str] | None = None,
 ) -> CardInput:
     event, post = planned.event, planned.post
     video = (video_states or {}).get(str(event.post_id))
@@ -641,6 +669,7 @@ def _card_input(
             if post is not None
             else None
         ),
+        grid_url=(grid_urls or {}).get(str(post.post_id), "") if post is not None else "",
         category=post.category if post is not None else None,
         item_count=post.asset_count if post is not None else 0,
         content_type=_about(post) if post is not None else None,
@@ -747,6 +776,7 @@ def load_week(
         )
     }
     thumbnails = {pid: _thumbnail_url(tenant_id, p.thumbnail_url) for pid, p in posts.items()}
+    grid_urls = _grid_urls(tenant_id, posts.values(), thumbnails)
     # The drawer previews the chosen POST: one short-lived URL per schedulable R2 video.
     option_videos = {
         str(p.post_id): url
@@ -761,7 +791,10 @@ def load_week(
         monday=monday,
         today=today,
         zone=zone,
-        items=[_card_input(p, video_urls, thumbnails, video_states, permalinks) for p in planned],
+        items=[
+            _card_input(p, video_urls, thumbnails, video_states, permalinks, grid_urls)
+            for p in planned
+        ],
         connections=index,
     )
     return WeekData(
@@ -782,6 +815,7 @@ def load_week(
                     zone=zone,
                     connections=index,
                     thumbnails=thumbnails,
+                    grid_url=grid_urls.get(str(p.post_id), ""),
                     video_url=option_videos.get(str(p.post_id), ""),
                     video=video_states.get(str(p.post_id)),
                 )
@@ -797,6 +831,7 @@ def load_week(
                     zone=zone,
                     connections=index,
                     thumbnails=thumbnails,
+                    grid_url=grid_urls.get(str(p.post_id), ""),
                     video_url=option_videos.get(str(p.post_id), ""),
                     video=video_states.get(str(p.post_id)),
                 )

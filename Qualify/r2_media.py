@@ -18,12 +18,20 @@ The fix reuses QUA-68's door instead of adding a second one (ADR 28e):
   `?download=1` only adds `Content-Disposition: attachment`.
 - Tokens live `VIEW_TTL_SECONDS` (1 h): long enough to watch and download, short enough
   that a copied link dies. Reloading the draft mints fresh ones.
+- `issue_thumb_path`, the exception (grids, ADR 28e amendment): the link of a small WebP is
+  derived with a server secret, stays the same for a 24 h window and lives 1 h past it.
+  The thumbnail is rendered on the first request (`creative.media_thumbnails`).
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import hmac
+import json
 import logging
+import os
 import re
 import threading
 import time
@@ -87,6 +95,47 @@ def _gate():
     return ObjectGate(R2ObjectStore(R2Settings.from_env()))
 
 
+#: A thumbnail's link is the same all through one window of this length, so the browser
+#: keeps the bytes across reloads and restarts. Windows start at 08:00 UTC.
+THUMB_WINDOW_SECONDS = 24 * 60 * 60
+_THUMB_WINDOW_START = 8 * 60 * 60
+_THUMB_LINK_LABEL = b"qualify/media-thumb-link/v1"
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _thumb_window(now: float) -> tuple[int, int]:
+    """(window number, epoch second it ends)."""
+    window = (int(now) - _THUMB_WINDOW_START) // THUMB_WINDOW_SECONDS
+    return window, (window + 1) * THUMB_WINDOW_SECONDS + _THUMB_WINDOW_START
+
+
+def _thumb_token(secret: str, tenant_id: UUID, key: str, window: int) -> str:
+    derived = hmac.new(secret.encode(), _THUMB_LINK_LABEL, hashlib.sha256).digest()
+    message = json.dumps([str(tenant_id), key, window]).encode()
+    digest = hmac.new(derived, message, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def issue_thumb_path(tenant_id: UUID, key: str) -> str | None:
+    """`/r2media/<token>` of the grid thumbnail of one picture of `tenant_id`, or None when
+    there is none (not eligible, or switched off): the caller keeps the original's link.
+    Calls no store and decodes nothing; the first request of the link renders it."""
+    from qualify_api.creative import media_thumbnails  # noqa: PLC0415
+
+    if not media_thumbnails.enabled() or not media_thumbnails.eligible(tenant_id, key):
+        return None
+    return issue_view_path(
+        tenant_id,
+        media_thumbnails.small_key(key),
+        "image",
+        media_thumbnails.CONTENT_TYPE,
+        stable=True,
+    )
+
+
 def issue_view_path(
     tenant_id: UUID,
     key: str,
@@ -95,10 +144,13 @@ def issue_view_path(
     *,
     store=None,
     renew: bool = False,
+    stable: bool = False,
 ) -> str:
     """`/r2media/<token>` for one R2 object of `tenant_id`, or "" when `key` is not an
     R2 key of THAT tenant (then the caller keeps the local upload-store path). `renew`: a new
-    path even while the last one has life left, for a picture the browser could not load."""
+    path even while the last one has life left, for a picture the browser could not load.
+    `stable` (thumbnails): the same token all through one window, whoever asks; without
+    `QUALIFY_OAUTH_STATE_SECRET` it is a random one like any other."""
     from qualify_shared.objects.keys import (  # noqa: PLC0415
         TenantPrefixViolation,
         require_tenant_object,
@@ -115,18 +167,30 @@ def issue_view_path(
     # the calendar and the dialog then share ONE browser cache entry instead of each
     # re-downloading the same bytes under a fresh token (measured 2026-09-30: 53 range
     # requests / 106 MB for two reels shown on a few cards).
-    cache_key = (tenant_id, key, id(tokens))
+    secret = os.environ.get("QUALIFY_OAUTH_STATE_SECRET") if stable else None
+    wall = _now()
+    window, window_ends = _thumb_window(wall) if secret else (0, 0)
+    cache_key = (tenant_id, key, id(tokens), window)
     now = time.monotonic()
     with _issued_lock:
         hit = _issued.get(cache_key)
         fits = hit is not None and hit[2] is tokens and hit[1] - now > _REUSE_MARGIN_SECONDS
         if fits and not renew:
             return hit[0]
+    link: dict[str, Any] = {"cache_until": int(wall) + VIEW_TTL_SECONDS}
+    if secret:
+        # written again on every re-issue: the same token, so a Redis loss heals itself
+        link = {
+            "token": _thumb_token(secret, tenant_id, key, window),
+            "ttl_seconds": window_ends + VIEW_TTL_SECONDS - int(wall),
+            "cache_until": window_ends,
+        }
     token = tokens.issue(
         tenant_id=tenant_id,
         object_key=key,
         content_type=content_type
         or _DEFAULT_CONTENT_TYPE.get(media_type, "application/octet-stream"),
+        **link,
     )
     path = f"{R2_MEDIA_ROUTE}/{token}"
     with _issued_lock:
@@ -149,7 +213,7 @@ _REUSE_MARGIN_SECONDS = 15 * 60
 #: garbage-collected, which served a token the new store never issued (same flake as
 #: `seasonal_media` on #604). Holding the store keeps it alive only until its entries are
 #: pruned (production uses one cached store, so this changes nothing there).
-_issued: dict[tuple[UUID, str, int], tuple[str, float, object]] = {}
+_issued: dict[tuple[UUID, str, int, int], tuple[str, float, object]] = {}
 _issued_lock = threading.Lock()
 
 
@@ -169,7 +233,16 @@ _EXTENSIONS = {"video/mp4": "mp4", "video/quicktime": "mov", "image/jpeg": "jpg"
 # with the token, and the bytes behind a key never change — so the browser may reuse a
 # range it already has instead of asking again. `no-store` forced a re-download per card.
 _CACHE = f"private, max-age={VIEW_TTL_SECONDS - _REUSE_MARGIN_SECONDS}"
+#: `seasonal_media` answers with these; `/r2media` sets its own `Cache-Control`.
 _BASE_HEADERS = {"Cache-Control": _CACHE, "Accept-Ranges": "bytes"}
+_NO_STORE = "private, no-store"
+
+
+def _cache_control(target: Any) -> str:
+    """For bytes sent: kept until the link's `cache_until`, not at all without one."""
+    if target.cache_until is None:
+        return _NO_STORE
+    return f"private, max-age={max(int(target.cache_until - _now()), 0)}"
 
 
 def parse_range(header: str, size: int) -> tuple[int, int] | None:
@@ -211,23 +284,77 @@ def _log_served(request: Request, response: Response, header: str) -> Response:
 @router.api_route(R2_MEDIA_ROUTE + "/{token}", methods=["GET", "HEAD"])
 async def r2_media(token: str, request: Request, download: int = 0) -> Response:
     header = "" if download else request.headers.get("range", "")
-    return _log_served(request, await _serve(token, request, download), header)
+    response = await _serve(token, request, download)
+    # a 503 already says it is not to be kept
+    if response.status_code != 503 and (download or response.status_code not in (200, 206)):
+        response.headers["Cache-Control"] = _NO_STORE
+    return _log_served(request, response, header)
 
 
-def _unpurged_size(token: str) -> tuple[Any, int] | None:
-    """`(target, size)` for a range or HEAD request, or None for an unknown token: blocking,
-    one worker-thread hop. `ObjectNotFound` for an object of a piece the retention rule
-    purged (m-24973446: R2 may still hold it, bucket lock on `t/`). The whole-object
-    branch below gets the same refusal inside `serve_public_media`."""
-    from qualify_api.creative.purged_media import refuse_if_purged  # noqa: PLC0415
+class _Resolved:
+    """A token already resolved, for the code that expects a token store: one Redis read
+    per request."""
+
+    def __init__(self, target: Any) -> None:
+        self.target = target
+
+    def resolve(self, token: str) -> Any:
+        return self.target
+
+
+def _resolve(token: str) -> Any:
     from qualify_api.http.public_media_routes import resolve_token  # noqa: PLC0415
 
-    store, gate = _token_store(), _gate()
-    target = resolve_token(store, token)
-    if target is None:
+    return resolve_token(_token_store(), token)
+
+
+def _refuse_hidden(tenant_id: UUID, key: str) -> None:
+    """`ObjectNotFound` for a file of a purged piece or of a removed Galería medium."""
+    from qualify_api.catalog.removed_media import refuse_if_removed  # noqa: PLC0415
+    from qualify_api.creative.purged_media import refuse_if_purged  # noqa: PLC0415
+
+    refuse_if_purged(tenant_id, key)
+    refuse_if_removed(tenant_id, key)
+
+
+async def _unready_thumbnail(target: Any) -> Response | None:
+    """Renders the thumbnail `target` names if it is not there yet. None to serve the
+    target; otherwise the answer: 307 to a fresh link of the original, or
+    `ObjectNotFound` when that may not be served."""
+    from qualify_api.creative import media_thumbnails  # noqa: PLC0415
+    from qualify_api.http.public_media_routes import TokenStoreUnavailable  # noqa: PLC0415
+    from redis.exceptions import RedisError  # noqa: PLC0415
+
+    original = media_thumbnails.original_of(target.tenant_id, target.object_key)
+    if not original:
         return None
-    refuse_if_purged(target.tenant_id, target.object_key)
-    return target, gate.object_size(target.tenant_id, target.object_key)
+    await asyncio.to_thread(_refuse_hidden, target.tenant_id, original)
+    if await media_thumbnails.ensure(_gate, target.tenant_id, original):
+        return None
+    extension = original.rsplit(".", 1)[1]
+    try:
+        location = await asyncio.to_thread(
+            lambda: issue_view_path(
+                target.tenant_id,
+                original,
+                "image",
+                media_thumbnails.IMAGE_TYPES[extension],
+                renew=True,
+            )
+        )
+    except (RedisError, OSError) as exc:
+        logger.warning("media_token.unavailable error=%s", type(exc).__name__)
+        raise TokenStoreUnavailable from None
+    return Response(status_code=307, headers={"Location": location})
+
+
+def _size(target: Any) -> int:
+    """The object's size for a range or HEAD request: blocking, one worker-thread hop.
+    `ObjectNotFound` for an object of a piece the retention rule purged (m-24973446: R2
+    may still hold it, bucket lock on `t/`) or of a removed Galería medium. The
+    whole-object branch below gets the same refusal inside `serve_public_media`."""
+    _refuse_hidden(target.tenant_id, target.object_key)
+    return _gate().object_size(target.tenant_id, target.object_key)
 
 
 async def _serve(token: str, request: Request, download: int) -> Response:
@@ -246,21 +373,26 @@ async def _serve(token: str, request: Request, download: int) -> Response:
             parse_range(header, 0)  # the syntax only: no token or size needed
         except ValueError:
             header = ""  # not understood: the whole object below
+    try:
+        target = await asyncio.to_thread(_resolve, token)
+        if target is None:
+            return _not_found()
+        redirect = await _unready_thumbnail(target)
+        if redirect is not None:
+            return redirect
+        if header or request.method == "HEAD":
+            size = await asyncio.to_thread(_size, target)
+    except TokenStoreUnavailable:
+        return unavailable()
+    except (TenantPrefixViolation, ObjectNotFound):
+        return _not_found()
     if header or request.method == "HEAD":
-        try:
-            found = await asyncio.to_thread(_unpurged_size, token)
-        except TokenStoreUnavailable:
-            return unavailable()
-        except (TenantPrefixViolation, ObjectNotFound):
-            return _not_found()
-        if found is None:
-            return _not_found()
-        target, size = found
+        cached = {**_BASE_HEADERS, "Cache-Control": _cache_control(target)}
         if request.method == "HEAD":
             return Response(
                 status_code=200,
                 media_type=target.content_type,
-                headers={**_BASE_HEADERS, "Content-Length": str(size)},
+                headers={**cached, "Content-Length": str(size)},
             )
         wanted = parse_range(header, size)
         if wanted is None:
@@ -278,12 +410,14 @@ async def _serve(token: str, request: Request, download: int) -> Response:
             content=body,
             status_code=206,
             media_type=target.content_type,
-            headers={**_BASE_HEADERS, "Content-Range": f"bytes {start}-{end}/{size}"},
+            headers={**cached, "Content-Range": f"bytes {start}-{end}/{size}"},
         )
 
     # No range (or a download): the whole object, through QUA-68's own route — same
     # tenant-prefix check and the same single 404.
-    response = await serve_public_media(token, request, _token_store, _gate)
+    response = await serve_public_media(
+        token, request, lambda: _Resolved(target), _gate, cache_control=_cache_control
+    )
     if response.status_code == 200:
         response.headers["Accept-Ranges"] = "bytes"
         if download:
