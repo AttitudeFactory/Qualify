@@ -390,6 +390,28 @@ async def test_rejoin_after_a_failed_join(backend: Backend) -> None:
     assert state.error == module.REJOIN_REFUSED_TEXT
 
 
+async def test_the_retired_switches_still_offer_the_expired_parts_again(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """m-25129410: an existing video by parts keeps «Crear las partes N otra vez»; the
+    server's side is `test_video_by_parts_retired_db` (`recreate_expired_parts`)."""
+    monkeypatch.setenv("QUALIFY_CLIP_EDITOR", "on")
+    monkeypatch.setenv("QUALIFY_CLIP_AI_PARTS", "on")
+    backend.final = _final(
+        JoinState.WAITING,
+        parts=tuple(_part(i, expired=True, has_preview=False) for i in (1, 2)),
+        can_approve=False,
+        blocker=Blocker.EXPIRED,
+        recreate_use=PreviewUse(uses=2, left=9, quota=20),
+    )
+    state = await _loaded()
+    assert state.card.recreate_visible
+    assert state.card.recreate_label == "Crear las partes 1 y 2 otra vez"
+    await _drain(FinalVideoState.recreate.fn(state))
+    assert backend.calls == [("recreate", (TENANT, PARENT, USER))]
+    assert state.error == ""
+
+
 async def test_recreate_only_the_expired_parts(backend: Backend) -> None:
     expired = (_part(1), _part(2, expired=True, has_preview=False))
     backend.final = _final(

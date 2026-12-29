@@ -20,6 +20,8 @@ import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from urllib.parse import quote
 
+from qualify_api.creative.video_pipeline.ai_parts import clip_editor_switch_on
+
 from . import clip_gallery_vm, clip_joins_vm
 from . import editor_preview_contract as contract
 from .ui import timeline_vm
@@ -37,14 +39,9 @@ from .ui import timeline_vm
 #: (`qualify-prod-ops`); the generation queue (`QUALIFY_CREATIVE_DISPATCHER=queue`) is
 #: required — with threads a `local` Clip is refused (`local_unavailable`).
 CLIP_EDITOR_SWITCH = "QUALIFY_CLIP_EDITOR"
-_ON_VALUES = ("1", "on", "true")
-
-
-def switch_on(value: str | None) -> bool:
-    """The house convention: `1`/`on`/`true` turn a switch on; ``off``, `0`, "" or any
-    other value leave it off (a typo never turns it on)."""
-    return (value or "").strip().lower() in _ON_VALUES
-
+#: The house convention: `1`/`on`/`true` turn a switch on; ``off``, `0`, "" or any other
+#: value leave it off (a typo never turns it on). The server's own reading.
+switch_on = clip_editor_switch_on
 
 CLIP_EDITOR_ON = switch_on(os.environ.get(CLIP_EDITOR_SWITCH))
 

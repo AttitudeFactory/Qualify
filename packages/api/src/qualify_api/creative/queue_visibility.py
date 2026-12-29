@@ -71,7 +71,7 @@ class QueueStatus:
     kept_previous: bool = False
     #: The vistas previas that cancel really gave back; None when not read from the rows.
     refunded_previews: int | None = None
-    #: The creations that cancel gave back to a piece that kept its version.
+    #: The creations that cancel really gave back.
     refunded_creations: int = 0
     #: With `cancels_change` or `kept_previous`: whether the piece is a video.
     video: bool = True
@@ -325,9 +325,9 @@ def _asked_over_an_approval(draft: ContentDraft) -> bool:
 
 
 def _cancelled(session: Any, draft: ContentDraft) -> _Cancelled | None:
-    """For a cancelled revision that kept the piece's version, or of a Clip with AI parts
-    or avatars: what was given back. None for anything else. Read from the rows, so the screen
-    says the same after a reload."""
+    """For a cancelled revision, whether it kept the piece's version or failed as a whole:
+    what this cancel gave back (only the charges it turned itself). None for anything else.
+    Read from the rows, so the screen says the same after a reload."""
     kept = draft.status == GENERATED and draft.failure_reason is None
     failed = draft.status == FAILED and draft.failure_reason == "cancelled"
     if not (kept or failed) or draft.parent_draft_id is not None:
@@ -343,12 +343,7 @@ def _cancelled(session: Any, draft: ContentDraft) -> _Cancelled | None:
               AND c.draft_id IN (SELECT id FROM content_drafts
                   WHERE id = :d OR parent_draft_id = :d)
         )
-        SELECT EXISTS (SELECT 1 FROM content_drafts c JOIN content_briefs b ON b.id = c.brief_id
-                   WHERE c.parent_draft_id = :d
-                     AND (jsonb_typeof(b.media->'part') = 'object'
-                       OR COALESCE((b.media->>'clip_avatar_block')::boolean, false))
-                   ) AS has_parts,
-               (SELECT bool_and(j.status = 'cancelled') FROM creative_jobs j
+        SELECT (SELECT bool_and(j.status = 'cancelled') FROM creative_jobs j
                    WHERE j.draft_id = :d AND j.revision = :r AND j.kind <> 'final') AS jobs,
                (SELECT COALESCE(sum(previews), 0) FROM given) AS previews,
                (SELECT COALESCE(sum(weight), 0) FROM given) AS creations,
@@ -360,7 +355,7 @@ def _cancelled(session: Any, draft: ContentDraft) -> _Cancelled | None:
     """),
         {"d": draft.id, "r": draft.revision},
     ).one()
-    if not (row.jobs and (kept or row.has_parts)):
+    if not row.jobs:
         return None
     if kept and row.edited:
         # the owner has since changed the words of an image on it: the notice is old news
@@ -388,10 +383,9 @@ def queue_status(
         done = _cancelled(session, draft)
         if done is not None:
             previews, creations = done.previews, done.creations
-            if done.kept:
-                ledger = PostgresCreationsLedger()
-                if ledger.balance(tenant_id=tenant_id, brand_id=draft.brand_id).unlimited:
-                    previews = creations = 0  # no screen of that plan speaks of them
+            ledger = PostgresCreationsLedger()
+            if ledger.balance(tenant_id=tenant_id, brand_id=draft.brand_id).unlimited:
+                previews = creations = 0  # no screen of that plan speaks of them
             return QueueStatus(
                 cancelled=True,
                 kept_previous=done.kept,
