@@ -137,9 +137,11 @@ class MenuMapView(rx.State, mixin=True):
         """Called by `_apply` with the draft already on screen. Typing sends that step's text;
         the picture is computed and sent only when the shape changes.
 
-        shortcut: `map_picture` runs here, on the event loop (32 ms with 25 steps, 177 ms with
-        60), because `_apply` is synchronous and a late picture would not match its texts; move
-        it to a background event if menus of 60 steps become common."""
+        shortcut: `map_picture` runs here, on the event loop, because `_apply` is synchronous and
+        a late picture would not match its texts. Its cost follows the lines more than the steps:
+        some 0.1 s with 60 lists of 10 options, 0.2 s at worst just under `_DENSE`, where the
+        layout still searches for the fewest crossings; move it to a background event if menus
+        of more than 100 steps appear."""
         on = menu_map_mode() != "off"
         if on != self.map_on:
             self.map_on = on

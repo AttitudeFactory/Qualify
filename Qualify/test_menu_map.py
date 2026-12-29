@@ -436,11 +436,36 @@ def test_the_payload_stays_small(count: int, limit: int) -> None:
     assert size < limit, size
 
 
-def test_sixty_steps_are_ready_in_reasonable_time() -> None:
-    """Far above what it takes (see the PR), to catch only a layout that explodes."""
-    started = time.perf_counter()
-    vm.map_picture(_draft(_tree(60)).shape)
-    assert time.perf_counter() - started < 5
+def _lists(count: int, options: int) -> MenuForm:
+    """`count` lists of `options` options that lead anywhere: the cost follows the lines."""
+    rand = random.Random(0)
+    return _form(
+        *(
+            _node(
+                KIND_LIST,
+                f"s{i}",
+                options=[
+                    OptionForm(f"o{n}", f"Opción {n}", "", f"s{rand.randrange(count)}", "")
+                    for n in range(options)
+                ],
+            )
+            for i in range(count)
+        )
+    )
+
+
+@pytest.mark.parametrize("form", [_tree(60), _lists(14, 10), _lists(25, 10), _lists(60, 10)])
+def test_the_picture_does_not_hold_the_event_loop(form: MenuForm) -> None:
+    """Without its bound, 25 lists took 0.5 s and 60 took 5 s. Processor time and the best of
+    three, so a busy machine does not fail it."""
+    shape = _draft(form).shape
+    _check_picture(shape, "LR")
+    took = []
+    for _ in range(3):
+        started = time.process_time()
+        vm.map_picture(shape)
+        took.append(time.process_time() - started)
+    assert min(took) < 0.4, took
 
 
 @pytest.mark.parametrize(
