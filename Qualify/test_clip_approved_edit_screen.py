@@ -239,7 +239,9 @@ def test_a_tap_after_the_piece_changed_takes_the_button_away(world: _World) -> N
     world.view = _view(can_edit=False, code="")
     events = _events(ClipMadeEditState.open_copy_edit, state)
     assert not state.copy_offered and not state.editing
-    assert CreativeState.load_draft.fn.__qualname__ in [e.fn.__qualname__ for e in events[1:]]
+    assert CreativeState.load_draft.fn.__qualname__ in [
+        getattr(e, "handler", e).fn.__qualname__ for e in events[1:]
+    ]
 
 
 def test_cancel_saves_nothing(world: _World) -> None:
