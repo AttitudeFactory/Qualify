@@ -72,6 +72,7 @@ async def test_the_event_panel_sends_what_the_reader_read(monkeypatch, approvals
     service = SimpleNamespace(get=lambda **_: planned)
     monkeypatch.setattr(planner_provider, "production_planner_service", lambda: service)
     monkeypatch.setattr(planner_provider, "_connection_index", lambda tenant_id: ({}, ()))
+    monkeypatch.setattr(planner_provider, "tenant_timezone", lambda _t: "America/Bogota")
 
     async def tenant_login(self: PlannerState) -> tuple[UUID, str]:
         return _TENANT, str(_TENANT)

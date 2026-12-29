@@ -91,6 +91,7 @@ from .post_card import (
     campaign_badge,
     color_swatches,
     destination_badge,
+    grid_src,
     kind_chip,
     media_fill,
     readiness_note,
@@ -1152,7 +1153,7 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
     )
     return rx.box(
         rx.link(
-            media_fill(post.thumbnail_url, post.video_url, post.kind),
+            media_fill(grid_src(post.grid_url, post.thumbnail_url), post.video_url, post.kind),
             rx.box(class_name="q-gcard-shade"),
             rx.box(_gallery_state_badge(post), class_name="q-gcard-tl"),
             # «Ya probada» / «Por probar» only where it helps decide whether to repeat it

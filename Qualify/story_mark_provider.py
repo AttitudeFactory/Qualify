@@ -94,7 +94,7 @@ def _share_url(tenant_id: UUID, post) -> str:  # noqa: ANN001 — a planner `Pos
 
 def _zone(tenant_id: UUID, tz_override: str = "") -> ZoneInfo:
     """The planner's own zone rule (`view_zone`): the session's Tu semana override, else
-    `CALENDAR_DEFAULT_TZ` — the same week Tu semana shows."""
+    the business's own — the same week Tu semana shows."""
     from .planner_provider import view_zone  # noqa: PLC0415
 
     return ZoneInfo(view_zone(tenant_id, tz_override))

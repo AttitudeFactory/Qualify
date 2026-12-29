@@ -450,7 +450,9 @@ class ContentDraft(Base):
     media_purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # m-24973446 (0139): set when the piece was purged for the app but R2 refused the
     # delete (bucket lock on `t/`) — its objects are still there and every serving door
-    # treats them as absent (`creative.purged_media`). Cleared by the physical pass.
+    # treats them as absent (`creative.purged_media`). Cleared by the physical pass. It is
+    # also the piece's place in that pass's retry queue, so it moves; the purge date is
+    # `media_purged_at`.
     media_objects_pending_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

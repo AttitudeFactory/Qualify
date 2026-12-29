@@ -54,6 +54,8 @@ class MediaTokenTarget:
     tenant_id: UUID
     object_key: str
     content_type: str
+    #: Epoch second up to which a browser may keep the bytes; None = not at all.
+    cache_until: int | None = None
 
 
 def _hash(token: str) -> str:
@@ -71,7 +73,16 @@ class MediaTokenStore:
         self._redis = redis
         self._ttl = ttl_seconds
 
-    def issue(self, *, tenant_id: UUID, object_key: str, content_type: str) -> str:
+    def issue(
+        self,
+        *,
+        tenant_id: UUID,
+        object_key: str,
+        content_type: str,
+        token: str | None = None,
+        ttl_seconds: int | None = None,
+        cache_until: int | None = None,
+    ) -> str:
         """Mint a fresh, unguessable token and store its (hashed) mapping.
 
         `secrets.token_urlsafe(32)` — 256 bits from a CSPRNG, not derived from
@@ -79,14 +90,20 @@ class MediaTokenStore:
         reconstructable from data an attacker might already have, and would encode
         tenant information into a link handed to a third party (Meta's fetcher) — exactly
         what ADR 28(e) rejected a presigned R2 URL for doing.
+
+        The one exception (ADR 28e amendment): a grid thumbnail's stable link, whose
+        caller passes a `token` it derived with a server secret.
         """
-        token = secrets.token_urlsafe(32)
-        payload = json.dumps(
-            {"tenant_id": str(tenant_id), "object_key": object_key, "content_type": content_type},
-            separators=(",", ":"),
-            sort_keys=True,
-        )
-        self._redis.set(_key(_hash(token)), payload, ex=self._ttl)
+        token = token or secrets.token_urlsafe(32)
+        data: dict[str, str | int] = {
+            "tenant_id": str(tenant_id),
+            "object_key": object_key,
+            "content_type": content_type,
+        }
+        if cache_until is not None:
+            data["cache_until"] = cache_until
+        payload = json.dumps(data, separators=(",", ":"), sort_keys=True)
+        self._redis.set(_key(_hash(token)), payload, ex=ttl_seconds or self._ttl)
         return token
 
     def resolve(self, token: str) -> MediaTokenTarget | None:
@@ -107,6 +124,7 @@ class MediaTokenStore:
                 tenant_id=UUID(str(data["tenant_id"])),
                 object_key=str(data["object_key"]),
                 content_type=str(data["content_type"]),
+                cache_until=int(data["cache_until"]) if "cache_until" in data else None,
             )
         except (ValueError, KeyError, TypeError):
             # Malformed payload (should never happen — this store is the only writer of

@@ -10,7 +10,6 @@ from zoneinfo import ZoneInfo
 
 from .planner_state import PlannerState
 from .planner_vm import (
-    CALENDAR_DEFAULT_TZ,
     CELL_VISIBLE,
     BatchInput,
     CardInput,
@@ -20,7 +19,7 @@ from .planner_vm import (
     time_range_label,
 )
 
-ZONE = ZoneInfo(CALENDAR_DEFAULT_TZ)  # the zone the calendar draws in by default
+ZONE = ZoneInfo("America/Caracas")  # the zone of the business drawn here
 MONDAY = date(2026, 11, 9)
 CONNECTIONS = {"ig1": ("instagram", "@bianki"), "ig2": ("instagram", "@polette")}
 

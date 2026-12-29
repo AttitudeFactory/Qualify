@@ -69,7 +69,7 @@ class StoryMarkState(rx.State):
 
         try:
             return str((await self.get_state(PlannerState)).view_tz or "")
-        except Exception:  # noqa: BLE001 — `CALENDAR_DEFAULT_TZ` is the fallback, as in Tu semana
+        except Exception:  # noqa: BLE001 — the business's own zone, as in Tu semana
             return ""
 
     def _apply(self, mark) -> None:  # noqa: ANN001 — a `StoryMarkVM`
