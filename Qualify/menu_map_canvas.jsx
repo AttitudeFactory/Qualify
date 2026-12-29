@@ -11,7 +11,6 @@ import {
   getSmoothStepPath,
   useKeyPress,
   useReactFlow,
-  useStore,
   useViewport,
 } from "@xyflow/react";
 import { Button, Select } from "@radix-ui/themes";
@@ -430,7 +429,7 @@ function Groups({ picture, texts, tab, onEnter, onStay }) {
 // What to know of the chosen step, or how to use the groups. Always there and always as tall, so
 // that choosing a step does not change the height of the map.
 function Notes({ text }) {
-  const groups = useStore((s) => s.transform[2] < GROUPS);
+  const groups = far(useViewport().zoom) === "groups";
   return (
     <div className="qm-notes">
       {groups ? (

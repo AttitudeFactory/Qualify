@@ -1,7 +1,7 @@
 /* The drawing of the menu map (m-25434829), over docs/design-system-mapa-menu.md. The heights are
    the ones of menu_map_layout.py. React Flow's own styles live in `@layer xyflow`, so these win.
    No shadows, filters or animated lines: with 60 steps they show. */
-.qm{display:flex;flex-direction:column;gap:8px;height:100%;color:var(--gray-12);--q-map-z:1}
+.qm{container-type:inline-size;display:flex;flex-direction:column;gap:8px;height:100%;color:var(--gray-12);--q-map-z:1}
 .qm *,.qm ::before,.qm ::after{box-sizing:border-box}
 .qm svg{flex:none}
 .qm-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
@@ -9,6 +9,8 @@
 .qm .qm-tap svg{width:16px;height:16px}
 .qm-notes{flex:1 1 240px;height:54px;overflow:auto;font-size:13px;line-height:18px;color:var(--gray-11)}
 .qm-notes p{margin:0}
+/* Too narrow for the notes to go beside the buttons: in their own row, they take less from the map. */
+@container (max-width:680px){.qm-notes{height:36px}}
 .qm-body{flex:1;min-height:0;display:flex;overflow:hidden;border:1px solid var(--q-map-lane-line);border-radius:16px;background:var(--gray-2)}
 .qm-canvas{position:relative;flex:1;min-width:0;overflow:hidden}
 
