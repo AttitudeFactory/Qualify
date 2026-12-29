@@ -20,6 +20,7 @@ from qualify_creative.enums import ContentKind
 from qualify_creative.schemas import ClipReference
 
 from qualify_api.creative import clip_ai_parts as cap
+from qualify_api.creative.clip_avatar import virtual_brief
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import FAILED, GENERATED
 from qualify_api.creative.part_extend import EXTEND_SWITCH
@@ -801,15 +802,28 @@ def test_moving_or_trimming_another_block_keeps_the_try() -> None:
 
 def test_an_avatar_added_before_keeps_the_try() -> None:
     brief = _clip(
-        (_own(4.0), _block(0, 5)),
+        (_own(4.0), _block(0, 5), _own(10.0, OTHER)),
         (_entry(5),),
         references_version=1,
         clip_references=(_photo("a", 4.5, 8.0),),
     )
     world = _world(env=BOTH_ON)
     tried = _try(world, brief, 0)
-    made = _create(world, brief, avatar_blocks=(_at(0),))
-    assert tried.draft_id in made.part_ids
+    # the tracks are in seconds of the final video: the avatar before moves the photo too
+    other = _world(env=BOTH_ON)
+    plain = _clip((_own(4.0), _block(0, 5), _own(10.0, OTHER)), (_entry(5),))
+    first = _create(other, plain, avatar_blocks=(_at(0),))
+    clip = _brief_of(other, first.clip_id)
+    waited = virtual_brief(clip, clip.media.clip_avatar_plan, TENANT_ID)
+    lead = waited.media.segments[0].output_seconds
+    moved = _clip(
+        (_own(4.0), _block(0, 5), _own(10.0, OTHER)),
+        (_entry(5),),
+        references_version=1,
+        clip_references=(_photo("a", 4.5 + lead, 8.0 + lead),),
+    )
+    made = _create(world, moved, avatar_blocks=(_at(0),))
+    assert lead > 0 and tried.draft_id in made.part_ids
     assert len(_charge_rows_of(world, tried.draft_id)) == 1
 
 
@@ -817,7 +831,12 @@ def test_a_chain_tried_is_still_adopted_after_another_block_moves(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(EXTEND_SWITCH, "draft")
-    entries = (_entry(5), _entry(5, mode="extend"))
+    from qualify_api.creative import parts
+
+    monkeypatch.setattr(parts, "check_split_parts_for_tenant", lambda **_: None)
+    # both from one take of the reel, the second starting on the first one's last cut
+    take = {"analysis_id": uuid4(), "shot_indexes": (1,)}
+    entries = (_entry(5, **take), _entry(5, mode="extend", original_mode="extend", **take))
 
     def chain(lead: float) -> Any:
         segments = (_own(lead), _block(0), _block(1))

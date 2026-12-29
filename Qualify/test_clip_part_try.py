@@ -35,6 +35,7 @@ from .test_generator_campaign import _Proxy
 _FOLLOW = CreativeState._clip_try_follow
 _ONE = f"uploads/{TENANT_ID}/clip/uno.jpg"
 _TWO = f"uploads/{TENANT_ID}/clip/dos.jpg"
+_TAKE = "0f8a3c52-0000-4000-8000-000000000001"
 
 
 @pytest.fixture
@@ -133,9 +134,16 @@ def _settle(world: World, status: str) -> None:
 
 
 def _follow(state: CreativeState, block: str) -> None:
-    """«Sigue a la anterior» for `block`."""
+    """«Sigue a la anterior» for `block`, as a reel's plan lays it: both from one take, it
+    starting on the last cut of the part before."""
     at = state._clip_ai_index(block)
-    state._clip_ai_put(block, {**state.clip_ai_parts[at]["plan"], "mode": "extend"})
+    take = {"analysis_id": _TAKE, "shot_indexes": [1]}
+    before = ai_vm.token(str(state.clip_ai_parts[at - 1]["uid"]))
+    state._clip_ai_put(before, {**state.clip_ai_parts[at - 1]["plan"], **take})
+    state._clip_ai_put(
+        block,
+        {**state.clip_ai_parts[at]["plan"], **take, "mode": "extend", "original_mode": "extend"},
+    )
     state.clip_edit_block = block
 
 
@@ -209,7 +217,7 @@ async def test_a_chain_of_two_is_quoted_and_charged_as_two(world: World) -> None
     await _read(state)
     panel = state.clip_try_panel
     assert panel["label"] == "Probar las 2 partes · 2 vistas previas"
-    assert panel["line"] == cap.TRY_CHAIN_HINT
+    assert panel["line"] == f"{cap.TRY_CHAIN_HINT} Te quedan {state.previews_left}."
     await _tap(state)
     assert _previews_charged(world) == 2
 
@@ -283,7 +291,8 @@ async def test_an_expired_try_is_said(world: World) -> None:
     await _read(state)
     await _tap(state)
     _settle(world, GENERATED)
-    world.clock[0] = world.clock[0] + cap.CLIP_AI_PART_TRY_TTL + timedelta(days=1)
+    (draft,) = world.repo.drafts.values()
+    world.clock[0] = draft.created_at + cap.CLIP_AI_PART_TRY_TTL + timedelta(days=1)
     uid = state.clip_ai_parts[0]["uid"]
     state._clip_try_runs = {
         uid: {**state._clip_try_runs[uid], "expires": "2000-01-01T00:00:00+00:00"}
@@ -645,7 +654,8 @@ async def test_status_and_video_are_read_of_this_business_only(
     ((draft_id, draft),) = world.repo.drafts.items()
     read = provider.clip_try_status(TENANT_ID, draft_id, content=world.content)
     assert read == (str(draft.status), "")
-    assert provider.clip_try_status(uuid4(), draft_id, content=world.content) == ("", "")
+    # another business's draft is RLS's to hide (`*_db.py`); here, one that does not exist
+    assert provider.clip_try_status(TENANT_ID, uuid4(), content=world.content) == ("", "")
     monkeypatch.setattr(part_review_provider, "_view", lambda tenant, key, kind: f"/r2media/{key}")
     video = SimpleNamespace(object_key="k", params={})
     store = SimpleNamespace(
@@ -774,3 +784,21 @@ async def test_a_short_month_turns_crear_off_without_the_tried_parts(
             f"{state.previews_quota} vistas previas."
         )
         assert foot
+
+
+async def test_leaving_the_editor_stops_the_retries(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    calls: list[int] = []
+
+    def down_and_left(*args: Any, **kw: Any) -> Any:
+        calls.append(1)
+        state._clip_try_closes += 1  # what `stop_clip_try` counts, while this read runs
+        raise OSError("no connection")
+
+    monkeypatch.setattr(try_module, "RETRY_SECONDS", 0)
+    monkeypatch.setattr(try_module, "clip_try_reads", down_and_left)
+    await CreativeState.refresh_clip_try_review.fn(_Proxy(state))
+    assert len(calls) == 1
