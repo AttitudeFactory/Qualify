@@ -1449,16 +1449,21 @@ def _entry_card() -> rx.Component:
                 _err(S.entry_errors, "welcome"),
                 _hint("Se envía antes del paso inicial en el primer mensaje de cada cliente."),
             ),
-            rx.hstack(
-                rx.switch(
-                    checked=S.on_first_message,
-                    on_change=S.set_on_first_message,
-                    size="2",
-                    aria_label="Responder al primer mensaje",
+            rx.el.label(
+                rx.hstack(
+                    rx.switch(
+                        checked=S.on_first_message,
+                        on_change=S.set_on_first_message,
+                        size="2",
+                        aria_label="Responder al primer mensaje",
+                    ),
+                    rx.text("Responder al primer mensaje", size="2", weight="medium"),
+                    class_name="q-tap-phone",
+                    spacing="3",
+                    align="center",
                 ),
-                rx.text("Responder al primer mensaje", size="2", weight="medium"),
-                spacing="3",
-                align="center",
+                display="contents",
+                cursor="pointer",
             ),
             rx.grid(
                 _field(

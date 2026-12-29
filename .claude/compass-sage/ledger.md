@@ -588,4 +588,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25434925 | success | model=sonnet; design=none; escalated=no; two rounds; ran the full offline suite by mistake (zsh glob) |
 | 2026-12-28 | revisor | review-agent | m-25434925 | success | model=opus; design=none; escalated=no; reproduced a carousel dead end and a notice that came back by itself |
 | 2026-12-28 | ux-designer | qualify-ux | m-25434925 | success | model=opus; design=none; escalated=no; found the field covered at 400 px of height, which led to the reason under the field |
+| 2026-12-29 | programador | qualify-reflex | m-25434927 | success | model=sonnet; design=none; escalated=no; two rounds; shared phone class plus one rule for every switch |
+| 2026-12-29 | revisor | review-agent | m-25434927 | success | model=opus; design=none; escalated=no; read the 20 switches one by one; found a missed «Agregar producto» |
+| 2026-12-29 | ux-designer | qualify-ux | m-25434927 | success | model=opus; design=none; escalated=no; measured the controls the author had not; words beside three switches did nothing |
 | 2026-12-29 | general-purpose | qualify-dev-env | m-25422579 browser tests of «Por responder» after bringing in main | success | model=sonnet; design=none; escalated=no; 114 passed, 5 failed: 4 fail the same on main, 1 passed when run alone |
