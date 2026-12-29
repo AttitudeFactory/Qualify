@@ -129,6 +129,21 @@ body {
   outline: 2px solid var(--q-focus-ring);
   outline-offset: 2px;
 }
+/* A text field shows its border to everybody who types, mouse and touch too, so on light it
+   is one step softer: step 10, 3:1 or more where fields sit. Dark keeps the common ring. */
+:where(.radix-themes, .light, .dark) { --q-field-ring: var(--accent-10); }
+:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme), .radix-themes:is(.dark, .dark-theme)) {
+  --q-field-ring: var(--q-focus-ring);
+}
+/* On a window's glass and in the reply box step 10 stays under 3:1: the common ring. */
+:is([role="dialog"], [role="alertdialog"], .q-reply-field) { --q-field-ring: var(--q-focus-ring); }
+/* What takes the focus without being a control (`ui/window_focus.py`): a chat's title, a
+   card whose button is busy, the heading above. Never under the page's sticky header. */
+:is([data-chat-heading], [data-focus-place]) {
+  scroll-margin-block: calc(var(--q-sticky-header-height, 0px) + var(--q-gap)) var(--q-gap);
+}
+:where([data-chat-heading], [data-focus-place]):where(:focus-visible) { border-radius: var(--radius-2); }
+.radix-themes [data-chat-heading]:focus-visible { outline-offset: 0; } /* the number sits right below */
 /* An accordion clips what goes past its edge: its ring stays inside. */
 .radix-themes .AccordionTrigger:focus-visible { outline-offset: -2px; }
 
@@ -1413,7 +1428,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   padding: 0;
 }
 /* bare: the children are the look (a button, a whole tile); only the hit area */
-.q-dropzone--bare { cursor: pointer; }
+.q-dropzone--bare { cursor: pointer; border-radius: 14px; } /* its ring follows the button */
 /* section (m-24976806): a whole block takes dropped files; no click, so no pointer.
    `.q-dropzone-veil` (with `drop_hint`) covers it only while files hover: react-dropzone
    sets `--q-drop-active: 1` on the root then, and the veil reads it. */
@@ -2521,14 +2536,22 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 /* As specific as the rule above, or its shadow wins (m-25434920). The ring hugs the edge and
    shows for the field itself, not for a button in one of its slots. */
-/* One border, on the box: not a second one on the text inside it. */
-.radix-themes :is(.rt-TextFieldInput, .rt-TextAreaInput):focus-visible { outline: none; }
-.radix-themes :is(.rt-TextFieldRoot, .rt-TextAreaRoot):has(:is(.rt-TextFieldInput, .rt-TextAreaInput):focus),
 .radix-themes .rt-SelectTrigger.rt-variant-surface:is(:focus-visible, [data-state="open"]) {
-  outline: 2px solid var(--q-focus-ring);
+  outline: 2px solid var(--q-field-ring);
   outline-offset: -1px;
   background: var(--q-field-fill-focus);
   box-shadow: 0 0 0 4px var(--accent-a3);
+}
+/* One border, on the box: not a second one on the text inside it. A browser without `:has()`
+   skips both and keeps the common ring on the text. */
+@supports selector(:has(a)) {
+  .radix-themes :is(.rt-TextFieldInput, .rt-TextAreaInput):focus-visible { outline: none; }
+  .radix-themes :is(.rt-TextFieldRoot, .rt-TextAreaRoot):has(:is(.rt-TextFieldInput, .rt-TextAreaInput):focus) {
+    outline: 2px solid var(--q-field-ring);
+    outline-offset: -1px;
+    background: var(--q-field-fill-focus);
+    box-shadow: 0 0 0 4px var(--accent-a3);
+  }
 }
 
 /* Placeholders read as text (m-25434917): Radix's step 10 stays under 4.5:1. The alpha step

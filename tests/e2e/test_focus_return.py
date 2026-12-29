@@ -6,8 +6,11 @@ Seeded per test; nothing reaches Meta or R2 and nothing is sent or generated.
 
 from __future__ import annotations
 
+import os
 import re
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -235,6 +238,102 @@ def test_a_discarded_card_hands_the_focus_to_the_next(chats_page, app_server: st
     assert page.evaluate("() => !!document.activeElement.closest('main')"), where
 
 
+@contextmanager
+def _slow_discard(tenant_id: uuid.UUID, seconds: int, *, fails: bool) -> Iterator[None]:
+    """TEST database only: discarding a piece of this business takes a while, then works
+    or fails."""
+    from sqlalchemy import create_engine, text
+    from testdb import TEST_DEFAULTS  # on sys.path by the root conftest
+
+    name = f"e2e_slow_discard_{uuid.uuid4().hex[:8]}"
+    dsn = os.environ.get("QUALIFY_MIGRATION_DSN", TEST_DEFAULTS["QUALIFY_MIGRATION_DSN"])
+    engine = create_engine(dsn, isolation_level="AUTOCOMMIT")
+    end = "RAISE EXCEPTION 'e2e: not discarded';" if fails else "RETURN NEW;"
+    try:
+        with engine.connect() as db:
+            database = db.scalar(text("SELECT current_database()"))
+            assert database.endswith("_test"), f"refusing to add a trigger to {database}"
+            db.execute(
+                text(
+                    f"CREATE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+                    f"PERFORM pg_sleep({seconds}); {end} END $$"
+                )
+            )
+            db.execute(
+                text(
+                    f"CREATE TRIGGER {name} BEFORE UPDATE ON content_drafts FOR EACH ROW "
+                    f"WHEN (NEW.tenant_id = '{uuid.UUID(str(tenant_id))}' "
+                    f"AND NEW.status = 'rejected') EXECUTE FUNCTION {name}()"
+                )
+            )
+        yield
+    finally:
+        with engine.connect() as db:
+            db.execute(text(f"DROP TRIGGER IF EXISTS {name} ON content_drafts"))
+            db.execute(text(f"DROP FUNCTION IF EXISTS {name}()"))
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("seconds", "fails", "tab"),
+    [
+        pytest.param(5, True, False, id="fails"),
+        pytest.param(5, False, False, id="works"),
+        pytest.param(5, True, True, id="fails-tab"),
+        pytest.param(5, False, True, id="works-tab"),
+        pytest.param(14, True, False, id="fails-late"),
+        pytest.param(14, False, False, id="works-late"),
+    ],
+)
+def test_a_slow_discard_never_lends_the_focus_to_another_card(
+    chats_page,  # noqa: ANN001
+    app_server: str,
+    seconds: int,
+    fails: bool,
+    tab: bool,
+) -> None:
+    """While the server works on card A, B's «Descartar» does not take the focus: it waits,
+    on A's own card once Tab is pressed or after ten seconds. A failure returns it to A."""
+    page = chats_page
+    page.set_viewport_size(DESKTOP)
+    _seed_pieces(page)
+    page.goto(app_server + "/aprobados")
+    discard = _visible(page, "Descartar")
+    expect(discard).to_have_count(2, timeout=60_000)
+    page.wait_for_timeout(1_500)
+    first, second = discard.nth(0).element_handle(), discard.nth(1).element_handle()
+    card = first.evaluate_handle("(el) => el.closest('.q-gcard')")
+    page.evaluate(
+        """(b) => { window.__other = 0;
+          document.addEventListener('focusin', (e) => {
+            if (b.closest('.q-gcard').contains(e.target)) window.__other += 1; }); }""",
+        second,
+    )
+    with _slow_discard(page._qualify_e2e_tenant_id, seconds, fails=fails):
+        _press(page, discard.first)
+        page.evaluate("() => { window.__other = 0; }")
+        page.get_by_role("alertdialog").get_by_role("button", name="Sí, descartar").focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function("(el) => el.disabled", arg=first)
+        if tab:
+            page.wait_for_timeout(500)
+            page.keyboard.press("Tab")
+        if tab or seconds > 10:
+            page.wait_for_function(
+                "(el) => el === document.activeElement", arg=card, timeout=12_000
+            )
+            assert first.is_disabled()  # still waiting for the server
+        page.wait_for_function(
+            "(el) => !el.isConnected || !el.disabled", arg=first, timeout=30_000, polling=50
+        )
+        if fails:
+            _wait_focus(page, discard.first, "the discard failed")
+            assert first.evaluate(_FOCUSED) and page.evaluate("() => window.__other") == 0
+        else:
+            expect(discard).to_have_count(1, timeout=20_000)
+            _wait_focus(page, discard.first, "the card left")
+
+
 def test_a_mouse_click_gets_no_ring(signed_up_page, app_server: str) -> None:  # noqa: ANN001
     page = signed_up_page
     page.goto(app_server + "/catalog")
@@ -269,6 +368,44 @@ def test_an_opened_chat_takes_the_focus(chats_page, app_server: str, size: dict)
         if not heading.evaluate(_FOCUSED):
             lost.append(f"{opener}: {page.evaluate(_WHERE)}")
     assert not lost, "\n".join(lost)
+
+
+_IN_SIGHT = """(el) => {
+  const r = el.getBoundingClientRect();
+  return [r.top + 1, (r.top + r.bottom) / 2].every((y) =>
+    el.contains(document.elementFromPoint(r.left + 8, y)));
+}"""
+
+
+def test_the_title_of_a_chat_far_down_the_list_is_in_sight(chats_page, app_server: str) -> None:  # noqa: ANN001
+    """Opened with the keyboard from a low row, its title is not under the page's header;
+    with the mouse nothing scrolls."""
+    from .chat_fixtures import seed_more_whatsapp_chats
+
+    page = chats_page
+    page.set_viewport_size(DESKTOP)
+    seed_more_whatsapp_chats(
+        page._qualify_e2e_tenant_id, page._qualify_e2e_chats["whatsapp_connection"], 12
+    )
+    for who, keyboard in (("Cliente 08", True), ("Cliente 09", False)):
+        page.goto(f"{app_server}/responder?tab=mensajes&filtro=todos")
+        row = page.locator(".q-conv-row", has_text=who).first
+        expect(row).to_be_visible(timeout=60_000)
+        page.wait_for_timeout(1_500)
+        title = page.locator(".q-chat-head h2")
+        if keyboard:
+            _press(page, row)
+            _wait_focus(page, title, who)
+            assert title.evaluate(_IN_SIGHT), f"{who}: its title is covered"
+            continue
+        row.scroll_into_view_if_needed()
+        panel = page.locator("main.q-panel")
+        row.hover()
+        before = panel.evaluate("(el) => el.scrollTop")
+        page.mouse.down()
+        page.mouse.up()
+        _wait_focus(page, title, who)
+        assert panel.evaluate("(el) => el.scrollTop") == before
 
 
 def test_a_refresh_never_moves_the_focus(chats_page, app_server: str) -> None:  # noqa: ANN001

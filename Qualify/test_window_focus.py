@@ -38,18 +38,37 @@ def test_every_focus_border_uses_the_one_variable() -> None:
         for sheet, selector, body in _rules()
         if ":focus" in selector
         for value in drawn.findall(body)
-        if value.strip() != "none" and "var(--q-focus-ring)" not in value
+        if value.strip() != "none"
+        and "var(--q-focus-ring)" not in value
+        and not ("var(--q-field-ring)" in value and ".rt-" in selector)
     ]
     assert not wrong, "\n".join(wrong)
 
 
-def test_the_variable_is_an_existing_token() -> None:
-    values = [
+def _values(name: str) -> list[str]:
+    return [
         value.strip()
         for _, _, body in _rules()
-        for value in re.findall(r"--q-focus-ring:\s*([^;]+)", body)
+        for value in re.findall(rf"{name}:\s*([^;]+)", body)
     ]
-    assert values == ["var(--accent-11)"]
+
+
+def test_the_variables_are_existing_tokens() -> None:
+    assert _values("--q-focus-ring") == ["var(--accent-11)"]
+    # a text field: one step softer on light; the common ring on dark, in windows and in the
+    # reply box, where step 10 measured under 3:1
+    common = "var(--q-focus-ring)"
+    assert _values("--q-field-ring") == ["var(--accent-10)", common, common]
+
+
+def test_a_browser_without_has_keeps_a_ring_on_text_fields() -> None:
+    """The text loses its own ring only where its box can draw one."""
+    css = (_ROOT / "assets" / "qualify.css").read_text(encoding="utf-8")
+    start = css.index("@supports selector(:has(a)) {")
+    block = css[start : css.index("\n}\n", start)]
+    bare = ":is(.rt-TextFieldInput, .rt-TextAreaInput):focus-visible { outline: none; }"
+    assert css.count(bare) == block.count(bare) == 1
+    assert "var(--q-field-ring)" in block and ".rt-SelectTrigger" not in block
 
 
 def test_the_chat_marks_carry_the_chat() -> None:

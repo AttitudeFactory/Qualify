@@ -11,11 +11,16 @@ no screen has to ask for it:
   opened it. Radix's own return and a screen's `on_close_auto_focus` always win;
 * an opener that is gone (a discarded card) hands over to its neighbour: the same control
   of the next item, or of the last one; without neighbours, the heading above where it was.
-  It keeps watching for a few seconds, because the item leaves when the server answers.
+  It keeps watching, because the item leaves when the server answers;
+* an opener that is still there but disabled (the server is working on its item) is waited
+  for, and the focus never goes to another item meanwhile. Past ten seconds, or as soon as
+  Tab is pressed, it rests on the opener's own item (or the heading above), and goes back
+  to the opener when it can be used again. After two minutes it stays where it rests.
 
 Chats: a control marked with `opens_chat(id)` sends the focus to the heading marked with
 `chat_heading(id)` once that chat is on screen. Only a press arms it and only once, so a
-refresh never moves the focus; and a heading never opens the phone's keyboard.
+refresh never moves the focus; and a heading never opens the phone's keyboard. With the
+keyboard on a wide screen the heading is also brought into view, under the page's header.
 """
 
 from __future__ import annotations
@@ -50,7 +55,7 @@ if (!window.__qWindowFocus) (function () {
   var used = [];      // the last controls used, newest at the end
   var open = [];      // windows on screen: {el, from}
   var closed = new WeakMap();  // window that left -> the control that opened it
-  var task = null;    // the focus we owe: {rec, path, until, wait, given, gone}
+  var task = null;    // the focus we owe: {rec, path, until, rest, limit, place, given, gone}
   var chat = null;    // the chat asked for: {id, from, until}
   var timer = 0;
   var keys = false;   // the last thing used was the keyboard
@@ -71,6 +76,10 @@ if (!window.__qWindowFocus) (function () {
   var nowhere = function () {
     var at = document.activeElement;
     return !at || at === document.body || at === document.documentElement;
+  };
+  // Nobody took the focus: it is lost, or resting where we left it while the opener is busy.
+  var free = function () {
+    return nowhere() || (!!task.place && document.activeElement === task.place);
   };
   var peers = function (rec) {
     return all(rec.tag, document).filter(function (el) {
@@ -108,6 +117,26 @@ if (!window.__qWindowFocus) (function () {
     used.push(record(el));
   };
 
+  // The nearest heading before that place.
+  var above = function (rec, el) {
+    var titles = all(HEADINGS, rec.win || document.querySelector('main')).filter(shown);
+    return titles.filter(function (title) {
+      return el.contains(title) ||
+        (el.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_PRECEDING);
+    }).pop() || titles[0] || null;
+  };
+  // Where to wait next to a busy opener: its own item of the list, or the heading above.
+  var beside = function (rec) {
+    for (var i = 1; i < rec.up.length; i++) {
+      var item = rec.up[i];
+      if (!item.el.className || !item.el.isConnected) continue;
+      var twins = Array.prototype.some.call(item.el.parentElement.children, function (el) {
+        return el !== item.el && el.className === item.el.className && all(CONTROLS, el).length;
+      });
+      if (twins) return item.el;
+    }
+    return above(rec, rec.el);
+  };
   // The item left: the same control of the item now in its place, or the heading above.
   var near = function (rec) {
     var same = peers(rec).filter(ready);
@@ -122,26 +151,24 @@ if (!window.__qWindowFocus) (function () {
       if (like.length) {
         return all(CONTROLS, like[Math.min(lost.n, like.length - 1)]).filter(ready)[0];
       }
-      var titles = all(HEADINGS, rec.win || document.querySelector('main')).filter(shown);
-      var above = titles.filter(function (el) {
-        return lost.parent.contains(el) ||
-          (lost.parent.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING);
-      });
-      return above.pop() || titles[0] || null;
+      return above(rec, lost.parent);
     }
     return all('main h1').filter(shown)[0] || null;
   };
   var give = function (el, still) {
-    if (!el.matches(CONTROLS) && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+    if (!el.matches(CONTROLS)) {
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+      el.setAttribute('data-focus-place', '');  // its ring and its room under the header
+    }
     // Who is not on the keyboard sees nothing move.
     el.focus({preventScroll: still || !keys});
     return document.activeElement === el;
   };
 
-  // Gives back what is owed. `now`: do not wait for a busy opener.
+  // Gives back what is owed. `now`: Tab was pressed, it needs a place at once.
   var settle = function (now) {
     if (here() !== task.path) { task = null; return; }
-    if (!nowhere()) { task.given = true; return; }
+    if (!free()) { task.given = true; return; }
     // Given back and lost again (its item left meanwhile): from the last control used.
     var rec = task.given && used.length ? used[used.length - 1] : task.rec;
     // It was in a window that is gone too: whoever opened that one.
@@ -152,7 +179,14 @@ if (!window.__qWindowFocus) (function () {
     if (top && rec.win !== top.el) return;
     var el = rec.el.isConnected ? rec.el : (rec.id && document.getElementById(rec.id)) || rec.el;
     if (!ready(el)) {
-      if (!now && shown(el) && Date.now() < task.wait) return;
+      if (shown(el)) {
+        // Busy: the item may leave or stay, so nobody else's button takes the focus.
+        task.until = Math.min(Date.now() + 10000, task.limit);
+        if (!nowhere() || (!now && Date.now() < task.rest)) return;
+        task.place = beside(rec.el === el ? rec : record(el));
+        if (task.place) give(task.place);
+        return;
+      }
       el = near(rec);
       // A list that is being drawn again has no items for a moment: the heading waits.
       if (el && !now && !el.matches(CONTROLS)) {
@@ -165,6 +199,7 @@ if (!window.__qWindowFocus) (function () {
       task = null;
       return;
     }
+    task.place = null;
     task.given = give(el);
   };
   var enter = function () {
@@ -172,9 +207,13 @@ if (!window.__qWindowFocus) (function () {
     // The owner is already somewhere else.
     if (!nowhere() && at !== chat.from && at.isConnected) { chat = null; return; }
     var title = all('[data-chat-heading="' + CSS.escape(chat.id) + '"]').filter(shown)[0];
-    if (!title) return;
+    // Its name may still be on the way: an empty heading says nothing.
+    if (!title || !name(title)) return;
     chat = null;
-    give(title, true);
+    // A phone shows the chat alone, already in place (m-25142793).
+    if (give(title, true) && keys && window.matchMedia('(min-width: 768px)').matches) {
+      title.scrollIntoView({block: 'nearest'});
+    }
   };
   var tick = function () {
     var now = Date.now();
@@ -192,7 +231,7 @@ if (!window.__qWindowFocus) (function () {
       if (win.el.isConnected) return true;
       closed.set(win.el, win.from);
       task = {rec: win.from, path: win.path, until: Date.now() + 10000,
-              wait: Date.now() + 3000, given: false};
+              rest: Date.now() + 10000, limit: Date.now() + 120000, given: false};
       watch();
       return false;
     });
@@ -217,8 +256,12 @@ if (!window.__qWindowFocus) (function () {
   }, true);
   document.addEventListener('keydown', function (e) {
     keys = true;
-    // Tab with the focus still owed: it starts from there, not from the top.
-    if (e.key === 'Tab' && task && nowhere()) settle(true);
+    // Tab with the focus still owed: it starts from there, not from the top. Next to a busy
+    // opener it stops there: from it the next Tab could be somebody else's button.
+    if (e.key === 'Tab' && task && nowhere()) {
+      settle(true);
+      if (task && task.place && document.activeElement === task.place) e.preventDefault();
+    }
   }, true);
   document.addEventListener('click', function (e) {
     note(e.target);
