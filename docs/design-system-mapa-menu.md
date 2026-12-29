@@ -50,23 +50,36 @@ El color del ícono agrupa por familia y nunca es la única pista: el tipo siemp
 **Estados del paso.** Se distinguen por forma y texto, no solo por color. Si coinciden varios, se
 muestra el primero de cada lista:
 
-- **Línea del tipo:** «Aquí no cabe», «Moviendo», «Suelta aquí», «Editando ahora», «Nadie llega aquí».
+- **Línea del tipo:** «Aquí no cabe», «Moviendo», «No se puede», «Suelta aquí», «Editando ahora», «Nadie llega aquí».
 - **Aviso de abajo:** «Revisar» y después «Falta completar».
 - **Elegido** es un anillo. El **foco del teclado** se dibuja por fuera del anillo y se suma siempre.
 
 **Líneas.** Continuas y de 2 px; las del paso elegido, de 3 px y con el color de acento. Mientras se
 conecta, la línea es cortada; si no se puede, roja y con el motivo escrito. Un regreso no es una
-línea, es la etiqueta «Vuelve a…». Las opciones que no se ven salen juntas de «y {n} más». Con más
-de 15 pasos se dibujan las entradas y las líneas del paso elegido, y «Ver todas las líneas» muestra
+línea, es la etiqueta «Vuelve a…». La salida de un paso suelto hacia el recorrido tampoco es línea en
+Qualify, es la etiqueta «Lleva a…»; la maqueta la dibuja como línea, pero **manda lo de Qualify**.
+Las opciones que no se ven salen juntas de «y {n} más». Con más de 15 pasos se dibujan las entradas y las líneas del paso elegido, y «Ver todas las líneas» muestra
 el resto.
 
 **Al alejar.** Por debajo de un acercamiento de 0.78 la tarjeta completa se cambia por una simple:
 ícono, nombre legible y marca de aviso. Por debajo de 0.3 se ven grupos: un nombre y cuántos pasos
 tiene, y al tocarlo el mapa se acerca. En esa vista no se dibujan las líneas. Nada cambia de lugar.
 
-**Tokens.** Son las variables `--q-map-*` de `react-flow-src/src/tokens.css`. Usan los colores de
-Radix, que Qualify ya carga: copia los `--q-map-*`, **no** la lista de colores en hexadecimal del
-mismo archivo, que solo está para que la maqueta funcione sola.
+**Tokens.** Son las variables `--q-map-*` de `react-flow-src/src/tokens.css`. Copia esas y **no** la
+lista de colores en hexadecimal del mismo archivo: Qualify ya carga esos colores (Radix). Dos cuidados:
+
+- `--q-map-edge-dim` cambia con el tema: `slate-10` en claro y `slate-9` en oscuro. Está junto a la
+  lista de colores y es fácil olvidarla.
+- `mapa.css` y `ajustes.css` usan además nombres propios de la maqueta, que en Qualify no existen.
+  Cámbialos por estos:
+
+| En la maqueta | En Qualify |
+| --- | --- |
+| `--ink`, `--ink-muted` | `T.TEXT_STRONG`, `T.TEXT_MUTED` |
+| `--ground`, `--panel` | `T.GROUND`, `T.SURFACE_BG` |
+| `--card`, `--raised` | `T.CARD_BG`, `T.SURFACE_BG_RAISED` |
+| `--line` | el color de `T.BORDER` (`slate-5`) |
+| `--accent-ink`, `--warn-ink`, `--error-ink`, `--info-ink`, `--ok-ink` | el texto del tono: `teal`, `amber`, `tomato`, `blue` y `grass`, paso 12 en claro y 11 en oscuro |
 
 ## 3. Cómo pasarlo al código que ya existe
 
@@ -75,8 +88,8 @@ La base está en `main` desde el PR #1280, apagada con `QUALIFY_MENU_MAP=off`.
 | Archivo | Qué hacer |
 | --- | --- |
 | `Qualify/menu_map_canvas.jsx` | Reemplazar `PlainStep` por la tarjeta: `Paso` en `react-flow-src/src/mapa.jsx`. Agregar carriles (`Carriles`, `Franja`) y líneas (`Linea`). Conservar `isConnectable` en cada punto y los estilos de la librería con `?inline` |
-| `Qualify/menu_map_vm.py` | Hoy manda nombre, tipo, posición y regresos. Faltan el texto, las opciones, el final, el aviso y el carril de cada paso. Todo sale de `menu_route`; el navegador no calcula recorridos |
-| `Qualify/menu_map_layout.py` | Hoy todos los pasos miden lo mismo y no hay carriles. Necesita **un alto por paso** y **un carril por paso**, y sumar los pasos sueltos abajo |
+| `Qualify/menu_map_vm.py` | Hoy manda nombre, tipo, posición y regresos. Faltan: el texto (está en el borrador, `NodeForm`), las opciones y el final (salidas de `menu_route`), el aviso, el carril (sale del tipo), las entradas y, en cada línea, la opción de la que sale (`sourceHandle`). El navegador no calcula recorridos |
+| `Qualify/menu_map_layout.py` | Hoy todos los pasos miden lo mismo y no hay carriles. Necesita **un alto por paso** y **un carril por paso**, el lugar de las entradas a la izquierda y los pasos sueltos abajo |
 | `assets/qualify.css` | Declarar ahí los `--q-map-*`, en claro y oscuro |
 
 **El orden lo calcula Python** (ADR 54). La maqueta lo calcula en el navegador solo porque no tiene
@@ -90,7 +103,8 @@ Portarlo a Python **no se ha probado**.
 | --- | --- |
 | «Aquí termina» | «Termina aquí» |
 | «Al enviarlo, te llega al chat» | «Te llega el pedido al chat» |
-| «falta el paso» | «Falta elegir a dónde lleva» |
+| «falta el paso», «Falta elegir el paso» | «Falta elegir a dónde lleva» |
+| «Cuando responde», en las preguntas | «Después» |
 | «Nadie llega aquí» | Sirve como aviso corto en la tarjeta; la explicación es la de la lista («Ningún cliente nuevo llega a este paso…») |
 | «Ordenar el mapa» | «Ordenar automáticamente», el texto de m-25434838 |
 
@@ -104,7 +118,7 @@ Portarlo a Python **no se ha probado**.
 5. **Nada depende solo del color.** Siempre hay un ícono con texto o un cambio de forma.
 6. **«Editar» en un solo paso a la vez**, sin tapar el texto ni las salidas.
 7. **Sin sombras, filtros ni líneas animadas** en pasos y líneas: con 60 pasos se nota.
-8. **La lista siempre funciona**, y es la vista con la que se abre.
+8. **La lista siempre funciona**, y en el celular es la vista con la que se abre.
 9. **Lo que se toca mide 44 px o más** en el celular, y el texto 12 px o más al tamaño normal.
 10. **La marca «React Flow» queda visible** y legible.
 11. **El mapa es una sola parada del tabulador.** Adentro se pasa de un paso a otro con las flechas.
@@ -115,7 +129,7 @@ Portarlo a Python **no se ha probado**.
 | --- | --- | --- |
 | m-25434829 · Ver en el computador | Tarjeta, carriles, líneas, estados de elegido, foco y aviso, tarjeta simple y grupos al alejar (`grupos.jsx`), `--q-map-*` | Alto y carril por paso en `menu_map_layout.py`. La rueda mueve la página |
 | m-25434838 · Guardar posiciones | Estados «Moviendo» y «Aquí no cabe» | En la maqueta un paso solo se mueve dentro de su carril, porque el carril depende del tipo |
-| m-25434831 · Celular, teclado y lector | Lista por carriles, hoja «Editar», foco por fuera del anillo, «Lleva a» con búsqueda (`elegir.jsx`) | La maqueta mueve el mapa con dos dedos; el ticket pide el mapa a pantalla completa con un dedo y de arriba abajo: **manda el ticket**. Los carriles de arriba abajo no están diseñados |
+| m-25434831 · Celular, teclado y lector | Lista en el orden de la conversación, con el carril de cada paso, hoja «Editar», foco por fuera del anillo, «Lleva a» con búsqueda (`elegir.jsx`) | La maqueta mueve el mapa con dos dedos; el ticket pide el mapa a pantalla completa con un dedo y de arriba abajo: **manda el ticket**. Los carriles de arriba abajo no están diseñados |
 | m-25434832 · Formulario y pago | Aviso y final del paso | Las notas del pago dentro del paso no están diseñadas; usa el renglón de final y no agregues pasos |
 | m-25434835 · Conectar | Punto de salida por opción, línea cortada, «Suelta aquí», motivo cuando no se puede, mensaje con «Deshacer» | Los textos finales son los del ticket |
 | m-25434836 · Agregar y quitar | Paso nuevo con «Falta completar»; pasos sueltos abajo | El paso nuevo no mueve los que ya estaban |
@@ -152,6 +166,8 @@ construya cada historia decide si los corrige al pasarlos al producto.
 | Flechas | Siguen la conversación, no la posición: a veces van al lado contrario del que apuntan. Hacia adelante solo siguen la primera opción | m-25434831 |
 | Celular | La franja del carril se corta, la lista es larga con 60 pasos y se muestran instrucciones de teclado | m-25434831 |
 | Lector de pantalla | El mensaje dentro de la hoja «Editar» aparece ya escrito, y algunos lectores no lo anuncian | m-25434831 |
+| Lector de pantalla | El formulario se anuncia como «Aquí termina» y un paso suelto, con el carril de su tipo | m-25434831 |
+| Entradas | Al alejar el mapa pierden su texto y queda el ícono | m-25434829 |
 | Enlace «Saltar el mapa» | Al recibir el foco empuja el contenido 52 px | m-25434831 |
 | Contraste | En claro, con el mapa muy alejado, algunas líneas quedan un poco por debajo de 3:1 (2.84) | m-25434829 |
 | Grupos | En el computador, los de carriles bajos miden 28 px de alto. Con toque miden 44 | m-25434829 |

@@ -1,4 +1,4 @@
-/* Copiado sin cambios de preview.html con gen/extraer.mjs: menús, orden, trazado y medidas. */
+/* Copiado sin cambios de preview.html: menús, orden, trazado y medidas. */
 const $=s=>document.querySelector(s),ic=n=>`<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`,esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const K={text:['Texto','message-square-text','responde'],buttons:['Botones','mouse-pointer-click','responde'],list:['Lista de opciones','list','responde'],products:['Productos del catálogo','shopping-bag','vende'],order_summary:['Resumen del pedido','receipt','vende'],collect:['Pregunta','message-circle-question-mark','pide'],flow:['Formulario de pedido','clipboard-list','pide'],handoff:['Pasar a una persona','user-round','persona'],api:['Consultar otro sistema','arrow-left-right','pide'],webhook:['Recibir aviso de otro sistema','bell-ring','pide']};
 const o=(label,to)=>({label,to});
