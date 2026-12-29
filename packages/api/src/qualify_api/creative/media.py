@@ -1042,6 +1042,8 @@ class R2ReadingMediaStore:
     ) -> None:
         self._local = local
         self._gate = gate
+        #: m-25389196: the door `file_gone` asks through: the given one, else a bounded one
+        self._asking = gate
         #: `(tenant_id, local_key) -> r2_key | None`; None = the key map in Postgres.
         self._moved = moved
         # m-24973446: raises `ObjectNotFound` for an object of a purged piece. Production
@@ -1064,6 +1066,18 @@ class R2ReadingMediaStore:
 
             self._gate = ObjectGate(R2ObjectStore(R2Settings.from_env()))
         return self._gate
+
+    def _asking_gate(self) -> Any:
+        """m-25389196: R2 with short timeouts and one attempt, for a question the owner
+        waits on."""
+        if self._asking is None:
+            from qualify_shared.objects.config import R2Settings  # noqa: PLC0415
+            from qualify_shared.objects.gate import ObjectGate  # noqa: PLC0415
+            from qualify_shared.objects.s3 import R2ObjectStore  # noqa: PLC0415
+
+            settings = R2Settings.from_env().bounded(connect=2.0, read=3.0, attempts=1)
+            self._asking = ObjectGate(R2ObjectStore(settings))
+        return self._asking
 
     def read(self, key: str) -> bytes:
         # The tenant is taken from the key, so the gate's prefix check alone cannot tell
@@ -1350,7 +1364,7 @@ class R2ReadingMediaStore:
             self._refuse_if_purged(tenant_id, key)
         except ObjectNotFound:
             return True
-        return not self._r2().has_object(tenant_id, key)
+        return not self._asking_gate().has_object(tenant_id, key)
 
     def keep_file(self, tenant_id: UUID, key: str, path: Path, content_type: str) -> bool:
         """`keep` for a file on disk, streamed (the joined video). Its key names its

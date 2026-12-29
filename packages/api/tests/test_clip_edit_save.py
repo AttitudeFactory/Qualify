@@ -10,6 +10,7 @@ Offline only: no vendor, no R2 — the database and the file store are doubles."
 from __future__ import annotations
 
 import math
+import threading
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -28,6 +29,7 @@ from qualify_api.creative.clip_final import ChildFinal, final_brief
 from qualify_api.creative.fsm import DRAFTING, GENERATED
 from qualify_api.creative.media import LocalMediaStore, R2ReadingMediaStore
 from qualify_api.creative.video_pipeline.ai_parts import CLIP_AI_PARTS_SWITCH
+from qualify_api.creative.video_pipeline.recipe import CLIP_BLOCK_TRANSITIONS_SWITCH
 
 from .test_clip_ai_part_actions import _actions, _made_again, _made_clip, _Snapshot
 from .test_clip_ai_parts import (
@@ -210,6 +212,42 @@ def test_a_file_store_that_does_not_answer_is_a_temporary_error() -> None:
         _save(world, made.clip_id, _segments(world, made.clip_id))
     assert refused.value.code == "files_unchecked"
     assert refused.value.owner_message == act.SAVE_FAILED_TEXT
+    assert snap.same(world)
+
+
+def test_a_file_store_too_slow_is_a_temporary_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    release = threading.Event()
+
+    class Slow(_Files):
+        def file_gone(self, tenant_id: UUID, key: str) -> bool:
+            release.wait(5)
+            return False
+
+    monkeypatch.setattr(act, "FILES_CHECK_SECONDS", 0.05)
+    world = _world()
+    made, _ = _made_clip(world)
+    world.content._media = Slow()  # noqa: SLF001
+    snap = _Snapshot(world)
+    try:
+        with pytest.raises(cap.ClipAiPartsRefused) as refused:
+            _save(world, made.clip_id, _segments(world, made.clip_id))
+    finally:
+        release.set()
+    assert refused.value.code == "files_unchecked"
+    assert snap.same(world)
+
+
+def test_a_removed_parts_file_is_not_brought_back() -> None:
+    world = _world()
+    made, keys = _made_clip(world)
+    segments = _segments(world, made.clip_id)
+    (gone,) = [s for s in segments if s.key == keys[0]]
+    _replace_clip_media(world, made.clip_id, segments=tuple(s for s in segments if s != gone))
+    world.repo.removed.add(made.part_ids[0])
+    snap = _Snapshot(world)
+    with pytest.raises(cap.ClipAiPartsRefused) as refused:
+        _save(world, made.clip_id, segments)
+    assert refused.value.code == "stretch_not_of_clip"
     assert snap.same(world)
 
 
@@ -449,6 +487,46 @@ def test_a_sped_up_avatar_is_refused() -> None:
         ca.SPEED_TEXT,
     )
     assert snap.same(m.world)
+
+
+@pytest.mark.parametrize("on_the_avatar", [True, False], ids=["on-it", "past-it"])
+def test_the_avatar_is_where_its_join_leaves_it(
+    monkeypatch: pytest.MonkeyPatch, on_the_avatar: bool
+) -> None:
+    """A 1 s fade into the avatar: it plays 1 s earlier than its blocks' lengths add up to."""
+    monkeypatch.setenv(CLIP_BLOCK_TRANSITIONS_SWITCH, "on")
+    m = Mixed()
+    _done(m)
+    avatar, first, *rest = m.brief().media.segments
+    fade = EffectUse(effect_id="fundido", version=2, params={"duration_s": 1.0})
+    segments = (
+        first.model_copy(update={"transition_in": None}),
+        avatar.model_copy(update={"transition_in": fade}),
+        *rest,
+    )
+    start = first.output_seconds - 1.0
+    end = start + avatar.output_seconds
+    at = (start + 0.2, start + 0.8) if on_the_avatar else (end + 0.1, end + 0.9)
+    smoke = EffectUse(effect_id="humo_capa", version=1, start_s=at[0], end_s=at[1])
+
+    def save() -> None:
+        _mixed_actions(m).rearrange(
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            clip_id=m.made.clip_id,
+            segments=segments,
+            effects=(smoke,),
+        )
+
+    if on_the_avatar:
+        snap = _Snapshot(m.world)
+        with pytest.raises(ca.ClipAvatarRefused) as refused:
+            save()
+        assert refused.value.code == ca.AVATAR_EFFECT_CODE
+        assert snap.same(m.world)
+    else:
+        save()
+        assert m.clip.status == DRAFTING
 
 
 def test_an_effect_moved_over_an_avatar_is_refused() -> None:

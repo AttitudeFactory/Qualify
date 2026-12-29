@@ -71,6 +71,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -110,7 +111,6 @@ from qualify_api.creative.clip_ai_parts import (
 from qualify_api.creative.clip_avatar import (
     ClipRow,
     block_stretches,
-    block_windows,
     is_generated_file,
     refuse_avatar_effects,
     stretch_problem,
@@ -241,6 +241,9 @@ SAVE_MOVED_TEXT = (
 SAVE_FAILED_TEXT = "No pudimos guardar tus cambios. Siguen aquí: vuelve a intentarlo en un momento."
 FILE_MISSING_TEXT = "Ya no encontramos {name}. Quita ese bloque para guardar tus cambios."
 ALL_FILES_MISSING_TEXT = "Ya no encontramos los archivos de este video, así que no se puede editar."
+
+#: m-25389196: how long saving waits for all the files to be asked for.
+FILES_CHECK_SECONDS = 6.0
 
 #: m-25205615: «Recortar parte» refusals.
 TRIM_APPROVED_TEXT = (
@@ -1046,7 +1049,8 @@ class ClipAiPartActions(ClipAiPartsService):
         of a part is played from its active one (`refresh_gate`). Free, and it counts in
         today's local cap (§13.5). The Clip's new brief id. `expected_revision`: the
         Clip's version the owner edited (m-25389196); another one now is `clip_moved`, so
-        a late retry or a second tab never writes over a newer version.
+        a late retry or a second tab never writes over a newer version. A screen ALWAYS
+        sends it; None only for a caller that just read the Clip itself.
 
         Refused with nothing written: the queue is off; the switch is off on a Clip that
         has AI parts, removed ones included (`switched_off`); the Clip is not made (being
@@ -1077,7 +1081,8 @@ class ClipAiPartActions(ClipAiPartsService):
         if current is None or current.kind is not ContentKind.CLIP:
             raise UnknownDraft(str(clip_id))
         # removed parts count: a Clip may still play a file of one
-        if self._parts.parts_of(tenant_id=tenant_id, clip_id=clip_id):
+        rows = self._parts.parts_of(tenant_id=tenant_id, clip_id=clip_id)
+        if rows:
             self._refuse_if_off()
         self._refuse_unless_made(clip, current)
         # `clip` is the one read: what is compared here is what the write is fenced on
@@ -1104,7 +1109,9 @@ class ClipAiPartActions(ClipAiPartsService):
         ]
         known = {s.key for s in current.media.segments}
         played = self._parts.played(tenant_id=tenant_id, clip_id=clip_id, keys=keys)
-        if any(key not in played and key not in known for key in keys):
+        # a removed part's file stays only where the recipe already plays it
+        removed = {r.id for r in rows if r.removed}
+        if any(key not in known and (key not in played or played[key] in removed) for key in keys):
             raise ClipAiPartsRefused("stretch_not_of_clip", STRETCH_NOT_OF_CLIP_TEXT)
         media = current.media
         fresh = ContentBrief.model_validate(
@@ -1196,6 +1203,10 @@ class ClipAiPartActions(ClipAiPartsService):
         keys = [
             s.key for s in segments if s.kind == "video" and is_generated_file(tenant_id, s.key)
         ]
+        from qualify_creative.video.speed import SPEED_FPS  # noqa: PLC0415
+
+        from qualify_api.creative.video_pipeline.recipe import transition_frames  # noqa: PLC0415
+
         sped = any(s.speed != 1.0 and s.key in keys for s in segments)
         if not keys or not (fresh.media.effects or sped):
             return
@@ -1205,10 +1216,16 @@ class ClipAiPartActions(ClipAiPartsService):
             problem = stretch_problem(stretch, clip_id)
             if problem is not None:
                 raise ClipAiPartsRefused(*problem, block=stretch.index)
-        refuse_avatar_effects(
-            fresh.media.effects,
-            block_windows([s.output_seconds for s in segments], [b.index for b in blocks]),
-        )
+        # the effects are timed on the joined video: each block starts where the one before
+        # ends, minus the frames their join overlaps
+        windows: list[tuple[float, float]] = []
+        clock = 0.0
+        for at, segment in enumerate(segments):
+            overlap = 0 if at == 0 else transition_frames(segment.transition_in, rate=SPEED_FPS)
+            start = max(0.0, clock - overlap / SPEED_FPS)
+            clock = start + segment.output_seconds
+            windows.append((start, clock))
+        refuse_avatar_effects(fresh.media.effects, [windows[b.index] for b in blocks])
 
     def _refuse_missing_files(self, tenant_id: UUID, segments: Sequence[SourceSegment]) -> None:
         """m-25389196: every file the new recipe plays is still there. «Gone» (which ones,
@@ -1216,13 +1233,21 @@ class ClipAiPartActions(ClipAiPartsService):
         gone_of = getattr(getattr(self._content, "_media", None), "file_gone", None)
         if not callable(gone_of):
             return
+        keys = {s.key for s in segments}
+        pool = ThreadPoolExecutor(max_workers=len(keys) or 1)
         try:
-            gone = {key: gone_of(tenant_id, key) for key in {s.key for s in segments}}
+            asked = {key: pool.submit(gone_of, tenant_id, key) for key in keys}
+            if wait(asked.values(), timeout=FILES_CHECK_SECONDS).not_done:
+                raise TimeoutError("the files took too long to answer")
+            gone = {key: future.result() for key, future in asked.items()}
         except Exception as exc:
             logger.warning("a clip's files could not be asked for: %s", type(exc).__name__)
             raise ClipAiPartsRefused(
                 "files_unchecked", SAVE_FAILED_TEXT, raw=type(exc).__name__
             ) from exc
+        finally:
+            # never waits for a late answer: each request has its own timeouts
+            pool.shutdown(wait=False, cancel_futures=True)
         missing = tuple(at for at, s in enumerate(segments) if gone[s.key])
         if not missing:
             return
