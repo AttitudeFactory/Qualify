@@ -5,11 +5,12 @@ already contacted does not look like someone still waiting.
 A filled button is a visible, enabled `solid` one: a chosen chip (`aria-pressed`) is not,
 and neither is a switched-off one, which is drawn grey. With a window open, only the
 window's own buttons count.
-With an app already running (QUALIFY_E2E_BASE_URL), the two tests that flip a switch of
+With an app already running (QUALIFY_E2E_BASE_URL), the three tests that flip a switch of
 the app need its QUALIFY_E2E_SWITCHES here and skip otherwise.
 With QUALIFY_E2E_SHOTS set, every state writes a screenshot (light and dark) and its count.
 
-Nothing is sent, published or generated: seeded rows, and the menu's text edited on screen.
+Nothing is sent or generated, and nothing reaches Meta: seeded rows, the menu's text edited on
+screen, and a publication against a stand-in that stays in the test database.
 """
 
 from __future__ import annotations
