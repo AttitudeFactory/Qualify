@@ -25,6 +25,7 @@ import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator
+from uuid import UUID
 
 import reflex as rx
 
@@ -131,6 +132,12 @@ class PendingState(rx.State):
         async for event in self._refresh(force=True):
             yield event
 
+    async def _still_in(self, tenant_id: UUID | None) -> bool:
+        """Whether the session is still in the business a read started for (None: in
+        none). Inside `async with self`."""
+        auth = await self.get_state(AuthState)
+        return tenant_uuid(auth.session_tenant_id) == tenant_id
+
     async def _refresh(self, *, force: bool) -> AsyncIterator[rx.event.EventSpec]:
         """Plain async-generator helper behind the three events above."""
         chime: rx.event.EventSpec | None = None
@@ -156,6 +163,7 @@ class PendingState(rx.State):
                     read_attention_now = read_publications_now = False
                 self._busy_since = now if (read_attention_now or read_publications_now) else 0.0
                 total = self._counts().total
+                started = self._busy_since
             if tenant_id is not None and (read_attention_now or read_publications_now):
                 attention = publications = check = None
                 if read_attention_now:
@@ -182,6 +190,12 @@ class PendingState(rx.State):
                     except Exception as exc:  # noqa: BLE001 — a hint, keep the last figure
                         logger.warning("pending publication counts failed: %s", type(exc).__name__)
                 async with self:
+                    if not await self._still_in(tenant_id):
+                        # The session closed or moved while the reads ran: nothing of
+                        # them is written. A newer read's bookkeeping is left alone.
+                        if self._busy_since == started:
+                            self._busy_since, self._again = 0.0, False
+                        return
                     done_at = time.time()
                     if attention is not None:
                         self.respond = clamp(attention.total)
@@ -212,6 +226,11 @@ class PendingState(rx.State):
                 if again:
                     force = True
                     continue
+            else:
+                # The title must not name a business this session has left meanwhile.
+                async with self:
+                    if not await self._still_in(tenant_id):
+                        return
             if chime is not None:
                 yield chime
             yield rx.call_script(title_script(total, business))

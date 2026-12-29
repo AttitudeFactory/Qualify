@@ -583,9 +583,23 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25434909 | success | model=sonnet; design=none; escalated=no; the piece page no longer draws another piece or stays on its skeleton |
 | 2026-12-28 | programador | qualify-reflex | m-25026640 | partial | model=sonnet; design=none; escalated=no; «Probar esta parte» screen; tests written, not yet run |
 | 2026-12-28 | programador | qualify-dev-env | m-25419927 | success | model=sonnet; design=none; escalated=no; night pass holds one piece at a time, tests strengthened after review |
+| 2026-12-28 | lector | — | m-25435800 | success | model=haiku; design=none; escalated=no; map of every screen handler that reaches a guarded service, with its error path |
+| 2026-12-28 | programador | qualify-reflex | m-25435800 | success | model=sonnet; design=none; escalated=no; login mark in publish, planner and approvals, gate in the approval services, static test |
+| 2026-12-28 | programador | qualify-reflex | m-25435800 | partial | model=sonnet; design=none; escalated=no; login mark in replies, follow-ups, ice breakers and WhatsApp; the reply was decided before the check, seen but left for the lead |
+| 2026-12-28 | ux-designer | qualify-ux | m-25435800 | success | model=opus; design=none; escalated=no; found the refused reply leaving the list; from code only |
+| 2026-12-28 | revisor | review-agent | m-25435800 | success | model=opus; design=none; escalated=no; 2 should-fix in the reply order, 2 nits; an import collision with a scratchpad script touched a file, reverted by it |
+| 2026-12-28 | programador | qualify-reflex | m-25435800 | success | model=sonnet; design=none; escalated=no; review fixes with tests; the lead kept the planner refusal visible with the panel closed |
 | 2026-12-28 | programador | qualify-reflex | m-25129410 | success | model=sonnet; design=none; escalated=no; removed the unreachable retired-video branches; screen tests pass |
 | 2026-12-28 | lector | — | m-25434925 | success | model=haiku; design=none; escalated=no; mapped the steps and rules of «Crear» |
 | 2026-12-28 | programador | qualify-reflex | m-25434925 | success | model=sonnet; design=none; escalated=no; two rounds; ran the full offline suite by mistake (zsh glob) |
 | 2026-12-28 | revisor | review-agent | m-25434925 | success | model=opus; design=none; escalated=no; reproduced a carousel dead end and a notice that came back by itself |
 | 2026-12-28 | ux-designer | qualify-ux | m-25434925 | success | model=opus; design=none; escalated=no; found the field covered at 400 px of height, which led to the reason under the field |
+| 2026-12-29 | programador | qualify-reflex | m-25434927 | success | model=sonnet; design=none; escalated=no; two rounds; shared phone class plus one rule for every switch |
+| 2026-12-29 | revisor | review-agent | m-25434927 | success | model=opus; design=none; escalated=no; read the 20 switches one by one; found a missed «Agregar producto» |
+| 2026-12-29 | ux-designer | qualify-ux | m-25434927 | success | model=opus; design=none; escalated=no; measured the controls the author had not; words beside three switches did nothing |
 | 2026-12-29 | general-purpose | qualify-dev-env | m-25422579 browser tests of «Por responder» after bringing in main | success | model=sonnet; design=none; escalated=no; 114 passed, 5 failed: 4 fail the same on main, 1 passed when run alone |
+| 2026-12-29 | reflex-ui-engineer | qualify-reflex | m-25434920 | success | model=opus; design=open; escalated=no; three rounds; one head script returns the focus for every window opened by state |
+| 2026-12-29 | revisor | review-agent | m-25434920 | success | model=opus; design=none; escalated=no; found the focus moving to another item's button and the page jumping back after a scroll |
+| 2026-12-29 | ux-designer | qualify-ux | m-25434920 | success | model=opus; design=none; escalated=no; found the chat title behind the header and fields too dark in light |
+| 2026-12-29 | programador | qualify-reflex | m-25434928 | success | model=sonnet; design=none; escalated=no; one shared callout drew its text as a paragraph; 6/6 browser cases failed before |
+| 2026-12-29 | revisor | review-agent | m-25434928 | success | model=opus; design=none; escalated=no; one nit: the browser test proves nothing on a production build |

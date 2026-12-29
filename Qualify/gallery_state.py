@@ -18,6 +18,7 @@ from dataclasses import replace
 from uuid import UUID
 
 import reflex as rx
+from qualify_api.auth import NotAMember
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.failed_final_discard import (
     FailedFinalNotDiscardable,
@@ -28,6 +29,7 @@ from qualify_api.creative.parts import PartsVideoRetired
 from qualify_api.creative.service import ApprovalBlocked, DraftExpired
 from qualify_creative.creations import load_weights
 
+from .acting import acting_session
 from .auth_state import AuthState
 from .creative_provider import (
     acting_user_id,
@@ -624,6 +626,12 @@ class GalleryState(rx.State):
             auth = await self.get_state(AuthState)
             return tenant_uuid(auth.session_tenant_id)
 
+    async def _tenant_login(self) -> tuple[UUID | None, str]:
+        """The session's business and login, read together."""
+        async with self:
+            auth = await self.get_state(AuthState)
+            return tenant_uuid(auth.session_tenant_id), auth._auth_user_id
+
     @rx.event(background=True)
     async def quick_approve(self, post_id: str):
         """«Aprobar» on a card: the draft's chosen variant — or the first one that passes
@@ -634,7 +642,7 @@ class GalleryState(rx.State):
             self.busy_post_id = post_id
             # m-25384385: the picture the card shows now, never one re-read at approval
             seen = next((p.images_seen for p in self.posts if p.post_id == post_id), "")
-        tenant_id = await self._tenant()
+        tenant_id, login = await self._tenant_login()
         try:
             draft_id = UUID(post_id)
             if tenant_id is None:
@@ -649,9 +657,15 @@ class GalleryState(rx.State):
                     self.busy_post_id = ""
                 yield rx.toast.warning(_NO_PASSING_VARIANT)
                 return
-            approved = await asyncio.to_thread(
-                approve_draft, tenant_id, draft_id, UUID(variant.variant_id), user_id, seen
-            )
+            with acting_session(login):
+                approved = await asyncio.to_thread(
+                    approve_draft, tenant_id, draft_id, UUID(variant.variant_id), user_id, seen
+                )
+        except NotAMember as exc:
+            async with self:
+                self.busy_post_id = ""
+            yield rx.toast.error(exc.message, duration=10_000)
+            return
         except ApprovalBlocked as exc:
             # ticket 24803289: a variations piece quoting a price that is not the
             # catalog's — said as it is, so the operator knows what to correct

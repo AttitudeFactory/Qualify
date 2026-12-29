@@ -50,6 +50,7 @@ def piece_download_button(
         "Descargar",
         variant="soft",
         size="2",
+        class_name="q-tap-phone",
         title="Archivos, título, descripción, etiquetas e invitación a comprar en un .zip",
         on_click=download_script((BACKEND_BASE + path).to(str), name),
     )
@@ -63,6 +64,7 @@ def piece_download_button(
             "Descargar",
             variant="soft",
             size="2",
+            class_name="q-tap-phone",
             on_click=download_script(file_url, file_name),
         ),
     )
