@@ -1169,7 +1169,9 @@ async def test_leaving_the_page_closes_the_switch_dialog(monkeypatch: pytest.Mon
     states: dict[type, SimpleNamespace] = {}
 
     async def get_state(_self: object, cls: type) -> SimpleNamespace:
-        return states.setdefault(cls, SimpleNamespace(switching=True, is_open=True))
+        return states.setdefault(
+            cls, SimpleNamespace(switching=True, is_open=True, _leave_page=lambda: None)
+        )
 
     monkeypatch.setattr(WhatsAppState, "get_state", get_state)
     await WhatsAppState.leave_page_flows.fn(WhatsAppState())  # type: ignore[attr-defined]
