@@ -111,7 +111,14 @@ def _example_menu(h: Harness, name: str = "Principal") -> tuple[UUID, UUID]:
     created = create_menu(TENANT, SCOPE, name, TEMPLATE_EMPTY, repo=h.repo)
     menu_id = UUID(created.summary.menu_id)
     payload = BIANKI_DEMO_MENU.model_dump(mode="json")
-    detail = save_version(TENANT, SCOPE, menu_id, payload, repo=h.repo)
+    detail = save_version(
+        TENANT,
+        SCOPE,
+        menu_id,
+        payload,
+        repo=h.repo,
+        expected_latest=None,
+    )
     return menu_id, UUID(detail.versions[0].version_id)
 
 
@@ -153,18 +160,39 @@ def test_a_menu_of_another_number_is_refused() -> None:
     with pytest.raises(MenuNotFound):
         set_paused(TENANT, OTHER_NUMBER, menu_id, True, repo=h.repo)
     with pytest.raises(MenuNotFound):
-        save_version(TENANT, OTHER_NUMBER, menu_id, BIANKI_DEMO_MENU.model_dump(), repo=h.repo)
+        save_version(
+            TENANT,
+            OTHER_NUMBER,
+            menu_id,
+            BIANKI_DEMO_MENU.model_dump(),
+            repo=h.repo,
+            expected_latest=None,
+        )
 
 
 def test_save_version_numbers_up_and_validates_again() -> None:
     h = Harness()
     menu_id, _ = _example_menu(h)
     payload = form_to_payload(definition_to_form(BIANKI_DEMO_MENU))
-    detail = save_version(TENANT, SCOPE, menu_id, payload, repo=h.repo)
+    detail = save_version(
+        TENANT,
+        SCOPE,
+        menu_id,
+        payload,
+        repo=h.repo,
+        expected_latest=None,
+    )
     assert [v.label for v in detail.versions] == ["Versión 2", "Versión 1"]  # newest first
     bad = {**payload, "start_node": "nope"}
     with pytest.raises(ValidationError):
-        save_version(TENANT, SCOPE, menu_id, bad, repo=h.repo)
+        save_version(
+            TENANT,
+            SCOPE,
+            menu_id,
+            bad,
+            repo=h.repo,
+            expected_latest=None,
+        )
     assert len(menu_detail(TENANT, SCOPE, menu_id, repo=h.repo).versions) == 2
 
 
@@ -413,3 +441,23 @@ def test_postgres_only_through_tenant_session_and_graph_only_through_the_resolve
     assert "open_whatsapp_client" in source
     for forbidden in ("access_token", "ciphertext", "Authorization", "decrypt"):
         assert forbidden not in source, forbidden
+
+
+def test_save_version_reports_what_it_wrote_not_what_it_reads_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    h = Harness()
+    menu_id, _ = _example_menu(h)
+    write = h.repo.save_version
+    payload = form_to_payload(definition_to_form(BIANKI_DEMO_MENU))
+
+    def then_somebody_else(**kwargs: Any) -> Any:
+        ours = write(**kwargs)
+        write(**{**kwargs, "expected_latest": None})
+        return ours
+
+    monkeypatch.setattr(h.repo, "save_version", then_somebody_else)
+    detail = save_version(TENANT, SCOPE, menu_id, payload, repo=h.repo, expected_latest=1)
+
+    assert [v.label for v in detail.versions][:2] == ["Versión 3", "Versión 2"]
+    assert detail.saved_version == 2 and detail.saved_id == detail.versions[1].version_id

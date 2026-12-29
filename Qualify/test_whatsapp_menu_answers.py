@@ -691,3 +691,14 @@ def test_the_selected_gap_is_the_first_real_one() -> None:
     assert first_gap_literal(text) == "[ hora de abrir ]"
     assert first_gap_literal("Sin datos por completar []") == ""
     assert first_gap_literal("") == ""
+
+
+def test_quitar_las_que_faltan_leaves_the_draft_alone_while_the_choice_is_pending() -> None:
+    state = _state()
+    state.strip_gaps_and_publish()  # the confirmation was already open
+    state.conflict_latest = 2
+    assert state.confirm_strip_and_publish() is None
+    state.strip_gaps_and_publish()
+    state.set_strip_confirm_open(True)
+    assert not state.strip_confirm_open
+    assert state.answers.count == 7 and state.gap_count == 4

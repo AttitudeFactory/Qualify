@@ -237,7 +237,9 @@ def _published_version(seeded: dict[str, UUID | str]) -> UUID:
     menu = menus.create_menu(
         tenant_id=TENANT, phone_number_row_id=seeded["phone_row"], name=f"menu-{uuid4()}"
     )
-    version = menus.save_version(tenant_id=TENANT, menu_id=menu.id, definition=BIANKI_DEMO_MENU)
+    version = menus.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=BIANKI_DEMO_MENU, expected_latest=None
+    )
     menus.publish_version(tenant_id=TENANT, menu_id=menu.id, version_id=version.id, user_id=None)
     return version.id
 
