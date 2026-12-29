@@ -489,15 +489,18 @@ class WhatsAppFormState(rx.State):
             self._clear()
         return WhatsAppFormState.open_editor
 
-    async def _close(self) -> rx.event.EventSpec:
+    async def _close(self) -> list[rx.event.EventSpec]:
         self.is_open = self.leaving = False
         # The menu's own address marker waits for the «atrás» below to land (`restore_flow`
         # turns it on again): written before, it would leave the form's address behind.
         (await self.get_state(WhatsAppMenuState)).flow_ready = False
-        return rx.call_script(close_flow_script(vm.FLOW_NAME))
+        return [
+            rx.call_script(close_flow_script(vm.FLOW_NAME)),
+            WhatsAppMenuState.refresh_order_form(),  # saved here without publishing it too
+        ]
 
     @rx.event
-    async def set_open(self, value: bool) -> rx.event.EventSpec | None:
+    async def set_open(self, value: bool) -> list[rx.event.EventSpec] | None:
         """The drawer's own ✕, Esc and backdrop. With another number on screen the changes
         just wait for theirs to come back (`open_editor`)."""
         if value or not self.is_open:
@@ -512,7 +515,7 @@ class WhatsAppFormState(rx.State):
         self.leaving = bool(value) and self.dirty
 
     @rx.event
-    async def leave_without_saving(self) -> rx.event.EventSpec | None:
+    async def leave_without_saving(self) -> list[rx.event.EventSpec] | None:
         if self.busy:  # the save under way would store them anyway
             return None
         self._clear()
@@ -533,18 +536,20 @@ class WhatsAppFormState(rx.State):
             event = await self._close()
         yield event
 
-    def follow_address(self, params: Mapping[str, object], number: str) -> None:
+    def follow_address(self, params: Mapping[str, object], number: str) -> bool:
         """«atrás» of the phone or browser: one view back, then out (asking first when
-        there are unsaved changes, as `set_open`). `number`: the one of that address."""
+        there are unsaved changes, as `set_open`). `number`: the one of that address. True
+        when that closed the editor."""
         self.switching = self.replacing = False
         if not self.is_open:
-            return
+            return False
         wanted = flow_param(params, vm.FLOW_NAME, max(vm.DEPTH.values()))
         if not wanted:
             self.is_open = self.leaving = self.dirty and number == self._owner[1]
-            return
+            return not self.is_open
         while vm.DEPTH[self.view] > wanted:
             self.view = vm.PARENT[self.view]
+        return False
 
     # --- moving around ----------------------------------------------------------------
 
