@@ -34,6 +34,7 @@ from uuid import UUID
 import reflex as rx
 from qualify_api.creative.brand_style_gate import StyleChoiceRequired
 
+from .acting import acting_session
 from .auth_state import AuthState
 from .catalog_vm import VARIATIONS_MODE, create_mode_from_query, product_id_from_query
 from .create_style_gate import FOCUS_SCRIPT
@@ -401,6 +402,11 @@ class VariationsState(rx.State):
             return None
         user_id = await asyncio.to_thread(acting_user_id, tenant_id)
         return tenant_id, brand_id, user_id
+
+    async def _login(self) -> str:
+        async with self:
+            auth = await self.get_state(AuthState)
+            return auth._auth_user_id
 
     # -- opening ------------------------------------------------------------------------------
 
@@ -910,10 +916,12 @@ class VariationsState(rx.State):
                 self.busy_angle_id = ""
                 self.error = _NO_SESSION
             return
+        login = await self._login()
         try:
-            video = await asyncio.to_thread(
-                approve_variation_angle, tenant_id, angle_id, user_id, seen
-            )
+            with acting_session(login):
+                video = await asyncio.to_thread(
+                    approve_variation_angle, tenant_id, angle_id, user_id, seen
+                )
         except Exception as exc:  # noqa: BLE001 — turned into words for the operator
             logger.warning("variations: approval refused: %s", type(exc).__name__)
             async with self:

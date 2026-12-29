@@ -30,7 +30,9 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from qualify_api.auth import NotAMember
 from qualify_api.replies.service import RegenerationRefused
+from qualify_api.tenancy.acting import current_acting_login
 
 from . import replies_state as replies_state_module
 from .replies_state import RepliesState
@@ -223,7 +225,11 @@ def resolved(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_user(self: RepliesState, tenant_id: UUID) -> UUID | None:
         return _USER
 
+    async def fake_sender(self: RepliesState) -> tuple[UUID | None, str]:
+        return _TENANT, "e0000000-0000-4000-8000-0000000000e1"
+
     monkeypatch.setattr(RepliesState, "_resolve_ids", fake_ids)
+    monkeypatch.setattr(RepliesState, "_resolve_sender", fake_sender)
     monkeypatch.setattr(RepliesState, "_acting_user", fake_user)
 
 
@@ -337,6 +343,7 @@ async def test_a_draft_that_needs_review_is_not_sent_without_the_tick(
 
     monkeypatch.setattr(replies_state_module, "send_draft", must_not_run)
     monkeypatch.setattr(RepliesState, "_resolve_ids", must_not_run)
+    monkeypatch.setattr(RepliesState, "_resolve_sender", must_not_run)
     state = RepliesState()
     state.drafts = [_draft_vm(needs_review=True)]
 
@@ -354,6 +361,7 @@ async def test_the_edited_send_is_gated_too(monkeypatch: pytest.MonkeyPatch) -> 
         raise AssertionError("the gate must stop before anything is decided or sent")
 
     monkeypatch.setattr(RepliesState, "_resolve_ids", must_not_run)
+    monkeypatch.setattr(RepliesState, "_resolve_sender", must_not_run)
     state = RepliesState()
     state.drafts = [_draft_vm(needs_review=True)]
     state.edit_text = "Texto mío"
@@ -509,3 +517,111 @@ def test_the_all_clear_on_comments_speaks_only_of_comments() -> None:
     )
     block = inspect.getsource(inbox_page._replies_sent_block)
     assert "COMMENTS_ALL_CLEAR" in block and "ALL_CLEAR_BODY" not in block
+
+
+# --- m-25435800: the sends run with the session's login marked as acting ----------
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("resolved")
+@pytest.mark.parametrize("handler", ["send", "retry"])
+async def test_a_send_marks_the_login_and_shows_the_refusal(
+    monkeypatch: pytest.MonkeyPatch, handler: str
+) -> None:
+    acting: list[UUID | None] = []
+
+    async def refuse(**_: Any) -> SimpleNamespace:
+        acting.append(current_acting_login())
+        raise NotAMember()
+
+    monkeypatch.setattr(replies_state_module, "decide_draft", lambda **_: None)
+    monkeypatch.setattr(replies_state_module, "send_draft", refuse)
+    monkeypatch.setattr(replies_state_module, "retry_draft", refuse)
+    state = RepliesState()
+    state.drafts = [_draft_vm(needs_review=False)]
+
+    events = (
+        state._decide_and_send(_DRAFT, decision="accepted", final_text=None)
+        if handler == "send"
+        else RepliesState.retry_send.fn(state, _DRAFT)
+    )
+    await _collect(events)
+
+    assert acting == [UUID("e0000000-0000-4000-8000-0000000000e1")]
+    assert state.action_error == NotAMember.message
+    assert state.busy_draft_id == "" and state.retrying_draft_id == ""
+    assert state.sent_notice == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("resolved")
+@pytest.mark.parametrize("handler", ["send", "retry"])
+async def test_a_refused_send_is_also_said_in_a_toast(
+    monkeypatch: pytest.MonkeyPatch, handler: str
+) -> None:
+    async def refuse(**_: Any) -> SimpleNamespace:
+        raise NotAMember()
+
+    monkeypatch.setattr(replies_state_module, "decide_draft", lambda **_: None)
+    monkeypatch.setattr(replies_state_module, "send_draft", refuse)
+    monkeypatch.setattr(replies_state_module, "retry_draft", refuse)
+    state = RepliesState()
+    state.drafts = [_draft_vm(needs_review=False)]
+
+    events = await _collect(
+        state._decide_and_send(_DRAFT, decision="accepted", final_text=None)
+        if handler == "send"
+        else RepliesState.retry_send.fn(state, _DRAFT)
+    )
+
+    assert any(NotAMember.message in str(e) for e in events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("resolved")
+async def test_a_refused_decision_sends_nothing_and_keeps_the_edit_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(**_: Any) -> None:
+        assert current_acting_login() == UUID("e0000000-0000-4000-8000-0000000000e1")
+        raise NotAMember()
+
+    async def must_not_run(**_: Any) -> None:
+        raise AssertionError("a refused decision is never sent")
+
+    monkeypatch.setattr(replies_state_module, "decide_draft", refuse)
+    monkeypatch.setattr(replies_state_module, "send_draft", must_not_run)
+    state = RepliesState()
+    state.drafts = [_draft_vm(needs_review=False)]
+    state.start_edit(_DRAFT, "Texto generado")
+    state.set_edit_text("Mi respuesta")
+
+    events = await _collect(RepliesState.save_and_send.fn(state, _DRAFT))
+
+    assert [d.id for d in state.drafts] == [_DRAFT]
+    assert state.editing_draft_id == _DRAFT and state.edit_text == "Mi respuesta"
+    assert state.action_error == NotAMember.message
+    assert state.busy_draft_id == ""
+    assert len(events) == 1 and NotAMember.message in str(events[0])
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("resolved")
+async def test_a_refused_decision_leaves_another_open_editor_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = RepliesState()
+    other = str(uuid4())
+
+    def refuse(**_: Any) -> None:
+        state.start_edit(other, "Lo que escribe ahora")
+        raise NotAMember()
+
+    monkeypatch.setattr(replies_state_module, "decide_draft", refuse)
+    state.drafts = [_draft_vm(needs_review=False)]
+    state.start_edit(_DRAFT, "Mi respuesta")
+
+    await _collect(RepliesState.save_and_send.fn(state, _DRAFT))
+
+    assert state.editing_draft_id == other and state.edit_text == "Lo que escribe ahora"
+    assert state.busy_draft_id == ""

@@ -81,6 +81,26 @@
   }
 }
 
+/* m-25434927 (N12): a 44 px target on a phone for a control whose Radix size is smaller.
+   `.q-tap-phone` is opt-in; switches get it all, on an invisible `::after` over the drawing
+   (Radix paints the track on `::before`). */
+@media (max-width: 640px) {
+  .radix-themes .q-tap-phone { min-height: var(--q-tap); }
+  .radix-themes .rt-IconButton.q-tap-phone { min-width: var(--q-tap); }
+  .radix-themes.q-tap-phone .rt-SelectItem { height: auto; min-height: var(--q-tap); }
+  /* a ghost button's negative margins would reach over its neighbours */
+  .radix-themes .rt-Button.rt-variant-ghost.q-tap-phone { box-sizing: border-box; margin: 0; }
+  .radix-themes .rt-SwitchRoot::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, var(--q-tap));
+    height: var(--q-tap);
+    transform: translate(-50%, -50%);
+  }
+}
+
 /* ── Reset ────────────────────────────────────────────────────────────────────
    `app_shell` sizes itself to exactly 100vh (its own min-height, plus the panel's
    `calc(100vh - 2 * gap)`). The browser's default `body` margin (8px a side) adds
@@ -2678,6 +2698,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .radix-themes .rt-SegmentedControlRoot.q-seg-fit.rt-r-size-1 { min-height: var(--space-5); }
   .radix-themes .rt-SegmentedControlRoot.q-seg-fit.rt-r-size-2 { min-height: var(--space-6); }
   .radix-themes .rt-SegmentedControlRoot.q-seg-fit.rt-r-size-3 { min-height: var(--space-7); }
+  /* m-25434927: after the sizes above, which have the same weight */
+  .radix-themes .rt-SegmentedControlRoot.q-seg-fit.q-tap-phone { min-height: var(--q-tap); }
   .radix-themes .q-seg-fit .rt-SegmentedControlItem { min-width: 0; }
   .radix-themes .q-seg-fit .rt-SegmentedControlItemLabel {
     position: relative;

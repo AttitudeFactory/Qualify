@@ -41,6 +41,7 @@ import reflex as rx
 from qualify_api.publishing import IMAGE_CONTENT_TYPE, MEDIA_TYPE_IMAGE, MEDIA_TYPE_VIDEO
 
 from . import publish_engine as engine
+from .acting import acting_session
 from .auth_state import AuthState
 from .close_guard import PUBLISH_GUARD, guard_scripts
 from .publish_engine import JobFile, JobRecord, PublishJob, RunEnd
@@ -195,7 +196,9 @@ class _ProviderPorts:
         connection_id: UUID,
         token: str,
         user_id: UUID | None = None,
+        login: str = "",
     ) -> None:
+        self._login = login
         self._state = state
         self._tenant_id = tenant_id
         self._connection_id = connection_id
@@ -203,31 +206,32 @@ class _ProviderPorts:
         self._user_id = user_id
 
     async def start(self, job: PublishJob, key: str) -> PublishAttemptVM:
-        if job.product == engine.PRODUCT_CAROUSEL:
-            return await start_many_publish(
+        with acting_session(self._login):
+            if job.product == engine.PRODUCT_CAROUSEL:
+                return await start_many_publish(
+                    tenant_id=self._tenant_id,
+                    connection_id=self._connection_id,
+                    items=[
+                        PendingUpload(
+                            fileobj=io.BytesIO(f.data),
+                            content_type=f.content_type,
+                            media_type=f.media_type,
+                        )
+                        for f in job.files
+                    ],
+                    caption=job.caption,
+                    idempotency_key=key,
+                )
+            (file,) = job.files
+            return await start_publish(
                 tenant_id=self._tenant_id,
                 connection_id=self._connection_id,
-                items=[
-                    PendingUpload(
-                        fileobj=io.BytesIO(f.data),
-                        content_type=f.content_type,
-                        media_type=f.media_type,
-                    )
-                    for f in job.files
-                ],
+                fileobj=io.BytesIO(file.data),
+                content_type=file.content_type,
+                media_product_type=job.product,
                 caption=job.caption,
                 idempotency_key=key,
             )
-        (file,) = job.files
-        return await start_publish(
-            tenant_id=self._tenant_id,
-            connection_id=self._connection_id,
-            fileobj=io.BytesIO(file.data),
-            content_type=file.content_type,
-            media_product_type=job.product,
-            caption=job.caption,
-            idempotency_key=key,
-        )
 
     async def poll(self, job: PublishJob, attempt_id: str) -> PublishAttemptVM:
         attempt = await poll_publish(tenant_id=self._tenant_id, attempt_id=UUID(attempt_id))
@@ -1087,6 +1091,7 @@ class PublishState(rx.State):
             auth = await self.get_state(AuthState)
             session_tenant_id = auth.session_tenant_id
             session_user_id = auth._session_user_id
+            login = auth._auth_user_id
         tenant_id = tenant_uuid(session_tenant_id)
         user_id = tenant_uuid(session_user_id)
         connection_id = tenant_uuid(pinned)  # the same strict UUID parse, never raises
@@ -1109,7 +1114,12 @@ class PublishState(rx.State):
                 return not self._stop_requested
 
         ports = _ProviderPorts(
-            self, tenant_id=tenant_id, connection_id=connection_id, token=token, user_id=user_id
+            self,
+            tenant_id=tenant_id,
+            connection_id=connection_id,
+            token=token,
+            user_id=user_id,
+            login=login,
         )
         try:
             end = await engine.run_jobs(

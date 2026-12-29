@@ -177,9 +177,22 @@ _TITLE_JS = """window.__qBusiness = %(business)s;
 })(%(total)d);"""
 
 
-#: Run on logout: the observer above outlives client-side navigations, so the business
-#: name it puts in the title is forgotten before the next screen (/login, /brand/start).
-FORGET_TITLE_BUSINESS_JS = "window.__qBusiness = '';"
+#: Run when a session ends (logout, lost access): the observer above outlives
+#: client-side navigations, so the business name and the count are forgotten before the
+#: next screen (/login, /brand/start), and the title already written is undone:
+#: «(3) Bianki · Inicio · Qualify» becomes «Qualify · Inicio».
+FORGET_TITLE_BUSINESS_JS = """(function () {
+  var biz = window.__qBusiness || '';
+  window.__qBusiness = '';
+  window.__qPending = 0;
+  var title = document.title.replace(/^\\(\\d+\\+?\\) /, '');
+  var head = biz + ' · ';
+  var tail = ' · Qualify';
+  if (biz && title.indexOf(head) === 0 && title.slice(-tail.length) === tail) {
+    title = 'Qualify · ' + title.slice(head.length, -tail.length);
+  }
+  if (document.title !== title) document.title = title;
+})();"""
 
 
 def title_script(total: int, business: str = "") -> str:
