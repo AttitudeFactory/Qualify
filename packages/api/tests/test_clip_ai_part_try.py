@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 import pytest
 from qualify_creative.creations import CreationPrice, load_weights, weight_for
 from qualify_creative.enums import ContentKind
+from qualify_creative.schemas import ClipReference
 
 from qualify_api.creative import clip_ai_parts as cap
 from qualify_api.creative.creations import NotEnoughCreations
@@ -755,3 +756,106 @@ def test_a_try_that_stops_being_live_between_read_and_lock_is_made_anew() -> Non
         assert len(_charge_rows_of(world, part)) == 1
     # the try's own row, the Clip, and one row for EACH of its two parts
     assert len(_price_rows(world)) == 4
+
+
+# ---------------------------------------------------------------------------
+# m-25026640: the place of a reference is not part of the part
+
+
+def _photo(name: str, start: float, end: float, row: int = 0) -> ClipReference:
+    key = f"uploads/{TENANT_ID}/{name}.jpg"
+    return ClipReference(kind="photo", key=key, start_s=start, end_s=end, row=row)
+
+
+def _tracked(
+    *refs: ClipReference,
+    segments: tuple[Any, ...] | None = None,
+    entries: tuple[Any, ...] | None = None,
+) -> Any:
+    """The default Clip (own 0-4 s, AI entry 1 at 4-9 s, own 9-12 s, AI entry 0) on the
+    reference tracks."""
+    return _clip(segments, entries, references_version=1, clip_references=refs)
+
+
+def _shifted() -> Any:
+    """A block added before and another after, and the own video in between trimmed: the
+    part is now at 6-11 s and its photo moved with it, to another row."""
+    segments = (_own(2.0, OTHER), _own(4.0), _block(1), _own(2.0, OTHER), _block(0, 4), _own(2.0))
+    return _tracked(_photo("a", 6.5, 10.0, row=1), segments=segments)
+
+
+def _fingerprint(brief: Any, entry_at: int = 1) -> str:
+    return _try(_world(), brief, entry_at).fingerprint
+
+
+def test_moving_or_trimming_another_block_keeps_the_try() -> None:
+    before = _tracked(_photo("a", 4.5, 8.0))
+    assert _fingerprint(_shifted()) == _fingerprint(before)
+    world = _world()
+    tried = _try(world, before, 1)
+    made = _create(world, _shifted())
+    assert tried.draft_id in made.part_ids
+    assert len(_charge_rows_of(world, tried.draft_id)) == 1
+    assert len(_price_rows(world)) == 3  # the try, the other part and the Clip
+
+
+def test_an_avatar_added_before_keeps_the_try() -> None:
+    brief = _clip(
+        (_own(4.0), _block(0, 5)),
+        (_entry(5),),
+        references_version=1,
+        clip_references=(_photo("a", 4.5, 8.0),),
+    )
+    world = _world(env=BOTH_ON)
+    tried = _try(world, brief, 0)
+    made = _create(world, brief, avatar_blocks=(_at(0),))
+    assert tried.draft_id in made.part_ids
+    assert len(_charge_rows_of(world, tried.draft_id)) == 1
+
+
+def test_a_chain_tried_is_still_adopted_after_another_block_moves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(EXTEND_SWITCH, "draft")
+    entries = (_entry(5), _entry(5, mode="extend"))
+
+    def chain(lead: float) -> Any:
+        segments = (_own(lead), _block(0), _block(1))
+        return _tracked(
+            _photo("a", lead + 0.5, lead + 4.0),
+            _photo("b", lead + 5.5, lead + 9.0),
+            segments=segments,
+            entries=entries,
+        )
+
+    world = _world()
+    tried = _try(world, chain(4.0), 1)
+    tries = set(world.repo.drafts)
+    assert len(tries) == 2
+    made = _create(world, chain(2.0))
+    assert tried.draft_id in made.part_ids and set(made.part_ids) == tries
+    assert len(_price_rows(world)) == 3
+
+
+@pytest.mark.parametrize("change", ["photo", "order", "not_under"])
+def test_what_the_part_looks_at_changes_its_fingerprint(change: str) -> None:
+    before = _tracked(_photo("a", 4.5, 6.0), _photo("b", 6.0, 8.0))
+    after = {
+        "photo": _tracked(_photo("c", 4.5, 6.0), _photo("b", 6.0, 8.0)),
+        "order": _tracked(_photo("b", 4.5, 6.0), _photo("a", 6.0, 8.0)),
+        "not_under": _tracked(_photo("a", 4.5, 6.0), _photo("b", 0.0, 3.0)),
+    }[change]
+    assert _fingerprint(after) != _fingerprint(before)
+
+
+def test_trimming_the_own_video_an_extend_continues_changes_its_fingerprint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(EXTEND_SWITCH, "draft")
+    monkeypatch.setenv(CLIP_EXTEND_OWN_VIDEO_SWITCH, "on")
+
+    def after_own(seconds: float) -> Any:
+        segments = (_own(seconds, transition_in=None), _block(0))
+        return _clip(segments, (_entry(mode="extend"),))
+
+    assert _fingerprint(after_own(3.0), 0) != _fingerprint(after_own(4.0), 0)
