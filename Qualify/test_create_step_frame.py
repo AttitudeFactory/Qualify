@@ -51,6 +51,7 @@ def test_with_the_clip_editor_on_step_1_is_arma_tu_video(monkeypatch: pytest.Mon
 def test_without_a_product_siguiente_is_never_blocked() -> None:
     """m-24985141: no product, no block — and never «Elige un producto para continuar.»."""
     state = CreativeState()
+    state.brief_topic = "El almuerzo de hoy"  # m-25434925: step 1 here asks for it
     assert state.create_primary_label == "Siguiente"
     assert not state.create_primary_disabled
     assert state.create_reason == ""

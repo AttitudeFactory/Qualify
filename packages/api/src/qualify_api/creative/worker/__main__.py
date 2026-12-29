@@ -155,6 +155,7 @@ def _night_preparation(
 
     from qualify_api.creative.final_recovery import recover_finals
     from qualify_api.creative.final_review import nightly_maintenance
+    from qualify_api.creative.preview_recovery import recover_previews
 
     next_night_maintenance = 0.0
 
@@ -187,9 +188,33 @@ def _night_preparation(
                 logger.exception("creative.worker.nightly_maintenance_failed")
             finally:
                 next_night_maintenance = now + 60
+            # m-25419940: apart, so an error of one never stops the others
+            try:
+                recover_previews(tenant_ids if tenant_ids is not None else _given_up_tenants())
+            except Exception as exc:
+                logger.error(
+                    "creative.worker.preview_recovery_failed error_type=%s", type(exc).__name__
+                )
         prepare_pipeline()
 
     return preparation
+
+
+def _given_up_tenants() -> tuple[UUID, ...]:
+    """The businesses with a video job that failed with a vendor task (queue columns only:
+    the recovery reads the rest through each one's own door)."""
+    from qualify_shared.db.creative_worker import creative_worker_session
+    from sqlalchemy import text
+
+    with creative_worker_session() as session:
+        return tuple(
+            session.scalars(
+                text(
+                    "SELECT DISTINCT tenant_id FROM creative_jobs WHERE kind<>'final' "
+                    "AND status='failed' AND vendor_task_id IS NOT NULL"
+                )
+            )
+        )
 
 
 def main(
