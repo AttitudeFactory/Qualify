@@ -140,6 +140,8 @@ def test_a_cut_number_is_refused(key: str, own: str, said: str) -> None:
         ("No pagas envío al mencionar este anuncio", None),
         ("Medio pollo", None),
         ("Jean tiro medio azul", "Jean azul"),
+        ("Blusa manga 3/4 de algodón", "Algodón"),
+        ("Zapato tacón medio negro", "Zapato negro"),
         ("Blusa manga media blanca", "Blusa blanca"),
         ("Café de tueste medio molido en casa", "Café molido en casa"),
         ("1/2 pollo con papas", None),

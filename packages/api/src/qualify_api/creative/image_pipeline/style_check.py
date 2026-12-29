@@ -388,9 +388,10 @@ _MEASURES = MEASURE_WORDS | frozenset(
     "ano anos mes meses semana semanas dia dias noche noches minuto minutos min segundo segundos "
     "cuota cuotas cc oz onza onzas km m2".split()
 )
-#: Before «medio», what has a middle one, so it halves nothing: «jean tiro medio».
+#: Before «medio» or «3/4», what has a middle one, so it is no part: «jean tiro medio», «manga 3/4».
 _HAS_A_MIDDLE = frozenset(
-    "tiro manga largo termino tueste cobertura curado talla rubio corte".split()
+    "tiro manga largo termino tueste cobertura curado talla rubio corte tacon talle tono tostion "
+    "nivel tamano".split()
 )
 #: The fractions of a portion, written in digits: «24/7» is not one.
 _FRACTIONS = frozenset({("1", "2"), ("1", "3"), ("2", "3"), ("1", "4"), ("3", "4"), ("1", "8")})
@@ -1164,6 +1165,8 @@ def _is_part(words: Sequence[str], i: int, measure: bool) -> bool:
             return True
         head.pop()
     part = head[-3:]
+    if "".join(head[-4:-3]) in _HAS_A_MIDDLE:
+        return False
     return len(part) == 3 and part[1] in ("/", "⁄") and (part[0], part[2]) in _FRACTIONS
 
 
