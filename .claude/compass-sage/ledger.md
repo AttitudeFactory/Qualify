@@ -488,6 +488,15 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25418625 | success | model=sonnet; design=none; escalated=no; CONS-23 layout by container, idle help panel, tests |
 | 2026-12-28 | revisor | review-agent | m-25418625 | success | model=opus; design=none; escalated=no; 2 nits fixed, 1 question left to the founder |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418625 | success | model=opus; design=none; escalated=no; 4 suggestions, 2 applied |
+| 2026-12-28 | tickets | meegle-ticket | m-25422579 duplicate search in Meegle | failure | model=haiku; design=none; escalated=yes; the `meegle` CLI is not signed in on this machine, the main thread searched through the MCP connector |
+| 2026-12-28 | programador | qualify-reflex | m-25422579 toast and one-shot warning for template, picker and payment sends that fail off screen, with red tests first | success | model=sonnet; design=none; escalated=no; plain-text gap handed to m-25421892 mid-task |
+| 2026-12-28 | revisor | review-agent | m-25422579 review of the drawer fix and re-review of its corrections | success | model=opus; design=none; escalated=no; 2 should-fix confirmed and closed, plus a stale fixture the change had broken |
+| 2026-12-28 | programador | qualify-dev-env | m-25422579 browser test of the off-screen drawer sends at 375 and 1280 px, the doubled payment warning it found and the UX wording | success | model=sonnet; design=none; escalated=no; private database and ports closed |
+| 2026-12-28 | ux-designer | qualify-ux | m-25422579 UX review from code and screenshots | success | model=opus; design=none; escalated=no; 6 suggestions, 3 applied, 1 in part, 2 pending |
+| 2026-12-28 | programador | qualify-reflex | m-25422579 disconnected refusal off screen or with its drawer closed, and the drawer that reopened over the warning | success | model=sonnet; design=none; escalated=no; an intermittent browser test led to the cause; one run first pointed at the shared test database, whose guard stopped it |
+| 2026-12-28 | revisor | review-agent | m-25422579 review after merging PR 1230, and re-review | success | model=opus; design=none; escalated=no; 1 should-fix closed, 3 low findings recorded in the PR |
+| 2026-12-28 | programador | qualify-reflex | m-25422579 a refusal keeps an unconfirmed warning, stale refusals go after a good resend, and the approved-message panel that will not close traced to main | success | model=sonnet; design=none; escalated=no; compared three trees before blaming the branch |
+| 2026-12-28 | revisor | review-agent | m-25422579 review of the unconfirmed-warning fix, and two re-reviews | success | model=opus; design=none; escalated=no; 2 should-fix and 1 nit closed |
 | 2026-12-28 | programador | qualify-reflex | m-25418626 | success | model=sonnet; design=none; escalated=no; CONS-24 story title, help line and single @ |
 | 2026-12-28 | revisor | review-agent | m-25418626 | success | model=opus; design=none; escalated=no; plural title for several stories, fixed |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418626 | success | model=opus; design=none; escalated=no; story title lingered from the menu, fixed; steps 2-3 from code |
@@ -547,6 +556,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25434917 | success | model=sonnet; design=none; escalated=no; contrast of the remaining texts, then the review fixes |
 | 2026-12-28 | revisor | review-agent | m-25434917 | success | model=opus; design=none; escalated=no; found icons that turned invisible on a selected goal |
 | 2026-12-28 | ux-designer | qualify-ux | m-25434917 | success | model=opus; design=none; escalated=no; local review before the PR |
+| 2026-12-28 | programador | qualify-reflex | m-25129410 | success | model=sonnet; design=none; escalated=no; no new videos by parts with both Clip switches on; tests not run |
+| 2026-12-28 | programador | qualify-copy-es | m-25419929 | success | model=sonnet; design=none; escalated=no; cancel and queue words of a piece that is not a video; tests written, not run |
 | 2026-12-28 | programador | qualify-dev-env | m-25419940 | success | model=sonnet; design=none; escalated=no; server side of bringing back a paid preview; tests run and green |
 | 2026-12-28 | programador | qualify-dev-env | m-25434848 | success | model=sonnet; design=none; escalated=no; give back the preview of an avatar removed before it was sent; lock and test fixes after the review |
 | 2026-12-28 | lector | qualify-context | m-25434918 | success | model=haiku; design=none; escalated=no; mapped the phone chat layout and why the reply box fell off screen |
@@ -570,7 +581,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | ux-designer | qualify-ux | m-25434926 | success | model=opus; design=none; escalated=no; blocking: the fold could not be found under 12 publications; gave the measured fix |
 | 2026-12-28 | programador | qualify-copy-es, qualify-ux | m-25420979 | success | model=sonnet; design=none; escalated=no; seconds held by other videos, the not-created and too-long avatar texts |
 | 2026-12-28 | programador | qualify-reflex | m-25434909 | success | model=sonnet; design=none; escalated=no; the piece page no longer draws another piece or stays on its skeleton |
+| 2026-12-28 | programador | qualify-reflex | m-25026640 | partial | model=sonnet; design=none; escalated=no; «Probar esta parte» screen; tests written, not yet run |
 | 2026-12-28 | programador | qualify-dev-env | m-25419927 | success | model=sonnet; design=none; escalated=no; night pass holds one piece at a time, tests strengthened after review |
+| 2026-12-28 | programador | qualify-reflex | m-25129410 | success | model=sonnet; design=none; escalated=no; removed the unreachable retired-video branches; screen tests pass |
 | 2026-12-28 | lector | — | m-25434925 | success | model=haiku; design=none; escalated=no; mapped the steps and rules of «Crear» |
 | 2026-12-28 | programador | qualify-reflex | m-25434925 | success | model=sonnet; design=none; escalated=no; two rounds; ran the full offline suite by mistake (zsh glob) |
 | 2026-12-28 | revisor | review-agent | m-25434925 | success | model=opus; design=none; escalated=no; reproduced a carousel dead end and a notice that came back by itself |
@@ -578,3 +591,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-29 | programador | qualify-reflex | m-25434927 | success | model=sonnet; design=none; escalated=no; two rounds; shared phone class plus one rule for every switch |
 | 2026-12-29 | revisor | review-agent | m-25434927 | success | model=opus; design=none; escalated=no; read the 20 switches one by one; found a missed «Agregar producto» |
 | 2026-12-29 | ux-designer | qualify-ux | m-25434927 | success | model=opus; design=none; escalated=no; measured the controls the author had not; words beside three switches did nothing |
+| 2026-12-29 | general-purpose | qualify-dev-env | m-25422579 browser tests of «Por responder» after bringing in main | success | model=sonnet; design=none; escalated=no; 114 passed, 5 failed: 4 fail the same on main, 1 passed when run alone |

@@ -527,7 +527,9 @@ def test_a_hook_that_breaks_before_recording_keeps_an_error_for_the_screen() -> 
     preparation._after_generation_safely(SimpleNamespace(tenant_id=TENANT_ID, draft_id=parent))
 
 
-def test_the_first_text_of_a_video_by_parts_counts_toward_the_daily_cap() -> None:
+def test_the_first_text_of_a_video_by_parts_counts_toward_the_daily_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Deivid, 2026-11-09: creating a video by parts asks Claude for its first text — at
     the cap it is refused with the cap's own words, before anything is written; other
     pieces are created as before."""
@@ -539,6 +541,8 @@ def test_the_first_text_of_a_video_by_parts_counts_toward_the_daily_cap() -> Non
 
     from .test_creative_parts import FOUR_PARTS, parent_brief
 
+    monkeypatch.delenv("QUALIFY_CLIP_EDITOR", raising=False)
+    monkeypatch.delenv("QUALIFY_CLIP_AI_PARTS", raising=False)
     _, content, repo, ledger, dispatcher, _, parent = world()
     repo.parent_texts = PARENT_TEXT_DAILY_CAP - 1  # one left: still created
     content.create_draft(

@@ -10,7 +10,12 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from qualify_api.creative.parts import PartsExtendUnavailable, PartsSourceInvalid, PartsUnavailable
+from qualify_api.creative.parts import (
+    PartsExtendUnavailable,
+    PartsSourceInvalid,
+    PartsUnavailable,
+    PartsVideoRetired,
+)
 from qualify_api.creative.parts_plan import PLAN_MEDIA_KEY, PartsPlanRefused
 from qualify_api.referentes import reel_analysis
 from qualify_creative.enums import ContentKind
@@ -28,6 +33,9 @@ TENANT, BRAND, USER = uuid4(), uuid4(), uuid4()
 @pytest.fixture(autouse=True)
 def split_analysis(monkeypatch: pytest.MonkeyPatch) -> list[tuple[UUID, UUID]]:
     reads: list[tuple[UUID, UUID]] = []
+    # m-25129410: a parent is still made here, whatever the `.env` says
+    monkeypatch.delenv("QUALIFY_CLIP_EDITOR", raising=False)
+    monkeypatch.delenv("QUALIFY_CLIP_AI_PARTS", raising=False)
 
     def read(tenant_id: UUID, analysis_id: UUID, **options: Any) -> Any:
         assert tenant_id == TENANT
@@ -387,3 +395,26 @@ def test_an_injected_invalid_switch_counts_as_off(monkeypatch: pytest.MonkeyPatc
             **form,
         )  # type: ignore[arg-type]
     assert caught.value.text == parts_vm.QUEUE_OFF_TEXT
+
+
+@pytest.mark.parametrize(
+    ("editor", "ai_parts", "retired"),
+    [("on", "on", True), ("1", "on", True), ("off", "on", False), ("on", "off", False)],
+)
+def test_no_new_parent_once_videos_by_parts_are_retired(
+    monkeypatch: pytest.MonkeyPatch, editor: str, ai_parts: str, retired: bool
+) -> None:
+    """m-25129410: with both switches on nothing is read or written; else as always."""
+    monkeypatch.setenv("QUALIFY_CLIP_EDITOR", editor)
+    monkeypatch.setenv("QUALIFY_CLIP_AI_PARTS", ai_parts)
+    content = Content(left=10)
+    if not retired:
+        submit(content, "all")
+        assert len(content.briefs) == 1
+        return
+    content.creations = None  # type: ignore[assignment]  # the balance is never read
+    with pytest.raises(PartsVideoRetired) as caught:
+        submit(content, "all")
+    assert content.briefs == []
+    assert caught.value.reason == "video_by_parts_retired"
+    assert caught.value.text == "Este tipo de video cambió. Haz uno nuevo en «Crear»."
