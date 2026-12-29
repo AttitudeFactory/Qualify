@@ -256,7 +256,7 @@ def test_the_parent_says_the_wait_and_keeps_its_watch_alive() -> None:
     """m-25434911: the notice and the heartbeat hang from `rendering`, so both go by
     themselves once the final lands."""
     made = _js(cp._parts_parent_made())
-    assert "video_draft_rx_state_?.rendering" in made
+    assert '["video_draft"]?.["rendering"]' in made
     assert "final_wait_heartbeat" in made
     assert made.index("final_wait_heartbeat") < made.index("final_video_state.load")
 
@@ -264,10 +264,10 @@ def test_the_parent_says_the_wait_and_keeps_its_watch_alive() -> None:
 def test_the_parents_notice_goes_from_the_wait_to_ready_and_gone_once_confirmed() -> None:
     """m-25434911: the three moments of a final, as the notice's condition reads them."""
     made = _js(cp._parts_parent_made())
-    assert "video_draft_rx_state_?.can_review_final" in made
+    assert '["video_draft"]?.["state"]' in made and '"final_ready"' in made
     assert "revisar=videos&pieza=" in made
     shown = [
-        video.can_retry or video.rendering or video.can_review_final
+        video.can_retry or video.rendering or video.state == "final_ready"
         for video in (
             video_draft_vm("rendering", None, approved=True),
             video_draft_vm("final_ready", None, approved=True),
@@ -280,7 +280,7 @@ def test_the_parents_notice_goes_from_the_wait_to_ready_and_gone_once_confirmed(
 def test_the_parent_offers_the_retry_above_its_card() -> None:
     made = _js(cp._parts_parent_made())
     button = _at("Intentar de nuevo", made)
-    assert made.index("video_draft_rx_state_?.can_retry") < button
+    assert made.index('["video_draft"]?.["can_retry"]') < button
     assert button < made.index("final_video_state.load")
     assert "retry_final_render" in made and "var(--q-tap)" in made
 

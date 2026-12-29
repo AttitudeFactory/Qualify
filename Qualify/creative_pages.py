@@ -58,6 +58,7 @@ from .creative_vm import (
     SOURCE_REEL_HINT,
     VIDEO_DRAFT,
     VIDEO_EXPIRED,
+    VIDEO_FINAL_READY,
     VIDEO_NOTICE_ID,
     VIDEO_RETRY_ID,
     CopyVariantVM,
@@ -3984,7 +3985,8 @@ def _parts_parent_made() -> rx.Component:
             (
                 draft.video_draft.can_retry
                 | draft.video_draft.rendering
-                | draft.video_draft.can_review_final
+                # not `can_review_final`: a confirmed video keeps that button
+                | (draft.video_draft.state == VIDEO_FINAL_READY)
             )
             & (CreativeState.lost_final_note == ""),
             _video_draft_notice(),

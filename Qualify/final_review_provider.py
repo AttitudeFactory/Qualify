@@ -159,8 +159,8 @@ def load_final_panel(
         # m-25434911: until its parts are joined again, the failed join still says why
         changed = any(
             (draft_state(asset.params) or {}).get("join_parts_changed")
+            and asset.version_id == piece.active_version_id
             for asset in assets
-            if asset.version_id == piece.active_version_id
         )
         parts_changed = changed and status == "generated"
     if status == "rejected":

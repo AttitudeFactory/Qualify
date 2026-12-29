@@ -252,7 +252,7 @@ def test_a_failed_join_past_its_time_asks_for_no_confirmation() -> None:
 
 def test_joining_again_is_said_as_news() -> None:
     panel = FinalPanelVM(state="other_version", tone="warn", note=REJOINING_TEXT)
-    assert "toast?.info" in str(_retry_events(panel, "")[-1]).replace('"', "")
+    assert "_var_value='info'" in str(_retry_events(panel, "")[-1])
 
 
 @pytest.mark.parametrize("uses", [0, 8])
