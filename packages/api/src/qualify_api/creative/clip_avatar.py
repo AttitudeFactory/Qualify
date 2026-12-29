@@ -63,6 +63,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -2442,17 +2443,32 @@ class ClipAvatarService:
         self, *, tenant_id: UUID, user_id: UUID, clip_id: UUID, block_id: UUID
     ) -> bool:
         """«Quitar avatar» (`_remove_block_once`), read again once when the Clip's brief
-        changed under the lock."""
+        changed under the lock. A row held by another transaction rolls it all back and is
+        tried again (`clip_avatar_unsent.BUSY_TRIES`), then refused with nothing written
+        (`busy`)."""
+        from sqlalchemy.exc import OperationalError  # noqa: PLC0415
+
+        from qualify_api.creative import clip_avatar_unsent as unsent  # noqa: PLC0415
+
         args = {
             "tenant_id": tenant_id,
             "user_id": user_id,
             "clip_id": clip_id,
             "block_id": block_id,
         }
-        try:
-            return self._remove_block_once(**args)
-        except _ClipBriefMoved:
-            return self._remove_block_once(**args)
+        for attempt in range(unsent.BUSY_TRIES):
+            try:
+                try:
+                    return self._remove_block_once(**args)
+                except _ClipBriefMoved:
+                    return self._remove_block_once(**args)
+            except OperationalError as exc:
+                if not unsent.is_busy(exc):
+                    raise
+                if attempt + 1 == unsent.BUSY_TRIES:
+                    raise ClipAvatarRefused("busy", unsent.BUSY_TEXT, raw=str(exc)) from exc
+                time.sleep(0.1)
+        raise AssertionError("unreachable")
 
     def _retry_block_once(
         self,
@@ -2613,10 +2629,13 @@ class ClipAvatarService:
     ) -> bool:
         """«Quitar avatar» of a failed block of a Clip waiting for its plan: MARKED removed
         (`content_drafts.part_removed_at`, as «Quitar parte») — nothing deleted, nothing
-        charged. The Clip goes on without it: with the others made, or none left, it is
-        assembled (its `generation` run is woken). True when this call removed it, False
-        when it was removed already (idempotent). Refused with nothing written: the Clip
-        no longer waits, or the block did not fail (`block_not_removable`)."""
+        charged. m-25434848: one still `drafting` (its kind switched off) that the avatar
+        provider was never asked for is also cancelled and gets its vista previa back, in
+        this same transaction (`clip_avatar_unsent`). The Clip goes on without it: with the
+        others made, or none left, it is assembled (its `generation` run is woken). True
+        when this call removed it, False when it was removed already (idempotent). Refused
+        with nothing written: the Clip no longer waits, or the block did not fail
+        (`block_not_removable`)."""
         rows = self._store.blocks_of(tenant_id=tenant_id, clip_id=clip_id)
         row = next((r for r in rows if r.id == block_id), None)
         if row is None:
@@ -2626,18 +2645,46 @@ class ClipAvatarService:
         if row.removed:
             return False
         clip, clip_brief = self._waiting_clip(tenant_id, clip_id)
-        _row, planned = self._planned_block(tenant_id, clip_id, clip_brief, block_id)
+        try:
+            _row, planned = self._planned_block(tenant_id, clip_id, clip_brief, block_id)
+        except ClipAvatarRefused as exc:
+            if str(exc) != "removed":
+                raise
+            return False  # a double tap: the other one removed it between the two reads
         if planned.state != "failed":
             # the Clip still waits (checked above): this block simply did not fail
             raise ClipAvatarRefused("block_not_removable", BLOCK_NOT_REMOVABLE_TEXT)
         repo = self._content.repository
         removed: list[bool] = []
+        given_back: list[bool] = []
 
         def write() -> list[UUID]:
-            current = self._lock_rows(tenant_id, clip, block_id)
+            from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+
+            from qualify_api.creative.clip_avatar_unsent import (  # noqa: PLC0415
+                cancel_unsent,
+                lock_unsent,
+            )
+
+            run_revision = None
+            if self._is_postgres():
+                with tenant_session(tenant_id) as session:
+                    run_revision = lock_unsent(session, clip_id=clip_id, block_id=block_id)
+            # NOWAIT: a block that fails takes itself and then the Clip's run we hold
+            current = self._lock_rows(tenant_id, clip, block_id, nowait=True)
             if current is None or current.removed:
                 removed.append(False)  # another tab removed it while we waited
                 return []
+            if current.status == "drafting" and run_revision == current.revision:
+                with tenant_session(tenant_id) as session:
+                    given_back.append(
+                        cancel_unsent(
+                            session,
+                            block_id=block_id,
+                            revision=current.revision,
+                            now=datetime.now(UTC),
+                        )
+                    )
             removed.append(
                 bool(
                     repo.mark_part_removed(tenant_id=tenant_id, draft_id=block_id, user_id=user_id)
@@ -2648,7 +2695,12 @@ class ClipAvatarService:
 
         self._write_and_dispatch(tenant_id, write)
         if removed and removed[0]:
-            logger.info("clip %s: avatar block %s removed by its owner", clip_id, block_id)
+            logger.info(
+                "clip %s: avatar block %s removed by its owner (preview given back: %s)",
+                clip_id,
+                block_id,
+                any(given_back),
+            )
         return bool(removed and removed[0])
 
     def clips_needing_attention(self, *, tenant_id: UUID) -> int:
@@ -2744,14 +2796,17 @@ class ClipAvatarService:
 
         return isinstance(self._content.repository, PostgresContentRepository)
 
-    def _lock_rows(self, tenant_id: UUID, clip: ClipRow, block_id: UUID) -> _Locked | None:
+    def _lock_rows(
+        self, tenant_id: UUID, clip: ClipRow, block_id: UUID, *, nowait: bool = False
+    ) -> _Locked | None:
         """Inside the unit of work (Postgres): the Clip, then the block, `FOR UPDATE` — the
         order the Clip's own wait takes them, so the two never cross. The Clip must still
         wait (`drafting`, else `clip_not_waiting`) with the brief we read: another brief —
         the Clip's pass stamped a failure meanwhile — is `_ClipBriefMoved`, which the
         caller reads again ONCE. The block as it is now (status, revision, removed); None
         when it is not this Clip's any more. Without Postgres, the same read of the
-        doubles."""
+        doubles. `nowait` («Quitar avatar», which already holds the Clip's preparation
+        run): a row held elsewhere raises instead of waiting."""
         if not self._is_postgres():
             repo = self._content.repository
             now = repo.get_draft(tenant_id=tenant_id, draft_id=clip.id)
@@ -2774,9 +2829,10 @@ class ClipAvatarService:
         from qualify_shared.db.session import tenant_session  # noqa: PLC0415
         from sqlalchemy import text  # noqa: PLC0415
 
+        lock = "FOR UPDATE NOWAIT" if nowait else "FOR UPDATE"
         with tenant_session(tenant_id) as session:
             locked = session.execute(
-                text("SELECT status, brief_id FROM content_drafts WHERE id = :c FOR UPDATE"),
+                text(f"SELECT status, brief_id FROM content_drafts WHERE id = :c {lock}"),
                 {"c": clip.id},
             ).first()
             if locked is None or str(locked.status) != "drafting":
@@ -2784,9 +2840,9 @@ class ClipAvatarService:
             if locked.brief_id != clip.brief_id:
                 raise _ClipBriefMoved()
             block = session.execute(
-                text("""
+                text(f"""
                 SELECT status, revision, part_removed_at IS NOT NULL AS removed
-                FROM content_drafts WHERE id = :b AND parent_draft_id = :c FOR UPDATE
+                FROM content_drafts WHERE id = :b AND parent_draft_id = :c {lock}
             """),
                 {"b": block_id, "c": clip.id},
             ).first()
