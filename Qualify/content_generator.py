@@ -2867,6 +2867,7 @@ def _catalog_product_grid() -> rx.Component:
                             rx.icon("plus", size=T.ICON_SM),
                             ADD_PRODUCT_LABEL,
                             size="3",
+                            class_name="q-tap-phone",
                             href=new_product_href(CREATE_RETURN_PATH),
                         ),
                     ),
@@ -3914,7 +3915,7 @@ def _slide_generated_fields() -> rx.Component:
                 on_change=lambda value: CreativeState.set_slide_field(index, "seconds", value),
                 size="2",
                 width="100%",
-                class_name="q-seg-fit q-seg-fit--nowrap",
+                class_name="q-seg-fit q-seg-fit--nowrap q-tap-phone",
             ),
             # § request 2026-10-23: the gallery's video may bring its sound — off by default
             _audio_switch(
@@ -4378,14 +4379,19 @@ def _avatar_section() -> rx.Component:
 def _subtitles_switch() -> rx.Component:
     """Subtitles of what the presenter says (m-24828920), on or off for this video."""
     return rx.vstack(
-        rx.hstack(
-            rx.switch(
-                checked=CreativeState.media_subtitles,
-                on_change=CreativeState.set_media_subtitles,
+        rx.el.label(
+            rx.hstack(
+                rx.switch(
+                    checked=CreativeState.media_subtitles,
+                    on_change=CreativeState.set_media_subtitles,
+                ),
+                rx.text("Subtítulos", size="2"),
+                class_name="q-tap-phone",
+                spacing="2",
+                align="center",
             ),
-            rx.text("Subtítulos", size="2"),
-            spacing="2",
-            align="center",
+            display="contents",
+            cursor="pointer",
         ),
         rx.text(
             "Lo que dice el presentador, escrito en el video con la tipografía y los colores "
@@ -4474,7 +4480,7 @@ def _duration_select() -> rx.Component:
             ),
             value=CreativeState.media_duration,
             on_change=CreativeState.set_media_duration,
-            class_name="q-seg-fit q-seg-fit--nowrap",
+            class_name="q-seg-fit q-seg-fit--nowrap q-tap-phone",
         ),
         spacing="1",
         width="100%",
@@ -4995,12 +5001,15 @@ def _section_channel() -> rx.Component:
         form_field(
             "Tipo de publicación",
             rx.select.root(
-                rx.select.trigger(width="100%", aria_label="Tipo de publicación"),
+                rx.select.trigger(
+                    width="100%", aria_label="Tipo de publicación", class_name="q-tap-phone"
+                ),
                 rx.select.content(
                     rx.foreach(
                         CreativeState.content_type_choices,
                         lambda pair: rx.select.item(pair[1], value=pair[0]),
                     ),
+                    class_name="q-tap-phone",
                 ),
                 value=CreativeState.brief_content_type,
                 on_change=CreativeState.set_content_type,
@@ -5034,7 +5043,7 @@ def _section_channel() -> rx.Component:
                     on_change=CreativeState.set_media_duration,
                     size="2",
                     aria_label="Duración",
-                    class_name="q-seg-fit q-seg-fit--nowrap",
+                    class_name="q-seg-fit q-seg-fit--nowrap q-tap-phone",
                 ),
             ),
         ),
@@ -5055,7 +5064,7 @@ def _section_channel() -> rx.Component:
                         on_change=CreativeState.set_clip_duration,
                         size="2",
                         aria_label="Duración",
-                        class_name="q-seg-fit q-seg-fit--nowrap",
+                        class_name="q-seg-fit q-seg-fit--nowrap q-tap-phone",
                     ),
                     # VE-21 U1: the seconds this length will use, before creating it
                     rx.cond(
@@ -5773,7 +5782,9 @@ _PART_UNIT_W = ["min(100%, 18rem)", "auto"]
 _WHY_CLAMP = {"WebkitLineClamp": "3"}
 #: Round 15 (Deivid: «no las quiero»): no arrows on the cards. A keyboard user still
 #: sees where the focus is.
-_CARD_FOCUS = {"&:focus-visible": {"outline": "2px solid var(--accent-8)", "outline_offset": "2px"}}
+_CARD_FOCUS = {
+    "&:focus-visible": {"outline": "2px solid var(--q-focus-ring)", "outline_offset": "2px"}
+}
 #: The parts' keyboard (round 15): ←/→ with no modifier on a focused card press its
 #: hidden «move» buttons (`data-part-move`) — only those keys reach the server, and the
 #: page does not scroll with them. Nothing of it is on screen; a stuck part has none.
@@ -6762,6 +6773,8 @@ def _ai_parts_review() -> rx.Component:
         rx.text(review["now"], size="2"),
         rx.text(review["later"], size="2"),
         rx.text(review["not_counted"], size="1", color=T.TEXT_MUTED),
+        # m-25026640: the parts a try already paid are not counted
+        rx.box(display="none", on_mount=CreativeState.refresh_clip_try_review),
         spacing="2",
         width="100%",
         align_items="start",

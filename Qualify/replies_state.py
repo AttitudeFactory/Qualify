@@ -69,9 +69,11 @@ from collections.abc import AsyncGenerator
 from uuid import UUID
 
 import reflex as rx
+from qualify_api.auth import NotAMember
 from qualify_api.claude_tools import ClaudeToolError
 from qualify_api.replies.service import RegenerationRefused, UnknownDraft
 
+from .acting import acting_session
 from .auth_state import AuthState
 from .inbox_state import InboxState
 from .pending_state import PendingState
@@ -228,6 +230,12 @@ class RepliesState(rx.State):
             auth = await self.get_state(AuthState)
             inbox = await self.get_state(InboxState)
             return tenant_uuid(auth.session_tenant_id), _try_uuid(inbox.selected_connection_id)
+
+    async def _resolve_sender(self) -> tuple[UUID | None, str]:
+        """`(tenant_id, login)` for a send, read in one lock (`acting_session`)."""
+        async with self:
+            auth = await self.get_state(AuthState)
+            return tenant_uuid(auth.session_tenant_id), auth._auth_user_id
 
     async def _acting_user(self, tenant_id: UUID) -> UUID | None:
         """The logged-in person's `users.id` (session email → `users`), or None. Same
@@ -403,7 +411,7 @@ class RepliesState(rx.State):
             return
 
         resolved_draft_id = _try_uuid(draft_id)
-        tenant_id, _connection_id = await self._resolve_ids()
+        tenant_id, login = await self._resolve_sender()
         if tenant_id is None or resolved_draft_id is None:
             async with self:
                 self.busy_draft_id = ""
@@ -418,14 +426,25 @@ class RepliesState(rx.State):
             return
 
         try:
-            await asyncio.to_thread(
-                decide_draft,
-                tenant_id=tenant_id,
-                draft_id=resolved_draft_id,
-                decision=decision,
-                final_text=final_text,
-                decided_by_user_id=user_id,
-            )
+            with acting_session(login):
+                await asyncio.to_thread(
+                    decide_draft,
+                    tenant_id=tenant_id,
+                    draft_id=resolved_draft_id,
+                    decision=decision,
+                    final_text=final_text,
+                    decided_by_user_id=user_id,
+                )
+        except NotAMember as gone:
+            async with self:
+                self.busy_draft_id = ""
+                self.action_error = gone.message
+                # the editor opens again with the owner's words, unless another one is open
+                if decision == "edited" and not self.editing_draft_id:
+                    self.editing_draft_id, self.edit_text = draft_id, final_text or ""
+            # Also a toast: the callout sits above the list, maybe far from this card.
+            yield rx.toast.error(gone.message, duration=_RESULT_TOAST_DURATION_MS)
+            return
         except Exception as exc:
             logger.error("decide_draft failed: %s", type(exc).__name__)
             async with self:
@@ -434,11 +453,18 @@ class RepliesState(rx.State):
             return
 
         try:
-            sent = await send_draft(
-                tenant_id=tenant_id,
-                draft_id=resolved_draft_id,
-                approval=approval_for(user_id=user_id, draft_id=resolved_draft_id),
-            )
+            with acting_session(login):
+                sent = await send_draft(
+                    tenant_id=tenant_id,
+                    draft_id=resolved_draft_id,
+                    approval=approval_for(user_id=user_id, draft_id=resolved_draft_id),
+                )
+        except NotAMember as gone:
+            async with self:
+                self.action_error = gone.message
+            yield rx.toast.error(gone.message, duration=_RESULT_TOAST_DURATION_MS)
+            yield RepliesState.load_pending_drafts
+            return
         except UnknownDraft:
             async with self:
                 self.busy_draft_id = ""
@@ -504,7 +530,7 @@ class RepliesState(rx.State):
             author = next((d.author_username for d in self.retry_drafts if d.id == draft_id), "")
 
         resolved_draft_id = _try_uuid(draft_id)
-        tenant_id, _connection_id = await self._resolve_ids()
+        tenant_id, login = await self._resolve_sender()
         if tenant_id is None or resolved_draft_id is None:
             async with self:
                 self.busy_draft_id = ""
@@ -521,9 +547,16 @@ class RepliesState(rx.State):
             return
 
         try:
-            sent = await retry_draft(
-                tenant_id=tenant_id, draft_id=resolved_draft_id, user_id=user_id
-            )
+            with acting_session(login):
+                sent = await retry_draft(
+                    tenant_id=tenant_id, draft_id=resolved_draft_id, user_id=user_id
+                )
+        except NotAMember as gone:
+            async with self:
+                self.action_error = gone.message
+            yield rx.toast.error(gone.message, duration=_RESULT_TOAST_DURATION_MS)
+            yield RepliesState.load_pending_drafts
+            return
         except Exception as exc:
             logger.error("retry_draft failed: %s", type(exc).__name__)
             async with self:

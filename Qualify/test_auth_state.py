@@ -24,6 +24,13 @@ from . import auth_state as auth_state_module
 from .auth_state import AuthState
 
 _QUALIFY_DIR = pathlib.Path(__file__).resolve().parent
+_LOGIN = "11111111-1111-4111-8111-111111111111"
+
+
+@pytest.fixture(autouse=True)
+def _seat_kept(monkeypatch) -> None:
+    """Offline: every seat is still there (refusals: `test_membership_recheck.py`)."""
+    monkeypatch.setattr(auth_state_module, "_check_membership_blocking", lambda a, t: None)
 
 
 def _state() -> AuthState:
@@ -39,19 +46,20 @@ def _use_fake_provider(monkeypatch, provider: FakeAuthProvider) -> None:
 # --------------------------------------------------------------------------------------
 
 
-def test_require_login_redirects_when_unauthenticated() -> None:
+async def test_require_login_redirects_when_unauthenticated() -> None:
     state = _state()
-    spec = AuthState.require_login.fn(state)
+    spec = await AuthState.require_login.fn(state)
     assert spec is not None  # a redirect EventSpec, not a pass-through
 
 
-def test_require_login_passes_when_authenticated() -> None:
+async def test_require_login_passes_when_authenticated() -> None:
     state = _state()
     state.session_tenant_id = "a0000000-0000-4000-8000-000000000001"
-    assert AuthState.require_login.fn(state) is None
+    state._auth_user_id = _LOGIN
+    assert await AuthState.require_login.fn(state) is None
 
 
-def test_piece_email_requires_login_with_its_piece_as_the_return_destination() -> None:
+async def test_piece_email_requires_login_with_its_piece_as_the_return_destination() -> None:
     from types import SimpleNamespace
     from urllib.parse import urlencode
 
@@ -59,13 +67,14 @@ def test_piece_email_requires_login_with_its_piece_as_the_return_destination() -
     state = SimpleNamespace(
         session_tenant_id="",
         guest_tenant_id="",
+        _login_notice="",
         router=SimpleNamespace(url=SimpleNamespace(path=destination, query_parameters={})),
     )
-    spec = AuthState.require_login.fn(state)
+    spec = await AuthState.require_login.fn(state)
     assert "/login?" + urlencode({"volver": destination}) in str(spec)
     # an open pre-login draft does not swallow a piece email link (m-25362514)
     state.guest_tenant_id = "b0000000-0000-4000-8000-000000000002"
-    spec = AuthState.require_login.fn(state)
+    spec = await AuthState.require_login.fn(state)
     assert "/login?" + urlencode({"volver": destination}) in str(spec)
 
 
@@ -87,20 +96,21 @@ async def test_login_from_piece_email_returns_to_that_piece(monkeypatch) -> None
     assert len(events) == 1 and destination in str(events[0])
 
 
-def test_a_session_without_a_finished_brand_kit_is_sent_to_make_it() -> None:
+async def test_a_session_without_a_finished_brand_kit_is_sent_to_make_it() -> None:
     """§ request 2026-10-02: logged in but no complete Brand Kit → the Brand Kit, from
     every protected page; the Brand Kit's own pages stay open. PASOS-4 (m-24852243,
     N2): `/` (Inicio) opens too — «Seguir después» and «‹ Inicio» lead there, and it
     lists «Termina tu marca» first."""
     state = _state()
     state.session_tenant_id = "a0000000-0000-4000-8000-000000000001"
+    state._auth_user_id = _LOGIN
     state.brand_kit_complete = False
-    assert AuthState.require_login.fn(state) is not None
-    assert AuthState.require_login_or_brand_start.fn(state) is None
-    assert AuthState.require_brand_access.fn(state) is None
+    assert await AuthState.require_login.fn(state) is not None
+    assert await AuthState.require_login_or_brand_start.fn(state) is None
+    assert await AuthState.require_brand_access.fn(state) is None
     state.brand_kit_complete = True
-    assert AuthState.require_login.fn(state) is None
-    assert AuthState.require_login_or_brand_start.fn(state) is None
+    assert await AuthState.require_login.fn(state) is None
+    assert await AuthState.require_login_or_brand_start.fn(state) is None
 
 
 async def test_login_records_whether_the_brand_kit_is_finished(monkeypatch) -> None:
@@ -135,27 +145,28 @@ def test_login_screens_bounce_an_authenticated_session() -> None:
 _DRAFT = "b0000000-0000-4000-8000-000000000002"
 
 
-def test_brand_pages_ask_for_the_email_without_login_or_draft() -> None:
+async def test_brand_pages_ask_for_the_email_without_login_or_draft() -> None:
     state = _state()
-    assert AuthState.require_brand_access.fn(state) is not None
+    assert await AuthState.require_brand_access.fn(state) is not None
     state.guest_tenant_id = _DRAFT
-    assert AuthState.require_brand_access.fn(state) is None
+    assert await AuthState.require_brand_access.fn(state) is None
 
 
-def test_a_draft_opens_only_the_brand_kit() -> None:
+async def test_a_draft_opens_only_the_brand_kit() -> None:
     """A pre-login draft passes the Brand Kit's guard and NOTHING else."""
     state = _state()
     state.guest_tenant_id = _DRAFT
-    assert AuthState.require_login.fn(state) is not None
+    assert await AuthState.require_login.fn(state) is not None
     assert state.is_authenticated is False
     assert state.is_guest is True
 
 
-def test_index_sends_an_anonymous_visitor_to_the_brand_kit_first() -> None:
+async def test_index_sends_an_anonymous_visitor_to_the_brand_kit_first() -> None:
     state = _state()
-    assert AuthState.require_login_or_brand_start.fn(state) is not None
+    assert await AuthState.require_login_or_brand_start.fn(state) is not None
     state.session_tenant_id = "a0000000-0000-4000-8000-000000000001"
-    assert AuthState.require_login_or_brand_start.fn(state) is None
+    state._auth_user_id = _LOGIN
+    assert await AuthState.require_login_or_brand_start.fn(state) is None
 
 
 def test_brand_tenant_prefers_the_login_over_the_draft() -> None:
@@ -182,6 +193,7 @@ def test_only_the_brand_kit_reads_the_draft_tenant() -> None:
         "voice_lab.py",
         "layout.py",
         "test_auth_state.py",
+        "test_membership_recheck.py",  # a draft has no seat to check
     }
     for path in _QUALIFY_DIR.rglob("*.py"):
         if path.name in allowed or ".web" in path.parts:
@@ -310,26 +322,27 @@ def _signed_out(path: str, guest: str = ""):
     return SimpleNamespace(
         session_tenant_id="",
         guest_tenant_id=guest,
+        _login_notice="",
         router=SimpleNamespace(url=SimpleNamespace(path=path, query_parameters={})),
     )
 
 
-def test_signed_out_protected_page_goes_to_login_and_returns() -> None:
+async def test_signed_out_protected_page_goes_to_login_and_returns() -> None:
     """m-25362514 (founder, 2026-12-18): only `/` goes to the Brand Kit first."""
-    spec = AuthState.require_login.fn(_signed_out("/promotions/perfil"))
+    spec = await AuthState.require_login.fn(_signed_out("/promotions/perfil"))
     assert "/login?volver=%2Fpromotions%2Fperfil" in str(spec)
-    assert "/login" in str(AuthState.require_login.fn(_signed_out("/Promotions")))
+    assert "/login" in str(await AuthState.require_login.fn(_signed_out("/Promotions")))
     assert "brand/start" not in str(spec)
 
 
-def test_signed_out_with_a_draft_still_goes_to_the_brand_kit() -> None:
-    spec = AuthState.require_login.fn(_signed_out("/promotions/perfil", guest="t1"))
+async def test_signed_out_with_a_draft_still_goes_to_the_brand_kit() -> None:
+    spec = await AuthState.require_login.fn(_signed_out("/promotions/perfil", guest="t1"))
     assert "/brand" in str(spec) and "/login" not in str(spec)
 
 
-def test_only_the_landing_sends_an_anonymous_visitor_to_brand_start() -> None:
+async def test_only_the_landing_sends_an_anonymous_visitor_to_brand_start() -> None:
     """§ 2026-10-02 narrowed by 2026-12-18: `/` keeps "/brand/start y después /login"."""
-    spec = AuthState.require_login_or_brand_start.fn(_signed_out("/"))
+    spec = await AuthState.require_login_or_brand_start.fn(_signed_out("/"))
     assert "brand/start" in str(spec)
     source = inspect.getsource(AuthState.require_login.fn)
     assert "BRAND_START_ROUTE" not in source
@@ -785,13 +798,14 @@ async def test_password_change_success_swaps_the_session_token(
     assert state._access_token != "old-token" and provider.token_is_live(state._access_token)
 
 
-def test_settings_need_a_login_but_not_a_finished_brand_kit() -> None:
+async def test_settings_need_a_login_but_not_a_finished_brand_kit() -> None:
     state = _state()
     state.guest_tenant_id = _DRAFT
-    assert AuthState.require_session.fn(state) is not None  # a draft is not a login
+    assert await AuthState.require_session.fn(state) is not None  # a draft is not a login
     state.session_tenant_id = "a0000000-0000-4000-8000-000000000001"
+    state._auth_user_id = _LOGIN
     state.brand_kit_complete = False
-    assert AuthState.require_session.fn(state) is None
+    assert await AuthState.require_session.fn(state) is None
 
 
 # --------------------------------------------------------------------------------------

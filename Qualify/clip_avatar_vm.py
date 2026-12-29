@@ -507,20 +507,24 @@ def _day(renews: str) -> str:
     return renews or "próximo mes"
 
 
-def _several_cost(uses: int, parts: int) -> str:
+def _several_cost(uses: int, parts: int, tried: bool = False) -> str:
     """The cost of a «Crear» that uses more than one vista previa (before «Te quedan»)."""
-    what = "cada avatar y cada parte con IA" if parts else "cada avatar"
+    part = "cada parte que no probaste" if tried else "cada parte con IA"
+    what = f"cada avatar y {part}" if parts else "cada avatar"
     return f"Ahora, al crear: {uses} vistas previas, una por {what}."
 
 
-def _short_previews(uses: int, left: int, avatars: int, parts: int, renews: str) -> str:
+def _short_previews(
+    uses: int, left: int, avatars: int, parts: int, renews: str, tried: bool = False
+) -> str:
     """The vistas previas reach some of what «Crear» makes, not all."""
     drop = uses - left
     if parts:
+        named = "que no probaste" if tried else "con IA"
         remove = (
-            "Quita un avatar o una parte con IA,"
+            f"Quita un avatar o una parte {named},"
             if drop == 1
-            else f"Quita {drop} entre avatares y partes con IA,"
+            else f"Quita {drop} entre avatares y partes {named},"
         )
     else:
         remove = "Quita 1 avatar" if drop == 1 else f"Quita {drop} avatares"
@@ -531,11 +535,14 @@ def _short_previews(uses: int, left: int, avatars: int, parts: int, renews: str)
     )
 
 
-def _no_previews(quota: int, avatars: int, parts: int, renews: str, own_media: bool) -> str:
+def _no_previews(
+    quota: int, avatars: int, parts: int, renews: str, own_media: bool, tried: bool = False
+) -> str:
     """No vista previa left: the month's words and the way to make the video today."""
     who = "el avatar" if avatars == 1 else "los avatares"
     if parts:
-        who += " y la parte con IA" if parts == 1 else " y las partes con IA"
+        named = "que no probaste" if tried else "con IA"
+        who += f" y la parte {named}" if parts == 1 else f" y las partes {named}"
     if not own_media and parts:
         way = f"Cambia {who} por fotos o videos tuyos para crear tu video ahora."
     else:
@@ -655,13 +662,16 @@ def create_uses(avatars: int, parts: int = 0) -> int:
     return avatars * server.clip_avatar_block_price().videos + parts
 
 
-def create_cost_line(previews: Previews | None, avatars: int, parts: int = 0) -> str:
+def create_cost_line(
+    previews: Previews | None, avatars: int, parts: int = 0, *, tried: bool = False
+) -> str:
     """Before «Crear», with an avatar on the video ("" without one). The count of what is
-    left is said only when it is known and there is something left."""
+    left is said only when it is known and there is something left. `parts`: the AI parts it
+    makes; `tried`: at least one more is already paid by a live try."""
     if avatars <= 0:
         return ""
     uses = create_uses(avatars, parts)
-    line = "Usa 1 vista previa." if uses == 1 else _several_cost(uses, parts)
+    line = "Usa 1 vista previa." if uses == 1 else _several_cost(uses, parts, tried)
     if previews is None or not previews.counted or previews.left <= 0:
         return line
     left = "Te queda 1." if previews.left == 1 else f"Te quedan {previews.left}."
@@ -669,20 +679,26 @@ def create_cost_line(previews: Previews | None, avatars: int, parts: int = 0) ->
 
 
 def create_block(
-    previews: Previews | None, avatars: int, parts: int = 0, *, own_media: bool = True
+    previews: Previews | None,
+    avatars: int,
+    parts: int = 0,
+    *,
+    own_media: bool = True,
+    tried: bool = False,
 ) -> tuple[str, str]:
     """Why «Crear» is off for the vistas previas with an avatar on the video — (body, beside
     the button); ("", "") when they reach, when the number is unknown (the server still
-    checks) or without an avatar."""
+    checks) or without an avatar.
+    `parts`: the AI parts it makes; `tried`: at least one more is paid by a live try."""
     if avatars <= 0 or previews is None or not previews.counted:
         return "", ""
     uses = create_uses(avatars, parts)
     if uses <= previews.left:
         return "", ""
     if previews.left > 0:
-        body = _short_previews(uses, previews.left, avatars, parts, previews.renews)
+        body = _short_previews(uses, previews.left, avatars, parts, previews.renews, tried)
         return body, reel_parts_vm.FOOT_SHORT
-    body = _no_previews(previews.quota, avatars, parts, previews.renews, own_media)
+    body = _no_previews(previews.quota, avatars, parts, previews.renews, own_media, tried)
     return body, reel_parts_vm.FOOT_NO_PREVIEWS
 
 

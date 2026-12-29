@@ -35,6 +35,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import reflex as rx
+from qualify_api.auth import NotAMember
 from qualify_api.whatsapp.campaigns import (
     CampaignNotFound,
     CampaignStateError,
@@ -46,6 +47,7 @@ from qualify_api.whatsapp.templates import TemplateNotFound
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import inbox_provider
+from .acting import acting_session
 from .auth_state import AuthState
 from .nav_url import close_flow_script, flow_param
 from .tenant import tenant_uuid
@@ -144,6 +146,8 @@ def draft_key(
 
 
 def _campaign_error(exc: Exception) -> tuple[str, str]:
+    if isinstance(exc, NotAMember):
+        return exc.message, "error"
     if isinstance(exc, UnknownUser):
         return _UNKNOWN_USER, "error"
     if isinstance(exc, FlowNotSendable):
@@ -357,6 +361,10 @@ class WhatsAppCampaignsState(rx.State):
         tenant = tenant_uuid(auth.session_tenant_id) if auth.session_tenant_id else None
         return shell.selected_connection_id, tenant, auth.user_email
 
+    async def _login(self) -> str:
+        """The session's login for `acting_session`; call under `async with self`."""
+        return (await self.get_state(AuthState))._auth_user_id
+
     # ==================================================================================
     # The list
     # ==================================================================================
@@ -484,14 +492,16 @@ class WhatsAppCampaignsState(rx.State):
             self.detail_banner = ""
             self.w_error = ""
             _connection, tenant_id, email = await self._scope()
+            login = await self._login()
         if tenant_id is None:
             async with self:
                 self.launching = False
                 self.detail_banner, self.detail_banner_tone = _NO_SESSION, "error"
             return
         try:
-            report = await asyncio.to_thread(launch, tenant_id, UUID(campaign_id), email=email)
-        except _ACTION_ERRORS as exc:
+            with acting_session(login):
+                report = await asyncio.to_thread(launch, tenant_id, UUID(campaign_id), email=email)
+        except (NotAMember, *_ACTION_ERRORS) as exc:
             if isinstance(exc, SQLAlchemyError):
                 logger.error("whatsapp campaign launch failed: %s", type(exc).__name__)
             async with self:

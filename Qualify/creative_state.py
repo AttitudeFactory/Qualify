@@ -29,6 +29,7 @@ import re
 import time
 import urllib.parse
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import replace
 from pathlib import Path
@@ -37,6 +38,7 @@ from uuid import UUID, uuid4
 
 import reflex as rx
 from pydantic import ValidationError
+from qualify_api.auth import NotAMember
 from qualify_api.catalog.read import price_label
 from qualify_api.catalog.service import CatalogError, UnknownProduct
 from qualify_api.creative.brand_references import BrandReferenceError
@@ -150,6 +152,7 @@ from . import (
     upload_preview_state,
 )
 from . import editor_preview_contract as editor_contract
+from .acting import acting_session
 from .ask_more_vm import PREVIEWS as EXHAUSTED_PREVIEWS
 from .ask_more_vm import VIDEOS as EXHAUSTED_VIDEOS
 from .ask_more_vm import exhausted_kind, exhausted_text
@@ -172,6 +175,7 @@ from .catalog_vm import (
     create_mode_from_query,
     product_id_from_query,
 )
+from .clip_part_try_state import ClipPartTryMixin
 from .create_style_gate import FOCUS_SCRIPT, StyleGate
 from .creative_provider import (
     CLIP_FINAL_POLL_WINDOW_SECONDS,
@@ -1766,7 +1770,7 @@ def _on_create(notice: str) -> str:
 _CLIP_TRACK_LISTS = ("clip_images", "clip_videos", "clip_ai_parts", "clip_avatars")
 
 
-class CreativeState(StyleGate, rx.State):
+class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
     """State for /brand, /brand/voice, /create, /drafts and /drafts/[draft_id]."""
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -3808,7 +3812,7 @@ class CreativeState(StyleGate, rx.State):
                 return True
             if self._clip_refs_over():
                 return True  # m-25142725: an AI part over its cap, off any step
-            if self._clip_avatar_quota_block()[0]:
+            if self._clip_month_block()[0]:
                 return True  # m-25420979: the vistas previas do not reach (reason beside)
             if self._clip_ai_create_off() or self._clip_blocks_queue_off():
                 return (
@@ -3854,8 +3858,8 @@ class CreativeState(StyleGate, rx.State):
             return self._clip_refs_over()[0]  # m-25142725: not on the editor's step only
         if self.gen_is_last_view and self._clip_blocks_queue_off():
             return self._clip_blocks_queue_off()  # AI parts or avatars need the queue on
-        if self.gen_is_last_view and self._clip_avatar_quota_block()[1]:
-            return self._clip_avatar_quota_block()[1]  # m-25420979
+        if self.gen_is_last_view and self._clip_month_block()[1]:
+            return self._clip_month_block()[1]  # m-25420979
         if self.gen_is_last_view and self._clip_ai_create_off():
             return ai_block_vm.CREATE_OFF_SHORT  # ED-07: until PR 2 (the body says the rest)
         return ""
@@ -4215,6 +4219,12 @@ class CreativeState(StyleGate, rx.State):
             return None
         return tenant_id, brand_id, user_id
 
+    async def _approval_login(self) -> tuple[UUID | None, str]:
+        """The pre-login draft's business, if any, and the session's login, read together."""
+        async with self:
+            auth = await self.get_state(AuthState)
+            return tenant_uuid(auth.guest_tenant_id), auth._auth_user_id
+
     async def _edit_login_context(self) -> tuple[str, str, str]:
         """Read identity under the caller's state lock; never acquire a nested lock."""
         auth = await self.get_state(AuthState)
@@ -4523,6 +4533,8 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.event
     def set_brief_topic(self, value: str) -> None:
+        if self._clip_try_any_locked():
+            return  # m-25026640: the topic is part of what is being tried
         self.brief_topic = value
         # ED-06: typing takes «Pedir una idea»'s last error away
         self.clip_idea_epoch = fresh_mark()
@@ -8052,6 +8064,9 @@ class CreativeState(StyleGate, rx.State):
         at = self._clip_ai_index(block_id)
         if at < 0:
             return []
+        if self._clip_try_locked(block_id):
+            self._clip_try_say_locked()  # m-25026640
+            return []
         track, place = self._clip_track_place(block_id)
         number = self._clip_ai_number(block_id)
         before = self._clip_edit_snapshot()
@@ -8496,9 +8511,31 @@ class CreativeState(StyleGate, rx.State):
         return clip_avatar_vm.create_block(
             previews,
             len(entries),
-            len(self._clip_ai_tokens()),
+            self._clip_new_ai_parts(),  # m-25026640: a tried part is already paid
             own_media=any(m.get("kind") in ("photo", "video") for m in self._clip_tl_media()),
+            tried=self._clip_try_adopted() > 0,
         )
+
+    def _clip_ai_month_block(self) -> tuple[str, str]:
+        """m-25026640: why «Crear» is off for the vistas previas of a video with AI parts
+        and no avatar, the tried ones taken out: `(body, beside the button)`; ("", "") = it
+        is on. With avatars `_clip_avatar_quota_block` counts both."""
+        if self.clip_avatars or not self._clip_ai_tokens() or self.creations_left < 0:
+            return "", ""
+        return ai_block_vm.create_reason(
+            self._clip_ai_segments(),
+            ai_block_vm.plans(self.clip_ai_parts),
+            previews_left=self.previews_left,
+            previews_quota=self.previews_quota,
+            renews=self.creations_renews,
+            adopted=self._clip_try_adopted(),
+        )
+
+    def _clip_month_block(self) -> tuple[str, str]:
+        """Why the month does not pay this «Crear» ("", "" = it does)."""
+        if self.clip_avatars:
+            return self._clip_avatar_quota_block()
+        return self._clip_ai_month_block()
 
     def _clip_avatar_seconds_block(self) -> tuple[str, str]:
         """`clip_avatar_vm.seconds_block` of the avatars on the video."""
@@ -8578,7 +8615,8 @@ class CreativeState(StyleGate, rx.State):
             numbers=numbers,
         )
 
-    @rx.var
+    # not cached: what tries already paid depends on the whole form (`_clip_try_stamp`)
+    @rx.var(cache=False)
     def clip_avatar_problem_uid(self) -> str:
         """The avatar «Crear»'s reason is about ("" = none, or not about one): the reason's
         button chooses that block (`choose_clip_avatar`)."""
@@ -9005,8 +9043,8 @@ class CreativeState(StyleGate, rx.State):
     def clip_ai_chosen(self) -> dict[str, str]:
         """The chosen AI part's panel, in strings ({} = none chosen): its name, the full
         mode badge and why («Lo cambiaste tú.»), its description, its seconds control,
-        «Video o audio tuyo», «Juntar con la siguiente», «Probar esta parte» and what
-        the server would refuse of it, in the contract's words."""
+        «Video o audio tuyo», «Juntar con la siguiente» and what the server would refuse of
+        it, in the contract's words («Probar esta parte» is `clip_try_panel`)."""
         block = self.clip_edit_block
         if not block or not ai_block_vm.is_token(block) or not self._clip_ai_on():
             return {}
@@ -9031,14 +9069,6 @@ class CreativeState(StyleGate, rx.State):
             if merge
             else ""
         )
-        try_line, try_reason = ai_block_vm.try_line(
-            plan,
-            previews_left=self.previews_left,
-            previews_quota=self.previews_quota if self.creations_left >= 0 else 0,
-            renews=self.creations_renews,
-        )
-        if not ai_block_vm.AI_TRY_BUILT:
-            try_reason = ai_block_vm.TRY_OFF_LINE  # the free try of one part: not wired yet
         refs_problem = clip_refs_vm.part_problem(self._clip_refs_plan(), entry_at)
         return {
             "id": block,
@@ -9074,8 +9104,6 @@ class CreativeState(StyleGate, rx.State):
             "refs_go": clip_refs_vm.GO_WITH_PART if self._clip_ref_whole_under(block) else "",
             "merge_shown": "1" if merge else "",
             "merge_reason": merge_reason or self.clip_ai_merge_error,
-            "try_line": try_line,
-            "try_reason": try_reason,
             "problem": " ".join(problems),
         }
 
@@ -9141,7 +9169,7 @@ class CreativeState(StyleGate, rx.State):
         tú.» goes."""
         block = self.clip_edit_block
         option = next((o for o in self.clip_ai_options if o["mode"] == mode), None)
-        if option is None or option["reason"] or option["chosen"]:
+        if option is None or option["reason"] or option["chosen"] or self._clip_try_locked(block):
             return
         number = self._clip_ai_number(block)
         self._clip_notice_done()
@@ -9169,7 +9197,7 @@ class CreativeState(StyleGate, rx.State):
         while typing and when the field is left, as typed, and sent trimmed
         (`ai_block_vm.plans`); the live line speaks once the words really changed."""
         plan = self._clip_ai_plan(block)
-        if not plan:
+        if not plan or self._clip_try_locked(block):
             return
         words = str(text or "")[:PART_DESCRIPTION_MAX]
         if words == str(plan.get("description") or ""):
@@ -9188,7 +9216,7 @@ class CreativeState(StyleGate, rx.State):
         why one is off); the texts and effects past the new end come in."""
         block = self.clip_edit_block
         row = self.clip_ai_chosen
-        if not row:
+        if not row or self._clip_try_locked(block):
             return
         step = 1 if int(delta) > 0 else -1
         if (step > 0 and row["plus_reason"]) or (step < 0 and row["minus_reason"]):
@@ -9239,9 +9267,11 @@ class CreativeState(StyleGate, rx.State):
 
     def _clip_ai_state(self, block_id: str) -> str:
         """The creation state of the AI part `block_id` names ("" = not created). A part of
-        a made Clip carries its `PartState` here (`load_clip_ai_made`)."""
+        a made Clip carries its `PartState` here (`load_clip_ai_made`); one being tried
+        before the Clip exists says «En fila» / «Creando» (`_clip_try_state`)."""
         at = self._clip_ai_index(block_id)
-        return str(self.clip_ai_parts[at].get("state") or "") if at >= 0 else ""
+        made = str(self.clip_ai_parts[at].get("state") or "") if at >= 0 else ""
+        return made or self._clip_try_state(block_id)
 
     # -- m-25205615 (D9, PR 2): the trim of a part already created -------------------------
     #
@@ -9897,6 +9927,8 @@ class CreativeState(StyleGate, rx.State):
             if not row or not row.get("merge_shown") or row.get("merge_reason"):
                 return
             following_id = self._clip_ai_next_id(block)
+            if self._clip_try_locked(block) or self._clip_try_locked(following_id or ""):
+                return  # m-25026640: a part being tried does not change
             current = {"plan": self._clip_ai_plan(block)}
             following = {"plan": self._clip_ai_plan(following_id)} if following_id else None
             auth = await self.get_state(AuthState)
@@ -10142,6 +10174,8 @@ class CreativeState(StyleGate, rx.State):
         list is asked again anyway, so the tap never does nothing in silence. Nothing paid."""
         async with self:
             target = self._clip_left_out_aim()
+            if self._clip_try_locked(target or ""):
+                return  # m-25026640: a part being tried does not change
             span = next(
                 (
                     s
@@ -10312,7 +10346,8 @@ class CreativeState(StyleGate, rx.State):
             return ""
         return ai_block_vm.CREATE_OFF_LINE
 
-    @rx.var
+    # not cached: what tries already paid depends on the whole form (`_clip_try_stamp`)
+    @rx.var(cache=False)
     def clip_ai_review(self) -> dict[str, str]:
         """«Revisa y crea» with AI parts (design D12, 04A): the two spends apart — «Ahora,
         al crear» and «Después, al aprobar» —, «Si una parte no sale…» and why «Crear» is
@@ -10339,10 +10374,16 @@ class CreativeState(StyleGate, rx.State):
             previews_quota=self.previews_quota if wired else 0,
             seconds_left=seconds_left,
             seconds_quota=seconds_quota,
-            avatar_line=clip_avatar_vm.create_cost_line(self._clip_avatar_previews, avatars, parts),
+            avatar_line=clip_avatar_vm.create_cost_line(
+                self._clip_avatar_previews,
+                avatars,
+                self._clip_new_ai_parts(),
+                tried=self._clip_try_adopted() > 0,
+            ),
             avatars=avatars,
             avatar_seconds=avatar_seconds,
             in_seconds=quota is None or bool(quota.video_in_seconds),
+            adopted=self._clip_try_adopted(),
         )
         return {**lines, "off": self._clip_ai_create_off() or self._clip_blocks_queue_off()}
 
@@ -10798,7 +10839,7 @@ class CreativeState(StyleGate, rx.State):
     def open_clip_ref_for_part(self) -> list[Any]:
         """The chosen AI part's «Agregar una referencia»: the tab, aimed at that part."""
         block = self.clip_edit_block
-        if not ai_block_vm.is_token(block):
+        if not ai_block_vm.is_token(block) or self._clip_try_locked(block):
             return []
         return self._clip_open_refs(block)
 
@@ -10835,6 +10876,9 @@ class CreativeState(StyleGate, rx.State):
             self._clip_ai_spans(), self.clip_edit_playhead, self._clip_ref_target
         )
         if span is None or kind not in clip_refs_vm.KINDS:
+            return None
+        if self._clip_try_locked(str(span["id"])):
+            self._clip_try_say_locked()  # m-25026640: what a part being tried looks at
             return None
         held = sum(len(i.get("keys") or ()) for i in self.clip_refs)
         if held + count > clip_refs_vm.REFERENCES_MAX:
@@ -11667,6 +11711,9 @@ class CreativeState(StyleGate, rx.State):
         «De tu producto» (`origin="product"`), replacing the last product's."""
         if not self._clip_ai_on() or self.brief_kind != "clip":
             return
+        if self._clip_try_any_locked():
+            self._clip_try_say_locked()  # m-25026640: it lies under every part
+            return
         # code review: within the brief's 40 references — what does not fit is said
         others = sum(
             len(i.get("keys") or ()) for i in self.clip_refs if i.get("origin") != "product"
@@ -11687,6 +11734,10 @@ class CreativeState(StyleGate, rx.State):
         item = self._clip_ref_item(block_id)
         if not item:
             return
+        was = (float(item.get("start") or 0), float(item.get("end") or 0))
+        if self._clip_try_refs_held(was, (start, end)):
+            self._clip_try_say_locked()  # m-25026640
+            return
         edges = clip_refs_vm.edges_of(self._clip_ai_spans())
         self._clip_notice_done()
         self._clip_refs_store(
@@ -11699,6 +11750,10 @@ class CreativeState(StyleGate, rx.State):
     def _clip_ref_shift(self, block_id: str, start: float, row: int | None = None) -> None:
         item = self._clip_ref_item(block_id)
         if not item:
+            return
+        old = (float(item.get("start") or 0), float(item.get("end") or 0))
+        if self._clip_try_refs_held(old, (start, start + old[1] - old[0])):
+            self._clip_try_say_locked()  # m-25026640
             return
         edges = clip_refs_vm.edges_of(self._clip_ai_spans())
         total = self._clip_refs_total()
@@ -11794,6 +11849,9 @@ class CreativeState(StyleGate, rx.State):
         item = self._clip_ref_item(block_id)
         if not item:
             return []
+        if self._clip_try_refs_held((float(item.get("start") or 0), float(item.get("end") or 0))):
+            self._clip_try_say_locked()  # m-25026640
+            return []
         track, place = self._clip_track_place(block_id)
         numbers = clip_refs_vm.numbers_of(self.clip_refs, self._clip_refs_total())
         self._clip_notice_done()
@@ -11807,6 +11865,9 @@ class CreativeState(StyleGate, rx.State):
         block = self.clip_edit_block
         item = self._clip_ref_item(block)
         if not item or key not in (item.get("keys") or ()):
+            return []
+        if self._clip_try_refs_held((float(item.get("start") or 0), float(item.get("end") or 0))):
+            self._clip_try_say_locked()  # m-25026640
             return []
         self._clip_notice_done()
         product = str(item.get("name") or "").strip() or "tu producto"
@@ -13690,6 +13751,7 @@ class CreativeState(StyleGate, rx.State):
 
     def _reset_clip_editor(self) -> None:
         self.clip_edit_epoch += 1
+        self._clip_try_reset()  # m-25026640: another Clip's tries are not this one's
         self.clip_edit_block = ""
         self.clip_edit_playhead = 0.0
         self._clip_clear_legacy_text()
@@ -13888,12 +13950,16 @@ class CreativeState(StyleGate, rx.State):
         problems = self._clip_ai_problems()
         if problems:
             return problems[0]["text"], "warn"
+        month = self._clip_ai_month_block()[0]
+        if month:
+            return month, "warn"
         # m-25142725: an AI part over its cap is said by its own cards under the line
         # (`clip_ref_card_rows`), never twice here
         off = self._clip_ai_create_off() or self._clip_blocks_queue_off()
         return (off, "info") if off else ("", "")
 
-    @rx.var
+    # not cached: what tries already paid depends on the whole form (`_clip_try_stamp`)
+    @rx.var(cache=False)
     def clip_edit_problem(self) -> list[str]:
         """`[words, tone]` of `_clip_edit_problem`, under the editor's timeline — the same
         words «Crear» says (`_clip_problem`); `["", ""]` when it can be made."""
@@ -20906,6 +20972,8 @@ class CreativeState(StyleGate, rx.State):
             # The piece shows below the form, on the same page (§ request 2026-10-08).
             async with self:
                 self.generator_view = "result"
+                if blocks_call:
+                    self._clip_try_reset()  # m-25026640: its tries belong to that Clip now
                 self.gen_draft_id = str(draft_id)
                 self.gen_price_note = ""
                 self.gen_price_ok = False
@@ -21054,7 +21122,7 @@ class CreativeState(StyleGate, rx.State):
             await self._refresh_creations(tenant_id, brand_id)
             async with self:
                 self.is_submitting = False
-                self.create_error = self._clip_avatar_quota_block()[0] or (
+                self.create_error = self._clip_month_block()[0] or (
                     self._not_enough_text(exc.missing)
                     if exc.missing
                     # no figure: `exc.videos` also counts what other videos hold
@@ -22008,28 +22076,35 @@ class CreativeState(StyleGate, rx.State):
                 self.action_error = _NO_SESSION
             return
         tenant_id, _, user_id = ids
+        guest_tenant_id, login = await self._approval_login()
         # m-25017288: what is on screen goes with the approval
         seen = draft.images_seen
         try:
-            if draft.viewing_previous_version:
-                vm = await asyncio.to_thread(
-                    approve_draft_version,
-                    tenant_id,
-                    draft_uuid,
-                    UUID(variant.variant_id),
-                    user_id,
-                    UUID(draft.viewed_version_id),
-                    seen,
-                )
-            else:
-                vm = await asyncio.to_thread(
-                    approve_draft,
-                    tenant_id,
-                    draft_uuid,
-                    UUID(variant.variant_id),
-                    user_id,
-                    seen,
-                )
+            # a guest draft has no login to check
+            with acting_session(login) if tenant_id != guest_tenant_id else nullcontext():
+                if draft.viewing_previous_version:
+                    vm = await asyncio.to_thread(
+                        approve_draft_version,
+                        tenant_id,
+                        draft_uuid,
+                        UUID(variant.variant_id),
+                        user_id,
+                        UUID(draft.viewed_version_id),
+                        seen,
+                    )
+                else:
+                    vm = await asyncio.to_thread(
+                        approve_draft,
+                        tenant_id,
+                        draft_uuid,
+                        UUID(variant.variant_id),
+                        user_id,
+                        seen,
+                    )
+        except NotAMember as exc:
+            async with self:
+                self.action_error = exc.message
+            return
         except ApprovalUnseen as exc:
             await self._reload_detail()  # the images as they are now, then the reason
             async with self:

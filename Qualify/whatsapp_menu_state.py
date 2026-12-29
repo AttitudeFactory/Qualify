@@ -63,6 +63,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import reflex as rx
 from pydantic import ValidationError
+from qualify_api.auth import NotAMember
 from qualify_api.catalog.order import category_key
 from qualify_api.whatsapp.flow_alerts import live_form_notice
 from qualify_api.whatsapp.flows import has_order_flow
@@ -85,6 +86,7 @@ from qualify_api.whatsapp.menus.starter import (
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from . import inbox_provider
+from .acting import acting_session
 from .auth_state import AuthState
 from .catalog_group_vm import (
     NAME_MAX,
@@ -134,6 +136,13 @@ from .whatsapp_menu_provider import (
     starter_facts,
     suggest_text,
     user_id_for,
+)
+from .whatsapp_menu_route import (
+    START_MISSING,
+    StepLines,
+    menu_route,
+    step_lines,
+    unused_notice,
 )
 from .whatsapp_menu_upgrade_state import OrderFormUpgrade, _focus
 from .whatsapp_menu_vm import (
@@ -624,6 +633,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     ice_breakers: list[IceBreakerForm] = []
     commands: list[CommandForm] = []
     nodes: list[NodeForm] = []
+    step_lines: list[StepLines] = []  # parallel to `nodes`; set by `_apply`
     entry_errors: dict[str, str] = {}
     menu_errors: list[str] = []
     error_count: int = 0
@@ -853,6 +863,32 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         return ""
 
     @rx.var
+    def published_step_ids(self) -> list[str]:
+        """The steps of every version that was ever published: old messages still have
+        their buttons."""
+        return sorted(
+            {
+                node_id
+                for v in self.versions
+                if v.published_at
+                for node_id in self._payloads.get(v.version_id, {}).get("nodes", {})
+            }
+        )
+
+    @rx.var
+    def unused_steps_notice(self) -> str:
+        if self.nodes and self.start_node not in self.node_ids:
+            return START_MISSING
+        unused = [n.node_id for n, line in zip(self.nodes, self.step_lines) if line.is_unused]
+        published = set(self.published_step_ids)
+        return unused_notice(len(unused), published=not published.isdisjoint(unused))
+
+    @rx.var
+    def row_connects_form(self) -> bool:
+        """The list is on screen and its form row already has the way to connect it."""
+        return self.advanced_open and any(line.is_loose_form for line in self.step_lines)
+
+    @rx.var
     def uses_order_form(self) -> bool:
         return any(n.kind == KIND_FLOW for n in self.nodes)
 
@@ -1037,6 +1073,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         tenant = auth.session_tenant_id
         return tenant, tenant_uuid(tenant) if tenant else None, auth.user_email
 
+    async def _login(self) -> str:
+        """The session's login for `acting_session`; call under `async with self`."""
+        return (await self.get_state(AuthState))._auth_user_id
+
     async def _connection_id(self) -> str:
         shell = await self.get_state(WhatsAppState)
         return shell.selected_connection_id
@@ -1093,6 +1133,14 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.entry_errors = annotated.entry_errors
         self.menu_errors = annotated.menu_errors
         self.error_count = result.error_count
+        route = menu_route(
+            annotated,
+            catalog=_catalog_items(self._catalog),
+            payments_offered=bool(self._payment_options),
+        )
+        lines = step_lines(annotated, route)
+        if lines != self.step_lines:  # an assigned field is resent, equal or not
+            self.step_lines = lines
         self._valid_payload = (
             result.definition.model_dump(mode="json") if result.definition is not None else {}
         )
@@ -1281,6 +1329,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self._payloads = {}
         self.catalog_text = ""
         self.nodes = []
+        self.step_lines = []
         self.keywords = []
         self.ice_breakers = []
         self.commands = []
@@ -3211,6 +3260,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             expected = self.seen_version
             connection_id = await self._connection_id()
             _tenant, tenant_id, email = await self._session()
+            login = await self._login()
         if tenant_id is None:
             async with self:
                 self.saving = self.publishing = False
@@ -3246,14 +3296,24 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         unconfirmed = rx.toast.warning(_LEFT_UNCONFIRMED.format(menu=name), duration=_LEFT_TOAST_MS)
         try:
             user_id = await asyncio.to_thread(user_id_for, tenant_id, email)
-            outcome = await publish_version(
-                tenant_id,
-                UUID(connection_id),
-                scope,
-                UUID(menu_id),
-                UUID(version_id),
-                user_id=user_id,
-            )
+            with acting_session(login):
+                outcome = await publish_version(
+                    tenant_id,
+                    UUID(connection_id),
+                    scope,
+                    UUID(menu_id),
+                    UUID(version_id),
+                    user_id=user_id,
+                )
+        except NotAMember as gone:
+            async with self:
+                self.publishing = False
+                left = self._left_editor(mark)
+                if not left:
+                    self.banner, self.banner_tone = gone.message, "error"
+            if left:
+                yield rx.toast.error(gone.message, duration=_LEFT_TOAST_MS)
+            return
         except MenuHasGaps:
             async with self:
                 self.publishing = False
@@ -3408,6 +3468,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self.banner = ""
             connection_id = await self._connection_id()
             _tenant, tenant_id, email = await self._session()
+            login = await self._login()
         if tenant_id is None:
             async with self:
                 self.card_busy = self.card_busy_action = ""
@@ -3415,14 +3476,21 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             return
         try:
             user_id = await asyncio.to_thread(user_id_for, tenant_id, email)
-            outcome = await publish_version(
-                tenant_id,
-                UUID(connection_id),
-                scope,
-                UUID(menu_id),
-                UUID(version_id),
-                user_id=user_id,
-            )
+            with acting_session(login):
+                outcome = await publish_version(
+                    tenant_id,
+                    UUID(connection_id),
+                    scope,
+                    UUID(menu_id),
+                    UUID(version_id),
+                    user_id=user_id,
+                )
+        except NotAMember as gone:
+            async with self:
+                if await self._card_settles(connection_id):
+                    self.card_busy = self.card_busy_action = ""
+                    self.banner, self.banner_tone = gone.message, "error"
+            return
         except MenuHasGaps:
             async with self:
                 if await self._card_settles(connection_id):
@@ -3680,13 +3748,21 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self.delete_confirm_open = False
             connection_id = await self._connection_id()
             _tenant, tenant_id, _email = await self._session()
+            login = await self._login()
         if tenant_id is None:
             async with self:
                 self.card_busy = self.card_busy_action = ""
                 self.banner, self.banner_tone = _NO_SESSION, "error"
             return
         try:
-            outcome = await asyncio.to_thread(archive_menu, tenant_id, scope, UUID(menu_id))
+            with acting_session(login):
+                outcome = await asyncio.to_thread(archive_menu, tenant_id, scope, UUID(menu_id))
+        except NotAMember as gone:
+            async with self:
+                if await self._card_settles(connection_id):
+                    self.card_busy = self.card_busy_action = ""
+                    self.delete_error = gone.message
+            return
         except MenuIsAnswering:
             async with self:
                 if await self._card_settles(connection_id):

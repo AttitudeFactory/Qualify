@@ -231,6 +231,7 @@ from qualify_api.creative.video_pipeline.local import effects_version_for, is_lo
 from qualify_api.creative.video_pipeline.recipe import RecipeRefused, refuse_unbuilt_recipe
 from qualify_api.creative.video_pipeline.recompose import composes_over_seedance
 from qualify_api.plans.packs import legacy_seconds_per_video
+from qualify_api.tenancy.acting import require_acting_member
 
 logger = logging.getLogger(__name__)
 #: Every vendor call of a generation and its cost, one line each plus a total per
@@ -5880,6 +5881,7 @@ class ContentService:
         seen: str | None = None,
     ) -> DraftDetail:
         """Approve the selected saved variant; a refused approval restores nothing."""
+        require_acting_member(tenant_id)
         with tenant_unit_of_work(tenant_id):
             self.restore_version(tenant_id=tenant_id, draft_id=draft_id, version_id=version_id)
             return self.approve(
@@ -6082,6 +6084,7 @@ class ContentService:
         copy approved (the operator's edit when there is one) must pass the approval
         guard first — `ApprovalBlocked`, nothing written. `seen`: the images the owner had
         on screen (`text_edit.images_seen`); `ApprovalUnseen` when they are not these."""
+        require_acting_member(tenant_id)
         if has_queue(self):
             with tenant_session(tenant_id) as session:
                 lock_piece(session, draft_id)  # `_require_draft` locks the piece: finals first
@@ -6257,6 +6260,7 @@ class ContentService:
         `join_final_pending`, and one final per part still at its vista previa ordered
         in the night lane (ADR 41, following the parent's calendar). Idempotent: a
         second approval of the same preview charges and orders nothing."""
+        require_acting_member(tenant_id)
         if isinstance(self._repo, PostgresContentRepository):
             with tenant_unit_of_work(tenant_id) as session:
                 session.execute(

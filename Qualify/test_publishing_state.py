@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
+from qualify_api.auth import NotAMember
 from qualify_api.publishing import MEDIA_TYPE_STORIES
 
 from . import publish_engine as engine
@@ -65,6 +66,9 @@ class _FakeUpload:
 
     async def read(self) -> bytes:
         return self._data
+
+
+_LOGIN = "10000000-0000-4000-8000-000000000001"
 
 
 def _state(*names: str, connections: list | None = None) -> PublishState:
@@ -243,7 +247,9 @@ def test_reordering_a_carousel_changes_what_reaches_start_many(
         return PublishAttemptVM("a1", "processing", False, "", "", False, 60)
 
     monkeypatch.setattr(state_module, "start_many_publish", fake_start_many)
-    ports = _ProviderPorts(s, tenant_id=UUID(int=1), connection_id=UUID(int=2), token=s._run_token)
+    ports = _ProviderPorts(
+        s, tenant_id=UUID(int=1), connection_id=UUID(int=2), token=s._run_token, login=_LOGIN
+    )
     (job,) = s._jobs
     asyncio.run(ports.start(job, "K:0"))
     assert [item.fileobj.read() for item in seen["items"]] == [b"c", b"a", b"b"]
@@ -272,9 +278,20 @@ def test_one_by_one_hands_each_its_own_description_in_reverse(
         return PublishAttemptVM("a", "processing", False, "", "", False, 60)
 
     monkeypatch.setattr(state_module, "start_publish", fake_start)
-    ports = _ProviderPorts(s, tenant_id=UUID(int=1), connection_id=UUID(int=2), token="t")
+    ports = _ProviderPorts(
+        s, tenant_id=UUID(int=1), connection_id=UUID(int=2), token="t", login=_LOGIN
+    )
     asyncio.run(ports.start(s._jobs[0], f"{s._batch_key}:0"))
     assert calls[0]["caption"] == "tres" and calls[0]["media_product_type"] == "IMAGE"
+
+
+def test_publishing_without_a_login_starts_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = _state("a")
+    s.publish()
+    monkeypatch.setattr(state_module, "start_publish", lambda **k: pytest.fail("started"))
+    ports = _ProviderPorts(s, tenant_id=UUID(int=1), connection_id=UUID(int=2), token="t")
+    with pytest.raises(NotAMember):
+        asyncio.run(ports.start(s._jobs[0], "K:0"))
 
 
 def test_historias_go_out_as_stories_in_the_listed_order() -> None:
