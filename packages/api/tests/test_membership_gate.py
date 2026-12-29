@@ -12,6 +12,9 @@ import pytest
 
 from qualify_api.auth import NOT_A_MEMBER_MESSAGE, ActiveBusiness, NotAMember, membership
 from qualify_api.creative.service import ContentService
+from qualify_api.replies.client import CommentReplyError
+from qualify_api.replies.repository import CandidateComment, MemoryReplyRepository
+from qualify_api.replies.service import ReplyService
 from qualify_api.tenancy.acting import acting_login, current_acting_login, require_acting_member
 from qualify_api.whatsapp.chats import ChatService, MemoryChatRepository, TextSend
 from qualify_api.whatsapp.outbox import MemoryOutboxRepository
@@ -28,6 +31,10 @@ from .test_content_service import (
     make_voice,
     ok_outcome,
 )
+from .test_replies_retry import CONNECTION, VERSION, FakeProvider
+from .test_replies_retry import TENANT as REPLY_TENANT
+from .test_replies_retry import USER as REPLY_USER
+from .test_replies_retry import _setup as reply_with_outcome
 
 LOGIN = uuid4()
 TENANT = uuid4()
@@ -210,6 +217,8 @@ def _gated() -> list[object]:
         composition.stage_and_start_many_publish,
         PlannerService._plan,
         PlannerService.reschedule,
+        ReplyService.decide,
+        ReplyService.prepare_retry,
         ReplyService.send,
         FollowupService.approve_and_queue,
         PostgresConversationOutboxRepository.enqueue,
@@ -300,3 +309,62 @@ def test_approval_by_a_member_is_checked_and_goes_through(directory: FakeDirecto
         )
 
     assert detail.status == "approved" and directory.calls == 1
+
+
+# -- the reply decisions (m-25435800) --------------------------------------------------
+
+
+def test_deciding_a_reply_as_a_removed_login_leaves_it_proposed(directory: FakeDirectory) -> None:
+    repo = MemoryReplyRepository()
+    service = ReplyService(
+        repository=repo,
+        version=VERSION,
+        generator_version="qua22.1:test",
+        provider=FakeProvider(),
+    )
+    candidate = CandidateComment(
+        message_id=uuid4(),
+        source_id="ext-comment-1",
+        text="qu\u00e9 rico!",
+        sentiment_result_id=uuid4(),
+        sentiment_label="POS",
+        author_username="ana",
+    )
+    repo.seed_candidates(connection_id=CONNECTION, candidates=(candidate,))
+    service.generate_drafts(tenant_id=REPLY_TENANT, connection_id=CONNECTION)
+    [draft] = repo.list_pending_drafts(tenant_id=REPLY_TENANT, connection_id=CONNECTION)
+
+    def decide() -> None:
+        service.decide(
+            tenant_id=REPLY_TENANT,
+            draft_id=draft.id,
+            decision="accepted",
+            final_text=None,
+            decided_by_user_id=REPLY_USER,
+        )
+
+    with acting_login(LOGIN), pytest.raises(NotAMember):
+        decide()
+    assert repo.get_draft(tenant_id=REPLY_TENANT, draft_id=draft.id) == draft
+
+    directory.members.add((LOGIN, REPLY_TENANT))
+    with acting_login(LOGIN):
+        decide()
+    assert repo.get_draft(tenant_id=REPLY_TENANT, draft_id=draft.id).status == "accepted"
+
+
+def test_retrying_a_reply_as_a_removed_login_makes_no_copy(directory: FakeDirectory) -> None:
+    repo, _client, service, failed = reply_with_outcome(CommentReplyError("down", not_sent=True))
+
+    def retryable() -> list[UUID]:
+        drafts = repo.list_retryable_drafts(tenant_id=REPLY_TENANT, connection_id=CONNECTION)
+        return [d.id for d in drafts]
+
+    with acting_login(LOGIN), pytest.raises(NotAMember):
+        service.prepare_retry(tenant_id=REPLY_TENANT, draft_id=failed.id, user_id=REPLY_USER)
+    assert retryable() == [failed.id]
+
+    directory.members.add((LOGIN, REPLY_TENANT))
+    with acting_login(LOGIN):
+        new = service.prepare_retry(tenant_id=REPLY_TENANT, draft_id=failed.id, user_id=REPLY_USER)
+    assert new.id != failed.id and new.status == "accepted"

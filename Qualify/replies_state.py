@@ -426,14 +426,24 @@ class RepliesState(rx.State):
             return
 
         try:
-            await asyncio.to_thread(
-                decide_draft,
-                tenant_id=tenant_id,
-                draft_id=resolved_draft_id,
-                decision=decision,
-                final_text=final_text,
-                decided_by_user_id=user_id,
-            )
+            with acting_session(login):
+                await asyncio.to_thread(
+                    decide_draft,
+                    tenant_id=tenant_id,
+                    draft_id=resolved_draft_id,
+                    decision=decision,
+                    final_text=final_text,
+                    decided_by_user_id=user_id,
+                )
+        except NotAMember as gone:
+            async with self:
+                self.busy_draft_id = ""
+                self.action_error = gone.message
+                if decision == "edited":  # the editor opens again with the owner's words
+                    self.editing_draft_id, self.edit_text = draft_id, final_text or ""
+            # Also a toast: the callout sits above the list, maybe far from this card.
+            yield rx.toast.error(gone.message, duration=_RESULT_TOAST_DURATION_MS)
+            return
         except Exception as exc:
             logger.error("decide_draft failed: %s", type(exc).__name__)
             async with self:
@@ -451,6 +461,7 @@ class RepliesState(rx.State):
         except NotAMember as gone:
             async with self:
                 self.action_error = gone.message
+            yield rx.toast.error(gone.message, duration=_RESULT_TOAST_DURATION_MS)
             yield RepliesState.load_pending_drafts
             return
         except UnknownDraft:
@@ -542,6 +553,7 @@ class RepliesState(rx.State):
         except NotAMember as gone:
             async with self:
                 self.action_error = gone.message
+            yield rx.toast.error(gone.message, duration=_RESULT_TOAST_DURATION_MS)
             yield RepliesState.load_pending_drafts
             return
         except Exception as exc:

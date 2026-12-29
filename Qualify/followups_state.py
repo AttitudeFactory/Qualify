@@ -617,7 +617,7 @@ class FollowupsState(rx.State):
                 self.delivery_text = text.strip()
                 self._delivery_notice = bool(notice_text)
         except NotAMember as gone:
-            yield rx.toast.error(gone.message, duration=_TOAST_MS)
+            yield rx.toast.error(gone.message, duration=_TOAST_MS * 2)
         except RouteUnavailable as exc:
             reasons = " ".join(
                 f"{o.reason}" for o in (exc.options.dm, exc.options.private_reply) if o.reason

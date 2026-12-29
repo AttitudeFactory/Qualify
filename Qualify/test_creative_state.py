@@ -29,6 +29,7 @@ from uuid import UUID
 
 import pytest
 from qualify_api.auth import NOT_A_MEMBER_MESSAGE
+from qualify_api.tenancy.acting import current_acting_login
 
 from . import creative_state as creative_state_module
 from .creative_state import CreativeState
@@ -91,8 +92,8 @@ async def _fake_session_ids(self: CreativeState) -> tuple[UUID, UUID, UUID]:
     return (_TENANT_ID, _BRAND_ID, _USER_ID)
 
 
-async def _fake_session_login(self: CreativeState) -> tuple[str, str]:
-    return str(_TENANT_ID), str(_USER_ID)
+async def _fake_approval_login(self: CreativeState) -> tuple[UUID | None, str]:
+    return None, str(_USER_ID)
 
 
 def _state(monkeypatch) -> CreativeState:
@@ -104,7 +105,7 @@ def _state(monkeypatch) -> CreativeState:
     such restriction. Every test wires its own `brand_readiness`/`load_kit_form`
     stand-ins via monkeypatch too; this only removes the `get_state(AuthState)` step."""
     monkeypatch.setattr(CreativeState, "_session_ids", _fake_session_ids)
-    monkeypatch.setattr(CreativeState, "_session_login", _fake_session_login)
+    monkeypatch.setattr(CreativeState, "_approval_login", _fake_approval_login)
     state = CreativeState()
     state._process = PROCESS  # not a new process: the busy flags of other states stay
     return state
@@ -1284,24 +1285,43 @@ async def test_a_session_failure_frees_the_etiquetas_button(monkeypatch) -> None
 
 
 @pytest.mark.parametrize(
-    ("session", "login", "approved"),
-    [(str(_TENANT_ID), "", False), ("", "", True)],
-    ids=["a session without a login is refused", "a guest draft goes on as before"],
+    ("guest", "login", "approved"),
+    [
+        ("", str(_USER_ID), True),
+        (str(_TENANT_ID), "", True),
+        ("", "", False),
+    ],
+    ids=[
+        "a session approves with its login",
+        "a guest draft has no login to check",
+        "a session closed in between is refused",
+    ],
 )
-async def test_approving_marks_the_login_of_a_session(
-    monkeypatch, session: str, login: str, approved: bool
+async def test_approving_marks_the_login_unless_it_is_the_guest_draft(
+    monkeypatch, guest: str, login: str, approved: bool
 ) -> None:
     state = _approvable_state(monkeypatch)
+    acting: list[UUID | None] = []
 
-    async def session_login(self: CreativeState) -> tuple[str, str]:
-        return session, login
+    async def approval_login(self: CreativeState) -> tuple[UUID | None, str]:
+        return (UUID(guest) if guest else None), login
 
     async def readiness(self: CreativeState, tenant_id: UUID, post_id: str) -> tuple[bool, str]:
         return True, ""
 
-    monkeypatch.setattr(CreativeState, "_session_login", session_login)
-    monkeypatch.setattr(CreativeState, "_schedule_readiness", readiness)
-    await _approve(monkeypatch, state)
+    def approve(tenant_id, draft_id, variant_id, user_id, seen) -> DraftVM:
+        acting.append(current_acting_login())
+        return _approved_vm(state.draft)
 
+    monkeypatch.setattr(CreativeState, "_approval_login", approval_login)
+    monkeypatch.setattr(CreativeState, "_schedule_readiness", readiness)
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: _DRAFT_UUID)
+    monkeypatch.setattr(creative_state_module, "approve_draft", approve)
+    monkeypatch.setattr(
+        creative_state_module, "load_gallery", lambda tenant_id: _gallery_with(schedulable=True)
+    )
+    _ = [event async for event in CreativeState.approve_selected.fn(state)]
+
+    assert acting == ([UUID(login) if login else None] if approved else [])
     assert state.just_approved is approved
     assert state.action_error == ("" if approved else NOT_A_MEMBER_MESSAGE)

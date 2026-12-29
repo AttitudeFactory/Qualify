@@ -663,7 +663,7 @@ class GalleryState(rx.State):
         except NotAMember as exc:
             async with self:
                 self.busy_post_id = ""
-            yield rx.toast.error(exc.message)
+            yield rx.toast.error(exc.message, duration=10_000)
             return
         except ApprovalBlocked as exc:
             # ticket 24803289: a variations piece quoting a price that is not the

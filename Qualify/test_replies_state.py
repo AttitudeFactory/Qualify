@@ -551,3 +551,55 @@ async def test_a_send_marks_the_login_and_shows_the_refusal(
     assert state.action_error == NotAMember.message
     assert state.busy_draft_id == "" and state.retrying_draft_id == ""
     assert state.sent_notice == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("resolved")
+@pytest.mark.parametrize("handler", ["send", "retry"])
+async def test_a_refused_send_is_also_said_in_a_toast(
+    monkeypatch: pytest.MonkeyPatch, handler: str
+) -> None:
+    async def refuse(**_: Any) -> SimpleNamespace:
+        raise NotAMember()
+
+    monkeypatch.setattr(replies_state_module, "decide_draft", lambda **_: None)
+    monkeypatch.setattr(replies_state_module, "send_draft", refuse)
+    monkeypatch.setattr(replies_state_module, "retry_draft", refuse)
+    state = RepliesState()
+    state.drafts = [_draft_vm(needs_review=False)]
+
+    events = await _collect(
+        state._decide_and_send(_DRAFT, decision="accepted", final_text=None)
+        if handler == "send"
+        else RepliesState.retry_send.fn(state, _DRAFT)
+    )
+
+    assert any(NotAMember.message in str(e) for e in events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("resolved")
+async def test_a_refused_decision_sends_nothing_and_keeps_the_edit_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(**_: Any) -> None:
+        assert current_acting_login() == UUID("e0000000-0000-4000-8000-0000000000e1")
+        raise NotAMember()
+
+    async def must_not_run(**_: Any) -> None:
+        raise AssertionError("a refused decision is never sent")
+
+    monkeypatch.setattr(replies_state_module, "decide_draft", refuse)
+    monkeypatch.setattr(replies_state_module, "send_draft", must_not_run)
+    state = RepliesState()
+    state.drafts = [_draft_vm(needs_review=False)]
+    state.start_edit(_DRAFT, "Texto generado")
+    state.set_edit_text("Mi respuesta")
+
+    events = await _collect(RepliesState.save_and_send.fn(state, _DRAFT))
+
+    assert [d.id for d in state.drafts] == [_DRAFT]
+    assert state.editing_draft_id == _DRAFT and state.edit_text == "Mi respuesta"
+    assert state.action_error == NotAMember.message
+    assert state.busy_draft_id == ""
+    assert len(events) == 1 and NotAMember.message in str(events[0])

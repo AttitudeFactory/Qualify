@@ -4142,11 +4142,11 @@ class CreativeState(StyleGate, rx.State):
             return None
         return tenant_id, brand_id, user_id
 
-    async def _session_login(self) -> tuple[str, str]:
-        """The session's business ("" for a guest draft) and login, read together."""
+    async def _approval_login(self) -> tuple[UUID | None, str]:
+        """The pre-login draft's business, if any, and the session's login, read together."""
         async with self:
             auth = await self.get_state(AuthState)
-            return auth.session_tenant_id, auth._auth_user_id
+            return tenant_uuid(auth.guest_tenant_id), auth._auth_user_id
 
     async def _edit_login_context(self) -> tuple[str, str, str]:
         """Read identity under the caller's state lock; never acquire a nested lock."""
@@ -21766,12 +21766,12 @@ class CreativeState(StyleGate, rx.State):
                 self.action_error = _NO_SESSION
             return
         tenant_id, _, user_id = ids
-        session_tenant_id, login = await self._session_login()
+        guest_tenant_id, login = await self._approval_login()
         # m-25017288: what is on screen goes with the approval
         seen = draft.images_seen
         try:
             # a guest draft has no login to check
-            with acting_session(login) if session_tenant_id else nullcontext():
+            with acting_session(login) if tenant_id != guest_tenant_id else nullcontext():
                 if draft.viewing_previous_version:
                     vm = await asyncio.to_thread(
                         approve_draft_version,

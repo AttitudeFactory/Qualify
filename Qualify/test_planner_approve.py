@@ -323,10 +323,21 @@ async def test_aprobar_refused_says_why_and_changes_nothing(monkeypatch) -> None
 )
 async def test_aprobar_without_access_says_so_on_the_panel(monkeypatch, login, approve) -> None:
     state, approved = _panel_state(monkeypatch, approve=approve, login=login)
+    state.detail_open = True
     events = [e async for e in PlannerState.approve_post_from_detail.fn(state)]
     assert approved == [] and state.review_busy is False
     assert state.review_error == NOT_A_MEMBER_MESSAGE
-    assert NOT_A_MEMBER_MESSAGE in str(events[0])
+    # said once, on the panel, which is brought into sight: no floating notice
+    assert NOT_A_MEMBER_MESSAGE not in str(events)
+    assert REVIEW_ERROR_ID in str(events)
+
+
+async def test_aprobar_without_access_says_so_when_the_panel_is_closed(monkeypatch) -> None:
+    state, _ = _panel_state(monkeypatch, approve=NotAMember())
+    state.detail_open = False
+    events = [e async for e in PlannerState.approve_post_from_detail.fn(state)]
+    assert state.review_busy is False and state.review_error == ""
+    assert len(events) == 1 and NOT_A_MEMBER_MESSAGE in str(events[0])
 
 
 async def test_aprobar_with_an_unreadable_panel_still_refreshes(monkeypatch) -> None:

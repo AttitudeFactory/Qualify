@@ -1120,3 +1120,15 @@ async def test_quick_approve_without_access_approves_nothing_and_says_so(monkeyp
     state, events, approved = await _quick_approve(monkeypatch, None, login="")
     assert approved == [] and state.busy_post_id == ""
     assert len(events) == 1 and NOT_A_MEMBER_MESSAGE in str(events[0])
+
+
+async def test_quick_approve_without_access_says_so_long_enough_to_read(monkeypatch) -> None:
+    from qualify_api.auth import NOT_A_MEMBER_MESSAGE
+
+    state, events, approved = await _quick_approve(
+        monkeypatch, _gallery(schedulable=True), login=""
+    )
+
+    assert approved == [] and state.busy_post_id == ""
+    assert len(events) == 1 and NOT_A_MEMBER_MESSAGE in str(events[0])
+    assert '["duration"] : 10000' in str(events[0])

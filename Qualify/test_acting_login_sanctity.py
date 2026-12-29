@@ -4,6 +4,9 @@ The services check, fresh, that the acting login is still a member of the busine
 (`qualify_api.tenancy.acting`), so every call from a screen goes inside `acting_session`.
 Two static scans: (a) every reference to a `GUARDED` provider function sits inside that
 `with`; (b) every provider function that calls a guarded service method is in `GUARDED`.
+
+Not covered: the Conversaciones and WhatsApp chat sends, which the screens reach through a
+`gw = gateway()` alias that the scan does not follow.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ GUARDED: frozenset[tuple[str, str]] = frozenset(
         ("creative_provider", "approve_draft_version"),
         ("final_video_card_provider", "approve"),
         ("variations_provider", "approve_variation_angle"),
+        ("replies_provider", "decide_draft"),
         ("replies_provider", "send_draft"),
         ("replies_provider", "retry_draft"),
         ("followups_provider", "FollowupsGateway.approve"),
@@ -50,6 +54,11 @@ EXCEPTIONS: dict[tuple[str, str, str], str] = {
         "approve_post",
         "approve_draft",
     ): "approve_post is itself guarded: its callers mark the login",
+    (
+        "replies_state",
+        "discard_draft",
+        "decide_draft",
+    ): "discarding a reply publishes and sends nothing",
     (
         "ice_breakers_state",
         "confirm",
@@ -115,10 +124,18 @@ def _call_name(node: ast.expr) -> str:
     return func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
 
 
+def _is_mark(node: ast.expr) -> bool:
+    """A call to a mark; with a literal `None` it marks nobody, so it does not count."""
+    if not isinstance(node, ast.Call) or _call_name(node) not in _MARKS:
+        return False
+    values = [*node.args, *(k.value for k in node.keywords)]
+    return not any(isinstance(v, ast.Constant) and v.value is None for v in values)
+
+
 def _marks(node: ast.expr, guest_allowed: bool) -> bool:
     if guest_allowed and isinstance(node, ast.IfExp):
-        return _call_name(node.body) in _MARKS and _call_name(node.orelse) == "nullcontext"
-    return _call_name(node) in _MARKS
+        return _is_mark(node.body) and _call_name(node.orelse) == "nullcontext"
+    return _is_mark(node)
 
 
 def _bindings(tree: ast.Module) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
@@ -278,6 +295,14 @@ def test_the_scan_reports_an_unmarked_reference_and_accepts_a_marked_one() -> No
     ]
     assert unmarked_references("some_state", marked) == []
     assert len(unmarked_references("some_state", guest)) == 2  # only where it is allowed
+
+
+def test_marking_a_literal_none_is_not_a_mark() -> None:
+    literal = ast.parse(_SNIPPET.format(with_line="with acting_login(None)"))
+    named = ast.parse(_SNIPPET.format(with_line="with acting_login(login)"))
+
+    assert len(unmarked_references("some_state", literal)) == 2
+    assert unmarked_references("some_state", named) == []
 
 
 _GATEWAY_SNIPPET = """

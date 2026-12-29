@@ -1410,13 +1410,24 @@ class PlannerState(rx.State):
             for event in _show_action_error(REVIEW_ERROR_ID):
                 yield event
             return
+        except NotAMember as exc:
+            async with self:
+                self.review_busy = False
+                on_panel = self.detail_open and self.detail.event_id == event_id
+                if on_panel:
+                    self.review_error = exc.message
+            # said once: on the panel while it still shows this publication, else floating
+            if on_panel:
+                for event in _show_action_error(REVIEW_ERROR_ID):
+                    yield event
+            else:
+                yield rx.toast.error(exc.message)
+            return
         except Exception as exc:
-            if not isinstance(exc, (PlannerError, CreativeInvalidTransition, NotAMember)):
+            if not isinstance(exc, (PlannerError, CreativeInvalidTransition)):
                 logger.error("planner approve_post failed: %s", type(exc).__name__)
             async with self:
                 self.review_busy = False
-                if isinstance(exc, NotAMember):
-                    self.review_error = exc.message
                 if isinstance(exc, (NoPassingVariant, PriceBlocked)):
                     self.review_error = (
                         REVIEW_EDIT_NOTE if isinstance(exc, NoPassingVariant) else exc.detail

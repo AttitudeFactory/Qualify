@@ -722,6 +722,8 @@ async def test_approving_marks_the_login_and_shows_the_refusal(monkeypatch) -> N
 
     assert acting == [login]
     assert any(NotAMember.message in str(e) for e in events)
+    # a long sentence: it stays twice as long as a short notice
+    assert f'["duration"] : {followups_state._TOAST_MS * 2}' in str(events)
     assert state.busy_id == "" and state.busy_action == ""
     assert state.edits == {card.followup_id: "Mi respuesta"}  # the text stays
     assert not state.delivery and not state.done_author
