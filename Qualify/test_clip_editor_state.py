@@ -9,6 +9,7 @@ from __future__ import annotations
 from uuid import UUID
 
 import pytest
+from qualify_api.creative.parts import video_by_parts_retired
 
 from . import clip_editor_vm, r2_media
 from . import creative_state as creative_state_module
@@ -1855,3 +1856,16 @@ def test_the_last_trim_wins_over_the_stretch_kept_before_a_speed_up(editor_on: N
     assert state._clip_fast_before == {}
     CreativeState.set_clip_block_speed.fn(state, _KEY, "1")
     assert (state.clip_cut_start, state.clip_cut_end) == (0.0, 18.0)  # the trim stays
+
+
+@pytest.mark.parametrize("value", ["1", "on", " TRUE ", "off", "0", "", "yes", None])
+def test_the_screen_and_the_server_read_the_editors_switch_alike(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    """m-25129410: `video_by_parts_retired` is on exactly where the screen shows the editor."""
+    monkeypatch.setenv("QUALIFY_CLIP_AI_PARTS", "on")
+    if value is None:
+        monkeypatch.delenv("QUALIFY_CLIP_EDITOR", raising=False)
+    else:
+        monkeypatch.setenv("QUALIFY_CLIP_EDITOR", value)
+    assert video_by_parts_retired() is clip_editor_vm.switch_on(value)

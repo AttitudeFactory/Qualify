@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -168,6 +169,40 @@ class PartsExtendUnavailable(PartsUnavailable):
 
     def __init__(self) -> None:
         super().__init__(PARTS_EXTEND_UNAVAILABLE_TEXT)
+
+
+#: m-25129410: the owner's line wherever a new video by parts is refused.
+PARTS_VIDEO_RETIRED_TEXT = "Este tipo de video cambió. Haz uno nuevo en «Crear»."
+
+
+class PartsVideoRetired(PartsUnavailable):
+    """m-25129410: no NEW video by parts (`SHOT_VIDEO` parent) is made — the Clip's
+    editor replaces it (`video_by_parts_retired`). Existing ones are not affected.
+    Nothing was written."""
+
+    reason = "video_by_parts_retired"
+
+    def __init__(self) -> None:
+        super().__init__(PARTS_VIDEO_RETIRED_TEXT)
+
+
+def video_by_parts_retired() -> bool:
+    """m-25129410: whether new videos by parts are retired — the ONE place that decides,
+    for the server and the screens. Both switches on: `QUALIFY_CLIP_EDITOR` (read as the
+    screen reads it, `clip_editor_switch_on`) and `QUALIFY_CLIP_AI_PARTS`. With
+    either off the list of parts is still the only way to make one. Read now."""
+    from qualify_api.creative.video_pipeline.ai_parts import (  # noqa: PLC0415
+        clip_ai_parts_on,
+        clip_editor_switch_on,
+    )
+
+    return clip_editor_switch_on(os.environ.get("QUALIFY_CLIP_EDITOR")) and clip_ai_parts_on()
+
+
+def refuse_new_video_by_parts() -> None:
+    """`PartsVideoRetired` when `video_by_parts_retired`: before a new parent is written."""
+    if video_by_parts_retired():
+        raise PartsVideoRetired()
 
 
 class PartsLocalUnavailable(PartsUnavailable):
@@ -2178,7 +2213,11 @@ __all__ = [
     "PartsRepository",
     "PartsService",
     "PartsUnavailable",
+    "PARTS_VIDEO_RETIRED_TEXT",
     "PartsExtendUnavailable",
+    "PartsVideoRetired",
+    "refuse_new_video_by_parts",
+    "video_by_parts_retired",
     "PartsLocalUnavailable",
     "PartsSourceInvalid",
     "check_split_parts",

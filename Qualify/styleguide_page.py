@@ -45,6 +45,7 @@ from .ui import (
     dropzone,
     empty_state,
     expandable_text,
+    field_error,
     filter_row,
     filter_select,
     filters_button,
@@ -2155,6 +2156,23 @@ def _form_field_sample() -> rx.Component:
     )
 
 
+def _field_error_sample() -> rx.Component:
+    return _sample(
+        "field_error",
+        "Solo la línea de error de form_field, para un campo cuyo título ya está en otra parte "
+        "(Crear publicación). El campo la nombra con aria-describedby.",
+        rx.input(
+            placeholder="Promoción del viernes",
+            size="3",
+            width="100%",
+            aria_label="Contexto",
+            aria_invalid="true",
+            aria_describedby="q-design-context-error",
+        ),
+        field_error("Escribe de qué trata la publicación.", error_id="q-design-context-error"),
+    )
+
+
 def _read_width_sample() -> rx.Component:
     return _sample(
         'width="read"',
@@ -2325,6 +2343,7 @@ def _group_formularios(cards: list[rx.Component]) -> list[rx.Component]:
     return [
         _forms(),
         _form_field_sample(),
+        _field_error_sample(),
         _read_width_sample(),
         _fold_sample(),
         _sample(

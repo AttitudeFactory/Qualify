@@ -90,6 +90,7 @@ from qualify_api.creative.parts import (
     PartsExtendUnavailable,
     PartsUnavailable,
     check_split_parts_for_tenant,
+    refuse_new_video_by_parts,
 )
 from qualify_api.creative.parts_plan import check_parts_media_owned
 from qualify_api.creative.piece_export import (
@@ -123,7 +124,7 @@ from qualify_creative.enums import (
     ImageRoute,
     VoiceProfileStatus,
 )
-from qualify_creative.queue_errors import CANCELLED_TEXT, UNCERTAIN_VIDEO_TEXT
+from qualify_creative.queue_errors import UNCERTAIN_VIDEO_TEXT
 from qualify_creative.schemas import (
     BrandKit,
     BriefConstraints,
@@ -659,7 +660,9 @@ def submit_parts_brief(
 
     m-24993023: with the generation queue off (`queue_on`, `parts_queue_on`) the parts
     would never be created, so nothing is — `PartsUnavailable(QUEUE_OFF_TEXT)` before
-    anything is read or written, even when a disabled button's event arrives anyway."""
+    anything is read or written, even when a disabled button's event arrives anyway.
+    m-25129410: `PartsVideoRetired`, first of all, once new videos by parts are retired."""
+    refuse_new_video_by_parts()
     if not parts_queue_on(queue_on):  # an invalid switch, injected or not, counts as off
         raise PartsUnavailable(QUEUE_OFF_TEXT)
     plans = tuple(parts)
@@ -740,6 +743,129 @@ def submit_clip_blocks_brief(
             blocks=placements,
         )
     return UUID(str(made.clip_id))
+
+
+# -- «Probar esta parte» (m-25026640) ---------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class ClipTryRead:
+    """What the server says of one AI part: `try_quote`'s answer and, when nothing is to be
+    charged, the live try it returns (`status`, from `tries_of`). `error`: what the server
+    raised for this part (the state says it in the owner's words)."""
+
+    previews: int | None = None
+    reused: str = ""
+    status: str = ""
+    expires: str = ""
+    refusal_code: str = ""
+    refusal_text: str = ""
+    error: Exception | None = None
+
+
+def clip_try_reads(
+    tenant_id: UUID,
+    brand_id: UUID,
+    *,
+    entries: Sequence[int],
+    avatar_blocks: Sequence[Mapping[str, Any]] = (),
+    service: Any = None,
+    **form: Any,
+) -> dict[int, ClipTryRead]:
+    """`try_quote` for each AI entry in `entries`, over the SAME brief «Crear» would send
+    (`build_brief` and the avatars, as `submit_clip_blocks_brief`), and the brand's live
+    tries. Free: nothing is written or charged."""
+    from qualify_api.creative.clip_avatar import ClipAvatarPlacement  # noqa: PLC0415
+
+    if not entries:
+        return {}
+    brief = build_brief(brand_id, **form)
+    placements = tuple(ClipAvatarPlacement.model_validate(dict(p)) for p in avatar_blocks)
+    service = service or clip_blocks_service()
+    live = {made.draft_id: made for made in service.tries_of(tenant_id, brand_id)}
+    out: dict[int, ClipTryRead] = {}
+    for entry_at in entries:
+        try:
+            quote = service.try_quote(
+                tenant_id=tenant_id,
+                brand_id=brand_id,
+                brief=brief,
+                entry_at=entry_at,
+                avatar_blocks=placements,
+            )
+        except Exception as exc:  # noqa: BLE001 — said per part, never breaks the editor
+            out[entry_at] = ClipTryRead(error=exc)
+            continue
+        found = live.get(quote.reused) if quote.previews == 0 and quote.reused else None
+        refusal = quote.refusal
+        out[entry_at] = ClipTryRead(
+            previews=quote.previews,
+            reused=str(quote.reused or ""),
+            status=found.status if found is not None else "",
+            expires=found.expires_at.isoformat() if found is not None else "",
+            refusal_code=refusal.code if refusal is not None else "",
+            refusal_text=refusal.text if refusal is not None else "",
+        )
+    return out
+
+
+def submit_clip_try(
+    tenant_id: UUID,
+    brand_id: UUID,
+    user_id: UUID,
+    *,
+    entry_at: int,
+    try_key: UUID,
+    expected_previews: int,
+    avatar_blocks: Sequence[Mapping[str, Any]] = (),
+    service: Any = None,
+    **form: Any,
+) -> Any:
+    """A touch of «Probar esta parte»: `try_ai_part` over the SAME brief «Crear» would send,
+    with the cost the screen showed (`expected_previews`). Returns the server's `AiPartTry`;
+    raises what it raises."""
+    from qualify_api.creative.clip_avatar import ClipAvatarPlacement  # noqa: PLC0415
+
+    service = service or clip_blocks_service()
+    return service.try_ai_part(
+        tenant_id=tenant_id,
+        brand_id=brand_id,
+        user_id=user_id,
+        brief=build_brief(brand_id, **form),
+        entry_at=entry_at,
+        try_key=try_key,
+        avatar_blocks=tuple(ClipAvatarPlacement.model_validate(dict(p)) for p in avatar_blocks),
+        expected_previews=expected_previews,
+    )
+
+
+def clip_try_status(tenant_id: UUID, draft_id: UUID, *, content: Any = None) -> tuple[str, str]:
+    """(status, failure detail) of a try's draft — ("", "") when the business has no such
+    draft. Read through the content service, which reaps a stale one and gives it back."""
+    content = content or production_content_service()
+    draft = content.get_draft(tenant_id=tenant_id, draft_id=draft_id)
+    if draft is None:
+        return "", ""
+    return str(draft.status), str(draft.failure_detail or "")
+
+
+def clip_try_video(tenant_id: UUID, draft_id: UUID, *, parts_store: Any = None) -> str:
+    """The signed `/r2media` path of a made try's video, as the other previews use it (only a
+    file of this business: the read goes through its own tenant session); "" when there is
+    none. A «Sigue a la anterior» file holds the previous part first: it starts after it."""
+    from qualify_api.creative.clip_ai_parts import PostgresAiPartsStore  # noqa: PLC0415
+    from qualify_api.creative.part_extend import extend_offset  # noqa: PLC0415
+
+    from .part_review_provider import _view  # noqa: PLC0415
+
+    store = parts_store or PostgresAiPartsStore()
+    video = store.part_video(tenant_id=tenant_id, part_id=draft_id)
+    if video is None:
+        return ""
+    path = _view(tenant_id, video.object_key, "video")
+    meta = video.params.get("part")
+    start = extend_offset(meta if isinstance(meta, Mapping) else None)
+    return f"{path}#t={start:g}" if path and start > 0 else path
 
 
 #: What the parent of a video by parts keeps of a clip's form (m-24984421): its images
@@ -1697,7 +1823,7 @@ def draft_detail(tenant_id: UUID, draft_id: UUID) -> DraftVM | None:
     if detail is None:
         return None
     vm = _detail_to_vm(tenant_id, detail)
-    queue = draft_queue(tenant_id, draft_id)
+    queue = draft_queue(tenant_id, draft_id, vm.kind)
     if queue.cancelled:
         vm = dataclasses.replace(
             vm, video_draft=dataclasses.replace(vm.video_draft, can_retry=False)
@@ -1766,8 +1892,10 @@ def draft_queued(tenant_id: UUID, draft_id: UUID) -> bool:
     return _queue_dispatch() and queue_status(tenant_id=tenant_id, draft_id=draft_id).queued
 
 
-def draft_queue(tenant_id: UUID, draft_id: UUID) -> QueueVM:
-    from .creative_vm import queue_vm  # noqa: PLC0415
+def draft_queue(tenant_id: UUID, draft_id: UUID, kind: str = "") -> QueueVM:
+    """`kind`: the piece's, when the caller has it — the server only says whether it is a
+    video for a change (m-25419929)."""
+    from .creative_vm import QUEUE_VIDEO_KINDS, queue_vm  # noqa: PLC0415
 
     if not _queue_dispatch():
         return queue_vm()
@@ -1780,7 +1908,7 @@ def draft_queue(tenant_id: UUID, draft_id: UUID) -> QueueVM:
         kept_previous=status.kept_previous,
         refunded_previews=status.refunded_previews,
         refunded_creations=status.refunded_creations,
-        video=status.video,
+        video=status.video and (not kind or kind in QUEUE_VIDEO_KINDS),
         cancels_change=status.cancels_change,
         first_video=status.first_video,
         was_approved=status.was_approved,
@@ -2239,7 +2367,8 @@ def dead_final_video(
         return dataclasses.replace(video, clip_final=True, final_expired=True)
     if video.state != VIDEO_FAILED or video.can_retry:
         return None
-    return dataclasses.replace(video, clip_final=True, final_expired=video.note == CANCELLED_TEXT)
+    # a cancelled one already comes with `final_expired`, one in doubt without
+    return dataclasses.replace(video, clip_final=True)
 
 
 def clip_final_video(

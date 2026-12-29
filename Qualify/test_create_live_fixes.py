@@ -30,7 +30,7 @@ STOCK_IMAGE = "t/tenant/stock/pixabay/1.jpg"
 
 
 def _summary(state: CreativeState) -> dict[str, dict[str, str]]:
-    state.go_to_view(str(len(state.gen_views) - 1))  # the summary
+    state.gen_step = len(state.gen_views) - 1  # the summary, as ?paso=N
     return {row["label"]: row for row in state.gen_summary}
 
 
