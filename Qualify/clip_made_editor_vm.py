@@ -9,9 +9,15 @@ text its `VideoTextLayer`, an effect its `EffectUse` (id, version and parameters
 round trip is identical. Times are seconds of the video that comes out (speed applied,
 minus what the joins overlap), as the server reads them.
 
-A text or effect belongs to the block where it starts and follows it; one that covers the
-whole video belongs to none and keeps covering it. The limits are the server's own:
-`problems` runs the checks `rearrange` runs before it writes.
+A text or effect belongs to the block where it starts and follows it. Confirmed rules:
+
+- one that covers the whole video belongs to no block and keeps covering it;
+- a trim keeps its duration; one that ended inside its block does not leave it;
+- the join of a block that becomes the first one, or ends up beside an avatar, goes out as
+  a cut, and comes back when the move is undone.
+
+The limits are the server's own: `problems` runs the checks `rearrange` runs before it
+writes.
 """
 
 from __future__ import annotations
