@@ -450,6 +450,8 @@ class PipelineExecutor:
                     raise
                 return TaskPoll(ended)
             status = state.status
+            if preview:
+                status = self._answered(job, row, status)
             if status == "failed" and job.kind == q.KIND_FINAL:
                 from qualify_api.creative.final_retries import record_final_vendor_failure
 
@@ -470,7 +472,7 @@ class PipelineExecutor:
                 return TaskPoll(ended)
             status = OMNIHUMAN_STATES.get(str(data.get("status") or ""), "unknown")
             if preview:
-                status = self._avatar_answered(job, row, status)
+                status = self._answered(job, row, status)
         if status == "running":
             with tenant_session(job.tenant_id) as session:
                 session.execute(
@@ -502,12 +504,14 @@ class PipelineExecutor:
                 return _UNKNOWN
         return None
 
-    def _avatar_answered(self, job: JobContext, row: Any, status: str) -> str:
-        """Note that the render was done, and give up one still going past its cap."""
+    def _answered(self, job: JobContext, row: Any, status: str) -> str:
+        """The vendor answered about a video that is not a final: note it (m-25419940), and
+        give up one still going past the cap counted from sending (Seedance and avatar)."""
         self._unanswered.pop(job.job_id, None)
-        if status == "succeeded" and not row["request"].get("seen_done"):
-            preview_recovery.mark_done(job.tenant_id, job.job_id)
-        elif status in ("queued", "running") and final_recovery.Recovery().overdue(
+        going = status in ("queued", "running")
+        if going or status == "succeeded":
+            preview_recovery.note_answer(job.tenant_id, job.job_id, row["request"], done=not going)
+        if going and final_recovery.Recovery().overdue(
             datetime.now(UTC),
             job.submitted_at,
             ends=preview_recovery.task_ends(self.provider),

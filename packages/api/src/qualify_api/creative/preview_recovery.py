@@ -96,6 +96,12 @@ def recovery_in(request: Mapping[str, Any], job_id: UUID) -> Recovery:
     return final_recovery.recovery_in(request, job_id, RECOVERY)
 
 
+def done_at(request: Mapping[str, Any]) -> datetime | None:
+    """When the vendor was first seen to have finished the task."""
+    seen = request.get("seen_done")
+    return datetime.fromisoformat(seen) if isinstance(seen, str) else None
+
+
 def recover_previews(tenant_ids: Sequence[UUID], *, now: datetime | None = None) -> int:
     """One pass: every video given up whose wait is over goes back to its worker. How many
     it moved. No vendor call."""
@@ -152,7 +158,7 @@ def _due(row: Any, recovery: Recovery, now: datetime) -> bool:
         return True
     # a deadline that passed since the last try: the closing try does not wait its turn
     provider = "omnihuman" if row.vendor_model == job_queue.OMNIHUMAN_POOL else "seedance"
-    since = recovery.since or row.finished_at
+    since = recovery.since or done_at(row.request) or row.finished_at
     ends = [since + file_lives(provider)] if since else []
     if row.submitted_at is not None:
         ends.append(row.submitted_at + task_ends(provider))
@@ -193,7 +199,7 @@ def _resume(session: Session, job_id: UUID, now: datetime) -> bool:
         job_id,
         replace(
             recovery,
-            since=recovery.since or row.finished_at or now,
+            since=recovery.since or done_at(row.request) or row.finished_at or now,
             tries=recovery.tries + 1,
             at=now,
         ),
@@ -235,17 +241,37 @@ def record_missing(tenant_id: UUID, job_id: UUID) -> Recovery:
         return recovery
 
 
-def mark_done(tenant_id: UUID, job_id: UUID) -> None:
-    """The vendor said this task was done: it is billed even if it later forgets it."""
-    with tenant_session(tenant_id) as session:
-        session.execute(
-            text("""
-            UPDATE creative_pipeline_steps
-            SET request = jsonb_set(request, '{seen_done}', 'true'::jsonb)
-            WHERE job_id = :j
-        """),
-            {"j": job_id},
-        )
+def note_answer(tenant_id: UUID, job_id: UUID, request: Mapping[str, Any], *, done: bool) -> None:
+    """The vendor answered about the task. Still going: the give-up is forgotten (its clock,
+    tries and 404s), never the cap counted from sending. Done, the first time: the file's clock
+    starts here and does not move again. Writes nothing when there is nothing to change."""
+    # No claim_token here: nothing is charged or sent again, only when to give up moves.
+    # Closing does require it (`close_lost_preview`).
+    recovery = recovery_in(request, job_id)
+    if done:
+        if request.get("seen_done"):
+            return
+        now = datetime.now(UTC)
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                text("""
+                UPDATE creative_pipeline_steps
+                SET request = jsonb_set(request, '{seen_done}', to_jsonb(CAST(:at AS text)))
+                WHERE job_id = :j
+            """),
+                {"j": job_id, "at": now.isoformat()},
+            )
+            if recovery.since is not None:
+                _keep(session, job_id, replace(recovery, since=now))
+    elif recovery.since is not None:
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                text(
+                    "UPDATE creative_pipeline_steps SET request = request - 'recovery' "
+                    "WHERE job_id = :j"
+                ),
+                {"j": job_id},
+            )
 
 
 def piece_waits(tenant_id: UUID, draft_id: UUID, revision: int) -> bool:

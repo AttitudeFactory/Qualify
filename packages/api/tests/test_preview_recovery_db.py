@@ -8,6 +8,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -32,6 +33,7 @@ from qualify_api.creative.dispatch import reap_stale_drafts
 from qualify_api.creative.pipeline import CheckpointRouter, PipelineStore
 from qualify_api.creative.queue_dispatch import CheckpointError, GenerationDeferred
 from qualify_api.creative.worker.downloads import DownloadGate
+from qualify_api.creative.worker.executor import QUALIFY_TIMEOUT
 from qualify_api.creative.worker.pipeline import PipelineExecutor, PipelinePreparation
 from qualify_api.creative.worker.runner import CreativeWorker, WorkerConfig
 from qualify_api.creative.worker.store import PostgresQueueStore
@@ -406,6 +408,12 @@ def _recover(world: dict[str, Any], **since: float) -> int:
             at=(datetime.now(UTC) - timedelta(**since)).isoformat(),
             d=world["draft"],
         )
+        _owner(
+            "UPDATE creative_pipeline_steps SET request=jsonb_set(request, '{seen_done}', "
+            "to_jsonb(CAST(:at AS text))) WHERE draft_id=:d AND request ? 'seen_done'",
+            at=(datetime.now(UTC) - timedelta(**since)).isoformat(),
+            d=world["draft"],
+        )
     return recovery.recover_previews((world["tenant"],))
 
 
@@ -735,6 +743,199 @@ def test_a_busy_slot_lets_the_reaper_give_back_first_and_the_spend_still_lands(
     assert _work(world) == ["failed"]
     assert _status(world) == "failed" and _money(world) == (["refunded"], 1)
     assert _sent(world) == 1 and _recover(world) == 0
+
+
+def _lost_sight(shape: str, setup: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Given up in a short outage, with the task still going at the vendor."""
+    world = _world(shape, setup, monkeypatch)
+    _prepare(world)
+    if shape == "avatar":
+        world["adapter"].fails = OmniHumanError("no answer")
+    else:
+        world["vendor"].missing = True
+        _owner("UPDATE creative_jobs SET attempts=5 WHERE draft_id=:d", d=world["draft"])
+    assert _claims(world) == ["failed"]
+    if shape == "avatar":
+        world["adapter"].fails = None
+    else:
+        world["vendor"].missing = False
+    return world
+
+
+def _script(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, *answers: Any) -> None:
+    """The vendor's next answers, in order: «running» or an error. After them, the fake's own."""
+    left = list(answers)
+    adapter = world["adapter"]
+    avatar = isinstance(adapter, Presenter)
+    name = "get_task" if avatar else "poll"
+    real = getattr(adapter, name)
+
+    def answer(task_id: str, *, api_key: str) -> Any:
+        if not left:
+            return real(task_id, api_key=api_key)
+        item = left.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return {"status": "generating"} if avatar else SimpleNamespace(status=item)
+
+    monkeypatch.setattr(adapter, name, answer)
+
+
+def _recovery_state(world: dict[str, Any]) -> tuple[str | None, str | None]:
+    """(since, seen_done) of the piece's one video."""
+    return tuple(
+        _rows(
+            world["tenant"],
+            "SELECT request->'recovery'->>'since', request->>'seen_done' "
+            "FROM creative_pipeline_steps WHERE draft_id=:d",
+            d=world["draft"],
+        )[0]
+    )
+
+
+LATE = [("avatar", {"minutes": 61}), ("video", {"hours": 25})]
+
+
+@pytest.mark.parametrize(("shape", "late"), LATE, ids=["avatar", "seedance"])
+def test_an_answer_after_an_outage_restarts_the_clock(
+    shape: str,
+    late: dict[str, int],
+    setup_queue: Any,
+    presenter_pool: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One failed try long after a short outage does not give up a render still going."""
+    world = _lost_sight(shape, setup_queue, monkeypatch)
+    assert _recover(world, **late) == 1
+    world["vendor"].file = True
+    _script(world, monkeypatch, "running", OSError("a blip"))
+    _work(world)
+    assert _status(world) == "generated" and _money(world) == (["charged"], 1)
+    assert _sent(world) == 1 and _recovery_state(world)[0] is None
+
+
+@pytest.mark.parametrize(("shape", "late"), LATE, ids=["avatar", "seedance"])
+def test_an_answer_never_moves_the_cap_counted_from_sending(
+    shape: str,
+    late: dict[str, int],
+    setup_queue: Any,
+    presenter_pool: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _lost_sight(shape, setup_queue, monkeypatch)
+    assert _recover(world, **late) == 1
+    _owner(
+        "UPDATE creative_jobs SET submitted_at=:at WHERE draft_id=:d",
+        at=datetime.now(UTC) - timedelta(hours=73),
+        d=world["draft"],
+    )
+    world["vendor"].status = "running"
+    if shape == "avatar":
+        world["adapter"].status = "generating"
+    _script(world, monkeypatch, "running", OSError("a blip"))
+    _work(world)
+    assert _status(world) == "failed" and _money(world) == (["refunded"], 1)
+    assert _sent(world) == 1
+
+
+@pytest.mark.parametrize("shape", ["avatar", "video"])
+def test_the_files_clock_starts_when_it_is_seen_done_and_never_moves(
+    shape: str, setup_queue: Any, presenter_pool: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = _lost_sight(shape, setup_queue, monkeypatch)
+    assert _recover(world) == 1  # given up 20 minutes ago
+    asked = datetime.now(UTC)
+    assert _work(world) == ["failed"]  # done, no file
+    since, seen = _recovery_state(world)
+    assert since == seen and datetime.fromisoformat(since) >= asked
+    assert _recover(world) == 1
+    assert _work(world) == ["failed"]  # done again, still no file
+    assert _recovery_state(world) == (since, seen)
+
+
+@pytest.mark.parametrize(("hours", "alive"), [(71, True), (73, False)])
+def test_a_seedance_preview_still_being_made_is_cut_at_72_hours(
+    hours: int,
+    alive: bool,
+    setup_queue: Any,
+    presenter_pool: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _lost_sight("video", setup_queue, monkeypatch)
+    assert _recover(world) == 1
+    _owner(
+        "UPDATE creative_jobs SET submitted_at=:at WHERE draft_id=:d",
+        at=datetime.now(UTC) - timedelta(hours=hours),
+        d=world["draft"],
+    )
+    world["vendor"].file = True
+    _script(world, monkeypatch, "running", "running", "running")
+    _work(world)
+    assert _sent(world) == 1
+    if alive:
+        assert _status(world) == "generated" and _money(world) == (["charged"], 1)
+    else:
+        assert _status(world) == "failed" and _money(world) == (["refunded"], 1)
+
+
+def _polled(
+    provider: str, adapter: Any, monkeypatch: pytest.MonkeyPatch, kind: str, hours: float
+) -> tuple[PipelineExecutor, Any]:
+    """An executor and a job sent `hours` ago, to ask the vendor about without a queue."""
+    executor = PipelineExecutor(SimpleNamespace(), PipelineStore(), adapter, provider)
+    row = {"result": None, "error": None, "request": {}, "phase": "generation"}
+    key = SimpleNamespace(api_key="k")
+    monkeypatch.setattr(executor, "_request", lambda _job: (row, None, key))
+    monkeypatch.setattr(executor, "_stamp_started", lambda _job: None)
+    job = SimpleNamespace(
+        job_id=uuid4(),
+        kind=kind,
+        tenant_id=uuid4(),
+        draft_id=uuid4(),
+        revision=1,
+        submitted_at=datetime.now(UTC) - timedelta(hours=hours),
+    )
+    return executor, job
+
+
+@pytest.mark.parametrize(
+    ("kind", "hours", "status"),
+    [
+        (q.KIND_PREVIEW, 71, "running"),
+        (q.KIND_PREVIEW, 73, QUALIFY_TIMEOUT),
+        (q.KIND_FINAL, 73, "running"),
+    ],
+)
+def test_the_cap_cuts_a_preview_still_being_made_and_never_a_final(
+    kind: str, hours: int, status: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    adapter = SimpleNamespace(poll=lambda *_a, **_k: SimpleNamespace(status="running"))
+    executor, job = _polled("seedance", adapter, monkeypatch, kind, hours)
+    assert executor.poll(job, "cgt-1").status == status
+
+
+@pytest.mark.parametrize("last", ["answer", "failure"])
+def test_an_avatar_that_answers_and_fails_in_turns_is_cut_at_its_cap(
+    last: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each answer forgets the failures before it, so it is never taken for silent."""
+    answers: list[str] = []
+
+    def get_task(*_a: Any, **_k: Any) -> dict[str, Any]:
+        if answers.pop(0) == "failure":
+            raise OmniHumanError("no answer")
+        return {"status": "generating"}
+
+    adapter = SimpleNamespace(get_task=get_task)
+    executor, job = _polled("omnihuman", adapter, monkeypatch, q.KIND_PREVIEW, 2)
+    for _ in range(4):
+        answers[:] = ["answer", "failure"]
+        assert executor.poll(job, "omni-1").status == "running"
+        with pytest.raises(OmniHumanError):
+            executor.poll(job, "omni-1")
+    job.submitted_at = datetime.now(UTC) - timedelta(hours=3)
+    answers[:] = [last]
+    assert executor.poll(job, "omni-1").status == QUALIFY_TIMEOUT
 
 
 def test_a_broken_preview_recovery_never_stops_the_preparation(
