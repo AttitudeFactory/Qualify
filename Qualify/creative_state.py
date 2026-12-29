@@ -5825,11 +5825,6 @@ class CreativeState(StyleGate, rx.State):
             self.brief_kind, from_reel=self.from_reel_ideas, has_plan=self._reel_plan_open()
         )
 
-    @rx.var(cache=False)
-    def parts_video_retired(self) -> bool:
-        """m-25129410: an expired video by parts is not made again (`PartsVideoRetired`)."""
-        return video_by_parts_retired()
-
     @rx.var
     def reel_source_href(self) -> str:
         """The original reel's address for «Ver el reel ↗» ("" when not https)."""

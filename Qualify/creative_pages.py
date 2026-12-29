@@ -13,7 +13,6 @@ colour, shadow or blur is written in this module.
 from __future__ import annotations
 
 import reflex as rx
-from qualify_api.creative.parts import PARTS_VIDEO_RETIRED_TEXT
 from qualify_creative.ad_destination import AD_CTA_LABELS
 from reflex.utils.imports import ImportVar
 from reflex.vars import VarData
@@ -1089,34 +1088,24 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
         # founder 2026-10-24: the vista previa expired — a new piece from the same request
         rx.cond(
             post.preview_expired,
-            rx.cond(
-                # m-25129410: a video by parts is no longer made again
-                (post.content_kind == PARTS_PARENT_KIND) & CreativeState.parts_video_retired,
-                rx.vstack(
-                    _parts_video_retired_line(),
-                    create_another_button(),
-                    spacing="2",
+            rx.vstack(
+                rx.button(
+                    rx.icon("refresh-cw", size=15),
+                    RECREATE_LABEL,
+                    variant="soft",
+                    size="2",
                     width="100%",
+                    min_height=T.TAP,
+                    disabled=busy,
+                    on_click=GalleryState.recreate_post(post.post_id),
                 ),
-                rx.vstack(
-                    rx.button(
-                        rx.icon("refresh-cw", size=15),
-                        RECREATE_LABEL,
-                        variant="soft",
-                        size="2",
-                        width="100%",
-                        min_height=T.TAP,
-                        disabled=busy,
-                        on_click=GalleryState.recreate_post(post.post_id),
-                    ),
-                    # founder 2026-10-24: what it uses, before it is pressed
-                    rx.cond(
-                        post.recreate_note != "",
-                        rx.text(post.recreate_note, size="2", color=T.TEXT_MUTED),
-                    ),
-                    spacing="1",
-                    width="100%",
+                # founder 2026-10-24: what it uses, before it is pressed
+                rx.cond(
+                    post.recreate_note != "",
+                    rx.text(post.recreate_note, size="2", color=T.TEXT_MUTED),
                 ),
+                spacing="1",
+                width="100%",
             ),
             rx.cond(
                 post.final_lost,
@@ -1868,7 +1857,7 @@ def _video_draft_notice() -> rx.Component:
                 ),
                 # founder 2026-10-24: an expired vista previa is made again as a new piece
                 rx.cond(
-                    (video.state == VIDEO_EXPIRED) & ~_parts_recreate_retired(),
+                    video.state == VIDEO_EXPIRED,
                     rx.button(
                         rx.icon("refresh-cw", size=15),
                         RECREATE_LABEL,
@@ -1883,28 +1872,16 @@ def _video_draft_notice() -> rx.Component:
                 width="100%",
                 wrap="wrap",
             ),
-            # m-25129410: in place of «Crearla otra vez» and what it uses
-            rx.cond(
-                (video.state == VIDEO_EXPIRED) & _parts_recreate_retired(),
-                _parts_video_retired_line(),
-            ),
             # founder 2026-12-24: an expired Clip was given back and cannot be made
-            # again, so the way on is a new one (m-25129410: a retired video by parts
-            # too); the approved card already offers it
+            # again, so the way on is a new one; the approved card already offers it
             rx.cond(
-                (
-                    (video.final_expired & ~video.can_retry)
-                    | ((video.state == VIDEO_EXPIRED) & _parts_recreate_retired())
-                )
-                & ~CreativeState.show_approved_next,
+                video.final_expired & ~video.can_retry & ~CreativeState.show_approved_next,
                 create_another_button(),
             ),
             # «Apruébala antes del jueves 30 de octubre para tener el video final.»
             # founder 2026-10-24: what «Crearla otra vez» uses, before it is pressed
             rx.cond(
-                (video.state == VIDEO_EXPIRED)
-                & ~_parts_recreate_retired()
-                & (CreativeState.recreate_note != ""),
+                (video.state == VIDEO_EXPIRED) & (CreativeState.recreate_note != ""),
                 rx.text(CreativeState.recreate_note, size="2", color=T.TEXT_MUTED),
             ),
             # hidden while approving is blocked for want of videos: a deadline next to a
@@ -3248,17 +3225,6 @@ def create_another_button() -> rx.Component:
         min_height=T.TAP,
         on_click=CreativeState.go_create_another,
     )
-
-
-def _parts_video_retired_line() -> rx.Component:
-    """m-25129410: an expired video by parts, once new ones are retired: the server's
-    words, with `create_another_button` under them."""
-    return rx.text(PARTS_VIDEO_RETIRED_TEXT, size="2", weight="medium")
-
-
-def _parts_recreate_retired() -> rx.Var[bool]:
-    """The open piece is a video by parts that is no longer made again."""
-    return (CreativeState.draft.kind == PARTS_PARENT_KIND) & CreativeState.parts_video_retired
 
 
 def _approved_next() -> rx.Component:

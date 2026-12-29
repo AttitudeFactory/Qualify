@@ -821,12 +821,11 @@ async def test_the_empty_reel_editor_does_not_go_on_until_something_is_added(
 def test_the_list_of_parts_is_offered_until_both_switches_are_on(
     monkeypatch: pytest.MonkeyPatch, editor: str, ai_parts: str, offered: bool
 ) -> None:
-    """m-25129410: «Armar mi video por partes» and «Crearla otra vez» of one."""
+    """m-25129410: «Armar mi video por partes»."""
     monkeypatch.setenv("QUALIFY_CLIP_EDITOR", editor)
     monkeypatch.setenv("QUALIFY_CLIP_AI_PARTS", ai_parts)
     state = _clip()
     assert state.parts_start_shown is offered
-    assert state.parts_video_retired is not offered
 
 
 def test_the_provider_turns_the_reels_plan_into_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
