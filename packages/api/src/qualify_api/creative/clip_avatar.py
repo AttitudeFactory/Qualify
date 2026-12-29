@@ -779,9 +779,11 @@ class PostgresClipAvatarStore:
         from qualify_shared.db.session import tenant_session  # noqa: PLC0415
         from sqlalchemy import text  # noqa: PLC0415
 
+        from qualify_api.creative.creations import paid_video_row_sql  # noqa: PLC0415
+
         with tenant_session(tenant_id) as session:
             rows = session.execute(
-                text("""
+                text(f"""
                 SELECT COALESCE(b.media->>'own_script', '') AS script
                 FROM content_drafts d
                 JOIN content_briefs b ON b.id = d.brief_id
@@ -792,7 +794,7 @@ class PostgresClipAvatarStore:
                   AND p.status NOT IN ('approved', 'staged', 'published', 'failed')
                   AND p.media_purged_at IS NULL AND d.media_purged_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM creation_charges c
-                                  WHERE c.draft_id = d.id AND c.videos > 0)
+                                  WHERE c.draft_id = d.id AND {paid_video_row_sql("c")})
             """),
                 {"brand": brand_id},
             ).all()
@@ -919,6 +921,8 @@ class PostgresClipAvatarStore:
         """Every key of `keys` the generator made for this business (its asset rows),
         with whether it is AI imagery and whether it is an avatar block. A key with
         several rows (versions) is AI when any of them is."""
+        from qualify_api.creative.creations import paid_video_row_sql  # noqa: PLC0415
+
         candidates = sorted({key for key in keys if is_generated_file(tenant_id, key)})
         if not candidates:
             return {}
@@ -927,7 +931,7 @@ class PostgresClipAvatarStore:
 
         with tenant_session(tenant_id) as session:
             rows = session.execute(
-                text("""
+                text(f"""
                 SELECT a.object_key, a.id AS asset_id, a.provider, a.model_id, a.media_type,
                        a.params->>'model_revision' AS model_revision,
                        a.params->>'duration_seconds' AS seconds,
@@ -943,7 +947,8 @@ class PostgresClipAvatarStore:
                        COALESCE((b.media->>'clip_avatar_block')::boolean, false) AS block,
                        -- any revision's row, as `pending_block_seconds`
                        EXISTS (SELECT 1 FROM creation_charges c
-                               WHERE c.draft_id = d.id AND c.videos > 0) AS charged,
+                               WHERE c.draft_id = d.id AND {paid_video_row_sql("c")}
+                       ) AS charged,
                        -- m-25129406: a «parte con IA» of a Clip (a part under a CLIP)
                        CASE WHEN pb.kind = 'clip' AND jsonb_typeof(b.media->'part') = 'object'
                             THEN b.media->'part' END AS ai_part,
