@@ -47,6 +47,42 @@ def orm_top_level_piece(model: Any = ContentDraft) -> ColumnElement[bool]:
     return and_(model.parent_draft_id.is_(None), model.try_key.is_(None))
 
 
+def unplayed_parts_sql(
+    where: str, *, brief: str = "up.brief_id", version: str = "up.active_version_id"
+) -> str:
+    """m-25389196: the ids of the «partes con IA» their Clip does not play — THE rule of
+    what is neither charged, finished at 1080p nor counted: no file of the part, of any of
+    its versions (480p, kept 1080p), is in the Clip's recipe nor in the video it shows.
+    Never a part without knowing: with no video file, a video row without its file, a Clip
+    video that records no stretches or a recipe with AI blocks still to assemble, it is
+    not listed. `where` narrows the parts (`uc` the part, `up` its Clip); `brief` and
+    `version`: the Clip's recipe and video version read. Set based, so inside another
+    query it runs once: `image_assets` has no index on `draft_id`."""
+    laid = "us.params->'local'->'segments'"
+    played = " OR ".join(
+        f"{stretches} @> jsonb_build_array(jsonb_build_object('key', {file}))"
+        for stretches in (laid, "upb.media->'segments'")
+        for file in (
+            "uf.object_key",
+            "uf.params->'draft'->>'part_final_key'",
+            "uf.params->'draft'->>'draft_object_key'",
+        )
+    )
+    return f"""SELECT uc.id FROM content_drafts uc
+        JOIN content_briefs ub ON ub.id = uc.brief_id
+          AND ub.kind = 'clip' AND jsonb_typeof(ub.media->'part') = 'object'
+        JOIN content_drafts up ON up.id = uc.parent_draft_id
+        JOIN content_briefs upb ON upb.id = {brief}
+        JOIN image_assets us ON us.draft_id = up.id AND us.media_type = 'video'
+          AND (us.version_id IS NULL OR us.version_id = {version})
+          AND jsonb_typeof({laid}) = 'array' AND {laid} <> '[]'::jsonb
+        JOIN image_assets uf ON uf.draft_id = uc.id AND uf.media_type = 'video'
+        WHERE ({where}) AND NOT upb.media->'segments'
+          @> jsonb_build_array(jsonb_build_object('kind', 'ai_part'))
+        GROUP BY uc.id
+        HAVING bool_and(uf.object_key IS NOT NULL AND NOT COALESCE({played}, false))"""
+
+
 def final_failed_piece(alias: str) -> str:
     """m-25406906: the SQL condition of an approved piece whose video final failed — the ONE
     rule behind Inicio's count and the list its notice opens. `alias` is the outer
@@ -54,7 +90,8 @@ def final_failed_piece(alias: str) -> str:
     piece and of its parts. Three cases: one of the piece's videos has a `failed` final; a
     Clip with AI children failed to be put together with them; or it still waits and one of
     those children (an approved, not removed, «parte con IA» or character scene) has a
-    `failed` final. A final half-made or never ordered does not count."""
+    `failed` final — never a part its Clip no longer plays (`unplayed_parts_sql`). A
+    final half-made or never ordered does not count."""
     d = alias
     # Nothing inside the subqueries names the outer row, so each runs once per query and
     # not once per piece: `image_assets` has no index on `draft_id`.
@@ -70,6 +107,7 @@ def final_failed_piece(alias: str) -> str:
                       JOIN content_briefs fb ON fb.id = fc.brief_id
                       JOIN image_assets fp ON fp.draft_id = fc.id
                       WHERE fc.status = 'approved' AND fc.part_removed_at IS NULL
+                        AND fc.id NOT IN ({unplayed_parts_sql("uc.status = 'approved'")})
                         AND (fb.kind = 'character_scene'
                           OR fb.kind = 'clip' AND fb.media->>'part' IS NOT NULL)
                         AND (fp.version_id IS NULL OR fp.version_id = fc.active_version_id)

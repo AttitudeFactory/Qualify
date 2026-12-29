@@ -90,7 +90,7 @@ from qualify_creative.schemas import (
 )
 from qualify_shared import observability
 from qualify_shared.db.session import tenant_session, tenant_unit_of_work
-from sqlalchemy import or_, select, text, update
+from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
@@ -187,7 +187,7 @@ from qualify_api.creative.media import (
     ai_generated_media,
     gallery_slide_is_paid,
 )
-from qualify_api.creative.pieces import orm_top_level_piece
+from qualify_api.creative.pieces import orm_top_level_piece, unplayed_parts_sql
 from qualify_api.creative.pipeline import (
     current_preparation,
     frozen_inputs,
@@ -942,12 +942,12 @@ class ContentRepository(Protocol):
         other media row."""
         ...
 
-    def every_video_of(
-        self, *, tenant_id: UUID, draft_id: UUID, version_id: UUID | None = None
-    ) -> tuple[ImageRecord, ...]:
-        """m-25389196: the draft's video rows of EVERY version (of `version_id` only when
-        given), whichever is active. Optional, read through `getattr`: without it no AI
-        part of a Clip is ever left out of an approval."""
+    def unplayed_parts(
+        self, *, tenant_id: UUID, clip_id: UUID, brief_id: UUID, version_id: UUID | None
+    ) -> frozenset[UUID]:
+        """m-25389196: the Clip's AI parts it does not play (`pieces.unplayed_parts_sql`),
+        with `brief_id` as its recipe and the video of `version_id` (None: the active one).
+        Optional, read through `getattr`: without it no part is left out."""
         ...
 
     def failed_attempt(
@@ -2293,17 +2293,19 @@ class PostgresContentRepository:
             )
             return tuple(_image_record(row) for row in rows)
 
-    def every_video_of(
-        self, *, tenant_id: UUID, draft_id: UUID, version_id: UUID | None = None
-    ) -> tuple[ImageRecord, ...]:
-        wanted = [orm.ImageAsset.draft_id == draft_id, orm.ImageAsset.media_type == "video"]
-        if version_id is not None:
-            wanted.append(
-                or_(orm.ImageAsset.version_id == version_id, orm.ImageAsset.version_id.is_(None))
-            )
+    def unplayed_parts(
+        self, *, tenant_id: UUID, clip_id: UUID, brief_id: UUID, version_id: UUID | None
+    ) -> frozenset[UUID]:
+        sql = unplayed_parts_sql(
+            "uc.parent_draft_id = :clip",
+            brief="CAST(:brief AS uuid)",
+            version="COALESCE(CAST(:version AS uuid), up.active_version_id)",
+        )
         with tenant_session(tenant_id) as session:
-            rows = session.scalars(select(orm.ImageAsset).where(*wanted).order_by(*_MEDIA_ORDER))
-            return tuple(_image_record(row) for row in rows)
+            rows = session.scalars(
+                text(sql), {"clip": clip_id, "brief": brief_id, "version": version_id}
+            )
+            return frozenset(rows)
 
     def get_variant(self, *, tenant_id: UUID, variant_id: UUID) -> VariantRecord | None:
         with tenant_session(tenant_id) as session:
@@ -6686,48 +6688,19 @@ class ContentService:
         children: tuple[Any, ...],
         version_id: UUID | None,
     ) -> tuple[Any, ...]:
-        """m-25389196: `children` without the AI parts whose video, in no version of the
-        part (its 480p files nor its kept 1080p), sounds in the Clip — neither in its
-        recipe nor in the video it shows. Such a part is not charged and gets no final.
-        Never left out without knowing: a part with no file yet, files or a shown video
-        that cannot be read, a recipe still with AI blocks to assemble — the part stays,
-        and `_clip_plays_children` refuses as before. Character scenes always stay."""
-        every = getattr(self._repo, "every_video_of", None)
-        if not callable(every) or not any(c.kind == "ai_part" for c in children):
+        """m-25389196: `children` without the AI parts the Clip does not play
+        (`pieces.unplayed_parts_sql`, the one rule). Character scenes always stay, and in
+        doubt a part stays: `_clip_plays_children` then refuses as before."""
+        unplayed = getattr(self._repo, "unplayed_parts", None)
+        if not callable(unplayed) or not any(c.kind == "ai_part" for c in children):
             return children
-        brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
-        if brief is None or any(s.ai_part_at is not None for s in brief.media.segments):
-            return children
-        if version_id is None:
-            shown = self._clip_video(tenant_id, record)
-        else:
-            videos = every(tenant_id=tenant_id, draft_id=record.id, version_id=version_id)
-            shown = min(videos, key=lambda m: m.position, default=None)
-        local = (shown.params or {}).get("local") if shown is not None else None
-        laid = local.get("segments") if isinstance(local, Mapping) else None
-        if not laid:
-            return children
-        from qualify_api.creative.clip_final import child_final_key, preview_key_of  # noqa: PLC0415
-
-        sounding = {s.key for s in brief.media.segments if s.kind == "video"}
-        sounding |= {str(entry.get("key")) for entry in laid if isinstance(entry, Mapping)}
-
-        def sounds_or_unknown(child: Any) -> bool:
-            assets = every(tenant_id=tenant_id, draft_id=child.id)
-            if not assets or any(not a.object_key for a in assets):
-                return True
-            return any(
-                key in sounding
-                for a in assets
-                for key in (
-                    a.object_key,
-                    child_final_key(a.params, a.object_key),
-                    preview_key_of(a),
-                    (draft_state(a.params) or {}).get("part_final_key"),
-                )
-            )
-
-        return tuple(c for c in children if c.kind != "ai_part" or sounds_or_unknown(c))
+        out = unplayed(
+            tenant_id=tenant_id,
+            clip_id=record.id,
+            brief_id=record.brief_id,
+            version_id=version_id,
+        )
+        return tuple(c for c in children if c.kind != "ai_part" or c.record.id not in out)
 
     def _clip_video(self, tenant_id: UUID, record: DraftRecord) -> ImageRecord | None:
         """The Clip's assembled video (its active version's)."""
