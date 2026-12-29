@@ -197,7 +197,8 @@ async def test_leaving_crear_drops_a_pending_price_and_says_it_once(
     state._price_pending = {"draft_id": str(PARENT), "before": "10"}
     clock.on_sleep = lambda: setattr(url, "path", "/drafts")
     first = await _drain(CreativeState.poll_generator.fn(_Proxy(state)))
-    assert str(first).count("KEPT 10") == 1 and state._price_pending == {}
+    assert sum("KEPT 10" in str(event) for event in first) == 1  # one toast
+    assert state._price_pending == {}
     url.path = "/create"
     assert CreativeState.resume_recovery_poll.fn(state) == CreativeState.poll_generator
     again = await _drain(CreativeState.poll_generator.fn(_Proxy(state)))
