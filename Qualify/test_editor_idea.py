@@ -518,7 +518,7 @@ def test_rules_rows_without_the_editor_open_step_2(monkeypatch: pytest.MonkeyPat
     state = CreativeState()
     state.choose_category("clip")
     state.brief_must_mention = "envío gratis"
-    state.go_to_view("3")
+    state.gen_step = 3  # the summary, as ?paso=N
     views = {row["label"]: row for row in state.gen_summary}
     assert views["Debe mencionar"]["index"] == "1"  # «Qué decir»
     state.edit_view(views["Debe mencionar"]["view"])

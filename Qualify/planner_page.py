@@ -1390,7 +1390,11 @@ def _tz_row(option) -> rx.Component:
             style=T.ONE_LINE,
         ),
         rx.spacer(),
-        rx.text("(" + option.offset_label + ")", size="1", color=T.TEXT_MUTED, flex_shrink="0"),
+        # a zone without a Spanish name is already named by its offset: said once
+        rx.cond(
+            option.city != option.offset_label,
+            rx.text("(" + option.offset_label + ")", size="1", color=T.TEXT_MUTED, flex_shrink="0"),
+        ),
         on_click=PlannerState.choose_tz(option.value),
         variant="ghost",
         color_scheme="gray",

@@ -23,6 +23,7 @@ from qualify_creative.queue_errors import FINAL_LEFT_BEHIND_MARK, FINAL_UNDERWAY
 from qualify_shared.db.session import tenant_session, tenant_unit_of_work
 from sqlalchemy import Engine, create_engine, event, text
 
+from qualify_api.creative import final_orders, final_retries, final_review
 from qualify_api.creative import media as media_module
 from qualify_api.creative import service as service_module
 from qualify_api.creative.draft_mode import draft_summary, final_retryable
@@ -38,6 +39,7 @@ from qualify_api.mail.final_summary import _new_videos
 from qualify_api.planner.models import CalendarEvent
 from qualify_api.planner.repository import PostgresPlannerRepository
 
+from . import test_approve_after_kept_version_db as kept_version
 from .test_approve_after_kept_version_db import (
     SECONDS,
     _approve,
@@ -799,10 +801,23 @@ def _overnight(world: World, draft: UUID) -> None:
     nightly_maintenance((world["tenant"],), now=noon)
 
 
+@pytest.fixture
+def night_log(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> pytest.LogCaptureFixture:
+    """The pass only logs what breaks. A migration run in this process (alembic's
+    `fileConfig`) disables the loggers that exist: without this, «no log» proves nothing."""
+    monkeypatch.setattr(final_review.logger, "disabled", False)
+    return caplog
+
+
 @pytest.mark.parametrize("other", [_promote, _overnight])
 @pytest.mark.parametrize("change", ["approve", "edit"])
 def test_the_calendar_and_the_night_pass_do_not_block_a_change(
-    monkeypatch: pytest.MonkeyPatch, change: str, other: Callable[[World, UUID], None]
+    monkeypatch: pytest.MonkeyPatch,
+    night_log: pytest.LogCaptureFixture,
+    change: str,
+    other: Callable[[World, UUID], None],
 ) -> None:
     world, draft, variant = _stuck(monkeypatch, _queued, approved=change == "edit")
     _run(
@@ -824,6 +839,192 @@ def test_the_calendar_and_the_night_pass_do_not_block_a_change(
             else:
                 _edit(world, variant)
         running.result(timeout=20)
+    assert "creative.night." not in night_log.text
+
+
+def _due_tonight(monkeypatch: pytest.MonkeyPatch, world: World, draft: UUID, variant: UUID) -> None:
+    """Waiting for approval again, each queued final's night window passed."""
+    from qualify_api.creative import parts
+
+    _approve(world, draft, variant)
+    with monkeypatch.context() as before:
+        before.setattr(parts, "withdraw_queued_finals", lambda *_, **__: ())
+        _edit(world, variant)
+    _run(
+        world,
+        "UPDATE creative_jobs SET lane='nightly', not_before='2020-01-01' "
+        "WHERE draft_id=:d AND kind='final'",
+        d=draft,
+    )
+
+
+def _two_due(monkeypatch: pytest.MonkeyPatch) -> tuple[World, list[UUID]]:
+    """Two pieces of one business due tonight, in the order the night pass takes them."""
+    world, draft, variant = _piece(monkeypatch)
+    with monkeypatch.context() as patch:
+        patch.setattr(kept_version, "_world", lambda _: world)
+        _, other, other_variant = _piece(monkeypatch)
+    pieces = sorted([(draft, variant), (other, other_variant)])
+    for piece, chosen in pieces:
+        _due_tonight(monkeypatch, world, piece, chosen)
+    world["variants"] = dict(pieces)
+    return world, [piece for piece, _ in pieces]
+
+
+def _lane(world: World, draft: UUID) -> str:
+    return _rows(
+        world["tenant"], "SELECT lane FROM creative_jobs WHERE id=:d", d=_job_ids(world, draft)[0]
+    )[0][0]
+
+
+def _night(world: World) -> int:
+    noon = datetime.now(UTC).replace(hour=17)  # in Colombia
+    return nightly_maintenance((world["tenant"],), now=noon)
+
+
+@pytest.mark.parametrize("change", ["approve", "discard"])
+def test_the_night_pass_holds_one_piece_at_a_time(
+    monkeypatch: pytest.MonkeyPatch, night_log: pytest.LogCaptureFixture, change: str
+) -> None:
+    """While the pass waits for the second piece, the first one is free."""
+    world, (first, second) = _two_due(monkeypatch)
+
+    def act() -> None:
+        if change == "approve":
+            _approve(world, first, world["variants"][first])
+        else:
+            _discard(world, first)
+
+    with ThreadPoolExecutor(2) as pool:
+        with tenant_session(world["tenant"]) as holder:  # not a unit: `act` has its own
+            holder.execute(
+                text("SELECT 1 FROM content_drafts WHERE id=:d FOR UPDATE"), {"d": second}
+            )
+            night = pool.submit(_night, world)
+            limit = time.monotonic() + 10
+            while _lane(world, first) != "immediate":  # committed, the second still held
+                assert time.monotonic() < limit, "the first piece was not let go"
+                time.sleep(0.05)
+            pool.submit(act).result(timeout=10)
+            assert not night.done()
+        assert night.result(timeout=20) == 2
+    assert (_lane(world, first), _lane(world, second)) == ("immediate", "immediate")
+    assert "creative.night." not in night_log.text
+
+
+@pytest.mark.parametrize("breaks", [False, True], ids=["both", "neither"])
+def test_the_two_videos_of_a_gallery_are_promoted_together(
+    monkeypatch: pytest.MonkeyPatch, night_log: pytest.LogCaptureFixture, breaks: bool
+) -> None:
+    world, draft, variant = _piece(monkeypatch, videos=2)
+    _due_tonight(monkeypatch, world, draft, variant)
+
+    def finals() -> list[tuple[Any, ...]]:
+        return _rows(
+            world["tenant"],
+            "SELECT j.lane, a.params->'draft' FROM creative_jobs j JOIN image_assets a "
+            "ON a.draft_id=j.draft_id AND a.position=j.position "
+            "WHERE j.draft_id=:d AND j.kind='final' ORDER BY j.position",
+            d=draft,
+        )
+
+    before = finals()
+    assert [lane for lane, _ in before] == ["nightly", "nightly"]
+    if breaks:  # on the second video, with the first one already written
+        real, read = final_review.draft_state, []
+
+        def second_breaks(params: Any) -> Any:
+            read.append(params)
+            if len(read) == 2:
+                raise RuntimeError("broken")
+            return real(params)
+
+        monkeypatch.setattr(final_review, "draft_state", second_breaks)
+    assert _night(world) == (0 if breaks else 2)
+    if breaks:
+        assert finals() == before
+        assert "error_type=RuntimeError at=final_review.py:" in night_log.text
+    else:
+        assert [lane for lane, _ in finals()] == ["immediate", "immediate"]
+        assert "creative.night." not in night_log.text
+
+
+def test_a_piece_that_breaks_leaves_the_others_to_the_night_pass(
+    monkeypatch: pytest.MonkeyPatch, night_log: pytest.LogCaptureFixture
+) -> None:
+    world, (first, second) = _two_due(monkeypatch)
+    real = final_orders.lock_piece
+
+    def breaks(session: Any, draft_id: UUID) -> Any:
+        if draft_id == first:
+            raise RuntimeError("broken")
+        return real(session, draft_id)
+
+    monkeypatch.setattr(final_orders, "lock_piece", breaks)
+    assert _night(world) == 1
+    assert (_lane(world, first), _lane(world, second)) == ("nightly", "immediate")
+    assert f"draft_id={first} error_type=RuntimeError at=final_review.py:" in night_log.text
+
+
+def test_a_retry_that_breaks_leaves_the_others_and_the_next_business(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failed(world: World, draft: UUID) -> None:
+        _job(world, draft, "failed")
+        _run(
+            world,
+            "UPDATE content_drafts SET status='approved', approved_revision=revision WHERE id=:d",
+            d=draft,
+        )
+        _set_block(world, _assets(world, draft)[0], status="failed", final_origin="approval")
+
+    world, pieces = _two_due(monkeypatch)
+    for piece in pieces:
+        failed(world, piece)
+    following, draft, variant = _piece(monkeypatch)
+    _approve(following, draft, variant)
+    failed(following, draft)
+    asked: list[UUID] = []
+
+    def retry(*, draft_id: UUID, **_: Any) -> str:
+        asked.append(draft_id)
+        if len(asked) == 1:
+            raise RuntimeError("broken")
+        return "created"
+
+    monkeypatch.setattr(final_retries, "retry_final_asset", retry)
+    assert nightly_maintenance((world["tenant"], following["tenant"])) == 2
+    assert asked == [*pieces, draft]
+
+
+@pytest.mark.parametrize("moved", ["not_before='2999-01-01'", "status='cancelled'"])
+def test_a_job_changed_after_the_night_pass_listed_it_is_left_alone(
+    monkeypatch: pytest.MonkeyPatch, night_log: pytest.LogCaptureFixture, moved: str
+) -> None:
+    world, (first, second) = _two_due(monkeypatch)
+    real = final_orders.lock_piece
+    before = _block(world, first)
+
+    def late(session: Any, draft_id: UUID) -> Any:
+        if draft_id == first:  # listed already, not locked yet
+            with tenant_session(world["tenant"], independent=True) as other:
+                other.execute(
+                    text(f"UPDATE creative_jobs SET {moved} WHERE id=:j"),
+                    {"j": _job_ids(world, first)[0]},
+                )
+        return real(session, draft_id)
+
+    monkeypatch.setattr(final_orders, "lock_piece", late)
+    assert _night(world) == 1
+    assert (_lane(world, first), _lane(world, second)) == ("nightly", "immediate")
+    assert _block(world, first) == before
+    # the change was made and nothing broke: the pass left the job by its own condition
+    assert "creative.night." not in night_log.text
+    assert _rows(
+        world["tenant"],
+        f"SELECT count(*) FROM creative_jobs WHERE id=:d AND {moved}",
+        d=_job_ids(world, first)[0],
+    ) == [(1,)]
 
 
 def _two_dates(world: World, draft: UUID) -> list[UUID]:

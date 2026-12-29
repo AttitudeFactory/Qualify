@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import reflex as rx
 from qualify_creative.ad_destination import AD_CTA_LABELS
+from reflex.utils.imports import ImportVar
+from reflex.vars import VarData
 
 from . import clip_avatar_vm, clip_text_ai_vm, contact_sheet_vm
 from .campaign_provider import COLOR_LABELS, NO_CAMPAIGN
@@ -126,6 +128,7 @@ from .ui import (
     page_body,
     page_header,
     progress_panel,
+    retry_callout,
     signal_pill,
     skeleton_rows,
     soon_badge,
@@ -2554,13 +2557,37 @@ def draft_assistant() -> rx.Component:
     )
 
 
+#: m-25434909: `/drafts/[draft_id]` as the browser has it, written as `detail_for` is
+#: (32 hex digits), or "-" for no id at all (junk, the prerender).
+_ROUTE_PIECE: rx.Var[str] = rx.Var(
+    _js_expr=(
+        '((String(draftRoute["draft_id"] ?? "").toLowerCase()'
+        '.replace(/urn:|uuid:|[{}-]/g, "").match(/^[0-9a-f]{32}$/) ?? ["-"])[0])'
+    ),
+    _var_data=VarData(
+        imports={"react-router": ImportVar(tag="useParams")},
+        hooks={"const draftRoute = useParams();": None},
+    ),
+).to(str)
+
+
+def _detail_behind() -> rx.Var[bool]:
+    """What the page's vars hold was not read for the address on the browser."""
+    return CreativeState.detail_for != _ROUTE_PIECE
+
+
+def _detail_reading() -> rx.Var[bool]:
+    """The page has nothing of its own address to draw yet."""
+    return CreativeState.detail_loading | _detail_behind()
+
+
 def _assist_shown() -> rx.Var[bool]:
     """Panel and toggle only while the owner edits a generated piece; elsewhere there is no
     help to give (§11.12-h)."""
     return (
         CreativeState.edit_mode
         & CreativeState.draft
-        & ~CreativeState.detail_loading
+        & ~_detail_reading()
         & ~CreativeState.draft.is_own_media
         & ~_is_parts_parent()
         # no editor on screen while it is made, or when it failed with nothing to review
@@ -3511,13 +3538,13 @@ def _decision_buttons() -> rx.Component:
 def _decision_foot() -> rx.Component:
     """The decision's buttons, always in view: mounted while a single piece waits for a
     decision and nothing is being edited (§11.12-h: the edit bar wins). Not after a failed
-    read: the page still holds the previous piece, and the buttons act on the address's."""
+    read: what the page holds of this piece may be out of date."""
     from .clip_made_edit_view import editing_open, redo_open  # noqa: PLC0415
 
     draft = CreativeState.draft
     read_failed = (CreativeState.detail_error != "") & ~CreativeState.poll_timed_out
     return rx.cond(
-        ~CreativeState.detail_loading & ~read_failed,
+        ~_detail_reading() & ~read_failed,
         rx.cond(
             CreativeState.draft & ~_is_parts_parent(),
             rx.cond(
@@ -3768,9 +3795,9 @@ def _is_parts_parent() -> rx.Var[bool]:
 
 
 def _parts_parent_stale() -> rx.Var[bool]:
-    """The open draft is a video by parts but the page's last read failed — another
-    business's id, a junk id, no session or a database error: `load_draft` keeps the
-    previous `draft` and says why in `detail_error`. Nothing of that video is shown
+    """The open draft is a video by parts and reading it again failed: `load_draft` keeps
+    that same piece's `draft` (another one's is dropped, m-25434909) and says why in
+    `detail_error`. Nothing of that video is shown
     then — not its parts (they would poll for a video this URL is not), not its wait
     and queue (whose «Cancelar» would act on it), not its badges. `detail_error` is
     only ever set by those reads and by the drafting poll's timeout; the timeout is the
@@ -3993,6 +4020,19 @@ def _parts_parent_detail() -> rx.Component:
     )
 
 
+def _detail_error() -> rx.Component:
+    """Why the piece was not read, with its way out when there is one (m-25434909)."""
+    return rx.cond(
+        CreativeState.detail_way_out != "",
+        retry_callout(
+            CreativeState.detail_error,
+            CreativeState.retry_draft,
+            session_lost=CreativeState.detail_way_out == "login",
+        ),
+        _error_callout(CreativeState.detail_error),
+    )
+
+
 def draft_detail_index() -> rx.Component:
     """«Revisar publicación» (`/drafts/<id>`): a single piece's review, or — for a video
     by parts' parent (m-25016656) — its parts and «Tu video completo», as right after
@@ -4010,7 +4050,7 @@ def draft_detail_index() -> rx.Component:
         _padded(
             rx.hstack(
                 rx.cond(
-                    ~CreativeState.detail_loading,
+                    ~_detail_reading(),
                     rx.cond(
                         CreativeState.draft & ~_parts_parent_stale(),
                         rx.badge(
@@ -4023,7 +4063,7 @@ def draft_detail_index() -> rx.Component:
                 ),
                 rx.spacer(),
                 rx.cond(
-                    CreativeState.detail_loading,
+                    _detail_reading(),
                     rx.fragment(),
                     rx.cond(
                         CreativeState.draft & ~_parts_parent_stale(),
@@ -4033,17 +4073,19 @@ def draft_detail_index() -> rx.Component:
                 width="100%",
                 align="center",
             ),
-            rx.cond(CreativeState.detail_error != "", _error_callout(CreativeState.detail_error)),
             rx.cond(
-                CreativeState.action_error != "",
+                (CreativeState.detail_error != "") & ~_detail_behind(),
+                _detail_error(),
+            ),
+            rx.cond(
+                (CreativeState.action_error != "") & ~_detail_behind(),
                 # m-25381945: a failed action moves the focus here; `role="alert"` stays
                 # for when the focus is left in a field
                 callout(CreativeState.action_error, "error", id=ACTION_ERROR_ID, tab_index=-1),
             ),
             rx.cond(
                 # no piece and no error: the server has not answered, or `load_draft` not begun
-                CreativeState.detail_loading
-                | (~CreativeState.draft & (CreativeState.detail_error == "")),
+                _detail_reading() | (~CreativeState.draft & (CreativeState.detail_error == "")),
                 skeleton_rows(1, height="18rem", radius=T.RADIUS_CARD),
                 rx.cond(
                     CreativeState.draft,

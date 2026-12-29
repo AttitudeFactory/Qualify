@@ -150,11 +150,15 @@ def switch_script(pass_value: str) -> str:
     """The browser half of step 2: forget this tab's Reflex token, then a full
     navigation (`replace`: «atrás» does not return to the abandoned state's page) to
     `/cambiar` with the pass in the fragment. Values are JSON-encoded, never pasted.
-    The close guards go first: «quedarse» would leave this tab without its token."""
+    The close guards go first: «quedarse» would leave this tab without its token.
+    On a phone the choice is made in the open «Más» menu, which has its own history entry:
+    the whole of it waits until that entry is gone (`ui/drawer_history.py`), so `replace`
+    takes the place of the screen. Until then the tab keeps its token and its guards."""
     target = json.dumps(f"{SWITCH_ROUTE}#{PASS_PARAM}={pass_value}")
     return (
-        f"{disarm_all_script()} {_forget_token('window.sessionStorage')} "
-        f"window.location.replace({target});"
+        f"(() => {{ const go = () => {{ {disarm_all_script()} "
+        f"{_forget_token('window.sessionStorage')} window.location.replace({target}); }};"
+        " if (window.__qAfterMenu) window.__qAfterMenu(go); else go(); })();"
     )
 
 

@@ -363,3 +363,26 @@ def test_no_account_shows_the_way_to_tus_redes_outside_the_fold() -> None:
     where = inspect.getsource(planner_drawer._where_line)
     assert '"Ir a Tus redes"' in where and 'href="/connections"' in where
     assert "No hay cuentas activas" not in inspect.getsource(planner_drawer._more_options)
+
+
+def test_the_legend_fold_is_closed_at_each_opening_and_closing() -> None:
+    state = _state()
+    state.open_assign_blank()
+    assert not state.legend_open
+    state.toggle_legend()
+    assert state.legend_open
+    state.close_form()
+    assert not state.legend_open
+    state.legend_open = True
+    state.open_assign_blank()
+    assert not state.legend_open
+    state.toggle_legend()
+    state.toggle_legend()
+    assert not state.legend_open
+
+
+def test_the_legend_fold_sits_between_the_header_and_the_grid() -> None:
+    step = inspect.getsource(planner_drawer._step_grid)
+    header = step.index("q-content-head")
+    fold = step.index("more_options(")
+    assert header < fold < step.index('class_name="q-tile-grid"')
