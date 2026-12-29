@@ -4,11 +4,17 @@ boots), and only once per page load, so every screen is opened with a page load 
 
 from __future__ import annotations
 
+import os
 import re
 
 import pytest
 
 from .conftest import expect
+
+pytestmark = pytest.mark.skipif(
+    bool(os.environ.get("QUALIFY_E2E_BASE_URL")),
+    reason="a production build logs no nesting errors: only the harness's own app proves this",
+)
 
 _NESTING = re.compile(r"cannot be a descendant of|cannot contain a nested")
 _WIDTHS = pytest.mark.parametrize("width", [360, 1280])
