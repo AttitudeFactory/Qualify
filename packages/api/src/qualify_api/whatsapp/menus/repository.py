@@ -46,12 +46,15 @@ Invariants that live HERE because they are properties of the write itself:
   archived menu is invisible to every other call here — `get_menu` and `list_menus` skip
   it and the writes raise `MenuNotFound` — and `ck_wa_menu_archived_unpublished` keeps it
   from ever being the number's live menu, so the webhook loader never selects it. Its
-  versions and the chats that used them stay (provenance).
+  versions and the chats that used them stay (provenance); its map positions go.
+- **Map positions are not part of the menu (m-25434838; migration 0218).** Where the owner
+  put each step lives in its own table: the three `*_step_positions` calls never write
+  `whatsapp_menus` (not even `updated_at`) nor a version.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -60,17 +63,30 @@ from uuid import UUID, uuid4
 from pydantic import ValidationError
 from qualify_shared.db.session import tenant_session
 from qualify_shared.db.webhook import webhook_worker_session
-from sqlalchemy import Select, select, update
+from sqlalchemy import Select, delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
 
 from qualify_api.tenancy.acting import require_acting_member
 from qualify_api.whatsapp.flows import find_order_flow
 from qualify_api.whatsapp.menus.engine import ENGINE_VERSION
-from qualify_api.whatsapp.menus.schema import MenuDefinition
-from qualify_api.whatsapp.models import WhatsAppMenu, WhatsAppMenuVersion
+from qualify_api.whatsapp.menus.schema import _NODE_ID_RE, MenuDefinition
+from qualify_api.whatsapp.models import (
+    WhatsAppMenu,
+    WhatsAppMenuStepPosition,
+    WhatsAppMenuVersion,
+)
 
 # What the WA-07 handler takes as `menu_loader`: the live definition of a number and the
 # version id to record on the thread, or None (no menu, nothing published, or paused).
 MenuLoader = Callable[[UUID], "tuple[MenuDefinition, UUID] | None"]
+
+#: Step id -> (x, y) on the menu map.
+StepPositions = dict[str, tuple[int, int]]
+# A definition has no maximum number of steps; the biggest menus the map is designed for
+# have 60 (`docs/design-system-mapa-menu.md`).
+MAX_STEP_POSITIONS = 500
+MAX_STEP_COORDINATE = 100_000
 
 
 class MenuNotFound(LookupError):
@@ -105,6 +121,11 @@ class MenuNeedsOrderFlow(Exception):
 class MenuIsAnswering(Exception):
     """The menu is the number's live one (published and not paused): it cannot be
     archived until the owner pauses it — «Para eliminarlo, primero páusalo.»"""
+
+
+class InvalidStepPositions(ValueError):
+    """A position that is not two integers within `MAX_STEP_COORDINATE`, or more than
+    `MAX_STEP_POSITIONS` steps in one save. Nothing is written."""
 
 
 @dataclass(frozen=True)
@@ -146,6 +167,30 @@ def coerce_definition(definition: MenuDefinition | Mapping[str, Any]) -> MenuDef
     if isinstance(definition, MenuDefinition):
         return definition
     return MenuDefinition.model_validate(dict(definition))
+
+
+def accepted_positions(
+    positions: Mapping[str, tuple[int, int]], step_ids: Collection[str]
+) -> StepPositions:
+    """The positions to store, or `InvalidStepPositions`. A step outside `step_ids` is
+    skipped, not refused: it was removed while it was being dropped (or before «Deshacer»),
+    and refusing would lose the other steps of the same batch."""
+    known = {
+        step_id: value
+        for step_id, value in positions.items()
+        if step_id in step_ids and _NODE_ID_RE.fullmatch(step_id)
+    }
+    if len(known) > MAX_STEP_POSITIONS:
+        raise InvalidStepPositions(f"{len(known)} steps, at most {MAX_STEP_POSITIONS}")
+    for step_id, value in known.items():
+        # `type`, not `isinstance`: a bool is an int. The browser sends lists, hence both.
+        if (
+            not isinstance(value, tuple | list)
+            or len(value) != 2
+            or any(type(n) is not int or abs(n) > MAX_STEP_COORDINATE for n in value)
+        ):
+            raise InvalidStepPositions(f"step {step_id!r}: not a valid position")
+    return {step_id: (value[0], value[1]) for step_id, value in known.items()}
 
 
 class MenuRepository(Protocol):
@@ -194,6 +239,19 @@ class MenuRepository(Protocol):
         self, *, tenant_id: UUID, menu_id: UUID, now: datetime | None = None
     ) -> MenuRecord: ...
 
+    def step_positions(self, *, tenant_id: UUID, menu_id: UUID) -> StepPositions: ...
+
+    def save_step_positions(
+        self,
+        *,
+        tenant_id: UUID,
+        menu_id: UUID,
+        positions: Mapping[str, tuple[int, int]],
+        step_ids: Collection[str],
+    ) -> StepPositions: ...
+
+    def clear_step_positions(self, *, tenant_id: UUID, menu_id: UUID) -> StepPositions: ...
+
     def load_published_menu_for_phone(
         self, phone_number_row_id: UUID
     ) -> tuple[MenuDefinition, UUID] | None: ...
@@ -216,6 +274,7 @@ class MemoryMenuRepository:
         self._order_flow = order_flow or (lambda _phone_row_id: False)
         self._menus: dict[UUID, MenuRecord] = {}
         self._versions: dict[UUID, MenuVersionRecord] = {}
+        self._positions: dict[UUID, StepPositions] = {}
 
     def create_menu(
         self,
@@ -374,7 +433,29 @@ class MemoryMenuRepository:
         at = _now(now)
         updated = replace(menu, archived_at=at, published_version_id=None, updated_at=at)
         self._menus[menu.id] = updated
+        self._positions.pop(menu_id, None)
         return updated
+
+    def step_positions(self, *, tenant_id: UUID, menu_id: UUID) -> StepPositions:
+        self._require(tenant_id, menu_id)
+        return dict(self._positions.get(menu_id, {}))
+
+    def save_step_positions(
+        self,
+        *,
+        tenant_id: UUID,
+        menu_id: UUID,
+        positions: Mapping[str, tuple[int, int]],
+        step_ids: Collection[str],
+    ) -> StepPositions:
+        accepted = accepted_positions(positions, step_ids)
+        self._require(tenant_id, menu_id)
+        self._positions.setdefault(menu_id, {}).update(accepted)
+        return accepted
+
+    def clear_step_positions(self, *, tenant_id: UUID, menu_id: UUID) -> StepPositions:
+        self._require(tenant_id, menu_id)
+        return self._positions.pop(menu_id, {})
 
     def load_published_menu_for_phone(
         self, phone_number_row_id: UUID
@@ -414,6 +495,14 @@ def _live_menu(menu_id: UUID) -> Select[tuple[WhatsAppMenu]]:
     return select(WhatsAppMenu).where(
         WhatsAppMenu.id == menu_id, WhatsAppMenu.archived_at.is_(None)
     )
+
+
+def _hold_live_menu(session: Session, menu_id: UUID) -> None:
+    """`MenuNotFound` unless the menu is live, and keep it live until the commit: `FOR KEY
+    SHARE` waits for an «Eliminar» in progress without changing the row."""
+    held = _live_menu(menu_id).with_for_update(read=True, key_share=True)
+    if session.scalars(held).one_or_none() is None:
+        raise MenuNotFound(str(menu_id))
 
 
 def _version_record(row: WhatsAppMenuVersion) -> MenuVersionRecord:
@@ -663,9 +752,79 @@ class PostgresMenuRepository:
             menu.archived_at = at
             menu.published_version_id = None
             menu.updated_at = at
+            # The row stays, so the database's cascade does not remove these (0218).
+            session.execute(
+                delete(WhatsAppMenuStepPosition).where(WhatsAppMenuStepPosition.menu_id == menu_id)
+            )
             session.flush()
             session.refresh(menu)
             return _menu_record(menu)
+
+    def step_positions(self, *, tenant_id: UUID, menu_id: UUID) -> StepPositions:
+        """Every step of the menu a person placed, for all its versions. It may name steps
+        the draft no longer has: the reader ignores those."""
+        with tenant_session(tenant_id) as session:
+            if session.scalars(_live_menu(menu_id)).one_or_none() is None:
+                raise MenuNotFound(str(menu_id))
+            rows = session.execute(
+                select(
+                    WhatsAppMenuStepPosition.step_id,
+                    WhatsAppMenuStepPosition.x,
+                    WhatsAppMenuStepPosition.y,
+                ).where(WhatsAppMenuStepPosition.menu_id == menu_id)
+            )
+            return {step_id: (x, y) for step_id, x, y in rows}
+
+    def save_step_positions(
+        self,
+        *,
+        tenant_id: UUID,
+        menu_id: UUID,
+        positions: Mapping[str, tuple[int, int]],
+        step_ids: Collection[str],
+    ) -> StepPositions:
+        """Remember where the person dropped these steps; the other steps' rows stay as
+        they are and the last write of each step wins. `step_ids` are the steps of the draft
+        on screen, saved or not. Returns what was stored (see `accepted_positions`)."""
+        accepted = accepted_positions(positions, step_ids)
+        with tenant_session(tenant_id) as session:
+            _hold_live_menu(session, menu_id)
+            if not accepted:
+                return {}
+            statement = insert(WhatsAppMenuStepPosition).values(
+                # Sorted: two tabs saving the same steps never lock them in opposite order.
+                [
+                    {"menu_id": menu_id, "step_id": step_id, "tenant_id": tenant_id, "x": x, "y": y}
+                    for step_id, (x, y) in sorted(accepted.items())
+                ]
+            )
+            session.execute(
+                statement.on_conflict_do_update(
+                    index_elements=["menu_id", "step_id"],
+                    set_={
+                        "x": statement.excluded.x,
+                        "y": statement.excluded.y,
+                        "updated_at": func.now(),
+                    },
+                )
+            )
+        return accepted
+
+    def clear_step_positions(self, *, tenant_id: UUID, menu_id: UUID) -> StepPositions:
+        """«Ordenar automáticamente»: forget every position of the menu and return them, so
+        «Deshacer» can hand them back to `save_step_positions`."""
+        with tenant_session(tenant_id) as session:
+            _hold_live_menu(session, menu_id)
+            rows = session.execute(
+                delete(WhatsAppMenuStepPosition)
+                .where(WhatsAppMenuStepPosition.menu_id == menu_id)
+                .returning(
+                    WhatsAppMenuStepPosition.step_id,
+                    WhatsAppMenuStepPosition.x,
+                    WhatsAppMenuStepPosition.y,
+                )
+            )
+            return {step_id: (x, y) for step_id, x, y in rows}
 
     def load_published_menu_for_phone(
         self, phone_number_row_id: UUID
@@ -674,6 +833,9 @@ class PostgresMenuRepository:
 
 
 __all__ = [
+    "MAX_STEP_COORDINATE",
+    "MAX_STEP_POSITIONS",
+    "InvalidStepPositions",
     "MemoryMenuRepository",
     "MenuIsAnswering",
     "MenuLoader",
@@ -683,6 +845,8 @@ __all__ = [
     "MenuVersionNotFound",
     "MenuVersionRecord",
     "PostgresMenuRepository",
+    "StepPositions",
+    "accepted_positions",
     "coerce_definition",
     "load_menu_version",
     "load_published_menu_for_phone",

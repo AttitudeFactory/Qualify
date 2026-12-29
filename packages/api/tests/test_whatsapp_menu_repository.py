@@ -12,6 +12,9 @@ import pytest
 from pydantic import ValidationError
 
 from qualify_api.whatsapp.menus import (
+    MAX_STEP_COORDINATE,
+    MAX_STEP_POSITIONS,
+    InvalidStepPositions,
     MemoryMenuRepository,
     MenuIsAnswering,
     MenuNotFound,
@@ -276,3 +279,83 @@ def test_a_save_over_an_unseen_version_is_refused_and_writes_nothing(
     assert save(mine, conflict.value.latest).version == 3
     with pytest.raises(MenuNotFound):  # another business learns nothing, not even a number
         repo.save_version(tenant_id=uuid4(), menu_id=menu.id, definition=mine, expected_latest=0)
+
+
+# --- where the owner put each step (m-25434838) -------------------------------------------
+
+
+def test_step_positions_are_saved_by_batch_and_cleared_with_what_undo_needs(
+    repo: MemoryMenuRepository,
+) -> None:
+    menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="Principal")
+    here = {"tenant_id": TENANT, "menu_id": menu.id}
+    steps = {"hi", "bye"}
+    assert repo.step_positions(**here) == {}
+    repo.save_step_positions(**here, positions={"hi": (1, 2), "bye": (3, 4)}, step_ids=steps)
+    # A step the draft no longer has is skipped; the rest of the batch is stored.
+    saved = repo.save_step_positions(
+        **here, positions={"hi": (-5, 0), "gone": (9, 9)}, step_ids=steps
+    )
+    assert saved == {"hi": (-5, 0)}
+    assert repo.step_positions(**here) == {"hi": (-5, 0), "bye": (3, 4)}
+
+    removed = repo.clear_step_positions(**here)
+    assert repo.step_positions(**here) == {}
+    repo.save_step_positions(**here, positions=removed, step_ids=steps)
+    assert repo.step_positions(**here) == {"hi": (-5, 0), "bye": (3, 4)}
+    assert repo.get_menu(**here) == menu
+
+    repo.archive_menu(**here)
+    assert repo._positions == {}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        (True, 0),
+        (0, float("nan")),
+        (1.0, 2),
+        ("1", "2"),
+        "12",
+        (1,),
+        (1, 2, 3),
+        None,
+        {"x": 1, "y": 2},
+        (MAX_STEP_COORDINATE + 1, 0),
+        (0, -MAX_STEP_COORDINATE - 1),
+    ],
+)
+def test_a_bad_position_refuses_the_whole_batch(repo: MemoryMenuRepository, value: object) -> None:
+    menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="Principal")
+    here = {"tenant_id": TENANT, "menu_id": menu.id}
+    with pytest.raises(InvalidStepPositions):
+        repo.save_step_positions(
+            **here, positions={"hi": (0, 0), "bad": value}, step_ids={"hi", "bad"}
+        )
+    assert repo.step_positions(**here) == {}
+
+
+def test_the_number_of_steps_is_limited_after_dropping_the_unknown_ones(
+    repo: MemoryMenuRepository,
+) -> None:
+    menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="Principal")
+    here = {"tenant_id": TENANT, "menu_id": menu.id}
+    # A list, as the browser sends it, and the limits themselves are accepted.
+    many = {f"s{n}": [MAX_STEP_COORDINATE, -MAX_STEP_COORDINATE] for n in range(501)}
+    assert len(many) == MAX_STEP_POSITIONS + 1
+    with pytest.raises(InvalidStepPositions):
+        repo.save_step_positions(**here, positions=many, step_ids=set(many))
+    saved = repo.save_step_positions(**here, positions=many, step_ids=set(many) - {"s0"})
+    assert len(saved) == MAX_STEP_POSITIONS and saved["s1"] == (100_000, -100_000)
+
+
+def test_positions_of_an_unknown_or_foreign_menu_are_refused(repo: MemoryMenuRepository) -> None:
+    menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="Principal")
+    for tenant_id, menu_id in ((TENANT, uuid4()), (uuid4(), menu.id)):
+        where = {"tenant_id": tenant_id, "menu_id": menu_id}
+        with pytest.raises(MenuNotFound):
+            repo.step_positions(**where)
+        with pytest.raises(MenuNotFound):
+            repo.save_step_positions(**where, positions={}, step_ids=set())
+        with pytest.raises(MenuNotFound):
+            repo.clear_step_positions(**where)
