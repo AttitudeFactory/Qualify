@@ -120,6 +120,10 @@ FORM_SPARE: Final = (
     "Tienes otro formulario de pedido sin conectar. Con uno basta: puedes quitar este."
 )
 CONNECT_NEEDS_STEP: Final = "Para guardar, abre este paso y completa lo que falta."
+CONNECT_NEEDS_OTHER: Final = (
+    "Para conectarlo, primero corrige lo que falta en otra parte de tu menú."
+)
+START_MISSING: Final = "Falta elegir con qué paso empieza tu menú. Elígelo en Entrada."
 FORM_MISSING: Final = (
     "Todavía no tienes tu formulario de pedido, así que el menú no se puede publicar con este paso."
 )
@@ -520,6 +524,8 @@ def step_lines(form: MenuForm, route: MenuRoute) -> list[StepLines]:
     connectable = not _has_form_door(form, route, kinds)
     form_taken = False
     entry_targets = referenced_node_ids(replace(form, nodes=[]))  # once: runs per keystroke
+    # Without a start step nothing is reached, so no step can be called unused or removed.
+    start_missing = route.entries[0].broken
     out: list[StepLines] = []
     for node in form.nodes:
         step = route.steps.get(node.node_id.strip())
@@ -544,12 +550,13 @@ def step_lines(form: MenuForm, route: MenuRoute) -> list[StepLines]:
         exit_notes = (
             f"{e.label}: {e.note}" if e.label.strip() else e.note for e in step.exits if e.note
         )
-        loose_form = connectable and step.is_loose and node.kind == KIND_FLOW
+        is_loose = step.is_loose and not start_missing
+        loose_form = connectable and is_loose and node.kind == KIND_FLOW
         first_form = loose_form and not form_taken
         form_taken = form_taken or loose_form
         led_to = any(i != step.node_id for i in step.from_steps)
-        unused = step.is_loose and not first_form and led_to
-        can_remove = step.is_loose and not led_to and step.node_id not in entry_targets
+        unused = is_loose and not first_form and led_to
+        can_remove = is_loose and not led_to and step.node_id not in entry_targets
         comes_from = _names(COMES_FROM, [*_sources(step.from_entries, full=False), *before])
         out.append(
             StepLines(
@@ -564,7 +571,7 @@ def step_lines(form: MenuForm, route: MenuRoute) -> list[StepLines]:
                 notes=list(dict.fromkeys([*step.notes, *exit_notes, *entry_notes])),
                 kind_line=_kind_line(node, step.ending),
                 unused_note=UNUSED_STEP if unused else "",
-                is_loose=step.is_loose,
+                is_loose=is_loose,
                 is_unused=unused,
                 is_loose_form=first_form,
                 is_spare_form=loose_form and not first_form and can_remove,

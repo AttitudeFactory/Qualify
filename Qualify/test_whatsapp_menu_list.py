@@ -4,6 +4,7 @@ Graph: the lines are built from the draft, and the provider calls are faked."""
 from __future__ import annotations
 
 import dataclasses
+import json
 from dataclasses import replace
 from typing import Any
 from uuid import uuid4
@@ -17,6 +18,7 @@ from . import whatsapp_menu_route as r
 from .test_whatsapp_menu_publish import V1, V2
 from .test_whatsapp_menu_route import END, _form, _node, _opt
 from .test_whatsapp_menu_upgrade import _detail, _fake, _menu, _save, _state, _to_review
+from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_upgrade_ui import loose_form_action
 from .whatsapp_menu_vm import (
     FLOW_STEP_ENDS,
@@ -31,6 +33,7 @@ from .whatsapp_menu_vm import (
     MenuForm,
     change_kind,
 )
+from .whatsapp_tab_menu import _loose_notice
 
 
 def _lines(form: MenuForm) -> list[r.StepLines]:
@@ -162,9 +165,49 @@ def test_a_loose_form_is_born_with_its_text_and_is_connected(
 
 def test_the_disabled_connect_button_says_where_to_fix_it() -> None:
     """The row has nothing in red, so its text sends the owner into the step."""
-    screen = str(loose_form_action())
+    screen = str(loose_form_action(WhatsAppMenuState.nodes[0].has_issue))
     off = screen[screen.index("error_count") :]
-    assert "disabled:true" in off and r.CONNECT_NEEDS_STEP in off
+    assert "disabled:true" in off
+    # this step's own issue sends the owner into it; any other one does not
+    assert off.index("has_issue") < off.index(r.CONNECT_NEEDS_STEP)
+    assert off.index(r.CONNECT_NEEDS_STEP) < off.index(_js(r.CONNECT_NEEDS_OTHER))
+
+
+def _js(text: str) -> str:
+    """`text` as a rendered component writes it: non-ASCII escaped."""
+    return json.dumps(text)[1:-1]
+
+
+def _tree(component: Any) -> Any:
+    yield component
+    for child in component.children:
+        yield from _tree(child)
+
+
+def test_a_published_spare_form_warns_about_old_messages_too() -> None:
+    index = WhatsAppMenuState.selected_node
+    screen = _loose_notice(WhatsAppMenuState.nodes[index], index)
+    spare, plain, old = map(_js, (r.FORM_SPARE, r.LOOSE_STEP, r.LOOSE_PUBLISHED))
+    texts = (str(c) for c in _tree(screen))
+    choice = min((t for t in texts if spare in t and plain in t), key=len)
+    # the warning sits beside the spare/plain choice, not inside one of its branches
+    assert old in str(screen) and old not in choice
+
+
+def test_without_a_start_step_nothing_is_called_loose_or_removable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(monkeypatch)
+    _add_loose(state, KIND_TEXT, "Abrimos a las 12.")
+    state.add_node(KIND_FLOW)
+    start = next(i for i, n in enumerate(state.nodes) if n.node_id == state.start_node)
+    state.remove_node(start)
+    assert state.unused_steps_notice == r.START_MISSING
+    for line in state.step_lines:
+        assert not (line.is_loose or line.is_unused or line.can_remove)
+        assert not (line.is_loose_form or line.is_spare_form or line.unused_note)
+        assert line.comes_from != r.UNUSED_ROW
+    assert not state.offers_order_form and not state.takes_order_form
 
 
 def test_a_form_an_entry_still_points_to_offers_no_action_that_does_nothing() -> None:

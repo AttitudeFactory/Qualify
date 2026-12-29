@@ -135,7 +135,13 @@ from .whatsapp_menu_provider import (
     suggest_text,
     user_id_for,
 )
-from .whatsapp_menu_route import StepLines, menu_route, step_lines, unused_notice
+from .whatsapp_menu_route import (
+    START_MISSING,
+    StepLines,
+    menu_route,
+    step_lines,
+    unused_notice,
+)
 from .whatsapp_menu_upgrade_state import OrderFormUpgrade, _focus
 from .whatsapp_menu_vm import (
     ANSWER_NAME_NEEDS_FIX,
@@ -869,6 +875,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
 
     @rx.var
     def unused_steps_notice(self) -> str:
+        if self.nodes and self.start_node not in self.node_ids:
+            return START_MISSING
         unused = [n.node_id for n, line in zip(self.nodes, self.step_lines) if line.is_unused]
         published = set(self.published_step_ids)
         return unused_notice(len(unused), published=not published.isdisjoint(unused))

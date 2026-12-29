@@ -13,7 +13,7 @@ from .ui import tokens as T
 from .ui.steps import step_progress
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_vm import OPEN_EDITOR
-from .whatsapp_menu_route import CONNECT_NEEDS_STEP
+from .whatsapp_menu_route import CONNECT_NEEDS_OTHER, CONNECT_NEEDS_STEP
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_upgrade_state import HEADING_ID
 from .whatsapp_menu_vm import CANCEL_BUTTON, SAVE_ONLY_BUTTON
@@ -55,13 +55,17 @@ def _connect_action() -> rx.Component:
     )
 
 
-def loose_form_action() -> rx.Component:
+def loose_form_action(step_has_issue: rx.Var[bool]) -> rx.Component:
     """On a form step nobody reaches, when the form is published (m-25434825)."""
     return rx.cond(
         S.error_count > 0,
         rx.vstack(
             _button(vm.OFFER_BUTTON, S.open_upgrade, variant="soft", disabled=True),
-            rx.text(CONNECT_NEEDS_STEP, size="1", color=T.TEXT_MUTED),
+            rx.text(
+                rx.cond(step_has_issue, CONNECT_NEEDS_STEP, CONNECT_NEEDS_OTHER),
+                size="1",
+                color=T.TEXT_MUTED,
+            ),
             spacing="1",
             align_items="start",
         ),

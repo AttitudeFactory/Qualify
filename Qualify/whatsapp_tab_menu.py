@@ -1592,7 +1592,7 @@ def _loose_notice(node: NodeForm, index: rx.Var[int]) -> rx.Component:
                 S.order_form_ready,
                 rx.vstack(
                     rx.text(LOOSE_FORM, size="1", color=T.TEXT_MUTED),
-                    loose_form_action(),
+                    loose_form_action(node.has_issue),
                     spacing="1",
                     align_items="start",
                 ),
@@ -1622,17 +1622,12 @@ def _loose_notice(node: NodeForm, index: rx.Var[int]) -> rx.Component:
             rx.cond(
                 S.step_lines[index].is_spare_form,
                 rx.text(FORM_SPARE, size="1", color=T.TEXT_MUTED),
-                rx.vstack(
-                    rx.text(LOOSE_STEP, size="1", color=T.TEXT_MUTED),
-                    rx.cond(
-                        S.step_lines[index].can_remove
-                        & S.published_step_ids.contains(node.node_id),
-                        rx.text(LOOSE_PUBLISHED, size="1", color=T.TEXT_MUTED),
-                        rx.fragment(),
-                    ),
-                    spacing="1",
-                    align_items="start",
-                ),
+                rx.text(LOOSE_STEP, size="1", color=T.TEXT_MUTED),
+            ),
+            rx.cond(
+                S.step_lines[index].can_remove & S.published_step_ids.contains(node.node_id),
+                rx.text(LOOSE_PUBLISHED, size="1", color=T.TEXT_MUTED),
+                rx.fragment(),
             ),
             rx.cond(
                 S.step_lines[index].can_remove,
