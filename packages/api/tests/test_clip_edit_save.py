@@ -170,7 +170,7 @@ def test_a_clip_that_cannot_be_edited_is_refused(media: dict[str, Any], code: st
     snap = _Snapshot(world)
     with pytest.raises(cap.ClipAiPartsRefused) as refused:
         _save(world, made.clip_id, segments)
-    assert refused.value.code == code
+    assert (refused.value.code, refused.value.owner_message) == (code, act.CANNOT_EDIT_TEXT)
     assert snap.same(world)
 
 

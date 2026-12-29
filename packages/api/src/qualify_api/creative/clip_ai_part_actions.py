@@ -233,12 +233,13 @@ STRETCH_NOT_OF_CLIP_TEXT = (
     "inténtalo de nuevo."
 )
 
-#: m-25389196: «Editar video» refusals (the texts Deivid approved, 2026-12-28).
+#: m-25389196: «Editar video» refusals (approved texts).
 SAVE_MOVED_TEXT = (
     "Tu video cambió mientras tanto, así que no guardamos estos cambios. "
     "Abre la versión nueva para editarla."
 )
 SAVE_FAILED_TEXT = "No pudimos guardar tus cambios. Siguen aquí: vuelve a intentarlo en un momento."
+CANNOT_EDIT_TEXT = "Este tipo de video no se puede editar."
 FILE_MISSING_TEXT = "Ya no encontramos {name}. Quita ese bloque para guardar tus cambios."
 ALL_FILES_MISSING_TEXT = "Ya no encontramos los archivos de este video, así que no se puede editar."
 
@@ -1099,9 +1100,9 @@ class ClipAiPartActions(ClipAiPartsService):
             with tenant_session(tenant_id) as session:
                 refuse_if_parent_purged(session, clip_id)
         if current.media.character_scenes:
-            raise ClipAiPartsRefused("character_scenes", SAVE_FAILED_TEXT)
+            raise ClipAiPartsRefused("character_scenes", CANNOT_EDIT_TEXT)
         if not is_local_recipe(current):
-            raise ClipAiPartsRefused("not_local", SAVE_FAILED_TEXT)
+            raise ClipAiPartsRefused("not_local", CANNOT_EDIT_TEXT)
         if ai_part_blocks(tuple(segments)):
             raise ClipAiPartsRefused("ai_part_added", AI_PART_ADDED_TEXT)
         keys = [
@@ -1133,7 +1134,7 @@ class ClipAiPartActions(ClipAiPartsService):
         )
         refuse_unbuilt_recipe(fresh, tenant_id=tenant_id)
         if not is_local_recipe(fresh):
-            raise ClipAiPartsRefused("not_local", SAVE_FAILED_TEXT)
+            raise ClipAiPartsRefused("not_local", CANNOT_EDIT_TEXT)
         self._refuse_cuts_not_made(tenant_id, clip_id, current, fresh)
         self._refuse_avatar_rules(tenant_id, clip_id, fresh)
         # asks the file store: before any lock or transaction
@@ -2451,6 +2452,7 @@ __all__ = [
     "ADD_UNAVAILABLE_TEXT",
     "AI_PART_ADDED_TEXT",
     "ALL_FILES_MISSING_TEXT",
+    "CANNOT_EDIT_TEXT",
     "CLIP_APPROVED_TEXT",
     "CLIP_BUSY_TEXT",
     "CLIP_FAILED_TEXT",
