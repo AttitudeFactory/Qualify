@@ -60,6 +60,7 @@ from qualify_api.creative.parts import (
     PartChangeRefused,
     PartChanges,
     open_parent_join,
+    video_by_parts_retired,
 )
 from qualify_api.creative.pieces import DbPieceFiles
 from qualify_api.creative.pipeline import PipelineStore
@@ -1391,12 +1392,17 @@ def _screens(tenant: UUID, parent: UUID, user: UUID) -> tuple[Any, Any]:
     from Qualify.final_review_provider import load_final_panel
 
     with admin_session() as session:  # who may order a final: the business's owner
-        if not session.scalar(
-            text("SELECT 1 FROM tenant_members WHERE user_id = :u"), {"u": user}
-        ):
+        if not session.scalar(text("SELECT 1 FROM tenant_members WHERE user_id = :u"), {"u": user}):
             session.add(TenantMember(tenant_id=tenant, user_id=user, role="owner"))
     page = draft_detail(tenant, parent).video_draft
     return page, load_final_panel(tenant, parent, user)[0]
+
+
+def _retire_new_videos_by_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25129410: no new video by parts is made; the ones that exist keep their way out."""
+    monkeypatch.setenv("QUALIFY_CLIP_EDITOR", "on")
+    monkeypatch.setenv("QUALIFY_CLIP_AI_PARTS", "on")
+    assert video_by_parts_retired()
 
 
 def _offered_and_not_expired(tenant: UUID, parent: UUID, user: UUID) -> None:
@@ -1405,12 +1411,16 @@ def _offered_and_not_expired(tenant: UUID, parent: UUID, user: UUID) -> None:
     assert "venció" not in f"{page.note} {panel.note}".lower()
 
 
-def test_case_b_more_than_seven_days_later_is_offered_joined_and_approved_db(world) -> None:  # noqa: ANN001
+def test_case_b_more_than_seven_days_later_is_offered_joined_and_approved_db(
+    world,
+    monkeypatch: pytest.MonkeyPatch,  # noqa: ANN001
+) -> None:
     from Qualify.final_review_vm import REJOINING_TEXT
 
     service, _, media, tenant, brand, user, parent, ids = world
     _fail_for_changed_parts(world)
     _age(tenant, [parent, *ids])
+    _retire_new_videos_by_parts(monkeypatch)
     left, paid, charges = _seconds_left(brand, tenant), list(media.finals), _charges(tenant, ids)
     _offered_and_not_expired(tenant, parent, user)
 
@@ -1444,6 +1454,7 @@ def test_case_a_more_than_seven_days_later_is_joined_again_db(
             {"p": parent},
         )
     _age(tenant, [parent, *ids])
+    _retire_new_videos_by_parts(monkeypatch)
     left, paid, charges = _seconds_left(brand, tenant), list(media.finals), _charges(tenant, ids)
     _offered_and_not_expired(tenant, parent, user)
 
