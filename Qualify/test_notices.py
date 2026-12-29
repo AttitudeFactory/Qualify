@@ -76,6 +76,8 @@ def test_retry_callout_passes_loading_to_the_button() -> None:
 def test_retry_callout_offers_login_when_the_session_is_gone() -> None:
     tree = retry_callout("Falló", rx.toast.info("x"), session_lost=_Probe.lost)
     assert "Iniciar sesi" in str(tree) and "/login" in str(tree)
+    # soft, like «Reintentar»: it shows next to content and its filled button
+    assert str(tree).count('variant:"soft"') == 2
     assert "Iniciar sesi" not in str(retry_callout("Falló", rx.toast.info("x")))
 
 

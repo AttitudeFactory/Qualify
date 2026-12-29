@@ -2362,7 +2362,11 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 - El error de leer tiene su propio mensaje, donde iría el contenido y con «Reintentar» al lado (`retry_callout`); lo ya leído se queda y los avisos de acciones siguen arriba.
 - No poder leer no es lo mismo que no tener: si falla la lectura de las formas de pago, no se muestra el estado vacío ni «Agregar».
 - Con la lista vacía hay un solo botón sólido, el de la cabecera, y por eso el del estado vacío es `soft`. Es la **excepción** de §12.5, no la regla: sin un botón sólido en la cabecera, el del estado vacío es el sólido.
-- Un solo botón sólido a la vez (m-25434924). En los 4 pasos del menú es el del pie («Siguiente» o «Publicar en mi WhatsApp»), también después de publicar; lo que sale dentro del paso («Publicar», «Agruparlos», «Quedarme con lo mío», «Crear mi código QR») es `soft`. En «Más opciones (avanzado)», sin pie, es «Publicar en mi WhatsApp» y, ya publicado, el siguiente paso. En el perfil es «Guardar», y en una ventana con pie, el del pie.
+- Un solo botón sólido a la vez (m-25434924). En los 4 pasos del menú es el del pie («Siguiente» o «Publicar en mi WhatsApp»); lo que sale dentro del paso («Publicar», «Agruparlos», «Quedarme con lo mío») es `soft`. En «Más opciones (avanzado)», sin pie, es «Publicar en mi WhatsApp». En el perfil es «Guardar», y en una ventana con pie, el del pie.
+- Recién publicado el menú, el sólido es el siguiente paso («Crear mi código QR», o reanudar si está en pausa), también en el paso 4, donde el pie pasa a `soft` hasta que se vuelve a editar.
+- Si otro dispositivo guardó primero, «Publicar» queda apagado (gris, no cuenta como sólido) y el sólido es «Quedarme con lo mío», en el paso 4 y en «Más opciones». En los pasos 1 a 3 «Siguiente» sigue prendido y «Quedarme con lo mío» es `soft`.
+- En «Interesados», «Crear una publicación» de «Quién te espera» es `soft` solo mientras se ve «Copiar enlace» (lista vacía y con formulario); en los demás casos es el sólido. Las tarjetas de la lista no tienen botón sólido, y «Marcar como pendiente» es `ghost` gris.
+- «Iniciar sesión» de `retry_callout` es `soft`, como «Reintentar» (§12.5.1): puede salir junto a contenido que conserva su botón sólido.
 - Todo botón, selector y campo mide 44 px, y los textos largos de un botón bajan de línea en el teléfono de 375 px.
 - `TEXT_FAINT` es solo para lo decorativo; el texto que se lee usa `TEXT_MUTED`.
 

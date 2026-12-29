@@ -252,9 +252,13 @@ def test_interesados_fills_no_card_and_rests_whoever_was_written_to() -> None:
     look = str([p for p in write["props"] if p.startswith(("variant:", "color"))])
     assert "contacted" in look and '"outline"' in look and '"soft"' in look and '"gray"' in look
     assert [_variant(b) for b in _buttons(leads_page._form_link_action().render())] == ["solid"]
-    # «Quién te espera» sits above the tab: its button gives way to «Copiar enlace»
+    # «Quién te espera» sits above the tab: its button rests only while «Copiar enlace»
+    # is on screen
     (create,) = _buttons(responder_page._all_clear().render())
-    assert "active_tab" in _variant(create) and '"soft"' in _variant(create)
+    for part in ("active_tab", "show_empty_state", "has_form_link", '"soft"', '"solid"'):
+        assert part in _variant(create), part
+    written = leads_page._lead_card(LeadsState.leads[0])
+    assert '"gray"' in str(_with(written, "Marcar como pendiente")["props"])
 
 
 def test_configuracion_fills_only_the_country_and_currency() -> None:
@@ -264,19 +268,19 @@ def test_configuracion_fills_only_the_country_and_currency() -> None:
 
 
 def test_the_menu_steps_leave_the_filled_button_to_their_foot() -> None:
-    for part in (
-        whatsapp_tab_menu._save_conflict,
-        whatsapp_tab_menu._publish_draft_action,
-        whatsapp_tab_menu._guided_products,
-    ):
+    for part in (whatsapp_tab_menu._publish_draft_action, whatsapp_tab_menu._guided_products):
         assert _buttons(part().render()) and not _filled(part()), part.__name__
-    # after publishing, «Más opciones» has no foot: there these two are the filled one
+    # a save conflict: «Quedarme con lo mío» fills the place of the switched-off «Publicar»
+    keep = _variant(_with(whatsapp_tab_menu._save_conflict(), "keep_mine"))
+    assert "advanced_open" in keep and "guided_step" in keep and '"soft"' in keep
+    # just published: what comes next is filled and the foot rests
     for part, action in (
         (whatsapp_tab_menu._next_step, "select_tab"),
         (whatsapp_tab_menu._published_but_paused, "toggle_pause"),
     ):
-        look = _variant(_with(part(), action))
-        assert "advanced_open" in look and '"soft"' in look, part.__name__
+        assert _variant(_with(part(), action)) == "solid", part.__name__
+    foot = _variant(_with(whatsapp_tab_menu.menu_step_frame(), "guided_primary"))
+    assert "just_published" in foot and "guided_step" in foot and '"soft"' in foot
 
 
 def test_a_whatsapp_window_or_form_fills_only_its_own_end() -> None:
@@ -285,7 +289,6 @@ def test_a_whatsapp_window_or_form_fills_only_its_own_end() -> None:
     # the drawer's foot has «Siguiente» filled
     assert not _filled(whatsapp_tab_payments._step_qr())
     # the profile's map link and the request for help sit in panels with their own button
-    # («Iniciar sesión» is the exception: it shows only once the session is lost)
-    profile = [b for b in _filled(whatsapp_page.profile_form()) if "/login" not in str(b)]
+    profile = _filled(whatsapp_page.profile_form())
     assert len(profile) == 1 and "Guardar" in str(profile[0])
     assert not _filled(whatsapp_page._review_request())

@@ -148,6 +148,7 @@ def _lead_card(lead: LeadVM) -> rx.Component:
                     rx.button(
                         MARK_PENDING_LABEL,
                         variant="ghost",
+                        color_scheme="gray",
                         size="2",
                         min_height=_TARGET,
                         on_click=LeadsState.mark_pending(lead.id),

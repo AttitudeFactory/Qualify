@@ -310,8 +310,14 @@ def _save_conflict() -> rx.Component:
             rx.vstack(
                 callout(SAVE_CONFLICT, "warn", live=False),
                 rx.flex(
-                    # soft: the step's foot (or «Publicar») is the filled button
-                    _choice(KEEP_MINE, KEEP_MINE_HINT, S.keep_mine, variant="soft"),
+                    # Filled where «Publicar» (off during a conflict) was; soft in steps 1
+                    # to 3, whose «Siguiente» stays on.
+                    _choice(
+                        KEEP_MINE,
+                        KEEP_MINE_HINT,
+                        S.keep_mine,
+                        variant=rx.cond(S.advanced_open | (S.guided_step == 4), "solid", "soft"),
+                    ),
                     _choice(
                         USE_THEIRS,
                         USE_THEIRS_HINT,
@@ -1229,12 +1235,6 @@ def _actions() -> rx.Component:
     )
 
 
-def _after_publishing_variant() -> rx.Var[str]:
-    """In «Más opciones» what comes after publishing replaces «Publicar» and is the filled
-    button; in step 4 the foot keeps «Publicar en mi WhatsApp» filled."""
-    return rx.cond(S.advanced_open, "solid", "soft")
-
-
 def _next_step() -> rx.Component:
     """Guide N3: after publishing, «listo» and the next job — the QR for the counter —
     with the button to it and a grey one to go back to the editor."""
@@ -1260,7 +1260,6 @@ def _next_step() -> rx.Component:
                 rx.icon("qr-code", size=T.ICON_SM),
                 "Crear mi código QR",
                 on_click=WhatsAppState.select_tab(TAB_QR),
-                variant=_after_publishing_variant(),
                 size="3",
                 min_height=TARGET_MIN,
             ),
@@ -1296,7 +1295,6 @@ def _published_but_paused() -> rx.Component:
                 RESUME_BUTTON,
                 on_click=S.toggle_pause(False),
                 loading=S.pausing,
-                variant=_after_publishing_variant(),
                 size="3",
                 min_height=TARGET_MIN,
             ),
@@ -4322,6 +4320,8 @@ def menu_step_frame() -> rx.Component:
             primary_disabled=S.saving | S.publishing | ((S.guided_step == 4) & ~S.can_publish),
             primary_loading=S.saving | S.publishing,
             reason=rx.cond(S.guided_step == 4, S.publish_block_reason, ""),
+            # Just published: what comes next, in the step's body, is the filled button.
+            primary_variant=rx.cond((S.guided_step == 4) & S.just_published, "soft", "solid"),
         ),
         # The editor and the preview own native inputs; history uses flow_sync and
         # the route's existing POP listener, so changing steps need not remount them.
