@@ -10,6 +10,7 @@ import zlib
 from dataclasses import fields, replace
 from typing import Any
 
+from . import whatsapp_tab_menu
 from .test_whatsapp_menu_answers import _state
 from .test_whatsapp_menu_answers_drag import _id, _order, _savable, _save
 from .whatsapp_menu_state import WhatsAppMenuState
@@ -17,6 +18,8 @@ from .whatsapp_menu_undo import COMPUTED, UNDO_LIMIT, Snapshot, change_key, pack
 from .whatsapp_menu_vm import (
     KIND_BUTTONS,
     KIND_TEXT,
+    UNDO_LABEL,
+    UNDO_STALE,
     UNDONE,
     CommandForm,
     IceBreakerForm,
@@ -177,6 +180,90 @@ def test_typing_in_one_field_is_one_change_until_something_else_happens() -> Non
     assert len(state._undo_stack) == 2
 
 
+def test_renaming_each_starter_answer_is_one_change() -> None:
+    state = _state()
+    original = _now(state)
+    count = state.answers.count
+    renamed_steps = 0
+    for index in range(count):
+        before = _now(state)
+        depth = len(state._undo_stack)
+        state.open_answer_panel(index)
+        for text in ("N", "Nu", "Nuevo ", "Nuevo n", f"Nuevo {index}"):
+            state.set_answer_label(text)
+        assert len(state._undo_stack) == depth + 1, index
+        renamed_steps += sum(a != b for a, b in zip(before, _now(state), strict=True)) > 1
+    assert renamed_steps  # some answers rename their step along: the case that broke
+    for _ in range(count):
+        before = len(state._undo_stack)
+        state.undo_change(0)
+        assert len(state._undo_stack) == before - 1
+    assert not state.can_undo and _now(state) == original
+
+
+def test_every_other_text_field_is_one_change_per_run() -> None:
+    state = _state()
+    for index in range(state.answers.count):
+        state.open_answer_panel(index)
+        if state.open_answer.text_editable:
+            break
+    state.add_entry_row("keywords")
+    state.add_entry_row("ice_breakers")
+    state.add_entry_row("commands")
+    state.set_guided_address("ask")
+    handlers: list[Any] = [
+        state.set_welcome,
+        state.set_guided_greeting,
+        state.set_guided_question,
+        lambda v: state.set_guided_button_label(0, v),
+        state.set_guided_products_intro,
+        state.set_guided_address_prompt,
+        state.set_answer_text,
+        lambda v: state.set_node_field("title", v),
+        lambda v: state.set_node_field("body", v),
+        lambda v: state.set_entry_row("keywords", 0, "word", v),
+        lambda v: state.set_entry_row("ice_breakers", 0, "text", v),
+        lambda v: state.set_entry_row("commands", 0, "name", v),
+        lambda v: state.set_entry_row("commands", 0, "hint", v),
+    ]
+    for number, type_in in enumerate(handlers):
+        state._clear_undo()
+        before = _now(state)
+        for text in ("a", "ab", "abc"):
+            type_in(f"{number}{text}")
+        assert len(state._undo_stack) == 1 and _now(state) != before, number
+        state.undo_change(0)
+        assert _now(state) == before, number
+    state.set_guided_button_action(0, "text")
+    state._clear_undo()
+    before = _now(state)
+    for text in ("a", "ab", "abc"):
+        state.set_guided_button_text(0, text)
+    assert len(state._undo_stack) == 1 and _now(state) != before
+
+
+def test_the_button_and_the_key_listener_are_on_the_screen() -> None:
+    button = str(whatsapp_tab_menu._undo_button())
+    assert UNDO_LABEL in button and whatsapp_tab_menu.TARGET_MIN == "44px"
+    assert "44px" in button and "disabled" in button and "can_undo" in button
+    for other in ("saving", "publishing"):
+        assert other not in button  # one condition, `can_undo`
+    screen = str(whatsapp_tab_menu.menu_tab())
+    assert whatsapp_tab_menu.UNDO_KEY_ID in screen
+    script = whatsapp_tab_menu._UNDO_KEY_ARM
+    for guard in (
+        "e.ctrlKey || e.metaKey",
+        "e.shiftKey",
+        "e.altKey",
+        "isContentEditable",
+        "INPUT|TEXTAREA|SELECT",
+        "[role=dialog],[role=alertdialog],[role=menu]",
+    ):
+        assert guard in script, guard
+    assert "removeEventListener" in whatsapp_tab_menu._UNDO_KEY_DISARM
+    assert "removeEventListener" in str(whatsapp_tab_menu._undo_key().event_triggers["on_unmount"])
+
+
 def test_typing_back_to_where_it_began_leaves_no_change() -> None:
     state = _state()
     welcome = state.welcome
@@ -255,10 +342,12 @@ def test_a_moves_toast_never_undoes_something_newer() -> None:
     state.move_answer_to(_id(state, start[4]), 0)
     serial = state._undo_stack[-1][0]
     state.set_guided_question("¿Qué necesitas?")
-    assert state.undo_change(serial) is None and _order(state)[0] == start[4]
+    stale = json.dumps(str(state.undo_change(serial)), ensure_ascii=False)
+    assert UNDO_STALE in stale and _order(state)[0] == start[4]
     state.undo_change(0)
     state.undo_change(serial)
     assert _order(state) == start
+    assert state.undo_change(serial) is None  # already undone: nothing to say
 
 
 def test_the_open_answer_follows_its_answer() -> None:
@@ -299,6 +388,7 @@ def test_undo_waits_while_something_is_being_written() -> None:
         ("card_busy", "m", ""),
     ):
         setattr(state, flag, on)
+        assert not state.can_undo  # the button is off for the same reasons
         assert state.undo_change(0) is None and state.welcome == "x"
         setattr(state, flag, off)
     state.undo_change(0)
@@ -345,6 +435,6 @@ def test_twenty_changes_of_sixty_steps_stay_under_200_kb() -> None:
         state.selected_node = i
         state.set_node_field("body", f"Cambio {i}")
     assert len(state._undo_stack) == UNDO_LIMIT
-    size = len(pickle.dumps(state._undo_stack)) + len(state._undo_last)
+    size = len(pickle.dumps((state._undo_stack, state._undo_last)))
     print(f"history: {size} bytes")
     assert size <= 200_000

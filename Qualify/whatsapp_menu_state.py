@@ -209,6 +209,7 @@ from .whatsapp_menu_vm import (
     TEMPLATE_EMPTY,
     TEMPLATE_FAST_FOOD,
     TEMPLATE_TELL,
+    UNDO_STALE,
     UNDONE,
     AnswersVM,
     AnswerVM,
@@ -759,7 +760,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
 
     @rx.var
     def can_undo(self) -> bool:
-        return bool(self._undo_stack)
+        """The button and `undo_change` alike: something to undo, nothing being written."""
+        busy = self.saving or self.publishing or self.opening
+        return bool(self._undo_stack and not (busy or self.suggest_busy or self.card_busy))
 
     @rx.var
     def has_menu(self) -> bool:
@@ -1116,7 +1119,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             nodes=list(self.nodes),
         )
 
-    def _apply(self, form: MenuForm, *, edited: bool = True, record: bool = True) -> None:
+    def _apply(
+        self, form: MenuForm, *, edited: bool = True, record: bool = True, group: str = ""
+    ) -> None:
         """Validate `form` and put it, annotated, on screen. Any change that is not the
         lifted answer's own move ends a keyboard lift (m-24955644: Escape must never
         undo an edit made meanwhile)."""
@@ -1128,7 +1133,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         annotated = result.form
         packed = pack(annotated, self._undo_last)
         if edited and record:
-            self._record(packed)
+            self._record(packed, group)
         if packed != self._undo_last:
             self._undo_last = packed
         self.welcome = annotated.welcome
@@ -1171,7 +1176,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self.dirty = True
             self.just_published = False
 
-    def _record(self, packed: tuple[bytes, ...]) -> None:
+    def _record(self, packed: tuple[bytes, ...], group: str) -> None:
         """Remember the form on screen before it becomes `packed` (m-25434821)."""
         lifted = self.answer_lifted if self._moving_answer else ""
         stack, key = record_change(
@@ -1180,7 +1185,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self._undo_last,
             packed,
             self._undo_serial + 1,
-            f"lift:{lifted}" if lifted else "",
+            f"lift:{lifted}" if lifted else group,
         )
         if stack != self._undo_stack:
             self._undo_stack = stack
@@ -1195,11 +1200,12 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     def undo_change(self, serial: int = 0) -> rx.event.EventSpec | None:
         """«Deshacer» and Ctrl/Cmd+Z: the form from before the newest change, as unsaved
         edits — never a saved version nor what is published. `serial` (a move's toast)
-        undoes only while that change is still the newest one."""
-        if self.saving or self.publishing or self.opening or self.suggest_busy or self.card_busy:
+        undoes only while that change is still the newest one, and says so when it is not."""
+        if not self.can_undo:
             return None
-        if not self._undo_stack or (serial and self._undo_stack[-1][0] != serial):
-            return None
+        if serial and self._undo_stack[-1][0] != serial:
+            newer = self._undo_stack[-1][0] > serial  # else that move is already undone
+            return rx.toast.info(UNDO_STALE) if newer else None
         *rest, (_serial, before) = self._undo_stack
         selected = self.nodes[self.selected_node].node_id if self.has_selected else ""
         ids = [oid for oid, _label in self._answer_ids()]
@@ -2055,7 +2061,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     @rx.event
     def set_answer_label(self, value: str) -> None:
         if isinstance(value, str) and self._answer_index(self.answer_open):
-            self._apply(answer_set_label(self._form(), self.answer_open, value))
+            # It may rename the answer's step too: two fields, still one run of typing.
+            group = f"label:{self._answer_ids()[self.answer_open][0]}"
+            self._apply(answer_set_label(self._form(), self.answer_open, value), group=group)
 
     @rx.event
     def set_answer_text(self, value: str) -> None:

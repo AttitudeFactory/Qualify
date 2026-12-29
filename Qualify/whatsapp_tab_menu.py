@@ -2115,7 +2115,7 @@ def _undo_button() -> rx.Component:
         rx.icon("undo-2", size=T.ICON_SM),
         UNDO_LABEL,
         on_click=S.undo_change(0),
-        disabled=~S.can_undo | S.saving | S.publishing,
+        disabled=~S.can_undo,
         variant="soft",
         size="3",
         min_height=TARGET_MIN,

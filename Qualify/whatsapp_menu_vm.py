@@ -1971,6 +1971,7 @@ def remove_confirm_text(label: str) -> str:
 #: m-25434821: «Deshacer» of the editor (the button and Ctrl/Cmd+Z).
 UNDO_LABEL: Final = "Deshacer"
 UNDONE: Final = "Deshicimos tu último cambio."
+UNDO_STALE: Final = "Ya hiciste otro cambio después de mover esta respuesta."
 
 #: m-24955644: step 2's help, above the list.
 ANSWERS_DRAG_HELP: Final = (
@@ -2252,15 +2253,6 @@ def answers_move_to(form: MenuForm, index: int, to: int) -> MenuForm:
         return form
     answers.insert(to, answers.pop(index))
     return write_answers(form, answers)
-
-
-def answers_in_order(form: MenuForm, option_ids: Sequence[str]) -> MenuForm:
-    """The answers in `option_ids` order (any other kept after them, as they were):
-    «Deshacer» of a move, without touching anything else of the draft."""
-    answers = read_answers(form)
-    rank = {oid: i for i, oid in enumerate(option_ids)}
-    ordered = sorted(answers, key=lambda a: rank.get(a.option_id, len(rank)))
-    return write_answers(form, ordered)
 
 
 def button_swap(
