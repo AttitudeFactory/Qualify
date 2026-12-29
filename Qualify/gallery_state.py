@@ -24,6 +24,7 @@ from qualify_api.creative.failed_final_discard import (
     discard_failed_final,
 )
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
+from qualify_api.creative.parts import PartsVideoRetired
 from qualify_api.creative.service import ApprovalBlocked, DraftExpired
 from qualify_creative.creations import load_weights
 
@@ -749,6 +750,11 @@ class GalleryState(rx.State):
             if user_id is None:
                 raise LookupError("no user")
             new_id = await asyncio.to_thread(recreate_draft, tenant_id, UUID(post_id), user_id)
+        except PartsVideoRetired as exc:
+            async with self:
+                self.busy_post_id = ""
+            yield rx.toast.warning(exc.text)
+            return
         except NotEnoughCreations as exc:
             assert tenant_id is not None
             text = await asyncio.to_thread(recreate_refused_text, tenant_id, exc)

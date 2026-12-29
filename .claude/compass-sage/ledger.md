@@ -547,6 +547,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25434917 | success | model=sonnet; design=none; escalated=no; contrast of the remaining texts, then the review fixes |
 | 2026-12-28 | revisor | review-agent | m-25434917 | success | model=opus; design=none; escalated=no; found icons that turned invisible on a selected goal |
 | 2026-12-28 | ux-designer | qualify-ux | m-25434917 | success | model=opus; design=none; escalated=no; local review before the PR |
+| 2026-12-28 | programador | qualify-reflex | m-25129410 | success | model=sonnet; design=none; escalated=no; no new videos by parts with both Clip switches on; tests not run |
 | 2026-12-28 | programador | qualify-copy-es | m-25419929 | success | model=sonnet; design=none; escalated=no; cancel and queue words of a piece that is not a video; tests written, not run |
 | 2026-12-28 | programador | qualify-dev-env | m-25419940 | success | model=sonnet; design=none; escalated=no; server side of bringing back a paid preview; tests run and green |
 | 2026-12-28 | programador | qualify-dev-env | m-25434848 | success | model=sonnet; design=none; escalated=no; give back the preview of an avatar removed before it was sent; lock and test fixes after the review |
@@ -572,6 +573,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-copy-es, qualify-ux | m-25420979 | success | model=sonnet; design=none; escalated=no; seconds held by other videos, the not-created and too-long avatar texts |
 | 2026-12-28 | programador | qualify-reflex | m-25434909 | success | model=sonnet; design=none; escalated=no; the piece page no longer draws another piece or stays on its skeleton |
 | 2026-12-28 | programador | qualify-dev-env | m-25419927 | success | model=sonnet; design=none; escalated=no; night pass holds one piece at a time, tests strengthened after review |
+| 2026-12-28 | programador | qualify-reflex | m-25129410 | success | model=sonnet; design=none; escalated=no; removed the unreachable retired-video branches; screen tests pass |
 | 2026-12-28 | lector | — | m-25434925 | success | model=haiku; design=none; escalated=no; mapped the steps and rules of «Crear» |
 | 2026-12-28 | programador | qualify-reflex | m-25434925 | success | model=sonnet; design=none; escalated=no; two rounds; ran the full offline suite by mistake (zsh glob) |
 | 2026-12-28 | revisor | review-agent | m-25434925 | success | model=opus; design=none; escalated=no; reproduced a carousel dead end and a notice that came back by itself |

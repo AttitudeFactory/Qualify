@@ -3169,6 +3169,12 @@ class ContentService:
             existing = self._repo.draft_id_for_request(tenant_id=tenant_id, request_key=request_key)
             if existing is not None:
                 return existing
+        if brief.kind is ContentKind.SHOT_VIDEO:
+            # m-25129410: covers «Crear», `recreate` and any other caller, before the
+            # style, the balance or a row
+            from qualify_api.creative.parts import refuse_new_video_by_parts  # noqa: PLC0415
+
+            refuse_new_video_by_parts()
         if not keeps_design and takes_brand_design(brief):
             require_style_choice(tenant_id, brand_id)
         received_middle = len(brief.media.clip_image_keys)
