@@ -19,6 +19,8 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
+from qualify_api.auth import NotAMember
+from qualify_api.tenancy.acting import current_acting_login
 from qualify_api.whatsapp.menus import MemoryMenuRepository, MenuIsAnswering, MenuNotFound
 from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
 from qualify_api.whatsapp.menus.schema import MenuDefinition
@@ -388,6 +390,7 @@ def _summary(menu_id: str, name: str, *, live: bool, paused: bool = False) -> Me
 
 
 VB = str(uuid4())  # «Almuerzos»'s one version
+LOGIN = uuid4()
 
 
 def _payload(number: int) -> dict[str, Any]:
@@ -429,11 +432,15 @@ def screen(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     async def session(self: object) -> tuple[str, UUID | None, str]:
         return str(TENANT), TENANT, "duena@example.com"
 
+    async def login(self: object) -> str:
+        return str(LOGIN)
+
     async def connection_id(self: object) -> str:
         return current["connection"]
 
     monkeypatch.setattr(WhatsAppMenuState, "_session", session)
     monkeypatch.setattr(WhatsAppMenuState, "_connection_id", connection_id)
+    monkeypatch.setattr(WhatsAppMenuState, "_login", login)
     monkeypatch.setattr(module, "user_id_for", lambda *a: None)
     return current
 
@@ -1181,3 +1188,36 @@ async def test_a_delete_waits_for_the_card_in_flight(
     monkeypatch.setattr(module, "archive_menu", lambda *a, **k: pytest.fail("archived"))
     await _run(WhatsAppMenuState.delete_card, state, B)
     assert state.card_busy == A
+
+
+# --- m-25435800: the card actions run with the session's login marked as acting ----
+
+
+@pytest.mark.parametrize("action", ["publish", "delete"])
+async def test_a_card_action_marks_the_login_and_shows_the_refusal(
+    screen: dict, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    state = _state()
+    acting: list[UUID | None] = []
+
+    def refused() -> None:
+        acting.append(current_acting_login())
+        raise NotAMember()
+
+    async def publish(*_: object, **__: object) -> None:
+        refused()
+
+    monkeypatch.setattr(module, "publish_version", publish)
+    monkeypatch.setattr(module, "archive_menu", lambda *_: refused())
+    if action == "publish":
+        state.choose_version(V1)
+        await _run(WhatsAppMenuState.publish_card_version, state, A, V1)
+        assert state.banner == NotAMember.message
+    else:
+        state._cards = [_input(paused=True), state._cards[1]]  # A paused: it can go
+        state._rebuild_cards()
+        await _run(WhatsAppMenuState.delete_card, state, A)
+        assert state.delete_error == NotAMember.message
+
+    assert acting == [LOGIN]
+    assert state.card_busy == "" and len(state.menu_cards) == 2

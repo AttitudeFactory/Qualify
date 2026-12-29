@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 import reflex as rx
+from qualify_api.auth import NotAMember
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.final_video import RecreateRefused
 from qualify_api.creative.fsm import InvalidTransition
@@ -58,6 +59,7 @@ from reflex.event import Event
 from . import final_video_card_provider as provider
 from . import part_review_provider as review_provider
 from . import part_review_vm as review_vm
+from .acting import acting_session
 from .auth_state import AuthState
 from .creative_vm import not_enough_creations_text, previews_short_text, videos_short_text
 from .final_video_vm import APPROVED as JOIN_APPROVED
@@ -198,6 +200,8 @@ def refusal_text(
     """The owner's words for a refusal of `action` — what happened and what to do next.
     Typed refusals map to their own text; anything else is the action's generic
     failure. Never `str(exc)` of an unknown exception. Pure."""
+    if isinstance(exc, NotAMember):
+        return exc.message
     if isinstance(exc, review_provider.NotReviewable):
         return exc.text or USE_REFUSED_TEXT  # the backend's own words for the owner
     if isinstance(exc, NotEnoughCreations):
@@ -460,6 +464,11 @@ class FinalVideoState(rx.State):
             user = tenant_uuid(auth._session_user_id)
         return (tenant, user) if tenant is not None and user is not None else None
 
+    async def _login(self) -> str:
+        async with self:
+            auth = await self.get_state(AuthState)
+            return auth._auth_user_id
+
     # -- reading -----------------------------------------------------------------------
 
     async def _read(self, parent: UUID, tenant_id: UUID) -> None:
@@ -621,8 +630,10 @@ class FinalVideoState(rx.State):
         if claimed is None:
             return
         tenant_id, user_id, parent = claimed
+        login = await self._login()
         try:
-            done = await asyncio.to_thread(provider.approve, tenant_id, parent, user_id)
+            with acting_session(login):
+                done = await asyncio.to_thread(provider.approve, tenant_id, parent, user_id)
         except Exception as exc:  # noqa: BLE001 — every refusal gets the owner's words
             await self._refused(exc, APPROVE, tenant_id, parent)
             return

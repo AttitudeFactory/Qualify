@@ -29,6 +29,7 @@ from uuid import UUID
 
 import httpx
 import reflex as rx
+from qualify_api.auth import NotAMember
 from qualify_api.connections.credential_reader import CredentialNotFound
 from qualify_api.whatsapp.client import WhatsAppApiError
 from qualify_api.whatsapp.templates import (
@@ -40,6 +41,7 @@ from qualify_api.whatsapp.templates import (
 )
 from sqlalchemy.exc import SQLAlchemyError
 
+from .acting import acting_session
 from .auth_state import AuthState
 from .nav_url import close_flow_script, flow_param
 from .tenant import tenant_uuid
@@ -290,6 +292,10 @@ class WhatsAppTemplatesState(rx.State):
         tenant = tenant_uuid(auth.session_tenant_id) if auth.session_tenant_id else None
         return shell.selected_connection_id, tenant
 
+    async def _login(self) -> str:
+        """The session's login for `acting_session`; call under `async with self`."""
+        return (await self.get_state(AuthState))._auth_user_id
+
     @rx.event(background=True)
     async def ensure_loaded(self) -> None:
         await self._load(force=False)
@@ -393,13 +399,20 @@ class WhatsAppTemplatesState(rx.State):
                 return
             self.deleting_id = template_id
             self.banner = ""
+            login = await self._login()
         if tenant_id is None:
             async with self:
                 self.deleting_id = ""
                 self.banner, self.banner_tone = _NO_SESSION, "error"
             return
         try:
-            await delete_template(tenant_id, UUID(connection_id), UUID(template_id))
+            with acting_session(login):
+                await delete_template(tenant_id, UUID(connection_id), UUID(template_id))
+        except NotAMember as gone:
+            async with self:
+                self.deleting_id = ""
+                self.banner, self.banner_tone = gone.message, "error"
+            return
         except (
             WhatsAppApiError,
             NoWhatsAppNumber,
@@ -623,13 +636,20 @@ class WhatsAppTemplatesState(rx.State):
                 return
             self.submitting = True
             self.form_error = ""
+            login = await self._login()
         if tenant_id is None:
             async with self:
                 self.submitting = False
                 self.form_error, self.form_error_tone = _NO_SESSION, "error"
             return
         try:
-            created = await create_template(tenant_id, UUID(connection_id), form)
+            with acting_session(login):
+                created = await create_template(tenant_id, UUID(connection_id), form)
+        except NotAMember as gone:
+            async with self:
+                self.submitting = False
+                self.form_error, self.form_error_tone = gone.message, "error"
+            return
         except ValueError:
             # The client's own local check — `validate_template_form` should have caught
             # it first; its English message is for engineers and is not shown.

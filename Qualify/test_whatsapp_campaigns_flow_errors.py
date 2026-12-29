@@ -27,6 +27,9 @@ class _Context(SimpleNamespace):
     async def _scope(self) -> tuple[str, UUID | None, str]:
         return str(uuid4()), TENANT, "duena@negocio.co"
 
+    async def _login(self) -> str:
+        return str(uuid4())
+
 
 def _context() -> _Context:
     return _Context(

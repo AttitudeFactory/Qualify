@@ -583,6 +583,12 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25434909 | success | model=sonnet; design=none; escalated=no; the piece page no longer draws another piece or stays on its skeleton |
 | 2026-12-28 | programador | qualify-reflex | m-25026640 | partial | model=sonnet; design=none; escalated=no; «Probar esta parte» screen; tests written, not yet run |
 | 2026-12-28 | programador | qualify-dev-env | m-25419927 | success | model=sonnet; design=none; escalated=no; night pass holds one piece at a time, tests strengthened after review |
+| 2026-12-28 | lector | — | m-25435800 | success | model=haiku; design=none; escalated=no; map of every screen handler that reaches a guarded service, with its error path |
+| 2026-12-28 | programador | qualify-reflex | m-25435800 | success | model=sonnet; design=none; escalated=no; login mark in publish, planner and approvals, gate in the approval services, static test |
+| 2026-12-28 | programador | qualify-reflex | m-25435800 | partial | model=sonnet; design=none; escalated=no; login mark in replies, follow-ups, ice breakers and WhatsApp; the reply was decided before the check, seen but left for the lead |
+| 2026-12-28 | ux-designer | qualify-ux | m-25435800 | success | model=opus; design=none; escalated=no; found the refused reply leaving the list; from code only |
+| 2026-12-28 | revisor | review-agent | m-25435800 | success | model=opus; design=none; escalated=no; 2 should-fix in the reply order, 2 nits; an import collision with a scratchpad script touched a file, reverted by it |
+| 2026-12-28 | programador | qualify-reflex | m-25435800 | success | model=sonnet; design=none; escalated=no; review fixes with tests; the lead kept the planner refusal visible with the panel closed |
 | 2026-12-28 | programador | qualify-reflex | m-25129410 | success | model=sonnet; design=none; escalated=no; removed the unreachable retired-video branches; screen tests pass |
 | 2026-12-28 | lector | — | m-25434925 | success | model=haiku; design=none; escalated=no; mapped the steps and rules of «Crear» |
 | 2026-12-28 | programador | qualify-reflex | m-25434925 | success | model=sonnet; design=none; escalated=no; two rounds; ran the full offline suite by mistake (zsh glob) |
