@@ -131,7 +131,8 @@ JOIN_PARTS_CHANGED_TEXT = (
 #: What a tap on «Intentar de nuevo» answers when the video that has to go back to
 #: review is on the calendar (m-25434911).
 SCHEDULED_RETRY_TEXT = (
-    "Este video ya está programado. Sácalo del calendario y toca Intentar de nuevo."
+    "Este video ya está programado. Ábrelo en Tu semana y toca Cancelar publicación; "
+    "no se borra. Después toca Intentar de nuevo."
 )
 #: A part final whose paid 1080p could not be kept: nothing to join it from.
 PART_FINAL_NOT_KEPT_TEXT = (

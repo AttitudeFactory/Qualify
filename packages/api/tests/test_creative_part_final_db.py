@@ -1430,7 +1430,7 @@ def test_case_b_more_than_seven_days_later_is_offered_joined_and_approved_db(
     world,
     monkeypatch: pytest.MonkeyPatch,  # noqa: ANN001
 ) -> None:
-    from Qualify.final_review_vm import REJOINING_TEXT
+    from Qualify.final_review_vm import PARTS_CHANGED_REVIEW_TEXT, REJOINING_TEXT
 
     service, _, media, tenant, brand, user, parent, ids = world
     _fail_for_changed_parts(world)
@@ -1438,6 +1438,7 @@ def test_case_b_more_than_seven_days_later_is_offered_joined_and_approved_db(
     _retire_new_videos_by_parts(monkeypatch)
     left, paid, charges = _seconds_left(brand, tenant), list(media.finals), _charges(tenant, ids)
     _offered_and_not_expired(tenant, parent, user)
+    assert _screens(tenant, parent, user)[1].note == PARTS_CHANGED_REVIEW_TEXT
 
     service.retry_final(tenant_id=tenant, draft_id=parent)
     page, panel = _screens(tenant, parent, user)

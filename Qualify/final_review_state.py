@@ -36,6 +36,7 @@ from .final_review_vm import (
     PANEL_NOTICE_ID,
     PANEL_RETRY_ID,
     PANEL_SUCCESS_ID,
+    REJOINING_CHARGED_TEXT,
     REJOINING_TEXT,
     FinalPanelVM,
 )
@@ -61,7 +62,7 @@ def _retry_events(
     )
     if said := retry_response(video, outcome):
         # m-25434911: parts being joined again is news, not a warning
-        kind = "info" if said[1] == REJOINING_TEXT else said[0]
+        kind = "info" if said[1] in (REJOINING_TEXT, REJOINING_CHARGED_TEXT) else said[0]
         events.append(getattr(rx.toast, kind)(said[1]))
     return events
 

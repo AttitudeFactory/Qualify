@@ -334,7 +334,7 @@ from .creative_vm import (
     video_seconds_use_notice,
     videos_short_text,
 )
-from .final_review_vm import REJOINING_TEXT
+from .final_review_provider import rejoining_text
 from .fresh_mark import fresh_mark, mark_field
 from .gallery_state import schedule_readiness
 from .gen_gallery_pick_vm import (
@@ -22496,7 +22496,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         # m-25419928: every tap is answered, also the one that moves nothing
         if vm is not None and not error:
             if parts and vm.status == "generated":  # back to review: joined again
-                yield rx.toast.info(REJOINING_TEXT)
+                yield rx.toast.info(await asyncio.to_thread(rejoining_text, ids[0], draft_uuid))
             elif said := retry_response(vm.video_draft, getattr(vm, "final_retry", "")):
                 yield getattr(rx.toast, said[0])(said[1])
         if parts:  # its card shows where the video is now

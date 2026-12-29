@@ -14,6 +14,7 @@ from qualify_api.creative.failed_final_discard import failed_final_discardable
 from qualify_api.creative.final_orders import shown_blocks, with_shown_block
 from qualify_api.creative.final_review import FinalIdentity, final_confirmed, review_candidates
 from qualify_api.creative.models import ContentDraft, ImageAsset
+from qualify_api.creative.part_final import JOIN_PARTS_CHANGED_TEXT
 from qualify_api.creative.pieces import final_failed_piece
 from qualify_api.planner.composition import tenant_timezone
 from qualify_api.planner.models import CalendarEvent
@@ -36,6 +37,8 @@ from .creative_vm import (
 from .discard_dialog import DISCARD_DONE
 from .final_review_vm import (
     PANEL_DISCARDED,
+    PARTS_CHANGED_REVIEW_TEXT,
+    REJOINING_CHARGED_TEXT,
     REJOINING_TEXT,
     FinalPanelVM,
     FinalVideoVM,
@@ -63,15 +66,33 @@ def event_piece(tenant_id: UUID, event_id: UUID) -> UUID | None:
         return session.scalar(select(CalendarEvent.post_id).where(CalendarEvent.id == event_id))
 
 
+def _charges_again(tenant_id: UUID, piece_id: UUID) -> bool:
+    """Whether approving this video by parts again would use seconds of the month."""
+    found = production_content_service().parts_approval_videos(
+        tenant_id=tenant_id, parent_id=piece_id
+    )
+    return found is not None and found[0] > 0
+
+
+def rejoining_text(tenant_id: UUID, piece_id: UUID) -> str:
+    charged = _charges_again(tenant_id, piece_id)
+    return REJOINING_CHARGED_TEXT if charged else REJOINING_TEXT
+
+
+def parts_changed_text(tenant_id: UUID, piece_id: UUID) -> str:
+    charged = _charges_again(tenant_id, piece_id)
+    return JOIN_PARTS_CHANGED_TEXT if charged else PARTS_CHANGED_REVIEW_TEXT
+
+
 def parts_note(tenant_id: UUID, piece_id: UUID) -> str:
     """m-25434911: what «Revisa el video» says of a video by parts that went back to
-    review: `REJOINING_TEXT` only while its parts are being joined, else the words its own
+    review: `rejoining_text` only while its parts are being joined, else the words its own
     card says (`final_video_card`). "" = nothing of its own (the new preview is there)."""
     read = read_card(tenant_id, piece_id)
     if read is None:
         return ""
     if read.state in (JOINING, REJOINING):
-        return REJOINING_TEXT
+        return rejoining_text(tenant_id, piece_id)
     card = read.vm
     return (
         card.status_text
@@ -136,11 +157,12 @@ def load_final_panel(
             state = "final_ready"
         nightly = any((draft_state(param) or {}).get("final_nightly") for param in params)
         # m-25434911: until its parts are joined again, the failed join still says why
-        parts_changed = status == "generated" and any(
+        changed = any(
             (draft_state(asset.params) or {}).get("join_parts_changed")
             for asset in assets
             if asset.version_id == piece.active_version_id
         )
+        parts_changed = changed and status == "generated"
     if status == "rejected":
         others = _others(tenant_id, piece_id, failed_only=failed_only)
         return FinalPanelVM(
@@ -194,6 +216,11 @@ def load_final_panel(
             badge, tone, note = clip.badge, clip.tone, clip.note
     joining_note = parts_note(tenant_id, piece_id) if parts_changed else ""
     note = joining_note or note
+    if changed and status == "approved":  # «Intentar de nuevo» takes it back to review
+        if expired or overdue:  # that the publication missed its time is said first
+            clip_note = parts_changed_text(tenant_id, piece_id)
+        else:
+            note = parts_changed_text(tenant_id, piece_id)
     manifest: tuple[FinalIdentity, ...] = ()
     if state in {"final_ready", "final"} and approver:
         manifest = service.review_final(tenant_id=tenant_id, draft_id=piece_id, user_id=user_id)

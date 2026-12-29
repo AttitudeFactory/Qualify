@@ -129,7 +129,10 @@ async def test_a_scheduled_video_says_what_to_do_on_the_piece(
     assert (
         state.action_error
         == SCHEDULED_RETRY_TEXT
-        == ("Este video ya está programado. Sácalo del calendario y toca Intentar de nuevo.")
+        == (
+            "Este video ya está programado. Ábrelo en Tu semana y toca Cancelar publicación; "
+            "no se borra. Después toca Intentar de nuevo."
+        )
     )
 
 
@@ -195,6 +198,7 @@ def test_revisa_el_video_says_joining_only_while_joining(
     )
     read = SimpleNamespace(state=state, vm=SimpleNamespace(**{**words, **card}))
     monkeypatch.setattr(final_review_provider, "read_card", lambda *_a: read)
+    monkeypatch.setattr(final_review_provider, "_charges_again", lambda *_a: False)
     note = final_review_provider.parts_note(UUID(int=1), _PIECE)
     assert note.startswith(said) and bool(note) == bool(said)
 
@@ -230,6 +234,7 @@ async def test_a_retry_on_a_parts_video_reads_its_card_again(
 ) -> None:
     now = SimpleNamespace(status=status, kind="shot_video", video_draft=NO_VIDEO_DRAFT)
     monkeypatch.setattr(creative_state, "retry_final", lambda *_a: now)
+    monkeypatch.setattr(creative_state, "rejoining_text", lambda *_a: REJOINING_TEXT)
     events = [str(e) async for e in CreativeState.retry_final_render.fn(_Ficha())]
     # the card, not the notice the parts page no longer draws
     assert "q-final-video" in events[0] and "q-final-video-notice" not in events[0]
@@ -248,6 +253,21 @@ def test_a_failed_join_past_its_time_asks_for_no_confirmation() -> None:
 def test_joining_again_is_said_as_news() -> None:
     panel = FinalPanelVM(state="other_version", tone="warn", note=REJOINING_TEXT)
     assert "toast?.info" in str(_retry_events(panel, "")[-1]).replace('"', "")
+
+
+@pytest.mark.parametrize("uses", [0, 8])
+def test_the_seconds_sentence_is_said_only_while_approving_again_is_free(
+    monkeypatch: pytest.MonkeyPatch, uses: int
+) -> None:
+    service = SimpleNamespace(parts_approval_videos=lambda **_k: (uses, None))
+    monkeypatch.setattr(final_review_provider, "production_content_service", lambda: service)
+    ids = UUID(int=1), _PIECE
+    for text in (
+        final_review_provider.rejoining_text(*ids),
+        final_review_provider.parts_changed_text(*ids),
+    ):
+        assert ("No usa más segundos de tu mes." in text) is (uses == 0)
+    assert final_review_provider.rejoining_text(*ids).startswith("Estamos juntando")
 
 
 # the box the script finds first is swapped for another one two frames later

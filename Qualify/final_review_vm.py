@@ -174,7 +174,20 @@ def another_version_use(
 
 #: m-25434911: a video by parts back in review because a part changed: no other version
 #: is being made, its parts are joined again.
-REJOINING_TEXT = "Estamos juntando tus partes otra vez. Cuando esté, revisa el video y apruébalo."
+_NO_MORE_SECONDS = "No usa más segundos de tu mes."
+REJOINING_TEXT = (
+    f"Estamos juntando tus partes otra vez. {_NO_MORE_SECONDS} "
+    "Cuando esté, revisa el video y apruébalo."
+)
+#: The same when approving again would charge (a part given back as `video_incomplete`):
+#: the sentence about the seconds is not true there, so it is not said.
+REJOINING_CHARGED_TEXT = REJOINING_TEXT.replace(f" {_NO_MORE_SECONDS}", "")
+#: «Tu semana», the approved video whose join failed because a part changed. Said only
+#: while approving again charges nothing; the server's `JOIN_PARTS_CHANGED_TEXT` else.
+PARTS_CHANGED_REVIEW_TEXT = (
+    "Una parte de tu video cambió después de que lo aprobaste. Toca Intentar de nuevo: "
+    f"juntamos tus partes y te lo mostramos para que lo apruebes otra vez. {_NO_MORE_SECONDS}"
+)
 
 
 def other_version_pending(
