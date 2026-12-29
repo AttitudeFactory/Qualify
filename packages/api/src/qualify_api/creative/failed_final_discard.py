@@ -41,7 +41,8 @@ logger = logging.getLogger(__name__)
 
 # Nothing names the outer row, so each part runs once however many pieces are asked about
 # (`image_assets` has no index on `draft_id`).
-#: m-25389196: a part its Clip no longer plays holds nothing back.
+#: m-25389196: the parts their Clip no longer plays. One with no final ordered (still at
+#: its draft) holds nothing back; a final on its way still does, as any.
 _UNPLAYED = unplayed_parts_sql("uc.parent_draft_id = ANY(CAST(:ids AS uuid[]))")
 
 _CANDIDATES_SQL = f"""
@@ -61,7 +62,8 @@ WHERE d.id = ANY(CAST(:ids AS uuid[])) AND {final_failed_piece("d")}
         WHERE (p.id = ANY(CAST(:ids AS uuid[]))
             OR p.parent_draft_id = ANY(CAST(:ids AS uuid[])) AND p.part_removed_at IS NULL)
           AND v.params ? 'draft'
-          AND p.id NOT IN ({_UNPLAYED})
+          AND NOT (COALESCE(v.params->'draft'->>'status', 'draft') = 'draft'
+              AND p.id IN ({_UNPLAYED}))
           AND (v.version_id IS NULL OR v.version_id = p.active_version_id)
           AND COALESCE(v.params->'draft'->>'status', 'draft')
               IN ('draft', 'final_scheduled', 'rendering'))
@@ -69,8 +71,7 @@ WHERE d.id = ANY(CAST(:ids AS uuid[])) AND {final_failed_piece("d")}
         JOIN content_drafts p ON p.id = j.draft_id
         WHERE (p.id = ANY(CAST(:ids AS uuid[]))
             OR p.parent_draft_id = ANY(CAST(:ids AS uuid[])) AND p.part_removed_at IS NULL)
-          AND j.kind = 'final' AND j.status IN ('queued', 'claimed', 'submitted')
-          AND p.id NOT IN ({_UNPLAYED}))
+          AND j.kind = 'final' AND j.status IN ('queued', 'claimed', 'submitted'))
 """
 
 

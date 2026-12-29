@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from typing import Any
 from uuid import UUID
@@ -17,7 +18,10 @@ from sqlalchemy import text
 
 from qualify_api.creative import clip_avatar as ca
 from qualify_api.creative import clip_final as cf
+from qualify_api.creative.clip_approved_edit import ClipApprovedEdit
+from qualify_api.creative.clip_copy import _refuse_unsupported
 from qualify_api.creative.creations import NotEnoughCreations
+from qualify_api.creative.failed_final_discard import failed_final_discardable
 from qualify_api.creative.final_orders import _release_expired
 from qualify_api.creative.final_retries import retry_final_asset
 from qualify_api.creative.media import MediaOutcome
@@ -120,6 +124,58 @@ def _refused_as_today(world: dict[str, Any]) -> None:
     assert refused.value.code == cf.CHILDREN_CHANGED
     assert set(_charged(world).values()) == {0}
     assert _final_jobs(world["tenant"], world["made"]) == {}
+
+
+def _draft_asset(world: dict[str, Any], part: UUID) -> UUID:
+    (video,) = world["repo"].draft_videos_for(tenant_id=world["tenant"], draft_id=part)
+    return video.id
+
+
+def _fail_transiently(world: dict[str, Any], part: UUID) -> None:
+    """The vendor said its task failed for a passing reason, inside the approval's night."""
+    changes = {
+        "status": "failed",
+        "final_origin": "approval",
+        "final_transient_failure": True,
+        "final_batch_not_before": (datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
+    }
+    _sql(
+        world["tenant"],
+        "UPDATE image_assets SET params = jsonb_set(params, '{draft}', (params->'draft') || "
+        "CAST(:b AS jsonb)) WHERE draft_id = :d",
+        d=part,
+        b=json.dumps(changes),
+    )
+    _sql(
+        world["tenant"],
+        "UPDATE creative_jobs SET status = 'failed', vendor_task_id = 'paid-' || "
+        "CAST(id AS text), last_error = 'failed' WHERE draft_id = :d AND kind = 'final'",
+        d=part,
+    )
+
+
+def _on_its_way(world: dict[str, Any], part: UUID) -> None:
+    _sql(
+        world["tenant"],
+        "UPDATE image_assets SET params = jsonb_set(jsonb_set(params, '{draft,status}', "
+        "to_jsonb(CAST('rendering' AS text))), '{draft,rendering_at}', "
+        "to_jsonb(extract(epoch FROM now()))) WHERE draft_id = :d",
+        d=part,
+    )
+    _sql(
+        world["tenant"],
+        "UPDATE creative_jobs SET status = 'submitted' WHERE draft_id = :d AND kind = 'final'",
+        d=part,
+    )
+
+
+def _auto_retry(world: dict[str, Any], part: UUID) -> str:
+    return retry_final_asset(
+        tenant_id=world["tenant"],
+        draft_id=part,
+        asset_id=_draft_asset(world, part),
+        automatic=True,
+    )
 
 
 def test_a_part_taken_out_is_neither_charged_nor_finished_nor_waited_for(
@@ -465,14 +521,14 @@ def test_a_failed_final_of_a_part_taken_out_goes_back_once_and_holds_nothing_up(
 ) -> None:
     world = _made_three(monkeypatch)
     tenant, made, content = world["tenant"], world["made"], world["content"]
-    first, second, third = made.part_ids
+    first, _second, third = made.part_ids
     _approve(world)
     content.reject(tenant_id=tenant, draft_id=made.clip_id, reason="otra", user_id=world["user"])
     _without(world, third)
     _approve(world)
     jobs = _final_jobs(tenant, made)
-    _fail_final(world, third)
-    (asset,) = [a.id for a in world["repo"].draft_videos_for(tenant_id=tenant, draft_id=third)]
+    _fail_transiently(world, third)
+    asset = _draft_asset(world, third)
     left = _left(world)
     content._refund_final_part(tenant, third, "final_failed", (asset,))  # noqa: SLF001
     back = _left(world) - left
@@ -480,18 +536,11 @@ def test_a_failed_final_of_a_part_taken_out_goes_back_once_and_holds_nothing_up(
     content._refund_final_part(tenant, third, "final_failed", (asset,))  # noqa: SLF001
     assert _left(world) - left == back
     assert _warned(world) == (0, [])
-    # never asked again on its own
-    assert retry_final_asset(
-        tenant_id=tenant, draft_id=third, asset_id=asset, automatic=True
-    ) not in ("created", "initial")
+    # a temporary failure in its night: any other part is ordered again, this one is not
+    assert _auto_retry(world, third) == "blocked"
     assert _final_jobs(tenant, made) == jobs
-    # and the others still go on on their own
-    (other,) = [a.id for a in world["repo"].draft_videos_for(tenant_id=tenant, draft_id=first)]
-    _fail_final(world, first)
-    assert (
-        retry_final_asset(tenant_id=tenant, draft_id=first, asset_id=other, automatic=True)
-        != "blocked"
-    )
+    _fail_transiently(world, first)
+    assert _auto_retry(world, first) == "created"
 
 
 def test_using_the_version_before_lets_its_final_be_retried_again(
@@ -503,19 +552,22 @@ def test_using_the_version_before_lets_its_final_be_retried_again(
     _approve(world)
     content.reject(tenant_id=tenant, draft_id=made.clip_id, reason="otra", user_id=world["user"])
     _without(world, third)
-    _fail_final(world, third)
-    (asset,) = [a.id for a in world["repo"].draft_videos_for(tenant_id=tenant, draft_id=third)]
-
-    def retry() -> str:
-        return retry_final_asset(tenant_id=tenant, draft_id=third, asset_id=asset, automatic=True)
-
+    _approve(world)
     jobs = _final_jobs(tenant, made)
-    assert retry() == "blocked"
+    _fail_transiently(world, third)
+    # the Clip is approved and the night is open: only the part being out blocks it
+    assert _auto_retry(world, third) == "blocked"
     assert _final_jobs(tenant, made) == jobs
+    content.reject(tenant_id=tenant, draft_id=made.clip_id, reason="antes", user_id=world["user"])
     content.restore_version(
         tenant_id=tenant, draft_id=made.clip_id, version_id=_first_version(world)
     )
-    assert retry() == "created"
+    # its final on its way again while the Clip is approved, so approving orders nothing
+    _on_its_way(world, third)
+    _approve(world)
+    assert _final_jobs(tenant, made)[third] == jobs[third]
+    _fail_transiently(world, third)
+    assert _auto_retry(world, third) == "created"
 
 
 def test_an_expired_preview_of_a_part_taken_out_goes_back_once(
@@ -543,3 +595,116 @@ def test_an_expired_preview_of_a_part_taken_out_goes_back_once(
     assert _left(world) - left == back
     assert _warned(world) == (0, [])
     assert _final_jobs(tenant, made) == jobs
+
+
+def _unplayed(world: dict[str, Any]) -> frozenset[UUID]:
+    tenant, clip = world["tenant"], world["made"].clip_id
+    record = world["repo"].get_draft(tenant_id=tenant, draft_id=clip)
+    return world["repo"].unplayed_parts(
+        tenant_id=tenant, clip_id=clip, brief_id=record.brief_id, version_id=None
+    )
+
+
+def test_a_file_without_its_row_still_counts_by_its_folder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _made_three(monkeypatch)
+    tenant, third = world["tenant"], world["made"].part_ids[2]
+    # the recipe and the video still name the part's folder; no row has that file
+    _sql(
+        tenant,
+        "UPDATE image_assets SET object_key = object_key || '.other' WHERE draft_id = :d",
+        d=third,
+    )
+    assert _unplayed(world) == frozenset()
+
+
+def test_a_second_video_that_records_no_stretches_is_doubt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _made_three(monkeypatch)
+    tenant, third = world["tenant"], world["made"].part_ids[2]
+    _without(world, third)
+    assert _unplayed(world) == {third}
+    _sql(
+        tenant,
+        "INSERT INTO image_assets SELECT (jsonb_populate_record(a, jsonb_build_object("
+        "'id', gen_random_uuid(), 'position', 1, 'object_key', a.object_key || '.2', "
+        "'params', CAST(:p AS jsonb)))).* FROM image_assets a JOIN content_drafts d "
+        "ON d.id = a.draft_id WHERE d.id = :c AND a.media_type = 'video' "
+        "AND a.version_id IS NOT DISTINCT FROM d.active_version_id",
+        c=world["made"].clip_id,
+        p=json.dumps({"local": {}}),
+    )
+    assert _unplayed(world) == frozenset()
+
+
+def test_approving_with_every_part_taken_out_charges_only_the_avatar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _made_three(monkeypatch)
+    tenant, made = world["tenant"], world["made"]
+    (block,) = made.block_ids
+    keys = {_key(tenant, part) for part in made.part_ids}
+    segments = [s for s in _brief(world).media.segments if s.key not in keys]
+    segments[0] = segments[0].model_copy(update={"transition_in": None})
+    _save(world, segments)
+    _new_version_made(world)
+    shown, left = _shown(world), _left(world)
+    _approve(world)
+    assert left - _left(world) == shown
+    assert _charged(world) == {**{part: 0 for part in made.part_ids}, block: 1}
+    assert _final_jobs(tenant, made) == {}
+    record = world["repo"].get_draft(tenant_id=tenant, draft_id=made.clip_id)
+    assert record.status == "approved"
+
+
+@pytest.mark.parametrize(
+    ("third_final", "discardable"), [("on its way", False), ("dead", True), ("none", True)]
+)
+def test_discarding_waits_only_for_a_final_still_on_its_way(
+    monkeypatch: pytest.MonkeyPatch, third_final: str, discardable: bool
+) -> None:
+    world = _made_three(monkeypatch)
+    tenant, made, content = world["tenant"], world["made"], world["content"]
+    first, second, third = made.part_ids
+    if third_final != "none":
+        _approve(world)
+        content.reject(
+            tenant_id=tenant, draft_id=made.clip_id, reason="otra", user_id=world["user"]
+        )
+    _without(world, third)
+    _approve(world)
+    _fail_final(world, first)
+    _fail_final(world, second)
+    if third_final == "dead":
+        _fail_final(world, third)
+    found = failed_final_discardable(tenant_id=tenant, draft_ids=(made.clip_id,))
+    assert found == (frozenset({made.clip_id}) if discardable else frozenset())
+
+
+def test_the_copy_of_an_approved_clip_needs_no_1080p_of_a_part_taken_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _made_three(monkeypatch)
+    tenant, made, content = world["tenant"], world["made"], world["content"]
+    first, second, third = made.part_ids
+    (block,) = made.block_ids
+    keys = {_key(tenant, third), _key(tenant, block)}
+    segments = [s for s in _brief(world).media.segments if s.key not in keys]
+    segments[0] = segments[0].model_copy(update={"transition_in": None})
+    _save(world, segments)
+    _new_version_made(world)
+    _approve(world)
+    for part in (first, second):
+        _sql(
+            tenant,
+            "UPDATE image_assets SET params = jsonb_set(params, '{draft}', (params->'draft') || "
+            "CAST(:b AS jsonb)) WHERE draft_id = :d",
+            d=part,
+            b=json.dumps({"status": "part_final", "part_final_key": _key(tenant, part) + ".hd"}),
+        )
+    family = ClipApprovedEdit(content)._load(tenant, made.clip_id).family()  # noqa: SLF001
+    assert [p.draft_id for p in family.parts] == [first, second]
+    assert third in family.retired_part_ids
+    _refuse_unsupported(family)  # no «a part's 1080p is not ready»
