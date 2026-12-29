@@ -8423,6 +8423,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             len(entries),
             self._clip_new_ai_parts(),  # m-25026640: a tried part is already paid
             own_media=any(m.get("kind") in ("photo", "video") for m in self._clip_tl_media()),
+            tried=self._clip_try_adopted() > 0,
         )
 
     def _clip_ai_month_block(self) -> tuple[str, str]:

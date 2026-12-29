@@ -707,3 +707,51 @@ def test_the_cost_names_the_parts_not_tried_only_beside_a_tried_one(
     assert line == (
         f"Ahora, al crear: {avatars + parts} vistas previas, una por {what}. Te quedan 12."
     )
+
+
+@pytest.mark.parametrize(
+    ("avatars", "parts", "tried", "remove"),
+    [
+        (1, 1, False, "Quita un avatar o una parte con IA,"),
+        (1, 1, True, "Quita un avatar o una parte que no probaste,"),
+        (2, 1, False, "Quita 2 entre avatares y partes con IA,"),
+        (2, 2, True, "Quita 3 entre avatares y partes que no probaste,"),
+    ],
+)
+def test_short_of_some_names_the_parts_not_tried(
+    avatars: int, parts: int, tried: bool, remove: str
+) -> None:
+    body, _foot = vm.create_block(vm.Previews(left=1, quota=20), avatars, parts, tried=tried)
+    assert body == (
+        f"Crear tu video usa {avatars + parts} vistas previas y este mes te queda 1. {remove} "
+        "o espera al próximo mes."
+    )
+
+
+@pytest.mark.parametrize(
+    ("parts", "tried", "own", "way"),
+    [
+        (1, False, True, "Quita el avatar y la parte con IA para"),
+        (2, False, True, "Quita el avatar y las partes con IA para"),
+        (1, True, True, "Quita el avatar y la parte que no probaste para"),
+        (2, True, True, "Quita el avatar y las partes que no probaste para"),
+        (1, False, False, "Cambia el avatar y la parte con IA por fotos o videos tuyos para"),
+        (
+            2,
+            True,
+            False,
+            "Cambia el avatar y las partes que no probaste por fotos o videos tuyos para",
+        ),
+        (0, True, True, "Quita el avatar para"),  # every part tried: as without parts
+    ],
+)
+def test_no_previews_names_the_parts_not_tried(
+    parts: int, tried: bool, own: bool, way: str
+) -> None:
+    body, _foot = vm.create_block(
+        vm.Previews(left=0, quota=20), 1, parts, own_media=own, tried=tried
+    )
+    assert body == (
+        "Ya usaste tus 20 vistas previas de este mes. Vuelven el próximo mes. "
+        f"{way} crear tu video ahora."
+    )
