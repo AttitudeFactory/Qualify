@@ -77,7 +77,9 @@ def _seed_product(tenant_id: uuid.UUID) -> None:
         )
 
 
-def _seed_template(tenant_id: uuid.UUID) -> None:
+def _seed_template(
+    tenant_id: uuid.UUID, name: str = "retomar_pedido", body: str = TEMPLATE_BODY
+) -> None:
     from qualify_api.whatsapp.models import WhatsAppTemplate
     from qualify_shared.db.session import tenant_session
 
@@ -87,11 +89,11 @@ def _seed_template(tenant_id: uuid.UUID) -> None:
                 id=uuid.uuid4(),
                 tenant_id=tenant_id,
                 waba_id="e2e-waba",
-                name="retomar_pedido",
+                name=name,
                 language="es",
                 category="utility",
                 status="APPROVED",
-                components=[{"type": "BODY", "text": TEMPLATE_BODY}],
+                components=[{"type": "BODY", "text": body}],
             )
         )
 
@@ -345,4 +347,184 @@ def test_a_certain_refusal_leaves_the_unconfirmed_warning_up(chats_page, size) -
     warning.scroll_into_view_if_needed()
     expect(warning).to_be_in_viewport(ratio=0.99)
     assert _uncovered(warning), "something is drawn over the warning"
+    assert _whatsapp_outbox(tenant_id) == before
+
+
+def _close_drawer_mid_send(page) -> None:  # noqa: ANN001
+    page.get_by_role("dialog").get_by_role("button", name="Cerrar", exact=True).click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+
+
+def _chat_says(page, words: str):  # noqa: ANN001, ANN202
+    """The chat's own notice, once and uncovered, with no drawer over it."""
+    said = page.locator(".rt-CalloutRoot").filter(has_text=words)
+    expect(said).to_have_count(1, timeout=20_000)
+    page.wait_for_timeout(2_000)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    said.scroll_into_view_if_needed()  # at phone width it can sit above the fold
+    expect(said).to_be_in_viewport(ratio=0.99)
+    assert _uncovered(said), "something is drawn over the warning"
+    return said
+
+
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_a_panel_closed_mid_send_leaves_the_refusal_in_the_chat(chats_page, size) -> None:  # noqa: ANN001
+    page = chats_page
+    tenant_id = page._qualify_e2e_tenant_id
+    _with_history(page, size, "template")
+    before = _whatsapp_outbox(tenant_id)
+    send = _ready_to_send(page, "template")
+
+    with _disconnects_mid_send(tenant_id) as (waiting, disconnect):
+        send()
+        _wait(page, waiting, "the send to reach the number's check")
+        page.wait_for_timeout(1_000)
+        _close_drawer_mid_send(page)
+        disconnect()
+
+    _chat_says(page, f"El mensaje aprobado a {CONTACTS['template']} no se envió")
+    assert _whatsapp_outbox(tenant_id) == before
+
+
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_a_panel_closed_mid_send_leaves_the_doubt_in_the_chat(chats_page, size) -> None:  # noqa: ANN001
+    page = chats_page
+    tenant_id = page._qualify_e2e_tenant_id
+    _with_history(page, size, "template")
+    before = _whatsapp_outbox(tenant_id)
+    send = _ready_to_send(page, "template")
+
+    with _slow_failing_outbox(tenant_id, "whatsapp_outbox") as held:
+        send()
+        _wait(page, held, "the message to reach the outbox")
+        _close_drawer_mid_send(page)
+        assert held(), "the send failed before the panel was closed: the test proves nothing"
+        _wait(page, lambda: not held(), "the send to fail")
+
+    _chat_says(page, UNCONFIRMED_NOTICE)
+    # «Adelante» brings the panel back with the same choice: it says the doubt too.
+    page.go_forward()
+    sheet = page.get_by_role("dialog")
+    expect(sheet.locator(".rt-CalloutRoot").filter(has_text=UNCONFIRMED_NOTICE)).to_be_visible(
+        timeout=20_000
+    )
+    assert _whatsapp_outbox(tenant_id) == before
+
+
+@contextmanager
+def _held_send() -> Iterator[tuple[Callable[[], bool], Callable[[], None]]]:
+    """TEST database only: the next message to be queued waits until it is let through.
+    Yields «is someone waiting?» and «let it queue»."""
+    from sqlalchemy import create_engine, text
+    from testdb import TEST_DEFAULTS  # on sys.path by the root conftest
+
+    dsn = os.environ.get("QUALIFY_MIGRATION_DSN", TEST_DEFAULTS["QUALIFY_MIGRATION_DSN"])
+    engine = create_engine(dsn)
+
+    def waiting() -> bool:
+        with engine.connect() as db:
+            return bool(
+                db.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+                        " AND datname = current_database()"
+                    )
+                )
+            )
+
+    with engine.connect() as db:
+        database = db.scalar(text("SELECT current_database()"))
+        assert database.endswith("_test"), f"refusing to lock a table of {database}"
+        try:
+            db.execute(text("LOCK TABLE whatsapp_outbox IN EXCLUSIVE MODE"))
+            yield waiting, db.commit
+        finally:
+            db.rollback()  # nothing to undo once committed
+    engine.dispose()
+
+
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_a_message_queued_from_another_tab_is_not_left_ready_to_send(chats_page, size) -> None:  # noqa: ANN001
+    page = chats_page
+    tenant_id = page._qualify_e2e_tenant_id
+    name = CONTACTS["template"]
+    _with_history(page, size, "template")
+    before = _whatsapp_outbox(tenant_id)
+    send = _ready_to_send(page, "template")
+
+    with _held_send() as (waiting, release):
+        send()
+        _wait(page, waiting, "the message to reach the outbox")
+        page.evaluate(_JUMP_TO, "tab=comentarios")
+        expect(page).to_have_url(re.compile("tab=comentarios"))
+        expect(page.get_by_role("heading", name=name)).not_to_be_visible()
+        release()
+        _wait(page, lambda: len(_whatsapp_outbox(tenant_id)) > len(before), "the message to queue")
+
+    page.wait_for_timeout(2_000)
+    page.evaluate(_JUMP_TO, "chat=")
+    page.get_by_role("button", name="Enviar un mensaje aprobado").click()
+    sheet = page.get_by_role("dialog")
+    expect(sheet.get_by_text(TEMPLATE_BODY).first).to_be_visible(timeout=20_000)
+    page.wait_for_timeout(2_000)
+    expect(sheet.get_by_role("button", name="Enviar", exact=True)).to_have_count(0)
+    assert len(_whatsapp_outbox(tenant_id)) == len(before) + 1
+
+
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_leaving_an_unconfirmed_message_for_the_list_warns_on_return(chats_page, size) -> None:  # noqa: ANN001
+    page = chats_page
+    tenant_id = page._qualify_e2e_tenant_id
+    name = CONTACTS["template"]
+    _with_history(page, size, "template")
+    before = _whatsapp_outbox(tenant_id)
+    send = _ready_to_send(page, "template")
+
+    with _slow_failing_outbox(tenant_id, "whatsapp_outbox") as held:
+        send()
+        _wait(page, held, "the message to reach the outbox")
+        _wait(page, lambda: not held(), "the send to fail")
+
+    sheet = page.get_by_role("dialog")
+    said = sheet.locator(".rt-CalloutRoot").filter(has_text=IN_DRAWER["template"])
+    expect(said).to_be_visible(timeout=20_000)
+    expect(page.locator(".rt-CalloutRoot").filter(has_text=UNCONFIRMED_NOTICE)).to_have_count(0)
+    for _ in range(3):  # step 2 → step 1 → the chat → the list
+        page.go_back()
+        page.wait_for_timeout(1_500)
+    expect(sheet).to_have_count(0)
+    expect(page.get_by_role("heading", name=name)).not_to_be_visible()
+
+    page.go_forward()
+    expect(page.get_by_role("heading", name=name).first).to_be_visible(timeout=20_000)
+    _chat_says(page, UNCONFIRMED_NOTICE)
+    assert _whatsapp_outbox(tenant_id) == before
+
+
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_an_unconfirmed_message_chosen_again_after_another_still_says_so(chats_page, size) -> None:  # noqa: ANN001
+    page = chats_page
+    tenant_id = page._qualify_e2e_tenant_id
+    other = "Hola, ya tenemos tu pedido."
+    _seed_template(tenant_id, "pedido_listo", other)
+    _with_history(page, size, "template")
+    before = _whatsapp_outbox(tenant_id)
+    send = _ready_to_send(page, "template")
+
+    with _slow_failing_outbox(tenant_id, "whatsapp_outbox") as held:
+        send()
+        _wait(page, held, "the message to reach the outbox")
+        _wait(page, lambda: not held(), "the send to fail")
+
+    sheet = page.get_by_role("dialog")
+    expect(sheet.locator(".rt-CalloutRoot")).to_have_count(1, timeout=20_000)
+    for body, doubt in ((other, False), (TEMPLATE_BODY, True)):
+        sheet.get_by_role("button", name="Atrás").click()
+        page.wait_for_timeout(1_000)
+        sheet.get_by_text(body).first.click()
+        expect(sheet.get_by_role("button", name="Enviar", exact=True)).to_be_visible()
+        page.wait_for_timeout(1_000)
+        said = sheet.locator(".rt-CalloutRoot").filter(has_text=UNCONFIRMED_NOTICE)
+        expect(said).to_have_count(int(doubt))
+    expect(page.locator(".rt-CalloutRoot").filter(has_text=UNCONFIRMED_NOTICE)).to_have_count(1)
     assert _whatsapp_outbox(tenant_id) == before

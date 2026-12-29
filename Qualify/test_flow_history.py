@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from .nav_url import close_flow_script
+from .nav_url import close_flow_script, hand_over_flow_script
 from .test_route_history import _node
 from .ui.flow_history import _FLOW_SCRIPT
 
@@ -572,6 +572,109 @@ console.log(JSON.stringify({{pos,href:entries[pos].href}}));
         assert result["href"].startswith(href) and f"flujo={flow}&paso=2" in result["href"]
     else:
         assert result == {"pos": 0, "href": href}
+
+
+_OBJ_A = "a0000000-0000-4000-8000-000000000001"
+_OBJ_B = "b0000000-0000-4000-8000-000000000001"
+_CHAT = "/responder?tab=mensajes&cuenta=a&chat=b"
+
+
+def _walk(flow: str, steps: str) -> dict:
+    """The chat's drawer through `steps` (JS over `drawer.dataset`, `sync()`, `seen()`)."""
+    script = (
+        _HARNESS
+        + f"""
+entries[0].href={json.dumps(_CHAT)};apply();
+const code={json.dumps(_FLOW_SCRIPT)};
+const sync=()=>eval(code);
+const seen=()=>({{pos,length:entries.length,href:entries[pos].href,
+ depth:window.history.state.qFlowDepth}});
+const out={{}};
+drawer={{dataset:{{flow:{json.dumps(flow)},step:'1'}}}};sync();
+const A={json.dumps(_OBJ_A)}, B={json.dumps(_OBJ_B)};
+{steps}
+console.log(JSON.stringify(out));
+"""
+    )
+    return _node(script)
+
+
+@pytest.mark.parametrize("flow", ["mensaje-chat", "enviar"])
+def test_an_id_gained_on_the_way_is_the_same_flow_and_closes_in_one_go(flow: str) -> None:
+    """The panel that reopened after ✕: step 2 carries `objeto`, step 1 does not."""
+    out = _walk(
+        flow,
+        "drawer.dataset.step='2';drawer.dataset.objeto=A;sync();out.two=seen();"
+        + close_flow_script(flow)
+        + "out.closed=seen();",
+    )
+    assert out["two"]["depth"] == 2 and out["two"]["pos"] == 2
+    assert out["closed"] == {"pos": 0, "length": 3, "href": _CHAT}
+
+
+@pytest.mark.parametrize("kept", [True, False])
+def test_back_from_the_second_step_leaves_one_press_per_step(kept: bool) -> None:
+    """Step 1 again, with the choice still marked or not: nothing new is written over it."""
+    out = _walk(
+        "mensaje-chat",
+        "drawer.dataset.step='2';drawer.dataset.objeto=A;sync();"
+        "window.history.back();"
+        + ("" if kept else "delete drawer.dataset.objeto;")
+        + "drawer.dataset.step='1';sync();out.one=seen();"
+        "window.history.back();out.chat=seen();",
+    )
+    assert out["one"]["pos"] == 1 and out["one"]["length"] == 3
+    assert out["one"]["depth"] == 1
+    assert out["chat"]["pos"] == 0 and out["chat"]["href"] == _CHAT
+
+
+def test_two_different_ids_still_start_a_separate_flow() -> None:
+    out = _walk(
+        "mensaje-chat",
+        "drawer.dataset.step='2';drawer.dataset.objeto=A;sync();"
+        "drawer.dataset.objeto=B;sync();out.other=seen();",
+    )
+    assert out["other"]["depth"] == 1 and out["other"]["pos"] == 3
+
+
+@pytest.mark.parametrize("steps", [1, 2, 3])
+def test_a_hand_over_renames_the_step_and_closing_still_leaves_in_one_press(steps: int) -> None:
+    script = (
+        _HARNESS
+        + f"""
+const sync={json.dumps(_FLOW_SCRIPT)};
+entries[0].href='/responder?tab=mensajes&chat=c';apply();
+for(let n=1;n<={steps};n++){{drawer={{dataset:{{flow:'enviar',step:String(n),
+ objeto:'00000000-0000-0000-0000-000000000001'}}}};eval(sync);}}
+{hand_over_flow_script("enviar", "mensaje-chat")}
+const handed={{pos,href:entries[pos].href,state:window.history.state}};
+drawer={{dataset:{{flow:'mensaje-chat',step:'1'}}}};eval(sync);
+const synced={{pos,length:entries.length}};
+{close_flow_script("mensaje-chat")}
+console.log(JSON.stringify({{handed,synced,pos,href:entries[pos].href}}));
+"""
+    )
+    result = _node(script)
+    assert result["handed"]["pos"] == steps
+    assert result["handed"]["href"] == ("/responder?tab=mensajes&chat=c&flujo=mensaje-chat&paso=1")
+    state = result["handed"]["state"]
+    assert (state["key"], state["idx"], state["qFlowDepth"]) == ("router", 2, steps)
+    assert state["qFlowRoot"] == "/responder?tab=mensajes&chat=c"
+    assert state["qFlowPrevStep"] is None
+    assert result["synced"] == {"pos": steps, "length": steps + 1}
+    assert (result["pos"], result["href"]) == (0, "/responder?tab=mensajes&chat=c")
+
+
+def test_a_hand_over_leaves_another_address_alone() -> None:
+    script = (
+        _HARNESS
+        + f"""
+entries[0].href='/responder?tab=mensajes&chat=c';apply();
+{hand_over_flow_script("enviar", "mensaje-chat")}
+console.log(JSON.stringify({{href:entries[pos].href}}));
+"""
+    )
+    assert _node(script) == {"href": "/responder?tab=mensajes&chat=c"}
 
 
 def test_the_menu_map_goes_back_editor_map_origin_even_after_another_menu() -> None:
