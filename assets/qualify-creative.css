@@ -3006,7 +3006,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   .q-cr-say .rt-Flex.rt-r-gap-4 { gap: 8px; }
   /* «Siguiente» scrolls to the field it asks for: clear of the sticky head, with room for
      the reason under it */
-  :is(#q-context-field, #q-own-script-field) { scroll-margin: 148px 0 40px; }
+  .q-cr-say :is(#q-context-field, #q-own-script-field) { scroll-margin: 148px 0 40px; }
   .q-cr-say .rt-TextAreaRoot:has(#q-context-field) { height: 120px; min-height: 0; }
   /* «Usar mi foto» sits above the title: less room left for the field */
   .q-cr-say:has(.q-cr-own-photo) .rt-TextAreaRoot:has(#q-context-field) { height: 80px; }
