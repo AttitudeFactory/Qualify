@@ -4007,15 +4007,6 @@ def _parts_parent_made() -> rx.Component:
             & (CreativeState.lost_final_note == ""),
             _video_draft_notice(),
         ),
-        # as a single piece's page: the watch of a final lasts while the page is on screen
-        rx.cond(
-            draft.video_draft.rendering,
-            rx.moment(
-                interval=REEL_WAIT_HEARTBEAT_MS,
-                on_change=lambda _tick: CreativeState.final_wait_heartbeat,
-                display="none",
-            ),
-        ),
         final_video_card(draft.draft_id, layout=COLUMNS),
         # founder 2026-11-26: the same phone actions as a single piece, under the video
         story_page_phone_actions(draft.draft_id),

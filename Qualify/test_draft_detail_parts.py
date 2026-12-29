@@ -253,12 +253,11 @@ def test_the_single_pieces_blocks_are_hidden_for_the_parent(marker: str) -> None
 
 
 def test_the_parent_says_the_wait_and_keeps_its_watch_alive() -> None:
-    """m-25434911: the notice and the heartbeat hang from `rendering`, so both go by
-    themselves once the final lands."""
-    made = _js(cp._parts_parent_made())
-    assert '["video_draft"]?.["rendering"]' in made
-    assert "final_wait_heartbeat" in made
-    assert made.index("final_wait_heartbeat") < made.index("final_video_state.load")
+    """m-25434911: the notice hangs from `rendering`, so it goes by itself once the final
+    lands; the watch is the page's own, mounted once for every kind of piece."""
+    assert '["video_draft"]?.["rendering"]' in _js(cp._parts_parent_made())
+    assert "final_wait_heartbeat" not in _js(cp._parts_parent_made())
+    assert str(cp.draft_detail_index()).count("creative_state.final_wait_heartbeat") == 1
 
 
 def test_the_parents_notice_goes_from_the_wait_to_ready_and_gone_once_confirmed() -> None:
