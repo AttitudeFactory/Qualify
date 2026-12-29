@@ -36,6 +36,7 @@ from .final_review_vm import (
     PANEL_NOTICE_ID,
     PANEL_RETRY_ID,
     PANEL_SUCCESS_ID,
+    REJOINING_TEXT,
     FinalPanelVM,
 )
 from .fresh_mark import fresh_mark, mark_field
@@ -59,7 +60,9 @@ def _retry_events(
         can_retry=panel.can_retry,
     )
     if said := retry_response(video, outcome):
-        events.append(getattr(rx.toast, said[0])(said[1]))
+        # m-25434911: parts being joined again is news, not a warning
+        kind = "info" if said[1] == REJOINING_TEXT else said[0]
+        events.append(getattr(rx.toast, kind)(said[1]))
     return events
 
 

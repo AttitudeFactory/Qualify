@@ -334,6 +334,7 @@ from .creative_vm import (
     video_seconds_use_notice,
     videos_short_text,
 )
+from .final_review_vm import REJOINING_TEXT
 from .fresh_mark import fresh_mark, mark_field
 from .gallery_state import schedule_readiness
 from .gen_gallery_pick_vm import (
@@ -22484,11 +22485,24 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                 self.action_error = error
         # the button was disabled while it worked, and may be gone: the focus stays here
         button = vm is None or vm.video_draft.can_retry
-        yield rx.call_script(follow_focus_script(VIDEO_RETRY_ID if button else VIDEO_NOTICE_ID))
+        # m-25434911: a video by parts draws the notice only while it can be retried
+        parts = getattr(vm, "kind", "") == "shot_video"
+        gone = VIDEO_NOTICE_ID
+        if parts:  # lazy: the card's module imports this one through `creative_pages`
+            from .final_video_card import CARD_ID  # noqa: PLC0415
+
+            gone = CARD_ID
+        yield rx.call_script(follow_focus_script(VIDEO_RETRY_ID if button else gone))
         # m-25419928: every tap is answered, also the one that moves nothing
         if vm is not None and not error:
-            if said := retry_response(vm.video_draft, getattr(vm, "final_retry", "")):
+            if parts and vm.status == "generated":  # back to review: joined again
+                yield rx.toast.info(REJOINING_TEXT)
+            elif said := retry_response(vm.video_draft, getattr(vm, "final_retry", "")):
                 yield getattr(rx.toast, said[0])(said[1])
+        if parts:  # its card shows where the video is now
+            from .final_video_card_state import FinalVideoState  # noqa: PLC0415
+
+            yield FinalVideoState.refresh(str(draft_uuid))
         if rendering:
             yield CreativeState.poll_final
 

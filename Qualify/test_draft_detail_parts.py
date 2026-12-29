@@ -247,7 +247,17 @@ def test_the_parent_shows_its_card_parts_and_text_in_order() -> None:
 @pytest.mark.parametrize("marker", _SINGLE_PIECE_ONLY)
 def test_the_single_pieces_blocks_are_hidden_for_the_parent(marker: str) -> None:
     for branch in (cp._parts_parent_made, cp._parts_parent_failed, cp._parts_parent_waiting):
+        if marker == "video_draft" and branch is cp._parts_parent_made:
+            continue  # m-25434911: its retry, only while it can be tapped
         assert marker not in _js(branch()), (branch.__name__, marker)
+
+
+def test_the_parent_offers_the_retry_above_its_card() -> None:
+    made = _js(cp._parts_parent_made())
+    button = _at("Intentar de nuevo", made)
+    assert made.index("video_draft_rx_state_?.can_retry") < button
+    assert button < made.index("final_video_state.load")
+    assert "retry_final_render" in made and "var(--q-tap)" in made
 
 
 def test_the_post_text_is_a_heading_and_copying_says_so() -> None:

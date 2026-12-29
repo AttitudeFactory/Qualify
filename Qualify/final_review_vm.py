@@ -89,7 +89,8 @@ def final_state(
     """The badge, its tone and the words. Past its time (`overdue`: within the 24 h in which
     it can still go out; `expired`: after them) they depend on the video (m-25419928)."""
     preparing = state in ("rendering", "final_scheduled")
-    if lost and (overdue or expired):
+    # m-25434911: without the final there is nothing to confirm
+    if (lost and (overdue or expired)) or (overdue and state == "failed"):
         return (
             "Falta el video final",
             "error",

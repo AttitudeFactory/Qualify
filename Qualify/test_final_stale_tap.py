@@ -20,7 +20,7 @@ from Qualify.creative_state import CreativeState
 from Qualify.creative_vm import NO_VIDEO_DRAFT, follow_focus_script
 from Qualify.final_review_panel import final_review_panel
 from Qualify.final_review_state import FinalReviewState, _retry_events
-from Qualify.final_review_vm import REJOINING_TEXT, FinalPanelVM
+from Qualify.final_review_vm import REJOINING_TEXT, FinalPanelVM, final_state
 from Qualify.final_video_vm import JOIN_FAILED_TEXT
 
 _PIECE = UUID(int=41)
@@ -222,6 +222,32 @@ async def test_the_scheduled_notice_goes_once_the_video_is_off_the_calendar(
     state = _Panel()
     await FinalReviewState._read(state, _PIECE, clear_success=False, from_refresh=True)
     assert state.blocked_note == kept
+
+
+@pytest.mark.parametrize(("status", "toast"), [("generated", True), ("approved", False)])
+async def test_a_retry_on_a_parts_video_reads_its_card_again(
+    monkeypatch: pytest.MonkeyPatch, status: str, toast: bool
+) -> None:
+    now = SimpleNamespace(status=status, kind="shot_video", video_draft=NO_VIDEO_DRAFT)
+    monkeypatch.setattr(creative_state, "retry_final", lambda *_a: now)
+    events = [str(e) async for e in CreativeState.retry_final_render.fn(_Ficha())]
+    # the card, not the notice the parts page no longer draws
+    assert "q-final-video" in events[0] and "q-final-video-notice" not in events[0]
+    assert "refresh" in events[-1]
+    assert any("Estamos juntando" in e for e in events) is toast
+
+
+def test_a_failed_join_past_its_time_asks_for_no_confirmation() -> None:
+    assert final_state("failed", overdue=True, hour="9:00 a. m.") == (
+        "Falta el video final",
+        "error",
+        "No salió a las 9:00 a. m. porque falta el video final.",
+    )
+
+
+def test_joining_again_is_said_as_news() -> None:
+    panel = FinalPanelVM(state="other_version", tone="warn", note=REJOINING_TEXT)
+    assert "toast?.info" in str(_retry_events(panel, "")[-1]).replace('"', "")
 
 
 # the box the script finds first is swapped for another one two frames later

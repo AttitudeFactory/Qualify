@@ -3975,6 +3975,12 @@ def _parts_parent_made() -> rx.Component:
                 width="100%",
             ),
         ),
+        # m-25434911: a final that failed is ordered again here; the card says nothing of
+        # it, and a lost one is already said above
+        rx.cond(
+            draft.video_draft.can_retry & (CreativeState.lost_final_note == ""),
+            _video_draft_notice(),
+        ),
         final_video_card(draft.draft_id, layout=COLUMNS),
         # founder 2026-11-26: the same phone actions as a single piece, under the video
         story_page_phone_actions(draft.draft_id),
