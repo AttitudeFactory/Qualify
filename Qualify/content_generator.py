@@ -7409,7 +7409,15 @@ def _waiting() -> rx.Component:
     return rx.cond(
         CreativeState.gen_recovering,
         # m-25419940: only the notice — no bar, no «takes a few minutes»; it may take days
-        _card(callout(PREVIEW_RECOVERING_CREATE_TEXT, "info")),
+        rx.fragment(
+            _card(callout(PREVIEW_RECOVERING_CREATE_TEXT, "info")),
+            # the slow watch lasts while the page says it is on screen
+            rx.moment(
+                interval=REEL_WAIT_HEARTBEAT_MS,
+                on_change=lambda _tick: CreativeState.final_wait_heartbeat,
+                display="none",
+            ),
+        ),
         _card(
             progress_panel(
                 CreativeState.gen_waiting_label,

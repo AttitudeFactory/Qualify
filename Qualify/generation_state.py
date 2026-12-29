@@ -45,18 +45,19 @@ logger = logging.getLogger(__name__)
 POLL_S = 8.0
 #: …and while all that is left is a paid video being recovered (m-25419940).
 RECOVERY_POLL_S = 60.0
-#: A loop silent this long is treated as dead (a worker restart mid-sleep), so a new
-#: mount can start another one — the ring can never freeze on.
-LOOP_STALE_S = 3 * POLL_S
+#: A loop silent for this many of its own waits is treated as dead (a worker restart
+#: mid-sleep), so a new mount can start another one — the ring can never freeze on.
+STALE_WAITS = 3
+LOOP_STALE_S = STALE_WAITS * POLL_S
 
 #: What the menu entry says while busy (screen readers and the collapsed menu's label):
 #: the generator's own words for the same state, so the two never disagree.
 BUSY_TEXT = CREATING_LABEL
 
 
-def loop_alive(beat: float, now: float) -> bool:
+def loop_alive(beat: float, now: float, wait: float = POLL_S) -> bool:
     """Whether a watching loop is still running (pure — tested directly)."""
-    return beat > 0 and now - beat < LOOP_STALE_S
+    return beat > 0 and now - beat < STALE_WAITS * wait
 
 
 class GenerationState(rx.State):
@@ -66,6 +67,7 @@ class GenerationState(rx.State):
     # and which loop owns the watch (a newer one retires an older one).
     _loop_beat: float = 0.0
     _loop_id: str = ""
+    _loop_wait: float = POLL_S  # how long that loop sleeps after its last beat
 
     @rx.event(background=True)
     async def on_shell_mount(self) -> None:
@@ -90,7 +92,7 @@ class GenerationState(rx.State):
                 self.busy = False
                 self._loop_beat = 0.0
                 return
-            alive = loop_alive(self._loop_beat, time.time())
+            alive = loop_alive(self._loop_beat, time.time(), self._loop_wait)
             if alive and not force:
                 return
             owns_loop = not alive
@@ -100,6 +102,7 @@ class GenerationState(rx.State):
                 loop_id = uuid4().hex
                 self._loop_id = loop_id
                 self._loop_beat = time.time()
+                self._loop_wait = POLL_S
         while True:
             busy = await self._read(tenant_id)
             wait = RECOVERY_POLL_S if busy == RECOVERING else POLL_S
@@ -121,6 +124,7 @@ class GenerationState(rx.State):
                     self._loop_beat = 0.0
                     return
                 self._loop_beat = time.time()
+                self._loop_wait = wait
             await asyncio.sleep(wait)
 
     @staticmethod

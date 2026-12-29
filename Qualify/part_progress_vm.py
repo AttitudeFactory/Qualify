@@ -433,6 +433,8 @@ def part_progress_vm(
     purged = progress.purged or any(row.purged for row in progress.parts)
     complete = total > 0 and done == total
     waiting = any(row.state in DECISION_STATES for row in progress.parts)
+    #: a «Sin crear» part with something to tap waits for the owner too
+    to_create = any(row.state is PartState.UNMADE and row.actions for row in progress.parts)
     return PartProgressVM(
         rows=tuple(
             part_row_vm(
@@ -449,7 +451,7 @@ def part_progress_vm(
         ready_for_video=complete and not waiting,
         status_line=status_line(progress),
         recovering_line=PREVIEW_RECOVERING_TEXT
-        if not (purged or waiting)
+        if not (purged or waiting or to_create)
         and any(row.recovering and row.state in MAKING_STATES for row in progress.parts)
         else "",
     )

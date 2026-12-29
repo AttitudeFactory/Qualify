@@ -124,6 +124,23 @@ def test_lost_counts_only_with_the_give_back_on_record(
     )
     detail = world["service"].get_draft(tenant_id=world["tenant"], draft_id=piece)
     assert detail.preview_refunded is given_back and not detail.recovering
+    # the whole business is only asked what is still being made: failed pieces are not walked
+    assert _states(world) == recovery.PreviewStates()
+
+
+@pytest.mark.usefixtures("presenter_pool")
+def test_an_avatar_removed_while_recovered_no_longer_counts(
+    setup_queue: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = _given_up("avatar", setup_queue, monkeypatch)
+    parent = _parent(world)
+    assert _states(world, parent).recovering == {parent}
+    _owner(
+        "UPDATE content_drafts SET part_removed_at=now(), part_removed_by=:u WHERE id=:d",
+        u=uuid4(),
+        d=world["draft"],
+    )
+    assert _states(world, parent).recovering == set()
 
 
 def test_another_business_reads_nothing(setup_queue: Any, monkeypatch: pytest.MonkeyPatch) -> None:

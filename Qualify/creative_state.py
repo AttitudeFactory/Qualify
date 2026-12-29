@@ -30,6 +30,7 @@ import time
 import urllib.parse
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextvars import ContextVar
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -176,6 +177,8 @@ from .creative_provider import (
     CLIP_FINAL_POLL_WINDOW_SECONDS,
     FINAL_POLL_WINDOW_SECONDS,
     FINAL_RECOVERY_POLL_WINDOW_SECONDS,
+    PREVIEW_POLL_MAX_SECONDS,
+    PREVIEW_POLL_SECONDS,
     TRIM_CAP,
     TRIM_MOVED,
     TRIM_OTHER,
@@ -2717,6 +2720,8 @@ class CreativeState(StyleGate, rx.State):
     gen_timed_out: bool = False
     #: One `poll_generator` at a time: a newer one (the wake of an avatar wait) takes over.
     _gen_poll_token: str = ""
+    #: New with each take of `poll_draft`'s slot: a slow (recovering) loop left behind stops.
+    _draft_poll_token: str = ""
     #: The piece a `poll_generator` is reading ("" = none): that poll says how it ends.
     _gen_polling_id: str = ""
     #: The process each poll started in: one saved by another process died with it and
@@ -18762,6 +18767,7 @@ class CreativeState(StyleGate, rx.State):
             return
         tenant_id = ids[0]
         started = time.monotonic()
+        recovery_since: float | None = None
         awaited = False
         previous = ""
         async with self:
@@ -18778,6 +18784,7 @@ class CreativeState(StyleGate, rx.State):
                 outcome = ""
                 stopped = False
                 handed_over = False
+                recovering = False
                 async with self:
                     if self._gen_poll_token != token:
                         return  # a newer poll has this piece
@@ -18795,6 +18802,28 @@ class CreativeState(StyleGate, rx.State):
                     if previous in _AVATAR_WAITS and waiting not in _AVATAR_WAITS:
                         started = time.monotonic()
                     previous = waiting
+                    recovering = (
+                        not stopped and not outcome and getattr(self.gen_draft, "recovering", False)
+                    )
+                    if recovering:
+                        # m-25419940: read for as long as it takes, but only on «Crear»
+                        now = time.monotonic()
+                        silent = time.time() - self._final_seen_at >= _REEL_CLIENT_GONE_SECONDS
+                        if self.router.url.path.rstrip("/") != self._CREATE_ROUTE:
+                            # ends as at its limit (a «Precio» edit is dropped and said);
+                            # `resume_recovery_poll` reads again when he is back
+                            stopped, recovering = True, False
+                        elif recovery_since is not None and silent:
+                            return  # the tab is gone; a heartbeat starts it again
+                        elif recovery_since is None or now - recovery_since < (
+                            PREVIEW_POLL_MAX_SECONDS
+                        ):
+                            recovery_since = now if recovery_since is None else recovery_since
+                            started = now
+                        else:  # no more reading: the usual late notice again
+                            self.gen_draft = replace(self.gen_draft, recovering=False)
+                            recovering = False
+                            started = -math.inf
                     # a failed avatar waits for the owner (up to 72 h): that is not the line
                     if (
                         not stopped
@@ -18863,11 +18892,24 @@ class CreativeState(StyleGate, rx.State):
                         if kept:
                             yield rx.toast.info(kept)
                     return
-                await asyncio.sleep(_GEN_POLL_SECONDS)
+                await asyncio.sleep(PREVIEW_POLL_SECONDS if recovering else _GEN_POLL_SECONDS)
         finally:
             async with self:
                 if self._gen_poll_token == token:
                     self._gen_polling_id = ""
+
+    @rx.event
+    def resume_recovery_poll(self) -> Any:
+        """Back on «Crear publicación» while its video is recovered: the watch let go when
+        the owner left, so it starts again (m-25419940)."""
+        draft = self.gen_draft
+        if self.generator_view != "result" or draft is None or not draft.recovering:
+            return None
+        if draft.draft_id != self.gen_draft_id:
+            return None
+        if (self._gen_polling_id, self._gen_poll_process) == (draft.draft_id, PROCESS):
+            return None  # still reading
+        return CreativeState.poll_generator
 
     async def _avatar_wait(self, clip_id: str, vm: DraftVM | None) -> str:
         """The avatar wait of a Clip as its watch last read it ("" for anything else;
@@ -18930,6 +18972,7 @@ class CreativeState(StyleGate, rx.State):
 
     def _take_draft_poll(self, clip_id: str) -> None:
         self._polling_draft_id = clip_id
+        self._draft_poll_token = str(uuid4())
         self._draft_poll_process = PROCESS
 
     def _landing_screen(self, clip_id: str) -> str:
@@ -21631,7 +21674,9 @@ class CreativeState(StyleGate, rx.State):
         awaited = False
         previous = ""
         released = False  # the slot was given back early: it may be another poll's now
+        recovery_since: float | None = None
         async with self:
+            slot = self._draft_poll_token
             self._draft_poll_process = PROCESS
             seen = self.draft if self.draft and self.draft.draft_id == polling_id else None
         try:
@@ -21645,10 +21690,21 @@ class CreativeState(StyleGate, rx.State):
                 if queued or (previous in _AVATAR_WAITS and waiting not in _AVATAR_WAITS):
                     started = time.monotonic()
                 previous = waiting
+                # m-25419940: a paid video being recovered is not late, up to its own limit
+                recovering = bool(getattr(seen, "recovering", False))
+                over = False
+                if recovering:
+                    now = time.monotonic()
+                    recovery_since = now if recovery_since is None else recovery_since
+                    over = now - recovery_since >= PREVIEW_POLL_MAX_SECONDS
+                    if not over:
+                        started = now
                 long_design = seen is not None and seen.long_design
                 budget = _LONG_DESIGN_POLL_SECONDS if long_design else _POLL_BUDGET_SECONDS
-                if time.monotonic() - started >= budget and not queued:
+                if over or (time.monotonic() - started >= budget and not queued):
                     async with self:
+                        if over and self._poll_on_screen(polling_id) and self.draft is not None:
+                            self.draft = replace(self.draft, recovering=False)
                         # m-25112921: waiting for avatars is not late; their watch wakes this
                         if (
                             self._poll_on_screen(polling_id)
@@ -21668,7 +21724,14 @@ class CreativeState(StyleGate, rx.State):
                     return
                 delay = _POLL_DELAYS[attempt] if attempt < len(_POLL_DELAYS) else _POLL_CAP_SECONDS
                 attempt += 1
-                await asyncio.sleep(delay)
+                await asyncio.sleep(PREVIEW_POLL_SECONDS if recovering else delay)
+                if recovering:  # the slow watch ends with the screen it reads for
+                    async with self:
+                        if self._draft_poll_token != slot:
+                            released = True  # the slot is another loop's now
+                            return
+                        if self.router.url.path.rstrip("/") != f"/drafts/{polling_id}":
+                            return  # opening the piece again starts it again
                 try:
                     vm = await asyncio.to_thread(draft_detail, tenant_id, draft_id)
                 except SQLAlchemyError as exc:
@@ -21691,6 +21754,15 @@ class CreativeState(StyleGate, rx.State):
                         elif not awaited and getattr(vm, "clip_avatars", False):
                             awaited = True
                             await self._await_landing(polling_id, vm)
+                    # m-25419940: the slow watch of a closed tab. Read first: a background
+                    # tab that beats late still gets a read, and its next beat restarts it
+                    if (
+                        recovering
+                        and not outcome
+                        and getattr(seen, "recovering", False)
+                        and time.time() - self._final_seen_at >= _REEL_CLIENT_GONE_SECONDS
+                    ):
+                        return
                 if outcome:
                     if vm is not None and vm.queue.cancelled:
                         return
@@ -22444,13 +22516,21 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.event
     def final_wait_heartbeat(self) -> list[rx.event.EventSpec]:
-        """The piece's page, its final being made, is still on screen (every
+        """The screen waiting for a final, or for a paid preview being recovered
+        (m-25419940: the piece's page or «Crear publicación»), is still there (every
         `REEL_WAIT_HEARTBEAT_MS`): keeps the watch alive, and restarts one that stopped
         while the connection was lost."""
         self._final_seen_at = time.time()
-        if self.draft is None or not self._starts_final_poll(self.draft):
+        if self.router.url.path.rstrip("/") == self._CREATE_ROUTE:
+            return [CreativeState.resume_recovery_poll]  # does nothing while one reads
+        draft = self.draft
+        if draft is None:
             return []
-        return [CreativeState.poll_final]
+        events = [CreativeState.poll_final] if self._starts_final_poll(draft) else []
+        if getattr(draft, "recovering", False) and not self._draft_poll_busy(draft.draft_id):
+            self._take_draft_poll(draft.draft_id)
+            events.append(CreativeState.poll_draft)
+        return events
 
     @rx.event(background=True)
     async def poll_final(self) -> AsyncIterator[rx.event.EventSpec]:

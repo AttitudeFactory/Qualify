@@ -22,7 +22,9 @@
   None: nothing painted), (e) `POLL_MAX_FAILURES` reads failed in a row, or (f)
   past `POLL_MAX_SECONDS` (2 h). Past `POLL_BUDGET_SECONDS` (20 min) it does not stop:
   it reads every `POLL_SLOW_SECONDS` (30 s) while the panel stays mounted (a long queue
-  or a join must still show up). Mounting again or tapping a button starts it again.
+  or a join must still show up). Mounting again or tapping a button starts it again. While
+  a paid video is recovered (m-25419940) it reads every `PREVIEW_POLL_SECONDS` instead, and
+  `PREVIEW_POLL_MAX_SECONDS` is the limit; any stop drops «sigue en camino».
 - A part's form never changes by itself: the only writes are `run_part_action`, on the
   owner's tap, and only for an action the row on screen offers (first barrier) and a
   fresh read still offers (`part_progress_provider.run_action`, second barrier). While it
@@ -70,6 +72,8 @@ from qualify_api.creative.service import UnknownDraft
 from . import part_progress_provider as provider
 from . import part_review_provider as review_provider
 from .auth_state import AuthState
+from .creative_provider import PREVIEW_POLL_MAX_SECONDS, PREVIEW_POLL_SECONDS
+from .creative_vm import PREVIEW_RECOVERING_TEXT
 from .final_video_card_state import FinalVideoState
 from .final_video_vm import APPROVED as FINAL_APPROVED
 from .final_video_vm import FAILED as FINAL_FAILED
@@ -78,6 +82,7 @@ from .final_video_vm import READY as FINAL_READY
 from .fresh_mark import fresh_mark, mark_field
 from .part_progress_vm import (
     DECISION_STATES,
+    MAKING_STATES,
     STATE_WORDS,
     PartState,
     announcement,
@@ -488,6 +493,17 @@ class PartProgressState(rx.State):
         self.rows_parent_id = self._parent_id
         return changed
 
+    def _drop_recovering(self) -> None:
+        """Nothing reads any more: no part goes on saying its video is on its way."""
+        if self.recovering_line:
+            self.recovering_line = ""
+        if any(r.get("detail") == PREVIEW_RECOVERING_TEXT for r in self._raw_rows):
+            self._raw_rows = [
+                {**r, "detail": ""} if r.get("detail") == PREVIEW_RECOVERING_TEXT else r
+                for r in self._raw_rows
+            ]
+            self._rebuild_rows()
+
     def _in_progress(self) -> bool:
         return bool(self._busy) or any(r["state"] in IN_PROGRESS_STATES for r in self._raw_rows)
 
@@ -563,6 +579,7 @@ class PartProgressState(rx.State):
             )
 
         started = time.monotonic()
+        recovery_since: float | None = None
         failures = 0
         while True:
             try:
@@ -577,6 +594,7 @@ class PartProgressState(rx.State):
                 if failed:
                     failures += 1
                     if failures >= POLL_MAX_FAILURES:
+                        self._drop_recovering()
                         self.top_error = READ_FAILED_TEXT
                         return
                     keep, refresh, wants = True, False, False
@@ -590,12 +608,26 @@ class PartProgressState(rx.State):
             if refresh or wants:
                 for event in _final_video_refresh(raw_parent):
                     yield event
+            making = [r for r in progress.parts if r.state in MAKING_STATES] if progress else []
+            over = slow = False
+            if any(row.recovering for row in making):
+                # m-25419940: it may take days; only the recovery's own limit counts
+                now = time.monotonic()
+                recovery_since = now if recovery_since is None else recovery_since
+                over = now - recovery_since > PREVIEW_POLL_MAX_SECONDS
+                started = now
+                slow = not any(r.state is PartState.CREATING and not r.recovering for r in making)
             elapsed = time.monotonic() - started
-            if not keep or elapsed > POLL_MAX_SECONDS:
+            if over or not keep or elapsed > POLL_MAX_SECONDS:
+                async with self:
+                    if await still_mine():
+                        self._drop_recovering()
                 return
-            await asyncio.sleep(
-                POLL_SECONDS if elapsed <= POLL_BUDGET_SECONDS else POLL_SLOW_SECONDS
-            )
+            if slow:
+                wait = PREVIEW_POLL_SECONDS
+            else:
+                wait = POLL_SECONDS if elapsed <= POLL_BUDGET_SECONDS else POLL_SLOW_SECONDS
+            await asyncio.sleep(wait)
             async with self:
                 if not await still_mine():
                     return

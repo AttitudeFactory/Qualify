@@ -2150,6 +2150,10 @@ FINAL_POLL_WINDOW_SECONDS = FINAL_STALE_SECONDS + 2 * 60
 CLIP_FINAL_POLL_WINDOW_SECONDS = FINAL_POLL_WINDOW_SECONDS * (AI_CHILDREN_MAX + 1)
 #: m-25419928: a final being recovered is brought, or given up, within the vendor file's life.
 FINAL_RECOVERY_POLL_WINDOW_SECONDS = FILE_LIVES.total_seconds() + FINAL_POLL_WINDOW_SECONDS
+#: m-25419940: how often a screen reads while a paid preview is recovered, and the longest
+#: it keeps at it; past that it stops and no longer says the video is on its way.
+PREVIEW_POLL_SECONDS = 60.0
+PREVIEW_POLL_MAX_SECONDS = FINAL_RECOVERY_POLL_WINDOW_SECONDS
 
 
 def _video_draft_facts(
@@ -3155,6 +3159,9 @@ class ClipPartsWait:
     avatar_pending: bool = False
     #: A made Clip with one of its parts being made again («Rehacer esta parte»).
     redoing: bool = False
+    #: m-25419940: an avatar of the Clip failed and waits for the owner (read only while
+    #: a part is recovered).
+    avatar_failed: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -3241,8 +3248,22 @@ def clip_parts_wait_read(tenant_id: UUID, clip_id: UUID) -> ClipPartsWait | None
         and made
         and any(p.state == "creating" for p in parts)
     )
+    failed_avatar = (
+        bool(recovering)
+        and brief is not None
+        and bool(brief.media.clip_avatar_plan)
+        and _avatar_failed(tenant_id, clip_id)
+    )
     return ClipPartsWait(
-        view.clip_status, view.waiting, tuple(parts), until, added, previews, pending, redoing
+        view.clip_status,
+        view.waiting,
+        tuple(parts),
+        until,
+        added,
+        previews,
+        pending,
+        redoing,
+        failed_avatar,
     )
 
 
@@ -3433,6 +3454,17 @@ def _avatar_pending(tenant_id: UUID, clip_id: UUID) -> bool:
         logger.warning("avatars of a waiting clip not read (%s)", type(exc).__name__)
         return True
     return wait is not None and any(b.state in ("creating", "failed") for b in wait.blocks)
+
+
+def _avatar_failed(tenant_id: UUID, clip_id: UUID) -> bool:
+    """An avatar of the Clip failed (`clip_wait`, free). True when it cannot be read: the
+    screen never says nothing is asked of the owner without knowing."""
+    try:
+        wait = clip_avatar_service().clip_wait(tenant_id=tenant_id, clip_id=clip_id)
+    except Exception as exc:  # noqa: BLE001 — the next read asks again
+        logger.warning("avatars of a waiting clip not read (%s)", type(exc).__name__)
+        return True
+    return wait is not None and any(b.state == "failed" for b in wait.blocks)
 
 
 def _previews_left(tenant_id: UUID, brand_id: UUID) -> tuple[int, int, str] | None:

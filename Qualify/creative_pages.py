@@ -4119,9 +4119,10 @@ def draft_detail_index() -> rx.Component:
                     rx.fragment(),
                 ),
             ),
-            # m-25419928: the watch of a final lasts while the page says it is on screen
+            # m-25419928: the watch of a final lasts while the page says it is on screen;
+            # m-25419940: so does the watch of a paid preview being recovered
             rx.cond(
-                CreativeState.draft.video_draft.rendering,
+                CreativeState.draft.video_draft.rendering | CreativeState.draft.recovering,
                 rx.moment(
                     interval=REEL_WAIT_HEARTBEAT_MS,
                     on_change=lambda _tick: CreativeState.final_wait_heartbeat,

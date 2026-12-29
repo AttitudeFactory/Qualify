@@ -88,6 +88,7 @@ class _Fake:
         self.busy = False
         self._loop_beat = 0.0
         self._loop_id = ""
+        self._loop_wait = gs.POLL_S
         self.tenant = tenant
         self.answers = answers
         self.reads = 0

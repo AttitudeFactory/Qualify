@@ -318,10 +318,11 @@ _VIDEOS = """
                    WHERE f.parent_draft_id = p.id AND f.status = 'failed'
                      AND f.part_removed_at IS NULL) AS part_failed
     FROM content_drafts p
-    JOIN content_drafts d ON d.id = p.id OR d.parent_draft_id = p.id
+    JOIN content_drafts d ON d.id = p.id
+        OR (d.parent_draft_id = p.id AND d.part_removed_at IS NULL AND d.status = 'drafting')
     JOIN creative_jobs j ON j.draft_id = d.id AND j.revision = d.revision AND j.kind <> 'final'
     JOIN creative_pipeline_steps s ON s.job_id = j.id
-    WHERE p.status IN ('drafting', 'failed')
+    WHERE p.status = ANY(:statuses)
 """
 
 
@@ -334,8 +335,10 @@ def preview_states(
     if draft_ids is not None and not draft_ids:
         return PreviewStates()
     moment = now or datetime.now(UTC)
-    query, params = _VIDEOS, {}
+    # the whole business (the menu) only asks what is still being made
+    query, params = _VIDEOS, {"statuses": ["drafting"]}
     if draft_ids is not None:
+        params["statuses"] = ["drafting", "failed"]
         query += " AND p.id = ANY(:ids)"
         params["ids"] = list(draft_ids)
     recovering: set[UUID] = set()

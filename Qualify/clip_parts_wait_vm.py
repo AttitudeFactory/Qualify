@@ -273,7 +273,7 @@ class PartRow:
     recovering: bool = False
 
 
-def rows(parts: Sequence[Any]) -> list[PartRow]:
+def rows(parts: Sequence[Any], *, avatar_failed: bool = False) -> list[PartRow]:
     """The parts the Clip still waits for or has, in their places and numbered without a
     gap. A removed part is not listed, nor a failed one that offers nothing: the Clip no
     longer waits for it."""
@@ -284,6 +284,8 @@ def rows(parts: Sequence[Any]) -> list[PartRow]:
     #: continues the AI part before it (one that continues the owner's own video does not)
     follows = [at > 0 and p.mode == "extend" and not p.own_video for at, p in enumerate(kept)]
     out: list[PartRow] = []
+    #: m-25419940: «sigue en camino» asks nothing of the owner: not said while he must act
+    owner_waits = avatar_failed or any(p.state == FAILED for p in kept)
     #: the failed part the held ones wait for
     culprit = 0
     for at, part in enumerate(kept):
@@ -297,7 +299,7 @@ def rows(parts: Sequence[Any]) -> list[PartRow]:
             detail = WAITING_LINE.format(n=n - 1)
         elif state == CREATING and part.queued:
             state = QUEUED
-        recovering = part.recovering and state in (CREATING, QUEUED)
+        recovering = part.recovering and state in (CREATING, QUEUED) and not owner_waits
         if recovering:
             detail = PREVIEW_RECOVERING_TEXT
         if state == FAILED:
