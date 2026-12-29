@@ -1,0 +1,17 @@
+{
+  "name": "mapa-menu-whatsapp-react-flow",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Maqueta del mapa del menú con React Flow. No es código de producto.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs ../react-flow.html"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-sans": "6.0.1",
+    "@xyflow/react": "13.1.0",
+    "esbuild": "0.28.2",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  }
+}
