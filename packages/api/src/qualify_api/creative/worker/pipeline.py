@@ -12,12 +12,17 @@ from typing import Any
 from uuid import UUID
 
 from qualify_creative.adapters.byteplus_ark import ArkAPIError, VendorBusy
+from qualify_creative.adapters.byteplus_omnihuman import (
+    ACCESS_ERROR_CODES,
+    MAX_CONSECUTIVE_POLL_ERRORS,
+    OmniHumanError,
+)
 from qualify_creative.providers import GenerationRequest, GenerationResult
 from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session, tenant_unit_of_work
 from sqlalchemy import text
 
-from qualify_api.creative import final_recovery
+from qualify_api.creative import final_recovery, preview_recovery
 from qualify_api.creative import job_queue as q
 from qualify_api.creative.clip_final import CLIP_FINAL_PHASE
 from qualify_api.creative.draft_mode import FINAL_LOST
@@ -61,7 +66,8 @@ _DOUBTFUL = frozenset({"submission_uncertain", "uncertain", "in_flight"})
 
 
 class TaskNotFound(Exception):
-    """The vendor does not know the task of a paid final yet to be brought (m-25419928)."""
+    """The vendor does not know the task of a paid video yet to be brought (m-25419928,
+    m-25419940): this try is over, a later one asks again."""
 
 
 class VendorRefused(Exception):
@@ -96,6 +102,18 @@ def _is_part(job: JobContext) -> bool:
             )
     except Exception:  # noqa: BLE001 — unknown: today's behaviour
         return False
+
+
+def _refused_by_omnihuman(exc: Exception) -> bool:
+    """A code on the task's own result: a render refused, nothing billed. Only a 200 speaks
+    about the task (`says_about_task`): a 429, a 5xx, a refused key, no code or no status say
+    nothing, and the render may still be going on, paid."""
+    return (
+        isinstance(exc, OmniHumanError)
+        and exc.http_status == 200
+        and isinstance(exc.code, int)
+        and exc.code not in ACCESS_ERROR_CODES
+    )
 
 
 class SubmissionRecorder:
@@ -136,6 +154,10 @@ class PipelineExecutor:
             adapter,
             provider,
         )
+        #: m-25419940, avatars: unanswered polls in a row of a job, and the jobs whose try
+        #: ends for it (its one slot is not held while the vendor says nothing)
+        self._unanswered: dict[UUID, int] = {}
+        self._silent: set[UUID] = set()
 
     def _step(self, job: JobContext) -> Any:
         row = self.pipeline.job_step(job.tenant_id, job.job_id)
@@ -418,11 +440,12 @@ class PipelineExecutor:
             if final and row["error"] in _DOUBTFUL:
                 return self._bill_doubt(job, row, vendor_task_id)
             return TaskPoll("failed")
+        preview = job.kind != q.KIND_FINAL
         if self.provider == "seedance":
             try:
                 state = self.adapter.poll(vendor_task_id, api_key=key.api_key)
             except Exception as exc:
-                ended = self._unreachable(job, row, exc) if final else None
+                ended = self._unreachable(job, row, exc) if final or preview else None
                 if ended is None:
                     raise
                 return TaskPoll(ended)
@@ -438,8 +461,16 @@ class PipelineExecutor:
         else:
             from qualify_api.creative.vendor_recovery import OMNIHUMAN_STATES
 
-            data = self.adapter.get_task(vendor_task_id, api_key=key.api_key)
+            try:
+                data = self.adapter.get_task(vendor_task_id, api_key=key.api_key)
+            except Exception as exc:
+                ended = self._unreachable(job, row, exc) if preview else None
+                if ended is None:
+                    raise
+                return TaskPoll(ended)
             status = OMNIHUMAN_STATES.get(str(data.get("status") or ""), "unknown")
+            if preview:
+                status = self._avatar_answered(job, row, status)
         if status == "running":
             with tenant_session(job.tenant_id) as session:
                 session.execute(
@@ -459,6 +490,8 @@ class PipelineExecutor:
         """How a try ends when the vendor cannot say (m-25419928): it does not know the task
         of a final being recovered (`finish` says whether that is final), or the file could
         not be downloaded any more even if it answered. None: ask again later."""
+        if job.kind != q.KIND_FINAL:
+            return self._preview_unreachable(job, row, exc)
         recovery = self._recovery(job, row)
         if recovery.overdue(datetime.now(UTC), job.submitted_at):
             return QUALIFY_TIMEOUT
@@ -468,6 +501,93 @@ class PipelineExecutor:
             if recovery.since is not None or recovery.closing or recovery.settled:
                 return _UNKNOWN
         return None
+
+    def _avatar_answered(self, job: JobContext, row: Any, status: str) -> str:
+        """Note that the render was done, and give up one still going past its cap."""
+        self._unanswered.pop(job.job_id, None)
+        if status == "succeeded" and not row["request"].get("seen_done"):
+            preview_recovery.mark_done(job.tenant_id, job.job_id)
+        elif status in ("queued", "running") and final_recovery.Recovery().overdue(
+            datetime.now(UTC),
+            job.submitted_at,
+            ends=preview_recovery.task_ends(self.provider),
+        ):
+            return QUALIFY_TIMEOUT
+        return status
+
+    def _preview_overdue(self, job: JobContext, recovery: final_recovery.Recovery) -> bool:
+        return recovery.overdue(
+            datetime.now(UTC),
+            job.submitted_at,
+            preview_recovery.file_lives(self.provider),
+            preview_recovery.task_ends(self.provider),
+        )
+
+    def _preview_unreachable(self, job: JobContext, row: Any, exc: Exception) -> str | None:
+        """`_unreachable` for a video that is not a final (m-25419940). A 404 ends the try
+        also before the worker ever gave up: the recovery counts them and bounds them."""
+        avatar = self.provider == "omnihuman"
+        if avatar and _refused_by_omnihuman(exc):
+            return "failed"
+        recovery = preview_recovery.recovery_in(row["request"], job.job_id)
+        if self._preview_overdue(job, recovery):
+            return QUALIFY_TIMEOUT
+        if isinstance(exc, ArkAPIError) and exc.status_code == 404:
+            return _UNKNOWN
+        if avatar:
+            unanswered = self._unanswered.pop(job.job_id, 0) + 1
+            if unanswered >= MAX_CONSECUTIVE_POLL_ERRORS:
+                self._silent.add(job.job_id)
+                return _UNKNOWN
+            self._unanswered[job.job_id] = unanswered
+        return None
+
+    def _close_preview_if_lost(
+        self, job: JobContext, row: Any, vendor_task_id: str, status: str
+    ) -> str | None:
+        """m-25419940: how the job ends when this video will not come now — `preview_lost`
+        (closed: spend and the step's error; the piece then fails and refunds by the usual
+        path) or, for an avatar, `finish_failed` (its slot freed, the recovery asks again) —
+        and None to go on as usual. A piece that no longer waits for it only gets the vendor's
+        spend on record. Raises `TaskNotFound` while a 404 is not yet the last word."""
+        silent = job.job_id in self._silent
+        self._silent.discard(job.job_id)
+        recovery = preview_recovery.recovery_in(row["request"], job.job_id)
+        waits = preview_recovery.piece_waits(job.tenant_id, job.draft_id, job.revision)
+        if not waits and status == "succeeded" and preview_recovery.recent(job.submitted_at):
+            preview_recovery.record_unbilled(
+                tenant_id=job.tenant_id,
+                draft_id=job.draft_id,
+                brand_id=row["brand_id"],
+                usage=self._lost_usage(job, row, vendor_task_id, status),
+            )
+        if row["result"] is not None:
+            return None
+        if not waits and recovery.since is not None:
+            pass  # given up once and nobody waits: nothing to bring, only to close
+        elif silent:
+            return q.FINISH_FAILED
+        elif status == _UNKNOWN:
+            if recovery.since is not None:
+                recovery = preview_recovery.record_missing(job.tenant_id, job.job_id)
+            if not (recovery.unknown_to_the_vendor() or self._preview_overdue(job, recovery)):
+                if self.provider == "omnihuman":
+                    return q.FINISH_FAILED
+                raise TaskNotFound(vendor_task_id)
+        elif status != QUALIFY_TIMEOUT:
+            return None
+        return self._close_preview(job, row, vendor_task_id, status)
+
+    def _close_preview(self, job: JobContext, row: Any, vendor_task_id: str, status: str) -> str:
+        preview_recovery.close_lost_preview(
+            tenant_id=job.tenant_id,
+            draft_id=job.draft_id,
+            job_id=job.job_id,
+            claim_token=job.claim_token,
+            brand_id=row["brand_id"],
+            usage=self._lost_usage(job, row, vendor_task_id, status),
+        )
+        return preview_recovery.PREVIEW_LOST
 
     def _bill_doubt(self, job: JobContext, row: Any, vendor_task_id: str) -> TaskPoll:
         """A final given up for doubtful, its seconds given back, whose id came later: it is
@@ -494,9 +614,9 @@ class PipelineExecutor:
     def _lost_usage(
         self, job: JobContext, row: Any, vendor_task_id: str, status: str
     ) -> Sequence[Any]:
-        """What the vendor billed for a final nobody will see: from its own answer (or the one
+        """What the vendor billed for a video nobody will see: from its own answer (or the one
         already kept); estimated when it cannot be asked; nothing for a task it failed."""
-        from qualify_api.creative.media import lost_final_usage
+        from qualify_api.creative.media import lost_final_usage, lost_preview_usage
 
         if status in _NOT_BILLED:
             return ()
@@ -506,28 +626,51 @@ class PipelineExecutor:
             result = decode_result(row["result"], self.service._media._store)
         else:
             try:
-                state = self.adapter.poll(vendor_task_id, api_key=key.api_key)
-                if state.status in _NOT_BILLED:
-                    return ()
-                if state.status == "succeeded":
-                    result = self.adapter.result(request, _with_a_link(state))
+                if self.provider == "seedance":
+                    state = self.adapter.poll(vendor_task_id, api_key=key.api_key)
+                    if state.status in _NOT_BILLED:
+                        return ()
+                    if state.status == "succeeded":
+                        result = self.adapter.result(request, _with_a_link(state))
+                else:
+                    from qualify_api.creative.vendor_recovery import OMNIHUMAN_STATES
+
+                    answer = dict(self.adapter.get_task(vendor_task_id, api_key=key.api_key))
+                    state_name = OMNIHUMAN_STATES.get(str(answer.get("status") or ""), _UNKNOWN)
+                    if state_name in _NOT_BILLED or (
+                        # forgotten and never seen done: nothing was made
+                        state_name == _UNKNOWN and not row["request"].get("seen_done")
+                    ):
+                        return ()
+                    if state_name == "succeeded":
+                        answer["task_id"] = vendor_task_id
+                        result = self.adapter.result(request, answer)
             except Exception as exc:  # noqa: BLE001 — the estimate stands in for the answer
+                if _refused_by_omnihuman(exc):
+                    return ()
                 logger.warning(
                     "creative.pipeline.lost_spend_estimated job_id=%s error_type=%s",
                     job.job_id,
                     type(exc).__name__,
                 )
-        return self.service._media_usage(
-            (
-                lost_final_usage(
-                    self.service._pricing,
-                    self.adapter,
-                    request,
-                    task_id=vendor_task_id,
-                    result=result,
-                ),
+        if job.kind == q.KIND_FINAL:
+            usage = lost_final_usage(
+                self.service._pricing,
+                self.adapter,
+                request,
+                task_id=vendor_task_id,
+                result=result,
             )
-        )
+        else:
+            usage = lost_preview_usage(
+                self.service._pricing,
+                self.adapter,
+                request,
+                provider=self.provider,
+                task_id=vendor_task_id,
+                result=result,
+            )
+        return self.service._media_usage((usage,))
 
     def _close_lost(self, job: JobContext, row: Any, vendor_task_id: str, status: str) -> str:
         asset_id = _final_asset(row["phase"])
@@ -564,6 +707,11 @@ class PipelineExecutor:
                     raise TaskNotFound(vendor_task_id)
                 if over or status in (_UNKNOWN, QUALIFY_TIMEOUT):
                     return self._close_lost(job, row, vendor_task_id, status)
+        preview = job.kind != q.KIND_FINAL
+        if preview and vendor_task_id and row["error"] in (None, "submitting"):
+            ended = self._close_preview_if_lost(job, row, vendor_task_id, status)
+            if ended is not None:
+                return ended
         identity = {
             "t": job.tenant_id,
             "d": job.draft_id,
@@ -595,6 +743,14 @@ class PipelineExecutor:
                 data = self._bring(job, vendor_task_id)
             except Exception:
                 # m-25419928: the last try of a file that can no longer be downloaded
+                if preview:
+                    kept = preview_recovery.recovery_in(row["request"], job.job_id)
+                    if self._preview_overdue(job, kept):
+                        return self._close_preview(job, row, vendor_task_id, status)
+                    if self.provider != "omnihuman":
+                        raise
+                    logger.warning("creative.pipeline.avatar_not_brought job_id=%s", job.job_id)
+                    return q.FINISH_FAILED
                 if not final or not recovery.overdue(datetime.now(UTC), job.submitted_at):
                     raise
                 return self._close_lost(job, row, vendor_task_id, status)

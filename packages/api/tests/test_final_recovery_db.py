@@ -620,28 +620,38 @@ def test_a_lost_final_charged_again_is_ordered_again(
     assert [status for _, status in _jobs(world, world["draft"])] == ["failed", "queued"]
 
 
-@pytest.mark.parametrize("kind", [q.KIND_FINAL, q.KIND_PREVIEW])
-def test_only_a_final_is_ever_called_lost(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Any other old video that cannot be downloaded fails its try as before."""
+@pytest.mark.parametrize(
+    ("kind", "days"), [(q.KIND_FINAL, 4), (q.KIND_PREVIEW, 4), (q.KIND_PREVIEW, 0)]
+)
+def test_only_a_final_is_ever_called_lost(
+    kind: str, days: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Any other video that cannot be downloaded fails its try while in time, and past it is
+    closed as a lost preview (m-25419940), never as a lost final."""
 
     def gone(*_a: Any) -> dict[str, Any]:
         raise OSError("the link is gone")
 
-    step = {"result": None, "error": None, "phase": "generation", "step": 0}
+    step = {"result": None, "error": None, "phase": "generation", "step": 0, "request": {}}
     executor = PipelineExecutor(SimpleNamespace(), PipelineStore(), None, "seedance")
     monkeypatch.setattr(executor, "_step", lambda _job: step)
     monkeypatch.setattr(executor, "_recovery", lambda *_a: recovery.Recovery())
     monkeypatch.setattr(executor, "_bring", gone)
     monkeypatch.setattr(executor, "_close_lost", lambda *_a: "final_lost")
+    monkeypatch.setattr(executor, "_close_preview_if_lost", lambda *_a: None)
+    monkeypatch.setattr(executor, "_close_preview", lambda *_a: "preview_lost")
     job = SimpleNamespace(
+        job_id=uuid4(),
         kind=kind,
         tenant_id=uuid4(),
         draft_id=uuid4(),
         revision=1,
-        submitted_at=datetime.now(UTC) - timedelta(days=4),
+        submitted_at=datetime.now(UTC) - timedelta(days=days),
     )
     if kind == q.KIND_FINAL:
         assert executor.finish(job, "cgt-1", "succeeded") == "final_lost"
+    elif days:
+        assert executor.finish(job, "cgt-1", "succeeded") == "preview_lost"
     else:
         with pytest.raises(OSError):
             executor.finish(job, "cgt-1", "succeeded")
