@@ -243,8 +243,10 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
             elapsed = time.monotonic() - started
             if elapsed > POLL_MAX_SECONDS:
                 async with self:
+                    # m-25419940: not while a part is recovered: nothing to reload for
                     if self._token == token and self.shown:
-                        self.top_error = vm.STOPPED_READING_TEXT
+                        if not any(row.recovering for row in self.rows):
+                            self.top_error = vm.STOPPED_READING_TEXT
                 return
             await asyncio.sleep(
                 max(wait, POLL_SLOW_SECONDS) if elapsed > POLL_BUDGET_SECONDS else wait

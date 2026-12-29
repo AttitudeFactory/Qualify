@@ -173,6 +173,7 @@ El estado vive en el bloque `draft` del video (`final_recovery`), sin columnas n
 - **Un avatar no ocupa su cupo mientras espera:** si OmniHuman no contesta, no conoce la tarea o el archivo no baja, el intento termina en el acto. Un render que rechaza con un código falla y devuelve, sin gasto; un «no conozco la tarea» sin haberlo visto terminado tampoco registra gasto.
 - **Vencido,** una sola transacción escribe el gasto y `preview_lost` en el paso; el camino normal de fallo deja la publicación en `failed` y devuelve la creación una vez.
 - **Si la publicación ya no espera el video** (falló, por ejemplo un Clip que detiene sus partes, o ya es otra versión), solo se registra lo que cobró el proveedor, una vez por id de tarea, y solo de los envíos de los últimos 7 días.
+- **Lo que ve el dueño.** Mientras se recupera (`preview_recovery.preview_states`, una consulta por lista): al crear, «Tu video sigue en camino. No tienes que hacer nada: cuando esté listo, aparecerá en Por aprobar.»; en la publicación y en las tarjetas de partes y avatares, «Este video sigue en camino. No tienes que hacer nada.». Perdida y con la devolución en `creation_charges`: «No pudimos recuperar tu video y te devolvimos la creación. Créalo otra vez cuando quieras.»; sin la devolución, el texto de fallo de siempre. El menú «Crear publicación» sigue encendido y, si solo queda eso, consulta cada 60 s en vez de cada 8.
 
 Sin migración: el estado vive en `creative_pipeline_steps.request['recovery']`. **Pruebas:** `test_preview_recovery_db.py`.
 

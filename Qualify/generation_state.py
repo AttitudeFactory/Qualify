@@ -10,6 +10,8 @@ When it is read:
 - **on every screen** — the sidebar mounts with each page and asks (`on_shell_mount`);
 - **every `POLL_S` seconds, only while something is being made** — one background loop
   per session, which ends on the first read that finds nothing. Idle, nothing polls;
+  while all that is left is a video being recovered (up to 72 h), every
+  `RECOVERY_POLL_S`;
 - **right away** when the generator starts watching a piece or one lands
   (`refresh`): the ring lights the moment the work starts and drops when it ends.
 
@@ -30,6 +32,7 @@ import time
 from uuid import UUID, uuid4
 
 import reflex as rx
+from qualify_api.creative.in_flight import RECOVERING
 
 from .auth_state import AuthState
 from .creative_vm import CREATING_LABEL
@@ -40,6 +43,8 @@ logger = logging.getLogger(__name__)
 
 #: Seconds between two reads while a generation is in flight.
 POLL_S = 8.0
+#: …and while all that is left is a paid video being recovered (m-25419940).
+RECOVERY_POLL_S = 60.0
 #: A loop silent this long is treated as dead (a worker restart mid-sleep), so a new
 #: mount can start another one — the ring can never freeze on.
 LOOP_STALE_S = 3 * POLL_S
@@ -97,6 +102,7 @@ class GenerationState(rx.State):
                 self._loop_beat = time.time()
         while True:
             busy = await self._read(tenant_id)
+            wait = RECOVERY_POLL_S if busy == RECOVERING else POLL_S
             async with self:
                 if await self._tenant() != tenant_id:
                     # the session left this business (logout, switch): stop quietly,
@@ -108,17 +114,17 @@ class GenerationState(rx.State):
                 if owns_loop and self._loop_id != loop_id:
                     return  # a newer loop took over (this one was slow or outlived)
                 if busy is not None:
-                    self.busy = busy
+                    self.busy = bool(busy)
                 if not owns_loop:
                     return
                 if not self.busy:
                     self._loop_beat = 0.0
                     return
                 self._loop_beat = time.time()
-            await asyncio.sleep(POLL_S)
+            await asyncio.sleep(wait)
 
     @staticmethod
-    async def _read(tenant_id: UUID) -> bool | None:
+    async def _read(tenant_id: UUID) -> bool | str | None:
         try:
             return await asyncio.to_thread(read_in_flight, tenant_id)
         except Exception as exc:  # noqa: BLE001 — a hint, keep the last answer

@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -157,12 +157,18 @@ def _due(row: Any, recovery: Recovery, now: datetime) -> bool:
     if last is None or now >= last + WAITS[min(recovery.tries, len(WAITS) - 1)]:
         return True
     # a deadline that passed since the last try: the closing try does not wait its turn
+    ends = _deadline(row, recovery)
+    return ends is not None and last < ends <= now
+
+
+def _deadline(row: Any, recovery: Recovery) -> datetime | None:
+    """When the video of a given-up job can no longer come (None: nothing to count from)."""
     provider = "omnihuman" if row.vendor_model == job_queue.OMNIHUMAN_POOL else "seedance"
     since = recovery.since or done_at(row.request) or row.finished_at
     ends = [since + file_lives(provider)] if since else []
     if row.submitted_at is not None:
         ends.append(row.submitted_at + task_ends(provider))
-    return bool(ends) and last < min(ends) <= now
+    return min(ends, default=None)
 
 
 def _resume(session: Session, job_id: UUID, now: datetime) -> bool:
@@ -287,6 +293,78 @@ def piece_waits(tenant_id: UUID, draft_id: UUID, revision: int) -> bool:
             ).scalar()
             is not None
         )
+
+
+@dataclass(frozen=True)
+class PreviewStates:
+    """What a screen says of the paid videos of some pieces (only reads)."""
+
+    #: still `drafting`, and a video of theirs is on its way by itself
+    recovering: frozenset[UUID] = frozenset()
+    #: failed because their video could not be brought, and the creation is back
+    lost_refunded: frozenset[UUID] = frozenset()
+
+
+#: The videos of each piece asked about and of its children, at their current revision.
+_VIDEOS = """
+    SELECT p.id AS piece_id, p.status AS piece_status, d.id = p.id AS own, j.id, j.status,
+           j.last_error, j.finished_at, j.submitted_at, j.vendor_model,
+           j.vendor_task_id IS NOT NULL AS sent, s.request, s.error,
+           s.result IS NOT NULL AS kept,
+           EXISTS (SELECT 1 FROM creation_charges c
+                   WHERE c.draft_id = d.id AND c.revision = d.revision
+                     AND c.status = 'refunded') AS refunded,
+           EXISTS (SELECT 1 FROM content_drafts f
+                   WHERE f.parent_draft_id = p.id AND f.status = 'failed'
+                     AND f.part_removed_at IS NULL) AS part_failed
+    FROM content_drafts p
+    JOIN content_drafts d ON d.id = p.id OR d.parent_draft_id = p.id
+    JOIN creative_jobs j ON j.draft_id = d.id AND j.revision = d.revision AND j.kind <> 'final'
+    JOIN creative_pipeline_steps s ON s.job_id = j.id
+    WHERE p.status IN ('drafting', 'failed')
+"""
+
+
+def preview_states(
+    session: Session, draft_ids: Sequence[UUID] | None = None, *, now: datetime | None = None
+) -> PreviewStates:
+    """In one query, which of `draft_ids` (None: every piece of the business) is
+    recovering a video, and which failed for a lost one already given back. A piece
+    counts its children's videos, never while one of them failed and waits for the owner."""
+    if draft_ids is not None and not draft_ids:
+        return PreviewStates()
+    moment = now or datetime.now(UTC)
+    query, params = _VIDEOS, {}
+    if draft_ids is not None:
+        query += " AND p.id = ANY(:ids)"
+        params["ids"] = list(draft_ids)
+    recovering: set[UUID] = set()
+    lost: set[UUID] = set()
+    for row in session.execute(text(query), params).all():
+        if row.piece_status == "failed":
+            if row.own and row.error == PREVIEW_LOST and row.refunded:
+                lost.add(row.piece_id)
+        elif (row.own or not row.part_failed) and _on_its_way(row, moment):
+            recovering.add(row.piece_id)
+    return PreviewStates(frozenset(recovering), frozenset(lost))
+
+
+def _on_its_way(row: Any, now: datetime) -> bool:
+    """The vendor has this video and the worker gave up on it, or the recovery has it
+    in hand, and its deadline has not passed."""
+    if not row.sent or row.kept or row.error not in (None, "submitting"):
+        return False
+    recovery = recovery_in(row.request, row.id)
+    given_up = row.status == job_queue.FAILED and row.last_error == FINISH_FAILED
+    taken_up = recovery.since is not None and row.status in (
+        job_queue.QUEUED,
+        job_queue.CLAIMED,
+        job_queue.SUBMITTED,
+    )
+    if not (given_up or taken_up):
+        return False
+    ends = _deadline(row, recovery)
+    return ends is not None and now < ends
 
 
 #: What the vendor billed for a video whose piece no longer waits: only its spend, once per

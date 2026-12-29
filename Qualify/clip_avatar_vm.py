@@ -36,6 +36,7 @@ from qualify_creative.schemas import LOCAL_TOTAL_MIN_S
 from . import clip_text_ai_vm as ai_vm
 from . import editor_preview_contract as contract
 from . import reel_parts_vm
+from .creative_vm import PREVIEW_RECOVERING_TEXT
 
 # -- the block --------------------------------------------------------------------------
 
@@ -873,21 +874,25 @@ def block_row(block: Any, clip_id: str, n: int) -> dict[str, str]:
     }
 
 
-def wait_card(wait: Any, *, wait_until: datetime | None = None) -> dict[str, str]:
+def wait_card(
+    wait: Any, *, wait_until: datetime | None = None, recovering: bool = False
+) -> dict[str, str]:
     """The card's line for a Clip with avatars (`ClipWait`): its state's tone and label,
     the server's `owner_text`, «Necesita tu atención» and, with `block_failed`, until when
     it waits (`wait_until`, already in the business's zone). While the avatars are being
     made (`waiting_blocks`) the ticket's own words replace the server's — they say the
     same, and the server's «Puedes salir: tu video te espera en Por aprobar» reads odd
-    once the owner IS in «Por aprobar»."""
+    once the owner IS in «Por aprobar». `recovering` (m-25419940): a paid video of this Clip
+    is being recovered by itself, and the card says so instead."""
     state = str(getattr(wait, "state", "") or "")
     words = str(getattr(wait, "owner_text", "") or "")
+    waiting = PREVIEW_RECOVERING_TEXT if recovering else LEARNING_LINE
     return {
         "clip_id": str(getattr(wait, "clip_id", "") or ""),
         "state": state,
         "label": STATE_LABELS.get(state, ""),
         "tone": STATE_TONES.get(state, "neutral"),
-        "text": LEARNING_LINE if state == "waiting_blocks" else words,
+        "text": waiting if state == "waiting_blocks" else words,
         "attention": "1" if getattr(wait, "needs_attention", False) else "",
         "until": wait_until_line(wait_until) if state == "block_failed" else "",
         "polls": "1" if polls(state) else "",

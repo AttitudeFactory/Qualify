@@ -19,6 +19,7 @@ from qualify_api.creative.clip_ai_part_actions import PART_FAILED_TEXT
 from qualify_api.creative.part_actions import PART_SAME_PHOTOS_TEXT
 
 from . import clip_avatar_vm, part_editor_vm, part_review_vm
+from .creative_vm import PREVIEW_RECOVERING_TEXT
 
 PART_NAME: Final = "Parte con IA {n}"
 LIST_LABEL: Final = "Partes con IA de tu video"
@@ -268,6 +269,8 @@ class PartRow:
     remove_note: str = ""
     #: what is said once it is removed
     removed_says: str = ""
+    #: m-25419940: its paid video is being recovered by itself
+    recovering: bool = False
 
 
 def rows(parts: Sequence[Any]) -> list[PartRow]:
@@ -294,6 +297,9 @@ def rows(parts: Sequence[Any]) -> list[PartRow]:
             detail = WAITING_LINE.format(n=n - 1)
         elif state == CREATING and part.queued:
             state = QUEUED
+        recovering = part.recovering and state in (CREATING, QUEUED)
+        if recovering:
+            detail = PREVIEW_RECOVERING_TEXT
         if state == FAILED:
             culprit, detail = n, part.owner_text or ""
             if detail == PART_FAILED_TEXT:  # no concrete reason: this screen's own words
@@ -325,6 +331,7 @@ def rows(parts: Sequence[Any]) -> list[PartRow]:
                 remove_confirm=confirm,
                 remove_note=note,
                 removed_says=removed.format(n=n),
+                recovering=recovering,
             )
         )
     return out

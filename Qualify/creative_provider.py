@@ -100,6 +100,7 @@ from qualify_api.creative.piece_export import (
     piece_text,
     slug,
 )
+from qualify_api.creative.preview_recovery import preview_states
 from qualify_api.creative.queue_dispatch import queue_enabled
 from qualify_api.creative.queue_visibility import cancel_queued, queue_status
 from qualify_api.creative.readiness import readiness
@@ -1334,6 +1335,14 @@ def list_drafts(tenant_id: UUID, brand_id: UUID) -> tuple[DraftSummaryVM, ...]:
             topics = {row[0]: row[1] for row in rows}
     zone = business_zone(tenant_id) if records else ZoneInfo("UTC")
     given_back = _given_back(tenant_id, records)
+    failed = [record for record in records if record.status == "failed"]
+    lost: frozenset[UUID] = frozenset()
+    if failed:
+        lost = (
+            production_content_service()
+            .preview_states(tenant_id=tenant_id, drafts=failed)
+            .lost_refunded
+        )
     return tuple(
         build_draft_summary_vm(
             draft_id=str(record.id),
@@ -1343,6 +1352,7 @@ def list_drafts(tenant_id: UUID, brand_id: UUID) -> tuple[DraftSummaryVM, ...]:
             failure_reason=record.failure_reason,
             failure_detail=getattr(record, "failure_detail", None) or "",
             given_back=given_back.get(record.id),
+            preview_refunded=record.id in lost,
         )
         for record in records
     )
@@ -1482,6 +1492,8 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         notes=tuple(getattr(detail, "notes", ())),
         waiting_vendor=bool(getattr(detail, "waiting_vendor", False)),
         long_design=bool(getattr(detail, "long_design", False)),
+        recovering=bool(getattr(detail, "recovering", False)),
+        preview_refunded=bool(getattr(detail, "preview_refunded", False)),
         # m-24820837: a replica names the reel it was made from (the brief's own data).
         source_reel=getattr(detail, "source_reel", None),
     )
@@ -2716,6 +2728,7 @@ def clip_waits(
 
     service = service or clip_avatar_service()
     out: dict[str, dict[str, Any]] = {}
+    waits: dict[UUID, Any] = {}
     for raw in clip_ids:
         try:
             clip_id = UUID(str(raw))
@@ -2727,15 +2740,34 @@ def clip_waits(
             logger.warning("clip wait unreadable: %s", type(exc).__name__)
             out[str(clip_id)] = {}
             continue
-        if wait is None:
-            continue
+        if wait is not None:
+            waits[clip_id] = wait
+    # one read for the list, and only when a card could say it
+    recovering = recovering_previews(
+        tenant_id,
+        [key for key, wait in waits.items() if getattr(wait, "state", "") == "waiting_blocks"],
+    )
+    for clip_id, wait in waits.items():
         until = _business_time(tenant_id, getattr(wait, "wait_until", None))
         live = [b for b in wait.blocks if getattr(b, "state", "") != "removed"]
         out[str(clip_id)] = {
-            "card": wait_card(wait, wait_until=until),
+            "card": wait_card(wait, wait_until=until, recovering=clip_id in recovering),
             "blocks": [block_row(b, str(clip_id), n) for n, b in enumerate(live, start=1)],
         }
     return out
+
+
+def recovering_previews(tenant_id: UUID, draft_ids: Sequence[UUID]) -> frozenset[UUID]:
+    """m-25419940: which of `draft_ids` recovers a paid video by itself (one read, RLS).
+    Never a reason to fail the screen."""
+    if not draft_ids:
+        return frozenset()
+    try:
+        with tenant_session(tenant_id) as session:
+            return preview_states(session, draft_ids).recovering
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("preview recovery unreadable: %s", type(exc).__name__)
+        return frozenset()
 
 
 def clip_avatar_day(tenant_id: UUID, *, service: Any = None) -> tuple[int, int] | None:
@@ -3097,6 +3129,8 @@ class ClipWaitPart:
     #: The ways a failed part could be made instead of its own (`mode_change_problem`);
     #: () with none, or not known.
     open_modes: tuple[str, ...] = ()
+    #: m-25419940: its paid video is being recovered by itself
+    recovering: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -3153,6 +3187,9 @@ def clip_parts_wait_read(tenant_id: UUID, clip_id: UUID) -> ClipPartsWait | None
         rows = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
         briefs = _part_briefs(tenant_id, clip_id, rows)
     made = clip is not None and clip.active_version_id is not None
+    recovering = recovering_previews(
+        tenant_id, [p.part_id for p in view.parts if p.state == "creating"]
+    )
     parts = []
     for p in view.parts:
         part_brief = briefs.get(p.part_id)
@@ -3175,6 +3212,7 @@ def clip_parts_wait_read(tenant_id: UUID, clip_id: UUID) -> ClipPartsWait | None
                 notice_text=p.notice_text or "",
                 own_video=part_brief is not None and part_brief.media.part.extend_own is not None,
                 open_modes=open_modes,
+                recovering=p.part_id in recovering,
             )
         )
     until, added, previews = None, False, None

@@ -521,6 +521,15 @@ def test_after_two_hours_the_screen_says_it_stopped_reading(world: _World) -> No
     assert state.top_error == vm.STOPPED_READING_TEXT and state.rows
 
 
+def test_no_reload_notice_while_a_part_is_recovered(world: _World) -> None:
+    """m-25419940: it may take days and asks nothing of the owner."""
+    world.stop_after_5 = False
+    world.reads = [_wait(dataclasses.replace(_part(state="creating"), recovering=True))]
+    state = _polled(world)
+    assert sum(world.slept) > POLL_MAX_SECONDS
+    assert state.top_error == "" and state.rows
+
+
 def test_an_expired_deadline_reaches_the_detail(world: _World) -> None:
     world.reads = [_wait(_part()), _wait(status="failed", waiting=False)]
     _state, events = _loaded_and_followed(world)

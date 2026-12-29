@@ -309,6 +309,8 @@ class PartProgressState(rx.State):
     confirming: int = 0
     #: m-25016656: the panel's one line («Creando tus partes: 2 de 3»)
     status_line: str = ""
+    #: m-25419940: «Este video sigue en camino…», under the line ("" for none)
+    recovering_line: str = ""
     #: m-24921083: a «Me gusta así» that did not go through ("" for none)
     like_error: str = ""
 
@@ -432,6 +434,7 @@ class PartProgressState(rx.State):
         self.confirming = 0
         self._confirmed = 0
         self.status_line = ""
+        self.recovering_line = ""
         self.like_error = ""
         self._like_pending = {}
         self._liking = []
@@ -471,6 +474,7 @@ class PartProgressState(rx.State):
         self._raw_rows = data["rows"]
         self._signature = signature
         self.status_line = data["status_line"]
+        self.recovering_line = data["recovering_line"]
         if self.confirming and not (
             self._offers(self.confirming, PartAction.REMOVE.value)
             and (self._row(self.confirming) or {}).get("remove_confirm")

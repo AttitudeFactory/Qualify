@@ -3862,6 +3862,19 @@ class CreativeState(StyleGate, rx.State):
         return self.gen_draft is not None and self.gen_draft.waiting_vendor
 
     @rx.var
+    def gen_recovering(self) -> bool:
+        """m-25419940: the piece's paid video is being recovered by itself."""
+        return self.gen_draft is not None and self.gen_draft.recovering
+
+    @rx.var
+    def late_notice_hidden(self) -> bool:
+        """m-25419940: «Lleva más de 5 minutos…» would contradict a video that is being
+        recovered and asks nothing of the owner."""
+        return (
+            self.detail_error == _POLL_TIMEOUT and self.draft is not None and self.draft.recovering
+        )
+
+    @rx.var
     def gen_is_drafting(self) -> bool:
         return self.gen_draft is None or self.gen_draft.is_drafting
 

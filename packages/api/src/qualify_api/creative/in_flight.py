@@ -37,6 +37,10 @@ its run went silent past the window. The reaper spares it up to 49 h and a later
 may resume it, but a ring lit for two days says nothing useful to the owner; the
 generator's own screen still shows that piece as waiting.
 
+A piece whose paid video is being recovered by itself (m-25419940, up to 72 h, with no
+stamps of its own) also counts, read only when nothing else is being made and answered
+as `RECOVERING` so the screen asks less often.
+
 Blocking — the Reflex state calls it with ``asyncio.to_thread``.
 """
 
@@ -59,6 +63,10 @@ from qualify_api.creative.job_queue import (
     QUEUED,
     SUBMITTED,
 )
+from qualify_api.creative.preview_recovery import preview_states
+
+#: What `generation_activity` answers when the only thing left is a video being recovered.
+RECOVERING = "recovering"
 
 #: How long a ``drafting`` piece without progress still counts as alive: the reaper's
 #: longest threshold (a talking presenter), so the ring and the reaper agree.
@@ -114,12 +122,28 @@ def generation_in_flight(
     tenant_id: UUID, *, now: datetime | None = None, epoch_now: float | None = None
 ) -> bool:
     """True while the business has a piece or a final being made (module docstring)."""
+    return bool(generation_activity(tenant_id, now=now, epoch_now=epoch_now))
+
+
+def generation_activity(
+    tenant_id: UUID, *, now: datetime | None = None, epoch_now: float | None = None
+) -> bool | str:
+    """True: being made. `RECOVERING`: only a video being recovered. False: nothing."""
     params = in_flight_params(
         now=now or datetime.now(UTC),
         epoch_now=time.time() if epoch_now is None else epoch_now,
     )
     with tenant_session(tenant_id) as session:
-        return bool(session.execute(IN_FLIGHT_SQL, params).scalar_one())
+        if session.execute(IN_FLIGHT_SQL, params).scalar_one():
+            return True
+        return RECOVERING if preview_states(session, now=params["now"]).recovering else False
 
 
-__all__ = ["ALIVE_MINUTES", "IN_FLIGHT_SQL", "generation_in_flight", "in_flight_params"]
+__all__ = [
+    "ALIVE_MINUTES",
+    "IN_FLIGHT_SQL",
+    "RECOVERING",
+    "generation_activity",
+    "generation_in_flight",
+    "in_flight_params",
+]
