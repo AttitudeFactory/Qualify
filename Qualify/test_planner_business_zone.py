@@ -465,8 +465,11 @@ def test_the_city_is_named_for_any_zone_and_a_zone_is_never_a_filter() -> None:
 
 def test_the_week_says_whose_hours_it_shows_in_any_zone() -> None:
     toolbar = str(planner_page._toolbar())
-    assert '"Horas de "+' in toolbar and "tz_city_label" in toolbar
-    assert "tenant_tz" not in toolbar  # never only when it differs from the business's
+    line = toolbar[: toolbar.index('"Horas de "+')]
+    # the only condition is having a city, never being another zone than the business's
+    assert line[line.rindex("isTrue(") :].startswith(
+        "isTrue(" + str(PlannerState.tz_city_label) + ")?"
+    )
 
 
 def test_suggestions_are_the_business_zone_then_the_one_on_screen() -> None:

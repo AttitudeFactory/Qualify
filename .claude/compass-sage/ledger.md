@@ -619,3 +619,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-29 | ux-designer | qualify-ux | m-25434919 | success | model=opus; design=none; escalated=no; a technical zone name, a bare city and a repeated row in the picker |
 | 2026-12-29 | programador | qualify-reflex | m-25434919 review fixes | success | model=sonnet; design=none; escalated=no; five decided fixes, the two stale-tab paths reproduced first |
 | 2026-12-29 | programador | qualify-reflex, qualify-dev-env | m-25445053 | success | model=sonnet; design=none; escalated=no; Tu semana always says which city its hours belong to |
+| 2026-12-29 | revisor | review-agent | m-25445053 | success | model=opus; design=none; escalated=no; found a toolbar test that also passed on the old code |
+| 2026-12-29 | ux-designer | qualify-ux | m-25445053 | success | model=opus; design=none; escalated=no; two suggestions left pending |
