@@ -42,8 +42,9 @@ class _Ficha:
     async def _session_ids(self) -> tuple[UUID, UUID]:
         return UUID(int=1), UUID(int=2)
 
-    def _apply_detail(self, vm: Any) -> None:
+    def _apply_detail(self, vm: Any) -> bool:
         self.applied.append(vm)
+        return True
 
     def _starts_final_poll(self, _vm: Any) -> bool:
         return False

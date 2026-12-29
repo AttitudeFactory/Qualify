@@ -1000,27 +1000,136 @@ textarea.q-reply-field::placeholder,
   .q-wa-chats--open .q-chat-window:not(.q-chat-window--warn) > svg {
     display: none;
   }
-  /* (m-25414414) messages + reply box are one column: the viewport less the bottom bar,
-     the pinned top line and the card's padding (4.875rem for both since m-25418630 made
-     the top line 50px shorter). The messages give up the height the box
-     gains. A MIN height: when the box needs more (a suggestion, the buttons editor) the
-     page scrolls, nothing is squeezed or clipped.
-     Instagram's «Qualify te sugiere» strip is not subtracted: the page can scroll under the
-     pinned top line, and the padding below the box absorbs it. */
+  /* m-25434918: the chat fits the screen it opens on, as on a desk: the page's column is
+     as tall as the page panel shows, and every box around the open chat passes the free
+     room down to `.q-chat-talk` (m-25414414: messages + reply box). There only the
+     messages stretch, so they give up the height of the page's bar, the head, the order
+     strip and whatever the box gains, with nothing measured by hand.
+     A MIN height all the way: when the box needs more than the messages can give (the
+     buttons editor, an open order, a very short window) the page scrolls; nothing is
+     squeezed or clipped. The height never reads the focus: the bottom bar's place is
+     counted also while the keyboard hides it, or «Enviar» would move on the blur of its
+     own tap (m-25418729). */
+  .q-panel:has(.q-wa-chats--open .q-chat-thread) {
+    /* over and under the page panel: the gaps, its border and, under it, the bottom bar
+       (≤ 640 px) and the folded strip of «Qualify te sugiere» (Instagram) */
+    --q-chat-under: 0px;
+    --q-chat-strip: 0px;
+  }
+  @media (max-width: 640px) {
+    .q-panel:has(.q-wa-chats--open .q-chat-thread) {
+      --q-chat-under: calc(
+        var(--q-bottom-bar-h) + 2 * var(--q-gap) + env(safe-area-inset-bottom, 0px)
+      );
+    }
+  }
+  .q-work:has(> .q-assist) > .q-panel:has(.q-wa-chats--open .q-chat-thread) {
+    --q-chat-strip: calc(var(--q-assist-peek-h) + 2px + var(--q-gap));
+  }
+  .q-panel:has(.q-wa-chats--open .q-chat-thread) > .rx-Stack {
+    --q-chat-chrome: calc(2 * var(--q-gap) + 2px + var(--q-chat-under) + var(--q-chat-strip));
+    min-height: calc(100vh - var(--q-chat-chrome));
+    min-height: calc(100dvh - var(--q-chat-chrome));
+  }
+  /* On a window too short for all of it (about 640px and less) the page scrolls. The
+     browser then stops with the line being written in sight; this room keeps in sight also
+     what is under it: «Enviar», the note and, while the bar is away, the bar's place, so
+     its return on blur covers nothing. The same height goes after the page's column, or
+     that place could not be scrolled to. */
+  .q-panel:has(.q-wa-chats--open .q-chat-thread) {
+    scroll-padding-bottom: 3.75rem;
+  }
+  @media (max-width: 640px) and (min-height: 500px) {
+    .q-panel:has(.q-wa-chats--open .q-chat-thread):has(
+        :is(
+            input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"],
+              [type="reset"], [type="range"], [type="file"], [type="color"]),
+            textarea
+          ):focus
+      )::after {
+      content: "";
+      display: block;
+      height: calc(var(--q-bottom-bar-h) + var(--q-gap));
+    }
+    .q-panel:has(.q-wa-chats--open .q-chat-thread):has(:is(input, textarea):focus) {
+      scroll-padding-bottom: calc(3.75rem + var(--q-bottom-bar-h) + var(--q-gap));
+    }
+    /* the buttons editor's fields sit over the text: from its first one down to «Enviar»
+       there are three fields, the tools, the error and the row */
+    .q-wa-chats--open .q-reply-box input {
+      scroll-margin-bottom: 14rem;
+    }
+  }
+  /* A window under 500px (a very short one, or a browser that shortens the page for its
+     keyboard) has no room to spare. The bottom bar stays away while the chat is open, not
+     only while the field has the focus: its place is the messages', and the tap that takes
+     the focus off finds «Enviar» uncovered. */
+  @media (max-width: 640px) and (max-height: 499px) {
+    .q-ground:has(.q-wa-chats--open .q-chat-thread) .q-bottom-bar {
+      display: none;
+    }
+    .q-ground:has(.q-wa-chats--open .q-chat-thread) .q-sidebar ~ .q-work {
+      padding-bottom: calc(var(--q-gap) + env(safe-area-inset-bottom, 0px));
+    }
+    .q-panel:has(.q-wa-chats--open .q-chat-thread) {
+      --q-chat-under: calc(var(--q-gap) + env(safe-area-inset-bottom, 0px));
+    }
+  }
+  .q-page-body:has(.q-wa-chats--open .q-chat-thread) {
+    padding-block: var(--q-gap);
+  }
+  .q-page-body:has(.q-wa-chats--open .q-chat-thread),
+  .q-page-body > .rx-Stack:has(.q-wa-chats--open .q-chat-thread),
+  .q-content-ready:has(> .rx-Stack > .q-wa-chats--open .q-chat-thread),
+  .q-content-ready > .rx-Stack:has(> .q-wa-chats--open .q-chat-thread),
+  .q-wa-chats--open:has(.q-chat-thread),
+  .q-wa-chats--open > .q-wa-chats__conv:has(.q-chat-thread),
+  .q-wa-chats--open .q-chat-thread,
+  .q-wa-chats--open .q-chat-thread > .rx-Stack {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    flex: 1 0 auto;
+  }
+  /* «Estás viendo» picks another list: it steps aside with the page's title, and
+     «‹ Por responder» in the chat's head goes back to it. */
+  .q-page-body:has(.q-wa-chats--open .q-chat-thread) > .rx-Stack > :has(#responder-tab) {
+    display: none;
+  }
+  /* nothing empty takes a gap over the chat, and the chat's own air is 8px: that room is
+     the messages' with a long reply and an order (360 × 740) */
+  .q-content-ready > .rx-Stack:has(> .q-wa-chats--open .q-chat-thread) > :empty {
+    display: none;
+  }
+  .q-wa-chats--open .q-chat-thread {
+    padding: 0.5rem !important;
+  }
+  .q-wa-chats--open .q-chat-thread > .rx-Stack,
   .q-wa-chats--open .q-chat-talk:has(> .q-chat-scroll) {
-    --q-chat-chrome: calc(
-      var(--q-bottom-bar-h, 64px) + 2 * var(--q-gap, 0.75rem) + 4.875rem +
-        env(safe-area-inset-bottom, 0px)
-    );
-    min-height: max(22.25rem, calc(100vh - var(--q-chat-chrome)));
-    min-height: max(22.25rem, calc(100dvh - var(--q-chat-chrome)));
+    gap: 0.5rem;
+  }
+  /* the head's two halves stay joined: this closes the column's gap */
+  .q-wa-chats--open .q-chat-head__rest {
+    margin-top: -0.5rem !important;
+  }
+  .q-wa-chats--open .q-chat-thread > .rx-Stack > * {
+    flex: none;
+  }
+  .q-wa-chats--open .q-chat-thread > .rx-Stack > .q-chat-talk:has(> .q-chat-scroll) {
+    flex: 1 1 0;
+    min-height: min-content;
   }
   .q-wa-chats--open .q-chat-talk:has(> .q-chat-scroll) > * {
     flex: none;
   }
+  /* A button added in Instagram's editor grows the box after the page last scrolled: the
+     messages give part of that row, or «Enviar» would end under the strip (360 × 740). */
+  .q-wa-chats--open .q-chat-talk:has(> .q-reply-box > .q-card .rt-Badge) {
+    --q-chat-give: 1.25rem;
+  }
   .q-wa-chats--open .q-chat-talk > .q-chat-scroll.q-wa-scroll--messages {
     flex: 1 1 0;
-    min-height: 8rem;
+    min-height: calc(8rem - var(--q-chat-give, 0px));
     max-height: none;
   }
   /* m-25418729: with the keyboard open the chat head is off screen: the box says who the
@@ -1035,12 +1144,17 @@ textarea.q-reply-field::placeholder,
   .q-wa-chats--open
     .q-chat-talk:has(.q-reply-box :is(textarea, input:not([type="file"])):focus)
     > .q-chat-scroll.q-wa-scroll--messages {
-    min-height: calc(8rem - 1.25rem - var(--space-2));
+    min-height: calc(8rem - 1.25rem - var(--space-2) - var(--q-chat-give, 0px));
   }
   /* m-25418727: the error over the text takes its height from the messages, so «Enviar»
      stays where it was (two lines of small text and the box's gap). */
   .q-wa-chats--open .q-chat-talk:has(.q-reply-error) > .q-chat-scroll.q-wa-scroll--messages {
-    min-height: 5.5rem;
+    min-height: calc(5.5rem - var(--q-chat-give, 0px));
+  }
+  /* m-25434918: with the page already scrolling there is no spare height to hide a short
+     error's missing line: one line takes the room of two, as counted above. */
+  .q-wa-chats--open .q-reply-box .q-reply-error {
+    min-height: 2rem;
   }
   /* m-25418729 + m-25418727: error AND focus. The focus rule above outweighs the error's,
      so without this one the messages would keep 2.5rem too much and «Enviar» would jump on
@@ -1050,7 +1164,7 @@ textarea.q-reply-field::placeholder,
       .q-reply-error
     )
     > .q-chat-scroll.q-wa-scroll--messages {
-    min-height: calc(5.5rem - 1.25rem - var(--space-2));
+    min-height: calc(5.5rem - 1.25rem - var(--space-2) - var(--q-chat-give, 0px));
   }
   .q-reply-tools {
     flex-wrap: nowrap;
@@ -1090,6 +1204,26 @@ textarea.q-reply-field::placeholder,
     z-index: 2;
     background: var(--color-panel-solid);
   }
+  /* m-25434918: a sticky box rises only to the top of its column, and with the label of a
+     used suggestion that left «Enviar» under the sheet (360 × 740). The column starts higher,
+     behind the head's pills, and the messages stay where they were: the box may cover the
+     pills. The label gives its icon's width to its words, and the text under it shows two
+     lines instead of three. */
+  .q-work:not(:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus)):has(
+      .q-assist[data-sheet="true"]
+    )
+    .q-chat-thread--instagram
+    .q-chat-talk:has(> .q-chat-scroll):has(.q-reply-field textarea:not(:placeholder-shown)) {
+    margin-top: -3.125rem;
+  }
+  .q-work:not(:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus)):has(
+      .q-assist[data-sheet="true"]
+    )
+    .q-chat-thread--instagram
+    .q-chat-talk:has(.q-reply-field textarea:not(:placeholder-shown))
+    > .q-chat-scroll {
+    margin-top: 3.125rem;
+  }
   .q-work:not(:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus)):has(
       .q-assist[data-sheet="true"]
     )
@@ -1107,6 +1241,25 @@ textarea.q-reply-field::placeholder,
     > .q-wa-composer
     .q-reply-field textarea {
     max-height: 4.5rem;
+  }
+  .q-work:not(:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus)):has(
+      .q-assist[data-sheet="true"]
+    )
+    .q-chat-thread--instagram
+    .q-chat-talk:has(.q-reply-field textarea:not(:placeholder-shown))
+    > .q-wa-composer
+    > .q-conv-suggest
+    > svg {
+    display: none;
+  }
+  .q-work:not(:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus)):has(
+      .q-assist[data-sheet="true"]
+    )
+    .q-chat-thread--instagram
+    .q-chat-talk:has(.q-reply-field textarea:not(:placeholder-shown))
+    > .q-wa-composer:has(> .q-conv-suggest)
+    .q-reply-field textarea {
+    max-height: 3rem;
   }
 }
 /* m-24984052 kept: no entrance and no breathing under «reducir movimiento». */

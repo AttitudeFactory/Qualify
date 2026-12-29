@@ -6,7 +6,9 @@ Offline: the gateways are fakes that record what reached them; nothing is queued
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
+import inspect
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +16,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+import reflex as rx
 from qualify_api.assisted.approval import ApprovalRequired
 from qualify_api.auth.business import NOT_A_MEMBER_MESSAGE, NotAMember
 from qualify_api.inbox.channels import UnknownChannel as NotAnInboxChannel
@@ -22,9 +25,16 @@ from qualify_api.inbox.dispatch import ThreadNotFound as DispatchThreadNotFound
 from qualify_api.inbox.dispatch import WindowClosed as DispatchWindowClosed
 from qualify_api.tenancy.acting import current_acting_login
 from qualify_api.whatsapp.chats import UnknownAgent
+from reflex.istate.manager.memory import StateManagerMemory
+from reflex_base.event import Event
+from reflex_base.registry import RegistrationContext
+from reflex_base.state.token import BaseStateToken
+from reflex_base.utils.format import format_event_handler
 
+from . import conversations_page, whatsapp_tab_chats
 from . import conversations_state as ig_module
 from . import whatsapp_chats_state as wa_module
+from .chat_drafts import chat_key
 from .conversations_state import ConversationsState
 from .conversations_vm import EMPTY_ACCOUNT, EMPTY_THREAD
 from .conversations_vm import WINDOW_CLOSED_NOTICE as IG_WINDOW_CLOSED
@@ -37,6 +47,7 @@ USER = UUID("10000000-0000-4000-8000-000000000002")
 LOGIN = UUID("10000000-0000-4000-8000-000000000003")
 CONN = "20000000-0000-4000-8000-000000000001"
 THREAD = "20000000-0000-4000-8000-000000000002"
+OTHER_THREAD = "20000000-0000-4000-8000-000000000003"
 
 
 class Recorder:
@@ -111,8 +122,8 @@ async def _drain(events: Any) -> list[Any]:
     return [event async for event in events]
 
 
-def _wa() -> WhatsAppChatsState:
-    state = WhatsAppChatsState()
+def _wa(state: WhatsAppChatsState | None = None) -> WhatsAppChatsState:
+    state = WhatsAppChatsState() if state is None else state
     state._connection_id = CONN
     state.thread_row = dataclasses.replace(WA_EMPTY_THREAD, thread_id=THREAD, window_open=True)
     state.open_thread_id = THREAD
@@ -120,8 +131,8 @@ def _wa() -> WhatsAppChatsState:
     return state
 
 
-def _ig() -> ConversationsState:
-    state = ConversationsState()
+def _ig(state: ConversationsState | None = None) -> ConversationsState:
+    state = ConversationsState() if state is None else state
     account = dataclasses.replace(EMPTY_ACCOUNT, connection_id=CONN, can_manage_dms=True)
     state.accounts = [account]
     state.selected_connection_id = CONN
@@ -367,3 +378,139 @@ def test_pinch_zoom_is_never_disabled() -> None:
         )
     ]
     assert not offenders
+
+
+# --- «Enviar» reads the whole text (m-25420730) ------------------------------------
+
+
+class _BusyTab(rx.State):
+    """An event of the tab's queue that takes a while, as any of the screen's may."""
+
+    @rx.event
+    async def slow(self) -> None:
+        await asyncio.sleep(0.05)
+
+    @rx.event
+    async def open_other(self, instagram: bool) -> None:
+        """Another chat, ready to send, opens in the tab's queue."""
+        cls = ConversationsState if instagram else WhatsAppChatsState
+        state = await self.get_state(cls)
+        state._change_chat(CONN, OTHER_THREAD)
+        if instagram:
+            state.rows = [dataclasses.replace(state.rows[0], thread_id=OTHER_THREAD)]
+        else:
+            state.thread_row = dataclasses.replace(
+                WA_EMPTY_THREAD, thread_id=OTHER_THREAD, window_open=True
+            )
+        state.draft_text = "A medias"
+
+
+def _send_press(composer: rx.Component) -> str:
+    """The event «Enviar» of this composer sends to the backend on a click."""
+    pending = [composer]
+    while pending:
+        component = pending.pop()
+        if str(component.class_name) == "q-reply-send":
+            (spec,) = component.event_triggers["on_click"].events
+            return format_event_handler(spec.handler)
+        pending.extend(component.children)
+    raise AssertionError("no «Enviar» in the composer")
+
+
+@pytest.mark.parametrize(
+    ("composer", "cls", "seed"),
+    [
+        (conversations_page._live_composer, ConversationsState, _ig),
+        (whatsapp_tab_chats._live_composer, WhatsAppChatsState, _wa),
+    ],
+    ids=["instagram", "whatsapp"],
+)
+@pytest.mark.parametrize("switched", [False, True], ids=["same-chat", "another-chat-opens"])
+def test_send_reads_the_text_queued_before_it(
+    monkeypatch: pytest.MonkeyPatch,
+    recorder: Recorder,
+    composer: Any,
+    cls: type[rx.State],
+    seed: Any,
+    switched: bool,
+) -> None:
+    """Reflex's own processor: with the tab's queue busy, what the field hands over and then
+    «Enviar» arrive together. A background event runs outside that queue and would read the
+    old draft. If another chat opens before that send runs, nothing is sent (m-25419953)."""
+    chat = chat_key(CONN, THREAD)
+    other: list[tuple[str, str, str, bool]] = []
+    sent: list[str] = []
+
+    async def reply_once(self: object, plan: Any, *args: Any) -> Any:
+        sent.append(plan.text)
+        return
+        yield
+
+    async def send(self: object, call: Any, *args: Any, **kwargs: Any) -> Any:
+        call(TENANT, UUID(CONN), UUID(THREAD), USER)
+        return
+        yield
+
+    recorder.send_text = lambda *args, **kwargs: sent.append(args[4])
+    monkeypatch.setattr(ConversationsState, "_reply_once", reply_once)
+    monkeypatch.setattr(WhatsAppChatsState, "_send", send)
+    press = _send_press(composer())
+    busy = f"{_BusyTab.get_full_name()}.slow"
+    token = "send-order"
+
+    async def scenario() -> None:
+        app = rx.App()
+        app._state_manager = StateManagerMemory()
+
+        async def keep(eio_sid: str, packet: Any) -> None:
+            return None
+
+        app.sio._send_eio_packet = keep
+        setup = app._setup_event_processor
+        if inspect.isasyncgenfunction(setup):
+            setup = contextlib.asynccontextmanager(setup)
+
+        async def enqueue(name: str, **payload: Any) -> Any:
+            return await app.event_processor.enqueue(token, Event(name=name, payload=payload))
+
+        async with setup():
+            namespace = app.event_namespace
+            sid = await app.sio.manager.connect("eio-tab", namespace.namespace)
+            await namespace._token_manager.link_token_to_sid(token, sid)
+            await (await enqueue(busy)).wait_all()  # the tab's first event hydrates it
+            state_token = BaseStateToken(ident=token, cls=cls)
+            async with app.modify_state(state_token) as root:
+                seed(await root.get_state(cls))
+            await enqueue(busy)
+            await enqueue(
+                f"{cls.get_full_name()}.set_draft_text", value="hola, para las 5", chat=chat
+            )
+            await enqueue(press, chat=chat)
+            if switched:
+                instagram = cls is ConversationsState
+                await enqueue(f"{_BusyTab.get_full_name()}.open_other", instagram=instagram)
+            await asyncio.sleep(0.5)
+            async with app.modify_state(state_token) as root:
+                state = await root.get_state(cls)
+                saved = state._drafts.get(chat)
+                other.append(
+                    (
+                        state.draft_chat,
+                        state.draft_text,
+                        saved.text if saved else "",
+                        state.can_compose,
+                    )
+                )
+
+    # One App per registration context; the fork keeps the registered states.
+    context = RegistrationContext.set(RegistrationContext.get().fork())
+    try:
+        asyncio.run(scenario())
+    finally:
+        RegistrationContext.reset(context)
+
+    if switched:
+        assert sent == []
+        assert other == [(chat_key(CONN, OTHER_THREAD), "A medias", "hola, para las 5", True)]
+    else:
+        assert sent == ["hola, para las 5"]

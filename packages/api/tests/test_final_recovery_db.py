@@ -935,8 +935,13 @@ def test_a_final_given_back_is_never_delivered(
 
 @pytest.mark.parametrize("ends", ["delivered", "lost"])
 def test_two_workers_a_tap_and_a_discard_at_once_move_it_once(
-    ends: str, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+    ends: str,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    # the night pass only logs what breaks; an in-process migration may have disabled it
+    monkeypatch.setattr("qualify_api.creative.final_review.logger.disabled", False)
     world = _given_up("video", monkeypatch, request)
     _later(world, hours=25 if ends == "lost" else 1)
     world["vendor"].file = ends == "delivered"
@@ -961,6 +966,7 @@ def test_two_workers_a_tap_and_a_discard_at_once_move_it_once(
         ]
         for job in jobs:
             job.result(timeout=60)
+    assert "creative.night." not in caplog.text
     assert sorted(moved) == [0, 1]
     taken: list[str] = []
     _twice_at_once(lambda: taken.extend(_work(world)))

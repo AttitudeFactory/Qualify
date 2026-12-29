@@ -27,6 +27,7 @@ from qualify_api.publishing.client import IMAGE_MAX_BYTES
 from qualify_creative.video import VideoStill
 
 from .auth_state import AuthState
+from .brand_answers_vm import lowercase_without_accents
 from .campaign_provider import (
     COLOR_LABELS,
     CampaignOptionVM,
@@ -139,6 +140,7 @@ from .planner_vm import (
     build_plan_row,
     campaign_value,
     can_schedule_again,
+    canonical_tz,
     join_es,
     menu_focus_script,
     now_slot,
@@ -292,7 +294,7 @@ def to_24h(hour12: int, meridiem: str) -> int:
     return (hour12 % 12) + (12 if meridiem == "pm" else 0)
 
 
-_TZ_RESULTS_LIMIT = 60
+_TZ_RESULTS_LIMIT = 200
 
 
 @lru_cache(maxsize=2)
@@ -301,11 +303,21 @@ def _timezones_for(day_iso: str) -> tuple[TzOptionVM, ...]:
     return tuple(timezone_options(datetime.fromisoformat(day_iso + "T12:00:00+00:00")))
 
 
-def search_timezones(query: str, day_iso: str) -> list[TzOptionVM]:
+def search_timezones(query: str, day_iso: str, current: str = "") -> list[TzOptionVM]:
     """The picker's filter (pure, tested directly): every word of the query must appear
-    in the city, the IANA name or the GMT label. Capped so the list stays light."""
-    words = query.lower().split()
-    options = _timezones_for(day_iso)
+    in the city, the IANA name or the GMT label, accents aside. ``current``, the zone in
+    use, comes first whenever it matches, offered or not; an old name takes the place of
+    its zone. The cap leaves room for every offered zone."""
+    words = lowercase_without_accents(query).split()
+    options = list(_timezones_for(day_iso))
+    if current:
+        mine = tz_option(current, datetime.fromisoformat(day_iso + "T12:00:00+00:00"))
+        listed = (current, canonical_tz(current))
+        same = next((o for o in options if o.value in listed), None)
+        if same is not None:
+            options.remove(same)
+            mine = replace(mine, search=f"{same.search} {mine.search}")
+        options.insert(0, mine)
     hits = [o for o in options if all(w in o.search for w in words)] if words else options
     return list(hits[:_TZ_RESULTS_LIMIT])
 
@@ -462,6 +474,8 @@ class PlannerState(rx.State):
     connection_filter: str = ALL_CONNECTIONS
     # Per-session view preferences (not tenant data; reset on logout like the rest).
     view_mode: str = VIEW_CALENDAR
+    # Phone only: «Cómo leer las publicaciones» unfolded; closed at each opening.
+    legend_open: bool = False
     # The «Por programar» panel: "" = automatic (m-24842982: open on a wide screen when
     # something is waiting, closed on a phone, where the empty week carries the button),
     # or the owner's own choice, UNSCHEDULED_OPEN / UNSCHEDULED_CLOSED, for every width.
@@ -689,7 +703,8 @@ class PlannerState(rx.State):
 
     @rx.var
     def tz_results(self) -> list[TzOptionVM]:
-        return search_timezones(self.tz_query, datetime.now(UTC).date().isoformat())
+        today = datetime.now(UTC).date().isoformat()
+        return search_timezones(self.tz_query, today, self.tz_name)
 
     @rx.var
     def tz_suggestions(self) -> list[TzOptionVM]:
@@ -1645,6 +1660,7 @@ class PlannerState(rx.State):
         self.form_reached = STEP_POST
         self.more_open = []
         self.more_auto = []
+        self.legend_open = False
         self.own_upload_view = False
         self.own_upload_error = ""
         self.own_upload_saving = False  # never a stale lock from an earlier visit
@@ -1789,6 +1805,7 @@ class PlannerState(rx.State):
     @rx.event
     def close_form(self) -> rx.event.EventSpec:
         self.form_open = False
+        self.legend_open = False
         self.form_error = ""
         self.story_ad_post = ""
         self.flow_ready = False
@@ -1808,6 +1825,10 @@ class PlannerState(rx.State):
     def own_upload_text(self) -> str:
         """«Subiendo tu archivo… 45 %», then «Preparando tu archivo…»."""
         return own_upload_progress_text(self.own_upload_percent)
+
+    @rx.event
+    def toggle_legend(self) -> None:
+        self.legend_open = not self.legend_open
 
     @rx.event
     def open_own_upload(self) -> rx.event.EventSpec:

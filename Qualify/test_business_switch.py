@@ -130,6 +130,34 @@ console.log(JSON.stringify(Object.keys(kept)));
     ]
 
 
+def test_with_the_menu_open_nothing_happens_until_its_entry_is_gone() -> None:
+    """m-25434921: then guards, token and navigation go in one run, with no turn of the
+    page's own code between them that could reach the server without its token."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is unavailable")
+    script = """
+const did = [];
+const store = {token: "old"};
+Object.defineProperty(store, "removeItem", {
+  value: key => { did.push("token"); delete store[key]; },
+});
+let gone = null;
+global.window = {
+  sessionStorage: store, __qPubGuard: () => {},
+  removeEventListener: () => did.push("guard"),
+  location: {replace: () => did.push("leave")}, __qAfterMenu: fn => { gone = fn; },
+};
+eval(SCRIPT);
+const before = did.length;
+gone();
+console.log(JSON.stringify([before, did]));
+""".replace("SCRIPT", json.dumps(switch_script("p")))
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [0, ["guard", "token", "leave"]]
+
+
 def test_the_pass_is_read_back_from_the_fragment() -> None:
     assert pass_from_fragment("#pase=abc_DEF-123") == "abc_DEF-123"
     assert pass_from_fragment("pase=abc") == "abc"
@@ -177,3 +205,11 @@ def test_the_menu_offers_every_other_business_with_its_position() -> None:
         {"index": "2", "name": "Polette"},
     ]
     assert vm.switch_choices(names, -1)[0] == {"index": "0", "name": "Bianki"}
+
+
+def test_the_close_guards_are_disarmed_before_the_token_is_dropped() -> None:
+    """m-25434822: a warning the owner can cancel would strand a tab without its token."""
+    script = switch_script("p")
+    for name in ("__qPubGuard", "__qWaGuard"):
+        disarm = f"window.removeEventListener('beforeunload', window.{name})"
+        assert script.index(disarm) < script.index("sessionStorage.removeItem")
