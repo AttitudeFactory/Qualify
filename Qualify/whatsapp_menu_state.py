@@ -137,6 +137,13 @@ from .whatsapp_menu_provider import (
     suggest_text,
     user_id_for,
 )
+from .whatsapp_menu_route import (
+    START_MISSING,
+    StepLines,
+    menu_route,
+    step_lines,
+    unused_notice,
+)
 from .whatsapp_menu_upgrade_state import OrderFormUpgrade, _focus
 from .whatsapp_menu_vm import (
     ANSWER_NAME_NEEDS_FIX,
@@ -626,6 +633,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     ice_breakers: list[IceBreakerForm] = []
     commands: list[CommandForm] = []
     nodes: list[NodeForm] = []
+    step_lines: list[StepLines] = []  # parallel to `nodes`; set by `_apply`
     entry_errors: dict[str, str] = {}
     menu_errors: list[str] = []
     error_count: int = 0
@@ -853,6 +861,32 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         if self.answers.name_issue:
             return ANSWER_NAME_NEEDS_FIX
         return ""
+
+    @rx.var
+    def published_step_ids(self) -> list[str]:
+        """The steps of every version that was ever published: old messages still have
+        their buttons."""
+        return sorted(
+            {
+                node_id
+                for v in self.versions
+                if v.published_at
+                for node_id in self._payloads.get(v.version_id, {}).get("nodes", {})
+            }
+        )
+
+    @rx.var
+    def unused_steps_notice(self) -> str:
+        if self.nodes and self.start_node not in self.node_ids:
+            return START_MISSING
+        unused = [n.node_id for n, line in zip(self.nodes, self.step_lines) if line.is_unused]
+        published = set(self.published_step_ids)
+        return unused_notice(len(unused), published=not published.isdisjoint(unused))
+
+    @rx.var
+    def row_connects_form(self) -> bool:
+        """The list is on screen and its form row already has the way to connect it."""
+        return self.advanced_open and any(line.is_loose_form for line in self.step_lines)
 
     @rx.var
     def uses_order_form(self) -> bool:
@@ -1099,6 +1133,14 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.entry_errors = annotated.entry_errors
         self.menu_errors = annotated.menu_errors
         self.error_count = result.error_count
+        route = menu_route(
+            annotated,
+            catalog=_catalog_items(self._catalog),
+            payments_offered=bool(self._payment_options),
+        )
+        lines = step_lines(annotated, route)
+        if lines != self.step_lines:  # an assigned field is resent, equal or not
+            self.step_lines = lines
         self._valid_payload = (
             result.definition.model_dump(mode="json") if result.definition is not None else {}
         )
@@ -1287,6 +1329,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self._payloads = {}
         self.catalog_text = ""
         self.nodes = []
+        self.step_lines = []
         self.keywords = []
         self.ice_breakers = []
         self.commands = []
