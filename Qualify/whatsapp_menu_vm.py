@@ -1968,6 +1968,20 @@ def remove_confirm_text(label: str) -> str:
     return f"¿Quitar «{label}»? Tus clientes ya no la verán. Puedes volver a agregarla."
 
 
+#: m-25434821: «Deshacer» of the editor (the button and Ctrl/Cmd+Z).
+UNDO_LABEL: Final = "Deshacer"
+UNDONE: Final = "Deshicimos tu último cambio."
+UNDONE_HINT: Final = "Tus clientes no ven los cambios hasta que publiques."
+UNDO_STALE: Final = (
+    "No la devolvimos a su lugar porque ya hiciste otro cambio después. Si quieres, muévela "
+    "de nuevo."
+)
+STEP_REMOVED: Final = "Quitamos el paso «{name}»."
+UNDO_STEP_STALE: Final = (
+    "No lo deshicimos porque ya hiciste otro cambio después. Toca «Deshacer» en la lista de "
+    "pasos hasta que vuelva el paso."
+)
+
 #: m-24955644: step 2's help, above the list.
 ANSWERS_DRAG_HELP: Final = (
     "Arrastra para cambiar el orden. Las dos primeras salen como botones; el resto, en "
@@ -2248,15 +2262,6 @@ def answers_move_to(form: MenuForm, index: int, to: int) -> MenuForm:
         return form
     answers.insert(to, answers.pop(index))
     return write_answers(form, answers)
-
-
-def answers_in_order(form: MenuForm, option_ids: Sequence[str]) -> MenuForm:
-    """The answers in `option_ids` order (any other kept after them, as they were):
-    «Deshacer» of a move, without touching anything else of the draft."""
-    answers = read_answers(form)
-    rank = {oid: i for i, oid in enumerate(option_ids)}
-    ordered = sorted(answers, key=lambda a: rank.get(a.option_id, len(rank)))
-    return write_answers(form, ordered)
 
 
 def button_swap(
