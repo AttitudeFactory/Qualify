@@ -1,0 +1,338 @@
+"""m-25389196: a made Clip's recipe as the editor's blocks, texts and effects, and back."""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from qualify_api.creative.clip_ai_parts import AiPartVideo
+from qualify_creative.enums import BriefObjective, ContentFormat, ContentKind
+from qualify_creative.schemas import (
+    CharacterSceneItem,
+    ContentBrief,
+    EffectUse,
+    MediaInputs,
+    SourceSegment,
+    VideoTextLayer,
+)
+
+from Qualify import clip_made_editor_vm as vm
+
+TENANT = UUID("11111111-1111-4111-8111-111111111111")
+OWN = f"uploads/{TENANT}/a.mp4"
+PHOTO = f"uploads/{TENANT}/p.jpg"
+PART = f"t/{TENANT}/generated/{uuid4()}/part.mp4"
+AVATAR = f"t/{TENANT}/generated/{uuid4()}/avatar.mp4"
+FADE = EffectUse(effect_id="fundido", version=2, params={"duration_s": 0.5})
+
+
+def _brief(segments: tuple[SourceSegment, ...], **media: Any) -> ContentBrief:
+    return ContentBrief(
+        brand_id=uuid4(),
+        objective=BriefObjective.SALE,
+        topic="Promo",
+        kind=ContentKind.CLIP,
+        format=ContentFormat.REELS_9_16,
+        variants_requested=1,
+        media=MediaInputs(clip_reference_mode="local", segments=segments, **media),
+    )
+
+
+def _full() -> vm.MadeClip:
+    """Photo 0-2, video 2-4, AI part 3.5-8.5 (faded in), avatar 8.5-11.5, the same video
+    again 11.5-15.5."""
+    brief = _brief(
+        (
+            SourceSegment(kind="photo", key=PHOTO, start_s=0, end_s=2),
+            SourceSegment(key=OWN, start_s=0, end_s=4, speed=2, rotate=90),
+            SourceSegment(key=PART, start_s=0, end_s=5, transition_in=FADE),
+            SourceSegment(key=AVATAR, start_s=0, end_s=3),
+            SourceSegment(key=OWN, start_s=4, end_s=8),
+        ),
+        text_layers=(
+            VideoTextLayer(text="Todo", place="top"),
+            VideoTextLayer(text="Parte", start_s=4, end_s=6),
+            VideoTextLayer(text="Final", start_s=12, place="middle"),
+        ),
+        effects=(
+            EffectUse(effect_id="vapor_capa", version=1),
+            EffectUse(
+                effect_id="humo_capa",
+                version=1,
+                params={"intensity": 0.3, "zone": "middle"},
+                start_s=2.2,
+                end_s=3.0,
+            ),
+            EffectUse(
+                effect_id="brasas_capa", version=7, params={"zone": "top"}, start_s=9, end_s=10
+            ),
+        ),
+    )
+    video = AiPartVideo(
+        asset_id=uuid4(), object_key=PART, seconds=5.0, params={"part": {"made_seconds": 5.0}}
+    )
+    return vm.load(brief, parts={PART: vm.PartFile(uuid4(), video)}, avatar_keys={AVATAR})
+
+
+def _order(clip: vm.MadeClip) -> list[str]:
+    return [block.id for block in clip.blocks]
+
+
+def _seconds(clip: vm.MadeClip, item_id: str) -> tuple[float | None, float | None]:
+    item = next(i for i in (*clip.texts, *clip.effects) if i.id == item_id)
+    return item.value.start_s, item.value.end_s
+
+
+def test_the_round_trip_is_identical() -> None:
+    clip = _full()
+    args = vm.save_args(clip)
+    media = clip.brief.media
+
+    assert [b.kind for b in clip.blocks] == ["photo", "video", "ai_part", "avatar", "video"]
+    assert args["segments"] == media.segments
+    assert all(a is b for a, b in zip(args["segments"], media.segments, strict=True))
+    assert all(a is b for a, b in zip(args["text_layers"], media.text_layers, strict=True))
+    assert all(a is b for a, b in zip(args["effects"], media.effects, strict=True))
+    assert not vm.changed(clip)
+    assert vm.total_seconds(clip) == 15.5
+    assert vm.block_spans(clip)["block-3"] == (3.5, 8.5)
+    assert [t.block_id for t in clip.texts] == ["", "block-3", "block-5"]
+    assert [e.block_id for e in clip.effects] == ["", "block-2", "block-4"]
+
+
+def test_moving_a_block_takes_its_texts_and_effects_and_back_restores_them() -> None:
+    clip = _full()
+
+    moved = vm.move_block(clip, "block-2", 4).clip
+
+    assert _order(moved) == ["block-1", "block-3", "block-4", "block-5", "block-2"]
+    assert _seconds(moved, "effect-2") == (13.7, 14.5)
+    assert _seconds(moved, "effect-3") == (7.0, 8.0)
+    assert _seconds(moved, "text-2") == (2.0, 4.0)
+    assert _seconds(moved, "text-3") == (10.0, None)
+    assert moved.texts[0] is clip.texts[0]
+    assert moved.effects[0] is clip.effects[0]
+    assert moved.effects[1].value.param_values == {"intensity": 0.3, "zone": "middle"}
+    assert moved.effects[2].value.version == 7
+
+    back = vm.move_block(moved, "block-2", 1).clip
+
+    assert vm.save_args(back) == vm.save_args(clip)
+    assert not vm.changed(back)
+
+
+def test_a_block_moved_first_or_beside_an_avatar_loses_its_join_only_there() -> None:
+    clip = _full()
+
+    first = vm.move_block(clip, "block-3", 0).clip
+    beside = vm.move_block(clip, "block-4", 2).clip
+
+    assert vm.save_args(first)["segments"][0].transition_in is None
+    assert vm.save_args(beside)["segments"][3].transition_in is None
+    back = vm.move_block(first, "block-3", 2).clip
+    assert vm.save_args(back)["segments"] == clip.brief.media.segments
+
+
+def test_removing_a_block_says_what_went_with_it() -> None:
+    clip = _full()
+
+    part = vm.remove_block(clip, "block-3")
+    video = vm.remove_block(clip, "block-2")
+
+    assert (part.dropped_texts, part.dropped_effects) == (("text-2",), ())
+    assert [t.id for t in part.clip.texts] == ["text-1", "text-3"]
+    assert _seconds(part.clip, "text-3") == (7.5, None)
+    assert (video.dropped_texts, video.dropped_effects) == ((), ("effect-2",))
+
+
+def test_the_last_block_stays() -> None:
+    clip = vm.load(_brief((SourceSegment(key=OWN, start_s=0, end_s=4),)))
+
+    assert vm.remove_block(clip, "block-1").problem == "last_block"
+    assert vm.remove_block(clip, "block-9").problem == "unknown_block"
+
+
+def test_trimming_own_videos_of_the_same_file_keeps_speed_and_turn() -> None:
+    clip = _full()
+
+    one = vm.trim_block(clip, "block-2", 1, 4).clip
+    both = vm.trim_block(one, "block-5", 4, 6, source_seconds=10).clip
+
+    segments = vm.save_args(both)["segments"]
+    assert (segments[1].start_s, segments[1].end_s) == (1, 4)
+    assert (segments[1].speed, segments[1].rotate) == (2, 90)
+    assert (segments[4].start_s, segments[4].end_s) == (4, 6)
+    assert segments[3] is clip.brief.media.segments[3]
+    assert vm.total_seconds(both) == 13.0
+
+
+@pytest.mark.parametrize(
+    ("block_id", "start", "end", "code"),
+    [
+        ("block-1", 0, 6, "photo_length_out_of_range"),
+        ("block-2", 0, 0.5, "too_short"),
+        ("block-2", 0, 12, "outside_video"),
+        ("block-4", 0, 2, "avatar_not_trimmable"),
+        ("block-3", 0, 6, "trim_out_of_range"),
+        ("block-3", 0, 4.25, "trim_step"),
+        ("block-3", 0, 0.5, "trim_too_short"),
+        ("block-3", 0, 4, ""),
+    ],
+)
+def test_the_trim_limits(block_id: str, start: float, end: float, code: str) -> None:
+    clip = _full()
+
+    edit = vm.trim_block(clip, block_id, start, end, source_seconds=10)
+
+    assert edit.problem == code
+    assert (edit.clip is clip) is bool(code)
+
+
+def test_an_ai_part_in_two_blocks_is_not_trimmed() -> None:
+    brief = _brief(
+        (
+            SourceSegment(key=PART, start_s=0, end_s=2),
+            SourceSegment(key=PART, start_s=2, end_s=5),
+        )
+    )
+    video = AiPartVideo(
+        asset_id=uuid4(), object_key=PART, seconds=5.0, params={"part": {"made_seconds": 5.0}}
+    )
+    clip = vm.load(brief, parts={PART: vm.PartFile(uuid4(), video)})
+
+    assert vm.trim_block(clip, "block-1", 0, 1.5).problem == "trim_part_split"
+    assert vm.save_args(vm.move_block(clip, "block-2", 0).clip)["segments"] == (
+        brief.media.segments[1],
+        brief.media.segments[0],
+    )
+
+
+def test_changing_a_join_moves_what_comes_after() -> None:
+    clip = _full()
+
+    assert vm.set_join(clip, "block-1", FADE).problem == "transition_on_first_block"
+    assert vm.set_join(clip, "block-4", FADE).problem == "join_beside_avatar"
+    cut = vm.set_join(clip, "block-3", None).clip
+    assert _seconds(cut, "text-2") == (4.5, 6.5)
+    assert _seconds(cut, "text-3") == (12.5, None)
+
+    wipe = EffectUse(effect_id="barrido", version=2, params={"duration_s": 0.4, "direction": "up"})
+    wiped = vm.set_join(clip, "block-2", wipe).clip
+    assert vm.save_args(wiped)["segments"][1].transition_in == wipe
+    assert vm.total_seconds(wiped) == 15.1
+
+
+def test_texts_and_effects_are_changed_added_and_removed() -> None:
+    clip = _full()
+    text = VideoTextLayer(text="Nuevo", start_s=9, end_s=11)
+    effect = EffectUse(effect_id="humo_capa", version=1, start_s=0.5, end_s=1.5)
+
+    added = vm.add_effect(vm.add_text(clip, text).clip, effect).clip
+    new_text, new_effect = added.texts[-1], added.effects[-1]
+
+    assert (new_text.block_id, new_effect.block_id) == ("block-4", "block-1")
+    assert new_text.id not in {t.id for t in clip.texts}
+    changed = vm.change_text(added, "text-1", VideoTextLayer(text="Hola", start_s=12)).clip
+    assert changed.texts[0].block_id == "block-5"
+    changed = vm.change_effect(changed, "effect-1", effect).clip
+    assert changed.effects[0].value is effect
+    assert vm.changed(changed)
+    less = vm.remove_effect(vm.remove_text(added, new_text.id).clip, new_effect.id).clip
+    assert vm.save_args(less) == vm.save_args(clip)
+    assert vm.change_text(clip, "text-9", text).problem == "unknown_text"
+    assert vm.remove_text(clip, "text-9").problem == "unknown_text"
+    assert vm.change_effect(clip, "effect-9", effect).problem == "unknown_effect"
+    assert vm.remove_effect(clip, "effect-9").problem == "unknown_effect"
+
+
+@pytest.mark.parametrize(
+    ("segments", "media", "code"),
+    [
+        (((0, 4), (0, 4)), {}, ""),
+        (((0, 31), (0, 31)), {}, "local_length_out_of_range"),
+        (((0, 2),), {}, "local_length_out_of_range"),
+        (
+            ((0, 4), (0, 4)),
+            {
+                "text_layers": (
+                    VideoTextLayer(text="a", start_s=1, end_s=3),
+                    VideoTextLayer(text="b", start_s=2, end_s=4),
+                )
+            },
+            "texts_overlap",
+        ),
+    ],
+)
+def test_the_limits_are_the_servers(
+    segments: tuple[tuple[float, float], ...], media: dict[str, Any], code: str
+) -> None:
+    clip = vm.load(
+        _brief(tuple(SourceSegment(key=OWN, start_s=a, end_s=b) for a, b in segments), **media)
+    )
+
+    found = vm.problems(clip, TENANT)
+
+    assert (code in found) if code else found == ()
+
+
+def test_a_join_too_long_for_its_block(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QUALIFY_CLIP_BLOCK_TRANSITIONS", "on")
+    clip = vm.load(
+        _brief(
+            (SourceSegment(key=OWN, start_s=0, end_s=4), SourceSegment(key=OWN, start_s=4, end_s=5))
+        )
+    )
+    long = EffectUse(effect_id="fundido", version=2, params={"duration_s": 0.8})
+
+    assert "transitions_longer_than_block" in vm.problems(vm.set_join(clip, "block-2", long).clip)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "code"),
+    [
+        ({}, ""),
+        ({"status": "rejected"}, ""),
+        ({"child": True}, "not_a_clip"),
+        ({"status": "approved"}, "approved"),
+        ({"status": "published"}, "approved"),
+        ({"status": "drafting"}, "not_made"),
+        ({"made": False}, "not_made"),
+        ({"has_final": True}, "has_final"),
+        ({"purged": True}, "purged"),
+        ({"has_ai_parts": True, "ai_parts_on": False}, "ai_parts_off"),
+    ],
+)
+def test_what_can_be_opened(kwargs: dict[str, Any], code: str) -> None:
+    brief = _brief((SourceSegment(key=OWN, start_s=0, end_s=4),))
+
+    assert vm.open_reason(brief, **{"status": "generated", "made": True, **kwargs}) == code
+
+
+def test_a_clip_that_is_no_local_recipe_or_has_scenes_is_not_opened() -> None:
+    brief = _brief((SourceSegment(key=OWN, start_s=0, end_s=4),))
+    seedance = brief.model_copy(
+        update={"media": brief.media.model_copy(update={"clip_reference_mode": "motion"})}
+    )
+    scene = CharacterSceneItem.model_construct()
+    scenes = brief.model_copy(
+        update={"media": brief.media.model_copy(update={"character_scenes": (scene,)})}
+    )
+    ask = {"status": "generated", "made": True}
+
+    assert vm.open_reason(seedance, **ask) == "not_local_recipe"
+    assert vm.open_reason(scenes, **ask) == "character_scenes"
+
+
+@pytest.mark.parametrize(
+    ("params", "final"),
+    [
+        (None, False),
+        ({"draft": {"status": "draft"}}, False),
+        ({"draft": {"status": "final_ready"}}, True),
+        ({"draft": {"status": "final"}}, True),
+        ({"clip_final": {}}, True),
+    ],
+)
+def test_a_video_with_a_final(params: dict[str, Any] | None, final: bool) -> None:
+    assert vm.has_final(params) is final
