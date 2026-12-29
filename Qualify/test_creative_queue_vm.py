@@ -26,7 +26,8 @@ def test_singular_and_under_a_minute() -> None:
 
 
 def test_cancelled_and_sent() -> None:
-    assert queue_vm(cancelled=True).note == "Cancelamos tu video. Te devolvimos la creación."
+    # not read from the rows: nothing is said to have come back
+    assert queue_vm(cancelled=True).note == "Cancelamos tu video."
     kept = queue_vm(cancelled=True, kept_previous=True, refunded_previews=1)
     assert kept.note == (
         "Cancelamos el cambio. Tu video sigue como estaba y te devolvimos la vista previa."
@@ -88,6 +89,7 @@ def test_cancelled_final_is_not_retryable_even_without_queue_visibility() -> Non
     vm = video_draft_vm("failed", None, CANCELLED_TEXT, approved=True)
     assert not vm.can_retry
     assert vm.badge == "Cancelado"
+    assert vm.note == "Cancelamos tu video."  # the stored words claim a creation back
     assert vm.final_expired  # the page's «Crear otra publicación» (m-25406905)
     preview = video_draft_vm("failed", None, CANCELLED_TEXT, approved=False)
     assert not preview.final_expired
@@ -206,3 +208,112 @@ def test_the_page_offers_another_publication_under_a_cancelled_finals_words() ->
     shown = str(_cancelled_final_next())
     for part in ("go_create_another", "final_expired", "cancelled"):
         assert part in shown
+
+
+@pytest.mark.parametrize(
+    ("kind", "video"),
+    [
+        ("static_flyer", False),  # an image, a story (a format) and an image carousel
+        ("carousel", False),
+        ("template", False),
+        ("creator_script", False),
+        ("clip", True),
+        ("avatar_video", True),
+        ("animated_avatar_video", True),
+        ("shot_video", True),  # «Video por partes»
+    ],
+)
+@pytest.mark.parametrize(
+    ("previews", "creations", "back"),
+    [
+        (None, 0, ""),
+        (0, 0, ""),
+        (0, 1, " Te devolvimos la creación."),
+        (0, 3, " Te devolvimos 3 creaciones."),
+        (1, 0, " Te devolvimos la vista previa."),
+        (3, 0, " Te devolvimos 3 vistas previas."),
+        (2, 1, " Te devolvimos 2 vistas previas y 1 creación."),
+    ],
+)
+def test_the_queue_words_name_each_kind_of_piece(
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    video: bool,
+    previews: int | None,
+    creations: int,
+    back: str,
+) -> None:
+    from qualify_api.creative.queue_visibility import QueueStatus
+
+    from Qualify import creative_provider
+
+    # the server leaves `video` True outside a change, whatever the piece is
+    status = QueueStatus(cancelled=True, refunded_previews=previews, refunded_creations=creations)
+    monkeypatch.setenv("QUALIFY_CREATIVE_DISPATCHER", "queue")
+    monkeypatch.setattr(creative_provider, "queue_status", lambda **_kw: status)
+    what = "tu video" if video else "tu publicación"
+    assert creative_provider.draft_queue(uuid4(), uuid4(), kind).note == f"Cancelamos {what}.{back}"
+
+    status = QueueStatus(queued=True, estimated_minutes=6)
+    waiting = (
+        "Tu video está en fila. Estará listo"
+        if video
+        else ("Tu publicación está en fila. Estará lista")
+    )
+    note = creative_provider.draft_queue(uuid4(), uuid4(), kind).note
+    assert note == f"{waiting} en unos 6 minutos."
+
+
+@pytest.mark.parametrize("kind", ["static_flyer", "clip"])
+async def test_a_refused_cancel_names_the_kind_of_piece(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    from dataclasses import replace
+
+    from qualify_api.creative.queue_visibility import (
+        CANCEL_NOT_AVAILABLE,
+        QueueCancellationUnavailable,
+    )
+
+    from Qualify import creative_state
+    from Qualify.creative_state import CreativeState
+    from Qualify.creative_vm import PIECE_CANCEL_NOT_AVAILABLE
+
+    state = _approvable_state(monkeypatch)
+    state.draft = replace(state.draft, kind=kind, draft_id=str(_DRAFT_UUID))
+
+    async def session(self) -> tuple[UUID, UUID, UUID]:
+        return (uuid4(), uuid4(), uuid4())
+
+    async def creations(self, *_args) -> None:
+        return None
+
+    def refuse(*_args) -> None:
+        raise QueueCancellationUnavailable(CANCEL_NOT_AVAILABLE)
+
+    monkeypatch.setattr(CreativeState, "_session_ids", session)
+    monkeypatch.setattr(CreativeState, "_refresh_creations", creations)
+    monkeypatch.setattr(creative_state, "cancel_draft_queue", refuse)
+    monkeypatch.setattr(creative_state, "draft_detail", lambda *_args: None)
+    handler = CreativeState.event_handlers["cancel_queue"]
+    await handler.fn(_Proxy(state), str(_DRAFT_UUID))
+    expected = CANCEL_NOT_AVAILABLE if kind == "clip" else PIECE_CANCEL_NOT_AVAILABLE
+    assert state.action_error == expected
+
+
+def test_the_video_kinds_are_the_servers() -> None:
+    from qualify_api.creative.queue_visibility import _VIDEO_KINDS
+
+    from Qualify.creative_vm import QUEUE_VIDEO_KINDS
+
+    assert QUEUE_VIDEO_KINDS == _VIDEO_KINDS
+
+
+@pytest.mark.parametrize("video", [False, True])
+def test_the_cancelled_panel_title_follows_the_kind_of_piece(video: bool) -> None:
+    from Qualify.creative_pages import _cancelled_title
+
+    assert queue_vm(cancelled=True, video=video).video is video
+    shown = str(_cancelled_title())
+    # the var spells what is not ASCII as JavaScript escapes
+    assert "Video cancelado" in shown and "Publicaci\\u00f3n cancelada" in shown

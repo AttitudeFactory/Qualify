@@ -68,6 +68,8 @@ from qualify_api.creative.parts import (
     PartNeedsDescription,
     PartsOverBudget,
     PartsUnavailable,
+    PartsVideoRetired,
+    video_by_parts_retired,
 )
 from qualify_api.creative.placement_ai import placement_enabled
 from qualify_api.creative.plan_blocks import ClipBlocks
@@ -258,8 +260,10 @@ from .creative_vm import (
     KIND_LABELS,
     LATE_DESIGN_TEXT,
     LONG_DESIGN_TITLE,
+    PIECE_CANCEL_NOT_AVAILABLE,
     PRESENTER_TOO_LONG,
     PRICE_CHANGED_ELSEWHERE,
+    QUEUE_VIDEO_KINDS,
     REGENERATE_LABEL,
     SHORT_ADVICE_SIMPLER,
     TO_APPROVE_TITLE,
@@ -1165,11 +1169,12 @@ _HISTORY_STATUSES: frozenset[str] = frozenset(
 
 async def _read_reel_wait(
     tenant_id: UUID, analysis_id: UUID, products: tuple[str, ...], *, blocks: bool = False
-) -> tuple[reel_wait_vm.ReelWait, list[dict[str, Any]], list[dict[str, Any]]] | None:
+) -> tuple[reel_wait_vm.ReelWait, list[dict[str, Any]], list[dict[str, Any]] | None] | None:
     """One tick of the analysis wait (UI-2): its status and, once `ok`, the plan's parts
     (UI-3: the entries `reel_parts_vm` lists; their count is «Encontramos {n} partes»)
     and — `blocks`, ED-06 with `QUALIFY_CLIP_AI_PARTS` on — the same plan as the editor's
-    blocks (`reel_wait_provider.reel_blocks`; [] when it does not fit: the list follows).
+    blocks (`reel_wait_provider.reel_blocks`; [] when it does not fit, None when it raised:
+    a passing failure, m-25129410).
     None when the read itself failed (a pool timeout, a database blip): the poll keeps
     what it showed and tries again (`_REEL_POLL_MAX_FAILURES`). A row that is gone
     (status None) or an `ok` without its analysis fails closed at once; the log keeps the
@@ -1187,17 +1192,21 @@ async def _read_reel_wait(
         return None
     if entries is None:
         return reel_wait_vm.failed_error(), [], []
-    laid = None
+    laid: list[dict[str, Any]] | None = []
     if blocks:
         try:
-            laid = await asyncio.to_thread(
-                reel_wait_provider.reel_blocks, tenant_id, analysis_id, products
+            # as it came: `reel_blocks`' ops carry how much of the reel they follow
+            # (m-25143223)
+            laid = (
+                await asyncio.to_thread(
+                    reel_wait_provider.reel_blocks, tenant_id, analysis_id, products
+                )
+                or []
             )
-        except Exception as exc:  # noqa: BLE001 — the list of always, never a wait failure
+        except Exception as exc:  # noqa: BLE001 — the poll retries, never a wait failure
             logger.warning("reel plan as blocks unreadable: %s", type(exc).__name__)
             laid = None
-    # as it came: `reel_blocks`' ops carry how much of the reel they follow (m-25143223)
-    return reel_wait_vm.ready(len(entries)), entries, laid or []
+    return reel_wait_vm.ready(len(entries)), entries, laid
 
 
 async def _fetch_left_out(
@@ -1750,6 +1759,10 @@ def _on_create(notice: str) -> str:
     return before_the_review(notice, REVIEW_LABEL, button, TO_APPROVE_TITLE, end)
 
 
+#: m-25129410: what the Clip's track is made of.
+_CLIP_TRACK_LISTS = ("clip_images", "clip_videos", "clip_ai_parts", "clip_avatars")
+
+
 class CreativeState(StyleGate, rx.State):
     """State for /brand, /brand/voice, /create, /drafts and /drafts/[draft_id]."""
 
@@ -1764,6 +1777,8 @@ class CreativeState(StyleGate, rx.State):
         asked = watched and self.step_asked
         left = asked and name in _STEP_ASK_LEAVES and getattr(self, name) != value
         super().__setattr__(name, value)
+        if name in _CLIP_TRACK_LISTS and value:  # m-25129410: something was added
+            super().__setattr__("clip_reel_fallback", False)
         if name == "action_error" and value:
             self._action_failures = fresh_mark()
         if asked and (left or not self._asked_problem()):
@@ -2492,6 +2507,9 @@ class CreativeState(StyleGate, rx.State):
     #: reel's plan is on «Arma tu video»'s timeline as blocks (`plan_blocks`), under the
     #: «Video de inspiración» card, instead of «Orden del clip»'s list.
     clip_reel_blocks: bool = False
+    #: m-25129410: the reel's plan could not be laid: the notice over the empty editor,
+    #: until the owner adds something (`__setattr__`).
+    clip_reel_fallback: bool = False
     #: m-25143223: the card's «Usamos 44 s de los 63 del reel.» when the laid plan stops
     #: before the reel's end ("" when it covers it whole, or no plan is laid).
     clip_reel_cut: str = ""
@@ -3776,7 +3794,7 @@ class CreativeState(StyleGate, rx.State):
                 )
             )
         if self.gen_is_last_view:
-            if self.is_submitting or self.gen_generating:
+            if self.is_submitting or self.gen_generating or self._clip_reel_empty():
                 return True
             if self._reel_review_open():
                 # UI-6: all or nothing — the body says why (`reel_create_all_reason`)
@@ -3796,6 +3814,7 @@ class CreativeState(StyleGate, rx.State):
         # ED-13: on «Arma tu video», for texts that can be made (criterion 3)
         return (
             self._reel_wait_holds_next()
+            or bool(self._clip_reel_empty())  # m-25129410
             or self._clip_text_holds_next()
             or bool(self._clip_ai_missing())  # ED-07 (D10): each AI part says what happens
         )
@@ -3814,6 +3833,8 @@ class CreativeState(StyleGate, rx.State):
             )
         if self._reel_wait_holds_next() and not self.gen_is_last_view:
             return self.reel_wait_reason
+        if self._clip_reel_empty():
+            return self._clip_reel_empty()  # m-25129410
         if self._clip_text_holds_next() and not self.gen_is_last_view:
             return self._clip_text_problem()  # ED-13: two texts in one place, …
         if self._clip_ai_missing() and not self.gen_is_last_view:
@@ -5834,10 +5855,12 @@ class CreativeState(StyleGate, rx.State):
     def reel_plan_shown(self) -> bool:
         return self._reel_plan_open()
 
-    @rx.var
+    @rx.var(cache=False)
     def parts_start_shown(self) -> bool:
-        """m-24921079: «¿Quieres un video más largo?» under step 1 («Qué mostrar») of a Clip."""
-        return parts_start_vm.card_shown(
+        """m-24921079: «¿Quieres un video más largo?» under step 1 («Qué mostrar») of a Clip.
+        Uncached (m-25129410): `video_by_parts_retired` reads the environment, which no
+        state var tracks."""
+        return not video_by_parts_retired() and parts_start_vm.card_shown(
             self.brief_kind, from_reel=self.from_reel_ideas, has_plan=self._reel_plan_open()
         )
 
@@ -6278,10 +6301,13 @@ class CreativeState(StyleGate, rx.State):
             while True:
                 read = await _read_reel_wait(tenant_id, analysis_id, products, blocks=blocks)
                 wait, entries, laid = read if read is not None else (None, [], [])
-                if wait is None:
+                if wait is None or laid is None:  # nothing read, or no blocks yet
                     failures += 1
-                    if failures >= _REEL_POLL_MAX_FAILURES:
+                    if failures < _REEL_POLL_MAX_FAILURES:
+                        wait = None
+                    elif wait is None:
                         wait = reel_wait_vm.failed_error()
+                    # else: ready without blocks, the editor opens empty (m-25129410)
                 else:
                     failures = 0
                 async with self:
@@ -6290,15 +6316,15 @@ class CreativeState(StyleGate, rx.State):
                     self._reel_poll_beat = time.time()
                     if wait is not None:  # a failed read keeps what was shown
                         due = self._clip_reel_blocks_due()
-                        step_key = self._gen_steps()[self._view_index()][0]
                         self._show_reel_wait(wait)
                         if wait.phase == reel_wait_vm.PHASE_READY:
-                            # ED-06: the editor with its blocks laid; else (off, or a
-                            # plan that does not fit) UI-3's list, as today
-                            if not (due and self._clip_lay_reel_blocks(laid)):
+                            # ED-06: the editor with its blocks laid. Off the switches,
+                            # UI-3's list, as today; a plan that does not fit leaves the
+                            # editor without blocks (m-25129410)
+                            if not due:
                                 self._set_reel_plan(entries)
-                                if due:
-                                    self._reel_blocks_fell_back(step_key)
+                            elif not self._clip_lay_reel_blocks(laid):
+                                self._reel_blocks_fell_back()
                         if wait.terminal:
                             return
                 if time.monotonic() - started > _REEL_POLL_BUDGET_SECONDS:
@@ -8616,17 +8642,12 @@ class CreativeState(StyleGate, rx.State):
         """«Hacer uno parecido» with `QUALIFY_CLIP_AI_PARTS` on (design D20): the reel's
         plan opens «Arma tu video» with its blocks already laid (`plan_blocks`), the reel
         itself only as the «Video de inspiración» card — never a block. False (nothing
-        changes: today's list follows) without blocks or off the switch. The caller has
-        checked that the piece is due (`_clip_reel_blocks_due`, before the wait's «ready»)."""
+        changes: `_reel_blocks_fell_back` follows) without blocks or off the switch. The
+        caller has checked that the piece is due (`_clip_reel_blocks_due`, before the
+        wait's «ready»)."""
         if not ops or not ai_block_vm.switch_on():
             return False
-        self.clip_videos = [v for v in self.clip_videos if v.get("source") != "reel"]
-        self.clip_sequence = []
-        self.clip_ai_parts = []
-        self._clip_ai_made_clip = ""
-        self._clip_keep_joins({})
-        self.clip_reel_blocks = True
-        self.clip_edit_block = ""
+        self._clip_open_reel_editor()
         ai, own = self._clip_put_ops(ops)
         # m-25143223: a plan that stops before the reel's end says how much it follows
         cut = getattr(ops, "cut", None)
@@ -8634,6 +8655,18 @@ class CreativeState(StyleGate, rx.State):
         self._clip_left_out_reset()
         self._clip_say(editor_idea_vm.reel_line(ai, own, cut))
         return True
+
+    def _clip_open_reel_editor(self) -> None:
+        """«Arma tu video» for a reel's piece: an empty track, the reel out of it (it is
+        only the «Video de inspiración» card). What the owner wrote stays."""
+        self.clip_videos = [v for v in self.clip_videos if v.get("source") != "reel"]
+        self.clip_sequence = []
+        self.clip_ai_parts = []
+        self._clip_ai_made_clip = ""
+        self._clip_keep_joins({})
+        self.clip_reel_blocks = True
+        self.clip_reel_fallback = False
+        self.clip_edit_block = ""
 
     def _clip_idea_track(self) -> ClipBlocks:
         """The track as the server's `ClipBlocks` (`after` of a proposal). Raises
@@ -8643,14 +8676,21 @@ class CreativeState(StyleGate, rx.State):
             ai_block_vm.plans(self.clip_ai_parts),
         )
 
-    def _reel_blocks_fell_back(self, step_key: str) -> None:
-        """«Hacer uno parecido» could not lay the reel's plan as blocks (ED-06, UX review):
-        the list of today comes with «Qué decir» back (3 steps → 4) — the owner stays on
-        the same step BY ITS NAME, never by its number, and the list says why."""
-        steps = [step for step, _views in self._gen_steps()]
-        if step_key in steps:
-            self.gen_step = steps.index(step_key)
-        self.reel_parts_notice = editor_idea_vm.REEL_FALLBACK_LINE
+    def _reel_blocks_fell_back(self) -> None:
+        """«Hacer uno parecido» could not lay the reel's plan as blocks (m-25129410): the
+        owner stays in the editor, on the same step, and a notice over it says what to add.
+        Free."""
+        self._clip_open_reel_editor()
+        self.clip_reel_cut = ""
+        self._clip_left_out_reset()
+        self.clip_reel_fallback = True
+
+    def _clip_reel_empty(self) -> str:
+        """m-25129410: why a reel's piece on the editor does not go on ("" = it does): with
+        nothing on the track «Crear» would pay for an AI video nothing like the reel."""
+        if self.clip_reel_blocks and self.clip_editor_shown and not self._clip_tl_media():
+            return clip_editor_vm.PREVIEW_EMPTY
+        return ""
 
     def _clip_add_idea(
         self, entries: Sequence[Mapping[str, Any]], provenance: dict[str, Any] | None
@@ -16802,6 +16842,8 @@ class CreativeState(StyleGate, rx.State):
         self._flush_phrase_drafts()
         if self._reel_wait_holds_next():
             return None  # UI-2: the reel's analysis is not in yet
+        if self._clip_reel_empty():
+            return None  # m-25129410: nothing on the track of a reel's piece
         if self._clip_text_holds_next():
             return None  # ED-13: the texts say what to change (criterion 3)
         if self._clip_ai_missing():
@@ -16847,6 +16889,8 @@ class CreativeState(StyleGate, rx.State):
             return None
         if wanted > old and self._reel_wait_holds_next():
             return None  # UI-2: not past «Qué mostrar» while the reel's analysis is not in
+        if wanted > old and self._clip_reel_empty():
+            return None  # m-25129410: nor with a reel's track empty
         if wanted > old and self._clip_text_holds_next():
             return None  # ED-13: not past «Arma tu video» while its texts cannot be made
         if wanted > old and self._clip_ai_missing():
@@ -19367,6 +19411,8 @@ class CreativeState(StyleGate, rx.State):
         return self._presenter_problem() or self._details_problem()
 
     def _clip_problem(self) -> str:
+        if self._clip_reel_empty():
+            return self._clip_reel_empty()  # m-25129410
         if any(item.get("source") == "reel" for item in self.clip_videos):
             if len(self.clip_videos) != 1:
                 return "Una réplica usa un solo video original. Quita los otros videos."
@@ -21337,7 +21383,16 @@ class CreativeState(StyleGate, rx.State):
             await asyncio.to_thread(cancel_draft_queue, tenant_id, draft_id, user_id)
         except QueueCancellationUnavailable:
             async with self:
-                self.action_error = CANCEL_NOT_AVAILABLE
+                self.action_error = next(
+                    (
+                        PIECE_CANCEL_NOT_AVAILABLE
+                        for piece in (self.draft, self.gen_draft)
+                        if piece is not None
+                        and piece.draft_id == str(draft_id)
+                        and piece.kind not in QUEUE_VIDEO_KINDS
+                    ),
+                    CANCEL_NOT_AVAILABLE,
+                )
         except SQLAlchemyError:
             async with self:
                 self.action_error = _DB_ERROR
@@ -22056,6 +22111,10 @@ class CreativeState(StyleGate, rx.State):
         tenant_id, brand_id, user_id = ids
         try:
             new_id = await asyncio.to_thread(recreate_draft, tenant_id, draft_uuid, user_id)
+        except PartsVideoRetired as exc:
+            async with self:
+                self.action_error = exc.text
+            return
         except NotEnoughCreations as exc:
             await self._refresh_creations(tenant_id, brand_id)
             async with self:

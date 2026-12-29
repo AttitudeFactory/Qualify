@@ -881,6 +881,8 @@ def test_the_panel_offers_what_the_outcome_and_the_server_allow(
     panel, _manifest = provider.load_final_panel(TENANT, PIECE, USER)
 
     assert (panel.can_retry, panel.can_discard, panel.create_another) == offered
+    if name == "video-cancelled":  # no creation came back: a final gives seconds back
+        assert panel.note == "Cancelamos tu video."
     assert not panel.can_confirm
     # never offered without the server's yes, and never left out when it says yes
     assert panel.can_discard is discardable
