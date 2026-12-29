@@ -7,6 +7,7 @@ approved before — with no 1080p ordered twice. No vendor, no render, no R2."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -17,9 +18,11 @@ from sqlalchemy import text
 
 from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions
 from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused
+from qualify_api.creative.parts import PartChangeRefused
 from qualify_api.creative.service import UnknownDraft
 
 from .test_clip_ai_parts_db import _count
+from .test_clip_approved_edit_db import _calendar
 from .test_clip_mixed_db import (
     _assembled,
     _charges_of,
@@ -103,6 +106,34 @@ def test_saving_twice_or_over_an_old_version_writes_one_version(
     assert refused.value.code == "clip_moved"
     assert _revision(world, clip) == 2
     assert (_charges_of(tenant, clip), _jobs(tenant, clip)) == (charges, jobs)
+
+
+def test_a_scheduled_clip_is_refused_by_the_calendar_and_spends_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Clip still reads `generated`: only the fence around the write sees the event."""
+    world = _made(monkeypatch)
+    _assembled(world)
+    tenant, clip, repo = world["tenant"], world["made"].clip_id, world["repo"]
+
+    def sql(statement: str, **params: Any) -> None:
+        with tenant_session(tenant) as session:
+            session.execute(text(statement), params)
+
+    _calendar(
+        SimpleNamespace(
+            tenant=tenant, brand=world["brand"], user=world["user"], clip=clip, sql=sql
+        ),
+        "scheduled",
+    )
+    before = _brief(world)
+    charges, jobs = _charges_of(tenant, clip), _jobs(tenant, clip)
+    builds = repo.local_builds_today(tenant_id=tenant)
+    with pytest.raises(PartChangeRefused):
+        _save(world, before.media.segments, expected_revision=1)
+    assert _revision(world, clip) == 1 and _brief(world) == before
+    assert (_charges_of(tenant, clip), _jobs(tenant, clip)) == (charges, jobs)
+    assert repo.local_builds_today(tenant_id=tenant) == builds
 
 
 def test_an_approved_clip_with_finals_on_the_way_is_left_alone(

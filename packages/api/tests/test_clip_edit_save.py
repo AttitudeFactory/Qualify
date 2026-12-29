@@ -432,6 +432,25 @@ def test_an_avatar_moved_trimmed_or_removed_is_not_made_again(
     ]
 
 
+def test_a_sped_up_avatar_is_refused() -> None:
+    m = Mixed()
+    _done(m)
+    segments = _cut(list(m.brief().media.segments), 0, speed=1.5)
+    snap = _Snapshot(m.world)
+    with pytest.raises(cap.ClipAiPartsRefused) as refused:
+        _mixed_actions(m).rearrange(
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            clip_id=m.made.clip_id,
+            segments=tuple(segments),
+        )
+    assert (refused.value.code, refused.value.owner_message) == (
+        "avatar_block_speed",
+        ca.SPEED_TEXT,
+    )
+    assert snap.same(m.world)
+
+
 def test_an_effect_moved_over_an_avatar_is_refused() -> None:
     m = Mixed()
     _done(m)

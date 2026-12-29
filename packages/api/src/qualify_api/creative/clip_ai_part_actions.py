@@ -113,6 +113,7 @@ from qualify_api.creative.clip_avatar import (
     block_windows,
     is_generated_file,
     refuse_avatar_effects,
+    stretch_problem,
     with_owner_rebuild,
 )
 from qualify_api.creative.fsm import (
@@ -1054,7 +1055,8 @@ class ClipAiPartActions(ClipAiPartsService):
         it would be a paid generation); a new AI block is asked for (`ai_part_added`); a
         generated file that is not one of this Clip's (`stretch_not_of_clip`); the recipe
         breaks a rule (`RecipeRefused`); an AI part is cut outside what was made
-        (`trim_*`); an effect crosses an avatar (`avatar_block_effect`); a file is gone
+        (`trim_*`); an avatar is not at ×1 (`avatar_block_speed`); an effect crosses an
+        avatar (`avatar_block_effect`); a file is gone
         (`ClipFilesMissing`) or cannot be asked for now (`files_unchecked`); today's
         local cap is spent (`LocalDailyCapReached`) or the Clip moved meanwhile
         (`clip_moved`)."""
@@ -1126,7 +1128,7 @@ class ClipAiPartActions(ClipAiPartsService):
         if not is_local_recipe(fresh):
             raise ClipAiPartsRefused("not_local", SAVE_FAILED_TEXT)
         self._refuse_cuts_not_made(tenant_id, clip_id, current, fresh)
-        self._refuse_effects_on_avatars(tenant_id, fresh)
+        self._refuse_avatar_rules(tenant_id, clip_id, fresh)
         # asks the file store: before any lock or transaction
         self._refuse_missing_files(tenant_id, fresh.media.segments)
         row = ClipRow(
@@ -1186,21 +1188,26 @@ class ClipAiPartActions(ClipAiPartsService):
             if problem is not None:
                 raise ClipAiPartsRefused(*problem)
 
-    def _refuse_effects_on_avatars(self, tenant_id: UUID, fresh: ContentBrief) -> None:
-        """m-25389196: «Textos sí, efectos no» on the new order, as `place_block` checks it."""
+    def _refuse_avatar_rules(self, tenant_id: UUID, clip_id: UUID, fresh: ContentBrief) -> None:
+        """m-25389196: an avatar at ×1 (the assembly's rule, `stretch_problem`) and «Textos sí,
+        efectos no» on the new order (as `place_block` checks it) — refused here, before an
+        assembly that would fail and cost one of today's changes."""
         segments = fresh.media.segments
         keys = [
             s.key for s in segments if s.kind == "video" and is_generated_file(tenant_id, s.key)
         ]
-        if not fresh.media.effects or not keys:
+        sped = any(s.speed != 1.0 and s.key in keys for s in segments)
+        if not keys or not (fresh.media.effects or sped):
             return
         sources = self._store.generated_sources(tenant_id=tenant_id, keys=keys)
+        blocks = block_stretches(segments, sources)
+        for stretch in blocks:
+            problem = stretch_problem(stretch, clip_id)
+            if problem is not None:
+                raise ClipAiPartsRefused(*problem, block=stretch.index)
         refuse_avatar_effects(
             fresh.media.effects,
-            block_windows(
-                [s.output_seconds for s in segments],
-                [stretch.index for stretch in block_stretches(segments, sources)],
-            ),
+            block_windows([s.output_seconds for s in segments], [b.index for b in blocks]),
         )
 
     def _refuse_missing_files(self, tenant_id: UUID, segments: Sequence[SourceSegment]) -> None:
