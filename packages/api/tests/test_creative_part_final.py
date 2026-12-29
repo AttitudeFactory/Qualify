@@ -867,8 +867,8 @@ def test_a_failed_part_is_reported_apart_from_a_part_still_being_made() -> None:
         "Las partes se aprueban juntas: aprueba tu video completo."
     )
     assert part_final.JOIN_FINAL_FAILED_TEXT == (
-        "No pudimos preparar el video final. Toca Reintentar: no usa más segundos de tu video "
-        "del mes."
+        "No pudimos preparar el video final. Toca Intentar de nuevo: no usa más segundos de tu "
+        "video del mes."
     )
     assert part_final.PART_FINAL_NOT_KEPT_TEXT == (
         "No pudimos guardar el video final de esta parte. Toca Reintentar."

@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import io
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -37,11 +38,11 @@ from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
-from qualify_api.creative import part_final
+from qualify_api.creative import final_review, idle_joins, part_final
 from qualify_api.creative.creations import NotEnoughCreations, PostgresCreationsLedger
-from qualify_api.creative.draft_mode import draft_pending
+from qualify_api.creative.draft_mode import draft_pending, draft_summary, final_retryable
 from qualify_api.creative.final_review import FinalIdentity, confirm_final
-from qualify_api.creative.fsm import APPROVED, GENERATED
+from qualify_api.creative.fsm import APPROVED, GENERATED, InvalidTransition
 from qualify_api.creative.idle_joins import MAX_REOPENS, reopen_idle_joins
 from qualify_api.creative.media import FinalOutcome
 from qualify_api.creative.part_final import (
@@ -63,6 +64,7 @@ from qualify_api.creative.pieces import DbPieceFiles
 from qualify_api.creative.pipeline import PipelineStore
 from qualify_api.creative.queue_visibility import cancel_queued
 from qualify_api.creative.service import DraftExpired
+from qualify_api.creative.worker.__main__ import _job_tenants, _night_preparation
 from qualify_api.creative.worker.pipeline import PipelinePreparation
 from qualify_api.home.summary import read_home_counts
 from qualify_api.mail.final_summary import _new_videos
@@ -778,6 +780,16 @@ def test_another_version_is_refused_while_the_parts_final_is_being_made_db(world
     assert _status(tenant, parent) == APPROVED and _status(tenant, ids[1]) == APPROVED
     assert _seconds_left(brand, tenant) == left
     assert _final_jobs_status(tenant, ids[1]) == ["claimed"]
+    # its place among the vendor's is given back: `qualify_test` keeps what a run leaves,
+    # and ten leftover claims would leave no place for this test to claim
+    with creative_worker_session() as session:
+        session.execute(
+            text(
+                "UPDATE vendor_slots SET holder_job_id=NULL, lease_until=NULL "
+                "WHERE holder_job_id=:j"
+            ),
+            {"j": job},
+        )
 
 
 def test_another_version_is_refused_while_the_parts_final_may_have_been_sent_db(world) -> None:  # noqa: ANN001
@@ -1203,3 +1215,155 @@ def test_a_part_still_on_its_way_is_left_alone_db(world) -> None:  # noqa: ANN00
     before = _join_row(tenant, parent).params
     assert reopen_idle_joins((tenant,)) == 0
     assert _join_row(tenant, parent).params == before
+
+
+def _change_a_parts_file(media: FinalMedia, tenant: UUID, child: UUID) -> None:
+    """The part's preview is now another file than the approved one."""
+    with tenant_session(tenant) as session:
+        key = session.execute(
+            text(
+                "UPDATE image_assets SET object_key = object_key || '.other' "
+                "WHERE draft_id=:d AND media_type='video' RETURNING object_key"
+            ),
+            {"d": child},
+        ).scalar()
+    media.store.files[key] = media.store.files[key.removesuffix(".other")]
+
+
+def _fail_for_changed_parts(world) -> None:  # noqa: ANN001
+    service, _, media, tenant, _, _, parent, ids = world
+    _approve(world)
+    _worker_pass(service, tenant)  # the parts' finals
+    _change_a_parts_file(media, tenant, ids[1])
+    _worker_pass(service, tenant)
+    assert _join_row(tenant, parent).params["draft"]["join_parts_changed"] is True
+
+
+def test_changed_parts_go_back_to_review_and_the_video_comes_out_charged_once_db(world) -> None:  # noqa: ANN001
+    service, _, media, tenant, brand, _, parent, ids = world
+    _fail_for_changed_parts(world)
+    left, paid = _seconds_left(brand, tenant), list(media.finals)
+    charges = _charges(tenant, ids)
+    # the failed row is what both screens offer «Intentar de nuevo» on
+    params = _join_row(tenant, parent).params
+    assert draft_summary([params], approved=True)[0] == "failed"
+    assert final_retryable(params["draft"], time.time(), approved=True)
+
+    service.retry_final(tenant_id=tenant, draft_id=parent)
+    assert _status(tenant, parent) == GENERATED
+    assert [_status(tenant, c) for c in ids] == [APPROVED] * 3
+    assert _join_row(tenant, parent).params["draft"]["fingerprint"] is None
+    with pytest.raises(InvalidTransition):  # a tap from an older screen
+        service.retry_final(tenant_id=tenant, draft_id=parent)
+    assert _charges(tenant, ids) == charges and media.finals == paid
+
+    _worker_pass(service, tenant)  # joined again
+    block = _join_row(tenant, parent).params["draft"]
+    assert block["status"] == "join_preview" and "join_parts_changed" not in block
+    _approve(world)
+    _worker_pass(service, tenant)
+    assert _join_row(tenant, parent).params["draft"]["status"] == "final_ready"
+    assert _charges(tenant, ids) == charges and _seconds_left(brand, tenant) == left
+    assert media.finals == paid and len(_final_jobs(tenant, ids)) == 3
+
+
+def test_changed_parts_of_a_scheduled_video_are_refused_and_nothing_changes_db(world) -> None:  # noqa: ANN001
+    from qualify_api.connections.models import PlatformApp, SocialConnection
+    from qualify_api.planner.models import CalendarEvent
+
+    service, _, _, tenant, brand, user, parent, _ = world
+    _fail_for_changed_parts(world)
+    with admin_session() as session:
+        app = PlatformApp(app_id=f"m25434911-{uuid4()}", secret_ref="test", api_version="v21.0")
+        session.add(app)
+        session.flush()
+        app_id = app.id
+    with tenant_session(tenant) as session:
+        connection = SocialConnection(
+            tenant_id=tenant, platform_app_id=app_id, platform="instagram",
+            account_type="business", external_account_id=str(uuid4()), linked_page_id="t",
+            granted_scopes=[], status="active", access_posture="development",
+            current_credential_version=0, connected_by_user_id=user,
+        )  # fmt: skip
+        session.add(connection)
+        session.flush()
+        session.add(
+            CalendarEvent(
+                tenant_id=tenant, brand_id=brand, post_id=parent, connection_id=connection.id,
+                scheduled_at=datetime.now(UTC) + timedelta(days=1), scheduled_tz="UTC",
+                status="scheduled", created_by_user_id=user,
+            )
+        )  # fmt: skip
+    before = _join_row(tenant, parent).params
+    with pytest.raises(InvalidTransition) as refused:
+        service.retry_final(tenant_id=tenant, draft_id=parent)
+    assert str(refused.value) == PART_SCHEDULED_TEXT
+    assert _status(tenant, parent) == APPROVED and _join_row(tenant, parent).params == before
+
+
+def test_a_retry_starts_the_three_reopens_again_db(world) -> None:  # noqa: ANN001
+    service, _, _, tenant, _, _, parent, _ = world
+    _approve(world)
+    _worker_pass(service, tenant)
+    for _ in range(MAX_REOPENS + 1):
+        _leave_idle(tenant, parent)
+        reopen_idle_joins((tenant,))
+    assert _join_row(tenant, parent).params["draft"]["status"] == "failed"
+    service.retry_final(tenant_id=tenant, draft_id=parent)
+    block = _join_row(tenant, parent).params["draft"]
+    assert block["status"] == JOIN_FINAL_PENDING and block["join_reopens"] == 0
+    _leave_idle(tenant, parent)
+    assert reopen_idle_joins((tenant,)) == 1
+
+
+def test_two_workers_reopen_an_idle_join_once_db(world) -> None:  # noqa: ANN001
+    service, _, _, tenant, _, _, parent, _ = world
+    _approve(world)
+    _worker_pass(service, tenant)
+    _leave_idle(tenant, parent)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        moves = [pool.submit(reopen_idle_joins, (tenant,)) for _ in range(2)]
+    assert sorted(move.result() for move in moves) == [0, 1]
+    assert _join_row(tenant, parent).params["draft"]["join_reopens"] == 1
+
+
+def test_one_business_that_fails_does_not_stop_the_others_db(
+    world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, _, _, tenant, _, _, parent, _ = world
+    _approve(world)
+    _worker_pass(service, tenant)
+    _leave_idle(tenant, parent)
+    bad, real = uuid4(), idle_joins._pending
+
+    def broken(tenant_id: UUID) -> list[UUID]:
+        if tenant_id == bad:
+            raise RuntimeError("one business")
+        return real(tenant_id)
+
+    monkeypatch.setattr(idle_joins, "_pending", broken)
+    assert reopen_idle_joins((bad, tenant)) == 1
+
+
+def test_the_workers_night_pass_reopens_idle_joins_db(
+    world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, _, _, tenant, _, _, parent, _ = world
+    _approve(world)
+    _worker_pass(service, tenant)
+    _leave_idle(tenant, parent)
+    monkeypatch.setattr(final_review, "nightly_maintenance", lambda _t: None)
+    seen: list[str] = []
+    assert tenant in _job_tenants()
+    _night_preparation(lambda: seen.append("prepared"), (tenant,))()
+    assert seen == ["prepared"]
+    assert _join_row(tenant, parent).params["draft"]["join_reopens"] == 1
+
+    def broken(_tenants: object) -> int:
+        raise RuntimeError("night")
+
+    monkeypatch.setattr(idle_joins, "reopen_idle_joins", broken)
+    _night_preparation(lambda: seen.append("prepared"), (tenant,))()
+    assert seen == ["prepared", "prepared"]

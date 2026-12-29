@@ -120,7 +120,8 @@ JOIN_FINAL_PENDING = "join_final_pending"
 FINAL_READY = "final_ready"
 #: What the owner reads when a final join failed for good (no seconds were used by it).
 JOIN_FINAL_FAILED_TEXT = (
-    "No pudimos preparar el video final. Toca Reintentar: no usa más segundos de tu video del mes."
+    "No pudimos preparar el video final. Toca Intentar de nuevo: "
+    "no usa más segundos de tu video del mes."
 )
 #: What the owner reads when the parts are not the approved ones any more (m-25434911).
 JOIN_PARTS_CHANGED_TEXT = (
