@@ -94,6 +94,7 @@ class MenuMapView(rx.State, mixin=True):
     _map_places: dict[str, tuple[int, int]] = {}  # of the open menu; it may name lost steps
     _map_written: float = 0.0  # when this session last stored some, as `MenuDetail.read_at`
     _map_tidied: tuple[Any, ...] = ()  # (serial, menu id, places) of the last «Ordenar»
+    _map_tidy_serial: int = 0  # no reset clears it: an old toast never matches a newer «Ordenar»
     map_key: int = 0  # new when the editor holds another menu or version
     _map_shape: Any = None
     _map_from: dict[str, Any] = {}  # the address it was opened from, as `_form_from`
@@ -352,7 +353,7 @@ class MenuMapView(rx.State, mixin=True):
         if before is None:
             self._send_places(turn)
             return rx.toast.error(ORDER_FAILED)
-        serial = self._map_tidied[0] + 1 if self._map_tidied else 1
+        serial = self._map_tidy_serial = self._map_tidy_serial + 1
         self._map_tidied = (serial, self.menu.menu_id, before)
         self._places_stored({})
         self._send_places(turn)

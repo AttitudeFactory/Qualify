@@ -1972,7 +1972,9 @@ def remove_confirm_text(label: str) -> str:
 UNDO_LABEL: Final = "Deshacer"
 UNDONE: Final = "Deshicimos tu último cambio."
 #: With moved steps on the map in view: their places are not part of what was undone.
-UNDONE_ON_MAP: Final = "Deshicimos tu último cambio del menú. Los pasos siguen donde los dejaste."
+UNDONE_ON_MAP: Final = (
+    "Deshicimos tu último cambio del menú. Lo que moviste en el mapa no se deshace."
+)
 UNDONE_HINT: Final = "Tus clientes no ven los cambios hasta que publiques."
 UNDO_STALE: Final = (
     "No la devolvimos a su lugar porque ya hiciste otro cambio después. Si quieres, muévela "

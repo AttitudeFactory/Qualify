@@ -521,7 +521,22 @@ def test_a_failed_untidy_can_be_tried_again(
     assert store.stored() == {first: (300, 60)}
 
 
-def test_undoing_the_menu_says_the_steps_stay_only_on_a_map_with_moved_steps(
+def test_a_toast_from_before_a_reset_restores_nothing(
+    state: WhatsAppMenuState, store: MemoryMenuRepository
+) -> None:
+    first, menu, scope = _ids(state)[0], state.menu, state._scope
+    nodes = list(state.nodes)
+    _move(state, {first: [300, 60]})
+    _tidy(state, 2)
+    state._reset_number_scoped()
+    state.menu, state._scope, state.nodes, state.map_open = menu, scope, nodes, True
+    _move(state, {first: [500, 60]}, 3)
+    _tidy(state, 4)
+    assert _untidy(state, 1) is None and store.stored() == {}
+    assert UNTIDIED in str(_untidy(state, 2)) and store.stored() == {first: (500, 60)}
+
+
+def test_undoing_the_menu_warns_about_the_map_only_with_moved_steps(
     state: WhatsAppMenuState, store: MemoryMenuRepository
 ) -> None:
     def undone() -> str:
