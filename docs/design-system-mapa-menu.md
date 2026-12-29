@@ -73,13 +73,14 @@ lista de colores en hexadecimal del mismo archivo: Qualify ya carga esos colores
 - `mapa.css` y `ajustes.css` usan además nombres propios de la maqueta, que en Qualify no existen.
   Cámbialos por estos:
 
-| En la maqueta | En Qualify |
-| --- | --- |
-| `--ink`, `--ink-muted` | `T.TEXT_STRONG`, `T.TEXT_MUTED` |
-| `--ground`, `--panel` | `T.GROUND`, `T.SURFACE_BG` |
-| `--card`, `--raised` | `T.CARD_BG`, `T.SURFACE_BG_RAISED` |
-| `--line` | el color de `T.BORDER` (`slate-5`) |
-| `--accent-ink`, `--warn-ink`, `--error-ink`, `--info-ink`, `--ok-ink` | el texto del tono: `teal`, `amber`, `tomato`, `blue` y `grass`, paso 12 en claro y 11 en oscuro |
+| En la maqueta | En Python | En CSS o en el `.jsx` |
+| --- | --- | --- |
+| `--ink`, `--ink-muted` | `T.TEXT_STRONG`, `T.TEXT_MUTED` | `--gray-12`, `--gray-11` |
+| `--ground`, `--panel` | `T.GROUND`, `T.SURFACE_BG` | `--color-background`, `--color-panel-solid` |
+| `--card`, `--raised` | `T.CARD_BG`, `T.SURFACE_BG_RAISED` | `--gray-2`, `--gray-3` |
+| `--line` | el color de `T.BORDER` | `--gray-5` |
+| `--control-line`, en la hoja «Editar» | — | `--gray-10` |
+| `--accent-ink`, `--warn-ink`, `--error-ink`, `--info-ink`, `--ok-ink` | — | `teal`, `amber`, `tomato`, `blue` y `grass`: paso 12 en claro y 11 en oscuro |
 
 ## 3. Cómo pasarlo al código que ya existe
 
