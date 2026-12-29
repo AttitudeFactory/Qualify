@@ -13,6 +13,7 @@ from . import whatsapp_menu_propose_vm as vm
 from .ui import callout, card, skeleton_card, tone_badge
 from .ui import tokens as T
 from .ui.steps import step_progress
+from .whatsapp_menu_map_ui import open_as_map
 from .whatsapp_menu_propose_state import HEADING_ID
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_upgrade_ui import _COLUMN, _button
@@ -285,6 +286,7 @@ def _done() -> rx.Component:
     return rx.vstack(
         _title(vm.SAVED_TITLE, S.propose_saved),
         _foot(_button(rx.cond(S.gap_count > 0, vm.COMPLETE, vm.TRY_MENU), S.finish_proposal)),
+        open_as_map(soft=True),
         **_COLUMN,
     )
 

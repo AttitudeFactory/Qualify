@@ -107,6 +107,7 @@ from .tenant import tenant_uuid
 from .ui.steps import step_settle_script
 from .ui.steps_vm import DIR_NEXT, guard_step, step_direction
 from .upload_names import safe_upload_name
+from .whatsapp_menu_map_state import FOCUS_MAP, MAP_FLOW, ORIGIN_LIST, MenuMapView
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_state import MenuProposing
 from .whatsapp_menu_propose_vm import CHECKED, LIST, PRODUCTS
@@ -139,6 +140,7 @@ from .whatsapp_menu_provider import (
 )
 from .whatsapp_menu_route import (
     START_MISSING,
+    MenuRoute,
     StepLines,
     menu_route,
     step_lines,
@@ -578,7 +580,7 @@ def _focus_conflict() -> rx.event.EventSpec:
     )
 
 
-class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
+class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
     """State for the Menú tab of `/whatsapp`."""
 
     # -- menus of the number -------------------------------------------------------------
@@ -908,7 +910,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     @rx.var
     def row_connects_form(self) -> bool:
         """The list is on screen and its form row already has the way to connect it."""
-        return self.advanced_open and any(line.is_loose_form for line in self.step_lines)
+        list_shown = self.advanced_open and (not self.map_shown or self.map_broken)
+        return list_shown and any(line.is_loose_form for line in self.step_lines)
 
     @rx.var
     def uses_order_form(self) -> bool:
@@ -1134,6 +1137,13 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             nodes=list(self.nodes),
         )
 
+    def _route(self, form: MenuForm) -> MenuRoute:
+        return menu_route(
+            form,
+            catalog=_catalog_items(self._catalog),
+            payments_offered=bool(self._payment_options),
+        )
+
     def _apply(
         self, form: MenuForm, *, edited: bool = True, record: bool = True, group: str = ""
     ) -> None:
@@ -1165,14 +1175,11 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.entry_errors = annotated.entry_errors
         self.menu_errors = annotated.menu_errors
         self.error_count = result.error_count
-        route = menu_route(
-            annotated,
-            catalog=_catalog_items(self._catalog),
-            payments_offered=bool(self._payment_options),
-        )
+        route = self._route(annotated)
         lines = step_lines(annotated, route)
         if lines != self.step_lines:  # an assigned field is resent, equal or not
             self.step_lines = lines
+        self._refresh_map(route)
         self._valid_payload = (
             result.definition.model_dump(mode="json") if result.definition is not None else {}
         )
@@ -1306,6 +1313,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.review_answers = {}
         form = definition_to_form(definition) if definition is not None else empty_form()
         self.selected_node = 0
+        self.map_selected = self.map_editing = ""
+        self.map_key += 1
         self._apply(form, edited=False)
         self._clear_undo()
         self.dirty = False
@@ -1322,6 +1331,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.answer_confirm_remove = self.add_open = False
         self._guided_started_at = time.time()
         self._guided_used_advanced = self.advanced_open
+        self._map_used = self.map_shown
         self._drop_all_suggestions()
         self._drop_import()
         self._drop_upgrade()
@@ -1410,6 +1420,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.flow_ready = False
         self.resume_pending = False
         self.publish_confirm_open = False
+        self.map_open = False
+        self.map_selected = self.map_editing = self._map_leaving_to = ""
+        self._drop_map_data()
         self.menus = []
         self.menu = EMPTY_MENU
         self.versions = []
@@ -1523,6 +1536,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 "brand_id": str(scope.brand_id) if scope.brand_id else "",
                 "brand_name": scope.brand_name,
                 "business_name": scope.business_name,
+                "tenant_id": str(tenant_id),
             }
             self._catalog = _catalog_rows(catalog)
             self.catalog = catalog_rows(catalog)
@@ -1550,9 +1564,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             target = "" if keep else first_menu_id(cards)
             params = self._flow_params()
             requested_menu = uuid_param(params, "objeto")
-            if flow_param(params, "menu", GUIDED_STEPS) and requested_menu in {
-                m.menu_id for m in menus
-            }:
+            if self._menu_address(params) and requested_menu in {m.menu_id for m in menus}:
                 target = requested_menu if requested_menu != self.menu.menu_id else ""
             if not keep:
                 self._editor_mark = fresh_mark()
@@ -1611,8 +1623,11 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             return False
         # The owner stays where they are: same step, same view («Más opciones» or not).
         kept = (self.guided_step, self.guided_direction, self.advanced_open, self.flow_ready)
+        on_map = self.map_shown
         self._load_definition(definition, version_id)
         self.guided_step, self.guided_direction, self.advanced_open, self.flow_ready = kept
+        if on_map and not self.map_shown:
+            self._show_map(self.map_origin)
         return True
 
     # ==================================================================================
@@ -1779,6 +1794,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         node = new_node(kind, fresh_node_id(form, title), title)
         self._apply(replace(form, nodes=[*form.nodes, node]))
         self.selected_node = len(self.nodes) - 1
+        if self.map_shown and not self.map_broken:  # broken, it is the list that shows
+            self._edit_on_map(node.node_id)
 
     @rx.event
     def remove_node(self, index: int) -> rx.event.EventSpec | None:
@@ -1872,6 +1889,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         except Exception:  # noqa: BLE001 — no router in offline tests
             return {}
 
+    @staticmethod
+    def _menu_address(params: dict) -> bool:
+        return bool(flow_param(params, "menu", GUIDED_STEPS) or flow_param(params, MAP_FLOW, 2))
+
     def _restore_flow_step(self) -> None:
         old = self.guided_step
         params = self._flow_params()
@@ -1882,11 +1903,19 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         from_form = dict(params) == dict(self._form_from)
         if params.get("flujo") != "formulario" and not from_form:
             self._form_from = {}
+        if map_step := flow_param(params, MAP_FLOW, 2):
+            self._restore_map(map_step)
+            self.flow_ready = self.map_shown
+            return
+        if params.get("flujo") == "formulario":  # over the map, which stays behind it
+            self.flow_ready = False
+            return
+        back = self._map_left_to(params)
         if requested:
             g = self.guided
             self.guided_step = (
                 requested
-                if self.resume_pending
+                if self.resume_pending or back
                 else guard_step(
                     requested,
                     [
@@ -1898,9 +1927,13 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 )
             )
             self.resume_pending = False
-            self.advanced_open = self.advanced_open and from_form
+            self.advanced_open = self.advanced_open and (from_form or back == ORIGIN_LIST)
         elif not params.get("flujo"):
             self.guided_step = 1
+            if self.advanced_open and self._map_remembered:  # back in the screen, not in the map
+                self.open_map(ORIGIN_LIST)
+                self.flow_ready = self.map_shown
+                return
         self.guided_direction = step_direction(old, self.guided_step, self.guided_direction)
         self.flow_ready = bool(requested) and self.has_menu
 
@@ -1908,15 +1941,22 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     def restore_flow(self) -> rx.event.EventSpec | None:
         """Restore only a loaded number's menu; never save or publish from history."""
         params = self._flow_params()
+        if self.map_shown and self.flow_ready and params.get("flujo") != MAP_FLOW:
+            # One «atrás» restores twice, each after its own read, and lowers `flow_ready`
+            # first (`prepare_flow_address`). Up again: the map was opened in between, and
+            # this late one must not close it.
+            return None
         wanted = uuid_param(params, "objeto")
-        if flow_param(params, "menu", GUIDED_STEPS) and wanted:
+        if self._menu_address(params) and wanted:
             if wanted not in {menu.menu_id for menu in self.menus}:
                 self.flow_ready = False
                 return None
             if wanted != self.menu.menu_id:
                 return WhatsAppMenuState.open_menu(wanted)
-        old = self.guided_step
+        old, editing = self.guided_step, self.map_editing
         self._restore_flow_step()
+        if editing and self.map_shown and not self.map_editing:
+            return FOCUS_MAP  # the editor that had the focus is gone
         return self._guided_settle() if self.guided_step != old else None
 
     @rx.var
@@ -1938,6 +1978,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self.guided_direction = step_direction(self.guided_step, step, self.guided_direction)
             self.guided_step = step
             self.flow_ready = True
+            self._map_leaving_to = ""
             return self._guided_settle()
         return None
 
@@ -1998,11 +2039,17 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         return rx.redirect(CHAT_SETTINGS_ROUTE)
 
     @rx.event
-    def set_advanced(self, value: bool) -> None:
+    def set_advanced(self, value: bool) -> rx.event.EventSpec | None:
         """«Más opciones (avanzado)» ↔ «Volver a los 4 pasos»: same form, other view."""
-        self.advanced_open = bool(value)
-        if self.advanced_open:
-            self._guided_used_advanced = True
+        self._map_leaving_to = ""
+        if not value:
+            self._leave_advanced()
+        else:
+            self.advanced_open = self._guided_used_advanced = True
+            self._log_map("advanced_open")
+            if self._map_remembered:
+                return self.open_map(ORIGIN_LIST)
+        return None
 
     @rx.event
     def set_guided_greeting(self, value: str) -> None:
@@ -3450,9 +3497,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                     # publishing it (goal ≤ 5 min from the template; measured, never
                     # enforced).
                     logger.info(
-                        "whatsapp_menu_guided_publish seconds=%d advanced=%s",
+                        "whatsapp_menu_guided_publish seconds=%d advanced=%s map=%s",
                         int(time.time() - self._guided_started_at),
                         self._guided_used_advanced,
+                        str(self._map_used).lower(),
                     )
                     self._guided_started_at = 0.0
         if left:
