@@ -346,3 +346,64 @@ def test_a_certain_refusal_leaves_the_unconfirmed_warning_up(chats_page, size) -
     expect(warning).to_be_in_viewport(ratio=0.99)
     assert _uncovered(warning), "something is drawn over the warning"
     assert _whatsapp_outbox(tenant_id) == before
+
+
+def _close_drawer_mid_send(page) -> None:  # noqa: ANN001
+    page.get_by_role("dialog").get_by_role("button", name="Cerrar", exact=True).click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+
+
+def _chat_says(page, words: str):  # noqa: ANN001, ANN202
+    """The chat's own notice, once and uncovered, with no drawer over it."""
+    said = page.locator(".rt-CalloutRoot").filter(has_text=words)
+    expect(said).to_have_count(1, timeout=20_000)
+    page.wait_for_timeout(2_000)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    said.scroll_into_view_if_needed()  # at phone width it can sit above the fold
+    expect(said).to_be_in_viewport(ratio=0.99)
+    assert _uncovered(said), "something is drawn over the warning"
+    return said
+
+
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_a_panel_closed_mid_send_leaves_the_refusal_in_the_chat(chats_page, size) -> None:  # noqa: ANN001
+    page = chats_page
+    tenant_id = page._qualify_e2e_tenant_id
+    _with_history(page, size, "template")
+    before = _whatsapp_outbox(tenant_id)
+    send = _ready_to_send(page, "template")
+
+    with _disconnects_mid_send(tenant_id) as (waiting, disconnect):
+        send()
+        _wait(page, waiting, "the send to reach the number's check")
+        page.wait_for_timeout(1_000)
+        _close_drawer_mid_send(page)
+        disconnect()
+
+    _chat_says(page, f"El mensaje aprobado a {CONTACTS['template']} no se envió")
+    assert _whatsapp_outbox(tenant_id) == before
+
+
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_a_panel_closed_mid_send_leaves_the_doubt_in_the_chat(chats_page, size) -> None:  # noqa: ANN001
+    page = chats_page
+    tenant_id = page._qualify_e2e_tenant_id
+    _with_history(page, size, "template")
+    before = _whatsapp_outbox(tenant_id)
+    send = _ready_to_send(page, "template")
+
+    with _slow_failing_outbox(tenant_id, "whatsapp_outbox") as held:
+        send()
+        _wait(page, held, "the message to reach the outbox")
+        _close_drawer_mid_send(page)
+        assert held(), "the send failed before the panel was closed: the test proves nothing"
+        _wait(page, lambda: not held(), "the send to fail")
+
+    _chat_says(page, UNCONFIRMED_NOTICE)
+    # «Adelante» brings the panel back with the same choice: it says the doubt too.
+    page.go_forward()
+    sheet = page.get_by_role("dialog")
+    expect(sheet.locator(".rt-CalloutRoot").filter(has_text=UNCONFIRMED_NOTICE)).to_be_visible(
+        timeout=20_000
+    )
+    assert _whatsapp_outbox(tenant_id) == before
