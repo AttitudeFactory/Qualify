@@ -293,6 +293,10 @@ def _content(parent_id: rx.Var[str] | str, with_card: bool = False) -> rx.Compon
         # purged files: the notice says it, no status line
         rx.cond((S.notice == "") & (S.status_line != ""), _status(parent_id)),
         rx.cond(
+            (S.notice == "") & (S.recovering_line != ""),
+            rx.text(S.recovering_line, size="2", color=T.TEXT_MUTED, width="100%"),
+        ),
+        rx.cond(
             _shows_decisions(parent_id),
             rx.vstack(
                 rx.foreach(

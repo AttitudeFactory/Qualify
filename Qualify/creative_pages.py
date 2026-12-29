@@ -52,6 +52,7 @@ from .creative_vm import (
     HASHTAG_KIND_LABELS,
     LONG_DESIGN_TEXT,
     LONG_DESIGN_TITLE,
+    PREVIEW_RECOVERING_TEXT,
     PURGED_TEXT,
     RECREATE_LABEL,
     REGENERATE_LABEL,
@@ -1566,22 +1567,37 @@ def _drafting_panel() -> rx.Component:
                 as_="h2",
             ),
             rx.spacer(),
-            rx.text(CreativeState.poll_elapsed_label, size="1", color=T.TEXT_MUTED),
+            rx.cond(
+                ~CreativeState.draft.recovering,
+                rx.text(CreativeState.poll_elapsed_label, size="1", color=T.TEXT_MUTED),
+            ),
             width="100%",
             align="center",
         ),
-        rx.hstack(
-            *[tone_badge(stage, "info", size="2") for stage in GENERATION_STAGES],
-            spacing="2",
-        ),
-        rx.text(
-            rx.cond(
-                CreativeState.draft.long_design,
-                LONG_DESIGN_TEXT,
-                "Texto → imagen → revisión. La pantalla se actualiza sola.",
+        # m-25419940: while the video is recovered, no stages or clock: only the notice
+        rx.cond(
+            CreativeState.draft.recovering,
+            rx.text(PREVIEW_RECOVERING_TEXT, role="status", size="1", color=T.TEXT_MUTED),
+            rx.fragment(
+                rx.hstack(
+                    *[tone_badge(stage, "info", size="2") for stage in GENERATION_STAGES],
+                    spacing="2",
+                ),
+                rx.text(
+                    rx.cond(
+                        CreativeState.draft.long_design,
+                        LONG_DESIGN_TEXT,
+                        rx.cond(
+                            CreativeState.poll_timed_out,
+                            # it no longer reads: nothing updates on its own
+                            "Texto → imagen → revisión.",
+                            "Texto → imagen → revisión. La pantalla se actualiza sola.",
+                        ),
+                    ),
+                    size="1",
+                    color=T.TEXT_MUTED,
+                ),
             ),
-            size="1",
-            color=T.TEXT_MUTED,
         ),
     )
 
@@ -4080,7 +4096,9 @@ def draft_detail_index() -> rx.Component:
                 align="center",
             ),
             rx.cond(
-                (CreativeState.detail_error != "") & ~_detail_behind(),
+                (CreativeState.detail_error != "")
+                & ~_detail_behind()
+                & ~CreativeState.late_notice_hidden,
                 _detail_error(),
             ),
             rx.cond(
@@ -4103,9 +4121,10 @@ def draft_detail_index() -> rx.Component:
                     rx.fragment(),
                 ),
             ),
-            # m-25419928: the watch of a final lasts while the page says it is on screen
+            # m-25419928: the watch of a final lasts while the page says it is on screen;
+            # m-25419940: so does the watch of a paid preview being recovered
             rx.cond(
-                CreativeState.draft.video_draft.rendering,
+                CreativeState.draft.video_draft.rendering | CreativeState.draft.recovering,
                 rx.moment(
                     interval=REEL_WAIT_HEARTBEAT_MS,
                     on_change=lambda _tick: CreativeState.final_wait_heartbeat,

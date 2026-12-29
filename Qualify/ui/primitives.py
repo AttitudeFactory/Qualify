@@ -681,6 +681,7 @@ def retry_callout(
                 rx.icon("log-in", size=T.ICON_MD),
                 "Iniciar sesión",
                 href="/login",
+                variant="soft",  # content and its filled button may stay on screen
                 size="3",
                 min_height=T.TAP,
             ),

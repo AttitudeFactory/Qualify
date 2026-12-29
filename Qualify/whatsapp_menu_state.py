@@ -107,6 +107,7 @@ from .tenant import tenant_uuid
 from .ui.steps import step_settle_script
 from .ui.steps_vm import DIR_NEXT, guard_step, step_direction
 from .upload_names import safe_upload_name
+from .whatsapp_menu_map_state import FOCUS_MAP, MAP_FLOW, ORIGIN_LIST, MenuMapView
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_state import MenuProposing
 from .whatsapp_menu_propose_vm import CHECKED, LIST, PRODUCTS
@@ -139,11 +140,14 @@ from .whatsapp_menu_provider import (
 )
 from .whatsapp_menu_route import (
     START_MISSING,
+    MenuRoute,
     StepLines,
     menu_route,
     step_lines,
     unused_notice,
 )
+from .whatsapp_menu_undo import pack, unpack
+from .whatsapp_menu_undo import record as record_change
 from .whatsapp_menu_upgrade_state import OrderFormUpgrade, _focus
 from .whatsapp_menu_vm import (
     ANSWER_NAME_NEEDS_FIX,
@@ -193,6 +197,7 @@ from .whatsapp_menu_vm import (
     REPLY_LIST,
     RESUMED_TOAST,
     SAVE_NEEDS_FIX,
+    STEP_REMOVED,
     SUGGEST_ANSWER,
     SUGGEST_FAILED,
     SUGGEST_GREETING,
@@ -209,6 +214,11 @@ from .whatsapp_menu_vm import (
     TEMPLATE_EMPTY,
     TEMPLATE_FAST_FOOD,
     TEMPLATE_TELL,
+    UNDO_LABEL,
+    UNDO_STALE,
+    UNDO_STEP_STALE,
+    UNDONE,
+    UNDONE_HINT,
     AnswersVM,
     AnswerVM,
     CatalogRowVM,
@@ -233,7 +243,6 @@ from .whatsapp_menu_vm import (
     answer_set_label,
     answer_set_text,
     answers_add,
-    answers_in_order,
     answers_lifted_text,
     answers_move_to,
     answers_remove,
@@ -571,7 +580,7 @@ def _focus_conflict() -> rx.event.EventSpec:
     )
 
 
-class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
+class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
     """State for the Menú tab of `/whatsapp`."""
 
     # -- menus of the number -------------------------------------------------------------
@@ -672,8 +681,6 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     answer_open: int = -1  # the answer whose panel is open; -1 = the list
     answer_from_gaps: bool = False  # opened by step 4 «Completarlas»: say how to fill it
     answer_confirm_remove: bool = False  # «¿Quitar «Reservas»?» inside the panel
-    #: m-24955644: «Deshacer» of the last move that changed the buttons (one level).
-    _answers_undo: dict[str, Any] = {}
     _lift_order: list[tuple[str, str]] = []
     _moving_answer: bool = False
     #: Said by the `aria-live` line after every move (the words of «Ordenar tu menú»).
@@ -746,12 +753,29 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     _import_staged: str = ""  # the uploaded file, in a private temp file until read
     # Bumped by «Cancelar» / closing: a read in flight settles without reaching the screen.
     _import_epoch: int = mark_field()
+    # m-25434821 «Deshacer»: the form before each of the last changes, packed
+    # (`whatsapp_menu_undo`), the form on screen, and the field the newest change typed in.
+    _undo_stack: list[tuple[int, tuple[bytes, ...]]] = []
+    _undo_last: tuple[bytes, ...] = ()
+    _undo_key: str = ""
+    _undo_serial: int = 0
+    _undo_floor: int = 0  # the serial when the history was last cleared: older toasts are mute
+    _undone: set[int] = set()  # changes already undone: their toast has nothing to say
+    # The stored form on screen, with its version id: a later save under an edit moves the
+    # id, so an older copy never passes for what is saved.
+    _stored: tuple[str, tuple[bytes, ...]] = ("", ())
     # New each time the editor's content is replaced: a write that waited compares it.
     _editor_mark: int = mark_field()
 
     # ==================================================================================
     # Computed vars
     # ==================================================================================
+
+    @rx.var
+    def can_undo(self) -> bool:
+        """The button and `undo_change` alike: something to undo, nothing being written."""
+        busy = self.saving or self.publishing or self.opening
+        return bool(self._undo_stack and not (busy or self.suggest_busy or self.card_busy))
 
     @rx.var
     def has_menu(self) -> bool:
@@ -886,7 +910,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     @rx.var
     def row_connects_form(self) -> bool:
         """The list is on screen and its form row already has the way to connect it."""
-        return self.advanced_open and any(line.is_loose_form for line in self.step_lines)
+        list_shown = self.advanced_open and (not self.map_shown or self.map_broken)
+        return list_shown and any(line.is_loose_form for line in self.step_lines)
 
     @rx.var
     def uses_order_form(self) -> bool:
@@ -1112,7 +1137,16 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             nodes=list(self.nodes),
         )
 
-    def _apply(self, form: MenuForm, *, edited: bool = True) -> None:
+    def _route(self, form: MenuForm) -> MenuRoute:
+        return menu_route(
+            form,
+            catalog=_catalog_items(self._catalog),
+            payments_offered=bool(self._payment_options),
+        )
+
+    def _apply(
+        self, form: MenuForm, *, edited: bool = True, record: bool = True, group: str = ""
+    ) -> None:
         """Validate `form` and put it, annotated, on screen. Any change that is not the
         lifted answer's own move ends a keyboard lift (m-24955644: Escape must never
         undo an edit made meanwhile)."""
@@ -1122,6 +1156,14 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self._lift_order = []
         result = validate_form(form)
         annotated = result.form
+        # A session stored before «Deshacer» has its menu on screen and no packed copy.
+        if edited and record and not self._undo_last and self.nodes:
+            self._undo_last = pack(self._form())
+        packed = pack(annotated, self._undo_last)
+        if edited and record:
+            self._record(packed, group)
+        if packed != self._undo_last:
+            self._undo_last = packed
         self.welcome = annotated.welcome
         self.on_first_message = annotated.on_first_message
         self.start_node = annotated.start_node
@@ -1133,14 +1175,11 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.entry_errors = annotated.entry_errors
         self.menu_errors = annotated.menu_errors
         self.error_count = result.error_count
-        route = menu_route(
-            annotated,
-            catalog=_catalog_items(self._catalog),
-            payments_offered=bool(self._payment_options),
-        )
+        route = self._route(annotated)
         lines = step_lines(annotated, route)
         if lines != self.step_lines:  # an assigned field is resent, equal or not
             self.step_lines = lines
+        self._refresh_map(route)
         self._valid_payload = (
             result.definition.model_dump(mode="json") if result.definition is not None else {}
         )
@@ -1161,6 +1200,82 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         if edited:
             self.dirty = True
             self.just_published = False
+
+    def _record(self, packed: tuple[bytes, ...], group: str) -> None:
+        """Remember the form on screen before it becomes `packed` (m-25434821)."""
+        lifted = self.answer_lifted if self._moving_answer else ""
+        stack, key = record_change(
+            list(self._undo_stack),
+            self._undo_key,
+            self._undo_last,
+            packed,
+            self._undo_serial + 1,
+            f"lift:{lifted}" if lifted else group,
+        )
+        if stack != self._undo_stack:
+            self._undo_stack = stack
+            self._undo_serial += 1
+        self._undo_key = key
+
+    def _clear_undo(self) -> None:
+        self._undo_stack = []
+        self._undo_key = ""
+        self._undo_floor = self._undo_serial
+        self._undone = set()
+
+    def _undo_toast(self, text: str, *, removed_step: bool = False) -> rx.event.EventSpec:
+        """`text` with a «Deshacer» of the newest change only, when one was recorded."""
+        undo: dict[str, Any] = {}
+        if self._undo_stack:
+            serial = self._undo_stack[-1][0]
+            undo["action"] = {
+                "label": UNDO_LABEL,
+                "on_click": WhatsAppMenuState.undo_change(serial, removed_step),
+            }
+        return rx.toast.info(text, duration=_ANSWERS_UNDO_MS, **undo)
+
+    @rx.event
+    def undo_change(self, serial: int = 0, removed_step: bool = False) -> rx.event.EventSpec | None:
+        """«Deshacer» and Ctrl/Cmd+Z: the form from before the newest change, as unsaved
+        edits — never a saved version nor what is published. `serial` (a toast's) undoes
+        only while that change is still the newest one, and says so when it is not, in the
+        words of a removed step (`removed_step`) or of a moved answer."""
+        if not self.can_undo or (serial and serial <= self._undo_floor):
+            return None
+        if serial and self._undo_stack[-1][0] != serial:
+            if serial in self._undone or self._undo_stack[-1][0] < serial:
+                return None
+            return rx.toast.info(UNDO_STEP_STALE if removed_step is True else UNDO_STALE)
+        *rest, (undone, before) = self._undo_stack
+        self._undone = {*self._undone, undone}
+        selected = self.nodes[self.selected_node].node_id if self.has_selected else ""
+        ids = [oid for oid, _label in self._answer_ids()]
+        open_id = ids[self.answer_open] if 0 <= self.answer_open < len(ids) else ""
+        self._undo_stack = rest
+        self._undo_key = ""
+        self.answer_open = -1
+        self.answer_confirm_remove = self.strip_confirm_open = False
+        self.answers_announce = ""
+        self._apply(unpack(before), record=False)
+        nodes = [n.node_id for n in self.nodes]
+        if selected in nodes:
+            self.selected_node = nodes.index(selected)
+        ids = [oid for oid, _label in self._answer_ids()]
+        if open_id in ids:
+            self.answer_open = ids.index(open_id)
+        self._prune_suggestions()
+        if self._stored == (self.editing_version_id, self._undo_last):
+            self.dirty = False  # back to exactly what is saved
+        return rx.toast.info(UNDONE, description=UNDONE_HINT)
+
+    def _prune_suggestions(self) -> None:
+        """A field that no longer holds its proposal loses the proposal's own «Deshacer»."""
+        texts = {a.option_id: a.text for a in [*self.answers.buttons, *self.answers.rows]}
+        for key, proposal in list(self._suggest_last.items()):
+            greeting = key == SUGGEST_GREETING
+            now = self.welcome if greeting else texts.get(key.partition(":")[2])
+            if now != proposal:
+                self._drop_suggestion(key)
 
     def _live_payment_nodes(self) -> set[str]:
         """The answer composed live from the payment methods ({} when none is)."""
@@ -1198,9 +1313,13 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.review_answers = {}
         form = definition_to_form(definition) if definition is not None else empty_form()
         self.selected_node = 0
+        self.map_selected = self.map_editing = ""
+        self.map_key += 1
         self._apply(form, edited=False)
+        self._clear_undo()
         self.dirty = False
         self.editing_version_id = version_id
+        self._stored = (version_id, self._undo_last if definition is not None else ())
         self.seen_version = _newest_number(self.versions)
         self.conflict_latest = 0
         self._rebuild_cards()  # the select always shows what the editor holds
@@ -1209,10 +1328,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.guided_step = 1
         self.answer_open = -1
         self.answer_lifted = ""
-        self._answers_undo = {}
         self.answer_confirm_remove = self.add_open = False
         self._guided_started_at = time.time()
         self._guided_used_advanced = self.advanced_open
+        self._map_used = self.map_shown
         self._drop_all_suggestions()
         self._drop_import()
         self._drop_upgrade()
@@ -1301,6 +1420,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.flow_ready = False
         self.resume_pending = False
         self.publish_confirm_open = False
+        self.map_open = False
+        self.map_selected = self.map_editing = self._map_leaving_to = ""
+        self._drop_map_data()
         self.menus = []
         self.menu = EMPTY_MENU
         self.versions = []
@@ -1342,7 +1464,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.publish_gaps = NO_PUBLISH_GAPS
         self.answer_open = -1
         self.answer_lifted = ""
-        self._answers_undo = {}
+        self._clear_undo()
+        self._undo_last = ()
         self.answer_confirm_remove = self.add_open = False
         self.strip_confirm_open = False
         self._drop_all_suggestions()
@@ -1413,6 +1536,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 "brand_id": str(scope.brand_id) if scope.brand_id else "",
                 "brand_name": scope.brand_name,
                 "business_name": scope.business_name,
+                "tenant_id": str(tenant_id),
             }
             self._catalog = _catalog_rows(catalog)
             self.catalog = catalog_rows(catalog)
@@ -1440,9 +1564,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             target = "" if keep else first_menu_id(cards)
             params = self._flow_params()
             requested_menu = uuid_param(params, "objeto")
-            if flow_param(params, "menu", GUIDED_STEPS) and requested_menu in {
-                m.menu_id for m in menus
-            }:
+            if self._menu_address(params) and requested_menu in {m.menu_id for m in menus}:
                 target = requested_menu if requested_menu != self.menu.menu_id else ""
             if not keep:
                 self._editor_mark = fresh_mark()
@@ -1501,8 +1623,11 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             return False
         # The owner stays where they are: same step, same view («Más opciones» or not).
         kept = (self.guided_step, self.guided_direction, self.advanced_open, self.flow_ready)
+        on_map = self.map_shown
         self._load_definition(definition, version_id)
         self.guided_step, self.guided_direction, self.advanced_open, self.flow_ready = kept
+        if on_map and not self.map_shown:
+            self._show_map(self.map_origin)
         return True
 
     # ==================================================================================
@@ -1600,24 +1725,20 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
 
     @rx.event
     def set_welcome(self, value: str) -> None:
-        self.welcome = value
-        self._apply(self._form())
+        self._apply(replace(self._form(), welcome=value))
         self._drop_suggestion(SUGGEST_GREETING)
 
     @rx.event
     def set_on_first_message(self, value: bool) -> None:
-        self.on_first_message = bool(value)
-        self._apply(self._form())
+        self._apply(replace(self._form(), on_first_message=bool(value)))
 
     @rx.event
     def set_start_node(self, value: str) -> None:
-        self.start_node = value
-        self._apply(self._form())
+        self._apply(replace(self._form(), start_node=value))
 
     @rx.event
     def set_fallback_node(self, value: str) -> None:
-        self.fallback_node = value
-        self._apply(self._form())
+        self._apply(replace(self._form(), fallback_node=value))
 
     @rx.event
     def add_entry_row(self, table: str) -> None:
@@ -1673,15 +1794,19 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         node = new_node(kind, fresh_node_id(form, title), title)
         self._apply(replace(form, nodes=[*form.nodes, node]))
         self.selected_node = len(self.nodes) - 1
+        if self.map_shown and not self.map_broken:  # broken, it is the list that shows
+            self._edit_on_map(node.node_id)
 
     @rx.event
-    def remove_node(self, index: int) -> None:
+    def remove_node(self, index: int) -> rx.event.EventSpec | None:
         if not 0 <= index < len(self.nodes) or len(self.nodes) <= 1:
-            return
+            return None
+        name = self.nodes[index].label
         nodes = [n for k, n in enumerate(self.nodes) if k != index]
         if self.selected_node >= index:
             self.selected_node = max(0, self.selected_node - 1)
         self._apply(replace(self._form(), nodes=nodes))
+        return self._undo_toast(STEP_REMOVED.format(name=name), removed_step=True)
 
     @rx.event
     def set_node_field(self, field: str, value: str) -> None:
@@ -1764,6 +1889,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         except Exception:  # noqa: BLE001 — no router in offline tests
             return {}
 
+    @staticmethod
+    def _menu_address(params: dict) -> bool:
+        return bool(flow_param(params, "menu", GUIDED_STEPS) or flow_param(params, MAP_FLOW, 2))
+
     def _restore_flow_step(self) -> None:
         old = self.guided_step
         params = self._flow_params()
@@ -1774,11 +1903,19 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         from_form = dict(params) == dict(self._form_from)
         if params.get("flujo") != "formulario" and not from_form:
             self._form_from = {}
+        if map_step := flow_param(params, MAP_FLOW, 2):
+            self._restore_map(map_step)
+            self.flow_ready = self.map_shown
+            return
+        if params.get("flujo") == "formulario":  # over the map, which stays behind it
+            self.flow_ready = False
+            return
+        back = self._map_left_to(params)
         if requested:
             g = self.guided
             self.guided_step = (
                 requested
-                if self.resume_pending
+                if self.resume_pending or back
                 else guard_step(
                     requested,
                     [
@@ -1790,9 +1927,13 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 )
             )
             self.resume_pending = False
-            self.advanced_open = self.advanced_open and from_form
+            self.advanced_open = self.advanced_open and (from_form or back == ORIGIN_LIST)
         elif not params.get("flujo"):
             self.guided_step = 1
+            if self.advanced_open and self._map_remembered:  # back in the screen, not in the map
+                self.open_map(ORIGIN_LIST)
+                self.flow_ready = self.map_shown
+                return
         self.guided_direction = step_direction(old, self.guided_step, self.guided_direction)
         self.flow_ready = bool(requested) and self.has_menu
 
@@ -1800,15 +1941,22 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     def restore_flow(self) -> rx.event.EventSpec | None:
         """Restore only a loaded number's menu; never save or publish from history."""
         params = self._flow_params()
+        if self.map_shown and self.flow_ready and params.get("flujo") != MAP_FLOW:
+            # One «atrás» restores twice, each after its own read, and lowers `flow_ready`
+            # first (`prepare_flow_address`). Up again: the map was opened in between, and
+            # this late one must not close it.
+            return None
         wanted = uuid_param(params, "objeto")
-        if flow_param(params, "menu", GUIDED_STEPS) and wanted:
+        if self._menu_address(params) and wanted:
             if wanted not in {menu.menu_id for menu in self.menus}:
                 self.flow_ready = False
                 return None
             if wanted != self.menu.menu_id:
                 return WhatsAppMenuState.open_menu(wanted)
-        old = self.guided_step
+        old, editing = self.guided_step, self.map_editing
         self._restore_flow_step()
+        if editing and self.map_shown and not self.map_editing:
+            return FOCUS_MAP  # the editor that had the focus is gone
         return self._guided_settle() if self.guided_step != old else None
 
     @rx.var
@@ -1830,6 +1978,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self.guided_direction = step_direction(self.guided_step, step, self.guided_direction)
             self.guided_step = step
             self.flow_ready = True
+            self._map_leaving_to = ""
             return self._guided_settle()
         return None
 
@@ -1890,11 +2039,17 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         return rx.redirect(CHAT_SETTINGS_ROUTE)
 
     @rx.event
-    def set_advanced(self, value: bool) -> None:
+    def set_advanced(self, value: bool) -> rx.event.EventSpec | None:
         """«Más opciones (avanzado)» ↔ «Volver a los 4 pasos»: same form, other view."""
-        self.advanced_open = bool(value)
-        if self.advanced_open:
-            self._guided_used_advanced = True
+        self._map_leaving_to = ""
+        if not value:
+            self._leave_advanced()
+        else:
+            self.advanced_open = self._guided_used_advanced = True
+            self._log_map("advanced_open")
+            if self._map_remembered:
+                return self.open_map(ORIGIN_LIST)
+        return None
 
     @rx.event
     def set_guided_greeting(self, value: str) -> None:
@@ -1988,7 +2143,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     @rx.event
     def set_answer_label(self, value: str) -> None:
         if isinstance(value, str) and self._answer_index(self.answer_open):
-            self._apply(answer_set_label(self._form(), self.answer_open, value))
+            # It may rename the answer's step too: two fields, still one run of typing.
+            group = f"label:{self._answer_ids()[self.answer_open][0]}"
+            self._apply(answer_set_label(self._form(), self.answer_open, value), group=group)
 
     @rx.event
     def set_answer_text(self, value: str) -> None:
@@ -2056,10 +2213,12 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         return self.open_answer.text
 
     def _put_field(self, kind: str, text: str) -> None:
+        self._undo_key = ""  # its own change, never merged with the owner's typing
         if kind == SUGGEST_GREETING:
             self._apply(guided_set_greeting(self._form(), text))
         else:
             self._apply(answer_set_text(self._form(), self.answer_open, text))
+        self._undo_key = ""
 
     async def _suggest(self, kind: str, *, again: bool) -> None:
         """Ask Claude for the field's text (`suggest_text`, seconds: off-thread) with only
@@ -2235,12 +2394,12 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         return True
 
     def _settle_move(
-        self, option_id: str, before: list[tuple[str, str]], before_form: Any, dirty: bool
+        self, option_id: str, before: list[tuple[str, str]]
     ) -> rx.event.EventSpec | None:
         """After a finished move (a drop, «⋯», the keyboard's drop): the screen reader
         hears the place; ONLY when the two buttons changed, a toast says who is a button
-        now and who went to «Más preguntas», with «Deshacer» (one level) back to
-        `before_form` — the draft's order before the row was lifted."""
+        now and who went to «Más preguntas», with «Deshacer» of that move."""
+        self._undo_key = ""  # the move is closed: nothing merges into it
         after = self._answer_ids()
         index = next((i for i, (oid, _l) in enumerate(after) if oid == option_id), -1)
         label = dict(after).get(option_id, "")
@@ -2248,33 +2407,21 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         swap = button_swap(before, after)
         if swap is None:
             self.answers_announce = place
-            self._answers_undo = {}
             return None
         note = button_swap_text(*swap)
         self.answers_announce = f"{place}. {note}"
-        self._answers_undo = {
-            "order": [oid for oid, _l in before],
-            "dirty": dirty,
-            "after": self._form(),
-        }
-        return rx.toast.info(
-            note,
-            duration=_ANSWERS_UNDO_MS,
-            action={"label": "Deshacer", "on_click": WhatsAppMenuState.undo_answers_move},
-        )
-
-    def _snapshot(self) -> tuple[list[tuple[str, str]], Any, bool]:
-        return self._answer_ids(), self._form(), self.dirty
+        return self._undo_toast(note)
 
     @rx.event
     def move_answer_to(self, option_id: str, to: int) -> rx.event.EventSpec | None:
         """«⋯» → «Subir» / «Bajar» / «Mover al principio»."""
         self.answer_lifted = ""
-        before, form, dirty = self._snapshot()
+        before = self._answer_ids()
         target = int(to) if isinstance(to, int | float) else -1
+        self._undo_key = ""
         if not self._move_answer(option_id, target):
             return None
-        return self._settle_move(option_id, before, form, dirty)
+        return self._settle_move(option_id, before)
 
     @rx.event
     def pick_answer(self, option_id: str) -> None:
@@ -2290,10 +2437,11 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         if not source or target_id not in ids or source == target_id:
             return None
         self.answer_lifted = ""
-        before, form, dirty = self._snapshot()
+        before = self._answer_ids()
+        self._undo_key = ""
         if not self._move_answer(source, ids.index(target_id)):
             return None
-        return self._settle_move(source, before, form, dirty)
+        return self._settle_move(source, before)
 
     @rx.event
     def answer_key(self, option_id: str, key: str) -> list[rx.event.EventSpec] | None:
@@ -2311,13 +2459,12 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 self._lift_form = self._form()
                 self._lift_dirty = self.dirty
                 self._lift_order = self._answer_ids()
+                self._undo_key = ""
                 self.answers_announce = answers_lifted_text(label, index, len(ids))
                 return None
             # dropped: one toast at most, against the order before the lift
             self.answer_lifted = ""
-            toast = self._settle_move(
-                option_id, list(self._lift_order), self._lift_form, self._lift_dirty
-            )
+            toast = self._settle_move(option_id, list(self._lift_order))
             self._lift_form = None
             self._lift_order = []
             return [focus, toast] if toast is not None else [focus]
@@ -2346,31 +2493,13 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         return [focus]
 
     def _forget_answer_moves(self) -> None:
-        """A save or a publish stored the order on screen: a toast still showing must
-        not undo anything after it (its «Deshacer» becomes a silent no-op), and a
-        keyboard lift ends — its Escape would otherwise bring back an order the database
-        no longer has while the screen says «guardado»."""
-        self._answers_undo = {}
+        """A save or a publish stored the order on screen: a keyboard lift ends — its
+        Escape would otherwise bring back an order the database no longer has while the
+        screen says «guardado». Typing after it is a new change."""
+        self._undo_key = ""
         self.answer_lifted = ""
         self._lift_form = None
         self._lift_order = []
-
-    @rx.event
-    def undo_answers_move(self) -> None:
-        """«Deshacer» of the toast: the order from before that move (one level). The
-        draft goes back to «guardado» only when it is again exactly what was saved —
-        nothing else changed and no save happened since (a save forgets the undo);
-        when in doubt it stays «sin guardar»."""
-        if self.saving or self.publishing:
-            return  # the save in flight would then mark a reordered draft as saved
-        undo, self._answers_undo = self._answers_undo, {}
-        if not undo:
-            return
-        unchanged = self._form() == undo["after"]
-        self._apply(answers_in_order(self._form(), undo["order"]))
-        if unchanged:
-            self.dirty = undo["dirty"]
-        self.answers_announce = "Listo: volvió el orden que tenías."
 
     @rx.event
     def toggle_add_answer(self) -> None:
@@ -2722,7 +2851,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self._set_fact(i, status=FACT_USED)
         self.import_editing = -1
         self._drop_answer_suggestions()
+        self._undo_key = ""
         self._apply(updated)
+        self._undo_key = ""
 
     @rx.event
     def skip_import_fact(self, index: int) -> None:
@@ -3023,8 +3154,11 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             if mark != self._editor_mark:
                 self._absorb_if_listed(detail)
                 return detail
+            self._stored = ("", ())
             if self._valid_payload == (payload if editor is None else editor):
                 self.dirty = False
+                if editor is None:  # else the screen still shows the form before `payload`
+                    self._stored = (detail.saved_id, self._undo_last)
             self._forget_answer_moves()  # the database has this order now
             self._show_detail(detail, load_form=False)
             self.editing_version_id = detail.saved_id
@@ -3363,9 +3497,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                     # publishing it (goal ≤ 5 min from the template; measured, never
                     # enforced).
                     logger.info(
-                        "whatsapp_menu_guided_publish seconds=%d advanced=%s",
+                        "whatsapp_menu_guided_publish seconds=%d advanced=%s map=%s",
                         int(time.time() - self._guided_started_at),
                         self._guided_used_advanced,
+                        str(self._map_used).lower(),
                     )
                     self._guided_started_at = 0.0
         if left:
@@ -3818,7 +3953,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.strip_confirm_open = False
         self.answer_open = -1
         self.answer_confirm_remove = self.add_open = False
-        self._answers_undo = {}
+        self._clear_undo()
+        self._undo_last = ()
         self._drop_all_suggestions()
         self._restart_preview()
         self._rebuild_cards()

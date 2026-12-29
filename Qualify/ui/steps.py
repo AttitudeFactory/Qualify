@@ -229,6 +229,7 @@ def step_foot(
     primary_disabled: rx.Var[bool] | bool = False,
     primary_loading: rx.Var[bool] | bool = False,
     primary_busy: rx.Var[bool] | None = None,
+    primary_variant: str | rx.Var[str] | None = None,
     reason: str | rx.Var | None = None,
     in_drawer: bool = False,
     class_name: str = "",
@@ -257,6 +258,9 @@ def step_foot(
     ``loading`` (``primary_loading``) hides the text, so it is for short waits only;
     «Atrás» stays in place, disabled.
 
+    ``primary_variant`` turns the primary quiet (``"soft"``) while the next thing to do
+    is a filled button in the step's body; None leaves it filled.
+
     ``class_name="q-step-foot--even"``: on a phone, a foot without «Atrás» keeps the same
     margin on both sides of the main button.
 
@@ -266,6 +270,7 @@ def step_foot(
     reason_id = REASON_ID_DRAWER if in_drawer else REASON_ID_PAGE
     has_reason = isinstance(reason, rx.Var) or bool(reason)
     described = {"aria_describedby": reason_id} if has_reason else {}
+    look = {} if primary_variant is None else {"variant": primary_variant}
     back_button = rx.button(
         BACK_LABEL,
         variant="soft",
@@ -305,6 +310,7 @@ def step_foot(
             loading=primary_loading,
             class_name="q-step-primary",
             **described,
+            **look,
         )
         if primary_busy is None
         else rx.button(
@@ -318,6 +324,7 @@ def step_foot(
             loading=~primary_busy & primary_loading,
             class_name="q-step-primary",
             **described,
+            **look,
         )
     )
 

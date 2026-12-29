@@ -241,6 +241,18 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
 }
 
 
+#: m-25419940 (approved words): a paid video that could not be brought, recovered by
+#: itself — on «Crear», on the piece and its cards — and the same one given up for good,
+#: said only when the creation is on record as given back.
+PREVIEW_RECOVERING_CREATE_TEXT = (
+    "Tu video sigue en camino. No tienes que hacer nada: cuando esté listo, aparecerá en "
+    "Por aprobar."
+)
+PREVIEW_RECOVERING_TEXT = "Este video sigue en camino. No tienes que hacer nada."
+PREVIEW_LOST_TEXT = (
+    "No pudimos recuperar tu video y te devolvimos la creación. Créalo otra vez cuando quieras."
+)
+
 #: UX review 2026-11-03 #4: a refusal whose fix is in «Tu marca» (a brand image saved
 #: under two categories — `qualify_api.creative.brand_references`) carries the way there.
 BRAND_FIX_LABEL = "Ir a Tu marca"
@@ -288,14 +300,19 @@ def _limit_note(given_back: GivenBack | None) -> str:
 
 
 def failure_vm(
-    reason: str | None, detail: str = "", *, given_back: GivenBack | None = None
+    reason: str | None,
+    detail: str = "",
+    *,
+    given_back: GivenBack | None = None,
+    preview_refunded: bool = False,
 ) -> FailureVM | None:
     """Translate a typed failure reason; None in, None out. An unknown reason (a newer
     backend) reads as `provider_error` (the code goes to the log, never to the screen)
     rather than hiding that the draft failed. A `detail` whose fix is in «Tu marca» gets
     that way as its action (`needs_brand_fix`), and one the owner cannot fix offers no
     action: the detail already asks her to write to us. `given_back` is the ledger's
-    answer for a piece the monthly limit stopped."""
+    answer for a piece the monthly limit stopped. `preview_refunded`: its paid video never
+    came and its creation is on record as given back (`PREVIEW_LOST_TEXT`)."""
     if not reason:
         return None
     if reason == "budget_exceeded" and _LOCAL_FAILED_MARKER in detail:
@@ -305,6 +322,8 @@ def failure_vm(
     label, action, route = FAILURE_INFO.get(reason, FAILURE_INFO["provider_error"])
     if reason == "budget_exceeded":
         label += _limit_note(given_back)
+    if preview_refunded:
+        label = PREVIEW_LOST_TEXT
     if needs_brand_fix(detail):
         action, route = BRAND_FIX_LABEL, BRAND_FIX_ROUTE
     elif _OUR_SIDE_MARKER in detail:
@@ -990,8 +1009,11 @@ def build_draft_summary_vm(
     failure_reason: str | None,
     failure_detail: str = "",
     given_back: GivenBack | None = None,
+    preview_refunded: bool = False,
 ) -> DraftSummaryVM:
-    failure = failure_vm(failure_reason, failure_detail, given_back=given_back)
+    failure = failure_vm(
+        failure_reason, failure_detail, given_back=given_back, preview_refunded=preview_refunded
+    )
     return DraftSummaryVM(
         draft_id=draft_id,
         topic=topic,
@@ -1464,6 +1486,8 @@ class DraftVM:
     waiting_vendor: bool = False
     #: still generating, and its design takes about three minutes (`LONG_DESIGN_TEXT`)
     long_design: bool = False
+    #: m-25419940: still generating while its paid video is recovered by itself
+    recovering: bool = False
     #: m-25419928: `DraftDetail.final_retry` of the tap this was read by ("" = none).
     final_retry: str = ""
     #: What the composition had to leave out (ticket 24803289: a catalog price that
@@ -2068,6 +2092,8 @@ def build_draft_vm(
     notes: tuple[str, ...] = (),
     waiting_vendor: bool = False,
     long_design: bool = False,
+    recovering: bool = False,
+    preview_refunded: bool = False,
     source_reel: Mapping[str, object] | None = None,
     reuse_type: str | None = None,
     data_template: bool = False,
@@ -2115,7 +2141,12 @@ def build_draft_vm(
         # m-25042561: it prints what the business saved; no model writes it again
         and not data_template,
         blocking_reason=blocking_reason,
-        failure=failure_vm(failure_reason, failure_detail or "", given_back=given_back),
+        failure=failure_vm(
+            failure_reason,
+            failure_detail or "",
+            given_back=given_back,
+            preview_refunded=preview_refunded,
+        ),
         requires_ai_disclosure=requires_ai_disclosure,
         created_label=created_label,
         is_drafting=status == DraftStatus.DRAFTING.value,
@@ -2129,7 +2160,8 @@ def build_draft_vm(
         media=tuple(media),
         has_video=any(item.media_type == "video" for item in media),
         has_script=kind in ("creator_script", "avatar_video", "animated_avatar_video"),
-        failure_detail=failure_detail or "",
+        # the screen says the detail over the label: a lost video has one message
+        failure_detail="" if preview_refunded else failure_detail or "",
         warnings=tuple(warnings),
         notes=notes,
         # m-25019217: the owner's own upload is what went out, word for word — editing
@@ -2139,6 +2171,7 @@ def build_draft_vm(
         view_only_note=VIEW_ONLY_NOTE if is_view_only_upload(kind, reuse_type) else "",
         waiting_vendor=waiting_vendor and status == DraftStatus.DRAFTING.value,
         long_design=long_design and status == DraftStatus.DRAFTING.value,
+        recovering=recovering and status == DraftStatus.DRAFTING.value,
         source_reel_note=source_note,
         source_reel_url=source_url,
     )

@@ -6,7 +6,8 @@ so none of `PartProgressState` is reused).
   changes, an action starts (it starts again after it), nothing is being made and a part
   waits for the owner, or the Clip left `drafting` — then the detail is read again, so the
   made video shows without a reload. With every part made it keeps reading while the
-  server assembles the video.
+  server assembles the video. While a paid video is recovered (m-25419940) it reads once a
+  minute up to `PREVIEW_POLL_MAX_SECONDS`; any stop drops «sigue en camino».
 - Every answer that arrives late is checked against the screen it was asked for
   (`_screen`, `draft_id`): it never writes over another piece.
 - Spending happens only on the final button: opening «Cambiar» or «¿Cómo la hacemos?»
@@ -22,6 +23,7 @@ import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any, ClassVar, Final
 from uuid import UUID, uuid4
 
@@ -34,6 +36,8 @@ from .clip_made_edit_state import DETAIL_TITLE_ID, focus_script
 from .clip_part_panel_state import PartPanelMixin
 from .connections_provider import acting_user_id
 from .creative_provider import (
+    PREVIEW_POLL_MAX_SECONDS,
+    PREVIEW_POLL_SECONDS,
     ClipPartsWait,
     clip_part_action,
     clip_part_fields,
@@ -163,7 +167,7 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
         if read.clip_status != DRAFTING:
             return None  # the piece is done: the detail replaces this list
         before = {r.part_id: r.state for r in self.rows}
-        rows = vm.rows(read.parts)
+        rows = vm.rows(read.parts, avatar_failed=read.avatar_failed)
         pending = read.avatar_pending
         self.shown = True
         self.rows = rows
@@ -185,6 +189,14 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
             return POLL_SLOW_SECONDS
         return POLL_SECONDS
 
+    def _drop_recovering(self) -> None:
+        """Nothing reads any more: no row goes on saying its video is on its way."""
+        if any(row.recovering for row in self.rows):  # assign only what changes
+            self.rows = [
+                replace(row, recovering=False, detail="") if row.recovering else row
+                for row in self.rows
+            ]
+
     async def _still_drafting(self, piece: str) -> bool:
         """The detail still shows this piece as being made (caller holds the lock)."""
         creative = await self.get_state(CreativeState)
@@ -204,6 +216,7 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
         if tenant_id is None or clip_id is None:
             return
         started = time.monotonic()
+        recovery_since: float | None = None
         failures = 0
         wait = POLL_SECONDS
         while True:
@@ -223,6 +236,7 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
                 if failed:
                     failures += 1
                     if failures >= POLL_MAX_FAILURES:
+                        self._drop_recovering()
                         self.top_error = READ_FAILED_TEXT if self.shown else ""
                         return
                 else:
@@ -240,15 +254,28 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
                 if next_wait is None:
                     return
                 wait = next_wait
+            over = slow = False
+            async with self:
+                recovering = self._token == token and any(row.recovering for row in self.rows)
+                if recovering:
+                    # m-25419940: it may take days; only the recovery's own limit counts
+                    now = time.monotonic()
+                    recovery_since = now if recovery_since is None else recovery_since
+                    over = now - recovery_since > PREVIEW_POLL_MAX_SECONDS
+                    started = now
+                    slow = not any(r.state == vm.CREATING and not r.recovering for r in self.rows)
             elapsed = time.monotonic() - started
-            if elapsed > POLL_MAX_SECONDS:
+            if over or elapsed > POLL_MAX_SECONDS:
                 async with self:
                     if self._token == token and self.shown:
+                        self._drop_recovering()
                         self.top_error = vm.STOPPED_READING_TEXT
                 return
-            await asyncio.sleep(
-                max(wait, POLL_SLOW_SECONDS) if elapsed > POLL_BUDGET_SECONDS else wait
-            )
+            if slow:
+                wait = PREVIEW_POLL_SECONDS
+            elif elapsed > POLL_BUDGET_SECONDS:
+                wait = max(wait, POLL_SLOW_SECONDS)
+            await asyncio.sleep(wait)
             async with self:
                 if self._token != token:
                     return

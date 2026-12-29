@@ -194,6 +194,7 @@ from qualify_api.creative.pipeline import (
     has_paid_steps,
     pipeline_assembly,
 )
+from qualify_api.creative.preview_recovery import PreviewStates, preview_states
 from qualify_api.creative.queue_dispatch import (
     CheckpointError,
     QueueDispatcher,
@@ -534,6 +535,11 @@ class DraftDetail:
     #: m-24852154: still `drafting` because its video waits in the vendor's queue past
     #: the usual time — the screen says so (it will land in Por aprobar on its own).
     waiting_vendor: bool = False
+    #: m-25419940: still `drafting` while a paid video that could not be brought is
+    #: recovered by itself
+    recovering: bool = False
+    #: m-25419940: failed because that video never came, and its creation is back
+    preview_refunded: bool = False
     #: still `drafting`, and Claude designs it freely (`free_run`): it takes about three minutes
     long_design: bool = False
     #: m-24828906: every version of this draft, ordered by revision (the version
@@ -3691,6 +3697,35 @@ class ContentService:
             logger.exception("tenant %s: waiting drafts unreadable", tenant_id)
             return frozenset()
 
+    def preview_states(
+        self, *, tenant_id: UUID, drafts: Iterable[DraftRecord | DraftDetail]
+    ) -> PreviewStates:
+        """m-25419940: which of `drafts` recovers a paid video, or lost it and was given
+        back (`preview_recovery.preview_states`): one query, and only when one of them is
+        `drafting` or `failed`. Never a reason to fail the read."""
+        ids = [d.id for d in drafts if d.status in (DRAFTING, FAILED)]
+        if not ids or not isinstance(self._repo, PostgresContentRepository):
+            return PreviewStates()
+        try:
+            with tenant_session(tenant_id) as session:
+                return preview_states(session, ids)
+        except Exception:
+            logger.exception("tenant %s: preview recovery unreadable", tenant_id)
+            return PreviewStates()
+
+    def _with_previews(
+        self, tenant_id: UUID, details: dict[UUID, DraftDetail]
+    ) -> dict[UUID, DraftDetail]:
+        states = self.preview_states(tenant_id=tenant_id, drafts=details.values())
+        return {
+            draft_id: replace(
+                detail,
+                recovering=draft_id in states.recovering,
+                preview_refunded=draft_id in states.lost_refunded,
+            )
+            for draft_id, detail in details.items()
+        }
+
     def _heartbeat(self, tenant_id: UUID, draft_id: UUID) -> Callable[[], None] | None:
         """The draft's progress stamp as a no-argument callable, or None when this
         service was wired without one."""
@@ -5721,6 +5756,7 @@ class ContentService:
             )
         )
         detail = self._with_published(tenant_id, {draft_id: detail})[draft_id]
+        detail = self._with_previews(tenant_id, {draft_id: detail})[draft_id]
         if shown := self._shown_blocks(tenant_id, record, detail.media):
             detail = replace(
                 detail,
@@ -5900,6 +5936,7 @@ class ContentService:
         details = self._with_published(
             tenant_id, {draft_id: _detail(bundle) for draft_id, bundle in bundles.items()}
         )
+        details = self._with_previews(tenant_id, details)
         waiting = self._waiting(tenant_id, list(details.values()))
         return {
             draft_id: replace(detail, waiting_vendor=True) if draft_id in waiting else detail
