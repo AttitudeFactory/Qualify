@@ -49,6 +49,7 @@ const ROW_H = 30;
 
 const READABLE = 0.78; // under it, the simple card
 const GROUPS = 0.3; // under it, groups of steps
+const GROUP_W = 150; // on screen, at least
 const OPENS_AT = 0.9;
 const MANY = 15; // over it, only the lines of the entries and of the selected step
 const CTRL = ["Meta", "Control"];
@@ -398,7 +399,7 @@ function Groups({ picture, texts, tab, onEnter, onStay }) {
               style={{
                 left: group.x,
                 top: group.y,
-                width: Math.max(150, (group.end - group.x) * zoom),
+                width: Math.max(GROUP_W, (group.end - group.x) * zoom),
                 height: group.h * zoom,
               }}
               onKeyDown={(event) => onKeyDown(event, i)}
@@ -644,16 +645,26 @@ function MenuMapView({ picture, texts: sent, patch, selected = "", editing = "",
     if (current && current !== picture.start && places.has(current)) {
       center(current, OPENS_AT, 0);
     } else if (places.has(picture.start)) {
-      const { clientHeight } = box.current.querySelector(".react-flow__renderer");
-      const { y, h } = places.get(picture.start);
+      const { clientHeight, clientWidth } = box.current.querySelector(".react-flow__renderer");
+      const { x, y, h } = places.get(picture.start);
       flow.setViewport({
-        x: 0, // the entries are at the left end
+        // The entries are at the left end; a narrow frame gives them up to show the whole step.
+        x: Math.min(0, clientWidth - (x + STEP_W) * OPENS_AT - 24),
         y: clientHeight / 2 - (y + h / 2) * OPENS_AT,
         zoom: OPENS_AT,
       });
     }
   };
   const duration = calm() ? 0 : 200;
+  const showAll = () => {
+    const { clientHeight, clientWidth } = box.current.querySelector(".react-flow__renderer");
+    const fits = Math.min(clientWidth / picture.width, clientHeight / picture.height);
+    flow.fitBounds(
+      { x: 0, y: 0, width: picture.width, height: picture.height },
+      // A group is wider than the step it starts at: the last one needs room at the right.
+      { padding: { x: 0.04, y: 0.04, ...(fits < GROUPS && { right: "120px" }) }, duration },
+    );
+  };
   const shown = texts[current];
 
   return (
@@ -784,12 +795,7 @@ function MenuMapView({ picture, texts: sent, patch, selected = "", editing = "",
           size="3"
           color="gray"
           variant="outline"
-          onClick={() =>
-            flow.fitBounds(
-              { x: 0, y: 0, width: picture.width, height: picture.height },
-              { padding: 0.04, duration },
-            )
-          }
+          onClick={showAll}
         >
           <Maximize />
           Ver todo el menú

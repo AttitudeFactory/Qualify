@@ -80,7 +80,7 @@
 [data-far=simple] .qm-entry span{white-space:nowrap;text-overflow:ellipsis;font-size:max(13px,calc(12.1px/var(--q-map-z)));line-height:1.18}
 [data-far=simple] .qm-entry em{display:none}
 [data-far=groups] :is(.react-flow__node,.react-flow__edges){visibility:hidden!important}
-.qm-group{position:absolute;z-index:6;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:2px 8px;overflow:hidden;pointer-events:all;cursor:pointer;text-align:left;font-size:13px;line-height:16px;color:var(--gray-12);background:var(--q-map-node-bg);border:1px solid var(--q-map-node-line);border-radius:8px;transform:scale(calc(1/var(--q-map-z)));transform-origin:0 0}
+.qm-group{position:absolute;z-index:6;display:flex;flex-direction:column;justify-content:center;padding:0 8px;overflow:hidden;pointer-events:all;cursor:pointer;text-align:left;font-size:13px;line-height:15px;color:var(--gray-12);background:var(--q-map-node-bg);border:1px solid var(--q-map-node-line);border-radius:8px;transform:scale(calc(1/var(--q-map-z)));transform-origin:0 0}
 .qm-group:hover{background:var(--gray-3);border-color:var(--slate-11)}
 .qm-group:focus-visible{outline:2px solid var(--gray-12);outline-offset:-4px}
 .qm-group b,.qm-group span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

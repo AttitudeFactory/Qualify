@@ -38,8 +38,12 @@ _LOOKS = """() => {
   const near = (p, all) => Math.min(...all.map(q => Math.hypot(p.x - q[0], p.y - q[1])));
   const zoom = Number(getComputedStyle(document.querySelector('.react-flow__viewport'))
     .transform.match(/matrix\\(([^,]+)/)[1]);
-  const outs = [...document.querySelectorAll(
-    '.qm-step .qm-port.out:not(.is-off), .qm-entry .qm-port')].map(mid);
+  const outs = [...document.querySelectorAll('.qm-step .qm-port.out:not(.is-off)')].map(mid);
+  // An entry draws no port: its line leaves from the edge, at the height of the ports in.
+  document.querySelectorAll('.qm-entry').forEach(e => {
+    const r = e.getBoundingClientRect();
+    outs.push([r.right, r.top + 26 * zoom]);
+  });
   const ins = [...document.querySelectorAll('.qm-port.in')].map(mid);
   const lines = [...document.querySelectorAll('.qm-line')];
   const loose = lines.filter(l => {
@@ -58,6 +62,18 @@ _LOOKS = """() => {
     [...e.querySelectorAll('.qm-row, .qm-head')].some(r =>
       r.getBoundingClientRect().bottom > e.getBoundingClientRect().bottom + 1)).length;
   return {lines: lines.length, loose, over, cut};
+}"""
+
+
+# What «Ver todo el menú» leaves out of the frame, by name.
+_OUTSIDE = """() => {
+  const frame = document.querySelector('.qm .react-flow__renderer').getBoundingClientRect();
+  const seen = document.querySelector('.qm').dataset.far === 'groups' ? '.qm-group' : '.qm-step';
+  return [...document.querySelectorAll(seen)].filter(e => {
+    const r = e.getBoundingClientRect();
+    return r.left < frame.left - 1 || r.right > frame.right + 1
+        || r.top < frame.top - 1 || r.bottom > frame.bottom + 1;
+  }).map(e => e.innerText);
 }"""
 
 
@@ -227,8 +243,8 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
 
     # From «Pasos»: opens in the list, remembers the map.
     advanced.click()
-    as_map = page.get_by_role("radio", name="Mapa")
-    as_list = page.get_by_role("radio", name="Lista")
+    as_map = page.get_by_role("radio", name="Mapa", exact=True)
+    as_list = page.get_by_role("radio", name="Lista", exact=True)
     expect(as_list).to_be_checked()
     _shot(page, "lista-14")
     page.set_viewport_size({"width": 1440, "height": 900})
@@ -275,6 +291,7 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     expect(horario).to_contain_text("Editando ahora")
     expect(body).to_have_value(was)
     # Typing leaves the zoom, the places and the picture as they are.
+    page.wait_for_timeout(500)  # the map is still gliding to the chosen step
     at = page.evaluate(_AT)
     _sent, got = socket.of(page, lambda: body.fill("Abrimos de martes a domingo."))
     expect(horario).to_contain_text("Abrimos de martes a domingo.")
@@ -297,8 +314,10 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     assert not leaves
 
     # A step with something to fix: marked in the card and said above.
-    horario.click()
-    page.get_by_role("button", name="Editar Horario", exact=True).last.click()
+    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("option", name="Horario").click()
+    expect(horario).to_be_focused()
+    page.locator(".qm-edit").click()
     body.fill("")
     expect(page.get_by_text("Para guardar, completa lo marcado en rojo.").first).to_be_visible()
     expect(horario).to_contain_text("Revisar")
@@ -326,8 +345,13 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     weights: dict[int, tuple[int, int]] = {}
     for steps in (12, 20, 60):
         _save(tenant, steps)
+        page.evaluate("sessionStorage.clear()")  # a new session: this one keeps its draft
         page.goto(f"{base}/chats/ajustes/whatsapp")
+        page.locator("#login-email").fill(page._qualify_e2e_email)
+        page.locator("#login-password").fill("e2e-clave-segura")
+        page.get_by_role("button", name="Entrar", exact=True).click()
         expect(advanced).to_be_visible(timeout=60_000)
+        page.set_viewport_size({"width": 1280, "height": 800})
         advanced.click()
         socket.received.clear()
         as_map.click()
@@ -336,6 +360,9 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
         opened = sum(len(m) for m in socket.received)
         whole = max((m for m in socket.received if "map_picture" in m), key=len)
         print(f"{steps} steps, opening the map received {opened}, its message {len(whole)}")
+        first = page.locator(_CARD.format("inicio")).bounding_box()
+        frame = canvas.bounding_box()
+        assert first["x"] + first["width"] <= frame["x"] + frame["width"], (first, frame)
         _looks_right(page)
         _shot(page, f"mapa-{steps}")
         page.set_viewport_size({"width": 1440, "height": 900})
@@ -349,8 +376,11 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
         assert not any("map_picture" in m or "map_texts" in m for m in got)
         page.keyboard.press("Escape")
         page.go_back()
-        page.get_by_role("button", name="Ver todo el menú").click()
-        page.wait_for_timeout(600)
+        for width in (1280, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.get_by_role("button", name="Ver todo el menú").click()
+            page.wait_for_timeout(600)
+            assert page.evaluate(_OUTSIDE) == [], (steps, width)
         far = page.locator(".qm").get_attribute("data-far")
         print(f"{steps} steps, «Ver todo el menú» shows: {far or 'full'}")
         _shot(page, f"lejos-{steps}")
@@ -361,6 +391,14 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
                 page.wait_for_timeout(300)
             _shot(page, "grupos-60")
             page.set_viewport_size({"width": 1440, "height": 900})
+            for _ in range(20):
+                if page.locator(".qm").get_attribute("data-far") == "simple":
+                    break
+                page.get_by_role("button", name="Acercar").click()
+                page.wait_for_timeout(300)
+            assert page.locator(".qm").get_attribute("data-far") == "simple"
+            _shot(page, "simple-60")
+            page.set_viewport_size({"width": 1440, "height": 900})
         page.wait_for_timeout(300)
     print("opening a step (sent, received):", json.dumps(weights))
     assert abs(weights[12][0] - weights[60][0]) < 40
@@ -370,6 +408,8 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     expect(page.locator(".qm")).to_have_count(0)
     expect(page.get_by_role("button", name="Quitar paso").first).to_be_visible()
     expect(as_map).to_be_hidden()
+    # `react-helmet`, which Reflex brings, says this of itself on every page.
+    errors = [e for e in errors if "SideEffect(NullComponent)" not in e]
     assert not errors, errors
 
 
@@ -381,7 +421,7 @@ def test_a_failed_download_shows_the_list_and_recovers(chats_page: Page) -> None
     page.route(re.compile("menu_map_canvas"), lambda route: route.abort())
     page.goto(f"{base}/chats/ajustes/whatsapp")
     page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
-    page.get_by_role("radio", name="Mapa").click()
+    page.get_by_role("radio", name="Mapa", exact=True).click()
     expect(page.get_by_text("No pudimos mostrar el mapa.")).to_be_visible(timeout=30_000)
     expect(page.get_by_role("button", name="Quitar paso").first).to_be_visible()
     _shot(page, "falla")

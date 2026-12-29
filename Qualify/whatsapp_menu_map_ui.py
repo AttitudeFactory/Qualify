@@ -26,6 +26,9 @@ OPEN_AS_MAP = "Ver mi menú como mapa"
 GO_PUBLISH = "Listo, ir a publicar"
 TO_LIST = "Ir a la lista"
 
+# What is left of the window under the header, the title and the fixed line: the zoom buttons,
+# at the foot of the map, are in sight without scrolling.
+_MAP_HEIGHT = f"clamp(30rem, calc(100vh - {T.SCROLL_MARGIN_TOP} - 11rem), 52rem)"
 _NEUTRAL = {"min_height": T.TAP, **T.tone_scheme("neutral")}
 
 
@@ -129,7 +132,7 @@ def menu_map() -> rx.Component:
                 on_narrow=S.map_too_narrow,
                 key=S.map_key.to_string(),
             ),
-            height=rx.cond(S.map_broken, "auto", "clamp(30rem, 74vh, 52rem)"),
+            height=rx.cond(S.map_broken, "auto", _MAP_HEIGHT),
             width="100%",
         ),
         spacing="3",
