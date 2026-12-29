@@ -351,6 +351,7 @@ def test_each_option_is_a_sequence_of_views() -> None:
     assert state.gen_step_count == "Paso 1 de 4"
     state.next_view()
     assert state.gen_step_key == "say" and state.gen_step_count == "Paso 2 de 4"
+    state.brief_topic = "Mi local"  # m-25434925: the step bar stops without it
     state.go_to_view("99")  # clamped to the last step
     assert state.gen_step_key == "review" and state.gen_is_last_view
     state.next_view()
@@ -1886,7 +1887,7 @@ def test_the_summary_names_every_choice_and_edits_it_in_its_own_view() -> None:
     state.brief_highlights = [{"key": "precio", "value": "20 $"}]
     # review 2026-10-20: worked out only while the summary is on screen
     assert state.gen_summary == [] and state.gen_problem == ""
-    state.go_to_view(str(len(state.gen_views) - 1))  # the summary
+    state.gen_step = len(state.gen_views) - 1  # the summary, as ?paso=N
     rows = {row["label"]: row for row in state.gen_summary}
     assert rows["Qué creamos"]["value"] == "Clip"
     assert rows["Datos clave"]["value"] == "precio: 20 $"
@@ -1900,8 +1901,8 @@ def test_the_summary_names_every_choice_and_edits_it_in_its_own_view() -> None:
     assert state.gen_step_key == "say" and state.rules_open and not state.campaign_open
     state.edit_view(rows["Contexto"]["view"])
     assert state.gen_step_key == "say"
+    state.brief_topic = "La smash doble cayendo en cámara lenta"  # m-25434925: asked first
     state.go_to_view("99")
-    state.brief_topic = "La smash doble cayendo en cámara lenta"
     rows = {row["label"]: row for row in state.gen_summary}
     assert rows["Contexto"]["value"] == "La smash doble cayendo en cámara lenta"
     assert state.gen_problem == ""
@@ -1914,7 +1915,7 @@ def test_a_clips_sound_has_its_own_row_and_editar_opens_its_switch() -> None:
 
     state = CreativeState()
     state.choose_category("clip")
-    state.go_to_view(str(len(state.gen_views) - 1))  # the summary
+    state.gen_step = len(state.gen_views) - 1  # the summary, as ?paso=N
     rows = {row["label"]: row for row in state.gen_summary}
     assert "sonido" not in rows["Publicación"]["value"]
     assert rows["Sonido"]["value"] == ("Con sonido" if state.clip_audio else "Sin sonido")
@@ -1936,7 +1937,7 @@ def test_a_clips_sound_has_its_own_row_and_editar_opens_its_switch() -> None:
 def test_only_a_clip_shows_the_sound_row() -> None:
     state = CreativeState()
     state.choose_category("video")
-    state.go_to_view(str(len(state.gen_views) - 1))
+    state.gen_step = len(state.gen_views) - 1  # the summary, as ?paso=N
     assert "Sonido" not in {row["label"] for row in state.gen_summary}
 
 
@@ -1953,7 +1954,7 @@ def test_the_animated_avatar_takes_its_character_from_the_brand_kit() -> None:
     names = [str(e) for e in (events if isinstance(events, list) else [events])]
     assert any("load_brand_character" in name for name in names)
     assert "presenter" not in state.gen_views and "reference" not in state.gen_views
-    state.go_to_view(str(len(state.gen_views) - 1))  # the summary
+    state.gen_step = len(state.gen_views) - 1  # the summary, as ?paso=N
     rows = {row["label"]: row for row in state.gen_summary}
     assert rows["Personaje"]["index"] == ""  # the Brand Kit's: not edited here
     # step 1, «Qué mostrar», behind its «Más opciones» (UX review, N6)
@@ -2010,7 +2011,7 @@ def test_the_flyer_asks_its_scene_in_the_context_view() -> None:
     state = CreativeState()
     state.choose_category("image")
     state.ad_scene_prompt = "Una mano con el vaso"
-    state.go_to_view(str(len(state.gen_views) - 1))  # the summary
+    state.gen_step = len(state.gen_views) - 1  # the summary, as ?paso=N
     rows = {row["label"]: row for row in state.gen_summary}
     assert rows["Escena"]["value"] == "Una mano con el vaso"
 
@@ -2586,7 +2587,7 @@ def test_the_clips_middle_images_are_named_on_the_summary() -> None:
     state.clip_sequence = ["uploads/t/a.jpg", "uploads/t/b.jpg", "uploads/t/v.mp4"]
     state._sync_clip_frames()
     assert state._media_inputs()["clip_image_keys"] == ["uploads/t/b.jpg"]
-    state.go_to_view(str(len(state.gen_views) - 1))  # the summary
+    state.gen_step = len(state.gen_views) - 1  # the summary, as ?paso=N
     rows = {row["label"]: row for row in state.gen_summary}
     # draft 9808559f: no hedge about a setting the owner never sees
     assert rows["Fotos del medio"]["value"].startswith("Las fotos del medio no abren ni cierran")

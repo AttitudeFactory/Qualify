@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
+import traceback
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
+from functools import partial
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from qualify_shared.db.session import tenant_session
+from qualify_shared.db.session import tenant_session, tenant_unit_of_work
 from qualify_shared.objects.keys import require_tenant_prefix
 from sqlalchemy import select
 
@@ -19,6 +22,8 @@ from qualify_api.creative.draft_mode import draft_state
 from qualify_api.creative.pieces import top_level_piece
 from qualify_api.creative.versions import visible_version
 from qualify_api.tenancy.models import TenantMember
+
+logger = logging.getLogger(__name__)
 
 FINAL_SCHEDULED = "final_scheduled"
 FINAL_READY = "final_ready"
@@ -250,78 +255,149 @@ def configured_night_hours() -> tuple[int, int]:
 
 
 def nightly_maintenance(tenant_ids: Sequence[UUID], *, now: datetime | None = None) -> int:
-    """Promote missed windows and retry a known terminal failure at most three times."""
-    from sqlalchemy import text
+    """Promote missed windows and retry a known terminal failure at most three times.
 
-    from qualify_api.creative.final_orders import lock_piece
-    from qualify_api.creative.final_retries import retry_final_asset
-    from qualify_api.tenancy.models import Tenant
-
+    One transaction per piece: the pass never holds a piece's locks while it takes another's,
+    and one that breaks never stops the rest (m-25419927)."""
     moment = now or datetime.now(UTC)
     _, end = configured_night_hours()
     changed_count = 0
     for tenant_id in tenant_ids:
-        with tenant_session(tenant_id) as session:
-            tenant = session.get(Tenant, tenant_id)
-            local = moment.astimezone(ZoneInfo(tenant.timezone if tenant else "UTC"))
-            rows = (
-                []
-                if local.hour < end
-                else session.execute(
-                    text("""
-                SELECT id, draft_id, position FROM creative_jobs
-                WHERE lane = 'nightly' AND status = 'queued' AND not_before <= :now
-                  AND vendor_task_id IS NULL AND draft_id IS NOT NULL
-                ORDER BY draft_id, position
-            """),
-                    {"now": moment},
-                ).all()
-            )
-            for job_id, draft_id, position in rows:
-                draft = lock_piece(session, draft_id)  # dates, finals, piece
-                asset = session.scalar(
-                    select(orm.ImageAsset)
-                    .where(
-                        orm.ImageAsset.draft_id == draft_id,
-                        visible_version(orm.ImageAsset),
-                        orm.ImageAsset.position == position,
-                    )
-                    .with_for_update()
-                )
-                if draft is None or asset is None:
-                    continue
-                changed = session.execute(
-                    text("""
-                    UPDATE creative_jobs SET lane = 'immediate', priority = greatest(priority, 8)
-                    WHERE id = :id AND lane = 'nightly' AND status = 'queued'
-                      AND vendor_task_id IS NULL RETURNING id
-                """),
-                    {"id": job_id},
-                ).scalar_one_or_none()
-                if changed is not None:
-                    block = dict(draft_state(asset.params) or {})
-                    block.update(final_lane="immediate", final_priority=8, status="rendering")
-                    asset.params = {**dict(asset.params or {}), "draft": block}
-                    changed_count += 1
-            failures = session.execute(
-                text("""
-                SELECT a.draft_id,a.id FROM image_assets a JOIN content_drafts d ON d.id=a.draft_id
-                WHERE d.status='approved' AND a.params->'draft'->>'status'='failed'
-                  AND a.params->'draft'->>'final_origin'='approval'
-                ORDER BY a.draft_id,a.position LIMIT 100
-            """)
-            ).all()
-        # Separate transactions, after releasing the promotion locks.
-        for draft_id, asset_id in failures:
-            result = retry_final_asset(
-                tenant_id=tenant_id,
-                draft_id=draft_id,
-                asset_id=asset_id,
-                now=moment,
-                automatic=True,
-            )
-            changed_count += result in {"created", "resumed"}
+        changed_count += _night_step(
+            partial(_promote_missed, tenant_id, moment, end), "promote", tenant_id
+        )
+        changed_count += _night_step(partial(_retry_failed, tenant_id, moment), "retry", tenant_id)
     return changed_count
+
+
+def _night_step(
+    act: Callable[[], int], step: str, tenant_id: UUID, draft_id: UUID | None = None
+) -> int:
+    """What `act` changed; if it breaks, log where (never the message) and count nothing."""
+    try:
+        return act()
+    except Exception as exc:
+        # our innermost line: a database error ends deep inside a library
+        frames = traceback.extract_tb(exc.__traceback__)
+        at = next(frame for frame in reversed(frames) if "qualify_api" in frame.filename)
+        logger.error(
+            "creative.night.%s_failed tenant_id=%s draft_id=%s error_type=%s at=%s:%s",
+            step,
+            tenant_id,
+            draft_id,
+            type(exc).__name__,
+            os.path.basename(at.filename),
+            at.lineno,
+        )
+        return 0
+
+
+def _promote_missed(tenant_id: UUID, moment: datetime, night_end: int) -> int:
+    """List the jobs whose night window passed, locking nothing, then piece by piece."""
+    from sqlalchemy import text
+
+    from qualify_api.tenancy.models import Tenant
+
+    with tenant_session(tenant_id) as session:
+        tenant = session.get(Tenant, tenant_id)
+        local = moment.astimezone(ZoneInfo(tenant.timezone if tenant else "UTC"))
+        if local.hour < night_end:
+            return 0
+        rows = session.execute(
+            text("""
+            SELECT id, draft_id, position FROM creative_jobs
+            WHERE lane = 'nightly' AND status = 'queued' AND not_before <= :now
+              AND vendor_task_id IS NULL AND draft_id IS NOT NULL
+            ORDER BY draft_id, position
+        """),
+            {"now": moment},
+        ).all()
+    pieces: dict[UUID, list[tuple[UUID, int]]] = {}
+    for job_id, draft_id, position in rows:
+        pieces.setdefault(draft_id, []).append((job_id, position))
+    return sum(
+        _night_step(
+            partial(_promote_piece, tenant_id, draft_id, jobs, moment),
+            "promote",
+            tenant_id,
+            draft_id,
+        )
+        for draft_id, jobs in pieces.items()
+    )
+
+
+def _promote_piece(
+    tenant_id: UUID, draft_id: UUID, jobs: Sequence[tuple[UUID, int]], moment: datetime
+) -> int:
+    """One piece's `(job id, position)` in its own transaction; how many were promoted."""
+    from sqlalchemy import text
+
+    from qualify_api.creative.final_orders import lock_piece
+
+    promoted = 0
+    with tenant_unit_of_work(tenant_id), tenant_session(tenant_id) as session:
+        draft = lock_piece(session, draft_id)  # dates, finals, piece
+        if draft is None:
+            return 0
+        for job_id, position in jobs:
+            asset = session.scalar(
+                select(orm.ImageAsset)
+                .where(
+                    orm.ImageAsset.draft_id == draft_id,
+                    visible_version(orm.ImageAsset),
+                    orm.ImageAsset.position == position,
+                )
+                .with_for_update()
+            )
+            if asset is None:
+                continue
+            # the list was read unlocked: the job may have been postponed or taken since
+            changed = session.execute(
+                text("""
+                UPDATE creative_jobs SET lane = 'immediate', priority = greatest(priority, 8)
+                WHERE id = :id AND lane = 'nightly' AND status = 'queued'
+                  AND not_before <= :now AND vendor_task_id IS NULL RETURNING id
+            """),
+                {"id": job_id, "now": moment},
+            ).scalar_one_or_none()
+            if changed is not None:
+                block = dict(draft_state(asset.params) or {})
+                block.update(final_lane="immediate", final_priority=8, status="rendering")
+                asset.params = {**dict(asset.params or {}), "draft": block}
+                promoted += 1
+    return promoted
+
+
+def _retry_failed(tenant_id: UUID, moment: datetime) -> int:
+    """The finals ordered by an approval that failed, each one on its own."""
+    from sqlalchemy import text
+
+    from qualify_api.creative.final_retries import retry_final_asset
+
+    with tenant_session(tenant_id) as session:
+        failures = session.execute(
+            text("""
+            SELECT a.draft_id,a.id FROM image_assets a JOIN content_drafts d ON d.id=a.draft_id
+            WHERE d.status='approved' AND a.params->'draft'->>'status'='failed'
+              AND a.params->'draft'->>'final_origin'='approval'
+            ORDER BY a.draft_id,a.position LIMIT 100
+        """)
+        ).all()
+
+    def retry(draft_id: UUID, asset_id: UUID) -> int:
+        result = retry_final_asset(
+            tenant_id=tenant_id,
+            draft_id=draft_id,
+            asset_id=asset_id,
+            now=moment,
+            automatic=True,
+        )
+        return int(result in {"created", "resumed"})
+
+    return sum(
+        _night_step(partial(retry, draft_id, asset_id), "retry", tenant_id, draft_id)
+        for draft_id, asset_id in failures
+    )
 
 
 def promote_scheduled_final(

@@ -694,8 +694,9 @@ class WhatsAppChatsState(rx.State):
     _drafts: dict[str, SavedDraft] = {}
     _opened_chats: set[str] = set()
     _sent_texts: dict[str, str] = {}
-    #: m-25419953: chats whose unconfirmed send carried buttons; the chat whose restored
-    #: text is still to be brought into view; a toast a read leaves for its caller.
+    #: m-25419953: chats to warn about when opened again (an unconfirmed send that carried
+    #: buttons, or failed with its chat off screen); the chat whose restored text is still
+    #: to be brought into view; a toast a read leaves for its caller.
     _unconfirmed: set[str] = set()
     _restored: str = ""
     _toast_due: str = ""
@@ -1069,6 +1070,16 @@ class WhatsAppChatsState(rx.State):
         message, self._toast_due = self._toast_due, ""
         return rx.toast.warning(message, duration=_TOAST_MS) if message else None
 
+    def _unhide(self) -> None:
+        """The hidden chat is back on screen: its unconfirmed warning too, as
+        `load_conversation` shows it."""
+        if not self._away:
+            return
+        self._away = False
+        busy = self.sending and self._sending_chat == self.draft_chat
+        if self.draft_chat in self._unconfirmed and not busy and not self.banner:
+            self._set_banner(UNCONFIRMED_NOTICE, "warn")
+
     def _close_here(self) -> None:
         """The open chat closes, no address written (the caller says where to go)."""
         self._change_chat(self._connection_id, "")
@@ -1134,7 +1145,7 @@ class WhatsAppChatsState(rx.State):
         params = self.router.url.query_parameters
         connection, thread = uuid_param(params, "cuenta"), uuid_param(params, "chat")
         if thread and thread == self.open_thread_id and connection == self._connection_id:
-            self._away = False
+            self._unhide()
             return [WhatsAppChatsState.restore_flow, WhatsAppChatsState.restore_picker]
         was_open = self.open_thread_id != ""
         if was_open:
@@ -1168,10 +1179,10 @@ class WhatsAppChatsState(rx.State):
         self._pending_connection = self._pending_thread = ""  # a tap still being checked
         self._pending_writes = self._replace_url = False
         asked = (uuid_param(params, "cuenta"), uuid_param(params, "chat"))
-        self._away = self.open_thread_id != "" and asked != (
-            self._connection_id,
-            self.open_thread_id,
-        )
+        if self.open_thread_id != "" and asked != (self._connection_id, self.open_thread_id):
+            self._away = True
+        else:
+            self._unhide()
 
     def leave_screen(self) -> None:
         """The page was left: the open chat is hidden and a tap still being checked is
@@ -1588,6 +1599,13 @@ class WhatsAppChatsState(rx.State):
                 self._user_id = str(user_id)
         return user_id
 
+    @rx.event
+    def press_send(self, chat: str = "") -> rx.event.EventSpec:
+        """«Enviar» (m-25420730). Reflex runs a background event outside the tab's queue,
+        so sent straight from the button it could read the text before the field's last
+        `set_draft_text` landed. This one waits its turn and then starts the send."""
+        return WhatsAppChatsState.send_message(chat)
+
     @rx.event(background=True)
     async def send_message(self, chat: str = "") -> AsyncIterator[rx.event.EventSpec]:
         """`chat`: the one «Enviar» was drawn for (`draft_chat`). A tap made while
@@ -1695,16 +1713,20 @@ class WhatsAppChatsState(rx.State):
                 self._sending_chat = ""
 
     def _send_refused(
-        self, thread_id: str, message: str, tone: str, lost: str
+        self, thread_id: str, message: str, tone: str, lost: str, hidden: str = ""
     ) -> rx.event.EventSpec | None:
-        """A banner on the chat it was written in ("" → none); with another chat on screen,
-        `lost` as the toast to yield, so the failure is not silent."""
+        """A banner on the chat it was written in ("" → none); with that chat off screen,
+        `lost` as the toast to yield, so the failure is not silent. A chat that is only
+        hidden gets both: the banner waits there for the return. `hidden`: the warning
+        that waits in a hidden chat instead of `message`, when it may have gone."""
         self.sending = False
         if self.open_thread_id != thread_id:
-            return rx.toast.error(lost, duration=_TOAST_MS)
+            return rx.toast.error(lost, duration=_TOAST_MS * 2)
+        if self._away and hidden:
+            message, tone = hidden, "warn"
         if message:
             self._set_banner(message, tone)
-        return None
+        return rx.toast.error(lost, duration=_TOAST_MS * 2) if self._away else None
 
     async def _send_once(
         self,
@@ -1834,14 +1856,20 @@ class WhatsAppChatsState(rx.State):
             # It may have failed after queuing: never claim it did not go.
             async with self:
                 chat = chat_key(connection_id, thread_id)
-                unsure = parts or (clear_composer and chat in self._unconfirmed)
-                if parts:  # m-25419953: the buttons are not restored with the chat
+                # Buttons are not restored with the chat (m-25419953), and off screen
+                # the banner may not survive (m-25421892): the mark warns on return.
+                if parts or (clear_composer and (self.draft_chat != chat or self._away)):
                     self._mark_unconfirmed(chat)
+                unsure = parts or (clear_composer and chat in self._unconfirmed)
                 toast = self._send_refused(
                     thread_id,
                     UNCONFIRMED_NOTICE if unsure else _ACTION_FAILED,
                     "warn" if unsure else "error",
                     lost(unconfirmed=True),
+                    # «Pedido listo» in doubt: never a banner saying it did not go.
+                    hidden=""
+                    if clear_composer
+                    else switched_chat_toast("", typed=clear_composer, unconfirmed=True),
                 )
             if toast:
                 yield toast

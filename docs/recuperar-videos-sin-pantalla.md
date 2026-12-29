@@ -124,6 +124,10 @@ nueva cada vez o la misma (vale una hora): el paso recoge en ~4 min, pero si el 
 apagado más de una hora tras el `done`, la descarga puede fallar y la pieza quedaría fallida
 con el render cobrado.
 
+## Con la cola de generación (m-25419940)
+
+Lo anterior es el camino sin cola. Con el `creative-worker`, un video pagado que no es un final y que el worker no pudo traer (`finish_failed`) se retoma por su id sin depender de ninguna pantalla y sin pedir nada de nuevo: `qualify_api.creative.preview_recovery`. Plazos, devolución y gasto: ADR 41 §3.5.
+
 ## Fuera de alcance
 
 - `callback_url` de BytePlus, imágenes de Seedream de un carrusel.
