@@ -642,9 +642,11 @@ def callout(
     }[tone if tone in T.TONE_SCALE else "info"]
     if live:
         props = {"role": "alert" if tone == "error" else "status", **props}
-    return rx.callout(
-        message,
-        icon=icon or default_icon,
+    # The parts of `rx.callout`, for a text that is a <div>: `message` may be a stack with
+    # buttons, and the <p> it draws by default admits no block (m-25434928).
+    return rx.callout.root(
+        rx.callout.icon(rx.icon(icon or default_icon)),
+        rx.callout.text(message, custom_attrs={"as": "div"}),
         variant="surface",
         width="100%",
         **T.tone_scheme(tone),

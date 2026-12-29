@@ -605,3 +605,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-29 | revisor | review-agent | m-25434924 | success | model=opus; design=none; escalated=no; two rounds; found «Iniciar sesión» filled beside another filled button |
 | 2026-12-29 | ux-designer | qualify-ux | m-25434924 | success | model=opus; design=none; escalated=no; after publishing, the filled button invited to publish again |
 | 2026-12-29 | programador | qualify-reflex | m-25434924 review fixes | success | model=sonnet; design=none; escalated=no; seven decided fixes, 16 browser cases three times |
+| 2026-12-29 | programador | qualify-reflex | m-25434928 | success | model=sonnet; design=none; escalated=no; one shared callout drew its text as a paragraph; 6/6 browser cases failed before |
+| 2026-12-29 | revisor | review-agent | m-25434928 | success | model=opus; design=none; escalated=no; one nit: the browser test proves nothing on a production build |
