@@ -15,7 +15,8 @@ no screen has to ask for it:
 * an opener that is still there but disabled (the server is working on its item) is waited
   for, and the focus never goes to another item meanwhile. Past ten seconds, or as soon as
   Tab is pressed, it rests on the opener's own item (or the heading above), and goes back
-  to the opener when it can be used again. After two minutes it stays where it rests.
+  to the opener when it can be used again. After two minutes it stays where it rests;
+* who scrolls away meanwhile keeps their place: the focus goes back without moving the page.
 
 Chats: a control marked with `opens_chat(id)` sends the focus to the heading marked with
 `chat_heading(id)` once that chat is on screen. Only a press arms it and only once, so a
@@ -50,12 +51,14 @@ if (!window.__qWindowFocus) (function () {
   var CONTROLS = 'a[href], button, input, select, textarea, summary, [role="button"], ' +
                  '[tabindex]:not([tabindex="-1"])';
   var HEADINGS = 'h1, h2, h3, h4, [role="heading"]';
+  var SCROLLS = ['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' '];
   var FIELDS = 'textarea, select, [contenteditable="true"], ' +
                'input:not([type="checkbox"]):not([type="radio"]):not([type="button"])';
   var used = [];      // the last controls used, newest at the end
   var open = [];      // windows on screen: {el, from}
   var closed = new WeakMap();  // window that left -> the control that opened it
-  var task = null;    // the focus we owe: {rec, path, until, rest, limit, place, given, gone}
+  // The focus we owe: {rec, path, until, rest, limit, place, given, gone, moved}
+  var task = null;
   var chat = null;    // the chat asked for: {id, from, until}
   var timer = 0;
   var keys = false;   // the last thing used was the keyboard
@@ -177,14 +180,16 @@ if (!window.__qWindowFocus) (function () {
     // Never behind a window that is still open.
     var top = open[open.length - 1];
     if (top && rec.win !== top.el) return;
-    var el = rec.el.isConnected ? rec.el : (rec.id && document.getElementById(rec.id)) || rec.el;
+    // Drawn again with new nodes: the same control, in the same place among its equals.
+    var el = rec.el.isConnected ? rec.el :
+      (rec.id && document.getElementById(rec.id)) || peers(rec)[rec.at] || rec.el;
     if (!ready(el)) {
       if (shown(el)) {
         // Busy: the item may leave or stay, so nobody else's button takes the focus.
         task.until = Math.min(Date.now() + 10000, task.limit);
         if (!nowhere() || (!now && Date.now() < task.rest)) return;
         task.place = beside(rec.el === el ? rec : record(el));
-        if (task.place) give(task.place);
+        if (task.place) give(task.place, task.moved);
         return;
       }
       el = near(rec);
@@ -200,7 +205,7 @@ if (!window.__qWindowFocus) (function () {
       return;
     }
     task.place = null;
-    task.given = give(el);
+    task.given = give(el, task.moved);
   };
   var enter = function () {
     var at = document.activeElement;
@@ -259,10 +264,18 @@ if (!window.__qWindowFocus) (function () {
     // Tab with the focus still owed: it starts from there, not from the top. Next to a busy
     // opener it stops there: from it the next Tab could be somebody else's button.
     if (e.key === 'Tab' && task && nowhere()) {
+      task.moved = false;  // they asked to move: the place comes into view
       settle(true);
       if (task && task.place && document.activeElement === task.place) e.preventDefault();
     }
+    if (task && free() && SCROLLS.indexOf(e.key) >= 0) task.moved = true;
   }, true);
+  // Who scrolls while the focus is owed is reading somewhere else: the page stays there.
+  ['wheel', 'touchmove'].forEach(function (kind) {
+    document.addEventListener(kind, function () {
+      if (task) task.moved = true;
+    }, {capture: true, passive: true});
+  });
   document.addEventListener('click', function (e) {
     note(e.target);
     var row = e.target.closest && e.target.closest('[data-opens-chat]');

@@ -304,10 +304,11 @@ def test_a_slow_discard_never_lends_the_focus_to_another_card(
     first, second = discard.nth(0).element_handle(), discard.nth(1).element_handle()
     card = first.evaluate_handle("(el) => el.closest('.q-gcard')")
     page.evaluate(
-        """(b) => { window.__other = 0;
+        """([a, card]) => { window.__other = 0;
           document.addEventListener('focusin', (e) => {
-            if (b.closest('.q-gcard').contains(e.target)) window.__other += 1; }); }""",
-        second,
+            // once A has left, B is where the focus belongs
+            if (a.isConnected && card.contains(e.target)) window.__other += 1; }); }""",
+        [first, second.evaluate_handle("(el) => el.closest('.q-gcard')")],
     )
     with _slow_discard(page._qualify_e2e_tenant_id, seconds, fails=fails):
         _press(page, discard.first)
@@ -328,10 +329,81 @@ def test_a_slow_discard_never_lends_the_focus_to_another_card(
         )
         if fails:
             _wait_focus(page, discard.first, "the discard failed")
-            assert first.evaluate(_FOCUSED) and page.evaluate("() => window.__other") == 0
+            assert first.evaluate(_FOCUSED)
         else:
             expect(discard).to_have_count(1, timeout=20_000)
             _wait_focus(page, discard.first, "the card left")
+        assert page.evaluate("() => window.__other") == 0, "B took the focus before A left"
+
+
+@pytest.mark.parametrize("how", ["wheel", "key"])
+def test_who_scrolls_while_the_server_works_keeps_their_place(
+    chats_page,  # noqa: ANN001
+    app_server: str,
+    how: str,
+) -> None:
+    """The focus goes back to A's «Descartar» without taking the page back to it."""
+    from .test_planner_own_upload import _seed_ready_piece
+
+    page = chats_page
+    page.set_viewport_size({"width": 1280, "height": 500})
+    _seed_pieces(page)
+    for _ in range(6):
+        _seed_ready_piece(page._qualify_e2e_tenant_id, page._qualify_e2e_user_id)
+    page.goto(app_server + "/aprobados")
+    discard = _visible(page, "Descartar")
+    expect(discard).to_have_count(8, timeout=60_000)
+    page.wait_for_timeout(1_500)
+    first = discard.first.element_handle()
+    scrolled = "() => document.querySelector('main.q-panel').scrollTop"
+    with _slow_discard(page._qualify_e2e_tenant_id, 6, fails=True):
+        _press(page, discard.first)
+        page.get_by_role("alertdialog").get_by_role("button", name="Sí, descartar").focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function("(el) => el.disabled", arg=first)
+        page.wait_for_timeout(500)
+        start = page.evaluate(scrolled)
+        page.mouse.move(760, 350)
+        page.mouse.wheel(0, 2_000)
+        page.wait_for_timeout(600)
+        if how == "key":
+            # Tab asks to move, so A comes back into view; from there the keys scroll away
+            page.keyboard.press("Tab")
+            page.wait_for_timeout(600)
+            assert page.evaluate("() => document.activeElement.matches('.q-gcard')")
+            assert abs(page.evaluate(scrolled) - start) < 500, "Tab did not bring A into view"
+            page.keyboard.press("End")
+            page.wait_for_timeout(600)
+        away = page.evaluate(scrolled)
+        assert away > start + 400 and first.is_disabled()
+        page.wait_for_function("(el) => !el.disabled", arg=first, timeout=30_000)
+        _wait_focus(page, discard.first, "the discard failed")
+        assert abs(page.evaluate(scrolled) - away) <= 1
+
+
+def test_a_busy_card_drawn_again_is_still_the_opener(page) -> None:  # noqa: ANN001
+    """New nodes and a button without id, on a bare page with the script alone."""
+    from Qualify.ui.window_focus import WINDOW_FOCUS
+
+    card = '<div class="card"><h3>{0}</h3><button data-n="{0}" {1}>Descartar</button></div>'
+    page.set_content(f"<main><h1>Aprobados</h1>{card.format('A', '')}{card.format('B', '')}</main>")
+    page.evaluate(f"() => {{ {WINDOW_FOCUS} }}")
+    page.locator("[data-n=A]").focus()
+    page.evaluate(
+        """() => { const w = document.createElement('div'); w.setAttribute('role', 'dialog');
+          w.innerHTML = '<button>Sí</button>'; document.body.append(w);
+          w.firstChild.focus(); }"""
+    )
+    page.wait_for_timeout(200)
+    page.evaluate(
+        """(html) => { document.querySelector('.card').outerHTML = html;
+          document.querySelector('[role=dialog]').remove(); }""",
+        card.format("A", "disabled"),
+    )
+    page.wait_for_timeout(2_000)
+    assert page.evaluate("() => document.activeElement === document.body"), page.evaluate(_WHERE)
+    page.evaluate("() => { document.querySelector('[data-n=A]').disabled = false; }")
+    page.wait_for_function("() => document.activeElement.dataset.n === 'A'", timeout=3_000)
 
 
 def test_a_mouse_click_gets_no_ring(signed_up_page, app_server: str) -> None:  # noqa: ANN001
