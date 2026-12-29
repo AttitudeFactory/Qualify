@@ -757,6 +757,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     _undo_last: tuple[bytes, ...] = ()
     _undo_key: str = ""
     _undo_serial: int = 0
+    _undo_floor: int = 0  # the serial when the history was last cleared: older toasts are mute
     _undone: set[int] = set()  # changes already undone: their toast has nothing to say
     # The stored form on screen, with its version id: a later save under an edit moves the
     # id, so an older copy never passes for what is saved.
@@ -1145,6 +1146,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self._lift_order = []
         result = validate_form(form)
         annotated = result.form
+        # A session stored before «Deshacer» has its menu on screen and no packed copy.
+        if edited and record and not self._undo_last and self.nodes:
+            self._undo_last = pack(self._form())
         packed = pack(annotated, self._undo_last)
         if edited and record:
             self._record(packed, group)
@@ -1209,17 +1213,19 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     def _clear_undo(self) -> None:
         self._undo_stack = []
         self._undo_key = ""
+        self._undo_floor = self._undo_serial
+        self._undone = set()
 
     def _undo_toast(self, text: str, *, removed_step: bool = False) -> rx.event.EventSpec:
-        """`text` with a «Deshacer» of the newest change only."""
-        return rx.toast.info(
-            text,
-            duration=_ANSWERS_UNDO_MS,
-            action={
+        """`text` with a «Deshacer» of the newest change only, when one was recorded."""
+        undo: dict[str, Any] = {}
+        if self._undo_stack:
+            serial = self._undo_stack[-1][0]
+            undo["action"] = {
                 "label": UNDO_LABEL,
-                "on_click": WhatsAppMenuState.undo_change(self._undo_stack[-1][0], removed_step),
-            },
-        )
+                "on_click": WhatsAppMenuState.undo_change(serial, removed_step),
+            }
+        return rx.toast.info(text, duration=_ANSWERS_UNDO_MS, **undo)
 
     @rx.event
     def undo_change(self, serial: int = 0, removed_step: bool = False) -> rx.event.EventSpec | None:
@@ -1227,7 +1233,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         edits — never a saved version nor what is published. `serial` (a toast's) undoes
         only while that change is still the newest one, and says so when it is not, in the
         words of a removed step (`removed_step`) or of a moved answer."""
-        if not self.can_undo:
+        if not self.can_undo or (serial and serial <= self._undo_floor):
             return None
         if serial and self._undo_stack[-1][0] != serial:
             if serial in self._undone or self._undo_stack[-1][0] < serial:
@@ -1704,24 +1710,20 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
 
     @rx.event
     def set_welcome(self, value: str) -> None:
-        self.welcome = value
-        self._apply(self._form())
+        self._apply(replace(self._form(), welcome=value))
         self._drop_suggestion(SUGGEST_GREETING)
 
     @rx.event
     def set_on_first_message(self, value: bool) -> None:
-        self.on_first_message = bool(value)
-        self._apply(self._form())
+        self._apply(replace(self._form(), on_first_message=bool(value)))
 
     @rx.event
     def set_start_node(self, value: str) -> None:
-        self.start_node = value
-        self._apply(self._form())
+        self._apply(replace(self._form(), start_node=value))
 
     @rx.event
     def set_fallback_node(self, value: str) -> None:
-        self.fallback_node = value
-        self._apply(self._form())
+        self._apply(replace(self._form(), fallback_node=value))
 
     @rx.event
     def add_entry_row(self, table: str) -> None:

@@ -490,6 +490,48 @@ async def test_undoing_to_the_newly_saved_form_is_clean(monkeypatch) -> None:  #
     assert state.dirty
 
 
+def _from_before_the_deploy() -> WhatsAppMenuState:
+    state = _state()
+    state._undo_last, state._undo_stack, state._stored = (), [], ("", ())
+    return state
+
+
+def test_a_tab_opened_before_undo_existed_records_its_first_change() -> None:
+    def move(state: WhatsAppMenuState) -> object:
+        return state.move_answer_to(_id(state, _order(state)[4]), 0)
+
+    edits: list[Any] = [
+        lambda s: s.remove_node(1),
+        move,
+        lambda s: s.set_welcome("x"),
+        lambda s: s.set_on_first_message(not s.on_first_message),
+        lambda s: s.set_start_node(s.nodes[1].node_id),
+        lambda s: s.set_fallback_node(s.nodes[1].node_id),
+    ]
+    for edit in edits:
+        state = _from_before_the_deploy()
+        before = _now(state)
+        edit(state)
+        assert _now(state) != before and len(state._undo_stack) == 1
+        state.undo_change(0)
+        assert _now(state) == before and state.dirty  # nothing known as stored
+
+
+def test_a_toast_with_nothing_recorded_has_no_undo() -> None:
+    assert UNDO_LABEL not in _said(_state()._undo_toast("Listo"))
+
+
+def test_a_toast_from_before_the_history_was_cleared_says_nothing() -> None:
+    state = _state()
+    state.remove_node(1)
+    old = state._undo_stack[-1][0]
+    state.undo_change(0)
+    state._load_definition(None)  # another menu or version
+    assert state._undone == set()
+    state.set_welcome("Otro")
+    assert state.undo_change(old, True) is None and state.welcome == "Otro"
+
+
 def _big_state() -> WhatsAppMenuState:
     """60 steps of 40 words each, varied enough not to compress better than real text."""
     rng = random.Random(1)
