@@ -102,6 +102,7 @@ def test_siguiente_stays_says_what_is_missing_and_goes_on_once_filled(case: str)
     assert state.create_reason == ""  # it does not come back by itself
     state.create_continue()
     assert state.create_reason == message
+    assert field in str(state.create_continue())  # tapped again: the focus again
     fill(state)
     state.create_continue()
     assert state.create_step_n == step + 1
@@ -170,7 +171,8 @@ def test_the_reasons_that_were_there_come_first(monkeypatch: pytest.MonkeyPatch)
 
 def test_the_final_check_reads_the_same_rules() -> None:
     state = _image()
-    assert state._form_problem() == state._step_need(1)[0] == module._SCENE_REQUIRED
+    assert state._form_problem() == state._topic_problem() == module._SCENE_REQUIRED
+    assert state._step_need(1) == ("topic", module.CONTEXT_FIELD_ID)
 
 
 def test_brand_and_voice_notices_are_for_the_first_step_of_the_wizard() -> None:
@@ -179,3 +181,66 @@ def test_brand_and_voice_notices_are_for_the_first_step_of_the_wizard() -> None:
     rendered = str(_workspace(CreativeState.readiness))
     flags = rendered[: rendered.index("Completa tu marca (")]
     assert "gen_is_first_view" in flags[flags.rindex("discover") :]
+
+
+@pytest.mark.parametrize("button", ["start_new_piece", "go_create_another", "review_in_drafts"])
+def test_a_new_carousel_keeps_its_three_slides_and_goes_on(button: str) -> None:
+    state = _state("carousel", "carousel", 0)
+    state.carousel_slides = state._three_slides()
+    getattr(state, button)()
+    assert len(state.carousel_slides) == 3
+    state.create_continue()
+    assert state.create_step_n == 2
+
+
+def test_one_tap_asks_one_thing_and_nothing_else_appears_by_itself() -> None:
+    state = _avatar()
+    state.brief_topic = ""
+    state.create_continue()
+    assert state.context_error == module._TOPIC_REQUIRED
+    assert state.own_script_error == ""
+    state.set_brief_topic("a")  # met: the script, also missing, waits for the next tap
+    assert state.create_reason == state.context_error == state.own_script_error == ""
+    state.set_brief_topic("")
+    assert state.create_reason == state.context_error == state.own_script_error == ""
+    state.set_brief_topic("a")
+    state.create_continue()
+    assert state.own_script_error == state.create_reason != ""
+    assert state.context_error == ""
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("clip_reel_blocks", True), ("from_reel_ideas", True), ("reel_wait_phase", "waiting")],
+)
+def test_the_editor_taking_the_context_drops_its_message(
+    name: str, value: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # «Arma tu video» draws the context outside the step once any of these says so
+    def due(self: CreativeState) -> bool:
+        return getattr(self, name) == value
+
+    monkeypatch.setattr(CreativeState, "_clip_idea_in_editor", due)
+    state = _state("clip", "clip", 1)
+    state.create_continue()
+    assert state.step_asked == "topic"
+    setattr(state, name, value)
+    assert state.step_asked == ""
+
+
+def test_usar_mi_foto_asks_what_the_publication_says(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(CreativeState, "_own_photo_in", lambda self: True)
+    state = _image()
+    state.create_continue()
+    assert state.create_reason == state.context_error == module._OWN_PHOTO_TEXT_REQUIRED
+    assert state._form_problem() == module._OWN_PHOTO_TEXT_REQUIRED
+
+
+def test_the_context_field_is_named_by_its_title_and_tied_to_its_error() -> None:
+    from .content_generator import _script_source, _section_topic
+
+    topic = str(_section_topic())
+    assert '"aria-labelledby":"q-context-title"' in topic.replace(" ", "")
+    assert "q-context-field-error" in topic and "aria-invalid" in topic
+    script = str(_script_source())
+    assert "q-own-script-field-error" in script and "aria-invalid" in script

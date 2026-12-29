@@ -3004,6 +3004,9 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   .q-cr-layout:has(.q-cr-say) .q-cr-options > .rt-Card { padding: 8px; }
   .q-cr-layout:has(.q-cr-say) .q-cr-options .rt-Flex { row-gap: 4px; }
   .q-cr-say .rt-Flex.rt-r-gap-4 { gap: 8px; }
+  /* «Siguiente» scrolls to the field it asks for: clear of the sticky head, with room for
+     the reason under it */
+  :is(#q-context-field, #q-own-script-field) { scroll-margin: 148px 0 40px; }
   .q-cr-say .rt-TextAreaRoot:has(#q-context-field) { height: 120px; min-height: 0; }
   /* «Usar mi foto» sits above the title: less room left for the field */
   .q-cr-say:has(.q-cr-own-photo) .rt-TextAreaRoot:has(#q-context-field) { height: 80px; }
@@ -3013,8 +3016,11 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   .q-cr-layout:has(.q-cr-say) .q-cr-flag-row { gap: 2px; }
   #q-cr-view:has(> .q-cr-flag):has(.q-cr-say) { gap: 8px; }
   #q-cr-view:has(> .q-cr-flag) .q-cr-say
-    .rt-Flex:has(> .rt-TextAreaRoot > #q-context-field) > .rt-Flex:first-child { display: contents; }
+    .rt-Flex:has(> .rt-Flex > .rt-TextAreaRoot > #q-context-field) > .rt-Flex:first-child {
+    display: contents;
+  }
   #q-cr-view:has(> .q-cr-flag) .q-cr-say
-    .rt-Flex:has(> .rt-TextAreaRoot > #q-context-field) > .rt-Flex:first-child > .rt-Text { order: 1; }
+    .rt-Flex:has(> .rt-Flex > .rt-TextAreaRoot > #q-context-field) > .rt-Flex:first-child
+    > .rt-Text { order: 1; }
   #q-cr-view:has(> .q-cr-flag) .q-cr-say .rt-TextAreaRoot:has(#q-context-field) { height: 80px; }
 }

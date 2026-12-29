@@ -562,3 +562,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-copy-es, qualify-ux | m-25420979 | success | model=sonnet; design=none; escalated=no; seconds held by other videos, the not-created and too-long avatar texts |
 | 2026-12-28 | programador | qualify-reflex | m-25434909 | success | model=sonnet; design=none; escalated=no; the piece page no longer draws another piece or stays on its skeleton |
 | 2026-12-28 | programador | qualify-dev-env | m-25419927 | success | model=sonnet; design=none; escalated=no; night pass holds one piece at a time, tests strengthened after review |
+| 2026-12-28 | lector | — | m-25434925 | success | model=haiku; design=none; escalated=no; mapped the steps and rules of «Crear» |
+| 2026-12-28 | programador | qualify-reflex | m-25434925 | success | model=sonnet; design=none; escalated=no; two rounds; ran the full offline suite by mistake (zsh glob) |
+| 2026-12-28 | revisor | review-agent | m-25434925 | success | model=opus; design=none; escalated=no; reproduced a carousel dead end and a notice that came back by itself |
+| 2026-12-28 | ux-designer | qualify-ux | m-25434925 | success | model=opus; design=none; escalated=no; found the field covered at 400 px of height, which led to the reason under the field |

@@ -945,7 +945,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
       textarea:focus,
       [contenteditable="true"]:focus
     )
-    :is(.q-bottom-bar, .q-step-slot:not(:has([data-keep="true"]))) {
+    :is(.q-bottom-bar, .q-step-slot) {
     display: none;
   }
 }
@@ -3644,7 +3644,7 @@ label.rt-Text > .rt-Flex:has(> .q-check-tall) { align-items: center; }
       [contenteditable="true"]:focus,
       .q-kit-section--open:focus-within,
       .q-rv-editbar
-    ):not(:has([data-keep="true"]))
+    )
     .q-sidebar ~ .q-work {
     padding-bottom: calc(var(--q-gap) + env(safe-area-inset-bottom, 0px));
   }

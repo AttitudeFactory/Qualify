@@ -233,7 +233,6 @@ def step_foot(
     in_drawer: bool = False,
     class_name: str = "",
     phone_later: tuple[str, Any] | None = None,
-    keep_on_focus: rx.Var[bool] | None = None,
 ) -> rx.Component:
     """The frame's fixed foot. «Atrás» (``on_back``: back one step, keeping what was
     written) is never rendered on step 1. The primary button carries the caller's verb
@@ -260,10 +259,6 @@ def step_foot(
 
     ``class_name="q-step-foot--even"``: on a phone, a foot without «Atrás» keeps the same
     margin on both sides of the main button.
-
-    ``keep_on_focus``: while true, a phone keeps the foot (and its ``reason``) on screen
-    with a text field focused, instead of stepping aside: for a reason that sends the
-    owner to that field (m-25434925).
 
     ``phone_later`` (label, event): on a phone, the step's second action takes the place of
     «Seguir después», which stays on a desktop. The caller's copy of that action in the body
@@ -356,7 +351,6 @@ def step_foot(
             ["q-step-foot", *(["q-step-foot--drawer"] if in_drawer else []), *class_name.split()]
         ),
         width="100%",
-        **({} if keep_on_focus is None else {"custom_attrs": {"data-keep": keep_on_focus}}),
     )
     if in_drawer:
         return island

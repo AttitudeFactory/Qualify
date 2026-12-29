@@ -179,7 +179,7 @@ ESCRITORIO (bajo la cabeza del paso 2, la misma de arriba) ───────
 - **Añadir parte** abre §3c con «Nueva, con tu producto» elegida. El máximo es 6 `[F]`; al llegar, el
   botón dice «Tu video ya tiene 6 partes, el máximo.»
 - **«Siguiente»** no se apaga. Si falta lo que pide el propio paso (el contexto, el guion propio,
-  las fotos de la plantilla), no avanza y dice cuál es junto al botón (m-25434925); lo demás lo dice
+  las fotos de la plantilla), no avanza y dice cuál es junto al botón y bajo el campo (m-25434925); lo demás lo dice
   el paso 5 (`Qualify/creative_state.py`, `_step_need`).
 - **Si alguien habla a cámara** en un Clip, un `callout` **ofrece** el cambio y nunca lo hace solo
   (m-24880680): «En este reel alguien habla a cámara. ¿Quieres que lo diga tu presentador?»

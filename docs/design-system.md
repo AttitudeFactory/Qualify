@@ -531,8 +531,7 @@ reservada (`--q-bottom-bar-h`) y la misma zona segura.
 4. **En el celular (≤ 640 px) la barra inferior de accesos se esconde** mientras el marco está
    montado, y el pie ocupa su lugar. Abajo nunca hay dos islas. Se hace con una clase en
    `.q-ground`, igual que hoy con el teclado (`qualify.css` «Bottom bar»), no con estado de Python.
-   Con el teclado abierto, el pie también se aparta, salvo cuando su motivo es justamente lo que
-   falta escribir en ese campo (`step_foot(keep_on_focus=…)`, m-25434925).
+   Con el teclado abierto, el pie también se aparta.
 5. **En escritorio** el pie se pega al borde inferior del panel (`position: sticky; bottom`), como
    `.q-rv-savebar--editing`. No suma superficies de vidrio (§4.3-6).
 6. **Con un contenedor de 480 px o menos** (un panel lateral o una ventana partida en una pantalla
