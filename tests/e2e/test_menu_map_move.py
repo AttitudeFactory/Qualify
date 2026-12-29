@@ -207,6 +207,35 @@ def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
     assert page.evaluate(_AT) != at
     assert _top_left(start) == placed[0] and _places(tenant) == before
 
+    # The mouse still moves the steps after a finger.
+    _drag(page, start, 0, 40)
+    expect(said).to_have_text(re.compile("^Moviste «"))
+    page.wait_for_timeout(500)
+    after = _top_left(start)
+    assert after[0] == placed[0][0] and after[1] > placed[0][1]
+    before, placed = _places(tenant), (after, placed[1])
+    assert before["inicio"][1] > 0 and set(before) == {"inicio", "productos"}
+
+    # A move that cannot be stored goes back and says so: the menu is out of reach meanwhile.
+    [(live,)] = _rows(tenant, "SELECT published_version_id FROM whatsapp_menus")
+    _rows(
+        tenant,
+        "UPDATE whatsapp_menus SET archived_at = now(), published_version_id = NULL RETURNING id",
+    )
+    try:
+        _drag(page, start, 0, 40)
+        failed = page.get_by_text("No pudimos guardar el orden del mapa. Tu menú no cambió.")
+        expect(failed).to_be_visible()
+        page.wait_for_timeout(500)
+        assert _top_left(start) == placed[0]
+    finally:
+        _rows(
+            tenant,
+            "UPDATE whatsapp_menus SET archived_at = NULL,"
+            f" published_version_id = '{live}' RETURNING id",
+        )
+    assert _places(tenant) == before
+
     # Order automatically, and undo.
     tidy.click()
     expect(page.get_by_text("Ordenamos tu mapa. Tu menú no cambió.")).to_be_visible()

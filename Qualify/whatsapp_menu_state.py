@@ -1404,12 +1404,14 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
     def _show_detail(self, detail: MenuDetail, *, load_form: bool) -> None:
         if load_form:
             self.pick_pending = ""  # the editor now holds the menu the select shows
+            # Read before the last move of this menu was stored: what is in memory is newer.
+            if detail.summary.menu_id != self.menu.menu_id or detail.read_at >= self._map_written:
+                self._map_places = dict(detail.positions)
         self.menu = detail.summary
         self.versions = detail.versions
         self._payloads = detail.payloads
         self._absorb_detail(detail)
         if load_form:
-            self._map_places = dict(detail.positions)
             newest = detail.versions[0].version_id if detail.versions else ""
             self._load_definition(detail.latest, newest)
 

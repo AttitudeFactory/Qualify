@@ -43,7 +43,7 @@ import {
 // `?inline`: the styles travel in this same file, so there is one download that can fail, not two.
 import libraryCss from "@xyflow/react/dist/style.css?inline";
 import mapCss from "./menu_map_canvas.css?inline";
-import { draw, fits, inLane, settle } from "./menu_map_moves.mjs";
+import { draw, fits, inLane, placed, settle } from "./menu_map_moves.mjs";
 
 // The measures of `menu_map_layout.py`; a test compares them.
 const STEP_W = 240;
@@ -486,7 +486,7 @@ function MenuMapView({
   const [finger, setFinger] = useState(false); // a finger moves the map, never a step
   const [said, say] = useState("");
   const lastMove = useRef(0);
-  const tidying = useRef(false);
+  const tidying = useRef(0); // the number of the «Ordenar automáticamente» not answered yet
   const zooming = useKeyPress(CTRL);
 
   const texts = useMemo(() => ({ ...sent, ...patch }), [sent, patch]);
@@ -495,10 +495,7 @@ function MenuMapView({
   // Three pictures: the automatic one, with the places a person chose, and with the step that is
   // being moved. While it moves the others stay still: they make room when it is dropped.
   const answered = moves?.answered ?? 0;
-  const moved = useMemo(
-    () => Object.assign({}, moves?.at, ...pending.filter((m) => m.n > answered).map((m) => m.at)),
-    [moves, pending],
-  );
+  const moved = useMemo(() => placed(moves, pending), [moves, pending]);
   const kept = useMemo(() => settle(automatic, moved), [automatic, moved]);
   const still = useMemo(() => draw(automatic, kept), [automatic, kept]);
   const picture = useMemo(
@@ -507,6 +504,8 @@ function MenuMapView({
   );
   const arranged = !down && automatic.steps.some((s) => Object.hasOwn(moved, s.id));
   useEffect(() => setPending((all) => all.filter((m) => m.n > answered)), [answered]);
+  // A step removed under the mouse: React Flow never says that the drag ended.
+  useEffect(() => setLift((up) => (up && kept.has(up.id) ? up : null)), [kept]);
   const steps = useMemo(() => new Map(picture.steps.map((s) => [s.id, s])), [picture]);
   const places = useMemo(
     () => new Map([...picture.entries, ...picture.steps].map((p) => [p.id, p])),
@@ -563,6 +562,7 @@ function MenuMapView({
     else if (stuck !== lift.stuck) say(stuck ? NO_ROOM : "Aquí sí cabe");
     setLift({ id, ...place, stuck, keys });
   };
+  const nextTurn = () => (lastMove.current = Math.max(lastMove.current, answered) + 1);
   // One message per release, with every step that moved: today, always one.
   const drop = (id, place) => {
     setLift(null);
@@ -573,8 +573,7 @@ function MenuMapView({
     else if (!fits(automatic, kept, id, place)) say(`${NO_ROOM}. «${title}» volvió a su lugar`);
     else {
       const at = { [id]: [place.x, place.y] };
-      const n = Math.max(lastMove.current, answered) + 1;
-      lastMove.current = n;
+      const n = nextTurn();
       setPending((all) => [...all, { n, at }]);
       onMove?.(at, n, moves?.menu ?? "");
       say(`Moviste «${title}»`);
@@ -589,25 +588,26 @@ function MenuMapView({
       ArrowDown: [0, PUSH],
       ArrowUp: [0, -PUSH],
     }[key];
-    const from = lift ?? kept.get(id);
+    const from = lift?.id === id ? lift : kept.get(id);
     const place = inLane(from.x + dx, from.y + dy);
     raise(id, place, true);
     reveal({ ...steps.get(id), x: place.x, y: place.y + still.lanes[steps.get(id).lane].y }, 0);
   };
   const letGo = () => lift?.keys && drop(lift.id, inLane(lift.x, lift.y));
   const tidy = () => {
-    tidying.current = true;
-    onTidy?.();
+    tidying.current = nextTurn();
+    onTidy?.(tidying.current);
   };
   // The button leaves with the last moved step: the focus it had goes to the map.
   useEffect(() => {
-    if (!arranged && tidying.current && document.activeElement === document.body) {
+    if (!tidying.current || answered < tidying.current) return;
+    tidying.current = 0;
+    if (!arranged && document.activeElement === document.body) {
       // From very far the tab stop is a group, and the steps are hidden.
       const stops = box.current?.querySelectorAll(".qm-canvas [tabindex='0']") ?? [];
       stops.forEach((stop) => stop.focus({ preventScroll: true }));
     }
-    tidying.current = false;
-  }, [arranged]);
+  }, [answered]);
 
   const onNodeClick = (event, node) => {
     if (node.type === "entry") onEntry?.(node.id);

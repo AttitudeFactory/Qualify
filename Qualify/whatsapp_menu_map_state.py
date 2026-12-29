@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Any, Final
 from uuid import UUID
 
@@ -24,6 +25,7 @@ from .whatsapp_menu_provider import (
     InvalidStepPositions,
     MenuNotFound,
     clear_step_positions,
+    restore_step_positions,
     save_step_positions,
 )
 from .whatsapp_menu_route import MenuRoute
@@ -85,6 +87,7 @@ class MenuMapView(rx.State, mixin=True):
     #: move answered, in one var so that the browser gets both at once.
     map_moves: dict[str, Any] = {}
     _map_places: dict[str, tuple[int, int]] = {}  # of the open menu; it may name lost steps
+    _map_written: float = 0.0  # when this session last stored some, as `MenuDetail.read_at`
     _map_tidied: tuple[Any, ...] = ()  # (serial, menu id, places) of the last «Ordenar»
     map_key: int = 0  # new when the editor holds another menu or version
     _map_shape: Any = None
@@ -157,6 +160,10 @@ class MenuMapView(rx.State, mixin=True):
         self.map_picture, self.map_texts, self.map_patch = {}, {}, {}
         self.map_moves = {}
 
+    def _places_stored(self, places: dict[str, tuple[int, int]]) -> None:
+        self._map_places = places
+        self._map_written = time.time()
+
     def _send_places(self, answered: int = 0) -> None:
         answered = max(answered, self.map_moves.get("answered", 0))
         at = {step: list(place) for step, place in self._map_places.items()}
@@ -168,7 +175,7 @@ class MenuMapView(rx.State, mixin=True):
         """Where the places of the open menu are written, or None when they cannot be."""
         _tenant, tenant_id, _email = await self._session()
         scope = self._scope_value()
-        if menu_map_mode() == "off" or tenant_id is None or scope is None:
+        if menu_map_mode() == "off" or tenant_id is None or scope is None or not self.has_menu:
             return None
         return tenant_id, scope, UUID(self.menu.menu_id)
 
@@ -307,9 +314,8 @@ class MenuMapView(rx.State, mixin=True):
     @rx.event
     async def map_move(self, moves: dict[str, Any], turn: int, menu_id: str) -> Any:
         """Steps dropped on the map: one message with all of them. Refused or failed, the
-        places on screen go back to the stored ones."""
-        if not self.map_shown:
-            return None
+        places on screen go back to the stored ones. Answered always, also when this session was
+        lost and holds no map: the browser would go on showing a move nobody stored."""
         store = await self._map_store()
         ids = {n.node_id.strip() for n in self.nodes}
         stored: dict[str, tuple[int, int]] | None = None
@@ -318,56 +324,56 @@ class MenuMapView(rx.State, mixin=True):
                 stored = await asyncio.to_thread(save_step_positions, *store, moves, ids)
             except _STORE_ERRORS as exc:
                 logger.error("whatsapp menu step positions failed: %s", type(exc).__name__)
-        self._map_places = {**self._map_places, **(stored or {})}
+        if stored:
+            self._places_stored({**self._map_places, **stored})
+            self._log_map("map_step_moved")
         self._send_places(turn if type(turn) is int else 0)
         # A step removed meanwhile is not a failure; one of the draft that was not stored is.
         if stored is None or any(step in ids and step not in stored for step in moves):
             return rx.toast.error(ORDER_FAILED)
-        self._log_map("map_step_moved")
         return None
 
     @rx.event
-    async def map_tidy(self) -> Any:
-        """«Ordenar automáticamente»."""
-        if not self.map_shown:
-            return None
-        store = await self._map_store()
-        if store is None:
-            return rx.toast.error(ORDER_FAILED)
-        try:
-            before = await asyncio.to_thread(clear_step_positions, *store)
-        except _STORE_ERRORS as exc:
-            logger.error("whatsapp menu step positions failed: %s", type(exc).__name__)
+    async def map_tidy(self, turn: int) -> Any:
+        """«Ordenar automáticamente». `turn` is numbered with the moves, and always answered."""
+        turn = turn if type(turn) is int else 0
+        store = await self._map_store() if self.map_shown else None
+        before: dict[str, tuple[int, int]] | None = None
+        if store:
+            try:
+                before = await asyncio.to_thread(clear_step_positions, *store)
+            except _STORE_ERRORS as exc:
+                logger.error("whatsapp menu step positions failed: %s", type(exc).__name__)
+        if before is None:
+            self._send_places(turn)
             return rx.toast.error(ORDER_FAILED)
         serial = self._map_tidied[0] + 1 if self._map_tidied else 1
         self._map_tidied = (serial, self.menu.menu_id, before)
-        self._map_places = {}
-        self._send_places()
+        self._places_stored({})
+        self._send_places(turn)
         self._log_map("map_tidied")
         undo = {"label": UNDO_LABEL, "on_click": type(self).map_untidy(serial)}
         return rx.toast.info(TIDIED, duration=_TIDY_UNDO_MS, **({"action": undo} if before else {}))
 
     @rx.event
     async def map_untidy(self, serial: int) -> Any:
-        """Its «Deshacer»: what was forgotten, except the steps moved since."""
+        """Its «Deshacer»: what was forgotten, except the steps placed since, here or in another
+        tab. A step the draft lost gets its place back too: undoing the draft may return it."""
         if not self._map_tidied or self._map_tidied[0] != serial:
             return None
         _serial, menu_id, before = self._map_tidied
-        here = menu_id == self.menu.menu_id  # or another menu was opened since
-        since = self._map_places if here else {}
-        places = {step: at for step, at in before.items() if step not in since}
         store = await self._map_store()
         if store is None:
             return rx.toast.error(ORDER_FAILED)
         try:
             stored = await asyncio.to_thread(
-                save_step_positions, *store[:2], UUID(menu_id), places, set(places)
+                restore_step_positions, *store[:2], UUID(menu_id), before
             )
         except _STORE_ERRORS as exc:
             logger.error("whatsapp menu step positions failed: %s", type(exc).__name__)
             return rx.toast.error(ORDER_FAILED)
-        if here:
-            self._map_places = {**self._map_places, **stored}
+        if menu_id == self.menu.menu_id:  # or another menu was opened since
+            self._places_stored(stored)
             if self.map_shown:
                 self._send_places()
         return None

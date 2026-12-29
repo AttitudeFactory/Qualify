@@ -26,6 +26,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.tenancy.models import Tenant, User
 from qualify_api.whatsapp.menus import (
+    MAX_STEP_POSITIONS,
     InvalidStepPositions,
     MenuNotFound,
     MenuRecord,
@@ -152,6 +153,24 @@ def test_clear_returns_what_undo_saves_back() -> None:
     assert _read(menu) == placed
 
 
+def test_undo_never_replaces_a_place_chosen_since_and_returns_what_is_stored(
+    owner: Engine,
+) -> None:
+    menu = _menu()
+    here = {"tenant_id": menu.tenant_id, "menu_id": menu.id}
+    _save(menu, {"a": (1, 2), "b": (3, 4)})
+    removed = repo.clear_step_positions(**here)
+    _save(menu, {"b": (70, 80), "c": (5, 6)})  # another tab, before «Deshacer»
+    now = {"a": (1, 2), "b": (70, 80), "c": (5, 6)}
+    assert repo.restore_step_positions(**here, positions=removed) == now
+    assert _read(menu) == now
+    assert repo.restore_step_positions(**here, positions={}) == now
+    # The limit is of one save: old steps pile up in the table, and undo gives them all back.
+    many = {f"s{n}": (n, n) for n in range(MAX_STEP_POSITIONS + 1)}
+    assert repo.restore_step_positions(**here, positions=many) == {**many, **now}
+    assert _rows(owner, menu.id) == len(many) + 3
+
+
 def test_positions_never_change_the_menu_its_versions_or_what_customers_get(owner: Engine) -> None:
     menu = _menu()
     here = {"tenant_id": menu.tenant_id, "menu_id": menu.id}
@@ -193,6 +212,8 @@ def test_another_business_neither_sees_nor_touches_them(owner: Engine) -> None:
         repo.save_step_positions(**foreign, positions={"a": (9, 9)}, step_ids=STEPS)
     with pytest.raises(MenuNotFound):
         repo.clear_step_positions(**foreign)
+    with pytest.raises(MenuNotFound):
+        repo.restore_step_positions(**foreign, positions={"a": (9, 9)})
     # RLS itself, below the repository.
     with tenant_session(other.tenant_id) as session:
         assert session.execute(text(f"SELECT count(*) FROM {TABLE}")).scalar_one() == 0

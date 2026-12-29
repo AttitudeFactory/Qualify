@@ -41,14 +41,13 @@ def map_picture(shape: MapShape, direction: Direction = "LR") -> dict[str, Any]:
     return json.loads(json.dumps(menu_map_vm.map_picture(shape, direction)))
 
 
-def _run(*cases: dict[str, Any]) -> list[dict[str, Any]]:
+def _node(script: str) -> Any:
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node is unavailable")
-    script = _RUN.replace("MODULE", json.dumps(MODULE.as_uri()))
     result = subprocess.run(
         [node, "--input-type=module", "-"],
-        input=script.replace("CASES", json.dumps(list(cases))),
+        input=script,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -56,6 +55,11 @@ def _run(*cases: dict[str, Any]) -> list[dict[str, Any]]:
     )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
+
+
+def _run(*cases: dict[str, Any]) -> list[dict[str, Any]]:
+    script = _RUN.replace("MODULE", json.dumps(MODULE.as_uri()))
+    return _node(script.replace("CASES", json.dumps(list(cases))))
 
 
 def _shape() -> MapShape:
@@ -123,6 +127,23 @@ def test_nothing_moved_is_the_automatic_picture() -> None:
     )
     assert lost["drawn"] == picture and lost["untouched"]
     assert tall["drawn"] == phone  # the phone keeps its own order
+
+
+def test_a_step_goes_back_when_its_move_is_answered_and_was_not_stored() -> None:
+    pending = [{"n": 2, "at": {"b": [900, 700]}}, {"n": 3, "at": {"c": [28, 500]}}]
+    kept = {"b": [600, 60]}
+    cases = [
+        ({"at": kept, "answered": 1}, {"b": [900, 700], "c": [28, 500]}),  # both on their way
+        ({"at": kept, "answered": 2}, {"b": [600, 60], "c": [28, 500]}),  # b was refused
+        ({"at": {}, "answered": 3}, {}),  # a session that was lost
+        (None, {"b": [900, 700], "c": [28, 500]}),  # before the first answer
+    ]
+    script = (
+        f"const {{ placed }} = await import({json.dumps(MODULE.as_uri())});"
+        f"console.log(JSON.stringify({json.dumps([moves for moves, _ in cases])}"
+        f".map((moves) => placed(moves, {json.dumps(pending)}))));"
+    )
+    assert _node(script) == [there for _, there in cases]
 
 
 def test_a_moved_step_takes_its_lines_and_its_lane_with_it() -> None:

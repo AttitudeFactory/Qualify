@@ -64,7 +64,7 @@ from pydantic import ValidationError
 from qualify_shared.db.session import tenant_session
 from qualify_shared.db.webhook import webhook_worker_session
 from sqlalchemy import Select, delete, func, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.orm import Session
 
 from qualify_api.tenancy.acting import require_acting_member
@@ -248,6 +248,10 @@ class MenuRepository(Protocol):
         menu_id: UUID,
         positions: Mapping[str, tuple[int, int]],
         step_ids: Collection[str],
+    ) -> StepPositions: ...
+
+    def restore_step_positions(
+        self, *, tenant_id: UUID, menu_id: UUID, positions: Mapping[str, tuple[int, int]]
     ) -> StepPositions: ...
 
     def clear_step_positions(self, *, tenant_id: UUID, menu_id: UUID) -> StepPositions: ...
@@ -453,6 +457,13 @@ class MemoryMenuRepository:
         self._positions.setdefault(menu_id, {}).update(accepted)
         return accepted
 
+    def restore_step_positions(
+        self, *, tenant_id: UUID, menu_id: UUID, positions: Mapping[str, tuple[int, int]]
+    ) -> StepPositions:
+        self._require(tenant_id, menu_id)
+        self._positions[menu_id] = {**positions, **self._positions.get(menu_id, {})}
+        return dict(self._positions[menu_id])
+
     def clear_step_positions(self, *, tenant_id: UUID, menu_id: UUID) -> StepPositions:
         self._require(tenant_id, menu_id)
         return self._positions.pop(menu_id, {})
@@ -503,6 +514,29 @@ def _hold_live_menu(session: Session, menu_id: UUID) -> None:
     held = _live_menu(menu_id).with_for_update(read=True, key_share=True)
     if session.scalars(held).one_or_none() is None:
         raise MenuNotFound(str(menu_id))
+
+
+def _stored_positions(session: Session, menu_id: UUID) -> StepPositions:
+    rows = session.execute(
+        select(
+            WhatsAppMenuStepPosition.step_id,
+            WhatsAppMenuStepPosition.x,
+            WhatsAppMenuStepPosition.y,
+        ).where(WhatsAppMenuStepPosition.menu_id == menu_id)
+    )
+    return {step_id: (x, y) for step_id, x, y in rows}
+
+
+def _insert_positions(
+    tenant_id: UUID, menu_id: UUID, positions: Mapping[str, tuple[int, int]]
+) -> Insert:
+    # Sorted: two tabs saving the same steps never lock them in opposite order.
+    return insert(WhatsAppMenuStepPosition).values(
+        [
+            {"menu_id": menu_id, "step_id": step_id, "tenant_id": tenant_id, "x": x, "y": y}
+            for step_id, (x, y) in sorted(positions.items())
+        ]
+    )
 
 
 def _version_record(row: WhatsAppMenuVersion) -> MenuVersionRecord:
@@ -766,14 +800,7 @@ class PostgresMenuRepository:
         with tenant_session(tenant_id) as session:
             if session.scalars(_live_menu(menu_id)).one_or_none() is None:
                 raise MenuNotFound(str(menu_id))
-            rows = session.execute(
-                select(
-                    WhatsAppMenuStepPosition.step_id,
-                    WhatsAppMenuStepPosition.x,
-                    WhatsAppMenuStepPosition.y,
-                ).where(WhatsAppMenuStepPosition.menu_id == menu_id)
-            )
-            return {step_id: (x, y) for step_id, x, y in rows}
+            return _stored_positions(session, menu_id)
 
     def save_step_positions(
         self,
@@ -791,13 +818,7 @@ class PostgresMenuRepository:
             _hold_live_menu(session, menu_id)
             if not accepted:
                 return {}
-            statement = insert(WhatsAppMenuStepPosition).values(
-                # Sorted: two tabs saving the same steps never lock them in opposite order.
-                [
-                    {"menu_id": menu_id, "step_id": step_id, "tenant_id": tenant_id, "x": x, "y": y}
-                    for step_id, (x, y) in sorted(accepted.items())
-                ]
-            )
+            statement = _insert_positions(tenant_id, menu_id, accepted)
             session.execute(
                 statement.on_conflict_do_update(
                     index_elements=["menu_id", "step_id"],
@@ -810,9 +831,25 @@ class PostgresMenuRepository:
             )
         return accepted
 
+    def restore_step_positions(
+        self, *, tenant_id: UUID, menu_id: UUID, positions: Mapping[str, tuple[int, int]]
+    ) -> StepPositions:
+        """«Deshacer» of «Ordenar automáticamente»: put back what `clear_step_positions`
+        returned, except the steps placed since, here or in another tab. Returns every position
+        of the menu. They were rows of this menu, so the limit of one save does not apply."""
+        with tenant_session(tenant_id) as session:
+            _hold_live_menu(session, menu_id)
+            if positions:
+                session.execute(
+                    _insert_positions(tenant_id, menu_id, positions).on_conflict_do_nothing(
+                        index_elements=["menu_id", "step_id"]
+                    )
+                )
+            return _stored_positions(session, menu_id)
+
     def clear_step_positions(self, *, tenant_id: UUID, menu_id: UUID) -> StepPositions:
         """«Ordenar automáticamente»: forget every position of the menu and return them, so
-        «Deshacer» can hand them back to `save_step_positions`."""
+        «Deshacer» can hand them back to `restore_step_positions`."""
         with tenant_session(tenant_id) as session:
             _hold_live_menu(session, menu_id)
             rows = session.execute(

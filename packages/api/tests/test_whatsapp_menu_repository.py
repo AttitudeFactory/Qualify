@@ -301,8 +301,11 @@ def test_step_positions_are_saved_by_batch_and_cleared_with_what_undo_needs(
 
     removed = repo.clear_step_positions(**here)
     assert repo.step_positions(**here) == {}
-    repo.save_step_positions(**here, positions=removed, step_ids=steps)
-    assert repo.step_positions(**here) == {"hi": (-5, 0), "bye": (3, 4)}
+    repo.save_step_positions(**here, positions={"hi": (7, 7)}, step_ids=steps)  # another tab
+    # What was placed since stays, and undo says what there is.
+    now = {"hi": (7, 7), "bye": (3, 4)}
+    assert repo.restore_step_positions(**here, positions=removed) == now
+    assert repo.step_positions(**here) == now
     assert repo.get_menu(**here) == menu
 
     repo.archive_menu(**here)
@@ -359,3 +362,5 @@ def test_positions_of_an_unknown_or_foreign_menu_are_refused(repo: MemoryMenuRep
             repo.save_step_positions(**where, positions={}, step_ids=set())
         with pytest.raises(MenuNotFound):
             repo.clear_step_positions(**where)
+        with pytest.raises(MenuNotFound):
+            repo.restore_step_positions(**where, positions={"a": (1, 1)})

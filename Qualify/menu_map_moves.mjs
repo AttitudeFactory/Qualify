@@ -18,6 +18,15 @@ const NONE = [];
 const within = (n, least) => Math.min(MOST, Math.max(least, Math.round(n)));
 export const inLane = (x, y) => ({ x: within(x, SIDE), y: within(y, LANE_TOP) });
 
+// What the server keeps, with the moves it has not answered yet on top. An answer without the
+// move is how a step goes back.
+export const placed = (moves, pending) =>
+  Object.assign(
+    {},
+    moves?.at,
+    ...pending.filter((m) => m.n > (moves?.answered ?? 0)).map((m) => m.at),
+  );
+
 const boxOf = (step, { x, y }) => ({ id: step.id, lane: step.lane, x, y, h: step.h + NOTICE_H });
 const clash = (a, b) =>
   a.lane === b.lane &&

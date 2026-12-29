@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
@@ -433,6 +434,7 @@ class MenuDetail:
     saved_version: int = 0
     #: Where a person put each step on the map (m-25434838): of the menu, not of a version.
     positions: StepPositions = field(default_factory=dict)
+    read_at: float = 0.0  # just before the read: a move stored since is newer than `positions`
 
 
 def _positions(repo: MenuRepository, tenant_id: UUID, menu_id: UUID) -> StepPositions:
@@ -449,6 +451,7 @@ def _positions(repo: MenuRepository, tenant_id: UUID, menu_id: UUID) -> StepPosi
 def menu_detail(
     tenant_id: UUID, scope: NumberScope, menu_id: UUID, *, repo: MenuRepository | None = None
 ) -> MenuDetail:
+    read_at = time.time()
     repo = repo or default_repository()
     menu = _owned_menu(repo, tenant_id, scope, menu_id)
     versions = repo.list_versions(tenant_id=tenant_id, menu_id=menu_id)
@@ -460,6 +463,7 @@ def menu_detail(
         payloads={str(v.id): v.definition.model_dump(mode="json") for v in versions},
         card=_card_input(menu, versions),
         positions=_positions(repo, tenant_id, menu_id),
+        read_at=read_at,
     )
 
 
@@ -478,6 +482,20 @@ def save_step_positions(
     return repo.save_step_positions(
         tenant_id=tenant_id, menu_id=menu_id, positions=positions, step_ids=step_ids
     )
+
+
+def restore_step_positions(
+    tenant_id: UUID,
+    scope: NumberScope,
+    menu_id: UUID,
+    positions: Mapping[str, tuple[int, int]],
+    *,
+    repo: MenuRepository | None = None,
+) -> StepPositions:
+    """Its «Deshacer»: every position of the menu once those not placed since are back."""
+    repo = repo or default_repository()
+    _owned_menu(repo, tenant_id, scope, menu_id)
+    return repo.restore_step_positions(tenant_id=tenant_id, menu_id=menu_id, positions=positions)
 
 
 def clear_step_positions(
@@ -924,6 +942,7 @@ __all__ = [
     "preview_catalog",
     "propose_whole_menu",
     "publish_version",
+    "restore_step_positions",
     "save_step_positions",
     "save_version",
     "set_paused",
