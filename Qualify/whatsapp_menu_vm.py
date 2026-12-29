@@ -1968,6 +1968,10 @@ def remove_confirm_text(label: str) -> str:
     return f"¿Quitar «{label}»? Tus clientes ya no la verán. Puedes volver a agregarla."
 
 
+#: m-25434821: «Deshacer» of the editor (the button and Ctrl/Cmd+Z).
+UNDO_LABEL: Final = "Deshacer"
+UNDONE: Final = "Deshicimos tu último cambio."
+
 #: m-24955644: step 2's help, above the list.
 ANSWERS_DRAG_HELP: Final = (
     "Arrastra para cambiar el orden. Las dos primeras salen como botones; el resto, en "

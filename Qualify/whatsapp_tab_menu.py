@@ -217,6 +217,7 @@ from .whatsapp_menu_vm import (
     TEMPLATE_EMPTY,
     TEMPLATE_FAST_FOOD,
     TEMPLATE_TELL,
+    UNDO_LABEL,
     UNSAVED_TAG,
     USE_THEIRS_HINT,
     AnswerVM,
@@ -267,6 +268,25 @@ _UNDER_HEADER = f"calc({T.SCROLL_MARGIN_TOP} + 1rem)"
 
 #: The rows' pointer script (`ui.asset_script`, guarded against running twice).
 _RANK_DRAG_JS = asset_script("rank-drag.js")
+
+#: m-25434821: Ctrl/Cmd+Z presses this hidden button, in the list and the guided view.
+UNDO_KEY_ID = "q-menu-undo-key"
+# In a text field the browser's own undo rules; behind a dialog or a menu, nothing.
+_UNDO_KEY_ARM = (
+    "if (window.__qMenuUndo) { document.removeEventListener('keydown', window.__qMenuUndo); } "
+    "window.__qMenuUndo = function (e) { "
+    "if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.defaultPrevented) return; "
+    "if (String(e.key).toLowerCase() !== 'z') return; "
+    "var t = e.target; "
+    "if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return; "
+    "if (document.querySelector('[role=dialog],[role=alertdialog],[role=menu]')) return; "
+    f"var b = document.getElementById('{UNDO_KEY_ID}'); "
+    "if (b) { e.preventDefault(); b.click(); } }; "
+    "document.addEventListener('keydown', window.__qMenuUndo);"
+)
+_UNDO_KEY_DISARM = (
+    "if (window.__qMenuUndo) { document.removeEventListener('keydown', window.__qMenuUndo); }"
+)
 
 
 #: Where «keep mine» and «use theirs» leave the focus: below the sticky header.
@@ -2081,10 +2101,32 @@ def _step_detail() -> rx.Component:
     )
 
 
+def _undo_key() -> rx.Component:
+    return rx.box(
+        rx.el.button(id=UNDO_KEY_ID, type="button", on_click=S.undo_change(0)),
+        display="none",
+        on_mount=rx.call_script(_UNDO_KEY_ARM),
+        on_unmount=rx.call_script(_UNDO_KEY_DISARM),
+    )
+
+
+def _undo_button() -> rx.Component:
+    return rx.button(
+        rx.icon("undo-2", size=T.ICON_SM),
+        UNDO_LABEL,
+        on_click=S.undo_change(0),
+        disabled=~S.can_undo | S.saving | S.publishing,
+        variant="soft",
+        size="3",
+        min_height=TARGET_MIN,
+        **T.tone_scheme("neutral"),
+    )
+
+
 def _steps_card() -> rx.Component:
     return card(
         rx.vstack(
-            _section_title("Pasos", _add_step_menu()),
+            _section_title("Pasos", _undo_button(), _add_step_menu()),
             rx.text(
                 "Cada paso es un mensaje: texto, botones, una lista, el catálogo, el resumen "
                 "del pedido, una pregunta, un formulario de pedido o pasar a una persona. "
@@ -4259,6 +4301,7 @@ def menu_tab() -> rx.Component:
         ),
         _banner(S.banner, S.banner_tone),
         _save_conflict(),
+        rx.cond(ready & S.has_menu, _undo_key(), rx.fragment()),
         # A failed read shows its error where the menus go; menus already read stay.
         rx.cond(
             S.load_error != "",
