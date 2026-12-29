@@ -120,6 +120,7 @@ from .ui import (
     tone_badge,
 )
 from .ui import tokens as T
+from .ui.window_focus import chat_heading, opens_chat
 
 
 def _connection_item(conn: InboxConnectionVM) -> rx.Component:
@@ -801,6 +802,7 @@ def _reel_summary_card(reel: ReelSummaryVM) -> rx.Component:
             rx.button(
                 "Ver comentarios",
                 on_click=lambda: InboxState.select_reel(reel.thread_id),
+                custom_attrs=opens_chat(reel.thread_id),
                 size="2",
                 variant="surface",
             ),
@@ -901,6 +903,13 @@ def _reel_detail_header() -> rx.Component:
                         rx.cond(reel.caption != "", reel.caption, "Sin texto"),
                         size="3",
                         weight="medium",
+                        # takes the focus when the owner opens it (m-25434920)
+                        tab_index=-1,
+                        role="heading",
+                        custom_attrs={
+                            "aria-level": "3",
+                            **chat_heading(InboxState.selected_thread_id),
+                        },
                     ),
                     rx.hstack(
                         _format_badge(reel),
