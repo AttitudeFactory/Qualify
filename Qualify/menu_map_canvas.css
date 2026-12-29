@@ -60,6 +60,8 @@
 .qm .qm-port{width:var(--q-map-port);height:var(--q-map-port);min-width:0;min-height:0;border:2px solid var(--q-map-edge);border-radius:50%;background:var(--q-map-node-bg)}
 .qm .qm-port.react-flow__handle-left{left:-6px;top:21px;transform:none}
 .qm .qm-port.react-flow__handle-right{right:-6px;top:10px;transform:none}
+/* An entry has one, at the height of the ports in: React Flow measures it for the lines to moved steps. */
+.qm .qm-entry .qm-port.react-flow__handle-right{top:21px}
 .qm .qm-port.is-off{opacity:0}
 /* Top to bottom, every option leaves from the foot of the card. */
 .qm-row:has(.react-flow__handle-bottom){position:static}

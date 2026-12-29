@@ -3,6 +3,7 @@ client's customers get must be the same before and after."""
 
 import re
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -12,7 +13,16 @@ pytest.importorskip("playwright")
 from playwright.sync_api import Locator, Page  # noqa: E402
 
 from .conftest import FAKE_ENV, expect  # noqa: E402
-from .test_menu_map import _AT, _CARD, _canvas, _errors, _looks_right, _shot, _Socket  # noqa: E402
+from .test_menu_map import (  # noqa: E402
+    _AT,
+    _CARD,
+    _canvas,
+    _errors,
+    _log_in,
+    _looks_right,
+    _shot,
+    _Socket,
+)
 from .test_menu_order_form_upgrade import _seed  # noqa: E402
 
 FAKE_ENV["QUALIFY_MENU_MAP"] = "view"
@@ -89,6 +99,15 @@ def _touch(page: Page, at: tuple[float, float], to: tuple[float, float]) -> None
     send("touchEnd")
 
 
+def _stored(page: Page, tenant: uuid.UUID, done: Callable[[dict], bool]) -> dict:
+    """The places once the server has stored the move; a slow machine takes its time."""
+    for _ in range(50):
+        if done(places := _places(tenant)):
+            return places
+        page.wait_for_timeout(200)
+    raise AssertionError(f"never stored: {places}")
+
+
 def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
     page = chats_page
     tenant = page._qualify_e2e_tenant_id
@@ -98,7 +117,7 @@ def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
     base = re.match(r"https?://[^/]+", page.url)[0]
     errors = _errors(page)
     socket = _Socket(page)
-    page.set_viewport_size({"width": 1440, "height": 900})
+    page.set_viewport_size({"width": 1760, "height": 1000})  # both steps in sight
     page.goto(f"{base}/chats/ajustes/whatsapp")
     page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
     page.get_by_role("radio", name="Mapa", exact=True).click()
@@ -132,7 +151,7 @@ def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
     expect(products.locator(".qm-step.is-selected")).to_have_count(1)
     first = _top_left(start)
     assert first[0] == automatic[0][0] and first[1] > automatic[0][1] + 60
-    assert list(_places(tenant)) == ["inicio"]
+    _stored(page, tenant, lambda p: list(p) == ["inicio"])
     expect(tidy).to_be_visible()
     _looks_right(page)
 
@@ -158,7 +177,7 @@ def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
         page.keyboard.up("Shift")
 
     sent, _got = socket.of(page, push)
-    before = _places(tenant)
+    before = _stored(page, tenant, lambda p: set(p) == {"inicio", "productos"})
     page.keyboard.down("Shift")
     page.keyboard.press("ArrowUp")
     page.keyboard.press("Escape")
@@ -166,17 +185,23 @@ def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
     page.wait_for_timeout(500)
     assert _places(tenant) == before
     assert len([m for m in sent if "map_move" in m]) == 1 and len(sent) == 1, sent
-    assert set(before) == {"inicio", "productos"}
     assert _top_left(products) == (automatic[1][0] + 40, automatic[1][1])
     assert page.evaluate("document.activeElement.dataset.id") == "productos"
     _looks_right(page)
     _shot(page, "movido")
-    page.set_viewport_size({"width": 1440, "height": 900})
+    page.set_viewport_size({"width": 1760, "height": 1000})
 
     # A reload keeps them, also in a tab the server does not know.
     placed = _top_left(start), _top_left(products)
     page.evaluate("sessionStorage.clear()")
+    # From here on a computer with a touch screen: without one the map listens to no finger.
+    page.context.new_cdp_session(page).send(
+        "Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5}
+    )
     page.reload()
+    _log_in(page)
+    page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
+    page.get_by_role("radio", name="Mapa", exact=True).click()
     _canvas(page)
     assert (_top_left(start), _top_left(products)) == placed
     canvas.evaluate("e => e.scrollIntoView({block: 'center'})")
@@ -213,8 +238,9 @@ def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
     page.wait_for_timeout(500)
     after = _top_left(start)
     assert after[0] == placed[0][0] and after[1] > placed[0][1]
-    before, placed = _places(tenant), (after, placed[1])
-    assert before["inicio"][1] > 0 and set(before) == {"inicio", "productos"}
+    was, placed = before, (after, placed[1])
+    before = _stored(page, tenant, lambda p: p["inicio"][1] > was["inicio"][1])
+    assert before["productos"] == was["productos"]
 
     # A move that cannot be stored goes back and says so: the menu is out of reach meanwhile.
     [(live,)] = _rows(tenant, "SELECT published_version_id FROM whatsapp_menus")
@@ -253,5 +279,26 @@ def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
     start.click()
     page.locator(".qm-edit").click()
     expect(page.locator("#whatsapp-menu-step-panel")).to_be_visible()
+
+    # A step that goes while the mouse holds it: nothing is sent, and the others still move.
+    page.get_by_role("button", name="Agregar paso").click()
+    page.get_by_role("menuitem", name="Texto").click()
+    added = page.locator(".qm .react-flow__node[aria-current=true]")
+    expect(added).not_to_have_attribute("data-id", "inicio")
+    added = page.locator(_CARD.format(added.get_attribute("data-id")))
+    canvas.evaluate("e => e.scrollIntoView({block: 'center'})")
+    page.wait_for_timeout(700)
+    _drag(page, added, 0, 40, release=False)
+    expect(added).to_contain_text("Moviendo")
+    undo = page.get_by_role("button", name="Deshacer").and_(page.locator(".rt-Button")).first
+    undo.evaluate("e => e.click()")
+    expect(added).to_have_count(0)
+    sent, _got = socket.of(page, page.mouse.up)
+    assert not [m for m in sent if "map_move" in m] and _places(tenant) == before
+    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("option", name="Saludo").first.click()
+    page.wait_for_timeout(700)
+    _drag(page, start, 0, 40)
+    _stored(page, tenant, lambda p: p["inicio"][1] > before["inicio"][1])
     errors = [e for e in errors if "SideEffect(NullComponent)" not in e]
     assert not errors, errors

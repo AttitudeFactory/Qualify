@@ -20,8 +20,7 @@ from .whatsapp_menu_state import WhatsAppMenuState as S
 MAP_TITLE = "El mapa de tu menú"
 MAP_HELP = (
     "Mira cómo avanza la conversación con tu cliente. Elige un paso y toca «Editar» para cambiarlo."
-    " Para acomodar el mapa a tu gusto, arrastra un paso o muévelo con Mayús y las flechas: tu menú"
-    " no cambia."
+    " Arrástralo o muévelo con Mayús y las flechas: tu menú no cambia."
 )
 ONE_STEP = "Agrega otro paso para ver el recorrido."
 OPEN_AS_MAP = "Ver mi menú como mapa"

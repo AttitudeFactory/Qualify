@@ -147,6 +147,12 @@ def _versions(tenant: uuid.UUID) -> int:
         return session.execute(text("SELECT count(*) FROM whatsapp_menu_versions")).scalar_one()
 
 
+def _log_in(page: Page) -> None:
+    page.locator("#login-email").fill(page._qualify_e2e_email)
+    page.locator("#login-password").fill("e2e-clave-segura")
+    page.get_by_role("button", name="Entrar", exact=True).click()
+
+
 def _toggle_theme(page: Page) -> None:
     page.get_by_role("button", name="Cambiar entre tema claro y oscuro").first.click()
 
@@ -206,6 +212,10 @@ def _errors(page: Page) -> list[str]:
     return errors
 
 
+# Pings, and the clock of `Qualify/ui/layout.py`: they travel whatever the person does.
+_BY_ITSELF = re.compile(r'^\{"type":"p[io]ng"\}$|"name":"[^"]*\.(watch_membership|tick)"')
+
+
 class _Socket:
     """What travels between the page and the server."""
 
@@ -224,7 +234,10 @@ class _Socket:
         self.received.clear()
         act()
         page.wait_for_timeout(1_200)
-        keep = [[m for m in side if len(m) > 3] for side in (self.sent, self.received)]
+        keep = [
+            [m for m in side if len(m) > 3 and not _BY_ITSELF.search(m)]
+            for side in (self.sent, self.received)
+        ]
         return keep[0], keep[1]
 
 
@@ -390,9 +403,7 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
         _save(tenant, steps)
         page.evaluate("sessionStorage.clear()")  # a new session: this one keeps its draft
         page.goto(f"{base}/chats/ajustes/whatsapp")
-        page.locator("#login-email").fill(page._qualify_e2e_email)
-        page.locator("#login-password").fill("e2e-clave-segura")
-        page.get_by_role("button", name="Entrar", exact=True).click()
+        _log_in(page)
         expect(advanced).to_be_visible(timeout=60_000)
         page.set_viewport_size({"width": 1280, "height": 800})
         advanced.click()
