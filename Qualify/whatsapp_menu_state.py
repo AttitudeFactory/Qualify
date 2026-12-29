@@ -135,7 +135,7 @@ from .whatsapp_menu_provider import (
     suggest_text,
     user_id_for,
 )
-from .whatsapp_menu_route import StepLines, menu_route, step_lines
+from .whatsapp_menu_route import StepLines, menu_route, step_lines, unused_notice
 from .whatsapp_menu_upgrade_state import OrderFormUpgrade, _focus
 from .whatsapp_menu_vm import (
     ANSWER_NAME_NEEDS_FIX,
@@ -868,6 +868,17 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         )
 
     @rx.var
+    def unused_steps_notice(self) -> str:
+        unused = [n.node_id for n, line in zip(self.nodes, self.step_lines) if line.is_unused]
+        published = set(self.published_step_ids)
+        return unused_notice(len(unused), published=not published.isdisjoint(unused))
+
+    @rx.var
+    def row_connects_form(self) -> bool:
+        """The list is on screen and its form row already has the way to connect it."""
+        return self.advanced_open and any(line.is_loose_form for line in self.step_lines)
+
+    @rx.var
     def uses_order_form(self) -> bool:
         return any(n.kind == KIND_FLOW for n in self.nodes)
 
@@ -1113,7 +1124,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             catalog=_catalog_items(self._catalog),
             payments_offered=bool(self._payment_options),
         )
-        self.step_lines = step_lines(annotated, route)
+        lines = step_lines(annotated, route)
+        if lines != self.step_lines:  # an assigned field is resent, equal or not
+            self.step_lines = lines
         self._valid_payload = (
             result.definition.model_dump(mode="json") if result.definition is not None else {}
         )

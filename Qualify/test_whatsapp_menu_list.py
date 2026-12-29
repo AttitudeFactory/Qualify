@@ -6,17 +6,23 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import replace
 from typing import Any
+from uuid import uuid4
 
 import pytest
+from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
+from qualify_api.whatsapp.menus.order_form_upgrade import FORM_BODY, find_doors, upgrade
+from qualify_api.whatsapp.menus.repository import MemoryMenuRepository
 
 from . import whatsapp_menu_route as r
 from .test_whatsapp_menu_publish import V1, V2
 from .test_whatsapp_menu_route import END, _form, _node, _opt
 from .test_whatsapp_menu_upgrade import _detail, _fake, _menu, _save, _state, _to_review
+from .whatsapp_menu_upgrade_ui import loose_form_action
 from .whatsapp_menu_vm import (
     FLOW_STEP_ENDS,
     KIND_BUTTONS,
     KIND_FLOW,
+    KIND_PRODUCTS,
     KIND_TEXT,
     NONE_VALUE,
     CommandForm,
@@ -81,7 +87,7 @@ def test_a_way_back_and_a_step_without_an_id() -> None:
     first, second, third = _lines(form)
     assert first.leads_to == "Lleva a: Horario"
     assert (second.returns, second.leads_to) == ("Vuelve a Inicio", "")
-    assert third == r.StepLines()
+    assert third == r.StepLines(kind_line="Texto")
 
 
 def test_no_screen_text_counts_twice_or_promises_payment_data() -> None:
@@ -133,24 +139,145 @@ def test_only_a_published_loose_step_warns_about_old_messages(
 
 
 @pytest.mark.parametrize("ready", [True, False])
-def test_a_loose_form_is_connected_not_removed(
+def test_a_loose_form_is_born_with_its_text_and_is_connected(
     monkeypatch: pytest.MonkeyPatch, ready: bool
 ) -> None:
     state = _state(monkeypatch)
     state.order_form_ready = ready
     state.add_node(KIND_FLOW)
-    assert state.error_count  # no text yet: the button is off until it is written
-    assert state.step_lines[-1].is_loose_form and not state.offers_order_form
-    state.set_node_field("body", "Pide aquí.")
+    assert state.nodes[-1].body == FORM_BODY and not state.error_count
     assert state.step_lines[-1].is_loose_form and state.offers_order_form is ready
-    assert state.step_lines[-1].ending == "Te llega el pedido al chat"
+    assert state.step_lines[-1].kind_line == "Te llega el pedido al chat"  # the name is the type
+    # «Más opciones» shows the row, so the offer at the top stays out of the way
+    state.advanced_open = True
+    assert state.row_connects_form
+    state.advanced_open = False
+    assert not state.row_connects_form
+
+    state.set_node_field("body", "")  # the button in the row is off until it is written
+    assert state.error_count and state.step_lines[-1].is_loose_form
+    assert not state.offers_order_form
 
 
-def test_a_second_loose_form_is_a_plain_loose_step() -> None:
+def test_the_disabled_connect_button_says_where_to_fix_it() -> None:
+    """The row has nothing in red, so its text sends the owner into the step."""
+    screen = str(loose_form_action())
+    off = screen[screen.index("error_count") :]
+    assert "disabled:true" in off and r.CONNECT_NEEDS_STEP in off
+
+
+def test_a_form_an_entry_still_points_to_offers_no_action_that_does_nothing() -> None:
+    """The keyword is the form's only entry and an ice breaker with its text wins."""
+    form = _form(
+        _text("a", "Inicio"),
+        _node(KIND_FLOW, "f", body="Pide aquí."),
+        keywords=[KeywordForm("pedir", "f")],
+        ice_breakers=[IceBreakerForm("pedir", "a")],
+    )
+    line = _lines(form)[1]
+    assert line.is_loose and not line.is_loose_form and not line.is_unused
+
+
+def test_two_loose_forms_offer_the_action_once() -> None:
+    form = _form(_text("a", "Inicio"), _node(KIND_FLOW, "f"), _node(KIND_FLOW, "g"))
+    _, first, second = _lines(form)
+    assert first.is_loose_form and not first.is_spare_form
+    assert second.is_spare_form and not second.is_loose_form
+
+
+def test_a_connected_form_leaves_another_loose_one_as_a_plain_step() -> None:
     connected = _node(KIND_FLOW, "f", title="Formulario")
     form = _form(_text("a", "Inicio", "f"), connected, _node(KIND_FLOW, "g"), END)
-    lines = _lines(form)
-    assert lines[2].is_loose and not lines[2].is_loose_form
+    line = _lines(form)[2]
+    assert line.is_loose and not line.is_loose_form and not line.is_spare_form
+
+
+def test_a_button_without_a_name_has_no_prefix_on_its_note() -> None:
+    menu = _node(KIND_BUTTONS, "a", options=[replace(_opt("x", "b"), label="")])
+    step = r.menu_route(_form(menu, _text("b", "Horario"))).steps["a"]
+    exits = tuple(replace(e, note="Nota.") for e in step.exits)
+    route = r.menu_route(_form(menu, _text("b", "Horario")))
+    route.steps["a"] = replace(step, exits=exits)
+    notes = r.step_lines(_form(menu, _text("b", "Horario")), route)[0].notes
+    assert "Nota." in notes and not any(n.startswith(":") for n in notes)
+
+
+def test_a_row_does_not_say_the_same_twice() -> None:
+    named, person = _lines(_form(_text("a", "Horario"), END))
+    assert named.kind_line == "Texto · Termina aquí"
+    assert person.kind_line == ""  # named as its kind, and «Sigue una persona» says it again
+    assert person.ending == "Sigue una persona"
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_the_steps_the_upgrade_left_behind_are_said_once_and_the_menu_still_publishes(
+    monkeypatch: pytest.MonkeyPatch, published: bool
+) -> None:
+    found = find_doors(BIANKI_DEMO_MENU)
+    menu, _ = upgrade(BIANKI_DEMO_MENU, "replace", found.recognised or found.doors)
+
+    repo = MemoryMenuRepository(order_flow=lambda _row: True)
+    tenant = uuid4()
+    record = repo.create_menu(tenant_id=tenant, phone_number_row_id=uuid4(), name="Menú")
+    version = repo.save_version(
+        tenant_id=tenant, menu_id=record.id, definition=menu, expected_latest=None
+    )
+    repo.publish_version(tenant_id=tenant, menu_id=record.id, version_id=version.id, user_id=None)
+    assert repo.get_published(tenant_id=tenant, menu_id=record.id) is not None
+
+    state = _state(monkeypatch)
+    detail = _detail(menu, V1)
+    if published:
+        version_on_phone = dataclasses.replace(detail.versions[0], published_at="1 dic, 10:00")
+        detail = replace(detail, versions=[version_on_phone])
+    state._show_detail(detail, load_form=True)
+    assert not state.error_count and state.publish_block_reason == ""
+    unused = [line for line in state.step_lines if line.is_unused]
+    assert len(unused) > 1
+    assert all(line.comes_from == r.UNUSED_ROW and line.unused_note for line in unused)
+    notice = state.unused_steps_notice
+    assert notice.startswith(f"Hay {len(unused)} pasos que ya no se usan")
+    assert ("dejan de funcionar" in notice) is published
+
+
+def test_one_unused_step_is_said_in_singular() -> None:
+    assert r.unused_notice(0, published=True) == ""
+    assert r.unused_notice(1, published=False) == (
+        "Hay 1 paso que ya no se usa: ningún cliente nuevo llega a él. Puedes dejarlo así."
+    )
+
+
+def test_the_category_and_payment_notes_follow_what_was_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [
+        {
+            "product_id": f"p{i}",
+            "name": f"Producto {i}",
+            "price_amount": "10",
+            "price_currency": "COP",
+            "category": f"Categoría {i % 2}",
+        }
+        for i in range(20)
+    ]
+    state = _state(monkeypatch)
+    detail = _detail(_menu(), V1)
+
+    def notes(node_id: str) -> list[str]:
+        index = next(i for i, n in enumerate(state.nodes) if n.node_id == node_id)
+        return state.step_lines[index].notes
+
+    state._catalog, state._payment_options = rows, ["Pago móvil"]
+    monkeypatch.setattr(type(state), "_refresh_answers", lambda *a: None)
+    state._show_detail(detail, load_form=True)
+    assert any(n.kind == KIND_PRODUCTS for n in state.nodes)
+    assert r.NOTE_CATEGORIES_FIRST in notes("productos")
+    assert r.NOTE_PAYMENT_METHODS in notes("pagos")
+
+    state._catalog, state._payment_options = [], []  # what the next read finds
+    state._show_detail(detail, load_form=True)
+    assert r.NOTE_CATEGORIES_FIRST not in notes("productos")
+    assert r.NOTE_PAYMENT_METHODS not in notes("pagos")
 
 
 async def test_using_the_form_reuses_the_loose_step(monkeypatch: pytest.MonkeyPatch) -> None:

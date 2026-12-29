@@ -13,9 +13,10 @@ from .ui import tokens as T
 from .ui.steps import step_progress
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_vm import OPEN_EDITOR
+from .whatsapp_menu_route import CONNECT_NEEDS_STEP
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_upgrade_state import HEADING_ID
-from .whatsapp_menu_vm import CANCEL_BUTTON, SAVE_NEEDS_FIX, SAVE_ONLY_BUTTON
+from .whatsapp_menu_vm import CANCEL_BUTTON, SAVE_ONLY_BUTTON
 
 _COLUMN = {"spacing": "3", "width": "100%", "align_items": "start"}
 _PICK_ID = "whatsapp-menu-upgrade-pick"
@@ -60,7 +61,7 @@ def loose_form_action() -> rx.Component:
         S.error_count > 0,
         rx.vstack(
             _button(vm.OFFER_BUTTON, S.open_upgrade, variant="soft", disabled=True),
-            rx.text(SAVE_NEEDS_FIX, size="1", color=T.TEXT_MUTED),
+            rx.text(CONNECT_NEEDS_STEP, size="1", color=T.TEXT_MUTED),
             spacing="1",
             align_items="start",
         ),
@@ -78,7 +79,7 @@ def order_form_offer() -> rx.Component:
     one. With unsaved changes, the way to save them: they are never saved for the owner nor
     lost."""
     return rx.cond(
-        S.offers_order_form,
+        S.offers_order_form & ~S.row_connects_form,
         rx.vstack(
             rx.text(vm.OFFER_TITLE, size="2", weight="medium"),
             rx.text(

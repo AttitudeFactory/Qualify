@@ -54,6 +54,7 @@ from qualify_api.whatsapp.menus.engine import (
 )
 from qualify_api.whatsapp.menus.ids import new_node_id, new_option_id
 from qualify_api.whatsapp.menus.import_ai import MAX_UPLOAD_BYTES, REASON_TOO_BIG, fact_kind
+from qualify_api.whatsapp.menus.order_form_upgrade import FORM_BODY
 from qualify_api.whatsapp.menus.schema import (
     FLOW_CTA_MAX_LEN,
     MAX_BUTTONS,
@@ -321,7 +322,11 @@ def apply_kind_defaults(node: NodeForm) -> NodeForm:
     if kind == KIND_HANDOFF:
         return replace(node, reason=keep(node.reason, _DEFAULT_REASON))
     if kind == KIND_FLOW:
-        return replace(node, button_label=keep(node.button_label, DEFAULT_FLOW_CTA))
+        return replace(
+            node,
+            button_label=keep(node.button_label, DEFAULT_FLOW_CTA),
+            body=keep(node.body, FORM_BODY),
+        )
     return node
 
 

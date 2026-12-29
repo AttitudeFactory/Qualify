@@ -87,6 +87,7 @@ from .whatsapp_menu_propose_vm import TEMPLATE_TITLE as TELL_TITLE
 from .whatsapp_menu_route import (
     FALLBACK_FIELD,
     FORM_MISSING,
+    FORM_SPARE,
     LOOSE_FORM,
     LOOSE_PUBLISHED,
     LOOSE_STEP,
@@ -1553,10 +1554,9 @@ def _step_row(node: NodeForm, index: rx.Var[int]) -> rx.Component:
                     align="center",
                     wrap="wrap",
                 ),
-                rx.text(node.kind_label, size="1", color=T.TEXT_MUTED),
+                _line(lines.kind_line),
                 _line(lines.leads_to),
                 _line(lines.returns, back=True),
-                _line(lines.ending),
                 _line(lines.comes_from),
                 _line(lines.broken, warn=True),
                 rx.cond(node.has_issue, signal_pill("Revisar", "warn"), rx.fragment()),
@@ -1577,7 +1577,7 @@ def _step_row(node: NodeForm, index: rx.Var[int]) -> rx.Component:
     )
     return rx.vstack(
         row,
-        rx.cond(lines.is_loose, _loose_notice(node, index), rx.fragment()),
+        rx.cond(lines.is_loose & ~lines.is_unused, _loose_notice(node, index), rx.fragment()),
         spacing="0",
         width="100%",
     )
@@ -1619,11 +1619,19 @@ def _loose_notice(node: NodeForm, index: rx.Var[int]) -> rx.Component:
             align_items="start",
         ),
         rx.vstack(
-            rx.text(LOOSE_STEP, size="1", color=T.TEXT_MUTED),
             rx.cond(
-                S.published_step_ids.contains(node.node_id),
-                rx.text(LOOSE_PUBLISHED, size="1", color=T.TEXT_MUTED),
-                rx.fragment(),
+                S.step_lines[index].is_spare_form,
+                rx.text(FORM_SPARE, size="1", color=T.TEXT_MUTED),
+                rx.vstack(
+                    rx.text(LOOSE_STEP, size="1", color=T.TEXT_MUTED),
+                    rx.cond(
+                        S.published_step_ids.contains(node.node_id),
+                        rx.text(LOOSE_PUBLISHED, size="1", color=T.TEXT_MUTED),
+                        rx.fragment(),
+                    ),
+                    spacing="1",
+                    align_items="start",
+                ),
             ),
             rx.button(
                 "Quitar",
@@ -1649,6 +1657,7 @@ def _step_route() -> rx.Component:
         _line(lines.ending),
         _line(lines.all_comes_from),
         _line(lines.broken, warn=True),
+        _line(lines.unused_note),
         rx.foreach(lines.notes, _hint),
         spacing="1",
         width="100%",
@@ -2082,6 +2091,11 @@ def _steps_card() -> rx.Component:
                 "Elige uno para editarlo.",
                 size="2",
                 color=T.TEXT_MUTED,
+            ),
+            rx.cond(
+                S.unused_steps_notice != "",
+                rx.text(S.unused_steps_notice, size="2", color=T.TEXT_MUTED),
+                rx.fragment(),
             ),
             rx.grid(
                 rx.vstack(

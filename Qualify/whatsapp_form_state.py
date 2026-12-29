@@ -868,6 +868,11 @@ class WhatsAppFormState(rx.State):
                 self.notice, self.same_as_published = vm.PUBLISHED_NOT_LAST, False
             else:
                 self.published = vm.PUBLISHED_MESSAGE.get(outcome.menu_use, vm.PUBLISHED_ONLY)
+                menu = await self.get_state(WhatsAppMenuState)
+                if outcome.menu_use == "none" and (
+                    menu.takes_order_form or any(line.is_loose_form for line in menu.step_lines)
+                ):
+                    self.published = vm.PUBLISHED_CONNECT
                 self.replaced = replaced
                 self.same_as_published = True
         # The menu can be published now, and any warning about the old form is over.

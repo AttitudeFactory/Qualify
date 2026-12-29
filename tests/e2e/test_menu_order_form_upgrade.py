@@ -141,21 +141,22 @@ def test_a_loose_form_step_is_connected_from_the_list_on_a_phone(chats_page) -> 
     base = re.match(r"https?://[^/]+", page.url)[0]
     page.set_viewport_size({"width": 360, "height": 800})
     page.goto(f"{base}/chats/ajustes/whatsapp")
-    page.get_by_role("button", name=re.compile("Más opciones")).click(timeout=60_000)
+    page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
     page.get_by_role("button", name="Agregar paso").click()
     page.get_by_role("menuitem", name="Formulario de pedido").click()
     loose = page.get_by_text("Tu formulario todavía no está conectado a tu menú.")
     expect(loose).to_be_visible()
-    page.get_by_label("Texto del mensaje").fill("Pide aquí.")
     page.get_by_role("button", name="Guardar mis cambios").last.click()
-    connect = page.get_by_role("button", name="Usar mi formulario de pedido").last
-    expect(connect).to_be_enabled(timeout=60_000)
+    connect = page.get_by_role("button", name="Usar mi formulario de pedido")
+    expect(connect).to_have_count(1, timeout=60_000)  # in the row, not at the top too
+    expect(connect).to_be_enabled()
     assert connect.bounding_box()["height"] >= 43.5
     _shot(page, "360-suelto")
     connect.click()
     dialog = page.get_by_role("dialog")
-    while dialog.get_by_role("button", name="Siguiente").count():
-        dialog.get_by_role("button", name="Siguiente").click()
+    expect(dialog.get_by_role("heading", name="¿Cómo quieres que pidan?")).to_be_focused()
+    dialog.get_by_role("button", name="Siguiente").click()
+    expect(dialog.get_by_role("heading", name="Así va a cambiar tu menú")).to_be_focused()
     dialog.get_by_role("button", name="Guardar sin publicar").click()
     expect(dialog).to_have_count(0, timeout=60_000)
     expect(loose).to_have_count(0)
