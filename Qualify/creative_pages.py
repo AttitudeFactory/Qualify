@@ -3975,11 +3975,21 @@ def _parts_parent_made() -> rx.Component:
                 width="100%",
             ),
         ),
-        # m-25434911: a final that failed is ordered again here; the card says nothing of
-        # it, and a lost one is already said above
+        # m-25434911: the final being made, or one that failed and is ordered again here.
+        # The card says nothing of either once approved, and a lost one is said above
         rx.cond(
-            draft.video_draft.can_retry & (CreativeState.lost_final_note == ""),
+            (draft.video_draft.can_retry | draft.video_draft.rendering)
+            & (CreativeState.lost_final_note == ""),
             _video_draft_notice(),
+        ),
+        # as a single piece's page: the watch of a final lasts while the page is on screen
+        rx.cond(
+            draft.video_draft.rendering,
+            rx.moment(
+                interval=REEL_WAIT_HEARTBEAT_MS,
+                on_change=lambda _tick: CreativeState.final_wait_heartbeat,
+                display="none",
+            ),
         ),
         final_video_card(draft.draft_id, layout=COLUMNS),
         # founder 2026-11-26: the same phone actions as a single piece, under the video

@@ -252,6 +252,15 @@ def test_the_single_pieces_blocks_are_hidden_for_the_parent(marker: str) -> None
         assert marker not in _js(branch()), (branch.__name__, marker)
 
 
+def test_the_parent_says_the_wait_and_keeps_its_watch_alive() -> None:
+    """m-25434911: the notice and the heartbeat hang from `rendering`, so both go by
+    themselves once the final lands."""
+    made = _js(cp._parts_parent_made())
+    assert "video_draft_rx_state_?.rendering" in made
+    assert "final_wait_heartbeat" in made
+    assert made.index("final_wait_heartbeat") < made.index("final_video_state.load")
+
+
 def test_the_parent_offers_the_retry_above_its_card() -> None:
     made = _js(cp._parts_parent_made())
     button = _at("Intentar de nuevo", made)
