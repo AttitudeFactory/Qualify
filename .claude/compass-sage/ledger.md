@@ -426,6 +426,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | programador | qualify-dev-env | m-25421222 browser test at 375 and 1280 px | success | model=sonnet; design=none; escalated=no; used private databases because the shared qualify_test has a drifted migration 0140 |
 | 2026-12-27 | revisor | review-agent | m-25421222 review of the change and re-reviews up to fa481aba3 | success | model=opus; design=none; escalated=no; the later move of two constants was read by the main thread only |
 | 2026-12-27 | ux-designer | qualify-ux | m-25421222 UX review from code and screenshots | success | model=opus; design=none; escalated=no; 6 suggestions, 1 left pending |
+| 2026-12-28 | programador | qualify-reflex | m-25421892 toast for a WhatsApp send that fails with its chat hidden, its warning on return, unit and browser tests | success | model=sonnet; design=none; escalated=no; later rounds fixed a regression the reviews found (hidden plain text left no warning) and the closed or replaced chat |
+| 2026-12-28 | revisor | review-agent | m-25421892 review of the change and re-reviews up to 8aef9bbfb | success | model=opus; design=none; escalated=no; 1 should-fix confirmed and closed, 3 low findings recorded in the PR, template/picker/payment sends in m-25422579 |
+| 2026-12-28 | ux-designer | qualify-ux | m-25421892 UX review from code and screenshots | success | model=opus; design=none; escalated=no; 6 suggestions, 1 applied |
 | 2026-12-28 | programador | qualify-reflex | m-25418611 one `tab_strip` for three screens | success | model=sonnet; design=none; escalated=no; caps could not drop: the copies held no counted sizes |
 | 2026-12-28 | revisor | review-agent | m-25418611 pre-PR review, first pass | success | model=opus; design=none; escalated=no; its question uncovered tabs cut off at 768–884 px |
 | 2026-12-28 | revisor | review-agent | m-25418611 re-review of the column-width fix | success | model=opus; design=none; escalated=no; 2 minor fixed |
@@ -544,6 +547,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25434917 | success | model=sonnet; design=none; escalated=no; contrast of the remaining texts, then the review fixes |
 | 2026-12-28 | revisor | review-agent | m-25434917 | success | model=opus; design=none; escalated=no; found icons that turned invisible on a selected goal |
 | 2026-12-28 | ux-designer | qualify-ux | m-25434917 | success | model=opus; design=none; escalated=no; local review before the PR |
+| 2026-12-28 | programador | qualify-reflex | m-25129410 | success | model=sonnet; design=none; escalated=no; no new videos by parts with both Clip switches on; tests not run |
+| 2026-12-28 | programador | qualify-copy-es | m-25419929 | success | model=sonnet; design=none; escalated=no; cancel and queue words of a piece that is not a video; tests written, not run |
+| 2026-12-28 | programador | qualify-dev-env | m-25419940 | success | model=sonnet; design=none; escalated=no; server side of bringing back a paid preview; tests run and green |
 | 2026-12-28 | programador | qualify-dev-env | m-25434848 | success | model=sonnet; design=none; escalated=no; give back the preview of an avatar removed before it was sent; lock and test fixes after the review |
 | 2026-12-28 | lector | qualify-context | m-25434918 | success | model=haiku; design=none; escalated=no; mapped the phone chat layout and why the reply box fell off screen |
 | 2026-12-28 | reflex-ui-engineer | qualify-reflex | m-25434918 | success | model=opus; design=open; escalated=no; chat fits the phone screen, CSS only; two regressions fixed after the UX review |
@@ -568,3 +574,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25434909 | success | model=sonnet; design=none; escalated=no; the piece page no longer draws another piece or stays on its skeleton |
 | 2026-12-28 | programador | qualify-reflex | m-25026640 | partial | model=sonnet; design=none; escalated=no; «Probar esta parte» screen; tests written, not yet run |
 | 2026-12-28 | programador | qualify-dev-env | m-25419927 | success | model=sonnet; design=none; escalated=no; night pass holds one piece at a time, tests strengthened after review |
+| 2026-12-28 | programador | qualify-reflex | m-25129410 | success | model=sonnet; design=none; escalated=no; removed the unreachable retired-video branches; screen tests pass |
+| 2026-12-28 | lector | — | m-25434925 | success | model=haiku; design=none; escalated=no; mapped the steps and rules of «Crear» |
+| 2026-12-28 | programador | qualify-reflex | m-25434925 | success | model=sonnet; design=none; escalated=no; two rounds; ran the full offline suite by mistake (zsh glob) |
+| 2026-12-28 | revisor | review-agent | m-25434925 | success | model=opus; design=none; escalated=no; reproduced a carousel dead end and a notice that came back by itself |
+| 2026-12-28 | ux-designer | qualify-ux | m-25434925 | success | model=opus; design=none; escalated=no; found the field covered at 400 px of height, which led to the reason under the field |

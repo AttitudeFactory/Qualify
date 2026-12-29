@@ -24,6 +24,7 @@ from typing import Any
 from uuid import UUID
 
 import reflex as rx
+from qualify_api.creative.parts import PARTS_VIDEO_RETIRED_TEXT, video_by_parts_retired
 
 from . import parts_start_provider as provider
 from . import parts_start_vm as vm
@@ -221,6 +222,12 @@ async def _run_proposal(state: Any, typed: str | None, *, editor: bool) -> bool:
     async with state:
         creative = await state.get_state(CreativeState)
         piece = creative.parts_piece
+        if not editor and video_by_parts_retired():
+            # m-25129410: the list of parts is retired — refused before the paid call
+            # («Pedir una idea», the editor's, goes on)
+            state.piece = piece
+            _fail(state, PARTS_VIDEO_RETIRED_TEXT, None)
+            return False
         if state.phase == vm.PHASE_PROPOSING and state.piece == piece:
             return False
         state.piece = piece
