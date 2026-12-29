@@ -245,7 +245,7 @@ _SECTOR_EXAMPLES: dict[str, str] = {
 }
 
 
-def _plain(text: str) -> str:
+def lowercase_without_accents(text: str) -> str:
     folded = unicodedata.normalize("NFKD", text.lower())
     return "".join(ch for ch in folded if not unicodedata.combining(ch))
 
@@ -253,7 +253,7 @@ def _plain(text: str) -> str:
 def example_set(*, sector: str, rubro: str) -> str:
     """The rubro's examples: by the words of the rubro first, then by its niche; any
     other rubro uses the food ones (the epic's fallback, §7.12 question 3)."""
-    plain = _plain(rubro)
+    plain = lowercase_without_accents(rubro)
     for key, words in _RUBRO_WORDS:
         if any(word in plain for word in words):
             return key
