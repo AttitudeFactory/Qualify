@@ -57,6 +57,7 @@ from .creative_state import (
     INSPIRATION_SLOT_LIMITS,
     MEDIA_DRAWER_CLIP,
     MEDIA_DRAWER_PRODUCT,
+    OWN_SCRIPT_FIELD_ID,
     PINTEREST_IMAGE_TARGETS,
     PRODUCT_ROW_ID,
     REEL_PART_CARD_ID,
@@ -4420,6 +4421,7 @@ def _script_source() -> rx.Component:
             rx.text_area(
                 value=CreativeState.own_script,
                 on_change=CreativeState.set_own_script,
+                id=OWN_SCRIPT_FIELD_ID,
                 placeholder="Lo que va a decir el avatar, palabra por palabra.",
                 width="100%",
                 rows="5",
@@ -4582,6 +4584,7 @@ def _own_photo_switch() -> rx.Component:
         ),
         spacing="0",
         width="100%",
+        class_name="q-cr-own-photo",
     )
 
 
@@ -6554,6 +6557,8 @@ def _step_say() -> rx.Component:
         spacing="5",
         width="100%",
         align_items="start",
+        # m-25434925: a phone tightens this step so the context shows without scrolling
+        class_name="q-cr-say",
     )
 
 
@@ -7656,6 +7661,7 @@ def _generator_frame() -> rx.Component:
                         primary_loading=CreativeState.is_submitting,
                         primary_busy=CreativeState.create_primary_busy,
                         reason=CreativeState.create_reason,
+                        keep_on_focus=CreativeState.step_asked,
                     ),
                 ),
             ),
@@ -7773,7 +7779,13 @@ def _workspace(readiness: rx.Var) -> rx.Component:
         # a piece: the reels ideas (R7, UX review 6) do not show them — on a phone they
         # pushed the first idea below the screen.
         rx.cond(
-            (CreativeState.gen_mode != "discover") & ~blocked,
+            (CreativeState.gen_mode != "discover")
+            & ~blocked
+            # m-25434925: in the numbered wizard, its first step only
+            & (
+                ~CreativeState.create_uses_step_frame
+                | (CreativeState.gen_is_first_view & (CreativeState.generator_view != "result"))
+            ),
             rx.fragment(
                 rx.cond(notices.brand, _brand_flag()),
                 rx.cond(notices.voice, _voice_flag()),

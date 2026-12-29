@@ -646,6 +646,29 @@ _ENHANCE_ADDED_VERSIONS = (
 )
 #: The context field's id: a chosen card scrolls it into view.
 CONTEXT_FIELD_ID = "q-context-field"
+#: m-25434925: the other fields «Siguiente» takes the focus to when the step lacks them.
+OWN_SCRIPT_FIELD_ID = "q-own-script-field"
+TEMPLATE_PHOTOS_BUTTON_ID = "media-open-products"
+#: m-25434925: a step's «what is missing» (`step_asked`) goes away when one of these
+#: changes (the owner left the step or started another piece) …
+_STEP_ASK_LEAVES = frozenset(
+    {"gen_step", "gen_category", "brief_kind", "gen_mode", "generator_view"}
+)
+#: … or when one of these changes and the step lacks nothing any more.
+_STEP_ASK_INPUTS = frozenset(
+    {
+        "ad_scene_prompt",
+        "brief_topic",
+        "replication_context",
+        "clip_videos",
+        "own_script_on",
+        "own_script",
+        "media_product_keys",
+        "_selected_product_photo_keys",
+        "catalog_off",
+        "carousel_slides",
+    }
+)
 #: m-25017274: what each card is called, by the approach `context_ai` wrote it with.
 _CONTEXT_APPROACH_LABELS = {
     "directa": "Más directa",
@@ -706,7 +729,7 @@ _SLIDE_MEDIA_EXTRA = (
     "Una diapositiva animada usa una foto y un video: subimos el primero de cada uno."
 )
 _UPLOAD_REQUIRED = "Con esta opción necesitas tu foto. Súbela antes de crear."
-_TOPIC_REQUIRED = "Cuéntanos qué quieres en la publicación: es lo único obligatorio."
+_TOPIC_REQUIRED = "Cuéntanos qué quieres: es lo único obligatorio."
 _SCENE_REQUIRED = "Describe la escena de la imagen: es lo único obligatorio."
 _VOICES_DOWN = "No pudimos cargar las voces. Inténtalo de nuevo."
 
@@ -1473,10 +1496,7 @@ _GEN_WAITING = {
     "template": "Creando tu publicación, ya casi está…",
     "carousel": "Armando tu carrusel. Si lleva un video, puede tardar unos minutos…",
 }
-_TEMPLATE_PHOTO_REQUIRED = (
-    "Una plantilla trabaja sobre fotos reales: necesita al menos 2 (las del producto del "
-    "catálogo cuentan)."
-)
+_TEMPLATE_PHOTO_REQUIRED = "Una plantilla necesita al menos 2 fotos."
 _CATALOG_ERROR = "No pudimos leer el catálogo. Puedes seguir subiendo tus fotos."
 _STOCK_OFF = "La inspiración no está disponible ahora mismo."
 _STOCK_NO_KIT = "Tu marca aún no dice qué vendes. Escribe qué buscas, por ejemplo «hamburguesa»."
@@ -1707,9 +1727,16 @@ class CreativeState(StyleGate, rx.State):
     """State for /brand, /brand/voice, /create, /drafts and /drafts/[draft_id]."""
 
     def __setattr__(self, name: str, value: Any) -> None:
+        # m-25434925: `step_asked` drops once it has been answered or left behind, from
+        # whichever handler did it; emptying the field again does not bring it back
+        watched = name in _STEP_ASK_LEAVES or name in _STEP_ASK_INPUTS
+        asked = watched and self.step_asked
+        left = asked and name in _STEP_ASK_LEAVES and getattr(self, name) != value
         super().__setattr__(name, value)
         if name == "action_error" and value:
             self._action_failures = fresh_mark()
+        if asked and (left or not self._step_need(self._view_index())[0]):
+            self.step_asked = False
 
     # -- shared -------------------------------------------------------------
     readiness: ReadinessVM | None = None
@@ -1798,6 +1825,9 @@ class CreativeState(StyleGate, rx.State):
     # -- /create ------------------------------------------------------------
     create_loading: bool = False
     create_error: str = ""
+    #: m-25434925: «Siguiente» was tapped with something of the step missing: its reason
+    #: stays beside the button until it is there or the owner leaves the step.
+    step_asked: bool = False
     #: The Brand Kit's Tu voz y tono is still to configure (`brand_finish.
     #: kit_voice_configured`): the generator flags it and sends there (§ request
     #: 2026-10-06). Read on load; a failed read never flags.
@@ -3747,6 +3777,8 @@ class CreativeState(StyleGate, rx.State):
             return self._clip_text_problem()  # ED-13: two texts in one place, …
         if self._clip_ai_missing() and not self.gen_is_last_view:
             return self._clip_ai_missing()  # ED-07 (D10): «Falta contar qué pasa…»
+        if self.step_asked and not self.gen_is_last_view:
+            return self._step_need(self._view_index())[0]
         if self.gen_is_last_view and self._reel_review_open() and not self.is_submitting:
             return self._reel_review().foot_reason  # UI-6: the long one is in the body
         if self.gen_is_last_view and self._carousel_too_many():
@@ -16720,10 +16752,10 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.event
     def next_view(self) -> rx.event.EventSpec | list[Any] | None:
-        """«Siguiente»: the next step. Nothing is checked here — only the summary says
-        what is missing — so with the same kind and format as last time, writing the
-        topic and «Siguiente» reach «Crear» (CREAR-2). PASOS-5: writes ``?paso=N`` and
-        scrolls the panel to the top + focuses the title (N6b)."""
+        """«Siguiente»: the next step. It stays only when the step's own requirement is
+        missing (m-25434925, `_step_need`), so with the same kind and format as last
+        time, writing the topic and «Siguiente» reach «Crear» (CREAR-2). PASOS-5: writes
+        ``?paso=N`` and scrolls the panel to the top + focuses the title (N6b)."""
         if self.reel_edit_open:
             return self.set_reel_edit_open(False)
         self._flush_phrase_drafts()
@@ -16734,6 +16766,8 @@ class CreativeState(StyleGate, rx.State):
         if self._clip_ai_missing():
             return None  # ED-07 (D10): every AI part says what happens in it
         old = self._view_index()
+        if self._step_need(old)[0]:
+            return self._ask_step()
         self.gen_step = self._view_index() + 1
         self.gen_step = self._view_index()
         self.gen_direction = DIR_NEXT if self._view_index() >= old else DIR_BACK
@@ -16761,8 +16795,9 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.event
     def go_to_view(self, index: str) -> rx.event.EventSpec | list[Any] | None:
-        """A step of the step bar: any step, back or ahead — only the context is
-        required, and the summary says what is missing. PASOS-5: writes ``?paso=N``."""
+        """A step of the step bar: back is always free; ahead stops at the first step on
+        the way that lacks its own requirement (m-25434925). PASOS-5: writes
+        ``?paso=N``."""
         self._flush_phrase_drafts()
         old = self._view_index()
         try:
@@ -16777,14 +16812,23 @@ class CreativeState(StyleGate, rx.State):
             return None  # ED-07 (D10): nor while an AI part does not say what happens
         if wanted > old and self._clip_refs_over():
             return None  # m-25142725: nor past an AI part over its cap, from any step
+        ahead = range(old, min(wanted, len(self._gen_steps())))
+        missing = next((i for i in ahead if self._step_need(i)[0]), None)
+        if missing == old:
+            return self._ask_step()
+        if missing is not None:
+            wanted = missing
         self.gen_step = wanted
         self.gen_step = self._view_index()
         self.gen_direction = DIR_BACK if self._view_index() < old else DIR_NEXT
         self.create_error = ""
         self.clip_edit_notice = ""  # the live line lasts until the owner leaves the step
-        return self._clip_general_leave_step(
+        moved = self._clip_general_leave_step(
             go_to_step("/create", self.create_step_n, back=self._view_index() < old), old=old
         )
+        if missing is None:
+            return moved
+        return [*(moved if isinstance(moved, list) else [moved]), *self._ask_step()]
 
     @rx.event
     def edit_view(self, view: str) -> rx.event.EventSpec | list[Any] | None:
@@ -17036,6 +17080,7 @@ class CreativeState(StyleGate, rx.State):
         """The frame unmounted: the next visit's first render must not write this
         visit's step into the address before ``enter_create_step`` reads ``?paso=``."""
         self.create_entered = False
+        self.step_asked = False
         self._reel_editor_load_context = ()
 
     @rx.event
@@ -20295,10 +20340,24 @@ class CreativeState(StyleGate, rx.State):
     def _details_problem(self) -> str:
         """The wizard's kind step: the ad's scene, or the operator's own script. The
         ad's photos are optional (§ 2026-10-12)."""
-        if self.brief_kind == "static_flyer" and not self.ad_scene_prompt.strip():
-            return _SCENE_REQUIRED
+        if self.brief_kind == "static_flyer" and self._topic_problem():
+            return self._topic_problem()
+        return self._script_problem() or self._material_problem()
+
+    def _topic_problem(self) -> str:
+        """The context («Describe la escena» on the ad image) is still empty."""
+        if self._effective_topic():
+            return ""
+        return _SCENE_REQUIRED if self.brief_kind == "static_flyer" else _TOPIC_REQUIRED
+
+    def _script_problem(self) -> str:
+        """«Escribir mi propio guion» is on and nothing is written."""
         if self.kind_is_video and self.own_script_on and not self.own_script.strip():
             return "Escribe tu guion o apaga «Escribir mi propio guion»."
+        return ""
+
+    def _material_problem(self) -> str:
+        """The template's photos or the carousel's slides fall short."""
         if self.brief_kind == "template" and self.template_photo_count < _TEMPLATE_MIN_PHOTOS:
             return _TEMPLATE_PHOTO_REQUIRED
         if self.brief_kind == "carousel":
@@ -20311,9 +20370,33 @@ class CreativeState(StyleGate, rx.State):
     def _form_problem(self) -> str:
         """The first thing the form still lacks, in the order of its sections — what
         Generar says above its button ("" when it may generate)."""
-        if not self._effective_topic():
-            return _SCENE_REQUIRED if self.brief_kind == "static_flyer" else _TOPIC_REQUIRED
-        return self._kind_problem() or self._campaign_problem() or self._creations_problem()
+        return (
+            self._topic_problem()
+            or self._kind_problem()
+            or self._campaign_problem()
+            or self._creations_problem()
+        )
+
+    def _step_need(self, index: int) -> tuple[str, str]:
+        """m-25434925: `(what step `index` itself lacks, the id of its field)`, both ""
+        when nothing: the rules of the final check, each in the step that draws its
+        field, in the order of the screen. With «Arma tu video» the context is in a panel
+        the step does not draw, so it is left to the last step."""
+        views = self._gen_steps()[index][1]
+        if "details" in views and (problem := self._material_problem()):
+            return problem, TEMPLATE_PHOTOS_BUTTON_ID if self.brief_kind == "template" else ""
+        if "topic" in views and not self._clip_idea_in_editor():
+            if problem := self._topic_problem():
+                return problem, CONTEXT_FIELD_ID
+            if problem := self._script_problem():
+                return problem, OWN_SCRIPT_FIELD_ID
+        return "", ""
+
+    def _ask_step(self) -> list[rx.event.EventSpec]:
+        """The step in front says what it lacks beside «Siguiente» and takes the focus."""
+        self.step_asked = True
+        field = self._step_need(self._view_index())[1]
+        return [rx.call_script(editor_idea_vm.focus_script(field))] if field else []
 
     @rx.event
     def toggle_rules(self) -> None:

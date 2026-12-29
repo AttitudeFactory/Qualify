@@ -2994,3 +2994,27 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-made-trim__part.rt-Button > span {
   grid-column: 1;
 }
+
+/* m-25434925: «Qué decir» on a phone — the mandatory context shows whole without scrolling
+   (360 × 740). Tighter spacing and a shorter field, in this step only. */
+@media (max-width: 640px) {
+  .q-step-body:has(.q-cr-say) { padding-top: 8px; }
+  .q-step-body .q-cr-layout:has(.q-cr-say) { gap: 8px; }
+  .rt-Box.q-cr-view:has(.q-cr-say) { padding: 8px 12px; }
+  .q-cr-layout:has(.q-cr-say) .q-cr-options > .rt-Card { padding: 8px; }
+  .q-cr-layout:has(.q-cr-say) .q-cr-options .rt-Flex { row-gap: 4px; }
+  .q-cr-say .rt-Flex.rt-r-gap-4 { gap: 8px; }
+  .q-cr-say .rt-TextAreaRoot:has(#q-context-field) { height: 120px; min-height: 0; }
+  /* «Usar mi foto» sits above the title: less room left for the field */
+  .q-cr-say:has(.q-cr-own-photo) .rt-TextAreaRoot:has(#q-context-field) { height: 80px; }
+  /* A brand warning above the step (the script's first): it packs tighter, the help of
+     the context reads below it and the field is shorter. */
+  .q-cr-layout:has(.q-cr-say) .q-cr-flag { padding: 4px 8px; }
+  .q-cr-layout:has(.q-cr-say) .q-cr-flag-row { gap: 2px; }
+  #q-cr-view:has(> .q-cr-flag):has(.q-cr-say) { gap: 8px; }
+  #q-cr-view:has(> .q-cr-flag) .q-cr-say
+    .rt-Flex:has(> .rt-TextAreaRoot > #q-context-field) > .rt-Flex:first-child { display: contents; }
+  #q-cr-view:has(> .q-cr-flag) .q-cr-say
+    .rt-Flex:has(> .rt-TextAreaRoot > #q-context-field) > .rt-Flex:first-child > .rt-Text { order: 1; }
+  #q-cr-view:has(> .q-cr-flag) .q-cr-say .rt-TextAreaRoot:has(#q-context-field) { height: 80px; }
+}
