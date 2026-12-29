@@ -653,6 +653,22 @@ def _messages() -> rx.Component:
 # --- composer -----------------------------------------------------------------------
 
 
+#: m-25434955: «Nuevo botón» hands its text to the state 300 ms after the last key, or on blur.
+#: Blurring in the click's capture queues that text ahead of the submit; the focus goes straight
+#: back, to write the next one. Not on the click Enter makes on its own (`detail` 0): the field
+#: has handed its text over and keeps the focus. Either way the name stays selected until the
+#: server clears it, so the next one typed meanwhile replaces it instead of being appended.
+_FLUSH_NEW_BUTTON = """(event) => {
+  const field = document.activeElement;
+  if (!field?.matches("input") || !event.currentTarget.form?.contains(field)) return;
+  if (event.detail) {
+    field.blur();
+    field.focus();
+  }
+  field.select();
+}"""
+
+
 def _attach_tool(
     upload_id: str, icon: str, label: str, accept: dict, max_size: int
 ) -> rx.Component:
@@ -661,7 +677,9 @@ def _attach_tool(
     (2026-11-15). The tool keeps its icon and name (m-25027374)."""
     off = ~S.can_compose | S.busy | S.has_attachment | S.recording
     return dropzone(
-        reply_tool(icon, label, disabled=off),
+        # m-25434955: a press that blurred a field would unfold the page under an open
+        # «Qualify te sugiere» and move the tool away before the release (here and below)
+        reply_tool(icon, label, disabled=off, on_mouse_down=rx.prevent_default),
         upload_id=upload_id,
         on_drop=S.handle_attachment(rx.upload_files(upload_id=upload_id)),
         accept=accept,
@@ -683,6 +701,7 @@ def _voice_tool() -> rx.Component:
             VOICE_LABEL,
             on_click=S.start_recording,
             disabled=~S.can_compose | S.busy | S.has_attachment,
+            on_mouse_down=rx.prevent_default,  # m-25434955
         ),
     )
 
@@ -691,8 +710,9 @@ def _heart_button() -> rx.Component:
     return reply_icon_tool(
         "heart",
         HEART_LABEL,
-        on_click=S.send_heart,
+        on_click=S.send_heart(S.draft_chat),
         disabled=~S.can_compose | S.busy | S.recording,
+        on_mouse_down=rx.prevent_default,  # m-25434955
     )
 
 
@@ -708,6 +728,7 @@ def _recording() -> rx.Component:
                 rx.icon("x", size=T.ICON_SM),
                 "Cancelar",
                 on_click=S.cancel_recording,
+                on_mouse_down=rx.prevent_default,  # m-25434955
                 variant="soft",
                 size="2",
                 type="button",
@@ -718,6 +739,7 @@ def _recording() -> rx.Component:
                 rx.icon("check", size=T.ICON_SM),
                 "Listo",
                 on_click=S.stop_recording,
+                on_mouse_down=rx.prevent_default,  # m-25434955
                 loading=S.receiving_voice,
                 variant="soft",
                 size="2",
@@ -769,6 +791,7 @@ def _attachment_chip() -> rx.Component:
             rx.icon_button(
                 rx.icon("x", size=T.ICON_SM),
                 on_click=S.clear_attachment,
+                on_mouse_down=rx.prevent_default,  # m-25434955
                 variant="ghost",
                 size="1",
                 aria_label="Quitar el adjunto",
@@ -922,6 +945,7 @@ def _templates_picker() -> rx.Component:
                 "message-square-quote",
                 SAVED_LABEL,
                 disabled=~S.can_open_templates,
+                on_mouse_down=rx.prevent_default,  # m-25434955
             ),
         ),
         rx.popover.content(
@@ -1406,6 +1430,9 @@ def _quick_replies_toggle() -> rx.Component:
         on_click=S.toggle_quick_replies,
         disabled=~S.can_compose | S.busy | S.recording,
         aria_expanded=S.quick_replies_open,
+        # m-25434572: a press that blurred the reply field would unfold the page under an
+        # open «Qualify te sugiere» and move this button away before the release
+        on_mouse_down=rx.prevent_default,
     )
 
 
@@ -1424,6 +1451,8 @@ def _quick_replies_editor() -> rx.Component:
                 wrap="wrap",
                 gap="0.4rem",
                 width="100%",
+                # m-25434572: the reply field may still have the focus (see «Botones»)
+                on_mouse_down=rx.prevent_default,
             ),
             rx.fragment(),
         ),
@@ -1451,6 +1480,8 @@ def _quick_replies_editor() -> rx.Component:
                     disabled=S.quick_replies_at_limit,
                     variant="soft",
                     size="2",
+                    on_mouse_down=rx.prevent_default,  # m-25434955
+                    custom_attrs={"onClickCapture": rx.Var(_FLUSH_NEW_BUTTON)},
                 ),
                 spacing="2",
                 align="center",
@@ -1494,6 +1525,8 @@ def _quick_replies_panel() -> rx.Component:
                         size="1",
                         type="button",
                         aria_label="Cerrar los botones",
+                        # m-25434572: the reply field may still have the focus
+                        on_mouse_down=rx.prevent_default,
                         min_width=T.TAP,
                         min_height=T.TAP,
                         **T.tone_scheme("neutral"),
@@ -1603,7 +1636,7 @@ def _live_composer() -> rx.Component:
             disabled=~S.can_compose | S.recording,
             field_id=_REPLY_FIELD_ID,
         ),
-        send=send_button(S.send_reply(S.draft_chat), loading=S.sending, disabled=~S.can_send),
+        send=send_button(S.press_send(S.draft_chat), loading=S.sending, disabled=~S.can_send),
         error=rx.cond(
             S.compose_hint != "",
             rx.text(

@@ -123,7 +123,7 @@ from qualify_creative.enums import (
     ImageRoute,
     VoiceProfileStatus,
 )
-from qualify_creative.queue_errors import CANCELLED_TEXT, UNCERTAIN_VIDEO_TEXT
+from qualify_creative.queue_errors import UNCERTAIN_VIDEO_TEXT
 from qualify_creative.schemas import (
     BrandKit,
     BriefConstraints,
@@ -1697,7 +1697,7 @@ def draft_detail(tenant_id: UUID, draft_id: UUID) -> DraftVM | None:
     if detail is None:
         return None
     vm = _detail_to_vm(tenant_id, detail)
-    queue = draft_queue(tenant_id, draft_id)
+    queue = draft_queue(tenant_id, draft_id, vm.kind)
     if queue.cancelled:
         vm = dataclasses.replace(
             vm, video_draft=dataclasses.replace(vm.video_draft, can_retry=False)
@@ -1766,8 +1766,10 @@ def draft_queued(tenant_id: UUID, draft_id: UUID) -> bool:
     return _queue_dispatch() and queue_status(tenant_id=tenant_id, draft_id=draft_id).queued
 
 
-def draft_queue(tenant_id: UUID, draft_id: UUID) -> QueueVM:
-    from .creative_vm import queue_vm  # noqa: PLC0415
+def draft_queue(tenant_id: UUID, draft_id: UUID, kind: str = "") -> QueueVM:
+    """`kind`: the piece's, when the caller has it — the server only says whether it is a
+    video for a change (m-25419929)."""
+    from .creative_vm import QUEUE_VIDEO_KINDS, queue_vm  # noqa: PLC0415
 
     if not _queue_dispatch():
         return queue_vm()
@@ -1780,7 +1782,7 @@ def draft_queue(tenant_id: UUID, draft_id: UUID) -> QueueVM:
         kept_previous=status.kept_previous,
         refunded_previews=status.refunded_previews,
         refunded_creations=status.refunded_creations,
-        video=status.video,
+        video=status.video and (not kind or kind in QUEUE_VIDEO_KINDS),
         cancels_change=status.cancels_change,
         first_video=status.first_video,
         was_approved=status.was_approved,
@@ -2239,7 +2241,8 @@ def dead_final_video(
         return dataclasses.replace(video, clip_final=True, final_expired=True)
     if video.state != VIDEO_FAILED or video.can_retry:
         return None
-    return dataclasses.replace(video, clip_final=True, final_expired=video.note == CANCELLED_TEXT)
+    # a cancelled one already comes with `final_expired`, one in doubt without
+    return dataclasses.replace(video, clip_final=True)
 
 
 def clip_final_video(
@@ -2617,6 +2620,52 @@ class ClipAvatarReads:
     brand_ready: bool = False
     quota: Any = None
     read: bool = True
+    #: `clip_avatar_vm.Previews`: the month's vistas previas (None = no quota or unread).
+    previews: Any = None
+
+
+def clip_avatar_previews(tenant_id: UUID, brand_id: UUID, *, service: Any = None) -> Any:
+    """The month's vistas previas as the avatar screens say them (`create_preview_use`,
+    free) — `clip_avatar_vm.Previews`, or None without a quota or when they cannot be read
+    (no number is said; the server still checks at the tap)."""
+    from .clip_avatar_vm import Previews  # noqa: PLC0415
+
+    try:
+        service = service or clip_avatar_service()
+        use = service.create_preview_use(tenant_id=tenant_id, brand_id=brand_id, avatars=1)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("clip avatar previews unreadable: %s", type(exc).__name__)
+        return None
+    if use is None:
+        return None
+    return Previews(
+        left=int(use.left),
+        quota=int(use.quota),
+        unlimited=bool(use.unlimited),
+        renews=renewal_day_label(use.renews_on),
+    )
+
+
+def clip_avatar_month(tenant_id: UUID, brand_id: UUID, *, service: Any = None) -> tuple[Any, Any]:
+    """(`clip_avatar_previews`, `avatar_quota`) read again with the month's balance; None
+    for what cannot be read."""
+    try:
+        service = service or clip_avatar_service()
+        quota = service.avatar_quota(tenant_id=tenant_id, brand_id=brand_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("clip avatar quota unreadable: %s", type(exc).__name__)
+        quota = None
+    return clip_avatar_previews(tenant_id, brand_id, service=service), quota
+
+
+def clip_retry_previews(tenant_id: UUID) -> Any:
+    """`clip_avatar_previews` for «Por aprobar», which knows only the business."""
+    try:
+        brand_id = default_brand_id(tenant_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("clip avatar previews without a brand: %s", type(exc).__name__)
+        return None
+    return None if brand_id is None else clip_avatar_previews(tenant_id, brand_id)
 
 
 def clip_avatar_kinds() -> dict[str, bool]:
@@ -2643,7 +2692,12 @@ def clip_avatar_reads(tenant_id: UUID, brand_id: UUID, *, service: Any = None) -
         logger.warning("clip avatar reads failed: %s", type(exc).__name__)
         return ClipAvatarReads(enabled=enabled, read=False)
     return ClipAvatarReads(
-        enabled=enabled, used=int(used), cap=int(cap), brand_ready=ready, quota=quota
+        enabled=enabled,
+        used=int(used),
+        cap=int(cap),
+        brand_ready=ready,
+        quota=quota,
+        previews=clip_avatar_previews(tenant_id, brand_id, service=service),
     )
 
 

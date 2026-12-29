@@ -2406,7 +2406,7 @@ def _live_composer() -> rx.Component:
             field_id=WA_REPLY_FIELD_ID,
         ),
         send=send_button(
-            S.send_message(S.draft_chat),
+            S.press_send(S.draft_chat),
             loading=S.sending,
             disabled=~S.can_compose | (S.compose_error != ""),
         ),

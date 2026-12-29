@@ -93,12 +93,21 @@ _FAILED = frozenset({"not_found", "expired", "canceled", "cancelled", "failed"})
 
 class OmniHumanError(Exception):
     """An OmniHuman call failed; `code` is the vendor's (50215 invalid input, 50400
-    access denied, 50510 content pre-filter…). Never carries the key."""
+    access denied, 50510 content pre-filter…), `http_status` the answer's when there was one.
+    Never carries the key."""
 
-    def __init__(self, message: str, *, code: int | None = None, task_id: str | None = None):
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: int | None = None,
+        task_id: str | None = None,
+        http_status: int | None = None,
+    ):
         super().__init__(message)
         self.code = code
         self.task_id = task_id
+        self.http_status = http_status
 
 
 class OmniHumanTimeout(OmniHumanError):
@@ -201,6 +210,7 @@ class OmniHumanVideoAdapter:
                 f"{str(body.get('message') or '')[:200]}",
                 code=code if isinstance(code, int) else None,
                 task_id=task_id,
+                http_status=response.status_code,
             )
         data = body.get("data")
         return data if isinstance(data, dict) else {}

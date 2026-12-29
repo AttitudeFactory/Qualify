@@ -235,7 +235,7 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
             if abort:
                 yield abort
             if done:
-                yield CreativeState.load_draft
+                yield CreativeState.load_draft(piece)
             if not failed:
                 if next_wait is None:
                     return
@@ -443,5 +443,5 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
             target = NAME_ID_PREFIX + part_id
         yield rx.call_script(focus_script(target))
         if done:
-            yield CreativeState.load_draft
+            yield CreativeState.load_draft(piece)
         yield ClipPartsWaitState.resume

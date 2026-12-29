@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -120,9 +121,11 @@ def test_the_waiting_text_and_the_retry_question() -> None:
         "Tu avatar está aprendiendo a decirlo. Tarda unos minutos; te avisamos."
     )
     assert vm.RETRY == "Intentar de nuevo" and vm.REMOVE == "Quitar avatar"
-    assert vm.retry_cost(5) == "Usa 1 de tus 5 avatares de hoy"
+    assert vm.retry_cost(5) == "Usa 1 vista previa y 1 de tus 5 avatares de hoy."
     # the 3 is the server's cap, not a number written by hand
-    assert vm.retry_cost(server.AVATAR_DAILY_CAP) == "Usa 1 de tus 3 avatares de hoy"
+    assert (
+        vm.retry_cost(server.AVATAR_DAILY_CAP) == "Usa 1 vista previa y 1 de tus 3 avatares de hoy."
+    )
     assert not hasattr(vm, "RETRY_CONFIRM")  # D5: no confirmation window
 
 
@@ -265,14 +268,6 @@ def test_the_block_lasts_what_the_text_lasts_and_the_bars_are_the_time_to_speak(
     assert vm.give_seconds(short, 6.0) == 4
     # no room for it inside the video's 60 s: nothing is offered
     assert vm.give_seconds({**short, "script": "x" * 600}, 60.0) == 0
-
-
-def test_the_cost_line_says_the_plan_and_what_others_hold() -> None:
-    words, short = vm.cost_line(seconds=30, blocks=1, video_in_seconds=True, left=40, free=28,
-                                pending_seconds=12, pending_blocks=1)  # fmt: skip
-    assert short and words.startswith("Tus avatares usan unos 30 segundos de video de este mes")
-    assert vm.cost_line(seconds=5, blocks=1, video_in_seconds=True, left=None, free=None,
-                        pending_seconds=0, pending_blocks=0) == ("", False)  # fmt: skip
 
 
 # -- «Por aprobar»: `clip_wait` in its 5 states ----------------------------------------------
@@ -418,6 +413,7 @@ class _WaitProxy(_Proxy):
 @pytest.fixture(autouse=True)
 def _auth(monkeypatch: pytest.MonkeyPatch) -> None:
     """`self.get_state(AuthState)` of a state reached through the proxy's `__getattr__`."""
+    monkeypatch.setattr(wait_module, "clip_retry_previews", lambda t: None)
 
     async def get_state(self: ClipWaitState, cls: type) -> object:
         return SimpleNamespace(session_tenant_id=str(_TENANT))
@@ -498,7 +494,7 @@ def test_the_queue_off_text_on_this_card_points_to_removing_the_avatar() -> None
     assert vm.QUEUE_OFF_AVATAR_TEXT != QUEUE_OFF_TEXT  # the server's text stays for the rest
     state = ClipWaitState()
     state.day_cap = 3
-    assert state.retry_note == "Usa 1 de tus 3 avatares de hoy"
+    assert state.retry_note == "Usa 1 vista previa y 1 de tus 3 avatares de hoy."
     state.queue_on = False
     assert state.retry_note == vm.QUEUE_OFF_AVATAR_TEXT
 
@@ -527,10 +523,11 @@ def test_the_days_cap_refusal_says_what_the_row_says_not_the_servers_words() -> 
 def test_not_enough_creations_has_its_own_words() -> None:
     from qualify_api.creative.creations import NotEnoughCreations
 
-    assert vm.action_refusal_text(NotEnoughCreations(weight=1)) == vm.NOT_ENOUGH_CREATIONS_TEXT
-    assert vm.NOT_ENOUGH_CREATIONS_TEXT == (
-        "Ya no te quedan creaciones este mes para crear este avatar. No se usó nada de tu mes. "
-        "Quítalo y armamos tu video con lo demás."
+    short = NotEnoughCreations(videos=18, videos_left=0, video_in_seconds=True)
+    assert vm.action_refusal_text(short) == vm.NOT_ENOUGH_SECONDS_TEXT
+    assert vm.NOT_ENOUGH_SECONDS_TEXT == (
+        "No te alcanzan los segundos de video de este mes para crear este avatar. No usamos "
+        "ninguna vista previa. Quítalo y armamos tu video con lo demás."
     )
 
 
@@ -725,7 +722,7 @@ def test_a_failed_avatar_shows_its_words_its_buttons_and_until_when(
     (item,) = read.values()
     assert item["card"]["until"] == (
         "Si no eliges antes del sábado 28 de noviembre a las 3:40 p. m., no armamos este "
-        "video y no se cobran los avatares."
+        "video y te devolvemos sus vistas previas."
     )
     (row,) = item["blocks"]
     assert row["name"] == "Avatar 1 · Presentador" and row["text"] == server.BLOCK_TIMEOUT_TEXT
@@ -762,3 +759,22 @@ def test_avatar_block_failed_has_its_words_and_a_way_out() -> None:
     assert failure is not None and failure.label == label
     shown = f"{failure.label} {failure.action_label}"
     assert server.AVATAR_BLOCK_FAILED not in shown  # the code never reaches the screen
+
+
+@pytest.mark.parametrize(
+    "code", [None, "clip_too_long", "block_not_ready", "switched_off", "timeout"]
+)
+def test_only_a_too_long_avatar_says_its_vista_previa_is_used(code: str | None) -> None:
+    block = SimpleNamespace(state="failed", actions=("retry", "remove"), failure_code=code)
+    expected = (
+        "Quitarlo es gratis, pero su vista previa ya se usó. Armamos tu video con lo demás."
+        if code == "clip_too_long"
+        else "Gratis. Armamos tu video con lo demás."
+    )
+    assert vm.block_row(block, "c", 1)["remove_note"] == expected
+
+
+def test_no_screen_keeps_the_previous_promise() -> None:
+    for path in Path(__file__).parent.rglob("*.py"):
+        if not path.name.startswith("test_"):
+            assert "Si un avatar no sale" not in path.read_text(encoding="utf-8"), path.name

@@ -55,7 +55,7 @@ def test_the_switch_says_what_it_does() -> None:
 
     rendered = str(_own_photo_switch().render())
     assert "Usar mi foto" in rendered
-    assert "Pondremos el texto sobre tu foto, sin cambiarla. No gasta creaciones." in rendered
+    assert "Tu foto queda igual. No gasta creaciones." in rendered
 
 
 def test_it_is_offered_only_where_the_layer_is_on_for_this_business(
