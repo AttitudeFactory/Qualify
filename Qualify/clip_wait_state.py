@@ -24,7 +24,9 @@ avatars go (`clip_wait`'s `owner_text`), «Necesita tu atención» when one fail
 - **Stop rule** (§1.2): it reads every `POLL_SECONDS` (3 s) while some card is
   `waiting_blocks` or `assembling`; `block_failed` (only the owner's tap or the 72 h change
   it), `ready` and `failed` stop it. Also stopped past `POLL_MAX_SECONDS`, after
-  `POLL_MAX_FAILURES` failed reads in a row, or when the business changed.
+  `POLL_MAX_FAILURES` failed reads in a row, or when the business changed. While a paid video
+  is recovered (m-25419940) it reads once a minute up to `PREVIEW_POLL_MAX_SECONDS`; any stop
+  drops «sigue en camino».
 - When a Clip leaves the wait (ready or failed) the screen says so as a piece that lands
   in the generator does (`creative_state.landing_events`) and the grid is read again.
 - The grid's ids are its own drafting videos (`GalleryState.posts`); a screen of one Clip
@@ -52,6 +54,8 @@ import reflex as rx
 from . import clip_avatar_vm
 from .auth_state import AuthState
 from .creative_provider import (
+    PREVIEW_POLL_MAX_SECONDS,
+    PREVIEW_POLL_SECONDS,
     acting_user_id,
     clip_avatar_day,
     clip_avatar_kinds,
@@ -61,6 +65,7 @@ from .creative_provider import (
     remove_clip_avatar,
     retry_clip_avatar,
 )
+from .creative_vm import PREVIEW_RECOVERING_TEXT
 from .planner_vm import VIEW_POSTS
 from .tenant import tenant_uuid
 
@@ -119,6 +124,10 @@ async def _say(state: Any, text: str) -> None:
     await asyncio.sleep(0.05)
     async with state:
         state.announcement = text
+
+
+def _recovering(card: dict[str, str]) -> bool:
+    return card.get("text") == PREVIEW_RECOVERING_TEXT
 
 
 class ClipWaitState(rx.State):
@@ -311,6 +320,7 @@ class ClipWaitState(rx.State):
                 if day is not None:
                     self.day_left, self.day_cap = max(day[1] - day[0], 0), day[1]
         started = time.monotonic()
+        recovery_since: float | None = None
         failures = 0
         while True:
             async with self:
@@ -385,11 +395,33 @@ class ClipWaitState(rx.State):
                 yield GalleryState.reload
             if focus:
                 yield _focus_state(focus)
-            if not polling or failures >= POLL_MAX_FAILURES:
+            wait = POLL_SECONDS
+            over = False
+            async with self:
+                recovering = [c for c in self.cards.values() if _recovering(c)]
+                if recovering:
+                    # m-25419940: it may take days; only the recovery's own limit counts
+                    now = time.monotonic()
+                    recovery_since = now if recovery_since is None else recovery_since
+                    over = now - recovery_since > PREVIEW_POLL_MAX_SECONDS
+                    started = now
+                    if all(_recovering(c) for c in self.cards.values() if c.get("polls") == "1"):
+                        wait = PREVIEW_POLL_SECONDS
+            stop = not polling or failures >= POLL_MAX_FAILURES or over
+            if stop or time.monotonic() - started > POLL_MAX_SECONDS:
+                async with self:
+                    if self._token == token:
+                        self._drop_recovering()
                 return
-            if time.monotonic() - started > POLL_MAX_SECONDS:
-                return
-            await asyncio.sleep(POLL_SECONDS)
+            await asyncio.sleep(wait)
+
+    def _drop_recovering(self) -> None:
+        """Nothing reads any more: no card goes on saying its video is on its way."""
+        if any(map(_recovering, self.cards.values())):  # assign only what changes
+            self.cards = {
+                clip: {**card, "text": clip_avatar_vm.LEARNING_LINE} if _recovering(card) else card
+                for clip, card in self.cards.items()
+            }
 
     async def _in_view(self, target: str, clips: list[str]) -> list[str]:
         """Those of `clips` whose box the state knows is on screen (the caller holds the

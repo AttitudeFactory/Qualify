@@ -711,6 +711,7 @@ app.add_page(
         CreativeState.load_create,
         CreativeState.load_catalog_products,
         CreativeState.enter_create_step,
+        CreativeState.resume_recovery_poll,
         # m-24842973 (N4): back from «Agregar producto» in Variaciones with the product
         VariationsState.load_from_query,
         # CM-7: `?medios=` — the photos and videos chosen in Galería
