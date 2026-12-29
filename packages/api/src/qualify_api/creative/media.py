@@ -835,6 +835,9 @@ class LocalMediaStore:
     def read(self, key: str) -> bytes:
         return self._path(key).read_bytes()
 
+    def exists(self, key: str) -> bool:
+        return self._path(key).is_file()
+
     def write(self, key: str, data: bytes) -> None:
         path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1317,6 +1320,37 @@ class R2ReadingMediaStore:
             logger.warning("R2 copy of %s unknown: %s: %s", key, type(exc).__name__, exc)
             return False
         return True
+
+    def file_gone(self, tenant_id: UUID, key: str) -> bool:
+        """m-25389196: True only when the file is surely not there (R2's HEAD says not
+        found, a purged piece's, or an old local key with no file and no copy). Unlike
+        `has_object`, it raises when it cannot tell (R2 or the database not answering)."""
+        from qualify_shared.objects.gate import ObjectNotFound  # noqa: PLC0415
+
+        if not owned_by(tenant_id, key):
+            raise ValueError("key belongs to another tenant")
+        if not is_object_store_key(key):
+            exists = getattr(self._local, "exists", None)
+            if callable(exists):
+                if exists(key):
+                    return False
+            else:
+                try:
+                    self._local.read(key)
+                    return False
+                except FileNotFoundError:
+                    pass
+            from qualify_api.creative.owner_uploads import resolve_moved_key  # noqa: PLC0415
+
+            moved = (self._moved or resolve_moved_key)(tenant_id, key)
+            if moved is None:
+                return True
+            key = moved
+        try:
+            self._refuse_if_purged(tenant_id, key)
+        except ObjectNotFound:
+            return True
+        return not self._r2().has_object(tenant_id, key)
 
     def keep_file(self, tenant_id: UUID, key: str, path: Path, content_type: str) -> bool:
         """`keep` for a file on disk, streamed (the joined video). Its key names its
@@ -3004,6 +3038,12 @@ class MediaProducer:
         if self._seedance_resolution in family.resolutions:
             return self._seedance_resolution, False
         return "720p", False
+
+    def file_gone(self, tenant_id: UUID, key: str) -> bool:
+        """m-25389196: the store's `file_gone` (surely not there; raises when it cannot
+        tell). A store without it (a development or test one) is never asked."""
+        check = getattr(self._store, "file_gone", None)
+        return bool(check(tenant_id, key)) if callable(check) else False
 
     def missing_key(
         self, tenant_id: UUID, brief: ContentBrief, kept_slides: Sequence[MediaWrite] = ()
