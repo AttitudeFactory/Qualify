@@ -5772,7 +5772,9 @@ _PART_UNIT_W = ["min(100%, 18rem)", "auto"]
 _WHY_CLAMP = {"WebkitLineClamp": "3"}
 #: Round 15 (Deivid: «no las quiero»): no arrows on the cards. A keyboard user still
 #: sees where the focus is.
-_CARD_FOCUS = {"&:focus-visible": {"outline": "2px solid var(--accent-8)", "outline_offset": "2px"}}
+_CARD_FOCUS = {
+    "&:focus-visible": {"outline": "2px solid var(--q-focus-ring)", "outline_offset": "2px"}
+}
 #: The parts' keyboard (round 15): ←/→ with no modifier on a focused card press its
 #: hidden «move» buttons (`data-part-move`) — only those keys reach the server, and the
 #: page does not scroll with them. Nothing of it is on screen; a stuck part has none.

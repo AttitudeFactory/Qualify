@@ -52,6 +52,7 @@ from .ui import (
     tag,
 )
 from .ui import tokens as T
+from .ui.window_focus import chat_heading
 
 # ======================================================================================
 # Frame
@@ -225,6 +226,7 @@ def close_button(on_click: Any) -> rx.Component:
 def thread_header(
     *,
     channel: str,
+    chat_id: rx.Var[str],
     title: rx.Var[str],
     initials: rx.Var[str],
     avatar_url: rx.Var[str],
@@ -272,7 +274,16 @@ def thread_header(
         rx.hstack(
             chat_avatar(initials, avatar_url, channel, large=True),
             rx.vstack(
-                rx.heading(title, size="4", as_="h2", class_name="q-wa-ellipsis", width="100%"),
+                # takes the focus when the owner opens this chat (m-25434920)
+                rx.heading(
+                    title,
+                    size="4",
+                    as_="h2",
+                    class_name="q-wa-ellipsis",
+                    width="100%",
+                    tab_index=-1,
+                    custom_attrs=chat_heading(chat_id),
+                ),
                 *(
                     [rx.box(subtitle, class_name="q-chat-head__sub", width="100%", min_width="0")]
                     if subtitle is not None

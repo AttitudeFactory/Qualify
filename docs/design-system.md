@@ -82,7 +82,7 @@ Fuente de verdad: `Qualify/ui/tokens.py` (Python) + `assets/qualify.css` (CSS: t
 |---|---|---|
 | 1-2 | Fondos de app / de superficie | panel de página = `--color-panel-solid` (opaco); el suelo (`T.GROUND`) y la tarjeta ya no son pasos planos sino material (§3.4) |
 | 3-5 | Superficies interactivas (hover/activo) | lavado de zona del sidebar = `accent-a3`/`iris-a3`; hover de fila de tabla = `gray-a2`; fallback plano del nav activo = `accent-a4` (decidido el 2026-12-27: el color de la opción activa cambia, §10.20-2) |
-| 6-8 | Bordes y separadores | borde = gray-5 (`BORDER`), fuerte = gray-7, foco = accent-8, línea de zona = `accent-a6` |
+| 6-8 | Bordes y separadores | borde = gray-5 (`BORDER`), fuerte = gray-7, foco = `--q-focus-ring` (accent-11, §8), línea de zona = `accent-a6` |
 | 9-10 | Sólidos (punto de estado, cifra; lo relleno con letra usa 11 en claro y 8 en oscuro, §10.20-1) | `status_dot` = tono-9; cifra de stat = tono-10, gris en paso 12, y en claro paso 12 si es verde o ámbar (`T.figure_color`); tinte del material = `accent-9` |
 | 11-12 | Texto | texto normal = gray-12; secundario = gray-11 (`TEXT_MUTED`); nav activo = gray-12 (§10.20-2); verde, ámbar, azul, cian y naranja como texto en el tema claro = paso 12 (§10.20-6) |
 
@@ -441,7 +441,7 @@ Tres reglas que sostienen esto:
 - Es un `<nav aria-label="Accesos rápidos">`, distinto del `<nav aria-label="Secciones">` del sidebar, y va en el documento **después** del `<main>` (el lector de pantalla y el teclado llegan primero al contenido).
 - Las cuatro primeras celdas son **enlaces** reales (`<a href>`), con `aria-current="page"` en la activa; «Más» es un **`<button>`** con `aria-expanded` (abierto/cerrado) y `aria-controls` apuntando al sidebar — no navega, abre.
 - El texto se ve siempre: ninguna celda es solo un icono. Con contador, el nombre hablado es el del menú (`entry_aria_label`: «Por responder: 3 personas esperan tu respuesta»); «Más» usa el de hoy del botón ☰ (`menu_button_aria_label`) ajustado a lo que cuenta.
-- Foco visible: el `:focus-visible` de siempre (outline 2 px `accent-8`), dibujado **dentro** de la celda para que el borde redondo de la isla no lo recorte.
+- Foco visible: el `:focus-visible` de siempre (borde de 2 px, §8), dibujado **dentro** de la celda para que el borde redondo de la isla no lo recorte.
 - Nada solo al pasar el mouse (N12): cualquier estilo de `:hover` va dentro de `@media (hover: hover)`.
 - Contraste: texto `gray-11`/`accent-11` sobre `--color-panel-solid` opaco (§8). En claro, `accent-11` es la tinta de texto, o sea el paso 12 del verde (§10.20-6); en oscuro, el paso 11.
 
@@ -921,7 +921,7 @@ en el ticket ED-00 (m-25026602), a pedido de Deivid. No son las decisiones D-E1�
 | Parte | Con qué se dibuja |
 |---|---|
 | Bloque | borde y fondo por tipo: video con el lavado del acento (`--accent-a4`), foto y texto en gris, efecto con borde punteado del acento; `--q-radius-control`; cuadro con `media_thumb` (§5.9) |
-| Bloque elegido | borde de 2 px `accent-9`; foco `accent-8`; `aria-pressed` |
+| Bloque elegido | borde de 2 px `accent-9`; foco `--q-focus-ring` (§8); `aria-pressed` |
 | Pista vacía | fila en blanco de la misma altura; mientras se arrastra un efecto hacia una fila nueva, su lugar se marca con borde punteado del acento |
 | Regla y horas | la hora en texto; los valores del panel con `.q-nums` |
 | Cabezal y tiradores | `accent-9` (sólido del acento, §3.1) |
@@ -1425,7 +1425,8 @@ Qué pasó (en términos del operador) + qué hacer. Nunca el stack trace, nunca
 
 - **Contraste:** texto en pasos 11-12 sobre 1-3; `TEXT_FAINT` prohibido para texto informativo. Radix garantiza el ratio dentro de esas bandas en claro y oscuro **sobre fondos opacos**. **Sobre vidrio, el ratio lo garantiza el relleno, no Radix:** por eso el material claro no es el del Lab (dark-only) sino uno más lechoso — islas con blanco al 64 % (`--q-glass-fill`, `opacidad + 0.55`), tarjetas al 78 → 52 % (`--q-card-fill`), campos al 66 %, header al 62 %, diálogo al 88 % — y por eso el panel de página es opaco (§10.12): una tabla de 50 filas sobre vidrio es ruido. La verificación ≥ 4,5:1 en vidrio claro en todas las rutas es tarea del lote 6 (§9.3).
 - **No color-solo:** P1. Sentimiento, salud, plataforma: siempre palabra.
-- **Foco visible:** `:focus-visible` outline 2px accent-8 en todo (`assets/qualify.css`); los campos cambian el outline por el anillo del acento (§5.6), igual de visible.
+- **Foco visible:** borde de 2 px en `var(--q-focus-ring)` (= `accent-11`) para todo, también los campos de texto, con ≥ 3:1 contra lo que lo rodea en claro y oscuro (m-25434920; el `accent-8` de antes daba 2,36:1 en claro). Ninguna regla pinta el foco con otro color: usa la variable. Sobre una foto o un video, el borde va sobre una banda de `--color-background`. Lo cuida `Qualify/test_window_focus.py`.
+- **El foco al cerrar y al abrir:** al cerrar una ventana (Esc o su botón), el foco vuelve al botón que la abrió; si ese botón ya no está, va al del elemento vecino o al título de arriba. Lo hace un solo script para todas las ventanas (`Qualify/ui/window_focus.py`): una pantalla nueva no tiene que pedirlo. Al abrir un chat, el foco va a su título (`opens_chat` / `chat_heading`), nunca al campo de texto.
 - **Teclado:** todo lo interactivo es un botón/link/control Radix nativo (los diálogos atrapan foco y cierran con Esc). Un `rx.box` con `on_click` está prohibido: usa `rx.button variant="ghost"`. La cápsula del menú sigue al foco igual que al puntero (§4.2).
 - **Semántica:** un solo `h1` por página (`page_header`); `section`/`empty_state` emiten `h2`, títulos de entidad en tarjeta `h3`; las cifras y el wordmark son `rx.text`, no headings (Radix `Heading` es `h1` por defecto — pasar siempre `as_=`). El sidebar es `<nav aria-label="Secciones">` con `aria-current="page"` (que además es lo que la cápsula lee para reposar), el cuerpo es `<main>`; callouts de error `role="alert"`; skeletons `aria-busy`; el spinner `role="status"` con `aria-label="Cargando"`; la cápsula, la etiqueta zen y el filtro SVG son `aria-hidden`. Verificado en `/design`: 1 h1, `nav` y `main` presentes.
 - **Tamaño de toque:** `T.TAP` (44 px) de alto para todo lo que el dueño toca, en el celular y en cualquier pantalla táctil (N12). Se pone con `min_height=T.TAP`, que vale en todos los anchos: así están hoy los botones, selectores y campos pasados al estilo nuevo (§11.12). Las filas del menú de escritorio miden 32 px a propósito, y 44 en el cajón (§11.12-b); un bloque corto de la línea de tiempo tiene su propia excepción (§5.10.1). Reemplaza el «≥ 32 px» que decía aquí. Ningún otro control mide 32 px, tampoco con ratón (§12.9-2). El kit pide 46 px (`--lq-control-height`); se registra pero **no** se adopta.

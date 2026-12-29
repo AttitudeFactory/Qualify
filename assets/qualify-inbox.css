@@ -582,7 +582,7 @@
   cursor: zoom-in;
 }
 .q-chat-sent-open:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--q-focus-ring);
   outline-offset: 2px;
 }
 /* The menu's options as the customer saw them (UX review of 72e5c85c): plain lines

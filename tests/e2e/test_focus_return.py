@@ -1,0 +1,338 @@
+"""m-25434920: a closed window gives the focus back to the button that opened it, an opened
+chat takes it, and the focus ring reaches 3:1. Walked with the keyboard, as its users do.
+
+Seeded per test; nothing reaches Meta or R2 and nothing is sent or generated.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from .conftest import OBJECTS_DIR, _open_business, expect
+
+pytestmark = pytest.mark.e2e
+
+PHONE = {"width": 360, "height": 780}
+DESKTOP = {"width": 1280, "height": 800}
+SIZES = [pytest.param(DESKTOP, id="1280"), pytest.param(PHONE, id="360")]
+_WINDOW = "[role=dialog], [role=alertdialog]"
+_WHERE = """() => {
+  const el = document.activeElement;
+  if (!el || el === document.body) return 'the top of the page';
+  return `${el.tagName} «${(el.getAttribute('aria-label') || el.textContent).trim()}»`;
+}"""
+_FOCUSED = "(el) => el === document.activeElement"
+
+
+def _visible(page, name):  # noqa: ANN001, ANN202
+    return page.get_by_role("button", name=name).locator("visible=true")
+
+
+def _press(page, control) -> None:  # noqa: ANN001
+    """Reach the control with Tab, as the keyboard does, and press Enter."""
+    away, back = "Tab", "Shift+Tab"
+    for _ in range(5):
+        # the first or the last control of the page has nothing on one of its sides
+        control.focus()
+        page.keyboard.press(away)
+        page.keyboard.press(back)
+        away, back = back, away
+        if control.evaluate(_FOCUSED):
+            break
+        page.wait_for_timeout(500)
+    assert control.evaluate(_FOCUSED), page.evaluate(_WHERE)
+    page.keyboard.press("Enter")
+
+
+def _close(page, how: str) -> None:  # noqa: ANN001
+    window = page.locator(_WINDOW).locator("visible=true").last
+    expect(window).to_be_visible()
+    if how == "Escape":
+        # the window is up once it holds the focus
+        page.wait_for_function(
+            "() => !!document.activeElement.closest('[role=dialog], [role=alertdialog]')"
+        )
+        page.keyboard.press("Escape")
+    else:
+        window.get_by_role("button", name=how, exact=True).first.focus()
+        page.keyboard.press("Enter")
+
+
+def _wait_focus(page, control, what: str) -> None:  # noqa: ANN001
+    """The focus reaches the control and stays there."""
+    try:
+        for pause in (0, 700):
+            page.wait_for_timeout(pause)
+            page.wait_for_function(_FOCUSED, arg=control.element_handle(), timeout=6_000)
+    except Exception:  # noqa: BLE001 — say where it is instead of a bare timeout
+        pytest.fail(f"{what}: the focus is on {page.evaluate(_WHERE)}")
+
+
+def _seed_pieces(page) -> uuid.UUID:  # noqa: ANN001
+    """One piece to review (returned) and two approved ones."""
+    from qualify_shared.db.session import tenant_session
+    from sqlalchemy import text
+
+    from . import test_variations_refusal as variations
+    from .test_planner_own_upload import _jpeg, _seed_ready_piece
+
+    tenant_id, user_id = page._qualify_e2e_tenant_id, page._qualify_e2e_user_id
+    drafts = variations._seed(tenant_id, user_id)
+    with tenant_session(tenant_id) as session:
+        for key in session.scalars(text("SELECT object_key FROM image_assets")):
+            path = OBJECTS_DIR / key
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(_jpeg((400, 500), (214, 120, 40)))
+    for _ in range(2):
+        _seed_ready_piece(tenant_id, user_id)
+    return drafts[0]
+
+
+def _seed_comment(page) -> None:  # noqa: ANN001
+    from qualify_api.inbox.monitoring import MediaMetadata
+    from qualify_api.inbox.repository import PostgresInboxRepository
+    from qualify_shared.social.ig_shapes import IGComment
+
+    tenant_id = page._qualify_e2e_tenant_id
+    connection_id = uuid.UUID(page._qualify_e2e_chats["instagram_connection"])
+    now = datetime.now(UTC)
+    repo = PostgresInboxRepository()
+    repo.set_media_monitored(
+        tenant_id=tenant_id,
+        connection_id=connection_id,
+        external_media_id="e2e-reel",
+        monitored=True,
+        metadata=MediaMetadata(
+            posted_at=now - timedelta(days=2),
+            caption="Arepas de queso recién hechas",
+            permalink="https://www.instagram.com/p/E2E/",
+            media_product_type="FEED",
+            media_type="IMAGE",
+        ),
+        fetched_at=now,
+    )
+    repo.upsert_comment(
+        tenant_id=tenant_id,
+        connection_id=connection_id,
+        external_media_id="e2e-reel",
+        comment=IGComment.model_validate(
+            {
+                "id": f"e2e-{uuid.uuid4().hex[:8]}",
+                "text": "¿Hacen domicilios?",
+                "username": "laura.g",
+                "timestamp": (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S+0000"),
+            }
+        ),
+    )
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_closed_window_gives_the_focus_back(chats_page, app_server: str, size: dict) -> None:  # noqa: ANN001
+    from .chat_fixtures import seed_shop_details
+
+    page = chats_page
+    page.set_viewport_size(size)
+    draft = _seed_pieces(page)
+    seed_shop_details(page._qualify_e2e_tenant_id)
+    lost = []
+    for route, name, button in (
+        ("/planner", "Programar publicación", "Cerrar"),
+        ("/planner", re.compile("^Filtros"), "Ver mi semana"),
+        ("/catalog", "Agregar producto", "Cerrar"),
+        ("/chats/ajustes/formas-de-pago", re.compile("^Agregar forma de pago"), "Cerrar"),
+        ("/aprobados", "Descartar", "Volver"),
+        (f"/drafts/{draft}", "Descartar", "Volver"),
+        (f"/drafts/{draft}", "Pedir otra versión", "Volver"),
+    ):
+        page.goto(app_server + route)
+        opener = _visible(page, name).first
+        expect(opener).to_be_enabled(timeout=60_000)
+        page.wait_for_timeout(1_500)  # the page's first reads redraw it
+        for how in ("Escape", button):
+            _press(page, opener)
+            _close(page, how)
+            expect(page.locator(_WINDOW).locator("visible=true")).to_have_count(0)
+            page.wait_for_timeout(800)
+            if not opener.evaluate(_FOCUSED):
+                lost.append(f"{route} {name} by {how}: {page.evaluate(_WHERE)}")
+
+    # opened from an entry of a menu: back to the menu's button
+    page.goto(app_server + "/chats/ajustes/formas-de-pago")
+    more = _visible(page, re.compile("^Más opciones para")).first
+    expect(more).to_be_visible(timeout=60_000)
+    for entry, how in (("Editar", "Escape"), (re.compile("Eliminar|Borrar|Quitar"), "Escape")):
+        _press(page, more)
+        item = page.get_by_role("menuitem", name=entry)
+        expect(item).to_be_visible()
+        item.focus()
+        page.keyboard.press("Enter")
+        expect(item).to_have_count(0)
+        _close(page, how)
+        expect(page.locator(_WINDOW).locator("visible=true")).to_have_count(0)
+        page.wait_for_timeout(800)
+        if not more.evaluate(_FOCUSED):
+            lost.append(f"menu › {entry} by {how}: {page.evaluate(_WHERE)}")
+    assert not lost, "\n".join(lost)
+
+
+def test_a_window_over_another_gives_the_focus_back_to_it(chats_page, app_server: str) -> None:  # noqa: ANN001
+    """«¿Salir sin guardar?» over a product's editor: staying returns inside the editor, and
+    leaving closes both and returns to the product's button."""
+    page = chats_page
+    page.set_viewport_size(DESKTOP)
+    _seed_pieces(page)
+    page.goto(app_server + "/catalog")
+    opener = _visible(page, re.compile("^Editar")).first
+    expect(opener).to_be_enabled(timeout=60_000)
+    page.wait_for_timeout(1_500)
+    _press(page, opener)
+    editor = page.get_by_role("dialog")
+    name = editor.get_by_placeholder("Shawarma mixto").first
+    expect(name).to_be_visible()
+    name.fill("Arepa con todo")
+    name.press("Tab")
+    page.wait_for_timeout(700)
+    ask = page.get_by_role("alertdialog")
+    page.keyboard.press("Escape")
+    expect(ask).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(ask).to_have_count(0)
+    page.wait_for_timeout(800)
+    assert editor.evaluate("(el) => el.contains(document.activeElement)"), page.evaluate(_WHERE)
+    page.keyboard.press("Escape")
+    expect(ask).to_be_visible()
+    ask.get_by_role("button", name="Salir sin guardar").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator(_WINDOW).locator("visible=true")).to_have_count(0)
+    _wait_focus(page, opener, "both windows closed")
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_discarded_card_hands_the_focus_to_the_next(chats_page, app_server: str, size) -> None:  # noqa: ANN001
+    """The opener leaves with its card: the next card's button, then the heading."""
+    page = chats_page
+    page.set_viewport_size(size)
+    _seed_pieces(page)
+    page.goto(app_server + "/aprobados")
+    discard = _visible(page, "Descartar")
+    expect(discard).to_have_count(2, timeout=60_000)
+    page.wait_for_timeout(1_500)
+    for left in (1, 0):
+        _press(page, discard.first)
+        yes = page.get_by_role("alertdialog").get_by_role("button", name="Sí, descartar")
+        yes.focus()
+        page.keyboard.press("Enter")
+        expect(discard).to_have_count(left, timeout=20_000)
+        if left:
+            _wait_focus(page, discard.first, "one card left")
+    page.wait_for_timeout(1_500)
+    where = page.evaluate(_WHERE)
+    assert re.match(r"H[1-4] |BUTTON |A ", where), where
+    assert page.evaluate("() => !!document.activeElement.closest('main')"), where
+
+
+def test_a_mouse_click_gets_no_ring(signed_up_page, app_server: str) -> None:  # noqa: ANN001
+    page = signed_up_page
+    page.goto(app_server + "/catalog")
+    opener = _visible(page, "Agregar producto").first
+    expect(opener).to_be_enabled(timeout=60_000)
+    page.wait_for_timeout(1_500)
+    opener.click()
+    page.locator(".q-drawer").get_by_role("button", name="Cerrar", exact=True).click()
+    _wait_focus(page, opener, "closed with the mouse")
+    assert not opener.evaluate("(el) => el.matches(':focus-visible')")
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_an_opened_chat_takes_the_focus(chats_page, app_server: str, size: dict) -> None:  # noqa: ANN001
+    page = chats_page
+    page.set_viewport_size(size)
+    _seed_comment(page)
+    lost = []
+    for tab, opener, title in (
+        ("mensajes&filtro=todos", "Laura Gómez", "Laura Gómez"),
+        ("mensajes&filtro=todos", "Camila Ríos", "Camila Ríos"),
+        ("comentarios", "Ver comentarios", "Arepas de queso recién hechas"),
+    ):
+        page.goto(f"{app_server}/responder?tab={tab}")
+        control = _visible(page, re.compile(f"^{opener}")).first
+        expect(control).to_be_visible(timeout=60_000)
+        page.wait_for_timeout(1_500)
+        _press(page, control)
+        heading = page.get_by_role("heading", name=title, exact=True).locator("visible=true").first
+        expect(heading).to_be_visible(timeout=20_000)
+        page.wait_for_timeout(1_500)
+        if not heading.evaluate(_FOCUSED):
+            lost.append(f"{opener}: {page.evaluate(_WHERE)}")
+    assert not lost, "\n".join(lost)
+
+
+def test_a_refresh_never_moves_the_focus(chats_page, app_server: str) -> None:  # noqa: ANN001
+    """The list asks again every 15 s: who is writing keeps writing."""
+    page = chats_page
+    page.set_viewport_size(DESKTOP)
+    page.goto(f"{app_server}/responder?tab=mensajes&filtro=todos")
+    row = page.locator(".q-conv-row", has_text="Laura Gómez").first
+    expect(row).to_be_visible(timeout=60_000)
+    page.wait_for_timeout(1_500)
+    row.click()
+    title = page.locator(".q-chat-head h2")
+    expect(title).to_be_visible(timeout=20_000)
+    _wait_focus(page, title, "chat opened with the mouse")
+    assert not title.evaluate("(el) => el.matches(':focus-visible')")
+    field = page.locator(".q-chat-thread textarea").locator("visible=true").first
+    field.click()
+    page.wait_for_timeout(17_000)
+    assert field.evaluate(_FOCUSED), page.evaluate(_WHERE)
+
+
+_RATIOS = """() => {
+  const rgb = (css) => {
+    const c = document.createElement('canvas').getContext('2d');
+    c.fillStyle = css; c.fillRect(0, 0, 1, 1);
+    return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  };
+  const lum = (css) => {
+    const [r, g, b] = rgb(css).map((v) => v / 255)
+      .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const el = document.activeElement;
+  const box = el.closest('.rt-TextFieldRoot, .rt-TextAreaRoot') || el;
+  const s = getComputedStyle(box);
+  const theme = getComputedStyle(el.closest('.radix-themes'));
+  const ring = lum(s.outlineColor);
+  const against = (name) => {
+    const other = lum(theme.getPropertyValue(name));
+    return (Math.max(ring, other) + 0.05) / (Math.min(ring, other) + 0.05);
+  };
+  return {style: s.outlineStyle, width: parseFloat(s.outlineWidth),
+          ratios: ['--color-background', '--color-panel-solid', '--gray-3', '--accent-3',
+                   '--red-3', '--amber-3'].map((n) => [n, against(n)])};
+}"""
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_the_ring_reaches_three_to_one(app_server: str, context, theme: str) -> None:  # noqa: ANN001
+    page = _open_business(app_server, context, scopes=None)
+    page.evaluate("(t) => localStorage.setItem('theme', t)", theme)
+    page.goto(app_server + "/catalog")
+    opener = _visible(page, "Agregar producto").first
+    expect(opener).to_be_enabled(timeout=60_000)
+    page.wait_for_timeout(1_500)
+    opener.focus()
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    button = page.evaluate(_RATIOS)
+    page.keyboard.press("Enter")
+    field = page.locator(".q-drawer input").locator("visible=true").first
+    expect(field).to_be_visible()
+    field.focus()
+    page.wait_for_timeout(400)
+    for what, seen in (("button", button), ("field", page.evaluate(_RATIOS))):
+        assert seen["style"] == "solid" and seen["width"] >= 2, (what, seen)
+        assert all(ratio >= 3 for _, ratio in seen["ratios"]), (what, seen)
