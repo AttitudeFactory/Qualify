@@ -115,7 +115,7 @@ async def test_the_pages_button_toasts_the_answer(
     monkeypatch.setattr(CreativeState, "_route_draft_id", lambda _s: _ID)
     after = SimpleNamespace(video_draft=_recovering(), final_retry=outcome)
     monkeypatch.setattr(creative_state_module, "retry_final", lambda *_a: after)
-    monkeypatch.setattr(CreativeState, "_apply_detail", lambda _s, _vm: None)
+    monkeypatch.setattr(CreativeState, "_apply_detail", lambda _s, _vm: True)
     monkeypatch.setattr(CreativeState, "_starts_final_poll", lambda _s, _vm: False)
     events = [e async for e in CreativeState.retry_final_render.fn(state)]
     assert len(events) == 2 and _WORDS in str(events[1])
