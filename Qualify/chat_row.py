@@ -29,6 +29,7 @@ from reflex.vars.function import FunctionVar
 from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP, UNSENT_LABEL, ChatRowVM
 from .ui import media_thumb, signal_pill, tag
 from .ui import tokens as T
+from .ui.window_focus import opens_chat
 
 #: The Radix avatar size "4" (40 px), for the person icon in the same frame.
 _AVATAR_SIZE = "2.5rem"
@@ -268,6 +269,7 @@ def chat_row(
             "aria-current": rx.cond(is_open, "true", "false"),
             "aria-busy": rx.cond(is_opening, "true", "false"),
             "onKeyDown": ROW_KEY_HANDLER,
+            **opens_chat(row.thread_id),
         },
         cursor="pointer",
         min_height=T.TAP,

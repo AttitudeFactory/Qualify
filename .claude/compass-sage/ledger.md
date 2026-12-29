@@ -598,3 +598,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-29 | revisor | review-agent | m-25434927 | success | model=opus; design=none; escalated=no; read the 20 switches one by one; found a missed «Agregar producto» |
 | 2026-12-29 | ux-designer | qualify-ux | m-25434927 | success | model=opus; design=none; escalated=no; measured the controls the author had not; words beside three switches did nothing |
 | 2026-12-29 | general-purpose | qualify-dev-env | m-25422579 browser tests of «Por responder» after bringing in main | success | model=sonnet; design=none; escalated=no; 114 passed, 5 failed: 4 fail the same on main, 1 passed when run alone |
+| 2026-12-29 | reflex-ui-engineer | qualify-reflex | m-25434920 | success | model=opus; design=open; escalated=no; three rounds; one head script returns the focus for every window opened by state |
+| 2026-12-29 | revisor | review-agent | m-25434920 | success | model=opus; design=none; escalated=no; found the focus moving to another item's button and the page jumping back after a scroll |
+| 2026-12-29 | ux-designer | qualify-ux | m-25434920 | success | model=opus; design=none; escalated=no; found the chat title behind the header and fields too dark in light |
