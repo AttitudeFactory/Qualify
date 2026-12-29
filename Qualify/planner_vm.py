@@ -848,7 +848,8 @@ def tz_city(name: str) -> str:
 
 def tz_offset(name: str, at: datetime) -> int:
     """UTC offset of zone `name` at instant `at`, in minutes."""
-    offset = at.astimezone(ZoneInfo(name)).utcoffset()
+    # a server's tz database may lack the old names: ask for the zone they point at
+    offset = at.astimezone(ZoneInfo(canonical_tz(name))).utcoffset()
     return int(offset.total_seconds() // 60) if offset is not None else 0
 
 

@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo, available_timezones
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 import pytest
 from qualify_api.planner.post_reader import (
@@ -683,6 +683,21 @@ def test_a_saved_zone_that_is_not_offered_stays_selectable_and_labelled() -> Non
     state.tz_name = "Asia/Tokyo"
     assert state.tz_city_label == "GMT+9:00"
     assert state.tz_results[0].value == "Asia/Tokyo"
+
+
+def test_an_old_name_works_where_the_tz_database_lacks_it(monkeypatch) -> None:
+    """Some servers ship no old names (CI's Linux): the picker must still open."""
+    real = planner_vm_mod.ZoneInfo
+
+    def without_old_names(key: str):
+        if key in planner_vm_mod._TZ_ALIASES:
+            raise ZoneInfoNotFoundError(key)
+        return real(key)
+
+    monkeypatch.setattr(planner_vm_mod, "ZoneInfo", without_old_names)
+    at = datetime(2026, 9, 25, 12, tzinfo=UTC)
+    for old in planner_vm_mod._TZ_ALIASES:
+        assert tz_option(old, at).city
 
 
 def test_every_old_name_points_at_an_offered_zone() -> None:
