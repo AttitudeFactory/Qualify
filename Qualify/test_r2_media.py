@@ -21,6 +21,7 @@ import pytest
 import redis
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from qualify_api.catalog import removed_media
 from qualify_api.publishing import composition
 from qualify_api.publishing.media_token import MediaTokenStore
 from qualify_shared.objects import s3
@@ -88,6 +89,9 @@ def backend(monkeypatch):
     monkeypatch.setattr(r2_media, "_token_store", lambda: tokens)
     monkeypatch.setattr(r2_media, "_issued", {})  # no path minted by another test
     monkeypatch.setattr(r2_media, "_gate", lambda: gate)
+    # every Galería medium is there, without a database (ADR 28e amendment)
+    monkeypatch.setattr(removed_media, "lookup", lambda tenant, media: True)
+    removed_media.clear_cache()
     app = FastAPI()
     app.include_router(r2_media.router)
     client = TestClient(app)
@@ -106,7 +110,7 @@ def test_a_valid_r2_video_is_served_with_its_type(backend) -> None:
     assert response.status_code == 200
     assert response.content == VIDEO
     assert response.headers["content-type"] == "video/mp4"
-    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["cache-control"].startswith("private, max-age=")
     assert "content-disposition" not in response.headers
 
 
@@ -486,7 +490,7 @@ def test_ranged_reads_run_off_the_event_loop(backend, monkeypatch) -> None:
     path = r2_media.issue_view_path(TENANT_A, KEY_A, "video")
     response = client.get(path, headers={"Range": "bytes=0-3"})
     assert response.status_code == 206
-    assert offloaded == ["_unpurged_size", "<lambda>"]  # the size probe and the range read
+    assert offloaded == ["_resolve", "_size", "<lambda>"]  # token, size probe, range read
 
 
 # --- m-24973446: a purged piece's objects may stay in R2 (bucket lock on `t/`) ----------

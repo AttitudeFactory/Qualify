@@ -45,6 +45,7 @@ _FLOW_INSTALL_SCRIPT = r"""
       programar: path === '/planner', reprogramar: path === '/planner',
       consulta: path === '/responder' || path === '/conversations',
       menu: path === '/chats/ajustes/whatsapp',
+      mapa: path === '/chats/ajustes/whatsapp',
       formulario: path === '/chats/ajustes/whatsapp',
       promocion: path === '/whatsapp/promociones' && (!sub || sub === 'enviadas'),
       'mensaje-aprobado': path === '/whatsapp/promociones' && sub === 'aprobados',
@@ -73,6 +74,10 @@ _FLOW_INSTALL_SCRIPT = r"""
     const current = window.location.pathname + window.location.search + window.location.hash;
     if (target === current) return;
     if (same && n === oldStep) { window.history.replaceState(st, '', target); return; }
+    // m-25434829: another menu while its map is open: «atrás» still leaves the map.
+    if (!same && flow === 'mapa' && oldFlow === flow) {
+      window.history.replaceState(st, '', target); return;
+    }
     if (same && Number(n) < Number(oldStep)) {
       if (st.qFlowPrevStep === n) {
        if (window.__qFlowBackTarget === target) return;

@@ -675,3 +675,28 @@ console.log(JSON.stringify({{href:entries[pos].href}}));
 """
     )
     assert _node(script) == {"href": "/responder?tab=mensajes&chat=c"}
+
+
+def test_the_menu_map_goes_back_editor_map_origin_even_after_another_menu() -> None:
+    a = "a0000000-0000-4000-8000-000000000001"
+    b = "b0000000-0000-4000-8000-000000000001"
+    script = (
+        _HARNESS
+        + f"""
+entries[0].href='/chats/ajustes/whatsapp?flujo=menu&paso=4&objeto={a}';apply();
+page={{dataset:{{flow:'mapa',step:'1',objeto:{json.dumps(a)}}}}};
+const sync={json.dumps(_FLOW_SCRIPT)};
+eval(sync); page.dataset.step='2'; eval(sync);
+const editor={{pos,href:entries[pos].href}};
+window.history.back(); page.dataset.step='1'; eval(sync); const map=pos;
+page.dataset.objeto={json.dumps(b)}; eval(sync);
+const other={{pos,href:entries[pos].href}};
+window.history.back();
+console.log(JSON.stringify({{editor,map,other,origin:entries[pos].href}}));
+"""
+    )
+    result = _node(script)
+    assert result["editor"]["pos"] == 2 and "flujo=mapa&paso=2" in result["editor"]["href"]
+    assert result["map"] == 1
+    assert result["other"]["pos"] == 1 and b in result["other"]["href"]
+    assert "flujo=menu&paso=4" in result["origin"]

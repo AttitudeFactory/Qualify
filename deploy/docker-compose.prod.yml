@@ -94,6 +94,8 @@ x-app-env: &app-env
   QUALIFY_PUBLIC_HOSTS: ${QUALIFY_PUBLIC_HOSTS:-app.qualify.la}
   QUALIFY_META_REDIRECT_HOSTS: ${QUALIFY_META_REDIRECT_HOSTS:-}
   QUALIFY_RENDER_URL: http://render:3200
+  # Grid thumbnails (ADR 28e amendment). 0 = screens link the originals, nothing is rendered.
+  QUALIFY_MEDIA_THUMBNAILS: ${QUALIFY_MEDIA_THUMBNAILS:-1}
   REFLEX_API_URL: ${QUALIFY_PUBLIC_URL}
   REFLEX_DEPLOY_URL: ${QUALIFY_PUBLIC_URL}
   # Secrets whose CODE DEFAULT is a committed dev value (crypto.py, config.py): a missing

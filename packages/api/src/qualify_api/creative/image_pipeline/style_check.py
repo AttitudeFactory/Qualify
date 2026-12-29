@@ -325,6 +325,14 @@ _IMPLIED = {
     "formas_de_pago": "aceptamos recibimos formas medios",
 }
 _IMPLIED["lugar"] = _IMPLIED["direccion"]
+#: The fields that hold an address, what only joins its parts, what after it makes it another
+#: place («Calle 12 sur», «Calle 12 suroriente») and what says «#» before a number, besides «N°».
+_ADDRESS_KEYS = frozenset({"direccion", "lugar"})
+_ADDRESS_JOINS = frozenset("con de del el en la las los y".split())
+_OTHER_PLACE = re.compile(
+    r"sur|norte|nte|este|oeste|oriente|occidente|bis|(?:sur|nor|sud)(?:este|oeste|oriente|occidente)"
+)
+_NUMBER_SIGNS = frozenset({"nro", "num", "numero"})
 #: Number words besides those of `count_and_unit`: «ciento dos», «doscientas», «media docena».
 _MORE_NUMBERS = frozenset(
     "uno cientos ciento doscientas trescientas cuatrocientos cuatrocientas quinientas seiscientos "
@@ -751,6 +759,15 @@ class _Claim:
         ends = [i for i, w in enumerate(text) if _CLAUSE.fullmatch(w)]
         start = max((i + 1 for i in ends if i < at), default=0)
         end = min((i for i in ends if i >= at + len(said)), default=len(text))
+        #: the phrase in its order, or the whole text when the phrase is not words of it
+        self.said = said
+        #: the next words after the phrase at each place the text has it, none at its end
+        n, signed = len(said), _number_signs(text)
+        self.follows = {
+            tuple(signed[i + n : i + n + 6])
+            for i in range(len(text) - n + 1)
+            if list(text[i : i + n]) == said
+        }
         sentence = text[start:end]
         self.words = set(sentence)
         self.needed = _needed([*said, *(w for w in sentence if w in _ABSOLUTE)])
@@ -974,11 +991,62 @@ def _limit_at(part: Sequence[str], claimed: set[str]) -> int:
 
 def _support(claim: _Claim, data: Mapping[str, Any], *, after: bool = False) -> Iterator[_Said]:
     """Each clause of the owner that says what `claim` states, `after` with those that limit it."""
+    names = names_of(data)
     for said in _evidence(data):
         numbers = {(n, m) for n, m in claim.numbers if m not in said.implied}
         words = [*said.words, *said.limits] if after else said.words
-        if numbers <= _pairs(words) and _proves(words, said.implied, claim):
+        in_place = said.key not in _ADDRESS_KEYS or _as_saved(claim, words, said.implied, names)
+        if in_place and numbers <= _pairs(words) and _proves(words, said.implied, claim):
             yield said
+
+
+def _as_saved(claim: _Claim, words: Sequence[str], implied: set[str], names: Sequence[str]) -> bool:
+    """Whether what `claim` says of an address is one run of the saved `words`, in their order:
+    «Calle 7 # 10» is not «Calle 10 # 7», nor «Calle 12» the «Calle 12 sur», unless wherever the
+    text says the phrase it goes on with «sur», or just as the saved address does («, sur»). What
+    only introduces it («Nuestra tienda:») is not part of the run. The claim lost the catalog
+    `names`, so the saved words do too."""
+    saved = _number_signs(masked(" ".join(words), names))
+    at = [i for i, w in enumerate(saved) if w.isalnum() and w not in _ADDRESS_JOINS]
+    own = [saved[i] for i in at]
+    stems = [_stem(w) for w in own]
+    said = [w for w in _number_signs(claim.said) if w.isalnum() and w not in _ADDRESS_JOINS]
+    mine: list[str] = []
+    for word, then in zip_longest(said, said[1:], fillvalue=""):
+        stem = _stem(word)
+        introduces = (word in _EMPTY or stem in implied) and not (then and _is_number(then))
+        if stem in stems and (mine or not introduces):
+            mine.append(stem)
+    if not mine:
+        return True
+    for i in range(len(stems) - len(mine) + 1):
+        if stems[i : i + len(mine)] != mine:
+            continue
+        end = i + len(mine)
+        if end == len(own):
+            return True
+        after = own[end]
+        # «Norte de Santander» is a department
+        department = saved[at[end] : at[end] + 3] == ["norte", "de", "santander"]
+        letter = len(after) == 1 and after.isalpha()
+        if department or not (letter or _OTHER_PLACE.fullmatch(after)):
+            return True
+        gap = tuple(saved[at[end - 1] + 1 : at[end] + 1])
+        if claim.follows and all(
+            then[:1] == (after,) or then[: len(gap)] == gap for then in claim.follows
+        ):
+            return True
+    return False
+
+
+def _number_signs(words: Sequence[str]) -> list[str]:
+    """«N°», «Nro» and «número» before a number as «#». A bare «N» stays: it is «norte»."""
+    return [
+        "#"
+        if (word == "n" and then == "°") or (word in _NUMBER_SIGNS and then[:1].isdigit())
+        else word
+        for word, then in zip_longest(words, words[1:], fillvalue="")
+    ]
 
 
 def _counted(
