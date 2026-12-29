@@ -528,10 +528,13 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25418628 | success | model=sonnet; design=none; escalated=no; the logo once and texts about the business, then the first review fixes |
 | 2026-12-28 | revisor | review-agent | m-25418628 | success | model=opus; design=none; escalated=no; four passes; found the logo unreachable and the card leaving before its save |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418628 | success | model=opus; design=none; escalated=no; six suggestions, four applied |
+| 2026-12-28 | programador | qualify-copy-es, qualify-ux | m-25420979 | success | model=sonnet; design=none; escalated=no; the screen says the vista previa each clip avatar uses before «Crear» and «Intentar de nuevo», and blocks both without enough |
 | 2026-12-28 | programador | qualify-reflex | m-25418627 | success | model=sonnet; design=none; escalated=no; products first in Galería, then the first review and UX fixes |
 | 2026-12-28 | revisor | review-agent | m-25418627 | success | model=opus; design=none; escalated=no; three passes; found a hidden Pinterest error and a WhatsApp summary nobody could dismiss |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418627 | success | model=opus; design=none; escalated=no; five suggestions, four applied |
 | 2026-12-28 | revisor | review-agent | m-25419928 | success | model=sonnet; design=none; escalated=no; third pass: fit |
+| 2026-12-28 | programador | qualify-copy-es, qualify-ux | m-25420979 | success | model=sonnet; design=none; escalated=no; after review: the seconds avatars charge at approval, the block without them and the approved texts |
+| 2026-12-28 | programador | qualify-copy-es, qualify-ux | m-25420979 | success | model=sonnet; design=none; escalated=no; second review: warning before an approval the month cannot cover, one balance on screen |
 | 2026-12-28 | general-purpose | qualify-dev-env | m-25418631 | success | model=sonnet; design=none; escalated=no; CONS-30 measurements of 70 screens and states |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418631 | success | model=opus; design=none; escalated=no; CONS-30 closing audit |
 | 2026-12-28 | programador | qualify-reflex | m-25434917 | success | model=sonnet; design=none; escalated=no; contrast of the remaining texts, then the review fixes |
@@ -553,3 +556,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25434923 | success | model=sonnet; design=none; escalated=no; measured the cause first; the review found a long pill still wider than its row |
 | 2026-12-28 | revisor | review-agent | m-25434923 | success | model=opus; design=none; escalated=no; found the pill that did not shrink and the test that could not see it |
 | 2026-12-28 | ux-designer | qualify-ux | m-25434923 | success | model=opus; design=none; escalated=no; no blocking findings; tablet overlaps that were already there |
+| 2026-12-28 | programador | qualify-copy-es, qualify-ux | m-25420979 | success | model=sonnet; design=none; escalated=no; seconds held by other videos, the not-created and too-long avatar texts |
