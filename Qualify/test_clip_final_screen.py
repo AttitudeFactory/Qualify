@@ -636,7 +636,7 @@ async def test_the_retry_button_shows_it_works_takes_one_tap_and_keeps_the_focus
         return SimpleNamespace(video_draft=replace(vm.NO_VIDEO_DRAFT, can_retry=still_failed))
 
     monkeypatch.setattr(creative_state, "retry_final", retry)
-    monkeypatch.setattr(CreativeState, "_apply_detail", lambda _s, _vm: None)
+    monkeypatch.setattr(CreativeState, "_apply_detail", lambda _s, _vm: True)
     monkeypatch.setattr(CreativeState, "_starts_final_poll", lambda _s, _vm: False)
     events = [e async for e in CreativeState.retry_final_render.fn(state)]
     assert calls == [piece] and busy == [True] and not state.retrying_final
@@ -936,6 +936,7 @@ async def test_opening_a_piece_frees_a_retry_button_left_working(
 ) -> None:
     class _State:
         retrying_final = True
+        draft = None
         detail_loading, detail_error, action_error = False, "", ""
         poll_timed_out = edit_mode = just_approved = False
 
