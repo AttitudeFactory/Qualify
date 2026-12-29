@@ -1013,7 +1013,7 @@ def _as_saved(claim: _Claim, words: Sequence[str], implied: set[str], names: Seq
     mine: list[str] = []
     for word, then in zip_longest(said, said[1:], fillvalue=""):
         stem = _stem(word)
-        introduces = (word in _EMPTY or stem in implied) and not _is_number(then)
+        introduces = (word in _EMPTY or stem in implied) and not (then and _is_number(then))
         if stem in stems and (mine or not introduces):
             mine.append(stem)
     if not mine:

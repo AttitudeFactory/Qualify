@@ -154,3 +154,11 @@ def test_an_address_with_the_business_name_in_it_is_proven_in_full(key: str) -> 
     """By `proof`: `judge` refuses it with or without the address rule."""
     own = "Calle 10 # 7 frente a Casa Lola local 2"
     assert proof(own, own, _data(key, own)) == own
+
+
+@pytest.mark.parametrize("key", ["direccion", "lugar"])
+def test_a_text_that_ends_in_an_introduction_is_read(key: str) -> None:
+    """It raised: there is no word after the last one."""
+    data = {"negocio": "Casa Lola", "productos": ["Torta"], key: "Calle 10 # 7, tienda 5"}
+    assert not judge("Pide la tuya", [{"frase": "Pide la tuya", "tipo": "monto"}], data).accepted
+    assert proof("Tienda", "Tienda", data)
