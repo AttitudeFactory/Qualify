@@ -299,7 +299,7 @@ def _mixed_review(parts: int, adopted: int, avatars: int = 1) -> dict[str, str]:
         previews_quota=20,
         seconds_left=60,
         seconds_quota=60,
-        avatar_line=vm.create_cost_line(_MONTH, avatars, parts - adopted),
+        avatar_line=vm.create_cost_line(_MONTH, avatars, parts - adopted, tried=adopted > 0),
         avatars=avatars,
         avatar_seconds=5,
         adopted=adopted,
@@ -309,7 +309,8 @@ def _mixed_review(parts: int, adopted: int, avatars: int = 1) -> dict[str, str]:
 def test_an_adopted_try_is_not_counted_again() -> None:
     mixed = _mixed_review(parts=2, adopted=1)  # one part tried, one not, one avatar
     line = (
-        "Ahora, al crear: 2 vistas previas, una por cada avatar y cada parte con IA. Te quedan 12."
+        "Ahora, al crear: 2 vistas previas, una por cada avatar y cada parte que no probaste. "
+        "Te quedan 12."
     )
     assert mixed["now"] == mixed["foot"] == line
     assert mixed["not_counted"] == f"{ai_block_vm.NOT_COUNTED_LINE} {_NOT_OUT}"
@@ -687,3 +688,22 @@ def test_the_review_names_no_second_balance_with_seconds_held(held: int) -> None
     state._clip_avatar_quota = _held_quota(40, held)
     assert state._clip_avatar_quota_block() == ("", "")
     assert ("Este mes" in state.clip_ai_review["later"]) is (held == 0)
+
+
+@pytest.mark.parametrize(
+    ("avatars", "parts", "tried", "what"),
+    [
+        (1, 1, False, "cada avatar y cada parte con IA"),
+        (1, 1, True, "cada avatar y cada parte que no probaste"),
+        (2, 2, False, "cada avatar y cada parte con IA"),
+        (2, 2, True, "cada avatar y cada parte que no probaste"),
+        (2, 0, True, "cada avatar"),  # every part tried: as without parts
+    ],
+)
+def test_the_cost_names_the_parts_not_tried_only_beside_a_tried_one(
+    avatars: int, parts: int, tried: bool, what: str
+) -> None:
+    line = vm.create_cost_line(_MONTH, avatars, parts, tried=tried)
+    assert line == (
+        f"Ahora, al crear: {avatars + parts} vistas previas, una por {what}. Te quedan 12."
+    )

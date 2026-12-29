@@ -10270,7 +10270,10 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             seconds_left=seconds_left,
             seconds_quota=seconds_quota,
             avatar_line=clip_avatar_vm.create_cost_line(
-                self._clip_avatar_previews, avatars, self._clip_new_ai_parts()
+                self._clip_avatar_previews,
+                avatars,
+                self._clip_new_ai_parts(),
+                tried=self._clip_try_adopted() > 0,
             ),
             avatars=avatars,
             avatar_seconds=avatar_seconds,

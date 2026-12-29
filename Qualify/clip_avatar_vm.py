@@ -506,9 +506,10 @@ def _day(renews: str) -> str:
     return renews or "próximo mes"
 
 
-def _several_cost(uses: int, parts: int) -> str:
+def _several_cost(uses: int, parts: int, tried: bool = False) -> str:
     """The cost of a «Crear» that uses more than one vista previa (before «Te quedan»)."""
-    what = "cada avatar y cada parte con IA" if parts else "cada avatar"
+    part = "cada parte que no probaste" if tried else "cada parte con IA"
+    what = f"cada avatar y {part}" if parts else "cada avatar"
     return f"Ahora, al crear: {uses} vistas previas, una por {what}."
 
 
@@ -654,13 +655,16 @@ def create_uses(avatars: int, parts: int = 0) -> int:
     return avatars * server.clip_avatar_block_price().videos + parts
 
 
-def create_cost_line(previews: Previews | None, avatars: int, parts: int = 0) -> str:
+def create_cost_line(
+    previews: Previews | None, avatars: int, parts: int = 0, *, tried: bool = False
+) -> str:
     """Before «Crear», with an avatar on the video ("" without one). The count of what is
-    left is said only when it is known and there is something left."""
+    left is said only when it is known and there is something left. `parts`: the AI parts it
+    makes; `tried`: at least one more is already paid by a live try."""
     if avatars <= 0:
         return ""
     uses = create_uses(avatars, parts)
-    line = "Usa 1 vista previa." if uses == 1 else _several_cost(uses, parts)
+    line = "Usa 1 vista previa." if uses == 1 else _several_cost(uses, parts, tried)
     if previews is None or not previews.counted or previews.left <= 0:
         return line
     left = "Te queda 1." if previews.left == 1 else f"Te quedan {previews.left}."

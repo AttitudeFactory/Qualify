@@ -1290,17 +1290,21 @@ def create_reason(
         return "", ""
     uses = "usa 1 vista previa" if count == 1 else f"usa {count} vistas previas"
     day = renews or "próximo mes"
+    # m-25026640: with a part already tried, the ones to take out are named apart
+    tried = count < len(entries)
     if previews_left <= 0:
         body = f"Crear tu video {uses}, y ya usaste tus {previews_quota} de este mes. " + (
             f"Vuelven el {renews}." if renews else "Vuelven el próximo mes."
         )
         own, _many = _own_words(*_own_counts(segments))
         if own:
-            which = "la parte con IA" if count == 1 else f"las {count} partes con IA"
+            named = "que no probaste" if tried else "con IA"
+            which = f"la parte {named}" if count == 1 else f"las {count} partes {named}"
             body += f" Si lo quieres hoy, quita {which}: con {own} se crea gratis."
         return body, parts.FOOT_NO_PREVIEWS
     drop = count - previews_left
-    remove = "Quita 1 parte con IA" if drop == 1 else f"Quita {drop} partes con IA"
+    named = "que no probaste" if tried else "con IA"
+    remove = f"Quita 1 parte {named}" if drop == 1 else f"Quita {drop} partes {named}"
     left = "te queda 1" if previews_left == 1 else f"te quedan {previews_left}"
     body = (
         f"Crear tu video {uses} y este mes {left}. {remove}, prueba una sola o espera al "

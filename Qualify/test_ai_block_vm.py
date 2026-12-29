@@ -926,13 +926,49 @@ def test_create_reason_counts_only_the_parts_still_to_pay() -> None:
         adopted=1,
     )
     assert body == (
-        "Crear tu video usa 2 vistas previas y este mes te queda 1. Quita 1 parte con IA, "
+        "Crear tu video usa 2 vistas previas y este mes te queda 1. Quita 1 parte que no "
+        "probaste, "
         "prueba una sola o espera al 1 de diciembre, cuando vuelven tus 20 vistas previas."
     )
     assert vm.create_reason(clip, [entry()] * 3, previews_left=1, previews_quota=20, adopted=2) == (
         "",
         "",
     )
+
+
+@pytest.mark.parametrize(
+    ("parts_count", "adopted", "left", "said"),
+    [
+        # short of some
+        (2, 0, 1, "Quita 1 parte con IA, prueba una sola"),
+        (3, 0, 1, "Quita 2 partes con IA, prueba una sola"),
+        (3, 1, 1, "Quita 1 parte que no probaste, prueba una sola"),
+        (4, 1, 1, "Quita 2 partes que no probaste, prueba una sola"),
+        # none left, with own material
+        (1, 0, 0, "quita la parte con IA: con tu foto"),
+        (2, 0, 0, "quita las 2 partes con IA: con tu foto"),
+        (2, 1, 0, "quita la parte que no probaste: con tu foto"),
+        (3, 1, 0, "quita las 2 partes que no probaste: con tu foto"),
+    ],
+)
+def test_create_reason_names_the_parts_not_tried_only_beside_a_tried_one(
+    parts_count: int, adopted: int, left: int, said: str
+) -> None:
+    body, _foot = vm.create_reason(
+        [photo(), ai(0)],
+        [entry()] * parts_count,
+        previews_left=left,
+        previews_quota=20,
+        adopted=adopted,
+    )
+    assert said in body
+    assert ("no probaste" in body) is (adopted > 0)
+
+
+def test_create_reason_says_nothing_with_every_part_tried() -> None:
+    assert vm.create_reason(
+        [photo(), ai(0)], [entry()] * 2, previews_left=0, previews_quota=20, adopted=2
+    ) == ("", "")
 
 
 # -- building the block ------------------------------------------------------------------
