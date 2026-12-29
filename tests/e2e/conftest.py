@@ -76,6 +76,11 @@ _PYTHONPATH = os.pathsep.join(
 OBJECTS_DIR = Path(
     os.environ.get("QUALIFY_E2E_OBJECTS_DIR") or tempfile.mkdtemp(prefix="qualify-e2e-objects-")
 )
+#: m-25434924: a file written here flips a switch of the booted app for one business
+#: (`stubs/switches_fake.py`).
+SWITCHES_DIR = Path(
+    os.environ.get("QUALIFY_E2E_SWITCHES") or tempfile.mkdtemp(prefix="qualify-e2e-switches-")
+)
 #: The local safe mode's list (m-25398451): no credential, no background work.
 SAFE_ENV_FILE = REPO_ROOT / "dev" / "safe.env"
 if not SAFE_ENV_FILE.is_file():  # `dotenv_values` would answer {} for a missing file
@@ -100,6 +105,7 @@ FAKE_ENV = {
     "QUALIFY_BRAND_STYLE": "on",
     # m-25418727: Instagram's «Botones», whose missing text is its reply error
     "QUALIFY_QUICK_REPLIES": "on",
+    "QUALIFY_E2E_SWITCHES": str(SWITCHES_DIR),
 }
 #: On the booted app's PYTHONPATH only (see `stubs/sitecustomize.py`).
 STUBS_DIR = Path(__file__).resolve().parent / "stubs"

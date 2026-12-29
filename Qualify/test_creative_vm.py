@@ -974,6 +974,7 @@ def test_the_list_and_the_detail_ask_the_ledger_only_about_the_monthly_limit(
     from uuid import UUID, uuid4
     from zoneinfo import ZoneInfo
 
+    from qualify_api.creative.preview_recovery import PreviewStates
     from qualify_api.creative.service import DraftDetail
 
     from . import creative_provider
@@ -1011,7 +1012,11 @@ def test_the_list_and_the_detail_ask_the_ledger_only_about_the_monthly_limit(
         asked.append(list(draft_ids))
         return dict.fromkeys(draft_ids, GivenBack(previews=1))
 
-    service = SimpleNamespace(list_drafts=lambda **_: [stopped, other], given_back=given_back)
+    service = SimpleNamespace(
+        list_drafts=lambda **_: [stopped, other],
+        given_back=given_back,
+        preview_states=lambda **_: PreviewStates(),
+    )
     monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
 
     summaries = creative_provider.list_drafts(uuid4(), uuid4())

@@ -693,11 +693,12 @@ def switched_chat_toast(
     kept: bool = False,
     subject: str = "",
 ) -> str:
-    """A send that failed with another chat already on screen (m-25407368): a typed text
-    stays saved in its own chat (m-25419953). `typed` is False for «Pedido listo», which
-    has no text of the owner's; `reason` is why sending it again would not help, and
-    `kept` adds that the text is still there when the reason can be solved. `subject`
-    names what did not go when it is neither (only with `typed=False`)."""
+    """A send that failed with its chat off screen, hidden or replaced by another
+    (m-25407368, m-25421892): a typed text stays saved in its own chat (m-25419953).
+    `typed` is False for «Pedido listo», which has no text of the owner's; `reason` is why
+    sending it again would not help, and `kept` adds that the text is still there when the
+    reason can be solved. `subject` names what did not go when it is neither (only with
+    `typed=False`)."""
     subject = "tu mensaje" if typed else subject or "el aviso de pedido listo"
     to = f" a {chat}" if chat else ""
     there = "ese chat" if chat else "el chat"
@@ -711,6 +712,35 @@ def switched_chat_toast(
     if typed:
         return f"{start}. El texto sigue en {there}: puedes enviarlo desde ahí."
     return f"{start}. {back} y envíalo de nuevo."
+
+
+def silent_payment_toast(chat: str, *, already: bool) -> str:
+    """A payment's off-screen words that never say a message did not go: «Marcar pagado
+    sin avisar» sends none, and `already` (either button) does not prove an earlier try's
+    notice never went."""
+    if already:
+        paid = f"El pago de {chat}" if chat else "Ese pago"
+        return f"{paid} ya estaba marcado como recibido."
+    of = f" de {chat}" if chat else ""
+    there = "ese chat" if chat else "el chat"
+    return f"No pudimos marcar el pago{of}. Revisa {there}."
+
+
+def unsent_payment_toast(chat: str, reason: str) -> str:
+    """A payment notice that cannot go (window or connection), off screen: the payment was
+    not marked either, so it says where to mark it."""
+    to = f" a {chat}" if chat else ""
+    return (
+        f"El aviso de pago{to} no se envió y el pago sigue sin marcar: {reason} "
+        "Márcalo desde su chat."
+    )
+
+
+#: A payment notice in doubt, said inside its open sheet (the chat says it once it closes).
+PAYMENT_UNCONFIRMED = (
+    "No pudimos confirmar si salió el aviso de pago. Toca «Todavía no» y revisa el chat "
+    "antes de enviarlo de nuevo."
+)
 
 
 def failure_label(code: str | None) -> str:

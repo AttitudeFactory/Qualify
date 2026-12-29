@@ -216,6 +216,7 @@ def _password_card() -> rx.Component:
                 rx.button(
                     "Cambiar contraseña",
                     type="submit",
+                    variant="soft",  # «Guardar país y moneda» is the page's filled button
                     size="3",
                     width="100%",
                     min_height=T.TAP,

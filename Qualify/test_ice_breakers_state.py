@@ -32,6 +32,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from qualify_api.auth import NotAMember
 from qualify_api.conversations.contracts import SourceConnection
 from qualify_api.conversations.ice_breakers import (
     DEFAULT_ITEMS,
@@ -45,6 +46,7 @@ from qualify_api.conversations.ice_breakers_client import (
     MemoryIceBreakersClient,
 )
 from qualify_api.followups.capabilities import Capabilities, Capability
+from qualify_api.tenancy.acting import current_acting_login
 
 from . import ice_breakers_provider as provider
 from .auth_state import AuthState
@@ -56,6 +58,7 @@ TENANT = UUID("a0000000-0000-4000-8000-0000000000a1")
 CONN = UUID("c0000000-0000-4000-8000-0000000000c1")
 UNKNOWN = UUID("c0000000-0000-4000-8000-0000000000c9")
 USER = UUID("d0000000-0000-4000-8000-0000000000d1")
+LOGIN = UUID("e0000000-0000-4000-8000-0000000000e1")
 SOURCE = SourceConnection(
     tenant_id=TENANT, connection_id=CONN, external_account_id="1784", linked_page_id="page-1"
 )
@@ -104,7 +107,13 @@ def _session(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     async def account(self: IceBreakersState, connection_id: str) -> tuple[str, str] | None:
         return ("@bianki", "America/Bogota") if connection_id == str(CONN) else None
 
+    async def login(self: IceBreakersState) -> str:
+        return str(LOGIN)
+
     monkeypatch.setattr(IceBreakersState, "_tenant", tenant)
+    monkeypatch.setattr(IceBreakersState, "_login", login)
+    # LOGIN is a member of TENANT: the service's fresh check finds it
+    monkeypatch.setattr("qualify_api.auth.membership.require_membership_now", lambda *_: None)
     monkeypatch.setattr(IceBreakersState, "_acting_user", acting_user)
     monkeypatch.setattr(IceBreakersState, "_account_context", account)
     yield
@@ -440,3 +449,25 @@ async def test_a_read_finishing_after_another_account_opens_never_fills_its_draw
     await _drain(IceBreakersState.load.fn(state))
     assert state.loaded
     assert [r.question for r in state.rows] == [i.question for i in DEFAULT_ITEMS]
+
+
+@pytest.mark.parametrize("kind", ["publish", "remove"])
+async def test_publish_and_remove_mark_the_login_and_show_the_refusal(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    world = _world()
+    state = await _opened(world)
+    acting: list[UUID | None] = []
+
+    def refuse(*_: Any) -> None:
+        acting.append(current_acting_login())
+        raise NotAMember()
+
+    monkeypatch.setattr(provider, kind, refuse)
+    state.confirming = kind
+    await _drain(IceBreakersState.confirm.fn(state))
+
+    assert acting == [LOGIN]
+    assert state.form_error == NotAMember.message
+    assert state.working == ""
+    assert world.client.calls == []

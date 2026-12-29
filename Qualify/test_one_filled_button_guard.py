@@ -20,14 +20,21 @@ from . import (
     clip_wait_ui,
     creative_pages,
     creative_wizard_pages,
+    leads_page,
     pinterest_ui,
+    responder_page,
     seasonal_ui,
+    settings_page,
     tiktok_ui,
+    whatsapp_page,
     whatsapp_tab_chats,
+    whatsapp_tab_menu,
+    whatsapp_tab_payments,
 )
 from .catalog_gallery_page import _add_button
 from .clip_parts_wait_state import ClipPartsWaitState
 from .creative_state import REGENERATE_LABEL, CreativeState
+from .leads_state import LeadsState
 from .product_sticker_ui import product_start_card
 from .seasonal_state import SeasonalState
 from .test_campaigns_ui import _PostVar
@@ -229,3 +236,61 @@ def test_an_earlier_version_says_why_two_actions_rest() -> None:
     assert "Para pedir otra o descartar" in creative_pages.PREVIOUS_VERSION_NOTE
     assert "Para pedir otra o descartar" in card
     assert len(re.findall(r"aria-describedby.{0,160}viewing_previous_version", foot)) == 2
+
+
+def _with(component: rx.Component, text: str) -> dict[str, Any]:
+    """The only button of ``component`` that has ``text`` in it."""
+    (button,) = [b for b in _buttons(component.render()) if text in str(b)]
+    return button
+
+
+def test_interesados_fills_no_card_and_rests_whoever_was_written_to() -> None:
+    card = leads_page._lead_card(LeadsState.leads[0])
+    assert not _filled(card)
+    # one button with two looks: a remount on the tap would drop the keyboard focus
+    write = _with(card, "Escribirle por WhatsApp")
+    look = str([p for p in write["props"] if p.startswith(("variant:", "color"))])
+    assert "contacted" in look and '"outline"' in look and '"soft"' in look and '"gray"' in look
+    assert [_variant(b) for b in _buttons(leads_page._form_link_action().render())] == ["solid"]
+    # «Quién te espera» sits above the tab: its button rests only while «Copiar enlace»
+    # is on screen
+    (create,) = _buttons(responder_page._all_clear().render())
+    for part in ("active_tab", "show_empty_state", "has_form_link", '"soft"', '"solid"'):
+        assert part in _variant(create), part
+    written = leads_page._lead_card(LeadsState.leads[0])
+    assert '"gray"' in str(_with(written, "Marcar como pendiente")["props"])
+
+
+def test_configuracion_fills_only_the_country_and_currency() -> None:
+    page = settings_page.settings_index()
+    assert _variant(_with(page, "s y moneda")) == "solid"
+    assert not _filled(settings_page._password_card())
+
+
+def test_the_menu_steps_leave_the_filled_button_to_their_foot() -> None:
+    for part in (whatsapp_tab_menu._publish_draft_action, whatsapp_tab_menu._guided_products):
+        assert _buttons(part().render()) and not _filled(part()), part.__name__
+    # a save conflict: «Quedarme con lo mío» fills the place of the switched-off «Publicar»
+    keep = _variant(_with(whatsapp_tab_menu._save_conflict(), "keep_mine"))
+    assert "advanced_open" in keep and "guided_step" in keep
+    assert re.search(r'\? *"solid" *: *"soft"', keep), keep
+    # just published: what comes next is filled and the foot rests
+    for part, action in (
+        (whatsapp_tab_menu._next_step, "select_tab"),
+        (whatsapp_tab_menu._published_but_paused, "toggle_pause"),
+    ):
+        assert _variant(_with(part(), action)) == "solid", part.__name__
+    foot = _variant(_with(whatsapp_tab_menu.menu_step_frame(), "guided_primary"))
+    assert "just_published" in foot and "guided_step" in foot
+    assert re.search(r'\? *"soft" *: *"solid"', foot), foot
+
+
+def test_a_whatsapp_window_or_form_fills_only_its_own_end() -> None:
+    category = whatsapp_tab_menu._import_category_field()
+    assert _variant(_with(category, "save_import_category")) == "soft"
+    # the drawer's foot has «Siguiente» filled
+    assert not _filled(whatsapp_tab_payments._step_qr())
+    # the profile's map link and the request for help sit in panels with their own button
+    profile = _filled(whatsapp_page.profile_form())
+    assert len(profile) == 1 and "Guardar" in str(profile[0])
+    assert not _filled(whatsapp_page._review_request())

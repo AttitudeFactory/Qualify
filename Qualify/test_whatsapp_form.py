@@ -273,6 +273,8 @@ class Editor:
         self.shell = SimpleNamespace(selected_connection_id=str(CONNECTION))
         self.proposed: dict[str, Any] | None = None  # «Cuéntanos cómo vendes»
         self.menu = SimpleNamespace(
+            takes_order_form=False,
+            step_lines=[],
             flow_ready=True,
             _form_from={},
             _flow_params=lambda: {"flujo": "menu", "paso": "4"},
@@ -919,6 +921,20 @@ async def test_a_publish_ends_with_the_editor_closed(editor: Editor, reopened: b
     await state.set_open(False)
     await editor.run(WhatsAppFormState.open_editor)
     assert not state.published and state.view == vm.VIEW_STEPS  # seen: a fresh start
+
+
+@pytest.mark.parametrize(
+    ("use", "said"), [("none", vm.PUBLISHED_CONNECT), ("live", vm.PUBLISHED_LIVE)]
+)
+async def test_a_menu_that_does_not_use_the_form_yet_is_told_to_connect_it(
+    editor: Editor, use: str, said: str
+) -> None:
+    editor.menu.takes_order_form = True
+    editor.backend.live = "PUBLISHED"
+    editor.backend.outcome = PublishOutcome(PublishResult("published"), use)
+    await editor.to_publish()
+    await editor.run(WhatsAppFormState.publish)
+    assert editor.state.published == said
 
 
 async def test_the_version_that_never_reached_the_phone_is_said(editor: Editor) -> None:

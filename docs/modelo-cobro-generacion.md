@@ -371,6 +371,12 @@ qué evidencia.
   hecho o pagándose (aunque después se haya quitado), no se puede cancelar y la pantalla no ofrece
   «Cancelar». Si ninguno se hizo ni se envió al proveedor, se puede cancelar y vuelven las vistas
   previas de todos los avatares, una sola vez. La regla de las escenas con personaje no cambia.
+- **Quitar un avatar que nunca se envió (m-25434848):** si el dueño toca «Quitar avatar» en uno
+  que todavía esperaba su turno (su tipo se apagó) y el video del avatar nunca se pidió al
+  proveedor, vuelve su vista previa en ese momento, una sola vez, aunque el presentador y la voz
+  ya estén hechos. Si ya está tomado, pagándose o en duda, solo se quita, y vuelve únicamente si
+  ese intento falla. Un avatar ya hecho no devuelve, y las versiones anteriores entregadas siguen
+  cobradas.
 - **Quién:** fundador, 2026-10-24.
 - **Por qué hace falta:** D6 hace gratis probar desde el punto de vista del dueño; alguien tiene
   que poner el límite. Una vista previa sí le cuesta al equipo: USD 0,60 (5 s) a 1,12 (10 s)

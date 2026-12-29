@@ -77,7 +77,9 @@ def test_a_jpeg_historia_goes_through_the_same_stories_call(
         return PublishAttemptVM("a", "processing", False, "", "", False, 60)
 
     monkeypatch.setattr(state_module, "start_publish", fake_start)
-    ports = _ProviderPorts(s, tenant_id=UUID(int=1), connection_id=UUID(int=2), token="t")
+    ports = _ProviderPorts(
+        s, tenant_id=UUID(int=1), connection_id=UUID(int=2), token="t", login=str(UUID(int=3))
+    )
     asyncio.run(ports.start(s._jobs[0], "K:0"))
     (call,) = calls
     assert call["media_product_type"] == MEDIA_TYPE_STORIES

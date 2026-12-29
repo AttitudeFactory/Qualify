@@ -677,11 +677,14 @@ def number_facts(number: rx.Var) -> rx.Component:
 
 
 def _review_request() -> rx.Component:
-    """N8 for a number that fails: the same support request as the no-number state."""
-    return _review_block(WhatsAppState.request_connection, shown=True)
+    """N8 for a number that fails: the same support request as the no-number state. Soft:
+    it goes over a panel that has its own filled button."""
+    return _review_block(WhatsAppState.request_connection, shown=True, variant="soft")
 
 
-def _review_block(on_click: rx.event.EventSpec, *, shown: rx.Var[bool] | bool) -> rx.Component:
+def _review_block(
+    on_click: rx.event.EventSpec, *, shown: rx.Var[bool] | bool, variant: str = "solid"
+) -> rx.Component:
     """«Avisar al equipo de Qualify», or what came of it. The request's result is the
     shared state's, so on a card of «Tus redes» it shows only on the card that sent it
     (`shown`)."""
@@ -698,6 +701,7 @@ def _review_block(on_click: rx.event.EventSpec, *, shown: rx.Var[bool] | bool) -
                 REVIEW_ACTION,
                 on_click=on_click,
                 loading=gate(WhatsAppState.connect_request_sending),
+                variant=variant,
                 size="3",
                 width=rx.breakpoints(initial="100%", sm="auto"),
                 **_TAP,

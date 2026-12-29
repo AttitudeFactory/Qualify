@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -16,13 +16,16 @@ import pytest
 from qualify_creative.creations import weight_for
 from qualify_creative.enums import ContentFormat, ContentKind
 from qualify_creative.schemas import ContentBrief, MediaInputs, SourceSegment
+from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import create_engine, text
 
 from qualify_api.creative import clip_avatar as ca
+from qualify_api.creative import clip_avatar_unsent as unsent
+from qualify_api.creative import job_queue as q
 from qualify_api.creative import models as orm
 from qualify_api.creative.parts import mark_parent_dirty
-from qualify_api.creative.service import PostgresContentRepository
+from qualify_api.creative.service import PostgresContentRepository, UnknownDraft
 
 from . import test_content_service as base
 
@@ -1016,16 +1019,13 @@ def test_an_avatar_made_and_then_removed_still_refuses_the_cancel(
     _assert_not_cancellable(world, made)
 
 
-def _removed_unsent(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], ca.ClipWithBlocks]:
-    """Its kind switched off while its job still waits, and taken out: never sent."""
+def _removed_earlier(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], ca.ClipWithBlocks]:
+    """Marked removed while never sent and still charged: as `remove_block` left it before
+    m-25434848."""
     world = _first_create(monkeypatch)
     made = _create_b(world)
-    off = ca.ClipAvatarService(world["content"], env={})
-    assert off.remove_block(
-        tenant_id=world["tenant"],
-        user_id=world["user"],
-        clip_id=made.clip_id,
-        block_id=made.block_ids[0],
+    assert world["content"].repository.mark_part_removed(
+        tenant_id=world["tenant"], draft_id=made.block_ids[0], user_id=world["user"]
     )
     _take_in_blocks(world, made.clip_id)
     return world, made
@@ -1036,7 +1036,7 @@ def test_cancelling_before_any_avatar_was_sent_gives_every_preview_back(
 ) -> None:
     from qualify_api.creative.queue_visibility import cancel_queued, queue_status
 
-    world, made = _removed_unsent(monkeypatch)
+    world, made = _removed_earlier(monkeypatch)
     tenant, (block,) = world["tenant"], made.block_ids
     assert queue_status(tenant_id=tenant, draft_id=made.clip_id, load={}).can_cancel
     assert cancel_queued(tenant_id=tenant, draft_id=made.clip_id)
@@ -1103,7 +1103,7 @@ def test_two_cancels_at_once_give_the_preview_back_once(
 ) -> None:
     from qualify_api.creative.queue_visibility import QueueCancellationUnavailable, cancel_queued
 
-    world, made = _removed_unsent(monkeypatch)
+    world, made = _removed_earlier(monkeypatch)
     tenant = world["tenant"]
 
     def tap() -> bool:
@@ -1246,3 +1246,490 @@ def test_a_delivered_take_still_charged_refuses_the_cancel(
         cancel_queued(tenant_id=tenant, draft_id=made.clip_id)
     assert _rows(tenant, block)[0] == ("charged", None)
     assert _rows(tenant, made.clip_id) == [("charged", None)]
+
+
+def _waiting(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], ca.ClipWithBlocks]:
+    """A Clip waiting for its one avatar, the avatar's kind switched off since."""
+    world = _first_create(monkeypatch)
+    made = _create_b(world)
+    world["off"] = ca.ClipAvatarService(world["content"], env={})
+    return world, made
+
+
+def _remove(world: dict[str, Any], made: ca.ClipWithBlocks, index: int = 0) -> bool:
+    return world["off"].remove_block(
+        tenant_id=world["tenant"],
+        user_id=world["user"],
+        clip_id=made.clip_id,
+        block_id=made.block_ids[index],
+    )
+
+
+def _sql(tenant: UUID, sql: str, **params: Any) -> None:
+    with tenant_session(tenant) as session:
+        session.execute(text(sql), params)
+
+
+def _block_state(tenant: UUID, block: UUID) -> tuple[bool, str, list[str]]:
+    """(removed, status, its jobs' statuses)."""
+    with tenant_session(tenant) as session:
+        row = session.execute(
+            text(
+                "SELECT part_removed_at IS NOT NULL AS removed, status "
+                "FROM content_drafts WHERE id = :b"
+            ),
+            {"b": block},
+        ).one()
+        jobs = session.scalars(
+            text("SELECT status FROM creative_jobs WHERE draft_id = :b"), {"b": block}
+        ).all()
+    return bool(row.removed), str(row.status), list(jobs)
+
+
+_STEP_SQL = (
+    "INSERT INTO creative_pipeline_steps "
+    "(tenant_id, draft_id, revision, phase, step, request, result, error) "
+    "SELECT tenant_id, id, revision, 'generation', {step}, '{{}}'::jsonb, {result}, {error} "
+    "FROM content_drafts WHERE id = :b"
+)
+_LEASE_SQL = (
+    "UPDATE creative_pipeline_runs SET lease_until = now() {sign} interval '5 minutes' "
+    "WHERE draft_id = :b"
+)
+_JOB_SQL = "UPDATE creative_jobs SET {set} WHERE draft_id = :b"
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        pytest.param([], id="not prepared, queued"),
+        pytest.param([_LEASE_SQL.format(sign="-")], id="expired preparation turn"),
+        pytest.param(
+            [
+                _STEP_SQL.format(step=0, result="'{}'::jsonb", error="NULL"),
+                _STEP_SQL.format(step=1, result="'{}'::jsonb", error="NULL"),
+            ],
+            id="presenter and voice paid, video never asked for",
+        ),
+    ],
+)
+def test_removing_a_never_sent_avatar_gives_its_preview_back(
+    monkeypatch: pytest.MonkeyPatch, before: list[str]
+) -> None:
+    world, made = _waiting(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    for sql in before:
+        _sql(tenant, sql, b=block)
+    assert _previews(world) == 1
+    assert _remove(world, made) is True
+    assert _remove(world, made) is False
+    assert _rows(tenant, block) == [("refunded", "removed_before_sent")]
+    assert _previews(world) == 0 and _reversed(tenant) == [(1, 1)]
+    assert _block_state(tenant, block) == (True, "failed", ["cancelled"])
+    assert (
+        _count(
+            tenant,
+            "SELECT count(*) FROM creative_pipeline_runs "
+            "WHERE draft_id = :b AND dirty_version > prepared_version",
+            b=block,
+        )
+        == 0
+    )
+    assert _rows(tenant, made.clip_id) == [("charged", None)]
+
+
+@pytest.mark.parametrize(
+    "taken",
+    [
+        pytest.param(_LEASE_SQL.format(sign="+"), id="live preparation turn"),
+        pytest.param(None, id="claimed"),
+        pytest.param(
+            _JOB_SQL.format(set="status = 'submitted', vendor_task_id = 'task-1'"),
+            id="submitted",
+        ),
+        pytest.param(_JOB_SQL.format(set="vendor_task_id = 'task-1'"), id="queued again"),
+        pytest.param(_STEP_SQL.format(step=0, result="NULL", error="'in_flight'"), id="in flight"),
+        pytest.param(
+            _STEP_SQL.format(step=0, result="NULL", error="'submission_uncertain'"),
+            id="in doubt",
+        ),
+        pytest.param(
+            "INSERT INTO creative_vendor_tasks "
+            "(tenant_id, draft_id, revision, slot, provider, model_id, vendor_task_id) "
+            "SELECT tenant_id, id, revision, 'video', 'omnihuman', 'omnihuman-1.5', 'task-1' "
+            "FROM content_drafts WHERE id = :b",
+            id="vendor task",
+        ),
+    ],
+)
+def test_removing_a_taken_avatar_only_marks_it(
+    monkeypatch: pytest.MonkeyPatch, taken: str | None
+) -> None:
+    world, made = _waiting(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    held = None
+    if taken is None:
+        held = _take(tenant, block)  # claimed as the worker claims it
+    else:
+        _sql(tenant, taken, b=block)
+    before = _block_state(tenant, block)
+    assert _remove(world, made) is True
+    assert _block_state(tenant, block) == (True, "drafting", before[2])
+    assert _rows(tenant, block) == [("charged", None)] and _previews(world) == 1
+    if held is not None:
+        _let_go(tenant, *held)
+
+
+def test_a_taken_avatar_that_then_fails_gives_its_own_preview_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, made = _waiting(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    held = _take(tenant, block)
+    assert _remove(world, made) is True
+    _fail_block(tenant, block)
+    world["content"]._refund_if_not_delivered(tenant_id=tenant, draft_id=block, revision=1)
+    assert _previews(world) == 0 and _reversed(tenant) == [(1, 1)]
+    _let_go(tenant, *held)
+
+
+def test_removing_a_made_avatar_keeps_its_preview_used(monkeypatch: pytest.MonkeyPatch) -> None:
+    world, made = _waiting(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    _block_made(world, block)
+    assert _remove(world, made) is True
+    assert _rows(tenant, block) == [("charged", None)] and _previews(world) == 1
+
+
+def _claim(session: Any, job: Any) -> Any:
+    return q.claim_job(
+        session,
+        job_id=job.id,
+        vendor_model=job.vendor_model,
+        size=1000,
+        worker_id="remove-race",
+        lease=timedelta(minutes=5),
+        now=datetime.now(UTC) + timedelta(minutes=1),
+    )
+
+
+def _due_job(tenant: UUID, block: UUID) -> Any:
+    _sql(tenant, _JOB_SQL.format(set="not_before = now()"), b=block)
+    with tenant_session(tenant) as session:
+        return session.execute(
+            text("SELECT id, vendor_model FROM creative_jobs WHERE draft_id = :b"), {"b": block}
+        ).one()
+
+
+def _take(tenant: UUID, block: UUID) -> tuple[Any, Any]:
+    """The block's job claimed as the worker claims it: (job, claim)."""
+    job = _due_job(tenant, block)
+    with creative_worker_session() as session:
+        claim = _claim(session, job)
+    assert claim is not None
+    return job, claim
+
+
+def _let_go(tenant: UUID, job: Any, claim: Any) -> None:
+    """Settle the claimed job and free its slot, so no test leaves the pool fuller."""
+    with tenant_session(tenant) as session:
+        q.settle_job(
+            session,
+            job_id=job.id,
+            claim_token=claim.claim_token,
+            status=q.FAILED,
+            now=datetime.now(UTC),
+        )
+    with creative_worker_session() as session:
+        q.release_slot(session, job_id=job.id, now=datetime.now(UTC))
+
+
+def test_a_claim_that_holds_the_job_wins_over_the_removal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, made = _waiting(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    job = _due_job(tenant, block)
+    with creative_worker_session() as session:
+        claim = _claim(session, job)
+        assert claim is not None
+        # the claim is not committed yet: busy, refused, nothing written
+        with pytest.raises(ca.ClipAvatarRefused) as busy:
+            _remove(world, made)
+        assert busy.value.code == "busy"
+        assert busy.value.owner_message == (
+            "No pudimos hacerlo ahora. Inténtalo de nuevo en un momento."
+        )
+        assert _block_state(tenant, block) == (False, "drafting", ["queued"])
+        assert _rows(tenant, block) == [("charged", None)]
+    # committed: the job is taken, so the avatar is only marked
+    assert _remove(world, made) is True
+    assert _block_state(tenant, block) == (True, "drafting", ["claimed"])
+    assert _rows(tenant, block) == [("charged", None)]
+    _let_go(tenant, job, claim)
+
+
+def test_a_removal_that_holds_the_job_wins_over_the_claim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, made = _waiting(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    job = _due_job(tenant, block)
+    real = unsent.refund_in_session
+    during: list[Any] = []
+
+    def claim_elsewhere() -> Any:
+        with creative_worker_session() as session:
+            return _claim(session, job)
+
+    def racing(*args: Any) -> int:
+        # the removal holds its locks and has not committed: another connection claims
+        with ThreadPoolExecutor(1) as pool:
+            during.append(pool.submit(claim_elsewhere).result(timeout=30))
+        return real(*args)
+
+    monkeypatch.setattr(unsent, "refund_in_session", racing)
+    # a full pool would refuse the claim too: there must be room for it
+    with creative_worker_session() as session:
+        free = session.scalar(
+            text(
+                "SELECT count(*) FROM vendor_slots "
+                "WHERE vendor_model = :pool AND holder_job_id IS NULL"
+            ),
+            {"pool": job.vendor_model},
+        )
+    assert free
+    assert _remove(world, made) is True
+    assert during == [None] and claim_elsewhere() is None
+    assert _block_state(tenant, block) == (True, "failed", ["cancelled"])
+    assert _previews(world) == 0
+
+
+def test_a_preparation_row_held_elsewhere_refuses_with_nothing_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, made = _waiting(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("SELECT 1 FROM creative_pipeline_runs WHERE draft_id = :b FOR UPDATE"),
+            {"b": block},
+        )
+        with pytest.raises(ca.ClipAvatarRefused) as busy:
+            _remove(world, made)
+        assert busy.value.code == "busy"
+    assert _block_state(tenant, block) == (False, "drafting", ["queued"])
+    assert _rows(tenant, block) == [("charged", None)]
+
+
+def test_two_removals_at_once_give_the_preview_back_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, made = _waiting(monkeypatch)
+    tenant = world["tenant"]
+    results = _at_once(lambda: _remove(world, made), lambda: _remove(world, made))
+    assert sorted(results) == [False, True]
+    assert _previews(world) == 0 and _reversed(tenant) == [(1, 1)]
+
+
+def test_removing_an_unsent_retry_gives_back_only_that_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, made = _waiting(monkeypatch)
+    tenant, service, (block,) = world["tenant"], world["service"], made.block_ids
+    _block_made(world, block, seconds=100)
+    _pass(world, made.clip_id)  # delivered, and the Clip refuses it as too long
+    assert (
+        service.retry_block(
+            tenant_id=tenant, user_id=world["user"], clip_id=made.clip_id, block_id=block
+        )
+        == block
+    )
+    assert _remove(world, made) is True
+    assert _rows(tenant, block) == [("charged", None), ("refunded", "removed_before_sent")]
+    assert _previews(world) == 1
+
+
+def test_removing_one_of_two_avatars_leaves_the_other(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = _first_create(monkeypatch)
+    made = world["service"].create_clip_with_blocks(
+        tenant_id=world["tenant"],
+        brand_id=world["brand"],
+        user_id=world["user"],
+        brief=_clip(world["brand"], world["tenant"]),
+        blocks=[ca.ClipAvatarPlacement(block=_request(), at=at) for at in (0, 1)],
+    )
+    world["off"] = ca.ClipAvatarService(world["content"], env={})
+    tenant, (first, second) = world["tenant"], made.block_ids
+    assert _remove(world, made) is True
+    assert _rows(tenant, first) == [("refunded", "removed_before_sent")]
+    assert _rows(tenant, second) == [("charged", None)]
+    assert _block_state(tenant, second) == (False, "drafting", ["queued"])
+    assert _previews(world) == 1
+
+
+def test_another_business_cannot_remove_or_lock_an_avatar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, made = _waiting(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    other, _brand, user = _business(monkeypatch)
+    with pytest.raises(UnknownDraft):
+        world["off"].remove_block(
+            tenant_id=other, user_id=user, clip_id=made.clip_id, block_id=block
+        )
+    with tenant_session(other) as session:
+        assert unsent.lock_unsent(session, clip_id=made.clip_id, block_id=block) is None
+    assert _block_state(tenant, block) == (False, "drafting", ["queued"])
+    assert _rows(tenant, block) == [("charged", None)]
+
+
+@pytest.mark.parametrize("held", ["block", "clip"])
+def test_a_draft_held_elsewhere_refuses_instead_of_waiting(
+    monkeypatch: pytest.MonkeyPatch, held: str
+) -> None:
+    """The crossed order: the removal holds the Clip's run while another session holds a
+    draft (as a block that fails does) and then writes that run. It must not wait."""
+    world, made = _waiting(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    target = block if held == "block" else made.clip_id
+    monkeypatch.setattr(unsent, "BUSY_TRIES", 1)
+    real = unsent.lock_unsent
+    crossing: list[Any] = []
+    with ThreadPoolExecutor(1) as holder:
+        other = tenant_session(tenant)
+
+        def take() -> Any:
+            session = other.__enter__()
+            session.execute(
+                text("SELECT 1 FROM content_drafts WHERE id = :d FOR NO KEY UPDATE"),
+                {"d": target},
+            )
+            return session
+
+        def write_the_run(session: Any) -> None:
+            mark_parent_dirty(session, block)  # waits for the run the removal holds
+            other.__exit__(None, None, None)
+
+        def crossed(session: Any, **kw: Any) -> int | None:
+            revision = real(session, **kw)
+            taken = holder.submit(take).result(timeout=30)
+            crossing.append(holder.submit(write_the_run, taken))
+            return revision
+
+        monkeypatch.setattr(unsent, "lock_unsent", crossed)
+        with pytest.raises(ca.ClipAvatarRefused) as busy:
+            _remove(world, made)
+        assert busy.value.code == "busy"
+        assert crossing[0].result(timeout=30) is None
+    assert _block_state(tenant, block) == (False, "drafting", ["queued"])
+    assert _rows(tenant, block) == [("charged", None)]
+    monkeypatch.setattr(unsent, "lock_unsent", real)
+    assert _remove(world, made) is True
+    assert _previews(world) == 0 and _reversed(tenant) == [(1, 1)]
+
+
+def test_cancelling_after_a_removal_gives_nothing_back_twice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_api.creative.queue_visibility import cancel_queued, queue_status
+
+    world, made = _waiting(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    assert _remove(world, made) is True
+    _take_in_blocks(world, made.clip_id)
+    assert cancel_queued(tenant_id=tenant, draft_id=made.clip_id)
+    assert _rows(tenant, block) == [("refunded", "removed_before_sent")]
+    assert _rows(tenant, made.clip_id) == [("refunded", "queue_cancelled")]
+    assert _previews(world) == 0 and _reversed(tenant) == [(1, 1)]
+    status = queue_status(tenant_id=tenant, draft_id=made.clip_id, load={})
+    # m-25419929: only what this cancel gave back is counted, never the removal's
+    assert (status.cancelled, status.refunded_previews) == (True, 0)
+    assert status.refunded_creations == 0
+
+
+def test_a_cancel_during_a_removal_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qualify_api.creative.queue_visibility import QueueCancellationUnavailable, cancel_queued
+
+    world, made = _waiting(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    real = unsent.refund_in_session
+    refused: list[Any] = []
+
+    def racing(*args: Any) -> int:
+        with ThreadPoolExecutor(1) as pool:
+            future = pool.submit(cancel_queued, tenant_id=tenant, draft_id=made.clip_id)
+            refused.append(future.exception(timeout=30))
+        return real(*args)
+
+    monkeypatch.setattr(unsent, "refund_in_session", racing)
+    assert _remove(world, made) is True
+    assert isinstance(refused[0], QueueCancellationUnavailable)
+    assert _rows(tenant, block) == [("refunded", "removed_before_sent")]
+    assert _rows(tenant, made.clip_id) == [("charged", None)]
+    assert _previews(world) == 0 and _reversed(tenant) == [(1, 1)]
+
+
+def test_a_removal_during_a_cancel_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qualify_api.creative import queue_visibility as qv
+
+    world, made = _waiting(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    real = qv._cancel_scope
+    refused: list[Any] = []
+
+    def racing(*args: Any) -> Any:
+        with ThreadPoolExecutor(1) as pool:
+            refused.append(pool.submit(_remove, world, made).exception(timeout=30))
+        return real(*args)
+
+    monkeypatch.setattr(qv, "_cancel_scope", racing)
+    with pytest.raises(qv.QueueCancellationUnavailable):
+        qv.cancel_queued(tenant_id=tenant, draft_id=made.clip_id)
+    assert isinstance(refused[0], ca.ClipAvatarRefused) and refused[0].code == "busy"
+    assert _block_state(tenant, block) == (False, "drafting", ["queued"])
+    assert _rows(tenant, block) == [("charged", None)]
+
+
+def _fail_the_clip(world: dict[str, Any], clip: UUID) -> None:
+    world["content"].repository.update_status(
+        tenant_id=world["tenant"],
+        draft_id=clip,
+        new_status="failed",
+        failure_reason="render_error",
+    )
+
+
+def test_the_clip_failing_during_a_removal_gives_the_preview_back_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, made = _waiting(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    real = unsent.refund_in_session
+    failing: list[Any] = []
+    with ThreadPoolExecutor(1) as pool:
+
+        def racing(*args: Any) -> int:
+            # not waited for here: it needs the Clip the removal holds
+            failing.append(pool.submit(_fail_the_clip, world, made.clip_id))
+            return real(*args)
+
+        monkeypatch.setattr(unsent, "refund_in_session", racing)
+        assert _remove(world, made) is True
+        assert failing[0].result(timeout=30) is None
+    assert _rows(tenant, block) == [("refunded", "removed_before_sent")]
+    assert _rows(tenant, made.clip_id) == [("refunded", "render_error")]
+    assert _previews(world) == 0 and _reversed(tenant) == [(1, 1)]
+
+
+def test_removing_after_the_clip_failed_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, made = _waiting(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    _fail_the_clip(world, made.clip_id)
+    with pytest.raises(ca.ClipAvatarRefused) as refused:
+        _remove(world, made)
+    assert refused.value.code == "clip_not_waiting"
+    assert _rows(tenant, block) == [("refunded", "render_error")]
+    assert _reversed(tenant) == [(1, 1)]
