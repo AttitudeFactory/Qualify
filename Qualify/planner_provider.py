@@ -19,6 +19,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from qualify_api.ads.unpublished_repository import story_ads
+from qualify_api.auth import NotAMember
 from qualify_api.creative.failed_final_discard import failed_final_discardable
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
 from qualify_api.creative.image_pipeline.style_notices import (
@@ -184,6 +185,8 @@ def _about(post: PostSummary) -> str | None:
 
 def planner_error_message(exc: Exception) -> str:
     """Operator-facing Spanish for every refusal — what happened and what to do."""
+    if isinstance(exc, NotAMember):
+        return exc.message
     if isinstance(exc, PostNotSchedulable) and exc.reason:
         # QUA-118 D1: the evaluator's exact reason, the same text the card shows.
         return f"Esa publicación no se puede programar: {exc.reason}"
