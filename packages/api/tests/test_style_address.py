@@ -162,3 +162,66 @@ def test_a_text_that_ends_in_an_introduction_is_read(key: str) -> None:
     data = {"negocio": "Casa Lola", "productos": ["Torta"], key: "Calle 10 # 7, tienda 5"}
     assert not judge("Pide la tuya", [{"frase": "Pide la tuya", "tipo": "monto"}], data).accepted
     assert proof("Tienda", "Tienda", data)
+
+
+VERBATIM = [
+    "Calle 10 # 7, a una cuadra del parque",
+    "Calle 12, Sur",
+    "Calle 12 (sur) #45-10",
+    "Calle 12 - sur",
+    "Carrera 7, Norte # 5",
+    "Calle 10 del sur",
+    "Carrera 15 # 93-60, local 201",
+    "Calle 45 A # 12-30, apto 502, torre 3",
+    "Diagonal 25 F bis # 9-12",
+    "Transversal 5 E # 3-40 este",
+    "Avenida 4 con calle 11, Edificio Andino, piso 2",
+    "Carrera 43 A N° 1 Sur - 100",
+    "Calle 8 # 3-14, a 50 metros del terminal",
+    "Carrera 5 entre calles 8 y 9, frente a la plaza",
+    "Barrio La Concordia, calle 4 con carrera 6, esquina",
+    "Avenida Libertador, Centro Comercial Sambil, nivel feria, local 12",
+    "Calle 14 entre carreras 22 y 23, casa 22-45",
+    "Avenida 19 de Abril, edificio Don Pedro, piso 1, apto 1-B",
+    "Urbanización Las Acacias, vereda 3, casa 7",
+    "Carrera 8 con calle 5, diagonal a la iglesia",
+    "Avenida 18 de Julio 1234, apto 301",
+    "Bulevar Artigas 1825 bis",
+    "Colonia 892 esquina Andes",
+    "Rambla República del Perú 1015, frente a la playa",
+    "Camino Maldonado 5600, km 8",
+    "Calle 72 # 10-07 Norte, oficina 401",
+    "Calle 5 # 3-20, Cúcuta, Norte de Santander",
+    "Carrera 27 # 36-14 o local 3",
+    "Calle 10 A # 5-25, e interior 4",
+    "Manzana 4 casa 12, barrio El Prado",
+    "Calle 30 sur # 25-10, a dos cuadras del metro",
+]
+
+
+@KEYS
+@pytest.mark.parametrize("prefix", ["", "Estamos en ", "Visítanos: "])
+@pytest.mark.parametrize("own", VERBATIM)
+def test_an_address_copied_word_for_word_is_proven(key: str, prefix: str, own: str) -> None:
+    said = prefix + own
+    assert _judged(_data(key, own), said, [(said, "producto")]) == [True, True]
+
+
+@KEYS
+@pytest.mark.parametrize(
+    ("own", "said"),
+    [
+        ("Calle 12 Norte de Cali", "Calle 12"),
+        ("Avenida 6 Norte de Cali", "Avenida 6"),
+    ],
+)
+def test_the_north_of_a_city_is_not_dropped(key: str, own: str, said: str) -> None:
+    assert _accepted(key, own, said) == [False, False, False]
+
+
+@KEYS
+def test_punctuation_is_not_skipped_to_find_a_qualifier(key: str) -> None:
+    """The «a» of «a domicilio» is not the letter of «Calle 10 A»."""
+    data = _data(key, "Calle 10 A", entregas="a domicilio")
+    listed = [("Calle 10", "producto"), ("a domicilio", "invitacion")]
+    assert _judged(data, "Calle 10, a domicilio", listed) == [False, False]

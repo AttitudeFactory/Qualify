@@ -761,10 +761,10 @@ class _Claim:
         end = min((i for i in ends if i >= at + len(said)), default=len(text))
         #: the phrase in its order, or the whole text when the phrase is not words of it
         self.said = said
-        #: what is right after the phrase at each place the text has it, "" at its end
-        n = len(said)
+        #: the next words after the phrase at each place the text has it, none at its end
+        n, signed = len(said), _number_signs(text)
         self.follows = {
-            next(iter(text[i + n :]), "")
+            tuple(signed[i + n : i + n + 6])
             for i in range(len(text) - n + 1)
             if list(text[i : i + n]) == said
         }
@@ -1002,9 +1002,10 @@ def _support(claim: _Claim, data: Mapping[str, Any], *, after: bool = False) -> 
 
 def _as_saved(claim: _Claim, words: Sequence[str], implied: set[str], names: Sequence[str]) -> bool:
     """Whether what `claim` says of an address is one run of the saved `words`, in their order:
-    «Calle 7 # 10» is not «Calle 10 # 7», nor «Calle 12» the «Calle 12 sur», unless the text goes
-    on with «sur» wherever it says the phrase. What only introduces it («Nuestra tienda:») is not
-    part of the run. The claim lost the catalog `names`, so the saved words do too."""
+    «Calle 7 # 10» is not «Calle 10 # 7», nor «Calle 12» the «Calle 12 sur», unless wherever the
+    text says the phrase it goes on with «sur», or just as the saved address does («, sur»). What
+    only introduces it («Nuestra tienda:») is not part of the run. The claim lost the catalog
+    `names`, so the saved words do too."""
     saved = _number_signs(masked(" ".join(words), names))
     at = [i for i, w in enumerate(saved) if w.isalnum() and w not in _ADDRESS_JOINS]
     own = [saved[i] for i in at]
@@ -1026,11 +1027,14 @@ def _as_saved(claim: _Claim, words: Sequence[str], implied: set[str], names: Seq
             return True
         after = own[end]
         # «Norte de Santander» is a department
-        department = after == "norte" and saved[at[end] + 1 : at[end] + 2] == ["de"]
+        department = saved[at[end] : at[end] + 3] == ["norte", "de", "santander"]
         letter = len(after) == 1 and after.isalpha()
         if department or not (letter or _OTHER_PLACE.fullmatch(after)):
             return True
-        if claim.follows == {after}:
+        gap = tuple(saved[at[end - 1] + 1 : at[end] + 1])
+        if claim.follows and all(
+            then[:1] == (after,) or then[: len(gap)] == gap for then in claim.follows
+        ):
             return True
     return False
 
