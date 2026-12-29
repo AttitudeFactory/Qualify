@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from random import Random
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from qualify_api.creative.clip_ai_parts import AiPartVideo
-from qualify_creative.enums import BriefObjective, ContentFormat, ContentKind
+from qualify_creative.enums import BriefObjective, ContentFormat, ContentKind, ImageRoute
 from qualify_creative.schemas import (
     CharacterSceneItem,
     ContentBrief,
@@ -34,6 +35,7 @@ def _brief(segments: tuple[SourceSegment, ...], **media: Any) -> ContentBrief:
         topic="Promo",
         kind=ContentKind.CLIP,
         format=ContentFormat.REELS_9_16,
+        image_route=ImageRoute.TEMPLATE_ONLY,
         variants_requested=1,
         media=MediaInputs(clip_reference_mode="local", segments=segments, **media),
     )
@@ -111,8 +113,8 @@ def test_moving_a_block_takes_its_texts_and_effects_and_back_restores_them() -> 
     assert _seconds(moved, "effect-3") == (7.0, 8.0)
     assert _seconds(moved, "text-2") == (2.0, 4.0)
     assert _seconds(moved, "text-3") == (10.0, None)
-    assert moved.texts[0] is clip.texts[0]
-    assert moved.effects[0] is clip.effects[0]
+    assert moved.texts[0].value is clip.texts[0].value
+    assert moved.effects[0].value is clip.effects[0].value
     assert moved.effects[1].value.param_values == {"intensity": 0.3, "zone": "middle"}
     assert moved.effects[2].value.version == 7
 
@@ -122,16 +124,138 @@ def test_moving_a_block_takes_its_texts_and_effects_and_back_restores_them() -> 
     assert not vm.changed(back)
 
 
-def test_a_block_moved_first_or_beside_an_avatar_loses_its_join_only_there() -> None:
+def test_a_block_moved_first_loses_its_join_and_beside_an_avatar_keeps_it() -> None:
     clip = _full()
 
     first = vm.move_block(clip, "block-3", 0).clip
     beside = vm.move_block(clip, "block-4", 2).clip
 
     assert vm.save_args(first)["segments"][0].transition_in is None
-    assert vm.save_args(beside)["segments"][3].transition_in is None
+    assert vm.save_args(beside)["segments"][3].transition_in == FADE
     back = vm.move_block(first, "block-3", 2).clip
     assert vm.save_args(back)["segments"] == clip.brief.media.segments
+
+
+def _twice() -> vm.MadeClip:
+    """The same file in two blocks, the second one faded in."""
+    return vm.load(
+        _brief(
+            (
+                SourceSegment(key=OWN, start_s=0, end_s=4),
+                SourceSegment(key=OWN, start_s=4, end_s=8, transition_in=FADE),
+            )
+        )
+    )
+
+
+@pytest.mark.parametrize("op", ["move", "remove"])
+def test_the_first_block_has_no_join_with_a_repeated_file(op: str) -> None:
+    clip = _twice()
+
+    edit = vm.move_block(clip, "block-2", 0) if op == "move" else vm.remove_block(clip, "block-1")
+
+    assert vm.save_args(edit.clip)["segments"][0].transition_in is None
+
+
+def test_there_and_back_in_any_order_changes_nothing() -> None:
+    random = Random(25389196)
+    for _ in range(200):
+        clip = _full()
+        undo = []
+        for _step in range(random.randint(1, 6)):
+            block = random.choice(clip.blocks)
+            kind = random.choice(("move", "trim", "join"))
+            at = clip.blocks.index(block)
+            if kind == "move":
+                edit = vm.move_block(clip, block.id, random.randrange(len(clip.blocks)))
+                undo.append((vm.move_block, block.id, at))
+            elif kind == "trim" and block.id in ("block-2", "block-3", "block-5"):
+                old = block.segment
+                edit = vm.trim_block(clip, block.id, old.start_s, old.end_s - 1)
+                if edit.problem:
+                    continue
+                undo.append((vm.trim_block, block.id, old.start_s, old.end_s))
+            elif kind == "join" and block.id == "block-3":
+                edit = vm.set_join(clip, block.id, None)
+                undo.append((vm.set_join, block.id, block.segment.transition_in))
+                if block.segment.transition_in is not None and (
+                    at == 0 or clip.blocks[at - 1].kind == "avatar"
+                ):
+                    # a join is not offered again there: undone later, from where it was
+                    undo.pop()
+                    continue
+            else:
+                continue
+            clip = edit.clip
+        for op, *args in reversed(undo):
+            edit = op(clip, *args)
+            assert not edit.problem
+            clip = edit.clip
+
+        assert not vm.changed(clip)
+
+
+def _neighbours(second_start: float) -> vm.MadeClip:
+    brief = _brief(
+        (SourceSegment(key=OWN, start_s=0, end_s=5), SourceSegment(key=OWN, start_s=5, end_s=10)),
+        text_layers=(
+            VideoTextLayer(text="uno", start_s=1, end_s=5),
+            VideoTextLayer(text="dos", start_s=second_start, end_s=9),
+        ),
+    )
+    return vm.load(brief)
+
+
+def test_a_trimmed_blocks_text_ends_where_the_next_starts_and_comes_back() -> None:
+    clip = _neighbours(5.5)
+
+    short = vm.trim_block(clip, "block-1", 0, 3).clip
+
+    # «uno» ended inside its block, so it ends with it; «dos» starts after that
+    assert _seconds(short, "text-1") == (1, 3)
+    assert vm.save_args(vm.trim_block(short, "block-1", 0, 5).clip) == vm.save_args(clip)
+
+
+def test_a_text_that_spills_over_is_cut_at_the_next_one() -> None:
+    brief = _brief(
+        (SourceSegment(key=OWN, start_s=0, end_s=5), SourceSegment(key=OWN, start_s=5, end_s=10)),
+        text_layers=(
+            VideoTextLayer(text="uno", start_s=1, end_s=5.5),
+            VideoTextLayer(text="dos", start_s=5.5, end_s=9),
+        ),
+    )
+    clip = vm.load(brief)
+
+    short = vm.trim_block(clip, "block-1", 0, 3).clip
+
+    assert _seconds(short, "text-1") == (1, 3.5)
+    assert "texts_overlap" not in vm.problems(short, TENANT)
+    assert not vm.changed(vm.trim_block(short, "block-1", 0, 5).clip)
+
+
+def test_a_clash_with_no_room_is_said_not_cut() -> None:
+    brief = _brief(
+        (SourceSegment(key=OWN, start_s=0, end_s=5), SourceSegment(key=OWN, start_s=5, end_s=10)),
+        text_layers=(
+            VideoTextLayer(text="uno", start_s=4, end_s=5.5),
+            VideoTextLayer(text="dos", start_s=5.5, end_s=9),
+        ),
+    )
+
+    short = vm.trim_block(vm.load(brief), "block-1", 0, 3).clip
+
+    assert "texts_overlap" in vm.problems(short, TENANT)
+
+
+def test_new_words_keep_the_seconds_a_trim_shortened() -> None:
+    clip = _neighbours(6)
+    short = vm.trim_block(clip, "block-1", 0, 3).clip
+    words = short.texts[0].value.model_copy(update={"text": "otra"})
+
+    long = vm.trim_block(vm.change_text(short, "text-1", words).clip, "block-1", 0, 5).clip
+
+    assert _seconds(long, "text-1") == (1, 5)
+    assert long.texts[0].value.text == "otra"
 
 
 def test_removing_a_block_says_what_went_with_it() -> None:
@@ -292,7 +416,7 @@ def test_a_join_too_long_for_its_block(monkeypatch: pytest.MonkeyPatch) -> None:
     ("kwargs", "code"),
     [
         ({}, ""),
-        ({"status": "rejected"}, ""),
+        ({"status": "rejected"}, "discarded"),
         ({"child": True}, "not_a_clip"),
         ({"status": "approved"}, "approved"),
         ({"status": "published"}, "approved"),
@@ -332,6 +456,8 @@ def test_a_clip_that_is_no_local_recipe_or_has_scenes_is_not_opened() -> None:
         ({"draft": {"status": "final_ready"}}, True),
         ({"draft": {"status": "final"}}, True),
         ({"clip_final": {}}, True),
+        ({"draft": {"status": "clip_final_pending"}}, True),
+        ({"draft": {"status": "clip_final_failed"}}, True),
     ],
 )
 def test_a_video_with_a_final(params: dict[str, Any] | None, final: bool) -> None:

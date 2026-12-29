@@ -22,11 +22,13 @@ from . import clip_made_editor_vm as vm
 @dataclass(frozen=True)
 class MadeClipRead:
     """`reason` ("" = it can be opened, `clip` is then set) and the Clip's `revision` it
-    was read at."""
+    was read at. `files`: `(block id, the file it plays)` of each block, for the screen to
+    mark the missing ones (whether they are there is the server's to check)."""
 
     reason: str
     revision: int
     clip: vm.MadeClip | None = None
+    files: tuple[tuple[str, str], ...] = ()
 
 
 def read_made_clip(tenant_id: UUID, clip_id: UUID) -> MadeClipRead | None:
@@ -87,4 +89,6 @@ def read_made_clip(tenant_id: UUID, clip_id: UUID) -> MadeClipRead | None:
     rest = [key for key in keys if key not in played]
     sources = db_generated_sources(tenant_id, rest) if rest else {}
     avatars = {key for key, made in sources.items() if made.block and made.clip_id == clip_id}
-    return MadeClipRead("", revision, vm.load(brief, parts=parts, avatar_keys=avatars))
+    clip = vm.load(brief, parts=parts, avatar_keys=avatars)
+    files = tuple((block.id, block.segment.key) for block in clip.blocks)
+    return MadeClipRead("", revision, clip, files)

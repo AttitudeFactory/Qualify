@@ -9,12 +9,16 @@ text its `VideoTextLayer`, an effect its `EffectUse` (id, version and parameters
 round trip is identical. Times are seconds of the video that comes out (speed applied,
 minus what the joins overlap), as the server reads them.
 
-A text or effect belongs to the block where it starts and follows it. Confirmed rules:
+A text or effect belongs to the block where it starts and follows it. Its seconds are
+always worked out from the value the owner last gave it and the geometry it was given on
+(`Anchor`), never from an earlier result, so undoing a move or a trim restores it whole.
+Confirmed rules:
 
 - one that covers the whole video belongs to no block and keeps covering it;
-- a trim keeps its duration; one that ended inside its block does not leave it;
-- the join of a block that becomes the first one, or ends up beside an avatar, goes out as
-  a cut, and comes back when the move is undone.
+- a trim keeps its duration; one that ended inside its block does not leave it, and a text
+  of a trimmed block ends where the next one in its place starts, if it stays long enough;
+- the join of a block that becomes the first one goes out as a cut, and comes back when
+  the move is undone. A stored join beside an avatar stays; a new one is not offered.
 
 The limits are the server's own: `problems` runs the checks `rearrange` runs before it
 writes.
@@ -34,6 +38,7 @@ from qualify_api.creative.clip_ai_parts import (
     ClipAiPartsRefused,
     has_ai_part_blocks,
 )
+from qualify_api.creative.clip_final import CLIP_FINAL_FAILED, CLIP_FINAL_PENDING
 from qualify_api.creative.draft_mode import (
     DRAFT_FINAL,
     DRAFT_FINAL_READY,
@@ -51,6 +56,7 @@ from qualify_creative.schemas import ContentBrief, EffectUse, SourceSegment, Vid
 from qualify_creative.video.speed import SPEED_FPS
 
 from . import clip_editor_vm as cevm
+from . import clip_texts_vm as ctv
 from . import editor_preview_contract as contract
 
 BlockKind = Literal["photo", "video", "ai_part", "avatar"]
@@ -78,8 +84,9 @@ def open_reason(
     ai_parts_on: bool = True,
 ) -> str:
     """Why this Clip cannot be opened in the editor, as a code ("" = it can):
-    `not_a_clip`, `not_local_recipe`, `character_scenes`, `approved`, `not_made`,
-    `has_final`, `purged`, `ai_parts_off`. `made`: it has a done version."""
+    `not_a_clip`, `not_local_recipe`, `character_scenes`, `approved`, `discarded`,
+    `not_made`, `has_final`, `purged`, `ai_parts_off`. Only what «Por aprobar» shows as
+    waiting for the owner (`generated`) opens. `made`: it has a done version."""
     if child or brief.media.part is not None:
         return "not_a_clip"
     if not is_local_recipe(brief):
@@ -89,7 +96,9 @@ def open_reason(
         return "character_scenes"
     if status in (APPROVED, STAGED, PUBLISHED):
         return "approved"
-    if status not in (GENERATED, REJECTED) or not made:
+    if status == REJECTED:
+        return "discarded"
+    if status != GENERATED or not made:
         return "not_made"
     if media.clip_avatar_plan or has_ai_part_blocks(brief):
         return "not_made"
@@ -103,12 +112,18 @@ def open_reason(
 
 
 def has_final(video_params: Mapping[str, Any] | None) -> bool:
-    """Whether a video's asset params say it is, or waits to be confirmed as, a 1080p
-    final."""
+    """Whether a video's asset params say it has a 1080p final, or one on its way or
+    failed."""
     if "clip_final" in (video_params or {}):
         return True
     block = draft_state(video_params) or {}
-    return block.get("status") in (DRAFT_FINAL_READY, DRAFT_FINAL_SCHEDULED, DRAFT_FINAL)
+    return block.get("status") in (
+        CLIP_FINAL_PENDING,
+        CLIP_FINAL_FAILED,
+        DRAFT_FINAL_READY,
+        DRAFT_FINAL_SCHEDULED,
+        DRAFT_FINAL,
+    )
 
 
 # -- the model -----------------------------------------------------------------------------
@@ -137,21 +152,35 @@ class MadeBlock:
 
 
 @dataclass(frozen=True)
+class Anchor:
+    """The geometry a text's or effect's own seconds were given on: its block's
+    `(start, end)` (None for the whole video) and the video's length."""
+
+    span: tuple[float, float] | None
+    total: float
+
+
+@dataclass(frozen=True)
 class MadeText:
-    """One text; `block_id` is the block it belongs to ("" = the whole video)."""
+    """One text; `block_id` is the block it belongs to ("" = the whole video). `value` is
+    what goes out now, `base` what the owner (or the stored recipe) gave it on `anchor`."""
 
     id: str
     value: VideoTextLayer
     block_id: str
+    base: VideoTextLayer
+    anchor: Anchor
 
 
 @dataclass(frozen=True)
 class MadeEffect:
-    """One effect; `block_id` is the block it belongs to ("" = the whole video)."""
+    """One effect, as `MadeText`."""
 
     id: str
     value: EffectUse
     block_id: str
+    base: EffectUse
+    anchor: Anchor
 
 
 @dataclass(frozen=True)
@@ -179,39 +208,29 @@ class Edit:
 # -- the timeline --------------------------------------------------------------------------
 
 
-def _join_dropped(clip: MadeClip, blocks: Sequence[MadeBlock], at: int) -> bool:
+def _join_dropped(blocks: Sequence[MadeBlock], at: int) -> bool:
     """Whether block `at`'s stored join cannot go out where it is now: the first block
-    joins with nothing, and a join beside an avatar is a cut. A pair the stored recipe
-    already had is left as it was."""
-    if blocks[at].segment.transition_in is None:
-        return False
-    stored = [b.key for b in clip.brief.media.segments]
-    if at == 0:
-        return blocks[at].segment.key != stored[0]
-    pair = (blocks[at - 1], blocks[at])
-    if not any(b.kind == "avatar" for b in pair):
-        return False
-    keys = tuple(b.segment.key for b in pair)
-    return keys not in set(zip(stored, stored[1:], strict=False))
+    joins with nothing. The stored first block (`block-1`) is left as it was."""
+    return at == 0 and blocks[0].segment.transition_in is not None and blocks[0].id != "block-1"
 
 
-def _segments_of(clip: MadeClip, blocks: Sequence[MadeBlock]) -> tuple[SourceSegment, ...]:
+def _segments_of(blocks: Sequence[MadeBlock]) -> tuple[SourceSegment, ...]:
     return tuple(
         block.segment.model_copy(update={"transition_in": None})
-        if _join_dropped(clip, blocks, at)
+        if _join_dropped(blocks, at)
         else block.segment
         for at, block in enumerate(blocks)
     )
 
 
 def _timeline(
-    clip: MadeClip, blocks: Sequence[MadeBlock]
+    blocks: Sequence[MadeBlock],
 ) -> tuple[dict[str, tuple[float, float]], float]:
     """Each block's `(start, end)` in the video and the video's length: a join makes the
     next block start before the one before it ends."""
     spans: dict[str, tuple[float, float]] = {}
     at = 0.0
-    for index, (block, segment) in enumerate(zip(blocks, _segments_of(clip, blocks), strict=True)):
+    for index, (block, segment) in enumerate(zip(blocks, _segments_of(blocks), strict=True)):
         if index:
             at -= transition_frames(segment.transition_in, rate=SPEED_FPS) / SPEED_FPS
         spans[block.id] = (at, at + segment.output_seconds)
@@ -221,13 +240,13 @@ def _timeline(
 
 def block_spans(clip: MadeClip) -> dict[str, tuple[float, float]]:
     """Each block's `(start, end)` seconds of the video, by block id, in order."""
-    spans, _total = _timeline(clip, clip.blocks)
+    spans, _total = _timeline(clip.blocks)
     return {key: (round(a, 3), round(b, 3)) for key, (a, b) in spans.items()}
 
 
 def total_seconds(clip: MadeClip) -> float:
     """How long the video comes out."""
-    return round(_timeline(clip, clip.blocks)[1], 3)
+    return round(_timeline(clip.blocks)[1], 3)
 
 
 def _whole(value: VideoTextLayer | EffectUse, total: float) -> bool:
@@ -239,7 +258,7 @@ def _whole(value: VideoTextLayer | EffectUse, total: float) -> bool:
 
 
 def _owner(clip: MadeClip, value: VideoTextLayer | EffectUse) -> str:
-    spans, total = _timeline(clip, clip.blocks)
+    spans, total = _timeline(clip.blocks)
     if _whole(value, total):
         return ""
     found = clip.blocks[0].id
@@ -247,6 +266,84 @@ def _owner(clip: MadeClip, value: VideoTextLayer | EffectUse) -> str:
         if spans[block.id][0] <= (value.start_s or 0.0) + _WHOLE_SLACK_S:
             found = block.id
     return found
+
+
+def _anchor(clip: MadeClip, block_id: str) -> Anchor:
+    spans, total = _timeline(clip.blocks)
+    return Anchor(spans[block_id] if block_id else None, total)
+
+
+def _retimed(base: Any, start: float, end: float | None) -> Any:
+    """`base` at `start`-`end`; `base` itself when those are its own seconds."""
+    start, end = round(start, 3), None if end is None else round(end, 3)
+    same_end = end == base.end_s or (
+        end is not None and base.end_s is not None and abs(end - base.end_s) < 1e-3
+    )
+    if abs(start - base.start_s) < 1e-3 and same_end:
+        return base
+    return base.model_copy(update={"start_s": start, "end_s": end})
+
+
+def _place(
+    item: MadeText | MadeEffect, spans: Mapping[str, tuple[float, float]], total: float
+) -> Any:
+    """The item's value on this timeline, from its base and anchor alone."""
+    base, anchor = item.base, item.anchor
+    start, end = base.start_s, base.end_s
+    if start is None:
+        return base
+    resized = abs(total - anchor.total) > _EPS
+    if not item.block_id:
+        if resized and end is not None:
+            covers = end >= anchor.total - _WHOLE_SLACK_S
+            end = total if covers else min(end, total)
+        return _retimed(base, start, end)
+    was, now = anchor.span, spans[item.block_id]
+    assert was is not None
+    if not resized and abs(now[0] - was[0]) <= _EPS and abs(now[1] - was[1]) <= _EPS:
+        return base
+    offset = min(max(start - was[0], 0.0), max(now[1] - now[0] - _ITEM_MIN_S, 0.0))
+    begin = now[0] + offset
+    finish = None
+    if end is not None:
+        finish = begin + (end - start)
+        if end <= was[1] + _EPS:  # it ended inside its block: it stays inside
+            finish = min(finish, now[1])
+        finish = min(finish, total)
+    return _retimed(base, begin, finish)
+
+
+def _cut_clashes(
+    texts: Sequence[MadeText], spans: Mapping[str, tuple[float, float]], total: float
+) -> tuple[MadeText, ...]:
+    """A text of a block whose length changed ends where the next text in its place
+    starts, when it keeps the least a text lasts; else `problems` says they clash."""
+    out = []
+    for item in texts:
+        was = item.anchor.span
+        if was is not None:
+            now = spans[item.block_id]
+            if abs((now[1] - now[0]) - (was[1] - was[0])) > _EPS:
+                value = item.value
+                end = total if value.end_s is None else value.end_s
+                later = [
+                    other.value.start_s
+                    for other in texts
+                    if other.value.place == value.place
+                    and value.start_s + _EPS < other.value.start_s < end - _EPS
+                ]
+                if later and min(later) - value.start_s >= ctv.MIN_S - _EPS:
+                    item = replace(item, value=_retimed(item.base, value.start_s, min(later)))
+        out.append(item)
+    return tuple(out)
+
+
+def _settle(clip: MadeClip) -> MadeClip:
+    """Every text and effect placed again on the clip's blocks."""
+    spans, total = _timeline(clip.blocks)
+    texts = tuple(replace(t, value=_place(t, spans, total)) for t in clip.texts)
+    effects = tuple(replace(e, value=_place(e, spans, total)) for e in clip.effects)
+    return replace(clip, texts=_cut_clashes(texts, spans, total), effects=effects)
 
 
 # -- loading and saving --------------------------------------------------------------------
@@ -284,14 +381,16 @@ def load(
         blocks.append(block)
     clip = MadeClip(brief, tuple(blocks), (), ())
     media = brief.media
-    texts = tuple(
-        MadeText(f"text-{n}", value, _owner(clip, value))
-        for n, value in enumerate(media.text_layers, start=1)
-    )
-    effects = tuple(
-        MadeEffect(f"effect-{n}", value, _owner(clip, value))
-        for n, value in enumerate(media.effects, start=1)
-    )
+
+    def items(kind: type, prefix: str, values: Sequence[Any]) -> tuple[Any, ...]:
+        found = []
+        for n, value in enumerate(values, start=1):
+            owner = _owner(clip, value)
+            found.append(kind(f"{prefix}-{n}", value, owner, value, _anchor(clip, owner)))
+        return tuple(found)
+
+    texts = items(MadeText, "text", media.text_layers)
+    effects = items(MadeEffect, "effect", media.effects)
     number = max(len(texts), len(effects)) + 1
     return replace(clip, texts=texts, effects=effects, next_id=number)
 
@@ -299,7 +398,7 @@ def load(
 def save_args(clip: MadeClip) -> dict[str, tuple[Any, ...]]:
     """`segments`, `text_layers` and `effects` for `ClipAiPartActions.rearrange`."""
     return {
-        "segments": _segments_of(clip, clip.blocks),
+        "segments": _segments_of(clip.blocks),
         "text_layers": tuple(t.value for t in clip.texts),
         "effects": tuple(e.value for e in clip.effects),
     }
@@ -348,60 +447,18 @@ def _index(clip: MadeClip, block_id: str) -> int | None:
     return next((i for i, block in enumerate(clip.blocks) if block.id == block_id), None)
 
 
-def _follow(
-    item: MadeText | MadeEffect,
-    old: Mapping[str, tuple[float, float]],
-    old_total: float,
-    new: Mapping[str, tuple[float, float]],
-    new_total: float,
-) -> Any:
-    """`item` after the blocks changed, the same object when its seconds do not."""
-    value = item.value
-    start, end = value.start_s, value.end_s
-    if start is None:
-        return item
-    shorter = new_total < old_total - _EPS
-    if not item.block_id:
-        longer = new_total > old_total + _EPS
-        if end is not None and end >= old_total - _WHOLE_SLACK_S and (shorter or longer):
-            end = round(new_total, 3)
-    else:
-        was, now = old[item.block_id], new[item.block_id]
-        if abs(now[0] - was[0]) > _EPS or abs(now[1] - was[1]) > _EPS:
-            length = None if end is None else end - start
-            offset = min(max(start - was[0], 0.0), max(now[1] - now[0] - _ITEM_MIN_S, 0.0))
-            # one that ended inside its block stays inside it when the block shrinks
-            inside = end is not None and end <= was[1] + _EPS
-            if abs(now[0] + offset - start) > _EPS:
-                start = round(now[0] + offset, 3)
-                end = None if length is None else round(start + length, 3)
-            if inside and end is not None and end > now[1] + _EPS:
-                end = round(now[1], 3)
-    if (shorter or start != value.start_s) and end is not None and end > new_total + _EPS:
-        end = round(new_total, 3)
-    if (start, end) == (value.start_s, value.end_s):
-        return item
-    return replace(item, value=value.model_copy(update={"start_s": start, "end_s": end}))
-
-
 def _relaid(clip: MadeClip, blocks: Sequence[MadeBlock]) -> Edit:
     """`clip` with `blocks`, its texts and effects moved with theirs; those of a block
     that left go with it."""
-    old, old_total = _timeline(clip, clip.blocks)
-    new, new_total = _timeline(clip, blocks)
+    present = {block.id for block in blocks}
 
-    def move(items: Sequence[Any]) -> tuple[tuple[Any, ...], tuple[str, ...]]:
-        kept, dropped = [], []
-        for item in items:
-            if item.block_id and item.block_id not in new:
-                dropped.append(item.id)
-                continue
-            kept.append(_follow(item, old, old_total, new, new_total))
-        return tuple(kept), tuple(dropped)
+    def split(items: Sequence[Any]) -> tuple[tuple[Any, ...], tuple[str, ...]]:
+        kept = tuple(i for i in items if not i.block_id or i.block_id in present)
+        return kept, tuple(i.id for i in items if i not in kept)
 
-    texts, dropped_texts = move(clip.texts)
-    effects, dropped_effects = move(clip.effects)
-    fresh = replace(clip, blocks=tuple(blocks), texts=texts, effects=effects)
+    texts, dropped_texts = split(clip.texts)
+    effects, dropped_effects = split(clip.effects)
+    fresh = _settle(replace(clip, blocks=tuple(blocks), texts=texts, effects=effects))
     return Edit(fresh, dropped_texts=dropped_texts, dropped_effects=dropped_effects)
 
 
@@ -456,7 +513,9 @@ def trim_block(
         if refused is not None:
             return Edit(clip, refused[0])
     elif block.kind == "video":
-        if start_s < 0 or (source_seconds is not None and end_s > source_seconds + 0.03):
+        if start_s < 0 or (
+            source_seconds is not None and end_s > source_seconds + cevm.SOURCE_SLACK_SECONDS
+        ):
             return Edit(clip, "outside_video")
         if end_s - start_s < cevm.trim_min_source(old.speed) - _EPS:
             return Edit(clip, "too_short")
@@ -481,7 +540,7 @@ def set_join(clip: MadeClip, block_id: str, use: EffectUse | None) -> Edit:
         return Edit(clip, "unknown_block")
     if use is not None and use.effect_id == contract.CUT_EFFECT_ID:
         use = None
-    if use is not None:
+    if use is not None and use != clip.blocks[at].segment.transition_in:
         if at == 0:
             return Edit(clip, "transition_on_first_block")
         if "avatar" in (clip.blocks[at - 1].kind, clip.blocks[at].kind):
@@ -492,49 +551,64 @@ def set_join(clip: MadeClip, block_id: str, use: EffectUse | None) -> Edit:
     return _relaid(clip, blocks)
 
 
+def _added(clip: MadeClip, kind: type, prefix: str, value: Any) -> Any:
+    owner = _owner(clip, value)
+    return kind(f"{prefix}-{clip.next_id}", value, owner, value, _anchor(clip, owner))
+
+
+def _edited(clip: MadeClip, item: Any, value: Any) -> Any:
+    """`item` as the owner now wants it. Its anchor only changes when he moved it in time:
+    otherwise the new words or parameters go on the seconds it already had."""
+    if (value.start_s, value.end_s) == (item.value.start_s, item.value.end_s):
+        base = value.model_copy(update={"start_s": item.base.start_s, "end_s": item.base.end_s})
+        if (base.start_s, base.end_s) == (value.start_s, value.end_s):
+            base = value
+        return replace(item, base=base)
+    owner = _owner(clip, value)
+    return replace(item, block_id=owner, base=value, anchor=_anchor(clip, owner))
+
+
 def add_text(clip: MadeClip, value: VideoTextLayer) -> Edit:
     """One more text, on the block where it starts."""
-    item = MadeText(f"text-{clip.next_id}", value, _owner(clip, value))
-    return Edit(replace(clip, texts=(*clip.texts, item), next_id=clip.next_id + 1))
+    item = _added(clip, MadeText, "text", value)
+    fresh = replace(clip, texts=(*clip.texts, item), next_id=clip.next_id + 1)
+    return Edit(_settle(fresh))
 
 
 def change_text(clip: MadeClip, text_id: str, value: VideoTextLayer) -> Edit:
-    """The text as `value`, on the block where it starts now."""
+    """The text as `value`."""
     if not any(t.id == text_id for t in clip.texts):
         return Edit(clip, "unknown_text")
-    owner = _owner(clip, value)
-    texts = tuple(
-        replace(t, value=value, block_id=owner) if t.id == text_id else t for t in clip.texts
-    )
-    return Edit(replace(clip, texts=texts))
+    texts = tuple(_edited(clip, t, value) if t.id == text_id else t for t in clip.texts)
+    return Edit(_settle(replace(clip, texts=texts)))
 
 
 def remove_text(clip: MadeClip, text_id: str) -> Edit:
     """The text out."""
     if not any(t.id == text_id for t in clip.texts):
         return Edit(clip, "unknown_text")
-    return Edit(replace(clip, texts=tuple(t for t in clip.texts if t.id != text_id)))
+    texts = tuple(t for t in clip.texts if t.id != text_id)
+    return Edit(_settle(replace(clip, texts=texts)))
 
 
 def add_effect(clip: MadeClip, value: EffectUse) -> Edit:
     """One more effect, on the block where it starts."""
-    item = MadeEffect(f"effect-{clip.next_id}", value, _owner(clip, value))
-    return Edit(replace(clip, effects=(*clip.effects, item), next_id=clip.next_id + 1))
+    item = _added(clip, MadeEffect, "effect", value)
+    fresh = replace(clip, effects=(*clip.effects, item), next_id=clip.next_id + 1)
+    return Edit(_settle(fresh))
 
 
 def change_effect(clip: MadeClip, effect_id: str, value: EffectUse) -> Edit:
-    """The effect as `value`, on the block where it starts now."""
+    """The effect as `value`."""
     if not any(e.id == effect_id for e in clip.effects):
         return Edit(clip, "unknown_effect")
-    owner = _owner(clip, value)
-    effects = tuple(
-        replace(e, value=value, block_id=owner) if e.id == effect_id else e for e in clip.effects
-    )
-    return Edit(replace(clip, effects=effects))
+    effects = tuple(_edited(clip, e, value) if e.id == effect_id else e for e in clip.effects)
+    return Edit(_settle(replace(clip, effects=effects)))
 
 
 def remove_effect(clip: MadeClip, effect_id: str) -> Edit:
     """The effect out."""
     if not any(e.id == effect_id for e in clip.effects):
         return Edit(clip, "unknown_effect")
-    return Edit(replace(clip, effects=tuple(e for e in clip.effects if e.id != effect_id)))
+    effects = tuple(e for e in clip.effects if e.id != effect_id)
+    return Edit(_settle(replace(clip, effects=effects)))
