@@ -41,4 +41,5 @@ class MenuMap(rx.Component):
     on_tidy: rx.EventHandler[passthrough_event_spec(int, str)]
     on_fail: rx.EventHandler[rx.event.no_args_event_spec]  # its notice is on screen
     on_ready: rx.EventHandler[rx.event.no_args_event_spec]  # drawn after a failure
-    on_narrow: rx.EventHandler[rx.event.no_args_event_spec]  # under `lg`: it is not drawn
+    #: Whether it is under `lg`, when `picture` is not the one of that width: it waits for it.
+    on_width: rx.EventHandler[passthrough_event_spec(bool)]

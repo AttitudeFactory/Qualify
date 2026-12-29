@@ -8,6 +8,7 @@ shape needs `map_picture` again.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final
@@ -179,6 +180,7 @@ def map_draft(
             "start": START_STEP if step_id == first else "",
             "text": excerpt(" ".join(node.body.replace("{total}", "…").split()), TEXT_SHOWN),
             "options": options,
+            "leads": _leads([steps[e.target][1] for e in exits if e.target and not e.is_return]),
             "returns": _names(RETURN_TO.format(step="{names}"), back),
             "ending": step.ending,
             "loose": LOOSE_SHORT if line.is_loose else "",
@@ -214,6 +216,9 @@ def map_picture(shape: MapShape, direction: Direction = "LR") -> dict[str, Any]:
         }
 
     start = shape.entries[0].target if shape.entries else None
+    steps = shape.steps  # in conversation order: the one of the keyboard and the screen reader
+    if direction == "TB":
+        steps = tuple(sorted(steps, key=lambda s: drawn.at[s.id][1]))
     names = [*LANES[: shape.lanes], LOOSE_LANE]
     return {
         "direction": direction,
@@ -236,7 +241,7 @@ def map_picture(shape: MapShape, direction: Direction = "LR") -> dict[str, Any]:
                 "h": s.height,
                 "lane": len(LANES) if s.loose else s.lane,
             }
-            for s in shape.steps
+            for s in steps
         ],
         "edges": [
             *(edge(e.id, 0, e.target) for e in shape.entries if e.target),
@@ -266,6 +271,15 @@ def _conversation_order(route: MenuRoute) -> list[str]:
 
 def _targets(exits: Sequence[RouteExit], names: dict[str, str]) -> list[str]:
     return [names[t] for t in dict.fromkeys(e.target for e in exits if e.target)]
+
+
+def _leads(names: Sequence[str]) -> str:
+    """«Lleva a Ver productos, Horario y Pagos»: where a step leads, to be heard."""
+    *others, last = dict.fromkeys(names) or [""]
+    if not others:
+        return LEADS_TO.format(step=last) if last else ""
+    y = "e" if re.match(r"h?[ií](?!e)", last.lower()) else "y"
+    return LEADS_TO.format(step=f"{', '.join(others)} {y} {last}")
 
 
 def _loose_note(line: StepLines) -> list[str]:

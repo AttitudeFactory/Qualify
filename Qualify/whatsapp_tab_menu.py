@@ -84,10 +84,12 @@ from .whatsapp_menu_map_state import (
     MAP_FLOW,
     ORIGIN_GUIDED,
     STEPS_CARD_ID,
+    TOOLBAR_ELEMENT_ID,
 )
 from .whatsapp_menu_map_ui import (
     GO_PUBLISH,
     MAP_TITLE,
+    MAP_VIEW_CLASS,
     map_side,
     menu_map,
     open_as_map,
@@ -116,7 +118,6 @@ from .whatsapp_menu_state import (
     IMPORT_REVIEW_HEADING_ID,
     MENU_PICK_ID,
     MENUS_HEADING_ID,
-    TOOLBAR_ELEMENT_ID,
 )
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_upgrade_state import _focus
@@ -404,7 +405,11 @@ def _hint(text: str) -> rx.Component:
 
 
 def _section_title(
-    title: str | rx.Var, *extra: rx.Component, heading_id: str = "", wrap: str = "nowrap"
+    title: str | rx.Var,
+    *extra: rx.Component,
+    heading_id: str = "",
+    wrap: str = "nowrap",
+    before: rx.Component | None = None,
 ) -> rx.Component:
     ids = (
         {"id": heading_id, "tab_index": -1, "scroll_margin_top": _UNDER_HEADER}
@@ -412,6 +417,7 @@ def _section_title(
         else {}
     )
     return rx.hstack(
+        *([before] if before else []),
         rx.heading(title, size="3", as_="h2", **ids),
         rx.spacer(),
         *extra,
@@ -2163,15 +2169,26 @@ def _undo_button() -> rx.Component:
 
 
 def _steps_card() -> rx.Component:
+    whole = S.map_shown & ~S.map_broken  # under `lg` the map takes the whole view
     return card(
         rx.vstack(
             # Two buttons do not fit beside the title on a phone: they go below, together.
             _section_title(
                 rx.cond(S.map_shown, MAP_TITLE, "Pasos"),
                 view_switch(),
-                rx.hstack(_undo_button(), _add_step_menu()),
+                rx.hstack(
+                    _undo_button(),
+                    _add_step_menu(),
+                    display=rx.breakpoints(initial=rx.cond(whole, "none", "flex"), lg="flex"),
+                ),
                 heading_id=STEPS_CARD_ID,
                 wrap="wrap",
+                # The page's header, which has it, is not behind the map there.
+                before=rx.cond(
+                    whole,
+                    rx.box(back_from_map(), display=rx.breakpoints(initial="block", lg="none")),
+                    rx.fragment(),
+                ),
             ),
             rx.cond(S.map_shown, menu_map(), rx.fragment()),
             rx.cond(~S.map_shown | S.map_broken, _steps_list(), rx.fragment()),
@@ -2180,6 +2197,7 @@ def _steps_card() -> rx.Component:
             align_items="start",
         ),
         padding="1.25rem 1.5rem",
+        class_name=rx.cond(whole, f"q-card {MAP_VIEW_CLASS}", "q-card"),
     )
 
 

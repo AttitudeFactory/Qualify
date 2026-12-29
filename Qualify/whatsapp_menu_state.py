@@ -107,7 +107,12 @@ from .tenant import tenant_uuid
 from .ui.steps import step_settle_script
 from .ui.steps_vm import DIR_NEXT, guard_step, step_direction
 from .upload_names import safe_upload_name
-from .whatsapp_menu_map_state import FOCUS_MAP, MAP_FLOW, ORIGIN_LIST, MenuMapView
+from .whatsapp_menu_map_state import (
+    FOCUS_MAP,
+    MAP_FLOW,
+    ORIGIN_LIST,
+    MenuMapView,
+)
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_state import MenuProposing
 from .whatsapp_menu_propose_vm import CHECKED, LIST, PRODUCTS
@@ -333,8 +338,6 @@ _ANSWERS_UNDO_MS = 6000
 #: «Ajustes de chats › Formas de pago» (m-24955648; its own page since m-25027373).
 PAYMENTS_HREF = SETTINGS_PAYMENTS_ROUTE
 
-#: «Tu menú de bienvenida» (m-25142807): the preview's «Listo, ir a publicar» scrolls there.
-TOOLBAR_ELEMENT_ID = "whatsapp-menu-toolbar"
 
 #: `card_busy_action` while the card's version is being published (m-24955645): the only
 #: card action whose button shows its own spinner.

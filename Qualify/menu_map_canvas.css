@@ -63,8 +63,8 @@
 /* An entry has one, at the height of the ports in: React Flow measures it for the lines to moved steps. */
 .qm .qm-entry .qm-port.react-flow__handle-right{top:21px}
 .qm .qm-port.is-off{opacity:0}
-/* Top to bottom, every option leaves from the foot of the card. */
-.qm-row:has(.react-flow__handle-bottom){position:static}
+/* Top to bottom, the lines also arrive at the right. */
+.qm .qm-port.in.react-flow__handle-right{top:21px}
 
 .qm-entry{position:relative;height:100%;display:flex;align-items:center;gap:8px;padding:0 14px;border:1px solid var(--q-map-node-line);border-radius:26px;background:var(--q-map-node-bg);font-size:13px;line-height:16px}
 .qm-entry svg{width:16px;height:16px}
@@ -114,3 +114,13 @@
 
 .qm-edit{position:absolute;z-index:6;display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;transform:translateX(-100%);white-space:nowrap;cursor:pointer;font-size:13px;font-weight:500;color:var(--teal-ink);background:var(--teal-4);border:1px solid var(--teal-8);border-radius:10px}
 .qm-edit svg{width:14px;height:14px}
+
+/* On a phone (m-25434831): a finger's «Editar», and the lines let it through. */
+.is-down .qm-edit{height:var(--q-tap);padding:0 16px;font-size:14px}
+.is-down .react-flow__edge{pointer-events:none}
+/* Turned on its side there is no height for the bars: they go beside the map. */
+@media (max-height:500px){
+.qm.is-down{display:grid;grid-template:auto minmax(0,1fr)/auto minmax(0,1fr)}
+.is-down .qm-bar{flex-direction:column;flex-wrap:nowrap;align-items:stretch;align-self:start}
+.is-down .qm-body{grid-area:1/2/3/3}
+}
