@@ -62,6 +62,7 @@ from . import parts_start_vm as start_vm
 from .catalog_vm import BRAND_KIT_PATH
 from .clip_text_ai_state import ClipTextAiState
 from .clip_text_ai_view import clip_text_ai
+from .clip_wait_ui import _SR_ONLY
 from .creative_provider import public_voices
 from .creative_state import CreativeState
 from .parts_start_state import PartsStartState
@@ -86,6 +87,7 @@ from .ui.primitives import (
     choice_card_number,
     drawer,
     dropzone,
+    loading_spinner,
     media_thumb,
     progress_panel,
     tone_badge,
@@ -1960,13 +1962,13 @@ def _ai_try() -> rx.Component:
             rx.button(
                 rx.cond(
                     view["busy"] == "1",
-                    rx.spinner(size="1"),
+                    loading_spinner("sm", decorative=True),
                     rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
                 ),
                 view["label"],
                 type="button",
                 variant="soft",
-                min_height="44px",
+                min_height=T.TAP,
                 height="auto",
                 white_space="normal",
                 on_click=S.tap_clip_try,
@@ -1982,18 +1984,10 @@ def _ai_try() -> rx.Component:
             ),
         ),
         rx.text(view["line"], size="1", color=T.TEXT_MUTED, id=_AI_TRY_ID),
-        # one live region that stays; while it is made the words are for a screen reader
-        # (the panel above already shows them)
-        rx.box(
-            rx.text(view["status"], size="2"),
-            id=_AI_TRY_STATUS_ID,
-            role="status",
-            position=rx.cond(view["quiet"] == "1", "absolute", "static"),
-            width=rx.cond(view["quiet"] == "1", "1px", "100%"),
-            height=rx.cond(view["quiet"] == "1", "1px", "auto"),
-            overflow="hidden",
-            clip_path=rx.cond(view["quiet"] == "1", "inset(50%)", "none"),
-        ),
+        # one live region that stays, for a screen reader; the same words are seen below,
+        # except while it is made (the panel above already shows them)
+        rx.box(view["status"], id=_AI_TRY_STATUS_ID, role="status", style=_SR_ONLY),
+        rx.cond(view["quiet"] == "", rx.text(view["status"], size="2", aria_hidden="true")),
         rx.cond(
             view["video"] != "",
             rx.box(
