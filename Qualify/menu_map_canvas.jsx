@@ -1,6 +1,7 @@
 // The only file that knows React Flow (m-25434828, m-25434829, m-25434838). It reads a picture
 // made by `menu_map_layout.py`, with the places a person chose put in by `menu_map_moves.mjs`: no
-// routes are computed here, and it keeps no copy of the menu. Its styles are in `menu_map_canvas.css`; the `--q-map-*` tokens, in `qualify.css`.
+// routes are computed here, and it keeps no copy of the menu. Its styles are in
+// `menu_map_canvas.css`; the `--q-map-*` tokens, in `qualify.css`.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Handle,
