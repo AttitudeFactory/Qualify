@@ -21,6 +21,7 @@ from qualify_api.creative.draft_mode import (
     DRAFT_FINAL_SCHEDULED,
     DRAFT_READY,
     DRAFT_RENDERING,
+    FINAL_FAILURE_DUE,
     FINAL_LOST,
     draft_state,
     final_retryable,
@@ -210,7 +211,7 @@ def _decide(
             return _Retry("blocked" if _never_charged(session, draft) else "initial")
         previous = earlier.job
     if previous["status"] in {"queued", "claimed", "submitted"}:
-        return _Retry("inflight", previous)
+        return _Retry("inflight")
     checkpoint = (
         session.execute(
             text("""
@@ -470,19 +471,109 @@ def _resume(
 
 
 #: What became of a final charged again (`resume_paid_final`): its paid job goes on
-#: (`resumed`), a job already on its way is left alone (`underway`), or it has to be
-#: ordered anew (`order`).
-PaidFinal = Literal["resumed", "underway", "order"]
+#: (`resumed`), the video waits again for the job already on its way (`underway`), nobody
+#: knows whether the vendor was asked (`doubt`: never sent again), or it has to be ordered
+#: anew (`order`).
+PaidFinal = Literal["resumed", "underway", "doubt", "order"]
+
+
+def _latest_job(
+    session: Session, draft_id: UUID, position: int, *, lock: bool
+) -> Mapping[str, Any] | None:
+    """The video's last final job, whatever revision ordered it."""
+    return (
+        session.execute(
+            text(f"""
+            SELECT * FROM creative_jobs
+            WHERE draft_id=:draft AND kind='final' AND position=:position
+            ORDER BY revision DESC, final_attempt DESC LIMIT 1 {"FOR UPDATE" if lock else ""}
+        """),
+            {"draft": draft_id, "position": position},
+        )
+        .mappings()
+        .first()
+    )
+
+
+def _in_doubt(session: Session, job: Mapping[str, Any], asset_id: UUID) -> bool:
+    """Whether the vendor may have been asked for this job and no task says so. A job a
+    worker holds is not in doubt: it is being sent."""
+    from qualify_api.creative.queue_visibility import sent_step_sql
+
+    if job["status"] in ("claimed", "submitted") or job["vendor_task_id"]:
+        return False
+    return bool(
+        session.execute(
+            text(f"""
+            SELECT {sent_step_sql("r")} FROM creative_pipeline_runs r
+            WHERE r.draft_id=:draft AND r.revision=:revision AND r.phase=:phase
+        """),
+            {
+                "draft": job["draft_id"],
+                "revision": job["revision"],
+                "phase": final_phase(asset_id, job["final_attempt"]),
+            },
+        ).scalar()
+    )
+
+
+def final_in_doubt(*, tenant_id: UUID, draft_id: UUID, asset_id: UUID) -> bool:
+    """Whether the video's last final may have been sent with nothing to show it (`_in_doubt`),
+    so it is never ordered again. Reads only."""
+    with tenant_session(tenant_id) as session:
+        asset = session.get(orm.ImageAsset, asset_id)
+        if asset is None:
+            return False
+        job = _latest_job(session, draft_id, asset.position, lock=False)
+        return job is not None and _in_doubt(session, job, asset_id)
+
+
+# Race left as is: the job's `finish` may end between its read of the video and this write.
+# The video then comes out undelivered with its seconds given back once; nothing is asked
+# again.
+def _wait_for(
+    session: Session, asset: orm.ImageAsset, block: dict[str, Any], job: Mapping[str, Any]
+) -> None:
+    """The video waits again for `job`, on its way: the worker only delivers a video that is
+    `rendering` (or scheduled) at the job's own attempt. `rendering`, as a resumed job, also
+    for one back in the queue: the vendor already has its task, or a worker holds it.
+    A recovery of this job told to only close it delivers it again."""
+    from qualify_api.creative.final_recovery import RECOVERY
+
+    recovery = block.get(RECOVERY)
+    if isinstance(recovery, Mapping) and recovery.get("job") == str(job["id"]):
+        block = {**block, RECOVERY: {**recovery, "closing": False}}
+    block = {key: value for key, value in block.items() if key != FINAL_FAILURE_DUE}
+    block.update(
+        status="rendering",
+        error=None,
+        failure_reason=None,
+        rendering_at=None,
+        final_attempt=job["final_attempt"],
+    )
+    asset.params = {**dict(asset.params or {}), "draft": block}
+    session.execute(
+        text("""
+        UPDATE creative_pipeline_runs SET dirty_version=dirty_version+1
+        WHERE draft_id=:draft AND revision=:revision AND phase=:phase
+    """),
+        {
+            "draft": job["draft_id"],
+            "revision": job["revision"],
+            "phase": final_phase(asset.id, job["final_attempt"]),
+        },
+    )
 
 
 def resume_paid_final(
     *, tenant_id: UUID, draft_id: UUID, asset_id: UUID, now: datetime | None = None
 ) -> PaidFinal:
     """m-25434896: a final charged again never asks the vendor twice. A paid task that only
-    has to be finished (`_decide` says `resume`) goes on with its job; a job claimed,
-    submitted, or queued with its vendor task is left as it is; a queued one never sent may
-    be ordered. The new charge paid for a fresh try, so the old order's deadline and the
-    local retries it used up do not count."""
+    has to be finished (`_decide` says `resume`) goes on with its job; for a job claimed,
+    submitted, or queued with its vendor task the video waits again; one that may have been
+    sent is left in doubt; only one never sent may be ordered. The new charge paid for a
+    fresh try, so the old order's deadline and the local retries it used up do not count.
+    Called only for a final this approval has just charged again."""
     from qualify_api.creative.parts import lock_finals
 
     moment = now or datetime.now(UTC)
@@ -508,9 +599,15 @@ def resume_paid_final(
         plan = _decide(session, draft, asset, moment=moment, automatic=False, lock=True)
         if plan.action != "resume":
             asset.params = before
-            job = plan.previous if plan.action == "inflight" else None
-            sent = job is not None and (job["status"] != "queued" or bool(job["vendor_task_id"]))
-            return "underway" if sent else "order"
+            job = _latest_job(session, draft_id, asset.position, lock=True)
+            if job is None:
+                return "order"
+            if job["status"] in ("claimed", "submitted") or (
+                job["status"] == "queued" and job["vendor_task_id"]
+            ):
+                _wait_for(session, asset, block, job)
+                return "underway"
+            return "doubt" if _in_doubt(session, job, asset_id) else "order"
         _resume(session, draft, asset, {**block, "failure_reason": None}, plan, moment)
         return "resumed"
 

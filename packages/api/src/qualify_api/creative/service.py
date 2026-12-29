@@ -6276,6 +6276,8 @@ class ContentService:
         for child in children:
             if child.status != GENERATED and self._owed_again(tenant_id, child) is not None:
                 _refuse_unsendable(self._waiting_drafts(tenant_id, child.id))
+                if self._may_have_been_sent(tenant_id, child.id):
+                    raise InvalidTransition(UNCERTAIN_VIDEO_TEXT)
         charges: list[VideoCharge] = []
         for child in children:
             item = self._to_charge(tenant_id, child)
@@ -7195,6 +7197,10 @@ class ContentService:
             }
             if states & {"uncertain", "cancelled", "expired"}:
                 return True
+            # m-25434896: a final to be charged again that may already have been sent
+            owed = self._owed_again(tenant_id, child.record) is not None
+            if owed and self._may_have_been_sent(tenant_id, child.id):
+                return True
             if "failed" in states and self._closed_videos(tenant_id, child.id, approving=True)[0]:
                 return True
         return False
@@ -7674,6 +7680,17 @@ class ContentService:
             )
             raise
 
+    def _may_have_been_sent(self, tenant_id: UUID, draft_id: UUID) -> bool:
+        """Whether a waiting video of the draft has a final in doubt (`final_in_doubt`)."""
+        if not isinstance(self._repo, PostgresContentRepository):
+            return False
+        from qualify_api.creative.final_retries import final_in_doubt  # noqa: PLC0415
+
+        return any(
+            final_in_doubt(tenant_id=tenant_id, draft_id=draft_id, asset_id=asset.id)
+            for asset in self._waiting_drafts(tenant_id, draft_id)
+        )
+
     def _order_again(
         self,
         tenant_id: UUID,
@@ -7683,18 +7700,23 @@ class ContentService:
         schedule_for: UUID,
     ) -> None:
         """m-25434896: the finals of an approved child charged again. One whose vendor task
-        is paid is finished with that job, one already on its way is left alone
-        (`final_retries.resume_paid_final`); only the others are ordered anew, at the next
-        attempt."""
+        is paid is finished with that job, the video of one already on its way waits for it
+        again, one that may have been sent is left alone (`final_retries.resume_paid_final`);
+        only the others are ordered anew, at the next attempt. A doubt found only now, after
+        the charge, raises: the whole approval is rolled back (the queue's transaction)."""
         if getattr(self.dispatcher, "supports_deferred_final", False):
             from qualify_api.creative.final_retries import resume_paid_final  # noqa: PLC0415
 
-            assets = tuple(
-                asset
-                for asset in assets
-                if resume_paid_final(tenant_id=tenant_id, draft_id=draft_id, asset_id=asset.id)
-                == "order"
-            )
+            unsent: list[ImageRecord] = []
+            for asset in assets:
+                outcome = resume_paid_final(
+                    tenant_id=tenant_id, draft_id=draft_id, asset_id=asset.id
+                )
+                if outcome == "doubt":
+                    raise InvalidTransition(UNCERTAIN_VIDEO_TEXT)
+                if outcome == "order":
+                    unsent.append(asset)
+            assets = tuple(unsent)
         self._order_finals(
             tenant_id, draft_id, assets, manual=False, schedule_for=schedule_for, again=True
         )

@@ -21,7 +21,7 @@ from sqlalchemy import text
 
 from qualify_api.creative import character_scene as cs
 from qualify_api.creative import clip_avatar as ca
-from qualify_api.creative import creations
+from qualify_api.creative import creations, final_retries
 from qualify_api.creative import job_queue as q
 from qualify_api.creative.creations import (
     VIDEO_INCOMPLETE,
@@ -30,11 +30,14 @@ from qualify_api.creative.creations import (
     PostgresCreationsLedger,
     VideoCharge,
 )
+from qualify_api.creative.final_recovery import RECOVERY
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.parts import PartChanges
+from qualify_api.creative.pipeline import PipelineStore
 from qualify_api.creative.service import PostgresContentRepository
 from qualify_api.creative.worker.downloads import DownloadGate
 from qualify_api.creative.worker.executor import JobContext, TaskPoll
+from qualify_api.creative.worker.pipeline import PipelinePreparation
 from qualify_api.creative.worker.runner import MAX_FINISH_ATTEMPTS, CreativeWorker, WorkerConfig
 from qualify_api.creative.worker.store import PostgresQueueStore
 from qualify_api.plans.catalog import load_plans
@@ -42,6 +45,7 @@ from qualify_api.plans.catalog import load_plans
 from . import test_approve_after_kept_version_db as own
 from . import test_clip_mixed_db as mixed
 from . import test_creative_part_final_db as byparts
+from . import test_final_recovery_db as harness
 from .test_cancel_keeps_version_db import _rows
 from .test_character_scene_db import _item as _scene_item
 from .test_clip_ai_parts import (
@@ -53,6 +57,7 @@ from .test_clip_final_db import Dispatcher
 from .test_creation_charges_db import TENANT_A, _brand
 from .test_creation_packs_db import RecordingTeamNotifier
 from .test_creative_part_final_db import world as parts_world
+from .test_final_recovery_db import slots  # noqa: F401 — the harness's own vendor places
 
 pytestmark = pytest.mark.db
 
@@ -546,6 +551,228 @@ def _settle(tenant: UUID, draft: UUID) -> None:
         )
 
 
+def _block(tenant: UUID, draft: UUID) -> dict[str, Any]:
+    (asset,) = _assets(tenant, draft)
+    return _rows(tenant, "SELECT params->'draft' FROM image_assets WHERE id = :a", a=asset)[0][0]
+
+
+def _claimable_first_part(
+    parts_world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> dict[str, Any]:
+    """An approved video by parts whose part 1 has no final yet and part 3 a new version
+    to approve. Part 1's job is set up for the real worker, with only the vendor a double
+    (`test_final_recovery_db`)."""
+    _, _, media, _, _, _, _, ids = parts_world
+    media.fail.add(ids[0])
+    byparts._approve(parts_world)
+    byparts._finals_and_join(parts_world)
+    media.fail.clear()
+    _fix(parts_world, 3)
+    monkeypatch.setattr(harness, "_approve_parts", lambda _parts: None)  # approved above
+    world = harness._ordered("video_part", monkeypatch, request)
+    # the frozen inputs the first preparation kept: the harness's producer reads only step 0
+    harness._owner(
+        "DELETE FROM creative_pipeline_steps WHERE tenant_id=:t AND step<0", t=world["tenant"]
+    )
+    return world
+
+
+class _Died(BaseException):
+    """The worker process gone: nothing of it catches this."""
+
+
+def _die(*_args: Any, **_kwargs: Any) -> Any:
+    raise _Died
+
+
+@pytest.mark.parametrize("ends", ["delivered", "died"])
+@pytest.mark.parametrize("held", ["claimed", "submitted", "queued", "closing"])
+def test_a_final_on_its_way_is_delivered_or_given_back_once(
+    parts_world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    held: str,
+    ends: str,
+) -> None:
+    """`held`: a worker has the job (claimed, or sent and its worker dead), or it is back
+    in the queue with its vendor task; `closing`: in the queue, with a recovery that had
+    been told only to close it."""
+    _, _, _, tenant, _, _, _, ids = parts_world
+    world = _claimable_first_part(parts_world, monkeypatch, request)
+    vendor, content = world["vendor"], world["content"]
+    worker = harness._worker(world)
+    (claim,) = worker.claim_round(10)
+    if held in ("queued", "closing"):
+        vendor.while_sending = worker.stop.set  # it shuts down with the task just made
+        worker.process(claim)
+        assert (_job(tenant, ids[0]).status, vendor.sent) == ("queued", 1)
+    if held == "submitted":
+        world["adapter"].poll = _die  # the worker dies while it waits for the vendor
+        with pytest.raises(_Died):
+            worker.process(claim)
+        del world["adapter"].poll
+        assert (_job(tenant, ids[0]).status, vendor.sent) == ("submitted", 1)
+    changes: dict[str, Any] = {"status": "failed", "error": "no salio"}
+    since = datetime.now(UTC).isoformat()
+    if held == "closing":
+        job = str(world["job"])
+        changes[RECOVERY] = {"job": job, "since": since, "tries": 1, "closing": True}
+    content.repository.set_video_draft(tenant_id=tenant, asset_id=world["asset"], changes=changes)
+    for child in ids:
+        _give_back(tenant, child)
+    byparts._approve(parts_world)
+    assert _job_count(tenant, ids[0]) == 1 and _block(tenant, ids[0])["status"] == "rendering"
+    if held == "closing":
+        kept = _block(tenant, ids[0])[RECOVERY]
+        assert (kept["closing"], kept["since"], kept["tries"]) == (False, since, 1)
+    charged = harness._used(world)
+    harness._owner(  # only this final is worked: the new part's waits its turn
+        "UPDATE creative_jobs SET not_before='9999-01-01Z' WHERE tenant_id=:t AND id<>:j",
+        t=tenant,
+        j=world["job"],
+    )
+    vendor.file = True
+    vendor.status = "succeeded" if ends == "delivered" else "failed"
+    if held in ("claimed", "submitted"):
+        worker.process(claim)
+        PipelinePreparation(content, PipelineStore(), (tenant,))()
+    else:
+        harness._work(world)
+    harness._work(world)  # again: nothing more
+    assert vendor.sent == 1 and _job_count(tenant, ids[0]) == 1
+    if ends == "delivered":
+        assert _block(tenant, ids[0])["status"] == "part_final"
+        assert world["bench"].made == [world["asset"]]
+        assert harness._used(world) == charged
+    else:
+        assert _block(tenant, ids[0])["status"] == "failed"
+        assert harness._used(world) == charged - byparts.SECONDS[0]
+
+
+def test_a_part_that_may_have_been_sent_is_neither_charged_nor_sent_again(
+    parts_world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    _, _, _, tenant, brand, _, parent, ids = parts_world
+    world = _claimable_first_part(parts_world, monkeypatch, request)
+    with tenant_session(tenant) as session:  # asked, and no task to show for it
+        session.execute(
+            text("UPDATE creative_pipeline_steps SET error='submitting' WHERE job_id=:j"),
+            {"j": world["job"]},
+        )
+    world["content"].repository.set_video_draft(
+        tenant_id=tenant, asset_id=world["asset"], changes={"status": "failed"}
+    )
+    for child in ids:
+        _give_back(tenant, child)
+    left = byparts._seconds_left(brand, tenant)
+    rows = [_row(tenant, child) for child in ids]
+    jobs = [_job_count(tenant, child) for child in ids]
+    with pytest.raises(InvalidTransition):
+        byparts._approve(parts_world)
+    assert byparts._seconds_left(brand, tenant) == left
+    assert [_row(tenant, child) for child in ids] == rows
+    assert [_job_count(tenant, child) for child in ids] == jobs
+    assert byparts._status(tenant, parent) == "generated" and world["vendor"].sent == 0
+
+
+def test_a_clip_with_a_part_that_may_have_been_sent_is_approved_without_charging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, clip, variant, children = _mixed_clip(monkeypatch)
+    tenant, content, user = world["tenant"], world["content"], world["user"]
+
+    def approve() -> None:
+        content.approve(tenant_id=tenant, draft_id=clip, variant_id=variant, user_id=user)
+
+    approve()
+    part = children[0]
+    with tenant_session(tenant) as session:  # asked, and no task to show for it
+        session.execute(
+            text("""
+            INSERT INTO creative_pipeline_steps
+                (tenant_id, draft_id, revision, phase, step, job_id, request, error)
+            SELECT j.tenant_id, j.draft_id, j.revision, r.phase, 0, j.id, '{}', 'submitting'
+            FROM creative_jobs j JOIN creative_pipeline_runs r
+              ON r.draft_id = j.draft_id AND r.revision = j.revision AND r.phase LIKE 'final:%'
+            WHERE j.kind = 'final' AND j.draft_id = :d
+        """),
+            {"d": part},
+        )
+    (asset,) = _assets(tenant, part)
+    content.repository.set_video_draft(
+        tenant_id=tenant, asset_id=asset, changes={"status": "failed"}
+    )
+    for child in children:
+        _give_back(tenant, child)
+    jobs = [_job_count(tenant, child) for child in children]
+    copy = CopyPayload(hook="", caption="Pruébala mañana", script="")
+    content.edit_variant(tenant_id=tenant, variant_id=variant, copy=copy, user_id=user)
+    approve()
+    ledger = content.creations
+    assert ledger.balance(tenant_id=tenant, brand_id=world["brand"]).videos_used == 0
+    assert [_job_count(tenant, child) for child in children] == jobs
+    _settle(tenant, part)
+
+
+def test_a_doubt_found_after_charging_a_video_by_parts_writes_nothing(
+    parts_world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, _, media, tenant, brand, _, parent, ids = parts_world
+    media.fail.add(ids[1])
+    byparts._approve(parts_world)
+    byparts._finals_and_join(parts_world)
+    media.fail.clear()
+    for child in ids:
+        _give_back(tenant, child)
+    _fix(parts_world, 1)  # ordered before part 2 is looked at
+    monkeypatch.setattr(final_retries, "resume_paid_final", lambda **_: "doubt")
+    left = byparts._seconds_left(brand, tenant)
+    rows = [_row(tenant, child) for child in ids]
+    jobs = [_job_count(tenant, child) for child in ids]
+    with pytest.raises(InvalidTransition):
+        byparts._approve(parts_world)
+    assert byparts._seconds_left(brand, tenant) == left
+    assert [_row(tenant, child) for child in ids] == rows
+    assert [_job_count(tenant, child) for child in ids] == jobs
+    assert byparts._status(tenant, parent) == "generated"
+    assert byparts._status(tenant, ids[0]) == "generated"
+
+
+def test_a_doubt_found_after_charging_a_clip_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, clip, variant, children = _mixed_clip(monkeypatch)
+    tenant, content, user = world["tenant"], world["content"], world["user"]
+
+    def approve() -> None:
+        content.approve(tenant_id=tenant, draft_id=clip, variant_id=variant, user_id=user)
+
+    approve()
+    (asset,) = _assets(tenant, children[0])
+    content.repository.set_video_draft(
+        tenant_id=tenant, asset_id=asset, changes={"status": "failed"}
+    )
+    for child in children:
+        _give_back(tenant, child)
+    copy = CopyPayload(hook="", caption="Pruébala mañana", script="")
+    content.edit_variant(tenant_id=tenant, variant_id=variant, copy=copy, user_id=user)
+    monkeypatch.setattr(final_retries, "resume_paid_final", lambda **_: "doubt")
+    rows = [_row(tenant, child) for child in children]
+    jobs = [_job_count(tenant, child) for child in children]
+    with pytest.raises(InvalidTransition):
+        approve()
+    ledger = content.creations
+    assert ledger.balance(tenant_id=tenant, brand_id=world["brand"]).videos_used == 0
+    assert [_row(tenant, child) for child in children] == rows
+    assert [_job_count(tenant, child) for child in children] == jobs
+    assert byparts._status(tenant, clip) == "generated"
+
+
 UNDERWAY = [("claimed", None), ("submitted", "task-paid"), ("queued", "task-paid")]
 
 
@@ -571,6 +798,7 @@ def test_a_part_whose_final_is_on_its_way_is_not_asked_again(
         assert _job_count(tenant, ids[1]) == 2
     else:
         assert _job(tenant, ids[1]) == job  # `one()`: no new job, the same one untouched
+        assert _block(tenant, ids[1])["status"] == "rendering"  # it waits for that job
         _settle(tenant, ids[1])
 
 

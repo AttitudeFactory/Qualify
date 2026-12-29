@@ -461,8 +461,11 @@ qué evidencia.
   - Un final cancelado o en duda nunca se vuelve a enviar. En video por partes la aprobación se
     rechaza sin cobrar; en el Clip se aprueba sin cobrar ni pedir nada y queda sin final (ya era
     así; la salida llega en cambios posteriores).
-  - Un trabajo que sigue en camino (tomado, enviado o en cola ya enviado al proveedor) no se toca
-    ni se pide otra vez.
+  - Un trabajo que sigue en camino (tomado, enviado o en cola ya enviado al proveedor) no se pide
+    otra vez: el video vuelve a esperar ese mismo trabajo y se entrega con él; si el proveedor
+    falla, sus segundos se devuelven una vez.
+  - Un trabajo en cola sin tarea del proveedor pero que **pudo haberse enviado** (envío sin
+    respuesta) cuenta como en duda. Solo se pide de nuevo el que nunca se envió.
   - Si el mes no alcanza, no se escribe nada. Las demás devoluciones siguen como arriba. Todavía
     nada escribe ese motivo: el cierre automático es un cambio posterior.
 
