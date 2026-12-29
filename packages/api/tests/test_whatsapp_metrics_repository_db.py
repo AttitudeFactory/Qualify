@@ -102,6 +102,7 @@ def _connection(tenant_id: UUID, app_id: UUID, user_id: UUID) -> UUID:
             "nodes": {"hi": {"kind": "text", "body": "Hola"}},
             "start_node": "hi",
         },
+        expected_latest=None,
     )
     menus.publish_version(
         tenant_id=tenant_id, menu_id=menu.id, version_id=version.id, user_id=user_id

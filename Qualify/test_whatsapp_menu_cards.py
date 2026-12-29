@@ -308,9 +308,22 @@ def test_the_overview_reads_summaries_and_cards_in_one_pass() -> None:
     created = create_menu(TENANT, SCOPE, "Principal", TEMPLATE_EMPTY, repo=repo)
     menu_id = UUID(created.summary.menu_id)
     payload = BIANKI_DEMO_MENU.model_dump(mode="json")
-    v1 = save_version(TENANT, SCOPE, menu_id, payload, repo=repo).versions[0].version_id
+    v1 = (
+        save_version(
+            TENANT,
+            SCOPE,
+            menu_id,
+            payload,
+            repo=repo,
+            expected_latest=None,
+        )
+        .versions[0]
+        .version_id
+    )
     repo.publish_version(tenant_id=TENANT, menu_id=menu_id, version_id=UUID(v1), user_id=None)
-    save_version(TENANT, SCOPE, menu_id, payload, repo=repo)  # a draft after it
+    save_version(
+        TENANT, SCOPE, menu_id, payload, repo=repo, expected_latest=None
+    )  # a draft after it
 
     summaries, cards = menu_overview(TENANT, SCOPE, repo=repo)
 
@@ -387,7 +400,10 @@ def _payload(number: int) -> dict[str, Any]:
 def _detail(card: MenuCardInput) -> MenuDetail:
     live = bool(card.live_version_id)
     newest = max((v.number for v in card.versions), default=0)
+    saved_id = next((v.version_id for v in card.versions if v.number == newest), "")
     return MenuDetail(
+        saved_id=saved_id,
+        saved_version=newest,
         summary=_summary(card.menu_id, card.name, live=live, paused=card.is_paused),
         versions=[
             MenuVersionVM(
@@ -462,7 +478,7 @@ def test_picking_a_version_of_the_open_menu_shows_it_in_the_editor_and_the_previ
     """Option A: what is picked is what is seen — no Postgres read, the owner stays on
     the step they were on, and nothing is marked as changed."""
     state = _state()
-    monkeypatch.setattr(module, "menu_detail", lambda *a: pytest.fail("read again"))
+    monkeypatch.setattr(module, "menu_detail", lambda *a, **k: pytest.fail("read again"))
     state.guided_step, state.advanced_open = 3, True
     assert state.choose_version(V1) is None
     assert state.editing_version_id == V1 and state.picker.value == V1
@@ -530,7 +546,9 @@ async def test_guardar_y_cambiar_saves_then_opens(
     state.choose_version(VB)
     saved: list[UUID] = []
 
-    def save(tenant_id: UUID, scope: NumberScope, menu_id: UUID, payload: Any) -> MenuDetail:
+    def save(
+        tenant_id: UUID, scope: NumberScope, menu_id: UUID, payload: Any, **_: object
+    ) -> MenuDetail:
         saved.append(menu_id)
         return _detail(_input())
 
@@ -547,7 +565,7 @@ def test_cambiar_sin_guardar_drops_the_typing_and_opens(
     state = _state()
     state.set_welcome("Hola, bienvenido")
     state.choose_version(VB)
-    monkeypatch.setattr(module, "save_version", lambda *a: pytest.fail("saved"))
+    monkeypatch.setattr(module, "save_version", lambda *a, **k: pytest.fail("saved"))
     events = state.discard_and_switch()
     assert events is not None and "open_menu" in str(events[0])
     # What is typed stays (and stays unsaved) until the other menu has opened.
@@ -563,7 +581,7 @@ async def test_guardar_y_cambiar_with_something_to_fix_saves_nothing(
     state.dirty = True
     state.error_count = 1
     state.switch_to = VB
-    monkeypatch.setattr(module, "save_version", lambda *a: pytest.fail("saved"))
+    monkeypatch.setattr(module, "save_version", lambda *a, **k: pytest.fail("saved"))
     events = await _run(WhatsAppMenuState.save_and_switch, state)
     assert events == [] and state.picker_value == V3
     assert (state.banner, state.banner_tone) == (SAVE_NEEDS_FIX, "warn")
@@ -578,7 +596,14 @@ def _memory_state(monkeypatch: pytest.MonkeyPatch) -> tuple[WhatsAppMenuState, A
     menu_id = UUID(created.summary.menu_id)
     ids = []
     for n in (1, 2):
-        detail = save_version(TENANT, scope, menu_id, _payload(n), repo=repo)
+        detail = save_version(
+            TENANT,
+            scope,
+            menu_id,
+            _payload(n),
+            repo=repo,
+            expected_latest=None,
+        )
         ids.append(detail.versions[0].version_id)
         if n == 1:
             repo.publish_version(
@@ -870,7 +895,7 @@ async def test_a_picked_option_that_left_the_select_is_said(
     assert state.discard_and_switch() is None
     assert (state.banner, state.banner_tone) == (SWITCH_GONE, "warn") and state.dirty
     state.banner, state.switch_to = "", str(uuid4())
-    monkeypatch.setattr(module, "save_version", lambda *a: pytest.fail("saved"))
+    monkeypatch.setattr(module, "save_version", lambda *a, **k: pytest.fail("saved"))
     assert await _run(WhatsAppMenuState.save_and_switch, state) == []
     assert state.banner == SWITCH_GONE
 
@@ -889,7 +914,7 @@ async def test_nothing_publishes_while_another_menu_opens(
     called: list[object] = []
     monkeypatch.setattr(module, "publish_version", _never_called(called))
 
-    def save(*args: object) -> MenuDetail:
+    def save(*args: object, **_: object) -> MenuDetail:
         state.opening = True
         return _detail(_input())
 
@@ -912,7 +937,7 @@ async def test_nothing_is_saved_while_another_menu_opens(
     state.discard_and_switch()
     state.opening = True  # what `open_menu` sets while it reads
     assert state.dirty and not state.can_save
-    monkeypatch.setattr(module, "save_version", lambda *a: pytest.fail("saved"))
+    monkeypatch.setattr(module, "save_version", lambda *a, **k: pytest.fail("saved"))
     await _run(WhatsAppMenuState.save_current_version, state)
     assert not state.saving and state.menu.menu_id == A
 
@@ -923,7 +948,7 @@ async def test_a_card_action_waits_for_the_one_in_flight(
     state = _state()
     state.card_busy = B
     called: list[object] = []
-    monkeypatch.setattr(module, "set_paused", lambda *a: called.append(a))
+    monkeypatch.setattr(module, "set_paused", lambda *a, **k: called.append(a))
     await _run(WhatsAppMenuState.pause_card, state, A, True)
     await _run(WhatsAppMenuState.publish_card_version, state, A, V1)
     assert state.set_answering(False) is None and not state.pause_confirm_open
@@ -942,8 +967,8 @@ async def test_the_editor_waits_for_a_card_in_flight(
     state.card_busy, state.card_busy_action = B, "publish"
     assert not state.can_save and not state.can_publish
     called: list[object] = []
-    monkeypatch.setattr(module, "set_paused", lambda *a: called.append(a))
-    monkeypatch.setattr(module, "save_version", lambda *a: called.append(a))
+    monkeypatch.setattr(module, "set_paused", lambda *a, **k: called.append(a))
+    monkeypatch.setattr(module, "save_version", lambda *a, **k: called.append(a))
     monkeypatch.setattr(module, "publish_version", _never_called(called))
     await _run(WhatsAppMenuState.toggle_pause, state, True)
     await _run(WhatsAppMenuState.save_current_version, state)
@@ -1114,7 +1139,7 @@ async def test_the_menu_that_answers_is_never_deleted(
     screen: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = _state()  # A answers
-    monkeypatch.setattr(module, "archive_menu", lambda *a: pytest.fail("archived"))
+    monkeypatch.setattr(module, "archive_menu", lambda *a, **k: pytest.fail("archived"))
     assert await _run(WhatsAppMenuState.delete_card, state, A) == []
     assert [c.menu_id for c in state.menu_cards] == [A, B]
 
@@ -1153,6 +1178,6 @@ async def test_a_delete_waits_for_the_card_in_flight(
 ) -> None:
     state = _state()
     state.card_busy = A
-    monkeypatch.setattr(module, "archive_menu", lambda *a: pytest.fail("archived"))
+    monkeypatch.setattr(module, "archive_menu", lambda *a, **k: pytest.fail("archived"))
     await _run(WhatsAppMenuState.delete_card, state, B)
     assert state.card_busy == A

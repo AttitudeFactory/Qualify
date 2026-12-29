@@ -2620,6 +2620,52 @@ class ClipAvatarReads:
     brand_ready: bool = False
     quota: Any = None
     read: bool = True
+    #: `clip_avatar_vm.Previews`: the month's vistas previas (None = no quota or unread).
+    previews: Any = None
+
+
+def clip_avatar_previews(tenant_id: UUID, brand_id: UUID, *, service: Any = None) -> Any:
+    """The month's vistas previas as the avatar screens say them (`create_preview_use`,
+    free) — `clip_avatar_vm.Previews`, or None without a quota or when they cannot be read
+    (no number is said; the server still checks at the tap)."""
+    from .clip_avatar_vm import Previews  # noqa: PLC0415
+
+    try:
+        service = service or clip_avatar_service()
+        use = service.create_preview_use(tenant_id=tenant_id, brand_id=brand_id, avatars=1)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("clip avatar previews unreadable: %s", type(exc).__name__)
+        return None
+    if use is None:
+        return None
+    return Previews(
+        left=int(use.left),
+        quota=int(use.quota),
+        unlimited=bool(use.unlimited),
+        renews=renewal_day_label(use.renews_on),
+    )
+
+
+def clip_avatar_month(tenant_id: UUID, brand_id: UUID, *, service: Any = None) -> tuple[Any, Any]:
+    """(`clip_avatar_previews`, `avatar_quota`) read again with the month's balance; None
+    for what cannot be read."""
+    try:
+        service = service or clip_avatar_service()
+        quota = service.avatar_quota(tenant_id=tenant_id, brand_id=brand_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("clip avatar quota unreadable: %s", type(exc).__name__)
+        quota = None
+    return clip_avatar_previews(tenant_id, brand_id, service=service), quota
+
+
+def clip_retry_previews(tenant_id: UUID) -> Any:
+    """`clip_avatar_previews` for «Por aprobar», which knows only the business."""
+    try:
+        brand_id = default_brand_id(tenant_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("clip avatar previews without a brand: %s", type(exc).__name__)
+        return None
+    return None if brand_id is None else clip_avatar_previews(tenant_id, brand_id)
 
 
 def clip_avatar_kinds() -> dict[str, bool]:
@@ -2646,7 +2692,12 @@ def clip_avatar_reads(tenant_id: UUID, brand_id: UUID, *, service: Any = None) -
         logger.warning("clip avatar reads failed: %s", type(exc).__name__)
         return ClipAvatarReads(enabled=enabled, read=False)
     return ClipAvatarReads(
-        enabled=enabled, used=int(used), cap=int(cap), brand_ready=ready, quota=quota
+        enabled=enabled,
+        used=int(used),
+        cap=int(cap),
+        brand_ready=ready,
+        quota=quota,
+        previews=clip_avatar_previews(tenant_id, brand_id, service=service),
     )
 
 

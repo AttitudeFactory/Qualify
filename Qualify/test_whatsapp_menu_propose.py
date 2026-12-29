@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ from uuid import uuid4
 import pytest
 from qualify_api.claude_tools import Attribution
 from qualify_api.menu_proposals import LIMIT_TEXT, ProposalLimitReached
+from qualify_api.whatsapp.menus import MenuVersionConflict
 from qualify_api.whatsapp.menus.import_ai import (
     FetchedPage,
     ImportSource,
@@ -41,6 +43,7 @@ from .test_whatsapp_menu_publish import V1, V2
 from .test_whatsapp_menu_upgrade import _detail, _menu, _state
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_menu_provider import AddedProducts, NumberScope
+from .whatsapp_menu_state import CONFLICT_ID
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_vm import (
     IMPORT_FAILED_PHASE,
@@ -133,7 +136,7 @@ def _store(
 ) -> list[dict[str, Any]]:
     saved: list[dict[str, Any]] = []
 
-    def save(_tenant: Any, _scope: Any, _menu_id: Any, payload: dict[str, Any]) -> Any:
+    def save(_tenant: Any, _scope: Any, _menu_id: Any, payload: dict[str, Any], **_: Any) -> Any:
         if fail:
             raise fail
         saved.append(copy.deepcopy(payload))
@@ -515,6 +518,19 @@ async def test_a_menu_changed_elsewhere_opens_and_the_proposal_stays(
     assert len(saved) == 1 and state.import_phase == vm.PRODUCTS
 
 
+async def test_a_save_between_the_read_and_the_write_keeps_the_proposal(
+    monkeypatch: pytest.MonkeyPatch, state: S
+) -> None:
+    _claude(monkeypatch, _made(page=True))
+    _store(monkeypatch, fail=MenuVersionConflict(3))
+    reads = iter([_detail(_menu(), V1), _detail(_menu(), V3, V1)])
+    monkeypatch.setattr(propose_module, "menu_detail", lambda *_a: next(reads))
+    await _page_review(state)
+    await _run(S.save_proposal, state)
+    assert not state.saving and state.editing_version_id == V3 and state.conflict_latest == 0
+    assert (state.import_phase, state.propose_error) == (vm.REVIEW, vm.CHANGED_ELSEWHERE)
+
+
 async def test_a_save_that_landed_is_not_repeated(
     monkeypatch: pytest.MonkeyPatch, state: S
 ) -> None:
@@ -525,6 +541,31 @@ async def test_a_save_that_landed_is_not_repeated(
     monkeypatch.setattr(propose_module, "menu_detail", lambda *_a: _detail(stored, V2, V1))
     await _run(S.save_proposal, state)
     assert saved == [] and state.editing_version_id == V2 and state.import_phase == vm.FORM
+    assert state.seen_version == 2
+
+
+async def test_a_version_that_lands_after_the_proposal_does_not_count_as_seen(
+    monkeypatch: pytest.MonkeyPatch, state: S
+) -> None:
+    _claude(monkeypatch, _made())
+    _store(monkeypatch)
+    await _to_review(state)
+    write = module.save_version
+
+    def then_somebody_else(*args: Any, **kw: Any) -> Any:
+        ours = write(*args, **kw)
+        read = _detail(ours.latest, V3, V2, V1)
+        return dataclasses.replace(read, saved_id=V2, saved_version=2)
+
+    monkeypatch.setattr(module, "save_version", then_somebody_else)
+    await _run(S.save_proposal, state)
+    assert state.editing_version_id == V2 and state.seen_version == 2
+
+
+def test_no_other_version_is_put_together_while_the_choice_is_pending(state: S) -> None:
+    state.conflict_latest = 2
+    assert CONFLICT_ID in str(state.open_proposal())
+    assert state.import_phase == ""
 
 
 async def test_the_questions_wait_for_the_forms_editor_of_this_number(

@@ -521,6 +521,10 @@ class GalleryState(rx.State):
                     self.state_filter = (
                         requested if requested in PENDING_CARD_STATES else GALLERY_FILTER_ALL
                     )
+                    # m-25434922: the link names the whole filter — a kept «Tipo» or
+                    # category would list fewer than the number that opened it
+                    self.category_filter = GALLERY_FILTER_ALL
+                    self.content_kind_filter = GALLERY_FILTER_ALL
             order = self._query(GALLERY_ORDER_PARAM)
             self.sort_by_expiry = order.strip().lower() == GALLERY_ORDER_EXPIRY
             self._read_view()

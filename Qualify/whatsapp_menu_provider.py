@@ -41,7 +41,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any, Protocol
 from uuid import UUID
@@ -424,6 +424,10 @@ class MenuDetail:
     latest: MenuDefinition | None
     payloads: dict[str, dict[str, Any]]
     card: MenuCardInput | None = None  # its card in «Menús de este número»
+    #: The version a `save_version` wrote, as its transaction returned it: the history read
+    #: afterwards may already hold somebody else's on top.
+    saved_id: str = ""
+    saved_version: int = 0
 
 
 def menu_detail(
@@ -466,7 +470,9 @@ def create_menu(
     )
     definition = template_definition(template, facts)
     if definition is not None:
-        repo.save_version(tenant_id=tenant_id, menu_id=menu.id, definition=definition)
+        repo.save_version(
+            tenant_id=tenant_id, menu_id=menu.id, definition=definition, expected_latest=0
+        )
     return menu_detail(tenant_id, scope, menu.id, repo=repo)
 
 
@@ -476,14 +482,22 @@ def save_version(
     menu_id: UUID,
     payload: Mapping[str, Any],
     *,
+    expected_latest: int | None,
     repo: MenuRepository | None = None,
 ) -> MenuDetail:
     """Raises `pydantic.ValidationError` (the repository validates again — the editor's
-    check is a convenience, the write is the guarantee)."""
+    check is a convenience, the write is the guarantee) and `MenuVersionConflict` when the
+    menu holds a version newer than `expected_latest`."""
     repo = repo or default_repository()
     _owned_menu(repo, tenant_id, scope, menu_id)
-    repo.save_version(tenant_id=tenant_id, menu_id=menu_id, definition=payload)
-    return menu_detail(tenant_id, scope, menu_id, repo=repo)
+    saved = repo.save_version(
+        tenant_id=tenant_id,
+        menu_id=menu_id,
+        definition=payload,
+        expected_latest=expected_latest,
+    )
+    detail = menu_detail(tenant_id, scope, menu_id, repo=repo)
+    return replace(detail, saved_id=str(saved.id), saved_version=saved.version)
 
 
 def set_paused(

@@ -954,6 +954,48 @@ async def test_a_failed_reload_says_the_cards_may_be_old(monkeypatch) -> None:
         assert state.error == text and state.posts == posts
 
 
+async def test_an_address_with_estado_drops_the_kept_type_and_category(monkeypatch) -> None:
+    """m-25434922: Inicio's link lists everything it counted, whatever «Tipo» was left."""
+
+    class Proxy:
+        def __init__(self, state: GalleryState) -> None:
+            object.__setattr__(self, "state", state)
+
+        async def __aenter__(self) -> Proxy:
+            return self
+
+        async def __aexit__(self, *exc: object) -> None:
+            return None
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(self.state, name)
+
+        def __setattr__(self, name: str, value: object) -> None:
+            setattr(self.state, name, value)
+
+    async def no_read(_self):
+        for event in ():
+            yield event
+
+    address: dict[str, str] = {}
+    monkeypatch.setattr(GalleryState, "_query", lambda _self, key: address.get(key, ""))
+    monkeypatch.setattr(GalleryState, "_fetch", no_read)
+
+    async def arrive(estado: str) -> list[str]:
+        state = GalleryState()
+        state.posts = [
+            _post("clip", state="needs_action", content_kind="clip"),
+            _post("car", state="needs_action", content_kind="carousel", category="reels"),
+        ]
+        state.content_kind_filter, state.category_filter = "clip", "galeria"
+        address["estado"] = estado
+        _ = [event async for event in GalleryState.load.fn(Proxy(state))]
+        return [p.post_id for p in state.visible]
+
+    assert await arrive("por-completar") == ["clip", "car"]
+    assert await arrive("") == ["clip"]  # opened without it: the filters stay
+
+
 def test_seasonal_ui_has_no_unitless_gap() -> None:
     import re
     from pathlib import Path

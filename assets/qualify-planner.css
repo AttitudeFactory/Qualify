@@ -34,7 +34,10 @@
   .q-plist-time.q-plist-time { padding-top: 0; min-width: 0; }
   .q-plist-item > .q-lift { width: 100%; }
   .q-plist-body.q-plist-body { flex-wrap: wrap; }
-  .q-plist-pills.q-plist-pills { flex-direction: row; flex-basis: 100%; align-items: center; }
+  /* m-25434923: the pills wrap to the next line, and a long one wraps its words (Radix
+     keeps a badge from shrinking, hence the max-width). */
+  .q-plist-pills.q-plist-pills { flex-direction: row; flex-wrap: wrap; flex-basis: 100%; align-items: center; }
+  .q-plist-pills .rt-Badge { max-width: 100%; white-space: normal; height: auto; }
 }
 
 /* «Por programar» (m-24842982): the panel opens by itself only from Radix's `lg`
@@ -736,6 +739,31 @@
   background: linear-gradient(135deg, var(--accent-a2), transparent 55%), var(--q-card-fill);
   box-shadow: inset 0 1px 0 var(--q-card-hi);
 }
+/* m-25434926: on a phone, step «Contenido» alone gives up air so a publication is in
+   sight under the header, and its type filters stay in one row that slides sideways (the
+   `.q-reply-tools` pattern: a fade at the edge says there is more). */
+@media (max-width: 47.99em) {
+  .q-drawer-body:has(.q-content-step) { padding-top: 0.5rem; }
+  .q-drawer-body .q-assign-step:has(.q-content-step) { margin-top: 0; }
+  .q-drawer-body .q-content-step { gap: 0.5rem; }
+  .q-content-step > .q-content-head { padding-block: 0.75rem; }
+  .q-content-head .q-kind-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    /* room for the focus ring, which a scrolling box would clip */
+    margin: -4px;
+    width: calc(100% + 8px);
+    padding: 4px 2rem 4px 4px;
+    scroll-padding-inline: 4px 2rem;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
+  }
+  .q-content-head .q-kind-filters::-webkit-scrollbar { display: none; }
+  .q-content-head .q-kind-filters > * { flex-shrink: 0; }
+}
+
 .q-legend-box {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
