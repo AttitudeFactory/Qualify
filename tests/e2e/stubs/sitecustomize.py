@@ -56,3 +56,13 @@ if os.environ.get("QUALIFY_E2E_FAKE_PROPOSE_MENU"):  # m-25414545: see `propose_
         import traceback
 
         traceback.print_exc()
+
+if os.environ.get("QUALIFY_E2E_SWITCHES"):  # m-25434924: see `switches_fake`
+    try:
+        import switches_fake
+
+        switches_fake.install()
+    except Exception:  # noqa: BLE001 — said, but it must never stop the interpreter
+        import traceback
+
+        traceback.print_exc()
