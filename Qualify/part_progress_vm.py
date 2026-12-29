@@ -31,6 +31,7 @@ from qualify_api.creative.part_progress import (
     PartState,
 )
 
+from .creative_vm import PREVIEW_RECOVERING_TEXT
 from .final_video_vm import expired_text
 
 #: Nothing is being made and k parts wait for the owner's decision (UX review of UI-7).
@@ -270,6 +271,8 @@ class PartProgressVM:
     ready_for_video: bool = False
     #: m-25016656: the panel's ONE line («Creando tus partes: 2 de 3»)
     status_line: str = ""
+    #: m-25419940: said once under it while a part is recovered and none waits for the owner
+    recovering_line: str = ""
 
 
 def _detail(
@@ -278,6 +281,8 @@ def _detail(
     can_remove: bool = True,
 ) -> str:
     state = row.state
+    if row.recovering and state in MAKING_STATES:
+        return PREVIEW_RECOVERING_TEXT
     if state is PartState.QUEUED and row.waiting_for is not None:
         return WAITING_TEXT.format(n=row.waiting_for)
     if state is PartState.FAILED:
@@ -428,6 +433,8 @@ def part_progress_vm(
     purged = progress.purged or any(row.purged for row in progress.parts)
     complete = total > 0 and done == total
     waiting = any(row.state in DECISION_STATES for row in progress.parts)
+    #: a «Sin crear» part with something to tap waits for the owner too
+    to_create = any(row.state is PartState.UNMADE and row.actions for row in progress.parts)
     return PartProgressVM(
         rows=tuple(
             part_row_vm(
@@ -443,6 +450,10 @@ def part_progress_vm(
         in_progress=any(row.state in IN_PROGRESS_STATES for row in progress.parts),
         ready_for_video=complete and not waiting,
         status_line=status_line(progress),
+        recovering_line=PREVIEW_RECOVERING_TEXT
+        if not (purged or waiting or to_create)
+        and any(row.recovering and row.state in MAKING_STATES for row in progress.parts)
+        else "",
     )
 
 
@@ -492,6 +503,7 @@ def as_state(vm: PartProgressVM) -> dict[str, Any]:
         "in_progress": vm.in_progress,
         "ready_for_video": vm.ready_for_video,
         "status_line": vm.status_line,
+        "recovering_line": vm.recovering_line,
         "rows": [
             {
                 "index": r.index,
