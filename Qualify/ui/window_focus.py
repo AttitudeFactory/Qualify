@@ -66,6 +66,8 @@ if (!window.__qWindowFocus) (function () {
       getComputedStyle(el).visibility !== 'hidden' && !el.closest('[inert]');
   };
   var ready = function (el) { return shown(el) && !el.matches(':disabled'); };
+  // Production serves «/catalog/» and the app itself goes to «/catalog»: the same page.
+  var here = function () { return window.location.pathname.replace(/\/+$/, ''); };
   var nowhere = function () {
     var at = document.activeElement;
     return !at || at === document.body || at === document.documentElement;
@@ -138,7 +140,7 @@ if (!window.__qWindowFocus) (function () {
 
   // Gives back what is owed. `now`: do not wait for a busy opener.
   var settle = function (now) {
-    if (window.location.pathname !== task.path) { task = null; return; }
+    if (here() !== task.path) { task = null; return; }
     if (!nowhere()) { task.given = true; return; }
     // Given back and lost again (its item left meanwhile): from the last control used.
     var rec = task.given && used.length ? used[used.length - 1] : task.rec;
@@ -197,7 +199,7 @@ if (!window.__qWindowFocus) (function () {
     all(WINDOWS).forEach(function (el) {
       if (open.some(function (win) { return win.el === el; })) return;
       var from = used.filter(function (rec) { return !el.contains(rec.el); }).pop();
-      open.push({el: el, from: from, path: window.location.pathname});
+      open.push({el: el, from: from, path: here()});
       chat = null;
     });
   };

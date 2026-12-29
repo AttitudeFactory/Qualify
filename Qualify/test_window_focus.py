@@ -58,3 +58,9 @@ def test_the_chat_marks_carry_the_chat() -> None:
     assert re.search(r'"data-opens-chat"\s*:\s*chat', row), row
     assert re.search(r'"data-chat-heading"\s*:\s*chat', title), title
     assert "data-opens-chat" in WINDOW_FOCUS and "data-chat-heading" in WINDOW_FOCUS
+
+
+def test_a_final_slash_is_the_same_page() -> None:
+    """Production opens «/catalog/» and the app moves to «/catalog»."""
+    assert WINDOW_FOCUS.count("window.location.pathname") == 1
+    assert r"window.location.pathname.replace(/\/+$/, '')" in WINDOW_FOCUS
