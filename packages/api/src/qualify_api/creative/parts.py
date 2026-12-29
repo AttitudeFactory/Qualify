@@ -1536,7 +1536,8 @@ def part_changing(
     transaction: the parent's fence (`lock_parent_for_part_change`), the part's unmade
     final retired (`retire_unmade_final`), and — once the change is written — an
     APPROVED parent back to the gate (`DraftTrigger.PART_CHANGED`): its new joined
-    preview is approved again, charging only the parts made again."""
+    preview is approved again, charging only the parts made again. The join that stays
+    meanwhile forgets that approval and its date (m-25434911, `approved_join`)."""
     status = lock_parent_for_part_change(session, parent_id)
     back = apply_transition(status, DraftTrigger.PART_CHANGED) if status == APPROVED else None
     retire_unmade_final(session, child_id, reason)
@@ -1545,6 +1546,15 @@ def part_changing(
         session.execute(
             text("UPDATE content_drafts SET status = :s WHERE id = :p AND tenant_id = :t"),
             {"s": back, "p": parent_id, "t": tenant_id},
+        )
+        session.execute(
+            text("""
+            UPDATE image_assets SET params = jsonb_set(
+                jsonb_set(params, '{draft,approved_fingerprint}', 'null'),
+                '{draft,created_at}', 'null')
+            WHERE draft_id = :p AND tenant_id = :t AND params->'draft'->>'finish' = 'join'
+            """),
+            {"p": parent_id, "t": tenant_id},
         )
 
 

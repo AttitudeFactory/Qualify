@@ -15,12 +15,13 @@ from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.part_final import SCHEDULED_RETRY_TEXT, VideoScheduled
 from qualify_api.creative.service import DraftExpired
 
-from Qualify import creative_state, final_review_state
+from Qualify import creative_state, final_review_provider, final_review_state
 from Qualify.creative_state import CreativeState
 from Qualify.creative_vm import NO_VIDEO_DRAFT, follow_focus_script
 from Qualify.final_review_panel import final_review_panel
 from Qualify.final_review_state import FinalReviewState, _retry_events
 from Qualify.final_review_vm import REJOINING_TEXT, FinalPanelVM
+from Qualify.final_video_vm import JOIN_FAILED_TEXT
 
 _PIECE = UUID(int=41)
 _NOT_APPROVED = "Primero aprueba la publicación; después preparamos el video final."
@@ -174,6 +175,53 @@ def test_a_video_joined_again_says_so_in_the_toast() -> None:
     said = str(_retry_events(panel, "")[-1])
     assert "Estamos juntando tus partes otra vez" in said
     assert "Cuando est" in said and "apru" in said
+
+
+@pytest.mark.parametrize(
+    ("state", "card", "said"),
+    [
+        ("rejoining", {}, REJOINING_TEXT),
+        ("failed", {"status_text": JOIN_FAILED_TEXT}, JOIN_FAILED_TEXT),
+        ("waiting", {"creating_text": "La parte 2 todavía se está creando."}, "La parte 2"),
+        ("waiting", {"approve_hint": "Disponible cuando decidas."}, "Disponible cuando"),
+        ("ready", {}, ""),
+    ],
+)
+def test_revisa_el_video_says_joining_only_while_joining(
+    monkeypatch: pytest.MonkeyPatch, state: str, card: dict[str, str], said: str
+) -> None:
+    words = dict.fromkeys(
+        ("status_text", "creating_text", "unmade_text", "expired_text", "approve_hint"), ""
+    )
+    read = SimpleNamespace(state=state, vm=SimpleNamespace(**{**words, **card}))
+    monkeypatch.setattr(final_review_provider, "read_card", lambda *_a: read)
+    note = final_review_provider.parts_note(UUID(int=1), _PIECE)
+    assert note.startswith(said) and bool(note) == bool(said)
+
+
+@pytest.mark.parametrize(("event_id", "kept"), [("", ""), ("an-event", "programado")])
+async def test_the_scheduled_notice_goes_once_the_video_is_off_the_calendar(
+    monkeypatch: pytest.MonkeyPatch, event_id: str, kept: str
+) -> None:
+    class _Panel:
+        blocked_note, discard_id, _load_token, _only_failed = "programado", "", 0, False
+        open, busy, loading, error, success = True, False, False, "", ""
+        panel = FinalPanelVM(piece_id=str(_PIECE))
+
+        async def __aenter__(self) -> Any:
+            return self
+
+        async def __aexit__(self, *_a: object) -> None:
+            return None
+
+        async def _identity(self) -> tuple[UUID, UUID]:
+            return UUID(int=1), UUID(int=2)
+
+    panel = FinalPanelVM(piece_id=str(_PIECE), event_id=event_id)
+    monkeypatch.setattr(final_review_state, "load_final_panel", lambda *_a, **_k: (panel, ()))
+    state = _Panel()
+    await FinalReviewState._read(state, _PIECE, clear_success=False, from_refresh=True)
+    assert state.blocked_note == kept
 
 
 # the box the script finds first is swapped for another one two frames later

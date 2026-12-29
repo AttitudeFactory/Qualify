@@ -40,7 +40,12 @@ from sqlalchemy import text
 
 from qualify_api.creative import final_review, idle_joins, part_final
 from qualify_api.creative.creations import NotEnoughCreations, PostgresCreationsLedger
-from qualify_api.creative.draft_mode import draft_pending, draft_summary, final_retryable
+from qualify_api.creative.draft_mode import (
+    approved_join,
+    draft_pending,
+    draft_summary,
+    final_retryable,
+)
 from qualify_api.creative.final_review import FinalIdentity, confirm_final
 from qualify_api.creative.fsm import APPROVED, GENERATED, InvalidTransition
 from qualify_api.creative.idle_joins import MAX_REOPENS, reopen_idle_joins
@@ -737,6 +742,16 @@ def _redo(parts, tenant: UUID, parent: UUID, user: UUID, index: int = 2) -> None
         changes=PartChanges(description="Manos que sirven papas fritas."),
         user_id=user,
     )
+
+
+def test_another_version_of_a_part_makes_the_join_forget_the_approval_db(world) -> None:  # noqa: ANN001
+    _, parts, _, tenant, _, user, parent, _ = world
+    _approve(world)
+    _redo(parts, tenant, parent, user)
+    block = _join_row(tenant, parent).params["draft"]
+    assert _status(tenant, parent) == GENERATED
+    assert block["approved_fingerprint"] is None and block["created_at"] is None
+    assert not approved_join(block)
 
 
 def test_another_version_cancels_the_parts_queued_final_and_its_run_db(world) -> None:  # noqa: ANN001

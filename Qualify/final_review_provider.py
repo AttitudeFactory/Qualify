@@ -45,6 +45,8 @@ from .final_review_vm import (
     next_label,
     other_version_pending,
 )
+from .final_video_card_provider import read_card
+from .final_video_vm import JOINING, REJOINING
 from .planner_vm import time_label_12h
 from .r2_media import issue_view_path
 from .review_links import review_href
@@ -59,6 +61,25 @@ def candidate_ids(tenant_id: UUID) -> tuple[str, ...]:
 def event_piece(tenant_id: UUID, event_id: UUID) -> UUID | None:
     with tenant_session(tenant_id) as session:
         return session.scalar(select(CalendarEvent.post_id).where(CalendarEvent.id == event_id))
+
+
+def parts_note(tenant_id: UUID, piece_id: UUID) -> str:
+    """m-25434911: what «Revisa el video» says of a video by parts that went back to
+    review: `REJOINING_TEXT` only while its parts are being joined, else the words its own
+    card says (`final_video_card`). "" = nothing of its own (the new preview is there)."""
+    read = read_card(tenant_id, piece_id)
+    if read is None:
+        return ""
+    if read.state in (JOINING, REJOINING):
+        return REJOINING_TEXT
+    card = read.vm
+    return (
+        card.status_text
+        or card.creating_text
+        or card.unmade_text
+        or card.expired_text
+        or card.approve_hint
+    )
 
 
 def load_final_panel(
@@ -115,7 +136,7 @@ def load_final_panel(
             state = "final_ready"
         nightly = any((draft_state(param) or {}).get("final_nightly") for param in params)
         # m-25434911: until its parts are joined again, the failed join still says why
-        rejoining = status == "generated" and any(
+        parts_changed = status == "generated" and any(
             (draft_state(asset.params) or {}).get("join_parts_changed")
             for asset in assets
             if asset.version_id == piece.active_version_id
@@ -171,8 +192,8 @@ def load_final_panel(
                 clip_note = clip.note
         else:
             badge, tone, note = clip.badge, clip.tone, clip.note
-    if rejoining:
-        note = REJOINING_TEXT
+    joining_note = parts_note(tenant_id, piece_id) if parts_changed else ""
+    note = joining_note or note
     manifest: tuple[FinalIdentity, ...] = ()
     if state in {"final_ready", "final"} and approver:
         manifest = service.review_final(tenant_id=tenant_id, draft_id=piece_id, user_id=user_id)
@@ -251,7 +272,7 @@ def load_final_panel(
         next_label=next_label(len(remaining)),
         always_next=failed_only and bool(remaining),
         other_version_pending=(
-            (REJOINING_TEXT if rejoining and not dates else pending)
+            (joining_note if joining_note and not dates else pending)
             if state == "other_version"
             else ""
         ),

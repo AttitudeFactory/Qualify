@@ -157,6 +157,8 @@ class FinalReviewState(rx.State):
                 if token == self._load_token:
                     self.panel = panel
                     self._manifest = manifest
+                    if not panel.event_id:  # m-25434911: off the calendar: said no more
+                        self.blocked_note = ""
         finally:
             async with self:
                 if token == self._load_token:
