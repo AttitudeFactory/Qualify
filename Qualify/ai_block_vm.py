@@ -1177,6 +1177,10 @@ def review_cost_lines(
     previews_quota: int,
     seconds_left: int,
     seconds_quota: int,
+    avatar_line: str = "",
+    avatars: int = 0,
+    avatar_seconds: int = 0,
+    in_seconds: bool = True,
     adopted: int = 0,
 ) -> dict[str, str]:
     """«Lo que usa de tu mes» on «Revisa y crea» (design D12, 04A), the two spends apart:
@@ -1191,12 +1195,37 @@ def review_cost_lines(
     All "" without AI parts (an own-material Clip costs nothing here). A quota of 0 (none
     wired) leaves its count out, never blocks.
 
+    With avatars (m-25420979) `avatar_line` (`clip_avatar_vm.create_cost_line`, which counts
+    them AND the parts) takes the place of `now` and `foot`, and `later` adds their
+    `avatar_seconds`: they are charged at approval too (`clip_avatar_vm.approve_line`).
+
     `adopted` (m-25026640): parts «Crear» takes from a try already paid — they use no vista
     previa now (their seconds are still charged at approval); the lines say which ones
     are still to pay."""
     count = len(entries)
+    month = ""
+    # a plan that counts videos has no seconds left to say
+    if seconds_quota > 0 and in_seconds:
+        month = (
+            " Este mes te queda 1 s."
+            if seconds_left == 1
+            else f" Este mes te quedan {max(seconds_left, 0)} s."
+        )
     if count <= 0:
-        return {"now": "", "later": "", "not_counted": "", "foot": ""}
+        later = ""
+        if avatars > 0:
+            later = clip_avatar_vm.approve_line(
+                LATER_HEAD,
+                avatars=avatars,
+                seconds=avatar_seconds,
+                month=month,
+            )
+        return {
+            "now": avatar_line,
+            "later": later,
+            "not_counted": clip_avatar_vm.AVATAR_NOT_COUNTED_LINE if avatar_line else "",
+            "foot": avatar_line,
+        }
     new = max(count - adopted, 0)
     if adopted > 0 and new:
         spend = UNTRIED_ONE if new == 1 else UNTRIED_MANY.format(n=new)
@@ -1211,21 +1240,31 @@ def review_cost_lines(
     free = f" {own[0].upper()}{own[1:]} no {'gastan' if many else 'gasta'} nada." if own else ""
     used = ai_seconds_used(entries)
     which = "los de las partes con IA" if count > 1 else "los de la parte con IA"
-    month = ""
-    if seconds_quota > 0:
-        month = (
-            " Este mes te queda 1 s."
-            if seconds_left == 1
-            else f" Este mes te quedan {max(seconds_left, 0)} s."
-        )
     now, foot = f"{NOW_HEAD}: {spend}.{left}{free}", f"{use}{left}"
+    not_counted = NOT_COUNTED_LINE if new else ""
     if not new:
         tried = ALL_TRIED_ONE if count == 1 else ALL_TRIED_MANY
         now, foot = f"{NOW_HEAD}: {tried}{free}", ALL_TRIED_FOOT
+    if avatar_line:
+        # its count is of what «Crear» still makes: the avatars and the parts not tried
+        now, foot = f"{avatar_line}{free}", avatar_line
+        said = (not_counted, clip_avatar_vm.AVATAR_NOT_COUNTED_LINE)
+        not_counted = " ".join(line for line in said if line)
+    later = f"{LATER_HEAD}: {used} s de video, solo {which}{_short_note(entries)}.{month}"
+    if avatars > 0:
+        later = clip_avatar_vm.approve_line(
+            LATER_HEAD,
+            avatars=avatars,
+            seconds=avatar_seconds,
+            month=month,
+            parts=count,
+            parts_seconds=used,
+            parts_note=_short_note(entries),
+        )
     return {
         "now": now,
-        "later": f"{LATER_HEAD}: {used} s de video, solo {which}{_short_note(entries)}.{month}",
-        "not_counted": NOT_COUNTED_LINE if new else "",
+        "later": later,
+        "not_counted": not_counted,
         "foot": foot,
     }
 

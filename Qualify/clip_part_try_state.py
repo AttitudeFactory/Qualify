@@ -20,8 +20,8 @@
 - A touch on its way is held by a mark only this process knows (`_SENDING`): one left by a
   restart is dropped at the next read.
 - «Crear» adopts a live try instead of charging its part again: «Revisa y crea» takes them
-  out of what it says (`_clip_try_adopted`). `_clip_new_ai_parts` is for the «Crear» counts
-  of the avatar previews, not in this code yet.
+  out of what it says (`_clip_try_adopted`) and out of the vistas previas «Crear» is counted
+  and blocked by (`_clip_new_ai_parts`). Their seconds are still charged at approval.
 """
 
 from __future__ import annotations

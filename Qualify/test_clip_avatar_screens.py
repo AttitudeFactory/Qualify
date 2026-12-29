@@ -46,6 +46,7 @@ _CLIP = str(uuid4())
 def _presenter(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(wait_module, "clip_avatar_kinds", lambda: {"presenter": True})
     monkeypatch.setattr(wait_module, "clip_avatar_day", lambda t: (0, 3))
+    monkeypatch.setattr(wait_module, "clip_retry_previews", lambda t: None)
     monkeypatch.setattr(wait_module, "POLL_SECONDS", 0.0)
 
 
