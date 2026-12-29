@@ -358,6 +358,19 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     expect(page.get_by_text("Cambios sin guardar").first).to_be_visible()
     assert not leaves
 
+    # One «atrás» enters the page twice: its late pass leaves alone a map opened in between,
+    # and the next «atrás» still closes it.
+    for _ in range(4):
+        expect(page).to_have_url(re.compile("flujo=mapa&paso=1"))
+        page.go_back()
+        expect(as_list).to_be_checked()
+        expect(page.locator(".qm-canvas")).to_have_count(0)
+        as_map.click()
+        _canvas(page)
+        page.wait_for_timeout(1500)
+        expect(page.locator(".react-flow__viewport")).to_have_count(1)
+    assert not leaves
+
     # A step with something to fix: marked in the card and said above.
     page.get_by_role("combobox", name="Ir a un paso").click()
     page.get_by_role("option", name="Horario").click()
@@ -516,7 +529,7 @@ def test_a_failed_download_shows_the_list_and_recovers(chats_page: Page) -> None
     page.get_by_role("radio", name="Mapa", exact=True).click()
     expect(page.get_by_text("No pudimos mostrar el mapa.")).to_be_visible(timeout=30_000)
     expect(page.get_by_role("button", name="Quitar paso").first).to_be_visible()
-    expect(page.get_by_text("Mira cómo avanza la conversación")).to_have_count(0)
+    expect(page.get_by_text("Elige un paso y toca «Editar»")).to_have_count(0)
     expect(page.get_by_role("button", name="Ir a la lista")).to_have_count(0)
     _shot(page, "falla")
     page.unroute(re.compile("menu_map_canvas"))
