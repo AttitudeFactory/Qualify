@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -35,6 +37,7 @@ from .whatsapp_menu_vm import (
     UNDONE,
     UNDONE_ON_MAP,
 )
+from .whatsapp_state import WhatsAppState
 
 STEP_4 = {"flujo": "menu", "paso": "4", "objeto": MENU_ID}
 MAP = {"flujo": "mapa", "paso": "1", "objeto": MENU_ID}
@@ -55,6 +58,27 @@ def state(address: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> WhatsAppM
     state._scope = {**state._scope, "tenant_id": "t-1"}
     state.advanced_open = True
     return state
+
+
+@pytest.fixture
+def visit(state: WhatsAppMenuState, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """The page's own `enter_history`, with what was on screen when the visit began."""
+
+    async def get_state(self: WhatsAppState, cls: type) -> object:
+        if cls is WhatsAppMenuState:
+            return state
+        return SimpleNamespace(session_tenant_id="t-1", follow_address=lambda *_: None)
+
+    monkeypatch.setattr(WhatsAppState, "get_state", get_state)
+    page = WhatsAppState()
+    page.history_ack, page.active_tab = "doc:1", "menu"
+
+    def enter(opening: int | str = "", document: str = "doc") -> None:
+        lease = {"visit": f"{document}:2", "href": "", "opening": str(opening)}
+        asyncio.run(WhatsAppState.enter_history.fn(page, lease))  # type: ignore[attr-defined]
+        assert not state.flow_ready
+
+    return enter
 
 
 def _go(address: dict[str, Any], params: dict[str, Any]) -> None:
@@ -188,7 +212,7 @@ def test_back_goes_from_the_editor_to_the_map_and_to_step_4(
 
 
 def test_back_to_the_list_keeps_the_unsaved_change(
-    state: WhatsAppMenuState, address: dict[str, Any]
+    state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None]
 ) -> None:
     origin = {**STEP_4, "paso": "2"}
     _go(address, origin)
@@ -197,13 +221,86 @@ def test_back_to_the_list_keeps_the_unsaved_change(
     state.map_edit(_ids(state)[1])
     state.set_node_field("body", "Sin guardar")
     _go(address, origin)
-    state.flow_ready = False
+    visit(state.map_opening)
     state.restore_flow()
     assert state.advanced_open and not state.map_open
     assert state.dirty and state.nodes[1].body == "Sin guardar"
     state.open_map(ORIGIN_LIST)
     state.restore_flow()  # the second one of the same «atrás», late
     assert state.map_shown
+
+
+@pytest.mark.parametrize("origin", [ORIGIN_LIST, ORIGIN_GUIDED])
+def test_a_late_pass_of_an_atras_does_not_close_the_map_just_opened(
+    state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None], origin: str
+) -> None:
+    _go(address, STEP_4)
+    state.open_map(origin)
+    left = state.map_opening
+    visit(left)
+    state.restore_flow()  # the «atrás», its first pass
+    assert not state.map_open
+    state.open_map(origin)
+    for opening in (left, ""):  # its late pass began with the map it left, or none, on screen
+        visit(opening)
+        state.restore_flow()
+        assert state.map_shown and state.flow_ready  # ready: its address gets written
+    # A real «atrás» right after: nothing told the server that the map's address was reached.
+    # The page's own load may restore first; the visit still closes it.
+    state.flow_ready = False
+    state.restore_flow()
+    visit(state.map_opening)
+    state.restore_flow()
+    assert not state.map_open
+
+
+@pytest.mark.parametrize("landed", [True, False])
+def test_the_map_opened_again_right_after_the_list_stays(
+    state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None], landed: bool
+) -> None:
+    _go(address, STEP_4)
+    state.open_map(ORIGIN_LIST)
+    _go(address, MAP)
+    left = state.map_opening
+    state.leave_map(True)  # «Lista»: its script goes back in the history
+    if landed:
+        _go(address, STEP_4)
+    state.open_map(ORIGIN_LIST)  # «Mapa», before any pass of that «atrás»
+    _go(address, STEP_4)
+    for opening in ("", left):
+        visit(opening)
+        state.restore_flow()
+        assert state.map_shown and state.flow_ready
+    _go(address, MAP)
+    state.leave_map(True)  # and «Lista» still leaves it
+    _go(address, STEP_4)
+    visit()
+    state.restore_flow()
+    assert not state.map_open and state.advanced_open
+
+
+@pytest.mark.parametrize("params", [{}, {**STEP_4, "paso": "1"}, {"flujo": "formulario"}])
+def test_another_address_is_not_a_late_pass(
+    state: WhatsAppMenuState, address: dict[str, Any], params: dict[str, Any]
+) -> None:
+    _go(address, STEP_4)
+    state.open_map(ORIGIN_LIST)
+    state._map_remembered = False
+    _go(address, params)
+    state.flow_ready = False
+    state.restore_flow()
+    assert state.map_open == (params.get("flujo") == "formulario")  # it waits behind the form
+    assert not (state.map_open and state.flow_ready)
+
+
+def test_a_reload_at_the_address_before_the_map_closes_it(
+    state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None]
+) -> None:
+    _go(address, STEP_4)
+    state.open_map(ORIGIN_LIST)
+    visit(document="other")
+    state.restore_flow()
+    assert not state.map_open
 
 
 def test_the_last_view_of_the_steps_is_remembered(

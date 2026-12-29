@@ -1951,10 +1951,12 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
     def restore_flow(self) -> rx.event.EventSpec | None:
         """Restore only a loaded number's menu; never save or publish from history."""
         params = self._flow_params()
-        if self.map_shown and self.flow_ready and params.get("flujo") != MAP_FLOW:
+        late = self.flow_ready or (self._map_just_opened and dict(params) == dict(self._map_from))
+        if self.map_shown and late and params.get("flujo") != MAP_FLOW:
             # One «atrás» restores twice, each after its own read, and lowers `flow_ready`
-            # first (`prepare_flow_address`). Up again: the map was opened in between, and
-            # this late one must not close it.
+            # first (`prepare_flow_address`). The map was opened in between, before or after
+            # the second lowering: this late one must not close it, and its address is due.
+            self.flow_ready = True
             return None
         wanted = uuid_param(params, "objeto")
         if self._menu_address(params) and wanted:

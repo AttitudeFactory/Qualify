@@ -98,6 +98,10 @@ class MenuMapView(rx.State, mixin=True):
     map_key: int = 0  # new when the editor holds another menu or version
     _map_shape: Any = None
     _map_from: dict[str, Any] = {}  # the address it was opened from, as `_form_from`
+    map_opening: int = 0  # which opening by a button is on screen; no reset clears it
+    #: No visit is known to have left that opening: a restore of `_map_from` is then a late
+    #: pass of the «atrás» before it, not one that leaves the map.
+    _map_just_opened: bool = False
     _map_leaving_to: str = ""  # an origin, from «‹ Pasos» to the «atrás» it causes
     _map_remembered: bool = False  # the last view of «Pasos» in this session
     _map_used: bool = False
@@ -121,6 +125,11 @@ class MenuMapView(rx.State, mixin=True):
         )
 
     # -- inside -------------------------------------------------------------------------
+
+    def _visit_began(self, opening: str, reloaded: bool) -> None:
+        """An «atrás» with this opening on screen, or a reload, does leave the map."""
+        if reloaded or opening == str(self.map_opening):
+            self._map_just_opened = False
 
     def _log_map(self, event: str, detail: str = "") -> None:
         """The internal business id only: never a text, a phone or a name."""
@@ -146,7 +155,7 @@ class MenuMapView(rx.State, mixin=True):
         index = self._step_index(self.map_selected)
         if index >= 0:
             self.selected_node = index  # the list opens on the step chosen in the map
-        self.map_open = False
+        self.map_open = self._map_just_opened = False
         self.map_editing = ""
         self._drop_map_data()
 
@@ -238,6 +247,7 @@ class MenuMapView(rx.State, mixin=True):
 
     def _restore_map(self, step: int) -> None:
         """The address of the map, on a reload or with the browser's arrows."""
+        self._map_just_opened = False
         if not self.map_shown and not self._show_map(self.map_origin):
             return
         if step == 1:
@@ -272,10 +282,14 @@ class MenuMapView(rx.State, mixin=True):
             self._map_from = dict(params)
         if origin == ORIGIN_LIST and 0 <= self.selected_node < len(self.nodes):
             self.map_selected = self.nodes[self.selected_node].node_id.strip()
+        # Or from the map's own address, when the «atrás» of «Lista» has not landed yet.
+        just_opened = params.get("flujo") != MAP_FLOW or self._map_leaving_to != ""
         if not self._show_map(origin):
             return None
         if origin == ORIGIN_LIST:
             self._map_remembered = True
+        self.map_opening += 1
+        self._map_just_opened = just_opened
         self.flow_ready = True
         # Under `lg` the map is not offered, so today it is always a computer.
         self._log_map("map_open", f" origin={origin} device=computer")
