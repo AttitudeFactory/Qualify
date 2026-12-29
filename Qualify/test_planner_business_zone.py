@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from qualify_api.planner.service import InvalidSchedule
 
-from . import planner_drawer, planner_provider, planner_state
+from . import planner_drawer, planner_page, planner_provider, planner_state
 from .auth_state import AuthState
 from .mentions_provider import DISPLAY_ZONE
 from .planner_provider import event_detail, load_week, reschedule_event, schedule_post, view_zone
@@ -318,9 +318,9 @@ async def test_picking_the_business_zone_is_dropped_by_the_load(
     await session.load()  # the business is in Caracas
     async with session.state:
         session.state.choose_tz(CARACAS)
-        assert session.state.view_tz == CARACAS and not session.state.other_zone_shown
+        assert session.state.view_tz == CARACAS and session.state.tz_name == CARACAS
     await session.load()
-    assert session.state.view_tz == "" and not session.state.other_zone_shown
+    assert session.state.view_tz == "" and session.state.tz_city_label == "Caracas"
 
 
 async def test_a_pick_is_kept_when_the_business_zone_on_screen_is_stale(
@@ -333,7 +333,7 @@ async def test_a_pick_is_kept_when_the_business_zone_on_screen_is_stale(
         session.state.choose_tz(CARACAS)
     week["tz_name"] = CARACAS
     await session.load()
-    assert session.state.view_tz == CARACAS and session.state.other_zone_shown
+    assert session.state.view_tz == CARACAS and session.state.tz_city_label == "Caracas"
 
 
 def test_a_lone_suggestion_listed_below_is_hidden() -> None:
@@ -449,16 +449,24 @@ async def test_a_new_form_after_a_discarded_one_uses_the_zone_on_screen(
     assert world.row.scheduled_at == MORNING
 
 
-def test_the_other_zone_is_said_only_when_it_is_another() -> None:
+def test_the_city_is_named_for_any_zone_and_a_zone_is_never_a_filter() -> None:
     state = PlannerState()
-    assert not state.other_zone_shown  # nothing read yet
+    assert state.tz_city_label == ""  # nothing read yet
     state.tenant_tz = state.tz_name = BOGOTA
     state.view_tz = BOGOTA  # an old session's pick, equal to the business's zone
-    assert not state.other_zone_shown and state.filters_active_count == 0
-    state.tz_name = CARACAS
-    assert state.other_zone_shown and state.tz_city_label == "Caracas"
-    state.tenant_tz, state.tz_name = "America/Buenos_Aires", "America/Argentina/Buenos_Aires"
-    assert not state.other_zone_shown  # two names of one zone
+    assert state.tz_city_label == "Bogotá" and state.filters_active_count == 0
+    state.tz_name = state.view_tz = CARACAS
+    assert state.tz_city_label == "Caracas" and state.filters_active_count == 0
+    state.tenant_tz = "America/Buenos_Aires"
+    state.tz_name = state.view_tz = "America/Argentina/Buenos_Aires"
+    assert state.tz_city_label == "Buenos Aires"
+    assert state.filters_active_count == 0  # two names of one zone
+
+
+def test_the_week_says_whose_hours_it_shows_in_any_zone() -> None:
+    toolbar = str(planner_page._toolbar())
+    assert '"Horas de "+' in toolbar and "tz_city_label" in toolbar
+    assert "tenant_tz" not in toolbar  # never only when it differs from the business's
 
 
 def test_suggestions_are_the_business_zone_then_the_one_on_screen() -> None:
@@ -479,7 +487,7 @@ async def test_an_old_pick_that_changes_nothing_is_dropped(
     async with session.state:
         session.state.view_tz = old_pick
     await session.load()  # the business is in Caracas
-    assert session.state.view_tz == "" and not session.state.other_zone_shown
+    assert session.state.view_tz == "" and session.state.tz_city_label == "Caracas"
 
 
 async def test_a_real_pick_survives_the_load(
@@ -490,4 +498,4 @@ async def test_a_real_pick_survives_the_load(
     async with session.state:
         session.state.view_tz = "Europe/Madrid"
     await session.load()
-    assert session.state.view_tz == "Europe/Madrid" and session.state.other_zone_shown
+    assert session.state.view_tz == "Europe/Madrid" and session.state.tz_city_label == "Madrid"
