@@ -247,6 +247,37 @@ def test_a_clash_with_no_room_is_said_not_cut() -> None:
     assert "texts_overlap" in vm.problems(short, TENANT)
 
 
+@pytest.mark.parametrize("trimmed", [False, True])
+def test_a_text_moved_over_another_by_the_owner_is_a_clash_not_a_cut(trimmed: bool) -> None:
+    brief = _brief(
+        (SourceSegment(key=OWN, start_s=0, end_s=10),),
+        text_layers=(
+            VideoTextLayer(text="uno", start_s=0.5, end_s=4),
+            VideoTextLayer(text="dos", start_s=6, end_s=8),
+        ),
+    )
+    clip = vm.load(brief)
+    if trimmed:
+        clip = vm.trim_block(clip, "block-1", 0, 5).clip
+
+    edit = vm.change_text(clip, "text-2", VideoTextLayer(text="dos", start_s=2, end_s=4.5))
+
+    assert _seconds(edit.clip, "text-1") == (0.5, 4)
+    assert edit.shortened_texts == ()
+    assert "texts_overlap" in vm.problems(edit.clip, TENANT)
+
+
+def test_an_edit_says_what_it_shortened_and_which_join_went() -> None:
+    cut = vm.trim_block(_neighbours(5.5), "block-1", 0, 3)
+    first = vm.move_block(_full(), "block-3", 0)
+
+    assert cut.shortened_texts == ("text-1",)
+    assert cut.dropped_join == ""
+    assert first.dropped_join == "block-3"
+    assert vm.move_block(first.clip, "block-5", 1).dropped_join == ""
+    assert vm.move_block(first.clip, "block-3", 2).dropped_join == ""
+
+
 def test_new_words_keep_the_seconds_a_trim_shortened() -> None:
     clip = _neighbours(6)
     short = vm.trim_block(clip, "block-1", 0, 3).clip

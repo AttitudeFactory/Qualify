@@ -197,12 +197,17 @@ class MadeClip:
 @dataclass(frozen=True)
 class Edit:
     """What an operation left. `problem` (a code, "" = done): refused, `clip` unchanged.
-    `dropped_texts` / `dropped_effects`: the ids that left with a removed block."""
+    For the screen to tell the owner: `dropped_texts` / `dropped_effects`, the ids that
+    left with a removed block; `shortened_texts`, the ids that now show for less time
+    without him asking for it; `dropped_join`, the block whose join now goes out as a cut
+    because it became the first one."""
 
     clip: MadeClip
     problem: str = ""
     dropped_texts: tuple[str, ...] = ()
     dropped_effects: tuple[str, ...] = ()
+    shortened_texts: tuple[str, ...] = ()
+    dropped_join: str = ""
 
 
 # -- the timeline --------------------------------------------------------------------------
@@ -313,11 +318,17 @@ def _place(
     return _retimed(base, begin, finish)
 
 
+def _given_over(text: VideoTextLayer, other: VideoTextLayer) -> bool:
+    """Whether `other`'s own seconds already start inside `text`'s own."""
+    return text.end_s is None or other.start_s < text.end_s - _EPS
+
+
 def _cut_clashes(
     texts: Sequence[MadeText], spans: Mapping[str, tuple[float, float]], total: float
 ) -> tuple[MadeText, ...]:
     """A text of a block whose length changed ends where the next text in its place
-    starts, when it keeps the least a text lasts; else `problems` says they clash."""
+    starts, when it keeps the least a text lasts; else `problems` says they clash. Only
+    for a clash the trim made: two texts given on top of each other are left so."""
     out = []
     for item in texts:
         was = item.anchor.span
@@ -331,6 +342,7 @@ def _cut_clashes(
                     for other in texts
                     if other.value.place == value.place
                     and value.start_s + _EPS < other.value.start_s < end - _EPS
+                    and not _given_over(item.base, other.base)
                 ]
                 if later and min(later) - value.start_s >= ctv.MIN_S - _EPS:
                     item = replace(item, value=_retimed(item.base, value.start_s, min(later)))
@@ -443,6 +455,28 @@ def problems(clip: MadeClip, tenant_id: UUID | None = None) -> tuple[str, ...]:
 # -- the operations ------------------------------------------------------------------------
 
 
+def _done(before: MadeClip, after: MadeClip, *, asked: str = "", **dropped: Any) -> Edit:
+    """The `Edit` from `before` to `after`. `asked`: the text the owner is changing."""
+    shown = {t.id: t.value for t in before.texts}
+    shortened = []
+    for item in after.texts:
+        was, now = shown.get(item.id), item.value
+        if was is None or item.id == asked or not item.block_id:
+            continue
+        if was.end_s is None or now.end_s is None:
+            continue
+        if now.end_s - now.start_s < was.end_s - was.start_s - 1e-3:
+            shortened.append(item.id)
+    first = after.blocks[0]
+    lost = _join_dropped(after.blocks, 0) and first.id != before.blocks[0].id
+    return Edit(
+        after,
+        shortened_texts=tuple(shortened),
+        dropped_join=first.id if lost else "",
+        **dropped,
+    )
+
+
 def _index(clip: MadeClip, block_id: str) -> int | None:
     return next((i for i, block in enumerate(clip.blocks) if block.id == block_id), None)
 
@@ -459,7 +493,7 @@ def _relaid(clip: MadeClip, blocks: Sequence[MadeBlock]) -> Edit:
     texts, dropped_texts = split(clip.texts)
     effects, dropped_effects = split(clip.effects)
     fresh = _settle(replace(clip, blocks=tuple(blocks), texts=texts, effects=effects))
-    return Edit(fresh, dropped_texts=dropped_texts, dropped_effects=dropped_effects)
+    return _done(clip, fresh, dropped_texts=dropped_texts, dropped_effects=dropped_effects)
 
 
 def move_block(clip: MadeClip, block_id: str, to: int) -> Edit:
@@ -572,7 +606,7 @@ def add_text(clip: MadeClip, value: VideoTextLayer) -> Edit:
     """One more text, on the block where it starts."""
     item = _added(clip, MadeText, "text", value)
     fresh = replace(clip, texts=(*clip.texts, item), next_id=clip.next_id + 1)
-    return Edit(_settle(fresh))
+    return _done(clip, _settle(fresh))
 
 
 def change_text(clip: MadeClip, text_id: str, value: VideoTextLayer) -> Edit:
@@ -580,7 +614,7 @@ def change_text(clip: MadeClip, text_id: str, value: VideoTextLayer) -> Edit:
     if not any(t.id == text_id for t in clip.texts):
         return Edit(clip, "unknown_text")
     texts = tuple(_edited(clip, t, value) if t.id == text_id else t for t in clip.texts)
-    return Edit(_settle(replace(clip, texts=texts)))
+    return _done(clip, _settle(replace(clip, texts=texts)), asked=text_id)
 
 
 def remove_text(clip: MadeClip, text_id: str) -> Edit:
@@ -588,7 +622,7 @@ def remove_text(clip: MadeClip, text_id: str) -> Edit:
     if not any(t.id == text_id for t in clip.texts):
         return Edit(clip, "unknown_text")
     texts = tuple(t for t in clip.texts if t.id != text_id)
-    return Edit(_settle(replace(clip, texts=texts)))
+    return _done(clip, _settle(replace(clip, texts=texts)))
 
 
 def add_effect(clip: MadeClip, value: EffectUse) -> Edit:

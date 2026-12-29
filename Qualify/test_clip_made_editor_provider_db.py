@@ -5,13 +5,15 @@ an expired one does not open."""
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from uuid import UUID, uuid4
 
 import pytest
 from qualify_api.auth import start_brand_kit_draft
+from qualify_api.creative.clip_avatar import AvatarBlockRequest, block_brief
 from qualify_api.creative.service import PostgresContentRepository
 from qualify_creative.enums import ContentFormat, ContentKind
-from qualify_creative.schemas import ContentBrief, MediaInputs, SourceSegment
+from qualify_creative.schemas import ContentBrief, MediaInputs, PartRef, SourceSegment
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
@@ -151,45 +153,40 @@ def _asset(tenant: UUID, draft: UUID, version: UUID, key: str, params: dict) -> 
         )
 
 
-def _child(
-    tenant: UUID, brand: UUID, user: UUID, parent: UUID, field: str, value: str
-) -> tuple[UUID, str]:
-    """A child of `parent` whose brief carries `media.<field>`, and a file key of its."""
-    source = f"uploads/{tenant}/a.mp4"
-    brief = ContentBrief.model_validate(
-        {
-            "brand_id": brand,
-            "objective": "sale",
-            "topic": "arepa",
-            "image_route": "from_upload",
-            "source_media_key": source,
-            "kind": ContentKind.CLIP,
-            "format": ContentFormat.REELS_9_16,
-            "variants_requested": 1,
-            "media": MediaInputs(
-                clip_reference_mode="local",
-                segments=(SourceSegment(key=source, start_s=0, end_s=4),),
-            ),
-        }
+def _part_brief(clip: ContentBrief) -> ContentBrief:
+    """The brief of an AI part of `clip`, as `check_part_link` takes it."""
+    media = MediaInputs(part=PartRef(index=1, mode="reference", seconds=4), duration_seconds=4)
+    return ContentBrief.model_validate({**clip.model_dump(), "media": media})
+
+
+def _avatar_brief(clip: ContentBrief) -> ContentBrief:
+    """The brief of an avatar block of `clip`."""
+    request = AvatarBlockRequest(
+        kind="presenter", script="Hola, pide el tuyo.", avatar_prompt="Una mujer sonriente"
     )
-    child = PostgresContentRepository().insert_brief_and_draft(
+    return block_brief(clip, request)
+
+
+def _child(
+    tenant: UUID, user: UUID, parent: UUID, make: Callable[[ContentBrief], ContentBrief]
+) -> tuple[UUID, str]:
+    """A child of `parent` with the brief `make` gives, and a file key of its."""
+    repo = PostgresContentRepository()
+    with tenant_session(tenant) as session:
+        brief_id = session.execute(
+            text("SELECT brief_id FROM content_drafts WHERE id = :d"), {"d": parent}
+        ).scalar_one()
+    clip = repo.get_brief(tenant_id=tenant, brief_id=brief_id)
+    assert clip is not None
+    child = repo.insert_brief_and_draft(
         tenant_id=tenant,
         user_id=user,
-        brief=brief,
+        brief=make(clip),
         voice_profile_version=1,
         pipeline_version="creative-v1",
         parent_draft_id=parent,
         part_index=1,
     )
-    with tenant_session(tenant) as session:
-        session.execute(
-            text(
-                "UPDATE content_briefs SET media = jsonb_set(media, CAST(:f AS text[]),"
-                " CAST(:v AS jsonb)) WHERE id ="
-                " (SELECT brief_id FROM content_drafts WHERE id = :d)"
-            ),
-            {"f": "{" + field + "}", "v": value, "d": child},
-        )
     return child, f"t/{tenant}/generated/{child}/{uuid4()}.mp4"
 
 
@@ -226,7 +223,7 @@ def test_a_file_of_an_older_version_of_a_part_is_that_parts_and_is_not_trimmed(
     monkeypatch.setenv("QUALIFY_CLIP_AI_PARTS", "on")
     tenant, brand, user = _business()
     clip = _made_clip(tenant, brand, user)
-    part, old = _child(tenant, brand, user, clip, "part", "{}")
+    part, old = _child(tenant, user, clip, _part_brief)
     params = {"duration_seconds": 5, "part": {"made_seconds": 5.0}}
     _asset(tenant, part, _version(tenant, brand, part, 1, active=False), old, params)
     new = f"t/{tenant}/generated/{part}/{uuid4()}.mp4"
@@ -246,7 +243,7 @@ def test_only_an_avatar_of_this_clip_is_its_avatar(own: bool, kind: str) -> None
     tenant, brand, user = _business()
     clip = _made_clip(tenant, brand, user)
     parent = clip if own else _made_clip(tenant, brand, user)
-    avatar, key = _child(tenant, brand, user, parent, "clip_avatar_block", "true")
+    avatar, key = _child(tenant, user, parent, _avatar_brief)
     _asset(tenant, avatar, _version(tenant, brand, avatar, 1, active=True), key, {})
     _plays(tenant, clip, key)
 
