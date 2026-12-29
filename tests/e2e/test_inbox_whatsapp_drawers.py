@@ -407,3 +407,93 @@ def test_a_panel_closed_mid_send_leaves_the_doubt_in_the_chat(chats_page, size) 
         timeout=20_000
     )
     assert _whatsapp_outbox(tenant_id) == before
+
+
+@contextmanager
+def _held_send() -> Iterator[tuple[Callable[[], bool], Callable[[], None]]]:
+    """TEST database only: the next message to be queued waits until it is let through.
+    Yields «is someone waiting?» and «let it queue»."""
+    from sqlalchemy import create_engine, text
+    from testdb import TEST_DEFAULTS  # on sys.path by the root conftest
+
+    dsn = os.environ.get("QUALIFY_MIGRATION_DSN", TEST_DEFAULTS["QUALIFY_MIGRATION_DSN"])
+    engine = create_engine(dsn)
+
+    def waiting() -> bool:
+        with engine.connect() as db:
+            return bool(
+                db.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+                        " AND datname = current_database()"
+                    )
+                )
+            )
+
+    with engine.connect() as db:
+        database = db.scalar(text("SELECT current_database()"))
+        assert database.endswith("_test"), f"refusing to lock a table of {database}"
+        try:
+            db.execute(text("LOCK TABLE whatsapp_outbox IN EXCLUSIVE MODE"))
+            yield waiting, db.commit
+        finally:
+            db.rollback()  # nothing to undo once committed
+    engine.dispose()
+
+
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_a_message_queued_from_another_tab_is_not_left_ready_to_send(chats_page, size) -> None:  # noqa: ANN001
+    page = chats_page
+    tenant_id = page._qualify_e2e_tenant_id
+    name = CONTACTS["template"]
+    _with_history(page, size, "template")
+    before = _whatsapp_outbox(tenant_id)
+    send = _ready_to_send(page, "template")
+
+    with _held_send() as (waiting, release):
+        send()
+        _wait(page, waiting, "the message to reach the outbox")
+        page.evaluate(_JUMP_TO, "tab=comentarios")
+        expect(page).to_have_url(re.compile("tab=comentarios"))
+        expect(page.get_by_role("heading", name=name)).not_to_be_visible()
+        release()
+        _wait(page, lambda: len(_whatsapp_outbox(tenant_id)) > len(before), "the message to queue")
+
+    page.wait_for_timeout(2_000)
+    page.evaluate(_JUMP_TO, "chat=")
+    page.get_by_role("button", name="Enviar un mensaje aprobado").click()
+    sheet = page.get_by_role("dialog")
+    expect(sheet.get_by_text(TEMPLATE_BODY).first).to_be_visible(timeout=20_000)
+    page.wait_for_timeout(2_000)
+    expect(sheet.get_by_role("button", name="Enviar", exact=True)).to_have_count(0)
+    assert len(_whatsapp_outbox(tenant_id)) == len(before) + 1
+
+
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_leaving_an_unconfirmed_message_for_the_list_warns_on_return(chats_page, size) -> None:  # noqa: ANN001
+    page = chats_page
+    tenant_id = page._qualify_e2e_tenant_id
+    name = CONTACTS["template"]
+    _with_history(page, size, "template")
+    before = _whatsapp_outbox(tenant_id)
+    send = _ready_to_send(page, "template")
+
+    with _slow_failing_outbox(tenant_id, "whatsapp_outbox") as held:
+        send()
+        _wait(page, held, "the message to reach the outbox")
+        _wait(page, lambda: not held(), "the send to fail")
+
+    sheet = page.get_by_role("dialog")
+    said = sheet.locator(".rt-CalloutRoot").filter(has_text=IN_DRAWER["template"])
+    expect(said).to_be_visible(timeout=20_000)
+    expect(page.locator(".rt-CalloutRoot").filter(has_text=UNCONFIRMED_NOTICE)).to_have_count(0)
+    for _ in range(3):  # step 2 → step 1 → the chat → the list
+        page.go_back()
+        page.wait_for_timeout(1_500)
+    expect(sheet).to_have_count(0)
+    expect(page.get_by_role("heading", name=name)).not_to_be_visible()
+
+    page.go_forward()
+    expect(page.get_by_role("heading", name=name).first).to_be_visible(timeout=20_000)
+    _chat_says(page, UNCONFIRMED_NOTICE)
+    assert _whatsapp_outbox(tenant_id) == before

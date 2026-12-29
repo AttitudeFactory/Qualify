@@ -1113,6 +1113,7 @@ class WhatsAppChatsState(rx.State):
         box is saved under the chat it was typed in BEFORE the ids move, and the new
         chat gets its own back."""
         old = chat_key(self._connection_id, self.open_thread_id)
+        self._keep_template_doubt(old)
         self._drafts = with_draft(
             self._drafts,
             old,
@@ -1135,6 +1136,16 @@ class WhatsAppChatsState(rx.State):
         self._drafts = without_draft(self._drafts, key)
         self.draft_text = saved.text
         self._send_key, self._send_content = saved.send_key, saved.send_content
+
+    def _keep_template_doubt(self, key: str) -> None:
+        """The choice of an unconfirmed approved message is about to be dropped, and its
+        request key with it: if only its panel has said so, the chat warns on return
+        (m-25422579)."""
+        doubts = self._drawer_doubts.get(key, {})
+        if doubts.get(self._tpl_request_key) is False:
+            doubts = {**doubts, self._tpl_request_key: True}
+            self._drawer_doubts = {**self._drawer_doubts, key: doubts}
+            self._unconfirmed_drawers = self._unconfirmed_drawers | {key}
 
     def _forget_chat(self, key: str) -> None:
         """A chat that no longer exists (m-25419953): its text goes with it."""
@@ -2364,14 +2375,15 @@ class WhatsAppChatsState(rx.State):
                     # Closed, but «adelante» brings it back with this choice: never silently.
                     self.tpl_error = UNCONFIRMED_NOTICE
             else:
-                # Only a send known to be queued: a doubt leaves the panel reachable.
-                self._tpl_sent_threads = self._tpl_sent_threads | {thread_id}
+                # Only a send known to be queued: a doubt leaves the panel reachable. Not
+                # while it is open on another message: its «atrás» still needs step 1.
+                if ours or not (same_chat and self.tpl_open):
+                    self._tpl_sent_threads = self._tpl_sent_threads | {thread_id}
                 if ours:
                     self.tpl_open = False
                     self.flow_ready = False
+                if same_intent:  # it went: never left chosen, its panel open or not
                     self._clear_template_choice()
-                elif same_intent:
-                    self._tpl_request_key = ""  # it went: the next «Enviar» is a new one
                 self._drawer_settled(thread_id, connection_id, request_key)
                 self._drawer_went(thread_id, about)
                 self._mark_paused(thread_id, True)
