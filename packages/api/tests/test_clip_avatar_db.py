@@ -1643,7 +1643,9 @@ def test_cancelling_after_a_removal_gives_nothing_back_twice(
     assert _rows(tenant, made.clip_id) == [("refunded", "queue_cancelled")]
     assert _previews(world) == 0 and _reversed(tenant) == [(1, 1)]
     status = queue_status(tenant_id=tenant, draft_id=made.clip_id, load={})
+    # m-25419929: only what this cancel gave back is counted, never the removal's
     assert (status.cancelled, status.refunded_previews) == (True, 0)
+    assert status.refunded_creations == 0
 
 
 def test_a_cancel_during_a_removal_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:

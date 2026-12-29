@@ -73,7 +73,7 @@ def _detail(monkeypatch: pytest.MonkeyPatch, *, kind: str, on: bool) -> DraftVM:
     service = SimpleNamespace(get_draft=lambda **_kw: detail)
     monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
     monkeypatch.setattr(creative_provider, "_detail_to_vm", lambda _t, _d: vm)
-    monkeypatch.setattr(creative_provider, "draft_queue", lambda _t, _d: vm.queue)
+    monkeypatch.setattr(creative_provider, "draft_queue", lambda *_a: vm.queue)
     monkeypatch.setattr(creative_provider, "clip_text_on", lambda: on)
     found = creative_provider.draft_detail(_TENANT, _DRAFT)
     assert found is not None
