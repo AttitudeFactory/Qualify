@@ -1549,20 +1549,20 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             if not connection_id or self.loading_for == connection_id:
                 return
             revisit = not force and self.loaded_for == connection_id
+            if not revisit:  # claimed under the same lock as the check: React may mount twice
+                if self.loaded_for != connection_id:
+                    # A new number (or a retry after a failed read): drop the old number's
+                    # data and its banner. A forced re-read of the number on screen keeps the
+                    # banner — it may be the outcome of the action that asked for the re-read.
+                    self._reset_number_scoped()
+                self.load_error = ""
+                self.loading_for = connection_id
+                form_read = self._order_form_read = fresh_mark()
+                self.order_form_reading = False
+                _tenant, tenant_id, _email = await self._session()
         if revisit:  # the form or the payment methods may have changed in another tab
             yield WhatsAppMenuState.refresh_order_form()
             return
-        async with self:
-            if self.loaded_for != connection_id:
-                # A new number (or a retry after a failed read): drop the old number's
-                # data and its banner. A forced re-read of the number on screen keeps the
-                # banner — it may be the outcome of the action that asked for the re-read.
-                self._reset_number_scoped()
-            self.load_error = ""
-            self.loading_for = connection_id
-            form_read = self._order_form_read = fresh_mark()
-            self.order_form_reading = False
-            _tenant, tenant_id, _email = await self._session()
         if tenant_id is None:
             async with self:
                 self.loading_for = ""
