@@ -47,7 +47,9 @@ MAP_FAILED: Final = (
     "No pudimos mostrar el mapa. Tus cambios siguen aquí: puedes continuar en la lista."
 )
 
-ORDER_FAILED: Final = "No pudimos guardar el orden del mapa. Tu menú no cambió."
+ORDER_FAILED: Final = (
+    "No pudimos guardar el orden del mapa. Tu menú no cambió. Vuelve a intentarlo en un momento."
+)
 TIDIED: Final = "Ordenamos tu mapa. Tu menú no cambió."
 _TIDY_UNDO_MS: Final = 6000
 _STORE_ERRORS: Final = (SQLAlchemyError, MenuNotFound, InvalidStepPositions)
