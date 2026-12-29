@@ -14,7 +14,7 @@ from __future__ import annotations
 import inspect
 from datetime import UTC, datetime
 from uuid import uuid4
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
 
@@ -210,7 +210,8 @@ def test_now_slot_is_always_in_the_future_and_rolls_over_midnight() -> None:
     assert now_slot(_CARACAS, tap) == ("2026-10-23", "15:05")
     late = datetime(2026, 10, 24, 3, 59, 59, tzinfo=UTC)  # 23:59:59 in Caracas
     assert now_slot(_CARACAS, late) == ("2026-10-24", "00:01")
-    assert now_slot("Not/AZone", tap) == now_slot(_CARACAS, tap)  # unknown → default zone
+    with pytest.raises(ZoneInfoNotFoundError):  # never another zone's hour instead
+        now_slot("Not/AZone", tap)
     day, at = now_slot(_CARACAS, tap)
     planned = datetime.fromisoformat(f"{day}T{at}").replace(tzinfo=ZoneInfo(_CARACAS))
     assert 60 <= (planned - tap).total_seconds() <= 120  # next worker pass, never before
@@ -341,7 +342,9 @@ def test_confirm_names_the_city_and_the_button_that_is_shown() -> None:
     state = _state()
     state.open_assign_for_post("p1")
     assert state.form_tz_city == "Caracas"
-    state.view_tz = "America/Bogota"  # «Programar» plans in the week's zone: say that one
+    state.tz_name = "America/Bogota"  # the week changed zone; the open form's hours did not
+    assert state.form_tz_city == "Caracas"
+    state.open_assign_for_post("p1")
     assert state.form_tz_city == "Bogotá"
     drawer = inspect.getsource(planner_drawer._step_confirm)
     assert "Zona horaria" not in drawer and "PlannerState.form_tz_city" in drawer

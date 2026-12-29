@@ -1,0 +1,354 @@
+"""m-25434919 (founder, 2026-12-29): «Tu semana» opens in the business's own zone; what was
+already planned goes out at the same moment and only the hour shown changes. A form shows,
+checks and saves in ONE zone, the one it opened with. The real provider and
+`PlannerService` over memory; no database, no network."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+import pytest
+from qualify_api.planner.service import InvalidSchedule
+
+from . import planner_provider, planner_state
+from .mentions_provider import DISPLAY_ZONE
+from .planner_provider import event_detail, load_week, reschedule_event, schedule_post, view_zone
+from .planner_state import MODE_RESCHEDULE, PlannerState
+from .planner_vm import now_slot
+from .test_planner_refresh_delta import Session, session, week  # noqa: F401 — fixtures
+from .test_waiting_counts import CONN, TENANT, _World
+
+BOGOTA, CARACAS, MONTEVIDEO = "America/Bogota", "America/Caracas", "America/Montevideo"
+#: Monday 13 July 2099, 03:30 UTC: still Sunday 12 in Bogotá and Caracas, Monday in Montevideo
+NIGHT = datetime(2099, 7, 13, 3, 30, tzinfo=UTC)
+_REAL_VIEW_ZONE = view_zone
+
+
+class _ZonedWorld(_World):
+    """One business with two approved pieces, the first one planned at a known instant."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        super().__init__(monkeypatch, "promocional", "promocional")
+        self.zone = CARACAS
+        monkeypatch.setattr(planner_provider, "view_zone", _REAL_VIEW_ZONE)
+        monkeypatch.setattr(planner_provider, "tenant_timezone", lambda _t: self.zone)
+        monkeypatch.setattr(planner_provider, "acting_user_id", lambda _t: UUID(int=7))
+        self.event_id = self.schedule(0)
+        self.put(NIGHT)
+
+    def put(self, at: datetime) -> None:
+        self.repo._rows[self.event_id] = replace(self.row, scheduled_at=at)
+
+    @property
+    def row(self) -> Any:
+        return self.repo._rows[self.event_id]
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch) -> _ZonedWorld:
+    return _ZonedWorld(monkeypatch)
+
+
+# -- what is shown ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("zone", "monday", "day", "hour"),
+    [
+        (BOGOTA, "2099-07-06", "2099-07-12", "22:30"),
+        (CARACAS, "2099-07-06", "2099-07-12", "23:30"),
+        (MONTEVIDEO, "2099-07-13", "2099-07-13", "00:30"),
+    ],
+)
+def test_each_business_opens_in_its_zone_and_the_stored_instant_stays(
+    world: _ZonedWorld, zone: str, monday: str, day: str, hour: str
+) -> None:
+    world.zone = zone
+    before = world.row
+    data = load_week(TENANT, day, "all")
+    assert (data.tz_name, data.tenant_tz) == (zone, zone)
+    # near midnight the day, and here the week, are the business's too
+    assert data.monday_iso == monday and data.total_events == 1
+    detail = event_detail(TENANT, str(world.event_id))
+    assert (detail.local_date, detail.local_time, detail.tz_name) == (day, hour, zone)
+    assert detail.when_label.endswith(f"({zone})")
+    assert world.row == before
+
+
+def test_a_pick_for_the_session_wins_and_an_invalid_one_is_ignored(world: _ZonedWorld) -> None:
+    world.zone = BOGOTA
+    assert view_zone(TENANT, "") == BOGOTA
+    assert view_zone(TENANT, "Europe/Madrid") == "Europe/Madrid"
+    assert view_zone(TENANT, "not/a-zone") == BOGOTA
+    data = load_week(TENANT, "", "all", "Europe/Madrid")
+    assert (data.tz_name, data.tenant_tz) == ("Europe/Madrid", BOGOTA)
+    assert load_week(TENANT, "", "all", "not/a-zone").tz_name == BOGOTA
+
+
+@pytest.mark.parametrize("stored", ["Bogotá", "America", "not/a-zone"])
+def test_a_stored_text_that_is_no_zone_never_breaks_the_page(
+    world: _ZonedWorld, stored: str
+) -> None:
+    world.zone = stored
+    data = load_week(TENANT, "", "all")
+    assert (data.tz_name, data.tenant_tz) == ("UTC", "UTC")
+
+
+def test_mentions_keeps_the_hour_it_showed() -> None:
+    assert DISPLAY_ZONE == ZoneInfo(CARACAS)
+
+
+# -- what is saved ------------------------------------------------------------------------
+
+
+def test_the_hour_is_saved_in_the_zone_the_form_showed(world: _ZonedWorld) -> None:
+    """A tab from before the deploy shows Caracas; the business is in Bogotá."""
+    world.zone = BOGOTA
+    reschedule_event(TENANT, str(world.event_id), "2099-07-14", "16:35", str(CONN), CARACAS)
+    assert world.row.scheduled_at == datetime(2099, 7, 14, 20, 35, tzinfo=UTC)
+    assert world.row.scheduled_tz == CARACAS
+    post = str(world.posts[1].post_id)
+    known = set(world.repo._rows)
+    schedule_post(TENANT, post, "2099-07-14", "16:35", str(CONN), CARACAS)
+    schedule_post(TENANT, post, "2099-07-15", "16:35", str(CONN), "")
+    new = [row for key, row in world.repo._rows.items() if key not in known]
+    assert sorted(r.scheduled_at for r in new) == [
+        datetime(2099, 7, 14, 20, 35, tzinfo=UTC),
+        datetime(2099, 7, 15, 21, 35, tzinfo=UTC),  # no zone said: the business's own
+    ]
+
+
+def test_saving_in_a_zone_that_does_not_exist_is_refused(world: _ZonedWorld) -> None:
+    before = dict(world.repo._rows)
+    with pytest.raises(InvalidSchedule):
+        reschedule_event(TENANT, str(world.event_id), "2099-07-14", "09:00", str(CONN), "not/a")
+    with pytest.raises(InvalidSchedule):
+        schedule_post(
+            TENANT, str(world.posts[1].post_id), "2099-07-14", "09:00", str(CONN), "not/a"
+        )
+    assert world.repo._rows == before
+    with pytest.raises(Exception, match="not/a"):  # «Ahora» guesses no zone either
+        now_slot("not/a", datetime.now(UTC))
+
+
+@pytest.mark.parametrize("zone", [BOGOTA, CARACAS, MONTEVIDEO, "Europe/Madrid"])
+def test_a_move_without_edits_keeps_the_exact_instant(world: _ZonedWorld, zone: str) -> None:
+    at = NIGHT.replace(second=41, microsecond=7)  # «Ahora» and imports leave seconds
+    world.put(at)
+    world.zone = zone
+    shown = event_detail(TENANT, str(world.event_id))
+    reschedule_event(
+        TENANT, shown.event_id, shown.local_date, shown.local_time, str(CONN), shown.tz_name
+    )
+    assert world.row.scheduled_at == at
+
+
+def test_a_zone_with_clock_changes(world: _ZonedWorld) -> None:
+    """New York: the offset is each day's, the repeated hour keeps its pass, and an hour
+    the clock skips is refused."""
+    world.zone = "America/New_York"
+    for day, hour in (("2099-07-14", 13), ("2099-01-14", 14)):  # UTC-4 and UTC-5
+        reschedule_event(TENANT, str(world.event_id), day, "09:00", str(CONN), world.zone)
+        assert world.row.scheduled_at.hour == hour
+        assert event_detail(TENANT, str(world.event_id)).local_time == "09:00"
+    second_pass = datetime(2099, 11, 1, 6, 30, tzinfo=UTC)  # 1:30 a. m. for the second time
+    world.put(second_pass)
+    shown = event_detail(TENANT, str(world.event_id))
+    assert (shown.local_date, shown.local_time) == ("2099-11-01", "01:30")
+    reschedule_event(TENANT, shown.event_id, "2099-11-01", "01:30", str(CONN), world.zone)
+    assert world.row.scheduled_at == second_pass
+    with pytest.raises(InvalidSchedule):
+        reschedule_event(TENANT, shown.event_id, "2099-03-08", "02:30", str(CONN), world.zone)
+
+
+# -- the form keeps its zone --------------------------------------------------------------
+
+
+@pytest.fixture
+def saved(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+
+    async def fake(_tenant: UUID, rows: list, **kwargs: Any) -> tuple:
+        calls.append({"rows": rows, **kwargs})
+        return len(rows), [row.post_id for row in rows], ""
+
+    monkeypatch.setattr(planner_state, "schedule_plan_rows", fake)
+    return calls
+
+
+async def _submit(tab: Session) -> None:
+    tab.state._get_root_state()._clean()
+    await tab.run(PlannerState.submit_form)
+    assert tab.state.form_error == ""
+
+
+async def _country_changes(tab: Session, spec: dict[str, Any]) -> None:
+    spec.update(tz_name=BOGOTA, tenant_tz=BOGOTA)
+    await tab.load()  # `refresh_week` waits while a form is open; a full load does not
+    assert tab.state.tz_name == BOGOTA
+
+
+@pytest.mark.parametrize("now", [False, True])
+async def test_a_form_open_while_the_week_changes_zone_saves_what_it_showed(
+    session: Session,  # noqa: F811
+    week: dict[str, Any],  # noqa: F811
+    saved: list[dict[str, Any]],
+    now: bool,
+) -> None:
+    await session.load()  # Caracas
+    async with session.state:
+        post_id = session.state.schedulable[0].post_id
+        session.state._open_assign(post_id=post_id, day_iso="2099-01-05", hour=9, now=now)
+    await _country_changes(session, week)
+    assert session.state.form_tz_city == "Caracas" and session.state.tz_city_label == "Bogotá"
+    before = datetime.now(UTC)
+    await _submit(session)
+    (call,) = saved
+    assert call["view_tz"] == CARACAS
+    row = call["rows"][0]
+    if now:
+        at = datetime.fromisoformat(f"{row.date}T{row.time}").replace(tzinfo=ZoneInfo(CARACAS))
+        assert 0 < (at - before).total_seconds() <= 130  # minutes away, never an hour
+    else:
+        assert (row.date, row.time) == ("2099-01-05", "09:00")
+    async with session.state:  # the next form opens in the zone now on screen
+        session.state._open_assign()
+    assert session.state.form_tz_city == "Bogotá"
+
+
+async def test_a_quiet_refresh_already_reading_does_not_move_the_form(
+    session: Session,  # noqa: F811
+    week: dict[str, Any],  # noqa: F811
+    saved: list[dict[str, Any]],
+) -> None:
+    await session.load()
+    week.update(tz_name=BOGOTA, tenant_tz=BOGOTA)
+    refresh = PlannerState._load_week(session.state, quiet=True)
+    async with session.state:  # opened between the refresh's check and its answer
+        post_id = session.state.schedulable[0].post_id
+        session.state._open_assign(post_id=post_id, day_iso="2099-01-05", hour=9)
+    async for _ in refresh:
+        pass
+    assert session.state.tz_name == BOGOTA and session.state.form_tz_city == "Caracas"
+    await _submit(session)
+    assert saved[0]["view_tz"] == CARACAS
+
+
+async def test_a_form_saved_before_its_zone_was_kept_takes_the_one_on_screen(
+    session: Session,  # noqa: F811
+    week: dict[str, Any],  # noqa: F811
+    saved: list[dict[str, Any]],
+) -> None:
+    await session.load()
+    async with session.state:
+        post_id = session.state.schedulable[0].post_id
+        session.state._open_assign(post_id=post_id, day_iso="2099-01-05", hour=9)
+        session.state._form_tz = ""  # the tab's state as the old version stored it
+    assert session.state.form_tz_city == "Caracas"
+    await _country_changes(session, week)
+    assert session.state.form_tz_city == "Caracas"
+    await _submit(session)
+    assert saved[0]["view_tz"] == CARACAS
+
+
+async def test_a_move_from_a_stale_tab_saves_in_the_zone_of_its_detail(
+    session: Session,  # noqa: F811
+    saved: list[dict[str, Any]],
+) -> None:
+    """The week was read in Caracas before the deploy; the event is read after it."""
+    await session.load()
+    async with session.state:
+        session.state.detail = planner_state.EventDetailVM(
+            event_id="e1",
+            post_id="p1",
+            local_date="2099-01-05",
+            local_time="09:00",
+            tz_name=BOGOTA,
+            connection_id="ig1",
+            destination="post",
+        )
+        session.state.reschedule_from_detail()
+    assert session.state.tz_name == CARACAS and session.state.form_tz_city == "Bogotá"
+    await _submit(session)
+    assert saved[0]["mode"] == MODE_RESCHEDULE and saved[0]["view_tz"] == BOGOTA
+
+
+async def test_no_week_ever_read_saves_nothing(
+    session: Session,  # noqa: F811
+    saved: list[dict[str, Any]],
+) -> None:
+    async with session.state:
+        session.state._open_assign()
+    session.state._get_root_state()._clean()
+    await session.run(PlannerState.submit_form)
+    assert session.state.form_error != "" and saved == []
+
+
+def test_the_form_checks_the_day_and_hour_on_its_own_clock() -> None:
+    state = PlannerState()
+    state.tz_name, state.today_iso, state.now_hhmm = CARACAS, "2026-10-23", "15:10"
+    state._reset_form()
+    assert (state.form_today_iso, state._form_clock()[1]) == ("2026-10-23", "15:10")
+    state.tz_name = "Pacific/Kiritimati"  # UTC+14: its today is not Caracas's half the day
+    local = datetime.now(ZoneInfo(CARACAS))
+    assert state._form_clock() == (local.date().isoformat(), local.strftime("%H:%M"))
+
+
+# -- the picker -----------------------------------------------------------------------------
+
+
+def test_picking_the_business_zone_clears_the_pick() -> None:
+    state = PlannerState()
+    state.tenant_tz = BOGOTA
+    state.choose_tz(CARACAS)
+    assert state.view_tz == CARACAS
+    state.choose_tz(BOGOTA)
+    assert state.view_tz == ""
+
+
+def test_the_other_zone_is_said_only_when_it_is_another() -> None:
+    state = PlannerState()
+    assert not state.other_zone_shown  # nothing read yet
+    state.tenant_tz = state.tz_name = BOGOTA
+    state.view_tz = BOGOTA  # an old session's pick, equal to the business's zone
+    assert not state.other_zone_shown and state.filters_active_count == 0
+    state.tz_name = CARACAS
+    assert state.other_zone_shown and state.tz_city_label == "Caracas"
+    state.tenant_tz, state.tz_name = "America/Buenos_Aires", "America/Argentina/Buenos_Aires"
+    assert not state.other_zone_shown  # two names of one zone
+
+
+def test_suggestions_are_the_business_zone_then_the_one_on_screen() -> None:
+    state = PlannerState()
+    state.tenant_tz = state.tz_name = BOGOTA
+    assert [o.value for o in state.tz_suggestions] == [BOGOTA]
+    state.tz_name = MONTEVIDEO
+    assert [o.value for o in state.tz_suggestions] == [BOGOTA, MONTEVIDEO]
+    state.tz_query = "caracas"
+    assert CARACAS in {o.value for o in state.tz_results}  # still one search away
+
+
+@pytest.mark.parametrize("old_pick", [CARACAS, "not/a-zone"])
+async def test_an_old_pick_that_changes_nothing_is_dropped(
+    session: Session,  # noqa: F811
+    old_pick: str,
+) -> None:
+    async with session.state:
+        session.state.view_tz = old_pick
+    await session.load()  # the business is in Caracas
+    assert session.state.view_tz == "" and not session.state.other_zone_shown
+
+
+async def test_a_real_pick_survives_the_load(
+    session: Session,  # noqa: F811
+    week: dict[str, Any],  # noqa: F811
+) -> None:
+    week["tz_name"] = "Europe/Madrid"
+    async with session.state:
+        session.state.view_tz = "Europe/Madrid"
+    await session.load()
+    assert session.state.view_tz == "Europe/Madrid" and session.state.other_zone_shown

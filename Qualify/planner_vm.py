@@ -827,14 +827,14 @@ def auto_publish_state(*, worker_covers_tenant: bool, has_active_connection: boo
     return AUTO_PUBLISH_ACTIVE if has_active_connection else AUTO_PUBLISH_NO_CONNECTION
 
 
-# The zone every calendar opens in, whatever the tenant's own zone is: the operators
-# plan from Caracas. The picker still overrides it per session.
-CALENDAR_DEFAULT_TZ = "America/Caracas"
-
-
 def canonical_tz(name: str) -> str:
     """The zone an old name stands for («America/Buenos_Aires»); any other, itself."""
     return _TZ_ALIASES.get(name, name)
+
+
+def same_zone(a: str, b: str) -> bool:
+    """Do both names stand for one zone?"""
+    return canonical_tz(a) == canonical_tz(b)
 
 
 def tz_city(name: str) -> str:
@@ -1598,7 +1598,7 @@ class EventDetailVM:
     approved: bool = False
     status_label: str = ""
     status_tone: str = "neutral"
-    when_label: str = ""  # "Lun 28 sep · 15:00 (America/Caracas)"
+    when_label: str = ""  # "Lun 28 sep · 3:00 p. m. (America/Bogota)"
     platform: str = ""
     account_label: str = ""
     revision: int = 0
@@ -1619,6 +1619,7 @@ class EventDetailVM:
     # Pre-filled values for the reschedule form.
     local_date: str = ""
     local_time: str = ""
+    tz_name: str = ""  # the zone those two are in: a move is saved in it
     connection_id: str = ""
     tags: list[TagVM] = field(default_factory=list)
     tag_ids: list[str] = field(default_factory=list)
@@ -3051,12 +3052,9 @@ def accounts_line(accounts: Iterable[ConnectionChoiceVM]) -> str:
 def now_slot(tz_name: str, now: datetime) -> tuple[str, str]:
     """«Ahora» as a wall-clock date and time in `tz_name`: the next whole minute after
     `now` plus `NOW_LEAD_MINUTES` — always in the future, so the calendar worker takes
-    it on its next pass. Rolls over midnight (and the year) like a clock does."""
-    try:
-        zone = ZoneInfo(tz_name or CALENDAR_DEFAULT_TZ)
-    except Exception:  # noqa: BLE001 — an unknown zone plans in the calendar's default
-        zone = ZoneInfo(CALENDAR_DEFAULT_TZ)
-    local = now.astimezone(zone).replace(second=0, microsecond=0)
+    it on its next pass. Rolls over midnight (and the year) like a clock does. A name that
+    is no zone raises: another zone's «Ahora» would be hours away."""
+    local = now.astimezone(ZoneInfo(tz_name)).replace(second=0, microsecond=0)
     slot = local + timedelta(minutes=1 + NOW_LEAD_MINUTES)
     return slot.date().isoformat(), slot.strftime("%H:%M")
 

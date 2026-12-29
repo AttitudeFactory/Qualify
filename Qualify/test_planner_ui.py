@@ -756,21 +756,23 @@ def test_san_juan_of_puerto_rico_names_its_country_once() -> None:
     assert (option.city, option.country) == ("San Juan, Puerto Rico", "")
 
 
-def test_choosing_the_default_zone_clears_the_override() -> None:
+def test_choosing_the_business_zone_clears_the_override() -> None:
     state = _state()
     state.tenant_tz = "America/Bogota"
     state.choose_tz("Europe/Madrid")
     assert state.view_tz == "Europe/Madrid"
-    state.choose_tz("America/Bogota")  # the business's zone is an override now
-    assert state.view_tz == "America/Bogota"
-    state.choose_tz("America/Caracas")
+    state.choose_tz("America/Caracas")  # no longer anyone's default: a pick like any other
+    assert state.view_tz == "America/Caracas"
+    state.choose_tz("America/Bogota")
     assert state.view_tz == ""
 
 
-def test_calendar_defaults_to_caracas_whatever_the_tenant_zone() -> None:
-    assert view_zone(uuid4(), "") == "America/Caracas"
-    assert view_zone(uuid4(), "not/a-zone") == "America/Caracas"
-    assert view_zone(uuid4(), "America/Bogota") == "America/Bogota"
+@pytest.mark.parametrize("own", ["America/Bogota", "America/Caracas", "America/Montevideo"])
+def test_calendar_opens_in_the_business_zone(monkeypatch: pytest.MonkeyPatch, own: str) -> None:
+    monkeypatch.setattr(planner_provider, "tenant_timezone", lambda _t: own)
+    assert view_zone(uuid4(), "") == own
+    assert view_zone(uuid4(), "not/a-zone") == own
+    assert view_zone(uuid4(), "Europe/Madrid") == "Europe/Madrid"
 
 
 def test_auto_publish_state_reflects_worker_and_connection() -> None:
@@ -789,20 +791,27 @@ def test_the_calendar_worker_starts_with_the_app() -> None:
     assert calendar_worker_lifespan in app.get_lifespan_tasks()
 
 
-def test_a_time_planned_in_the_default_zone_is_that_caracas_instant() -> None:
-    # 4:35 p. m. in the calendar = 20:35 UTC (Caracas is UTC-4 all year), never Bogotá's.
+@pytest.mark.parametrize(
+    ("own", "utc_hour"),
+    [("America/Bogota", 21), ("America/Caracas", 20), ("America/Montevideo", 19)],
+)
+def test_a_time_planned_in_the_business_zone_is_that_instant(
+    monkeypatch: pytest.MonkeyPatch, own: str, utc_hour: int
+) -> None:
+    # 4:35 p. m. in the calendar is 4:35 p. m. where the business is.
+    monkeypatch.setattr(planner_provider, "tenant_timezone", lambda _t: own)
     tz_name = view_zone(uuid4(), "")
     instant = compose_instant(date(2026, 9, 29), time(16, 35), tz_name)
-    assert instant == datetime(2026, 9, 29, 20, 35, tzinfo=UTC)
+    assert instant == datetime(2026, 9, 29, utc_hour, 35, tzinfo=UTC)
     assert instant.astimezone(ZoneInfo(tz_name)).strftime("%H:%M") == "16:35"
 
 
-def test_tz_suggestions_pin_the_default_then_the_business_zone() -> None:
+def test_tz_suggestions_pin_the_business_zone_then_the_pick() -> None:
     state = _state()
-    state.tenant_tz = "America/Bogota"
-    assert [o.value for o in state.tz_suggestions] == ["America/Caracas", "America/Bogota"]
-    state.tenant_tz = "America/Caracas"
-    assert [o.value for o in state.tz_suggestions] == ["America/Caracas"]
+    state.tenant_tz = state.tz_name = "America/Bogota"
+    assert [o.value for o in state.tz_suggestions] == ["America/Bogota"]
+    state.tz_name = "America/Caracas"
+    assert [o.value for o in state.tz_suggestions] == ["America/Bogota", "America/Caracas"]
 
 
 # --- tags ----------------------------------------------------------------------------

@@ -47,6 +47,8 @@ Por qué esto no reabre las objeciones de la tabla:
 
 **Enmienda 2026-12-23 (m-25398449):** el worker embebido está apagado por defecto y solo arranca con `QUALIFY_CALENDAR_WORKER=embedded`, porque publica de verdad. Producción usa el servicio `calendar-worker`.
 
+**Enmienda 2026-12-29 (m-25434919):** «Tu semana» abre en la zona horaria del negocio (la de su país) y ya no en la de Caracas para todos. Los eventos guardados no cambian: `scheduled_at` es un instante en UTC y el worker solo mira ese instante; cambia la hora que se muestra. Quien planifica puede elegir otra zona en «Filtros» para esa sesión, y un formulario guarda siempre en la zona que mostró al abrirse.
+
 Configuración (variables de entorno, leídas al arrancar; `.env` sirve):
 
 | Variable | Valores | Por defecto |

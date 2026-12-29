@@ -1200,7 +1200,7 @@ def _toolbar() -> rx.Component:
                 # The zone moved into «Filtros»; when it is not the business's own,
                 # it stays in sight so nobody plans another city's hours unaware.
                 rx.cond(
-                    PlannerState.view_tz != "",
+                    PlannerState.other_zone_shown,
                     rx.text("Horas de " + PlannerState.tz_city_label, size="1", color=T.TEXT_MUTED),
                 ),
                 spacing="0",

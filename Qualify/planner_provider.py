@@ -83,7 +83,6 @@ from .creative_vm import (
 )
 from .planner_vm import (
     AUTO_PUBLISH_UNAVAILABLE,
-    CALENDAR_DEFAULT_TZ,
     DESTINATION_LABELS,
     SEE_PIECE,
     SERIES_MESSAGES,
@@ -580,17 +579,39 @@ def _tag_vm(tag) -> TagVM:
     return TagVM(id=str(tag.id), name=tag.name, color=tag.color)
 
 
+def _is_zone(name: str) -> bool:
+    try:
+        resolve_zone(name)
+    except (InvalidSchedule, OSError):  # OSError: «America» is a folder of the tz database
+        return False
+    return True
+
+
+def own_zone(tenant_id: UUID) -> str:
+    """The business's own zone, the one Tu semana opens in (founder, 2026-12-29). An old
+    signup could type any text as its zone: one that names none reads as UTC, like
+    `business_time`, instead of breaking the page."""
+    name = tenant_timezone(tenant_id)
+    if _is_zone(name):
+        return name
+    logger.warning("planner: the stored zone of tenant %s is not a zone; using UTC", tenant_id)
+    return "UTC"
+
+
 def view_zone(tenant_id: UUID, tz_override: str) -> str:
-    """The zone the calendar shows and plans in: the operator's pick for this session if
-    valid, else `CALENDAR_DEFAULT_TZ` — not the tenant's zone. Never written back to the
-    tenant."""
-    if tz_override:
-        try:
-            resolve_zone(tz_override)
-            return tz_override
-        except InvalidSchedule:
-            pass
-    return CALENDAR_DEFAULT_TZ
+    """The zone the calendar SHOWS: the person's pick for this session if valid, else the
+    business's own. Never written back to the tenant."""
+    return tz_override if tz_override and _is_zone(tz_override) else own_zone(tenant_id)
+
+
+def _write_zone(tenant_id: UUID, tz_name: str) -> str:
+    """The zone a day and hour are SAVED in: the one the form showed. A name that is no
+    zone is refused — reading the hour in another zone would move the publication."""
+    if not tz_name:
+        return own_zone(tenant_id)
+    if not _is_zone(tz_name):
+        raise InvalidSchedule(f"unknown timezone {tz_name!r}")
+    return tz_name
 
 
 def _campaign_fields(post: PostSummary | None) -> dict[str, str]:
@@ -703,8 +724,8 @@ def load_week(
     Blocking (DB) — run off the event loop.
     """
     brand_id = _require_brand(tenant_id)
-    tenant_tz = tenant_timezone(tenant_id)
-    tz_name = view_zone(tenant_id, tz_override)
+    tenant_tz = own_zone(tenant_id)
+    tz_name = tz_override if tz_override and _is_zone(tz_override) else tenant_tz
     zone = ZoneInfo(tz_name)
     now_local = datetime.now(UTC).astimezone(zone)
     today = now_local.date()
@@ -903,7 +924,7 @@ def schedule_post(
     - `tag_ids` are attached to every event created.
     """
     brand_id = _require_brand(tenant_id)
-    tz_name = view_zone(tenant_id, tz_override)
+    tz_name = _write_zone(tenant_id, tz_override)
     user_id = acting_user_id(tenant_id)
     if user_id is None:
         raise NoBrand(str(tenant_id))
@@ -963,12 +984,19 @@ def reschedule_event(
     tz_override: str = "",
     tag_ids: tuple[str, ...] = (),
 ) -> None:
-    tz_name = view_zone(tenant_id, tz_override)
+    """Move one event to `day` and `at` in `tz_override` (the zone the form showed). A day
+    and hour left as they were keep the stored instant exactly: read back from the form it
+    would lose its seconds, and the second pass of an hour a clock change repeats."""
+    tz_name = _write_zone(tenant_id, tz_override)
     service = production_planner_service()
+    target = _uuid(event_id, UnknownEvent)
+    stored = service.get(tenant_id=tenant_id, event_id=target).event.scheduled_at
+    shown = stored.astimezone(ZoneInfo(tz_name))
+    unedited = (day, at) == (shown.date().isoformat(), shown.strftime("%H:%M"))
     event = service.reschedule(
         tenant_id=tenant_id,
-        event_id=_uuid(event_id, UnknownEvent),
-        scheduled_at=_parse_instant(day, at, tz_name),
+        event_id=target,
+        scheduled_at=stored if unedited else _parse_instant(day, at, tz_name),
         scheduled_tz=tz_name,
         connection_id=_uuid(connection_id, InactiveConnection) if connection_id else None,
     )
@@ -1220,6 +1248,7 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
         video_url=_video_url(tenant_id, post.video_object_key if post is not None else None),
         local_date=local.date().isoformat(),
         local_time=local.strftime("%H:%M"),
+        tz_name=tz_name,
         connection_id=str(event.connection_id),
         tags=[_tag_vm(t) for t in planned.tags],
         tag_ids=[str(t.id) for t in planned.tags],
