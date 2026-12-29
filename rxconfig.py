@@ -39,6 +39,9 @@ def _env_file() -> str:
 config = rx.Config(
     app_name="Qualify",
     db_url="sqlite:///reflex.db",
+    # The menu map (Qualify/menu_map.py), m-25434828. Declared here, not on the component: Reflex
+    # drops from reflex.lock what nothing asks for, and no screen mounts the map yet.
+    frontend_packages=["@xyflow/react@13.1.0"],
     # Bug reported 2026-08-25: the sticky "Built with Reflex" badge is dev-tooling
     # branding, not something a shipped product screen should show.
     show_built_with_reflex=False,

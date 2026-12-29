@@ -25,27 +25,8 @@ concurrent refusal evicted it — page loads then pass for at most one more TTL,
 publish/send (never cached) is unaffected. Expired entries are dropped when read; the
 dict holds at most one entry per (login, business) this process has seen.
 
-Hook for the UI (Reflex, owned by reflex-ui-engineer — S3/S4 in `Qualify/auth_state.py`):
-
-    # AuthState.require_login (on_load of every protected page), after the
-    # session_tenant_id check, with self._auth_user_id kept server-side (epic §8):
-    try:
-        await asyncio.to_thread(
-            check_membership, UUID(self._auth_user_id), UUID(self.session_tenant_id)
-        )
-    except NotAMember as exc:
-        ...clear the session...; self.auth_error = exc.message; return rx.redirect("/login")
-
-    # Every event that publishes or sends:
-    with acting_login(UUID(self._auth_user_id)):
-        result = await asyncio.to_thread(service_call, ...)
-    # and catch NotAMember like above.
-
-    # Selector (S3) and switch (S4) — instead of open_business:
-    business = await asyncio.to_thread(
-        open_business_audited, auth_user_id, chosen_tenant_id,
-        via="login" | "switch", from_tenant_id=<previous tenant or None>,
-    )
+The UI calls `check_membership` in `Qualify/auth_state.py`: the page gates
+(`require_login` and its siblings) and the menu's heartbeat (`watch_membership`).
 """
 
 from __future__ import annotations
@@ -116,7 +97,7 @@ _cache = MembershipCache()
 
 
 def membership_cache() -> MembershipCache:
-    """The process-wide cache (tests clear it; nothing else should need it)."""
+    """The process-wide cache: the page gates read it for a fresh yes; tests clear it."""
     return _cache
 
 

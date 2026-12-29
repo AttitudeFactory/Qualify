@@ -289,11 +289,51 @@ def test_the_review_says_the_avatars_seconds_too() -> None:
     assert counted["later"] == "Después, al aprobar: unos 18 s de video, los de tus avatares."
 
 
-def test_adopted_tries_would_be_counted_twice() -> None:
-    assert not ai_block_vm.AI_TRY_BUILT, (
-        "the screen counts every AI part: take the ones a «Crear» adopts from a try out of "
-        "`create_uses` / `create_preview_use(parts=…)` before turning tries on"
+def _mixed_review(parts: int, adopted: int, avatars: int = 1) -> dict[str, str]:
+    """`review_cost_lines` as the screen asks it: the avatars' line counts what «Crear»
+    still makes; approval charges every part's seconds."""
+    return ai_block_vm.review_cost_lines(
+        [],
+        [{"seconds": 4}] * parts,
+        previews_left=12,
+        previews_quota=20,
+        seconds_left=60,
+        seconds_quota=60,
+        avatar_line=vm.create_cost_line(_MONTH, avatars, parts - adopted, tried=adopted > 0),
+        avatars=avatars,
+        avatar_seconds=5,
+        adopted=adopted,
     )
+
+
+def test_an_adopted_try_is_not_counted_again() -> None:
+    mixed = _mixed_review(parts=2, adopted=1)  # one part tried, one not, one avatar
+    line = (
+        "Ahora, al crear: 2 vistas previas, una por cada avatar y cada parte que no probaste. "
+        "Te quedan 12."
+    )
+    assert mixed["now"] == mixed["foot"] == line
+    assert mixed["not_counted"] == f"{ai_block_vm.NOT_COUNTED_LINE} {_NOT_OUT}"
+    every = _mixed_review(parts=2, adopted=2)
+    assert every["now"] == every["foot"] == "Usa 1 vista previa. Te quedan 12."
+    assert every["not_counted"] == _NOT_OUT
+    # the seconds of a tried part are still charged at approval
+    assert mixed["later"] == every["later"] == _mixed_review(parts=2, adopted=0)["later"]
+    assert vm.create_block(vm.Previews(left=2, quota=20), 1, 1) == ("", "")
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_the_state_takes_the_tried_parts_out_of_what_crear_uses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state()
+    state._clip_avatar_previews = vm.Previews(left=2, quota=20, renews="1 de enero")
+    _add_avatar(state)
+    new = {"parts": 2}
+    monkeypatch.setattr(CreativeState, "_clip_new_ai_parts", lambda self: new["parts"])
+    assert state._clip_avatar_quota_block()[0]  # three vistas previas, two left
+    new["parts"] = 1  # one of the two was tried
+    assert state._clip_avatar_quota_block() == ("", "")
 
 
 # -- the provider -------------------------------------------------------------------------------
@@ -648,3 +688,70 @@ def test_the_review_names_no_second_balance_with_seconds_held(held: int) -> None
     state._clip_avatar_quota = _held_quota(40, held)
     assert state._clip_avatar_quota_block() == ("", "")
     assert ("Este mes" in state.clip_ai_review["later"]) is (held == 0)
+
+
+@pytest.mark.parametrize(
+    ("avatars", "parts", "tried", "what"),
+    [
+        (1, 1, False, "cada avatar y cada parte con IA"),
+        (1, 1, True, "cada avatar y cada parte que no probaste"),
+        (2, 2, False, "cada avatar y cada parte con IA"),
+        (2, 2, True, "cada avatar y cada parte que no probaste"),
+        (2, 0, True, "cada avatar"),  # every part tried: as without parts
+    ],
+)
+def test_the_cost_names_the_parts_not_tried_only_beside_a_tried_one(
+    avatars: int, parts: int, tried: bool, what: str
+) -> None:
+    line = vm.create_cost_line(_MONTH, avatars, parts, tried=tried)
+    assert line == (
+        f"Ahora, al crear: {avatars + parts} vistas previas, una por {what}. Te quedan 12."
+    )
+
+
+@pytest.mark.parametrize(
+    ("avatars", "parts", "tried", "remove"),
+    [
+        (1, 1, False, "Quita un avatar o una parte con IA,"),
+        (1, 1, True, "Quita un avatar o una parte que no probaste,"),
+        (2, 1, False, "Quita 2 entre avatares y partes con IA,"),
+        (2, 2, True, "Quita 3 entre avatares y partes que no probaste,"),
+    ],
+)
+def test_short_of_some_names_the_parts_not_tried(
+    avatars: int, parts: int, tried: bool, remove: str
+) -> None:
+    body, _foot = vm.create_block(vm.Previews(left=1, quota=20), avatars, parts, tried=tried)
+    assert body == (
+        f"Crear tu video usa {avatars + parts} vistas previas y este mes te queda 1. {remove} "
+        "o espera al próximo mes."
+    )
+
+
+@pytest.mark.parametrize(
+    ("parts", "tried", "own", "way"),
+    [
+        (1, False, True, "Quita el avatar y la parte con IA para"),
+        (2, False, True, "Quita el avatar y las partes con IA para"),
+        (1, True, True, "Quita el avatar y la parte que no probaste para"),
+        (2, True, True, "Quita el avatar y las partes que no probaste para"),
+        (1, False, False, "Cambia el avatar y la parte con IA por fotos o videos tuyos para"),
+        (
+            2,
+            True,
+            False,
+            "Cambia el avatar y las partes que no probaste por fotos o videos tuyos para",
+        ),
+        (0, True, True, "Quita el avatar para"),  # every part tried: as without parts
+    ],
+)
+def test_no_previews_names_the_parts_not_tried(
+    parts: int, tried: bool, own: bool, way: str
+) -> None:
+    body, _foot = vm.create_block(
+        vm.Previews(left=0, quota=20), 1, parts, own_media=own, tried=tried
+    )
+    assert body == (
+        "Ya usaste tus 20 vistas previas de este mes. Vuelven el próximo mes. "
+        f"{way} crear tu video ahora."
+    )

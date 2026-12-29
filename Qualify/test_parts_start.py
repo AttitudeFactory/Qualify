@@ -34,6 +34,13 @@ BRAND = UUID("00000000-0000-0000-0000-0000000000b1")
 PRODUCT = uuid4()
 
 
+@pytest.fixture(autouse=True)
+def parts_offered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25129410: the card of the list of parts is offered here, whatever the `.env` says."""
+    monkeypatch.delenv("QUALIFY_CLIP_EDITOR", raising=False)
+    monkeypatch.delenv("QUALIFY_CLIP_AI_PARTS", raising=False)
+
+
 def _proposal(n: int = 3) -> PartsProposal:
     parts = tuple(
         VideoPartPlan(mode="reference", seconds=5, description=f"Parte {i} de la hamburguesa.")
@@ -864,3 +871,16 @@ def test_the_field_holds_at_most_what_the_proposal_reads() -> None:
     assert f"maxLength:{STORY_MAX}" in str(_question()).replace(" ", "")
     assert vm.clean_story("  uno   dos  ") == "uno dos"
     assert len(vm.clean_story("b" * 2000)) == STORY_MAX
+
+
+async def test_the_cards_paid_proposal_is_refused_once_the_list_is_retired(
+    slow_propose: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """m-25129410: the card is hidden; an event that still arrives calls nothing."""
+    monkeypatch.setenv("QUALIFY_CLIP_EDITOR", "on")
+    monkeypatch.setenv("QUALIFY_CLIP_AI_PARTS", "on")
+    proxy = _proxy()
+    PartsStartState.set_story.fn(proxy.state, "Mi smash")
+    await PartsStartState.propose.fn(proxy)
+    assert slow_propose["calls"] == []
+    assert proxy.state.error == "Este tipo de video cambió. Haz uno nuevo en «Crear»."

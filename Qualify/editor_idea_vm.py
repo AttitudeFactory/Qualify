@@ -223,8 +223,10 @@ def whole_value(topic: str) -> str:
 INSPIRATION_TITLE = "Video de inspiración"
 GO_TO_VIDEO = "Ir al video"
 GO_TO_VIDEO_ARIA = "Ir al video de inspiración (se abre en otra pestaña)"
-#: The reel's plan could not go on the track as blocks: today's list, with «Qué decir».
-REEL_FALLBACK_LINE = "No pudimos armarlo como el reel: agregamos el paso «Qué decir»."
+#: The reel's plan could not go on the track as blocks: the editor, without blocks.
+REEL_FALLBACK_LINE = (
+    "No pudimos armarlo como el reel. Agrega tus fotos, tus videos o partes con IA."
+)
 
 
 def _count(n: int, one: str, many: str) -> str:
