@@ -609,3 +609,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-29 | revisor | review-agent | m-25434928 | success | model=opus; design=none; escalated=no; one nit: the browser test proves nothing on a production build |
 | 2026-12-28 | programador | qualify-context, qualify-copy-es, qualify-dev-env | m-25419940 | success | model=sonnet; design=none; escalated=no; screens say a paid preview is still on its way, or lost and given back |
 | 2026-12-29 | programador | qualify-reflex, qualify-dev-env, qualify-copy-es | m-25419940 review fixes | success | model=sonnet; design=none; escalated=no; the notice is only said while a screen keeps reading, and never while the owner has to act |
+| 2026-12-29 | general-purpose | review-agent | m-25419940 screen, three review rounds | success | model=opus; design=none; escalated=no; first round found six defects, second and third cleared the branch with main merged |
+| 2026-12-28 | ux-designer | qualify-ux, qualify-copy-es | m-25419940 screen, UX review | success | model=opus; design=none; escalated=no; eight suggestions, six applied, the rest pending or in m-25437694 |
