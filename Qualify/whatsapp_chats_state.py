@@ -124,6 +124,7 @@ from .fresh_mark import fresh_mark, mark_field
 from .nav_url import (
     close_flow_script,
     flow_param,
+    hand_over_flow_script,
     inbox_back_script,
     inbox_chat_href,
     list_view,
@@ -745,9 +746,6 @@ class WhatsAppChatsState(rx.State):
     _tpl_options: list[TemplateOption] = []
     _tpl_values: dict[str, str] = {}
     _tpl_request_key: str = ""
-    #: The «+» panel is handing over to this one: the history pop of its closing carries
-    #: an address without the panel, which must not close it.
-    _tpl_handoff: bool = False
     #: Chats whose approved message went: until it is asked for again with its button, an
     #: address (the browser's «adelante», a reload) never reopens the panel on them.
     _tpl_sent_threads: set[str] = set()
@@ -976,7 +974,6 @@ class WhatsAppChatsState(rx.State):
         self._refused = (frozenset(), "")
 
     def _reset_templates(self) -> None:
-        self._tpl_handoff = False
         self.tpl_open = False
         self.tpl_loading = False
         self.tpl_error = ""
@@ -1286,7 +1283,7 @@ class WhatsAppChatsState(rx.State):
             self.flow_ready = False
         else:
             self._unhide()
-        if not flow_param(params, "mensaje-chat", 2) and not self._tpl_handoff:
+        if not flow_param(params, "mensaje-chat", 2):
             # Here, with the history ack: left to `restore_flow`, chained after it, the
             # panel's step marker wrote its address back and «atrás» took two presses.
             self.tpl_open = False
@@ -2035,12 +2032,9 @@ class WhatsAppChatsState(rx.State):
     @rx.event
     def restore_flow(self) -> rx.event.EventSpec | None:
         requested = flow_param(self.router.url.query_parameters, "mensaje-chat", 2)
-        # Last of the chain after an entry: a hand-over is settled by now.
-        handoff, self._tpl_handoff = self._tpl_handoff, False
         if not requested:
-            if not handoff:
-                self.tpl_open = False
-                self.flow_ready = False
+            self.tpl_open = False
+            self.flow_ready = False
             return None
         if not self.open_thread_id:
             return None
@@ -2068,7 +2062,6 @@ class WhatsAppChatsState(rx.State):
     @rx.event
     def set_templates_open(self, is_open: bool) -> rx.event.EventSpec | None:
         if not is_open:
-            self._tpl_handoff = False
             self.tpl_open = False
             self.flow_ready = False
             return rx.call_script(close_flow_script("mensaje-chat"))
@@ -2385,19 +2378,27 @@ class WhatsAppChatsState(rx.State):
                 )
                 if ours:
                     self.tpl_error = UNCONFIRMED_NOTICE if toast and unknown else error
-                elif same_intent and unknown:
-                    # Closed, but «adelante» brings it back with this choice: never silently.
+                elif unknown and same_chat and self.tpl_selected == str(template_id):
+                    # Closed or chosen again meanwhile, still this message: never silently.
                     self.tpl_error = UNCONFIRMED_NOTICE
             else:
                 # Only a send known to be queued: a doubt leaves the panel reachable. Not
                 # while it is open on another message: its «atrás» still needs step 1.
-                other = same_chat and self.tpl_open and self.tpl_selected != str(template_id)
-                if ours or not other:
+                picked = same_chat and self.tpl_selected == str(template_id)
+                # Chosen again meanwhile with nothing new typed: the message that just went.
+                again = (
+                    not same_intent
+                    and picked
+                    and self._tpl_values in (values, dict(option.prefill))
+                )
+                closing = ours or (again and self.tpl_open)
+                loading = not self.tpl_selected and self.tpl_loading
+                if closing or not (same_chat and self.tpl_open and not loading):
                     self._tpl_sent_threads = self._tpl_sent_threads | {thread_id}
-                if ours:
+                if closing:
                     self.tpl_open = False
                     self.flow_ready = False
-                if same_intent:  # it went: never left chosen, its panel open or not
+                if same_intent or again:  # it went: never left chosen, its panel open or not
                     self._clear_template_choice()
                 self._drawer_settled(thread_id, connection_id, request_key)
                 self._drawer_went(thread_id, about)
@@ -2410,7 +2411,7 @@ class WhatsAppChatsState(rx.State):
                 # The list on screen was stale: re-read it, keeping the reason visible.
                 await self._read_templates(keep_error=True)
             return
-        if ours:
+        if closing:
             # Left in the address, a reload reopened the panel ready to send it again.
             yield rx.call_script(close_flow_script("mensaje-chat"))
         yield rx.toast.success(_QUEUED, duration=_TOAST_MS)
@@ -3031,9 +3032,8 @@ class WhatsAppChatsState(rx.State):
         thread_id = self._pick_thread
         self._reset_picker()
         self._mark_window_closed(thread_id)
-        # Only an address naming the «+» panel pops: armed otherwise, the flag stayed on.
-        self._tpl_handoff = bool(flow_param(self.router.url.query_parameters, PICK_FLOW, 3))
-        return [rx.call_script(close_flow_script(PICK_FLOW)), WhatsAppChatsState.open_templates]
+        handed = hand_over_flow_script(PICK_FLOW, "mensaje-chat")
+        return [rx.call_script(handed), WhatsAppChatsState.open_templates]
 
     def _mark_window_closed(self, thread_id: str) -> None:
         self._change_row(

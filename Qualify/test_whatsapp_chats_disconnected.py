@@ -1433,35 +1433,35 @@ async def test_an_address_never_reopens_the_panel_of_a_message_that_went(
     assert state.tpl_open and state.flow_ready
 
 
-@pytest.mark.parametrize("flow", ["", "enviar"])
-def test_the_hand_over_is_only_armed_when_there_is_a_send_panel_to_pop(
-    chats: tuple[World, WhatsAppChatsState, UUID, UUID], flow: str
+@pytest.mark.parametrize("order", ["in turns", "stacked"])
+def test_the_hand_over_renames_the_address_and_survives_a_double_entry(
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID], order: str
 ) -> None:
+    """One pop entered the page twice and the second entry closed the panel: no pop now."""
     _world, state, first, _ = chats
-    _at(state, first, flow)
-    state.pick_window_closed, state._pick_thread = True, str(first)
-
-    assert state.pick_to_templates()
-
-    assert state._tpl_handoff is bool(flow)
-
-
-def test_the_closing_of_the_send_panel_does_not_close_the_one_it_hands_over_to(
-    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
-) -> None:
-    _world, state, first, _ = chats
-    params = {"cuenta": str(NUMBER), "chat": str(first)}
+    params = {"cuenta": str(NUMBER), "chat": str(first), "flujo": "mensaje-chat", "paso": "1"}
     _at(state, first, "enviar")
     state.pick_window_closed, state._pick_thread = True, str(first)
-    assert state.pick_to_templates()
+
+    script = str(state.pick_to_templates()[0])
     state.tpl_open = state.flow_ready = True  # `open_templates`
 
-    state.follow_address(params)  # the pop of the «+» panel's closing
-    _at(state, first)
-    state.restore_flow()
+    assert "replaceState" in script and "history.go" not in script
 
-    assert state.tpl_open and state.flow_ready
-    state.follow_address(params)  # «atrás» from the approved message panel
+    _at(state, first, "mensaje-chat")
+    if order == "in turns":
+        for _ in range(2):
+            state.follow_address(params)
+            state.restore_flow()
+    else:
+        state.follow_address(params)
+        state.follow_address(params)
+        state.restore_flow()
+        state.restore_flow()
+    assert state.tpl_open
+
+    _at(state, first)
+    state.follow_address({"cuenta": str(NUMBER), "chat": str(first)})
     assert not state.tpl_open and not state.flow_ready
 
 
@@ -2327,3 +2327,75 @@ async def test_the_same_message_chosen_again_mid_send_is_marked_sent(
     await _drain(WhatsAppChatsState.send_template.fn(state))
 
     assert thread in state._tpl_sent_threads
+
+
+@pytest.mark.parametrize("then", ["reopened", "closed"])
+async def test_a_doubt_is_said_on_the_same_message_chosen_again_mid_send(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    then: str,
+) -> None:
+    world, state, _first, _ = chats
+    chosen = await _templates_drawer_ready(world, state)
+
+    def send(*_args: object) -> None:
+        state._clear_template_choice()
+        state.choose_template(chosen)  # a new key, before anyone knows
+        if then == "closed":
+            state.set_templates_open(False)
+        raise OSError("lost")
+
+    monkeypatch.setattr(state_module.gateway(), "send_template", send)
+
+    await _drain(WhatsAppChatsState.send_template.fn(state))
+
+    assert state.tpl_error == UNCONFIRMED_NOTICE
+
+
+async def test_a_message_that_went_while_the_panel_was_loading_is_marked_sent(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+) -> None:
+    world, state, _first, _ = chats
+    await _templates_drawer_ready(world, state)
+
+    def send(*_args: object) -> None:
+        state._clear_template_choice()
+        state.open_templates()
+        state.tpl_loading = True
+
+    monkeypatch.setattr(state_module.gateway(), "send_template", send)
+    thread = state.open_thread_id
+
+    await _drain(WhatsAppChatsState.send_template.fn(state))
+
+    assert thread in state._tpl_sent_threads
+
+
+@pytest.mark.parametrize("values", ["prefill", "just sent", "typed"])
+async def test_a_queued_message_chosen_again_mid_send_is_not_left_ready_to_send(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    values: str,
+) -> None:
+    world, state, _first, _ = chats
+    chosen = await _templates_drawer_ready(world, state)
+    field = state.tpl_fields[0].id
+    state.set_template_value(field, "Ana María")
+
+    def send(*_args: object) -> None:
+        state._clear_template_choice()
+        state.choose_template(chosen)
+        if values != "prefill":
+            state.set_template_value(field, "Ana María" if values == "just sent" else "Beto")
+
+    monkeypatch.setattr(state_module.gateway(), "send_template", send)
+    thread = state.open_thread_id
+
+    events = await _drain(WhatsAppChatsState.send_template.fn(state))
+
+    closed = values != "typed"
+    assert state.tpl_open is not closed
+    assert state.tpl_selected == ("" if closed else chosen)
+    assert (thread in state._tpl_sent_threads) is closed
+    assert any("mensaje-chat" in str(event) for event in events) is closed

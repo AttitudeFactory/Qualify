@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from .nav_url import close_flow_script
+from .nav_url import close_flow_script, hand_over_flow_script
 from .test_route_history import _node
 from .ui.flow_history import _FLOW_SCRIPT
 
@@ -635,3 +635,43 @@ def test_two_different_ids_still_start_a_separate_flow() -> None:
         "drawer.dataset.objeto=B;sync();out.other=seen();",
     )
     assert out["other"]["depth"] == 1 and out["other"]["pos"] == 3
+
+
+@pytest.mark.parametrize("steps", [1, 2, 3])
+def test_a_hand_over_renames_the_step_and_closing_still_leaves_in_one_press(steps: int) -> None:
+    script = (
+        _HARNESS
+        + f"""
+const sync={json.dumps(_FLOW_SCRIPT)};
+entries[0].href='/responder?tab=mensajes&chat=c';apply();
+for(let n=1;n<={steps};n++){{drawer={{dataset:{{flow:'enviar',step:String(n),
+ objeto:'00000000-0000-0000-0000-000000000001'}}}};eval(sync);}}
+{hand_over_flow_script("enviar", "mensaje-chat")}
+const handed={{pos,href:entries[pos].href,state:window.history.state}};
+drawer={{dataset:{{flow:'mensaje-chat',step:'1'}}}};eval(sync);
+const synced={{pos,length:entries.length}};
+{close_flow_script("mensaje-chat")}
+console.log(JSON.stringify({{handed,synced,pos,href:entries[pos].href}}));
+"""
+    )
+    result = _node(script)
+    assert result["handed"]["pos"] == steps
+    assert result["handed"]["href"] == ("/responder?tab=mensajes&chat=c&flujo=mensaje-chat&paso=1")
+    state = result["handed"]["state"]
+    assert (state["key"], state["idx"], state["qFlowDepth"]) == ("router", 2, steps)
+    assert state["qFlowRoot"] == "/responder?tab=mensajes&chat=c"
+    assert state["qFlowPrevStep"] is None
+    assert result["synced"] == {"pos": steps, "length": steps + 1}
+    assert (result["pos"], result["href"]) == (0, "/responder?tab=mensajes&chat=c")
+
+
+def test_a_hand_over_leaves_another_address_alone() -> None:
+    script = (
+        _HARNESS
+        + f"""
+entries[0].href='/responder?tab=mensajes&chat=c';apply();
+{hand_over_flow_script("enviar", "mensaje-chat")}
+console.log(JSON.stringify({{href:entries[pos].href}}));
+"""
+    )
+    assert _node(script) == {"href": "/responder?tab=mensajes&chat=c"}

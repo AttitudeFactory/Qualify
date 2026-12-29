@@ -187,8 +187,9 @@ def _close_window_of(tenant_id: uuid.UUID, thread_id: str) -> None:
 
 @SIZES
 @pytest.mark.parametrize("step", [1, 2, 3])
+@pytest.mark.parametrize("leave", ["close", "back"])
 def test_the_plus_panel_hands_over_to_it_and_it_stays_open(
-    chats_page, size, step, tmp_path
+    chats_page, size, step, leave, tmp_path
 ) -> None:  # noqa: ANN001, E501
     """«+» › a photo from the phone; the window closes before «Enviar» (refused, nothing
     queued), and «Enviar un mensaje aprobado» is tapped from each step of that panel."""
@@ -229,9 +230,26 @@ def test_the_plus_panel_hands_over_to_it_and_it_stays_open(
     expect(page.get_by_role("dialog").get_by_text("Paso 1 de 2")).to_be_visible()
     expect(page).to_have_url(re.compile(r"flujo=mensaje-chat&paso=1"))
     assert _queued(page._qualify_e2e_tenant_id) == before
-    # and it closes in one go, back to the chat
-    _button(page, "Cancelar").click()
+    # two more entries of the page, as one history pop made: it stays
+    page.evaluate("dispatchEvent(new PopStateEvent('popstate'))")
+    page.wait_for_timeout(50)
+    page.evaluate("dispatchEvent(new PopStateEvent('popstate'))")
+    page.wait_for_timeout(3_000)
+    expect(page.get_by_role("dialog").get_by_text("Paso 1 de 2")).to_be_visible()
+
+    if leave == "close":  # one press, back to the chat
+        _button(page, "Cerrar").click()
+    else:  # one press per step
+        _choose(page, FIRST)
+        page.evaluate("history.back()")
+        expect(page).to_have_url(re.compile(r"paso=1"), timeout=20_000)
+        expect(page.get_by_role("dialog").get_by_text("Paso 1 de 2")).to_be_visible()
+        page.wait_for_timeout(2_000)
+        page.evaluate("history.back()")
+
     _stays_closed(page)
+    expect(page).not_to_have_url(re.compile(r"flujo="))
+    expect(page).to_have_url(re.compile(r"chat="))
 
 
 @SIZES
