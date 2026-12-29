@@ -144,7 +144,9 @@ def test_a_loose_form_step_is_connected_from_the_list_on_a_phone(chats_page) -> 
     page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
     page.get_by_role("button", name="Agregar paso").click()
     page.get_by_role("menuitem", name="Formulario de pedido").click()
-    loose = page.get_by_text("Tu formulario todavía no está conectado a tu menú.")
+    loose = page.get_by_text(
+        "Tu formulario está listo, pero todavía no está conectado a tu menú."
+    ).first  # its row; the open editor says it too
     expect(loose).to_be_visible()
     page.get_by_role("button", name="Guardar mis cambios").last.click()
     connect = page.get_by_role("button", name="Usar mi formulario de pedido")
