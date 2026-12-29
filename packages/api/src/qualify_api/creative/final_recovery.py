@@ -131,10 +131,17 @@ class Recovery:
     #: the tries the vendor answered with a 404
     missing: frozenset[int] = frozenset()
 
-    def overdue(self, now: datetime, submitted_at: datetime | None) -> bool:
-        """The file cannot be downloaded any more."""
-        return (self.since is not None and now - self.since >= FILE_LIVES) or (
-            submitted_at is not None and now - submitted_at >= TASK_ENDS
+    def overdue(
+        self,
+        now: datetime,
+        submitted_at: datetime | None,
+        lives: timedelta = FILE_LIVES,
+        ends: timedelta = TASK_ENDS,
+    ) -> bool:
+        """The file cannot be downloaded any more (`lives`: how long the vendor keeps it;
+        `ends`: how long after sending its task and file are over)."""
+        return (self.since is not None and now - self.since >= lives) or (
+            submitted_at is not None and now - submitted_at >= ends
         )
 
     def unknown_to_the_vendor(self) -> bool:
@@ -144,8 +151,8 @@ class Recovery:
         )
 
 
-def recovery_in(block: Mapping[str, Any] | None, job_id: UUID) -> Recovery:
-    kept = (block or {}).get(RECOVERY)
+def recovery_in(block: Mapping[str, Any] | None, job_id: UUID, key: str = RECOVERY) -> Recovery:
+    kept = (block or {}).get(key)
     if not isinstance(kept, Mapping) or kept.get("job") != str(job_id):
         return Recovery()
     return Recovery(

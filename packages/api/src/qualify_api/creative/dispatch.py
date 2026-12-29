@@ -42,8 +42,9 @@ from qualify_creative.adapters.byteplus_omnihuman import (
 )
 from qualify_creative.enums import ContentKind
 from qualify_shared.db.session import after_tenant_commit, tenant_session
-from sqlalchemy import and_, exists, select, text, update
+from sqlalchemy import and_, exists, literal, select, text, update
 
+from qualify_api.creative import job_queue
 from qualify_api.creative.creations import refund_clip_previews_in_session, refund_in_session
 from qualify_api.creative.fsm import (
     DRAFTING,
@@ -52,6 +53,7 @@ from qualify_api.creative.fsm import (
     apply_transition,
 )
 from qualify_api.creative.models import ContentBrief, ContentDraft, CreativeVendorTask
+from qualify_api.creative.preview_recovery import file_lives, task_ends
 from qualify_api.creative.undelivered import settle_recorded, with_refund
 from qualify_api.creative.vendor_tasks import FAILED as TASK_FAILED
 from qualify_api.creative.vendor_tasks import GIVE_UP_AFTER, PENDING
@@ -72,6 +74,53 @@ OMNIHUMAN_REAP_AFTER_MINUTES = math.ceil(OMNIHUMAN_POLL_TIMEOUT_SECONDS / 60) + 
 #: died) is handed to a new run that resumes the task by id. Its live thread stamps every
 #: minute while polling, so it is never doubled.
 RECOVER_AFTER_QUIET_MINUTES = 3
+#: m-25419940: a result already in our store has this long to be assembled into its piece.
+KEPT_RESULT_WAITS = timedelta(hours=2)
+#: m-25419940: past a vendor's deadline the recovery makes one last try (within a minute) and
+#: closes with the spend; the reaper only steps in after that.
+_LAST_TRY = timedelta(minutes=30)
+
+# A job of the piece that may still deliver: one waiting its turn, or (m-25419940) one the
+# vendor has by id — still followed, given up but recoverable in time, or ended with its
+# result kept. A job with no vendor id is spared only while `queued`; with one, only until
+# its vendor's cap (finals: queued as ever).
+_SENT_IN_TIME = """coalesce(j.submitted_at, j.queued_at)
+    >= CASE WHEN j.vendor_model=:presenter THEN :presenter_task_since ELSE :task_since END"""
+_JOB_STILL_DELIVERS = f"""NOT EXISTS (
+    SELECT 1 FROM creative_jobs j
+    WHERE j.draft_id=content_drafts.id AND j.revision=content_drafts.revision
+      AND (
+        (j.status='queued'
+         AND (j.kind='final' OR j.vendor_task_id IS NULL OR {_SENT_IN_TIME}))
+        OR (j.kind<>'final' AND j.vendor_task_id IS NOT NULL AND (
+            (j.status IN ('claimed','submitted') AND {_SENT_IN_TIME})
+         OR (j.status='failed' AND j.last_error=:gave_up AND {_SENT_IN_TIME}
+             AND coalesce(
+                   (SELECT min(CAST(s.request->'recovery'->>'since' AS timestamptz))
+                    FROM creative_pipeline_steps s WHERE s.job_id=j.id),
+                   j.finished_at)
+                 >= CASE WHEN j.vendor_model=:presenter THEN :presenter_since
+                         ELSE :video_since END)
+         OR (j.status IN ('succeeded','failed') AND j.finished_at >= :kept_since
+             AND EXISTS (SELECT 1 FROM creative_pipeline_steps s
+                         WHERE s.job_id=j.id AND s.result IS NOT NULL))
+        ))
+      )
+)"""
+
+
+def _nothing_coming(now: datetime) -> Any:
+    """No job of the draft's current revision may still deliver (`_JOB_STILL_DELIVERS`)."""
+    late = now - _LAST_TRY
+    return text(_JOB_STILL_DELIVERS).bindparams(
+        gave_up=job_queue.FINISH_FAILED,
+        presenter=job_queue.OMNIHUMAN_POOL,
+        task_since=late - task_ends("seedance"),
+        presenter_task_since=late - task_ends("omnihuman"),
+        video_since=late - file_lives("seedance"),
+        presenter_since=late - file_lives("omnihuman"),
+        kept_since=now - KEPT_RESULT_WAITS,
+    )
 
 
 def _pending_task(now: datetime) -> Any:
@@ -178,6 +227,9 @@ def reap_stale_drafts(
     resumes it instead. Past that the task is given up: reaped, refunded, and its tasks
     marked failed.
 
+    m-25419940: a queued-generation draft whose video the vendor has by id is not reaped
+    either while it can still be brought (`_JOB_STILL_DELIVERS`); `preview_recovery` closes it.
+
     m-25389799: a reaped Clip also gives back the vistas previas still charged on its
     character scenes, AI parts and avatar blocks, only for what the owner never got and
     never an approval charge (`refund_clip_previews_in_session`); the children themselves
@@ -198,11 +250,7 @@ def reap_stale_drafts(
                 ContentDraft.status == DRAFTING,
                 ContentDraft.updated_at < cutoff,
                 ~_pending_task(now),
-                text("""NOT EXISTS (
-                    SELECT 1 FROM creative_jobs j
-                    WHERE j.draft_id=content_drafts.id AND j.revision=content_drafts.revision
-                      AND j.status='queued'
-                )"""),
+                _nothing_coming(now),
             )
         ).all()
         stale = [
@@ -272,6 +320,10 @@ def _reap(
     moved meanwhile, or when its refund cannot be saved: it stays `drafting` for the next pass."""
     session.refresh(draft, with_for_update={"key_share": True})
     if draft.status != DRAFTING or draft.updated_at >= cutoff:
+        return False
+    # m-25419940: read again under the lock — a recovery may have taken its job back up
+    still = select(literal(1)).select_from(ContentDraft)
+    if session.scalar(still.where(ContentDraft.id == draft.id, _nothing_coming(now))) is None:
         return False
     settled = settle_recorded(session, draft)
     if settled is not None:

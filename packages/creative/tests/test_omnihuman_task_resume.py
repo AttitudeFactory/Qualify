@@ -13,6 +13,7 @@ import pytest
 
 from qualify_creative.adapters.byteplus_omnihuman import (
     RESUME_TASK_PARAM,
+    OmniHumanError,
     OmniHumanTaskFailed,
     OmniHumanTimeout,
     OmniHumanVideoAdapter,
@@ -262,3 +263,13 @@ def test_a_refused_key_on_a_poll_is_not_the_tasks_failure(
     with pytest.raises(OmniHumanTimeout) as exc:
         _adapter(handler, clock).generate(_request(), api_key="k")
     assert exc.value.task_id == "oh-1"
+
+
+@pytest.mark.parametrize("status", [200, 429, 503])
+def test_a_refused_answer_keeps_its_http_status(status: int) -> None:
+    """m-25419940: only a 200 speaks about the task; the status travels with the error."""
+    answer = httpx.Response(status, json={"code": 50215, "message": "no"})
+    with pytest.raises(OmniHumanError) as raised:
+        OmniHumanVideoAdapter._data(answer, "t")  # noqa: SLF001
+    assert (raised.value.http_status, raised.value.code) == (status, 50215)
+    assert OmniHumanError("no answer").http_status is None
