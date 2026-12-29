@@ -122,7 +122,7 @@ def flow_sync(
     **params: str | rx.Var[str],
 ) -> rx.Component:
     """Write only after route restoration; dynamic values remain data, never JS source.
-    `opening` tells one opening of the flow from the next (`route_history.visit_opening`)."""
+    `opening` tells one move by a button from the next (`route_history.visit_opening`)."""
     unknown = set(params) - {"consulta", "objeto"}
     if unknown:
         raise ValueError(f"Unknown flow parameters: {sorted(unknown)}")

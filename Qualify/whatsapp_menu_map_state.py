@@ -98,10 +98,12 @@ class MenuMapView(rx.State, mixin=True):
     map_key: int = 0  # new when the editor holds another menu or version
     _map_shape: Any = None
     _map_from: dict[str, Any] = {}  # the address it was opened from, as `_form_from`
-    map_opening: int = 0  # which opening by a button is on screen; no reset clears it
-    #: No visit is known to have left that opening: a restore of `_map_from` is then a late
-    #: pass of the «atrás» before it, not one that leaves the map.
-    _map_just_opened: bool = False
+    #: Which move by a button (the map, a step, «Más opciones») is on screen; no reset clears it.
+    flow_move: int = 0
+    #: No visit is known to have left that move: a restore of `_moved_from` is then a late pass
+    #: of the «atrás» before it, not one that undoes it.
+    _just_moved: bool = False
+    _moved_from: dict[str, Any] = {}
     _map_leaving_to: str = ""  # an origin, from «‹ Pasos» to the «atrás» it causes
     _map_remembered: bool = False  # the last view of «Pasos» in this session
     _map_used: bool = False
@@ -127,9 +129,18 @@ class MenuMapView(rx.State, mixin=True):
     # -- inside -------------------------------------------------------------------------
 
     def _visit_began(self, opening: str, reloaded: bool) -> None:
-        """An «atrás» with this opening on screen, or a reload, does leave the map."""
-        if reloaded or opening == str(self.map_opening):
-            self._map_just_opened = False
+        """An «atrás» with this move on screen, or a reload, does leave it."""
+        if reloaded or opening == str(self.flow_move):
+            self._just_moved = False
+
+    def _moved(self) -> None:
+        """A button changed the view. Of several in a row, a late pass brings the first address;
+        the map's own is one that an «atrás» still on its way is leaving."""
+        if not self._just_moved:
+            params = self._flow_params()
+            self._moved_from = dict(self._map_from if params.get("flujo") == MAP_FLOW else params)
+        self._just_moved = True
+        self.flow_move += 1
 
     def _log_map(self, event: str, detail: str = "") -> None:
         """The internal business id only: never a text, a phone or a name."""
@@ -155,7 +166,7 @@ class MenuMapView(rx.State, mixin=True):
         index = self._step_index(self.map_selected)
         if index >= 0:
             self.selected_node = index  # the list opens on the step chosen in the map
-        self.map_open = self._map_just_opened = False
+        self.map_open = self._just_moved = False
         self.map_editing = ""
         self._drop_map_data()
 
@@ -169,6 +180,7 @@ class MenuMapView(rx.State, mixin=True):
         if self.map_open:
             self.advanced_open = self.map_origin != ORIGIN_GUIDED
             self._close_map()
+        self._just_moved = False
 
     def _drop_map_data(self) -> None:
         self._map_shape = None
@@ -247,7 +259,7 @@ class MenuMapView(rx.State, mixin=True):
 
     def _restore_map(self, step: int) -> None:
         """The address of the map, on a reload or with the browser's arrows."""
-        self._map_just_opened = False
+        self._just_moved = False
         if not self.map_shown and not self._show_map(self.map_origin):
             return
         if step == 1:
@@ -283,13 +295,13 @@ class MenuMapView(rx.State, mixin=True):
         if origin == ORIGIN_LIST and 0 <= self.selected_node < len(self.nodes):
             self.map_selected = self.nodes[self.selected_node].node_id.strip()
         # Or from the map's own address, when the «atrás» of «Lista» has not landed yet.
-        just_opened = params.get("flujo") != MAP_FLOW or self._map_leaving_to != ""
+        moved = params.get("flujo") != MAP_FLOW or self._map_leaving_to != "" or self._just_moved
         if not self._show_map(origin):
             return None
         if origin == ORIGIN_LIST:
             self._map_remembered = True
-        self.map_opening += 1
-        self._map_just_opened = just_opened
+        if moved:
+            self._moved()
         self.flow_ready = True
         # Under `lg` the map is not offered, so today it is always a computer.
         self._log_map("map_open", f" origin={origin} device=computer")

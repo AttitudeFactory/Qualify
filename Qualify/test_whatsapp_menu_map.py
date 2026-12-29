@@ -221,7 +221,7 @@ def test_back_to_the_list_keeps_the_unsaved_change(
     state.map_edit(_ids(state)[1])
     state.set_node_field("body", "Sin guardar")
     _go(address, origin)
-    visit(state.map_opening)
+    visit(state.flow_move)
     state.restore_flow()
     assert state.advanced_open and not state.map_open
     assert state.dirty and state.nodes[1].body == "Sin guardar"
@@ -236,7 +236,7 @@ def test_a_late_pass_of_an_atras_does_not_close_the_map_just_opened(
 ) -> None:
     _go(address, STEP_4)
     state.open_map(origin)
-    left = state.map_opening
+    left = state.flow_move
     visit(left)
     state.restore_flow()  # the «atrás», its first pass
     assert not state.map_open
@@ -249,7 +249,7 @@ def test_a_late_pass_of_an_atras_does_not_close_the_map_just_opened(
     # The page's own load may restore first; the visit still closes it.
     state.flow_ready = False
     state.restore_flow()
-    visit(state.map_opening)
+    visit(state.flow_move)
     state.restore_flow()
     assert not state.map_open
 
@@ -261,7 +261,7 @@ def test_the_map_opened_again_right_after_the_list_stays(
     _go(address, STEP_4)
     state.open_map(ORIGIN_LIST)
     _go(address, MAP)
-    left = state.map_opening
+    left = state.flow_move
     state.leave_map(True)  # «Lista»: its script goes back in the history
     if landed:
         _go(address, STEP_4)
@@ -301,6 +301,112 @@ def test_a_reload_at_the_address_before_the_map_closes_it(
     visit(document="other")
     state.restore_flow()
     assert not state.map_open
+
+
+Move = Callable[[WhatsAppMenuState], Any]
+ADVANCED: Move = lambda s: s.set_advanced(True)  # noqa: E731
+NEXT: Move = lambda s: s.guided_next()  # noqa: E731
+BACK: Move = lambda s: s.guided_back()  # noqa: E731
+LINK: Move = lambda s: s.guided_go(1)  # noqa: E731
+
+
+def _at(state: WhatsAppMenuState) -> tuple[int, bool, bool]:
+    return state.guided_step, state.advanced_open, state.map_shown
+
+
+@pytest.mark.parametrize("lowered", [True, False])
+@pytest.mark.parametrize(
+    ("landing", "moves"),
+    [
+        ("4", [ADVANCED]),
+        ("4", [ADVANCED, lambda s: s.set_advanced(False)]),
+        ("4", [BACK]),
+        ("4", [LINK]),
+        ("2", [NEXT]),
+        ("2", [NEXT, NEXT, ADVANCED]),
+        ("", [NEXT]),
+        ("", [ADVANCED]),
+    ],
+)
+def test_a_late_pass_does_not_undo_what_a_button_did(
+    state: WhatsAppMenuState,
+    address: dict[str, Any],
+    visit: Callable[..., None],
+    landing: str,
+    moves: list[Move],
+    lowered: bool,
+) -> None:
+    lands = {**STEP_4, "paso": landing} if landing else {}
+    state.advanced_open = False
+    _go(address, lands)
+    left = state.flow_move
+    visit(left)
+    state.restore_flow()  # the «atrás», its first pass
+    state.set_guided_greeting("Sin guardar")
+    for count, move in enumerate(moves):
+        if count:  # the address follows the buttons, the late pass does not
+            _go(address, {**STEP_4, "paso": str(state.guided_step)})
+        move(state)
+    there, ready = _at(state), state.flow_ready
+    _go(address, lands)
+    for opening in (left, ""):
+        if lowered:
+            visit(opening)
+        state.restore_flow()
+        assert (_at(state), state.flow_ready) == (there, ready)
+    assert state.dirty and state.guided.greeting == "Sin guardar"
+    # A real «atrás» right after, to where the buttons were pressed.
+    if state.guided_step != 1 and landing == "2":
+        visit(state.flow_move)
+        state.restore_flow()
+        assert _at(state) == (2, False, False)
+
+
+def test_advanced_opened_before_the_map_has_gone_back_stays(
+    state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None]
+) -> None:
+    state.advanced_open = False
+    _go(address, STEP_4)
+    state.guided_step = 4
+    state.open_map(ORIGIN_GUIDED)
+    _go(address, MAP)
+    left = state.flow_move
+    state.leave_map()  # «Listo, ir a publicar»: its «atrás» has not landed yet
+    state.set_advanced(True)
+    _go(address, STEP_4)
+    for opening in ("", left):
+        visit(opening)
+        state.restore_flow()
+        assert _at(state) == (4, True, False) and state.flow_ready
+
+
+@pytest.mark.parametrize("how", ["reload", "forward", "page", "menu", "number"])
+def test_what_a_button_did_does_not_outlive_it(
+    state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None], how: str
+) -> None:
+    state.advanced_open, state.guided_step = False, 4
+    _go(address, STEP_4)
+    state.set_advanced(True)
+    if how == "forward":
+        _go(address, MAP)
+        visit()
+        state.restore_flow()
+        assert state.map_shown
+        _go(address, STEP_4)
+    elif how == "page":
+        state._leave_page()
+    elif how == "number":
+        state._reset_number_scoped()
+    elif how == "menu":
+        state.menu = replace(state.menu, menu_id=str(uuid4()))
+        state._load_definition(None)
+    visit(document="other" if how == "reload" else "doc")
+    event = state.restore_flow()
+    if how == "menu":
+        assert event is not None and "open_menu" in str(event)
+    elif how != "number":
+        assert _at(state) == (4, False, False)
+    assert not state._just_moved
 
 
 def test_the_last_view_of_the_steps_is_remembered(
