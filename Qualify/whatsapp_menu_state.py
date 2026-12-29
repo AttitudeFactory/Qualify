@@ -219,6 +219,7 @@ from .whatsapp_menu_vm import (
     UNDO_STEP_STALE,
     UNDONE,
     UNDONE_HINT,
+    UNDONE_ON_MAP,
     AnswersVM,
     AnswerVM,
     CatalogRowVM,
@@ -1266,7 +1267,12 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         self._prune_suggestions()
         if self._stored == (self.editing_version_id, self._undo_last):
             self.dirty = False  # back to exactly what is saved
-        return rx.toast.info(UNDONE, description=UNDONE_HINT)
+        moved = (
+            self.map_shown
+            and not self.map_broken
+            and any(n.node_id.strip() in self._map_places for n in self.nodes)
+        )
+        return rx.toast.info(UNDONE_ON_MAP if moved else UNDONE, description=UNDONE_HINT)
 
     def _prune_suggestions(self) -> None:
         """A field that no longer holds its proposal loses the proposal's own «Deshacer»."""

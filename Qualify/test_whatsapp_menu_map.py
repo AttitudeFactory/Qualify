@@ -23,9 +23,18 @@ from .whatsapp_menu_map_state import (
     ORIGIN_GUIDED,
     ORIGIN_LIST,
     TIDIED,
+    UNTIDIED,
+    UNTIDY_FAILED,
+    UNTIDY_GONE,
 )
 from .whatsapp_menu_state import WhatsAppMenuState
-from .whatsapp_menu_vm import EMPTY_MENU, KIND_TEXT, UNDO_LABEL
+from .whatsapp_menu_vm import (
+    EMPTY_MENU,
+    KIND_TEXT,
+    UNDO_LABEL,
+    UNDONE,
+    UNDONE_ON_MAP,
+)
 
 STEP_4 = {"flujo": "menu", "paso": "4", "objeto": MENU_ID}
 MAP = {"flujo": "mapa", "paso": "1", "objeto": MENU_ID}
@@ -340,8 +349,9 @@ def _move(state: WhatsAppMenuState, moves: Any, turn: Any = 1, menu: str | None 
     return asyncio.run(WhatsAppMenuState.map_move.fn(state, moves, turn, menu))
 
 
-def _tidy(state: WhatsAppMenuState, turn: Any = 1) -> Any:
-    return asyncio.run(WhatsAppMenuState.map_tidy.fn(state, turn))
+def _tidy(state: WhatsAppMenuState, turn: Any = 1, menu: str | None = None) -> Any:
+    menu = state.menu.menu_id if menu is None else menu
+    return asyncio.run(WhatsAppMenuState.map_tidy.fn(state, turn, menu))
 
 
 def _untidy(state: WhatsAppMenuState, serial: int) -> Any:
@@ -363,7 +373,7 @@ def test_moving_steps_never_touches_the_menu(
     }
     _move(state, {first: [320, 60]}, 2)
     assert store.stored() == {first: (320, 60), second: (600, 90)}
-    assert _tidy(state) is not None and _untidy(state, 1) is None
+    assert _tidy(state) is not None and UNTIDIED in str(_untidy(state, 1))
     assert (state._form(), list(state.versions), state.menu, dict(state._valid_payload)) == before
     assert not state.dirty and not state.can_undo
     assert (state.map_picture, state.map_texts) == (drawn, texts)  # the layout did not run again
@@ -425,7 +435,8 @@ def test_a_session_that_was_lost_answers_the_move_and_says_it_was_not_stored(
     assert state.map_moves == {"at": {}, "answered": 2, "menu": ""}
     assert ORDER_FAILED in str(_tidy(state, 3)) and state.map_moves["answered"] == 3
     state._map_tidied = (1, menu, {first: (1, 1)})
-    assert ORDER_FAILED in str(_untidy(state, 1))
+    said = str(_untidy(state, 1))  # no menu to write to: nothing to try again
+    assert UNTIDY_GONE in said and UNDO_LABEL not in said
     assert store.stored() == {first: (300, 60)}
 
 
@@ -481,6 +492,47 @@ def test_undo_shows_the_place_another_tab_chose_meanwhile(
     assert _untidy(state, 1) is None
     assert store.stored() == {first: (900, 60), second: (600, 90)}
     assert state.map_moves["at"] == {first: [900, 60], second: [600, 90]}
+
+
+def test_tidying_another_menu_than_the_one_on_screen_is_refused(
+    state: WhatsAppMenuState, store: MemoryMenuRepository
+) -> None:
+    first = _ids(state)[0]
+    _move(state, {first: [300, 60]})
+    assert ORDER_FAILED in str(_tidy(state, 2, str(uuid4())))
+    assert store.stored() == {first: (300, 60)} and state.map_moves["answered"] == 2
+
+
+def test_a_failed_untidy_can_be_tried_again(
+    state: WhatsAppMenuState, store: MemoryMenuRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _ids(state)[0]
+    _move(state, {first: [300, 60]})
+    _tidy(state, 2)
+
+    def broken(**_: Any) -> None:
+        raise SQLAlchemyError("down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "restore_step_positions", broken)
+        said = str(_untidy(state, 1))
+    assert UNTIDY_FAILED in said and UNDO_LABEL in said and "map_untidy" in said
+    assert UNTIDIED in str(_untidy(state, 1))
+    assert store.stored() == {first: (300, 60)}
+
+
+def test_undoing_the_menu_says_the_steps_stay_only_on_a_map_with_moved_steps(
+    state: WhatsAppMenuState, store: MemoryMenuRepository
+) -> None:
+    def undone() -> str:
+        state.remove_node(1)
+        return str(state.undo_change(0))
+
+    assert UNDONE in undone()
+    _move(state, {_ids(state)[0]: [300, 60]})
+    assert UNDONE_ON_MAP in undone()
+    state.leave_map(True)
+    assert UNDONE in undone()
 
 
 def test_a_menu_read_before_a_move_does_not_take_it_back(

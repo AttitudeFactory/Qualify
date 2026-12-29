@@ -51,7 +51,10 @@ ORDER_FAILED: Final = (
     "No pudimos guardar el orden del mapa. Tu menú no cambió. Vuelve a intentarlo en un momento."
 )
 TIDIED: Final = "Ordenamos tu mapa. Tu menú no cambió."
-_TIDY_UNDO_MS: Final = 6000
+UNTIDIED: Final = "Los pasos volvieron a donde los tenías. Tu menú no cambió."
+UNTIDY_GONE: Final = "No pudimos devolver los pasos a su lugar. Tu menú no cambió."
+UNTIDY_FAILED: Final = UNTIDY_GONE + " Toca «Deshacer» para intentarlo de nuevo."
+_TIDY_UNDO_MS: Final = 15000
 _STORE_ERRORS: Final = (SQLAlchemyError, MenuNotFound, InvalidStepPositions)
 
 
@@ -336,12 +339,12 @@ class MenuMapView(rx.State, mixin=True):
         return None
 
     @rx.event
-    async def map_tidy(self, turn: int) -> Any:
+    async def map_tidy(self, turn: int, menu_id: str) -> Any:
         """«Ordenar automáticamente». `turn` is numbered with the moves, and always answered."""
         turn = turn if type(turn) is int else 0
         store = await self._map_store() if self.map_shown else None
         before: dict[str, tuple[int, int]] | None = None
-        if store:
+        if store and menu_id == self.menu.menu_id:
             try:
                 before = await asyncio.to_thread(clear_step_positions, *store)
             except _STORE_ERRORS as exc:
@@ -366,18 +369,24 @@ class MenuMapView(rx.State, mixin=True):
         _serial, menu_id, before = self._map_tidied
         store = await self._map_store()
         if store is None:
-            return rx.toast.error(ORDER_FAILED)
+            return rx.toast.error(UNTIDY_GONE)
         try:
             stored = await asyncio.to_thread(
                 restore_step_positions, *store[:2], UUID(menu_id), before
             )
         except _STORE_ERRORS as exc:
             logger.error("whatsapp menu step positions failed: %s", type(exc).__name__)
-            return rx.toast.error(ORDER_FAILED)
+            if isinstance(exc, MenuNotFound):
+                return rx.toast.error(UNTIDY_GONE)
+            undo = {"label": UNDO_LABEL, "on_click": type(self).map_untidy(serial)}
+            return rx.toast.error(UNTIDY_FAILED, duration=_TIDY_UNDO_MS, action=undo)
         if menu_id == self.menu.menu_id:  # or another menu was opened since
             self._places_stored(stored)
             if self.map_shown:
                 self._send_places()
+        # A step placed since keeps its newer place: then not all of them went back.
+        if before and all(stored.get(step) == place for step, place in before.items()):
+            return rx.toast.info(UNTIDIED)
         return None
 
     @rx.event

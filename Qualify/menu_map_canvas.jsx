@@ -60,6 +60,7 @@ const CTRL = ["Meta", "Control"];
 const PUSH = 20; // what Shift and an arrow move a step
 const MOVING = "Moviendo";
 const NO_ROOM = "Aquí no cabe";
+const KEYS_HINT = ". Suelta Mayús para dejarlo ahí o presiona Escape para devolverlo.";
 const MOVE_KEYS = "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight";
 
 const KINDS = {
@@ -558,7 +559,8 @@ function MenuMapView({
 
   const raise = (id, place, keys = false) => {
     const stuck = !fits(automatic, kept, id, place);
-    if (!lift) say(`Moviendo «${texts[id].title}»${stuck ? `. ${NO_ROOM}` : ""}`);
+    const hint = stuck ? `. ${NO_ROOM}` : keys ? KEYS_HINT : "";
+    if (!lift) say(`Moviendo «${texts[id].title}»${hint}`);
     else if (stuck !== lift.stuck) say(stuck ? NO_ROOM : "Aquí sí cabe");
     setLift({ id, ...place, stuck, keys });
   };
@@ -596,7 +598,7 @@ function MenuMapView({
   const letGo = () => lift?.keys && drop(lift.id, inLane(lift.x, lift.y));
   const tidy = () => {
     tidying.current = nextTurn();
-    onTidy?.(tidying.current);
+    onTidy?.(tidying.current, moves?.menu ?? "");
   };
   // The button leaves with the last moved step: the focus it had goes to the map.
   useEffect(() => {

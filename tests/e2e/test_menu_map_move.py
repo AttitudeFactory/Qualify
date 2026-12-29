@@ -173,7 +173,9 @@ def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
         page.keyboard.down("Shift")
         for _ in range(2):
             page.keyboard.press("ArrowRight")
-        expect(said).to_have_text(re.compile("^Moviendo «"))
+        expect(said).to_have_text(
+            re.compile("^Moviendo «.+». Suelta Mayús para dejarlo ahí o presiona Escape")
+        )
         page.keyboard.up("Shift")
 
     sent, _got = socket.of(page, push)

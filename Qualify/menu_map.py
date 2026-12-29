@@ -37,8 +37,8 @@ class MenuMap(rx.Component):
     on_entry: rx.EventHandler[passthrough_event_spec(str)]  # an entry key
     #: On release: {step id: [x, y]} of all that moved, the number of the message and `moves.menu`.
     on_move: rx.EventHandler[passthrough_event_spec(dict[str, Any], int, str)]
-    #: «Ordenar automáticamente»: its number, counted with those of `on_move`.
-    on_tidy: rx.EventHandler[passthrough_event_spec(int)]
+    #: «Ordenar automáticamente»: its number, counted with those of `on_move`, and `moves.menu`.
+    on_tidy: rx.EventHandler[passthrough_event_spec(int, str)]
     on_fail: rx.EventHandler[rx.event.no_args_event_spec]  # its notice is on screen
     on_ready: rx.EventHandler[rx.event.no_args_event_spec]  # drawn after a failure
     on_narrow: rx.EventHandler[rx.event.no_args_event_spec]  # under `lg`: it is not drawn

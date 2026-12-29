@@ -1971,6 +1971,8 @@ def remove_confirm_text(label: str) -> str:
 #: m-25434821: «Deshacer» of the editor (the button and Ctrl/Cmd+Z).
 UNDO_LABEL: Final = "Deshacer"
 UNDONE: Final = "Deshicimos tu último cambio."
+#: With moved steps on the map in view: their places are not part of what was undone.
+UNDONE_ON_MAP: Final = "Deshicimos tu último cambio del menú. Los pasos siguen donde los dejaste."
 UNDONE_HINT: Final = "Tus clientes no ven los cambios hasta que publiques."
 UNDO_STALE: Final = (
     "No la devolvimos a su lugar porque ya hiciste otro cambio después. Si quieres, muévela "
