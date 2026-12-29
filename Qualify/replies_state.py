@@ -439,7 +439,8 @@ class RepliesState(rx.State):
             async with self:
                 self.busy_draft_id = ""
                 self.action_error = gone.message
-                if decision == "edited":  # the editor opens again with the owner's words
+                # the editor opens again with the owner's words, unless another one is open
+                if decision == "edited" and not self.editing_draft_id:
                     self.editing_draft_id, self.edit_text = draft_id, final_text or ""
             # Also a toast: the callout sits above the list, maybe far from this card.
             yield rx.toast.error(gone.message, duration=_RESULT_TOAST_DURATION_MS)

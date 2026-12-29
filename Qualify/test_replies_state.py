@@ -603,3 +603,25 @@ async def test_a_refused_decision_sends_nothing_and_keeps_the_edit_open(
     assert state.action_error == NotAMember.message
     assert state.busy_draft_id == ""
     assert len(events) == 1 and NotAMember.message in str(events[0])
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("resolved")
+async def test_a_refused_decision_leaves_another_open_editor_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = RepliesState()
+    other = str(uuid4())
+
+    def refuse(**_: Any) -> None:
+        state.start_edit(other, "Lo que escribe ahora")
+        raise NotAMember()
+
+    monkeypatch.setattr(replies_state_module, "decide_draft", refuse)
+    state.drafts = [_draft_vm(needs_review=False)]
+    state.start_edit(_DRAFT, "Mi respuesta")
+
+    await _collect(RepliesState.save_and_send.fn(state, _DRAFT))
+
+    assert state.editing_draft_id == other and state.edit_text == "Lo que escribe ahora"
+    assert state.busy_draft_id == ""

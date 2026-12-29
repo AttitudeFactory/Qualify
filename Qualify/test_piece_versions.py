@@ -155,10 +155,10 @@ async def test_approve_sends_the_selected_variant_and_version_together(monkeypat
     async def ready(self, *_):
         return True, ""
 
-    async def session_login(self):
-        return str(tenant), str(user)
+    async def approval_login(self):
+        return None, str(user)
 
-    monkeypatch.setattr(CreativeState, "_session_login", session_login)
+    monkeypatch.setattr(CreativeState, "_approval_login", approval_login)
     sent = []
 
     def approve(*args):
@@ -218,13 +218,13 @@ async def test_using_a_saved_version_while_the_final_is_made_says_why(monkeypatc
     async def ready(self, *_):
         return True, ""
 
-    async def session_login(self):
-        return str(tenant), str(user)
+    async def approval_login(self):
+        return None, str(user)
 
     def refuse(*_args):
         raise VersionRefused(POST_FINAL_IN_FLIGHT_TEXT)
 
-    monkeypatch.setattr(CreativeState, "_session_login", session_login)
+    monkeypatch.setattr(CreativeState, "_approval_login", approval_login)
 
     monkeypatch.setattr(CreativeState, "_session_ids", ids)
     monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: draft)
