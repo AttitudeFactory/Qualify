@@ -206,6 +206,7 @@ async def _confirm(rows, *, schedule, apply_campaign, mode=MODE_ASSIGN):
         event_id="",
         view_tz="UTC",
         goals=(),
+        login=str(USER),
         schedule=schedule,
         reschedule=lambda *a: None,
         apply_campaign=apply_campaign,

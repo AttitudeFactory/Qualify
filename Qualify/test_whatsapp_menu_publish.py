@@ -13,6 +13,8 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
+from qualify_api.auth import NotAMember
+from qualify_api.tenancy.acting import current_acting_login
 from qualify_api.whatsapp.menus import MenuNotFound, MenuVersionConflict
 from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
 from sqlalchemy.exc import SQLAlchemyError
@@ -41,6 +43,7 @@ TENANT = uuid4()
 CONNECTION = str(uuid4())
 MENU_ID = str(uuid4())
 V1, V2 = str(uuid4()), str(uuid4())
+LOGIN = uuid4()
 
 
 class _Proxy:
@@ -101,11 +104,15 @@ def _state(monkeypatch: pytest.MonkeyPatch) -> WhatsAppMenuState:
     async def session(self: object) -> tuple[str, UUID | None, str]:
         return str(TENANT), TENANT, "duena@example.com"
 
+    async def login(self: object) -> str:
+        return str(LOGIN)
+
     async def connection_id(self: object) -> str:
         return CONNECTION
 
     monkeypatch.setattr(WhatsAppMenuState, "_session", session)
     monkeypatch.setattr(WhatsAppMenuState, "_connection_id", connection_id)
+    monkeypatch.setattr(WhatsAppMenuState, "_login", login)
     monkeypatch.setattr(module, "user_id_for", lambda *a: None)
     state = WhatsAppMenuState()
     state._scope = {"phone_row_id": str(uuid4()), "brand_id": "", "brand_name": "Bianki"}
@@ -699,3 +706,31 @@ async def test_quedarme_con_lo_mio_that_cannot_write_keeps_the_draft(
 
     assert state.banner == banner
     assert state.welcome == "Lo mío" and state.dirty and not state.saving
+
+
+# --- m-25435800: publishing runs with the session's login marked as acting ----------
+
+
+@pytest.mark.parametrize("left", [False, True])
+async def test_publicar_marks_the_login_and_shows_the_refusal(
+    monkeypatch: pytest.MonkeyPatch, left: bool
+) -> None:
+    state = _state(monkeypatch)
+    acting: list[UUID | None] = []
+
+    async def refuse(*_: object, **__: object) -> None:
+        acting.append(current_acting_login())
+        if left:
+            state._editor_mark += 1  # another menu took the editor meanwhile
+        raise NotAMember()
+
+    monkeypatch.setattr(module, "publish_version", refuse)
+    events = await _run(WhatsAppMenuState.publish_current, state)
+
+    assert acting == [LOGIN]
+    assert not state.publishing and not state.saving and not state.just_published
+    if left:
+        assert len(events) == 1 and NotAMember.message in str(events[0])
+    else:
+        assert events == []
+        assert state.banner == NotAMember.message and state.banner_tone == "error"
