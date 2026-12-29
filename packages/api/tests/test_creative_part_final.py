@@ -19,8 +19,14 @@ from qualify_creative.schemas import ContentBrief, PartRef
 from qualify_creative.video.join import JoinClip, JoinError, concat_segments, encode_segment
 from qualify_creative.video.join_child import join_in_child, segment_in_child
 
-from qualify_api.creative import part_final
-from qualify_api.creative.draft_mode import FINAL_USAGE_DUE, draft_pending
+from qualify_api.creative import part_final, part_join
+from qualify_api.creative.draft_mode import (
+    FINAL_USAGE_DUE,
+    draft_expired,
+    draft_expires_at,
+    draft_pending,
+    draft_summary,
+)
 from qualify_api.creative.fsm import (
     APPROVED,
     GENERATED,
@@ -952,3 +958,45 @@ def test_a_child_stopped_by_sigterm_is_not_lost_to_its_part() -> None:
     with pytest.raises(JoinError):
         join_final(Store(_raw_files(*parts)), joins, TENANT, PARENT, segmenter=segmenter)
     assert joins.losses == 0
+
+
+_OLD = 8 * 86_400
+
+
+def _join_block(**changes: Any) -> dict[str, Any]:
+    return {
+        "finish": "join",
+        "status": "failed",
+        "approved_fingerprint": "seen",
+        "created_at": time.time() - _OLD,
+        **changes,
+    }
+
+
+def test_the_join_of_an_approved_video_does_not_expire() -> None:
+    """m-25434911: after 7 days it still says why it failed and offers to try again."""
+    params = [{"draft": _join_block(error="no")}]
+    assert draft_summary(params, approved=True)[0] == "failed"
+    assert not draft_expired(params[0]["draft"]) and draft_expires_at(params) is None
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        _join_block(approved_fingerprint=None),  # not approved
+        _join_block(finish="upscale"),  # a part without its final
+    ],
+)
+def test_an_unapproved_video_and_a_part_without_its_final_still_expire(
+    block: dict[str, Any],
+) -> None:
+    assert draft_expired(block)
+    assert draft_summary([{"draft": block}], approved=True)[0] == "expired"
+
+
+def test_a_joins_date_ignores_the_parts_whose_final_is_kept() -> None:
+    old, new = time.time() - _OLD, time.time()
+    kept = _final(1, created_at=old)
+    assert part_join._oldest_created_at([kept, _part(2, created_at=new)]) == new
+    assert part_join._oldest_created_at([kept]) is None
+    assert part_join._oldest_created_at([_part(1, created_at=old), kept]) == old

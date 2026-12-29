@@ -483,6 +483,8 @@ esperando una parte que aún no está, fallida con salida para el dueño, o sin 
   `join_parts_changed`. Al tocar «Intentar de nuevo», el video vuelve a revisión, las partes se unen
   otra vez y se aprueba de nuevo. No se cobra lo ya cobrado. Si el video está programado, primero
   hay que sacarlo del calendario.
+- **Plazo:** la unión de un video aprobado no vence a los 7 días (cada parte responde por la suya, y
+  una con su 1080p guardado ya no vence). Sin aprobar, o con una parte sin versión final, sí.
 - **Atascados:** el `creative-worker` vuelve a abrir cada minuto las uniones que quedaron sin nada
   que las mueva (`idle_joins.reopen_idle_joins`), tres veces como máximo; después quedan fallidas.
   «Intentar de nuevo» reinicia la cuenta.

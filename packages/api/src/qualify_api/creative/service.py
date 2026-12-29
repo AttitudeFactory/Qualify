@@ -6464,8 +6464,12 @@ class ContentService:
                     {"s": apply_transition(status, DraftTrigger.PART_CHANGED), "p": parent_id},
                 )
                 # no fingerprint: joined again even if today's trims give the old one
+                # no longer approved: the row that stays until the join is made again must
+                # not read as an approved one, nor keep the date it was built with
                 self._repo.set_video_draft(
-                    tenant_id=tenant_id, asset_id=asset_id, changes={"fingerprint": None}
+                    tenant_id=tenant_id,
+                    asset_id=asset_id,
+                    changes={"fingerprint": None, "approved_fingerprint": None, "created_at": None},
                 )
                 open_parent_join(session, parent_id)
         except PartVideoScheduled as exc:

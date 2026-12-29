@@ -97,13 +97,14 @@ def _reopen(tenant_id: UUID, parent_id: UUID) -> int:
     if snapshot is None or not parts_done(snapshot):
         return 0  # a part on its way reopens the join itself when it ends
     with tenant_unit_of_work(tenant_id) as session:
-        # the locks in `save_final`'s order: run, parent, join row
+        # the locks in `save_final`'s order: run, parent, join row. A tap on «Intentar de
+        # nuevo» takes the parent first: a busy parent is skipped, never waited for
         if _run_has_work(session, parent_id):
             return 0
         parent = session.execute(
             text(f"""
             SELECT status, active_version_id FROM content_drafts
-            WHERE id = :p AND {TOP_LEVEL_PIECE} FOR UPDATE
+            WHERE id = :p AND {TOP_LEVEL_PIECE} FOR UPDATE SKIP LOCKED
         """),
             {"p": parent_id},
         ).first()

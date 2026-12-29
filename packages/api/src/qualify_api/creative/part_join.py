@@ -60,7 +60,13 @@ from qualify_shared.db.session import tenant_session, tenant_unit_of_work
 from sqlalchemy import text
 
 from qualify_api.creative.contact_sheet import CONTACT_SHEET_PARAMS_KEY, keep_contact_sheet
-from qualify_api.creative.draft_mode import DRAFT_FAILED, DRAFT_READY, draft_expired, draft_state
+from qualify_api.creative.draft_mode import (
+    DRAFT_FAILED,
+    DRAFT_READY,
+    draft_expired,
+    draft_state,
+    kept_raw_final,
+)
 from qualify_api.creative.fsm import APPROVED, GENERATED
 from qualify_api.creative.media import JPEG, MP4, MediaWrite, owned_by
 from qualify_api.creative.part_extend import extend_offset
@@ -594,10 +600,12 @@ def _read_logo(store: Any, tenant_id: UUID, key: str | None) -> bytes | None:
 
 def _oldest_created_at(parts: Sequence[PartPreview]) -> float | None:
     """The oldest part's vista previa date (Unix seconds): the whole video's deadline
-    starts there (design §3.2, «el plazo del padre es el de su parte más vieja»)."""
+    starts there (design §3.2, «el plazo del padre es el de su parte más vieja»).
+    m-25434911: a part whose paid 1080p is kept has no deadline any more."""
+    blocks = [draft_state(p.params) or {} for p in parts]
     dates = [
         value
-        for value in (_number((draft_state(p.params) or {}).get("created_at")) for p in parts)
+        for value in (_number(b.get("created_at")) for b in blocks if kept_raw_final(b) is None)
         if value is not None
     ]
     return min(dates) if dates else None

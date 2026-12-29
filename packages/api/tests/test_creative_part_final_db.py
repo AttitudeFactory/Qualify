@@ -1368,3 +1368,117 @@ def test_the_workers_night_pass_reopens_idle_joins_db(
     monkeypatch.setattr(idle_joins, "reopen_idle_joins", broken)
     _night_preparation(lambda: seen.append("prepared"), (tenant,))()
     assert seen == ["prepared", "prepared"]
+
+
+def _age(tenant: UUID, drafts: list[UUID], days: int = 8) -> None:
+    """Every vista previa of `drafts` (and a join's copied date) was made `days` ago."""
+    made = time.time() - days * 86_400
+    with tenant_session(tenant) as session:
+        for draft in drafts:
+            session.execute(
+                text("""
+                UPDATE image_assets
+                SET params = jsonb_set(params, '{draft,created_at}', to_jsonb(CAST(:at AS float8)))
+                WHERE draft_id = :d AND params->'draft'->'created_at' IS NOT NULL
+            """),
+                {"d": draft, "at": made},
+            )
+
+
+def _screens(tenant: UUID, parent: UUID, user: UUID) -> tuple[Any, Any]:
+    """What the piece's page and «Tu semana» read about the video."""
+    from Qualify.creative_provider import draft_detail
+    from Qualify.final_review_provider import load_final_panel
+
+    with admin_session() as session:  # who may order a final: the business's owner
+        if not session.scalar(
+            text("SELECT 1 FROM tenant_members WHERE user_id = :u"), {"u": user}
+        ):
+            session.add(TenantMember(tenant_id=tenant, user_id=user, role="owner"))
+    page = draft_detail(tenant, parent).video_draft
+    return page, load_final_panel(tenant, parent, user)[0]
+
+
+def _offered_and_not_expired(tenant: UUID, parent: UUID, user: UUID) -> None:
+    page, panel = _screens(tenant, parent, user)
+    assert page.can_retry and panel.can_retry
+    assert "venció" not in f"{page.note} {panel.note}".lower()
+
+
+def test_case_b_more_than_seven_days_later_is_offered_joined_and_approved_db(world) -> None:  # noqa: ANN001
+    from Qualify.final_review_vm import REJOINING_TEXT
+
+    service, _, media, tenant, brand, user, parent, ids = world
+    _fail_for_changed_parts(world)
+    _age(tenant, [parent, *ids])
+    left, paid, charges = _seconds_left(brand, tenant), list(media.finals), _charges(tenant, ids)
+    _offered_and_not_expired(tenant, parent, user)
+
+    service.retry_final(tenant_id=tenant, draft_id=parent)
+    page, panel = _screens(tenant, parent, user)
+    assert panel.other_version_pending == REJOINING_TEXT and panel.note == REJOINING_TEXT
+    assert "venció" not in page.note.lower()
+    _worker_pass(service, tenant)  # joined again
+    assert _join_row(tenant, parent).params["draft"]["status"] == "join_preview"
+    _approve(world)
+    _worker_pass(service, tenant)
+    assert _join_row(tenant, parent).params["draft"]["status"] == "final_ready"
+    assert media.finals == paid and _charges(tenant, ids) == charges
+    assert _seconds_left(brand, tenant) == left
+
+
+def test_case_a_more_than_seven_days_later_is_joined_again_db(
+    world,
+    monkeypatch: pytest.MonkeyPatch,  # noqa: ANN001
+) -> None:
+    service, _, media, tenant, brand, user, parent, ids = world
+    _approve(world)
+    _worker_pass(service, tenant)  # the parts' finals
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("""
+            UPDATE image_assets
+            SET params = jsonb_set(params, '{draft,status}', '"failed"')
+            WHERE draft_id = :p AND params->'draft'->>'finish' = 'join'
+        """),
+            {"p": parent},
+        )
+    _age(tenant, [parent, *ids])
+    left, paid, charges = _seconds_left(brand, tenant), list(media.finals), _charges(tenant, ids)
+    _offered_and_not_expired(tenant, parent, user)
+
+    service.retry_final(tenant_id=tenant, draft_id=parent)
+    assert _join_row(tenant, parent).params["draft"]["status"] == JOIN_FINAL_PENDING
+    _worker_pass(service, tenant)
+    assert _join_row(tenant, parent).params["draft"]["status"] == "final_ready"
+    assert media.finals == paid and _charges(tenant, ids) == charges
+    assert _seconds_left(brand, tenant) == left
+
+
+def test_the_three_reopens_more_than_seven_days_later_leave_a_way_out_db(world) -> None:  # noqa: ANN001
+    service, _, media, tenant, brand, user, parent, ids = world
+    _approve(world)
+    _worker_pass(service, tenant)
+    _age(tenant, [parent, *ids])
+    for _ in range(MAX_REOPENS + 1):
+        _leave_idle(tenant, parent)
+        reopen_idle_joins((tenant,))
+    left, paid = _seconds_left(brand, tenant), list(media.finals)
+    _offered_and_not_expired(tenant, parent, user)
+    service.retry_final(tenant_id=tenant, draft_id=parent)
+    _worker_pass(service, tenant)
+    assert _join_row(tenant, parent).params["draft"]["status"] == "final_ready"
+    assert media.finals == paid and _seconds_left(brand, tenant) == left
+
+
+def test_a_reopen_skips_a_video_somebody_holds_db(world) -> None:  # noqa: ANN001
+    service, _, _, tenant, _, _, parent, _ = world
+    _approve(world)
+    _worker_pass(service, tenant)
+    _leave_idle(tenant, parent)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("SELECT id FROM content_drafts WHERE id = :p FOR UPDATE"), {"p": parent}
+        )
+        assert reopen_idle_joins((tenant,)) == 0  # not waited for, so it cannot deadlock
+    assert reopen_idle_joins((tenant,)) == 1
