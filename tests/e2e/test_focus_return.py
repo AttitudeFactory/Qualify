@@ -229,7 +229,7 @@ def test_a_discarded_card_hands_the_focus_to_the_next(chats_page, app_server: st
         expect(discard).to_have_count(left, timeout=20_000)
         if left:
             _wait_focus(page, discard.first, "one card left")
-    page.wait_for_timeout(1_500)
+    page.wait_for_timeout(3_000)  # the heading waits for a list being drawn again
     where = page.evaluate(_WHERE)
     assert re.match(r"H[1-4] |BUTTON |A ", where), where
     assert page.evaluate("() => !!document.activeElement.closest('main')"), where

@@ -50,7 +50,7 @@ if (!window.__qWindowFocus) (function () {
   var used = [];      // the last controls used, newest at the end
   var open = [];      // windows on screen: {el, from}
   var closed = new WeakMap();  // window that left -> the control that opened it
-  var task = null;    // the focus we owe: {rec, path, until, given}
+  var task = null;    // the focus we owe: {rec, path, until, wait, given, gone}
   var chat = null;    // the chat asked for: {id, from, until}
   var timer = 0;
   var keys = false;   // the last thing used was the keyboard
@@ -152,6 +152,11 @@ if (!window.__qWindowFocus) (function () {
     if (!ready(el)) {
       if (!now && shown(el) && Date.now() < task.wait) return;
       el = near(rec);
+      // A list that is being drawn again has no items for a moment: the heading waits.
+      if (el && !now && !el.matches(CONTROLS)) {
+        task.gone = task.gone || Date.now();
+        if (Date.now() - task.gone < 1500) return;
+      }
     }
     // A field would open the keyboard of a phone.
     if (!el || (el.matches(FIELDS) && window.matchMedia('(pointer: coarse)').matches)) {
