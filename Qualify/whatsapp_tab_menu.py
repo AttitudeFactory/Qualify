@@ -381,7 +381,9 @@ def _hint(text: str) -> rx.Component:
     return rx.text(text, size="1", color=T.TEXT_MUTED)
 
 
-def _section_title(title: str, *extra: rx.Component, heading_id: str = "") -> rx.Component:
+def _section_title(
+    title: str, *extra: rx.Component, heading_id: str = "", wrap: str = "nowrap"
+) -> rx.Component:
     ids = {"id": heading_id, "tab_index": -1} if heading_id else {}
     return rx.hstack(
         rx.heading(title, size="3", as_="h2", **ids),
@@ -389,6 +391,7 @@ def _section_title(title: str, *extra: rx.Component, heading_id: str = "") -> rx
         *extra,
         width="100%",
         align="center",
+        wrap=wrap,
     )
 
 
@@ -2117,7 +2120,7 @@ def _undo_button() -> rx.Component:
         on_click=S.undo_change(0),
         disabled=~S.can_undo,
         variant="soft",
-        size="3",
+        size="1",
         min_height=TARGET_MIN,
         **T.tone_scheme("neutral"),
     )
@@ -2126,7 +2129,8 @@ def _undo_button() -> rx.Component:
 def _steps_card() -> rx.Component:
     return card(
         rx.vstack(
-            _section_title("Pasos", _undo_button(), _add_step_menu()),
+            # Two buttons do not fit beside the title on a phone: they go below, together.
+            _section_title("Pasos", rx.hstack(_undo_button(), _add_step_menu()), wrap="wrap"),
             rx.text(
                 "Cada paso es un mensaje: texto, botones, una lista, el catálogo, el resumen "
                 "del pedido, una pregunta, un formulario de pedido o pasar a una persona. "
