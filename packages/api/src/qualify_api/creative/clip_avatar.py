@@ -1125,6 +1125,24 @@ def block_windows(lengths: Sequence[float], blocks: Iterable[int]) -> list[tuple
     return [(starts[i], starts[i + 1]) for i in sorted(set(blocks)) if 0 <= i < len(lengths)]
 
 
+def joined_block_windows(
+    segments: Sequence[SourceSegment], blocks: Iterable[int]
+) -> list[tuple[float, float]]:
+    """m-25389196: `block_windows` on the joined video, where texts and effects are drawn:
+    each stretch starts where the one before ends, minus what their join overlaps (the
+    reference tracks' count, `ai_parts._join_overlaps_s`). Only cuts: the same numbers as
+    `block_windows`. Saving, «Crear» and the assembly all decide with this. Pure."""
+    from qualify_api.creative.video_pipeline.ai_parts import _join_overlaps_s  # noqa: PLC0415
+
+    windows: list[tuple[float, float]] = []
+    clock = 0.0
+    for segment, overlap in zip(segments, _join_overlaps_s(segments), strict=True):
+        start = max(0.0, clock - overlap)
+        clock = start + segment.output_seconds
+        windows.append((start, clock))
+    return [windows[i] for i in sorted(set(blocks)) if 0 <= i < len(windows)]
+
+
 def avatar_effect_problems(
     effects: Sequence[Any], windows: Sequence[tuple[float, float]]
 ) -> tuple[int, ...]:
@@ -2157,12 +2175,8 @@ class ClipAvatarService:
         # on the timeline the owner sees (each avatar at its estimate)
         refuse_avatar_effects(
             media.effects,
-            block_windows(
-                [
-                    segment.output_seconds if segment is not None else entry.seconds_estimate
-                    for segment, entry in timeline
-                    if segment is not None or entry is not None
-                ],
+            joined_block_windows(
+                virtual_brief(brief, plan, tenant_id).media.segments,
                 [index for index, (_, entry) in enumerate(timeline) if entry is not None],
             ),
         )
@@ -2723,14 +2737,7 @@ class ClipAvatarService:
         blocks = [index for index, (_, entry) in enumerate(timeline) if entry is not None]
         refuse_avatar_effects(
             brief.media.effects,
-            block_windows(
-                [
-                    segment.output_seconds if segment is not None else entry.seconds_estimate
-                    for segment, entry in timeline
-                    if segment is not None or entry is not None
-                ],
-                blocks,
-            ),
+            joined_block_windows(virtual_brief(brief, plan, tenant_id).media.segments, blocks),
         )
         refuse_unbuilt_recipe(virtual_brief(brief, plan, tenant_id), tenant_id=tenant_id)
 
@@ -2901,9 +2908,7 @@ class ClipAvatarService:
             ],
         )
         placed = {position} | {stretch.index for stretch in block_stretches(segments, sources)}
-        refuse_avatar_effects(
-            brief.media.effects, block_windows([s.output_seconds for s in segments], placed)
-        )
+        refuse_avatar_effects(brief.media.effects, joined_block_windows(segments, placed))
         fresh = ContentBrief.model_validate(
             {
                 **brief.model_dump(),
@@ -3116,6 +3121,7 @@ __all__ = [
     "RECREATE_FROM_EDITOR_TEXT",
     "avatar_effect_problems",
     "block_windows",
+    "joined_block_windows",
     "owner_deadline",
     "refuse_avatar_effects",
     "AvatarQuota",

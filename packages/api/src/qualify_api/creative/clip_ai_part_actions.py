@@ -112,6 +112,7 @@ from qualify_api.creative.clip_avatar import (
     ClipRow,
     block_stretches,
     is_generated_file,
+    joined_block_windows,
     refuse_avatar_effects,
     stretch_problem,
     with_owner_rebuild,
@@ -1203,10 +1204,6 @@ class ClipAiPartActions(ClipAiPartsService):
         keys = [
             s.key for s in segments if s.kind == "video" and is_generated_file(tenant_id, s.key)
         ]
-        from qualify_creative.video.speed import SPEED_FPS  # noqa: PLC0415
-
-        from qualify_api.creative.video_pipeline.recipe import transition_frames  # noqa: PLC0415
-
         sped = any(s.speed != 1.0 and s.key in keys for s in segments)
         if not keys or not (fresh.media.effects or sped):
             return
@@ -1216,16 +1213,9 @@ class ClipAiPartActions(ClipAiPartsService):
             problem = stretch_problem(stretch, clip_id)
             if problem is not None:
                 raise ClipAiPartsRefused(*problem, block=stretch.index)
-        # the effects are timed on the joined video: each block starts where the one before
-        # ends, minus the frames their join overlaps
-        windows: list[tuple[float, float]] = []
-        clock = 0.0
-        for at, segment in enumerate(segments):
-            overlap = 0 if at == 0 else transition_frames(segment.transition_in, rate=SPEED_FPS)
-            start = max(0.0, clock - overlap / SPEED_FPS)
-            clock = start + segment.output_seconds
-            windows.append((start, clock))
-        refuse_avatar_effects(fresh.media.effects, [windows[b.index] for b in blocks])
+        refuse_avatar_effects(
+            fresh.media.effects, joined_block_windows(segments, [b.index for b in blocks])
+        )
 
     def _refuse_missing_files(self, tenant_id: UUID, segments: Sequence[SourceSegment]) -> None:
         """m-25389196: every file the new recipe plays is still there. «Gone» (which ones,

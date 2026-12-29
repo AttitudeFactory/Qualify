@@ -114,8 +114,8 @@ from qualify_api.creative.clip_avatar import (
     ClipAvatarService,
     _mapper,
     _ordered,
-    block_windows,
     check_avatar_daily_cap,
+    joined_block_windows,
     plan_seconds,
     refuse_avatar_effects,
     script_seconds,
@@ -2462,12 +2462,8 @@ class ClipAiPartsService(ClipAvatarService):
             # «Textos sí, efectos no» over an avatar, on the timeline the owner sees
             refuse_avatar_effects(
                 media.effects,
-                block_windows(
-                    [
-                        segment.output_seconds if segment is not None else entry.seconds_estimate
-                        for segment, entry in timeline
-                        if segment is not None or entry is not None
-                    ],
+                joined_block_windows(
+                    avatar_virtual_brief(brief, plan, tenant_id).media.segments,
                     [i for i, (_, entry) in enumerate(timeline) if entry is not None],
                 ),
             )

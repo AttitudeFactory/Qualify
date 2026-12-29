@@ -18,7 +18,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from qualify_creative.schemas import EffectUse, SourceSegment
+from qualify_creative.schemas import ContentBrief, EffectUse, SourceSegment
 from qualify_shared.objects.gate import ObjectGate
 from qualify_shared.objects.memory import MemoryObjectStore
 
@@ -28,6 +28,7 @@ from qualify_api.creative import clip_avatar as ca
 from qualify_api.creative.clip_final import ChildFinal, final_brief
 from qualify_api.creative.fsm import DRAFTING, GENERATED
 from qualify_api.creative.media import LocalMediaStore, R2ReadingMediaStore
+from qualify_api.creative.video_pipeline import local
 from qualify_api.creative.video_pipeline.ai_parts import CLIP_AI_PARTS_SWITCH
 from qualify_api.creative.video_pipeline.recipe import CLIP_BLOCK_TRANSITIONS_SWITCH
 
@@ -489,25 +490,90 @@ def test_a_sped_up_avatar_is_refused() -> None:
     assert snap.same(m.world)
 
 
-@pytest.mark.parametrize("on_the_avatar", [True, False], ids=["on-it", "past-it"])
-def test_the_avatar_is_where_its_join_leaves_it(
-    monkeypatch: pytest.MonkeyPatch, on_the_avatar: bool
+def test_without_joins_the_windows_are_the_same_as_before() -> None:
+    segments = (
+        _own(4.0),
+        _own(3.3, OTHER, speed=1.5),
+        SourceSegment(key=OTHER, start_s=0.7, end_s=2.8),
+        _own(0.1),
+        _own(7.77, speed=0.9),
+    )
+    lengths = [s.output_seconds for s in segments]
+    for blocks in ((), (0,), (1, 3), (4, 2, 2), (0, 1, 2, 3, 4), (9,)):
+        assert ca.joined_block_windows(segments, blocks) == ca.block_windows(lengths, blocks)
+
+
+_FADE = EffectUse(effect_id="fundido", version=2, params={"duration_s": 1.0})
+
+
+def _around_the_avatar(m: Mixed, join: bool) -> tuple[tuple[SourceSegment, ...], float, float]:
+    """The first part, then the avatar (a 1 s fade into it with `join`), then the rest:
+    the recipe, and where the avatar starts and ends on the video that comes out."""
+    avatar, first, *rest = m.brief().media.segments
+    segments = (
+        first.model_copy(update={"transition_in": None}),
+        avatar.model_copy(update={"transition_in": _FADE if join else None}),
+        *rest,
+    )
+    start = first.output_seconds - (1.0 if join else 0.0)
+    return segments, start, start + avatar.output_seconds
+
+
+def _assembly_refuses(m: Mixed, brief: ContentBrief, monkeypatch: pytest.MonkeyPatch) -> bool:
+    """What the assembly decides of `brief` about effects over the avatar (no render)."""
+
+    def rendered(*_: Any, **__: Any) -> None:
+        raise local.LocalVideoFailed("invalid_parameters", "reached the render")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(local, "render_local_part", rendered)
+        outcome = local.produce_local(
+            tenant_id=TENANT_ID,
+            draft_id=m.made.clip_id,
+            brief=brief,
+            store=None,
+            save=None,
+            generated_sources=m.avatars.generated_sources(
+                tenant_id=TENANT_ID, keys=[s.key for s in brief.media.segments]
+            ),
+        )
+    assert outcome.detail in (ca.AVATAR_EFFECT_TEXT, "reached the render")
+    return outcome.detail == ca.AVATAR_EFFECT_TEXT
+
+
+@pytest.mark.parametrize(
+    ("join", "span", "refused"),
+    [
+        (False, lambda start, end: (start + 0.2, start + 0.8), True),
+        (False, lambda start, end: (start - 0.8, start - 0.2), False),
+        (False, lambda start, end: (end + 0.1, end + 0.9), False),
+        (True, lambda start, end: (start + 1.2, start + 1.8), True),
+        # over the fade, where the avatar already shows. Accepted before m-25389196 (the
+        # lengths alone put it before the avatar): refusing it is pending the owner's call
+        (True, lambda start, end: (start + 0.2, start + 0.8), True),
+        # past the avatar, inside where its blocks' lengths alone would put it
+        (True, lambda start, end: (end + 0.1, end + 0.9), False),
+        (True, lambda start, end: (start - 0.8, start - 0.2), False),
+    ],
+    ids=["cut-on", "cut-before", "cut-after", "on", "on-the-fade", "past", "before"],
+)
+def test_saving_and_assembling_decide_the_same_about_an_effect(
+    monkeypatch: pytest.MonkeyPatch,
+    join: bool,
+    span: Callable[[float, float], tuple[float, float]],
+    refused: bool,
 ) -> None:
-    """A 1 s fade into the avatar: it plays 1 s earlier than its blocks' lengths add up to."""
     monkeypatch.setenv(CLIP_BLOCK_TRANSITIONS_SWITCH, "on")
     m = Mixed()
     _done(m)
-    avatar, first, *rest = m.brief().media.segments
-    fade = EffectUse(effect_id="fundido", version=2, params={"duration_s": 1.0})
-    segments = (
-        first.model_copy(update={"transition_in": None}),
-        avatar.model_copy(update={"transition_in": fade}),
-        *rest,
-    )
-    start = first.output_seconds - 1.0
-    end = start + avatar.output_seconds
-    at = (start + 0.2, start + 0.8) if on_the_avatar else (end + 0.1, end + 0.9)
+    segments, start, end = _around_the_avatar(m, join)
+    at = span(start, end)
     smoke = EffectUse(effect_id="humo_capa", version=1, start_s=at[0], end_s=at[1])
+    brief = m.brief()
+    made = brief.model_copy(
+        update={"media": brief.media.model_copy(update={"segments": segments, "effects": (smoke,)})}
+    )
+    assert _assembly_refuses(m, made, monkeypatch) is refused
 
     def save() -> None:
         _mixed_actions(m).rearrange(
@@ -518,15 +584,16 @@ def test_the_avatar_is_where_its_join_leaves_it(
             effects=(smoke,),
         )
 
-    if on_the_avatar:
+    if refused:
         snap = _Snapshot(m.world)
-        with pytest.raises(ca.ClipAvatarRefused) as refused:
+        with pytest.raises(ca.ClipAvatarRefused) as error:
             save()
-        assert refused.value.code == ca.AVATAR_EFFECT_CODE
+        assert error.value.code == ca.AVATAR_EFFECT_CODE
         assert snap.same(m.world)
     else:
         save()
         assert m.clip.status == DRAFTING
+        assert _assembly_refuses(m, m.brief(), monkeypatch) is False
 
 
 def test_an_effect_moved_over_an_avatar_is_refused() -> None:
