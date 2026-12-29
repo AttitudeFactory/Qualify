@@ -405,7 +405,9 @@ def test_the_title_of_a_chat_far_down_the_list_is_in_sight(chats_page, app_serve
         page.mouse.down()
         page.mouse.up()
         _wait_focus(page, title, who)
-        assert panel.evaluate("(el) => el.scrollTop") == before
+        # with the chat open the page is shorter: the browser alone holds it at its new end
+        now, end = panel.evaluate("(el) => [el.scrollTop, el.scrollHeight - el.clientHeight]")
+        assert abs(now - min(before, end)) <= 1
 
 
 def test_a_refresh_never_moves_the_focus(chats_page, app_server: str) -> None:  # noqa: ANN001
