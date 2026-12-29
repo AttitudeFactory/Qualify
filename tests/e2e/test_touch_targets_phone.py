@@ -1,12 +1,15 @@
 """m-25434927: at 360 px each listed control has a touch area of at least 44 px that no
 neighbour overlaps; at 1280 px their heights are the ones they had before.
 
+The words beside a switch toggle it too, once per tap.
+
 A touch area is what `elementFromPoint` answers with the control (itself, a child, its
 pseudo-element or the label around it), probed up and down from its centre.
 With QUALIFY_E2E_SHOTS set, both widths write screenshots (light and dark) and the measured
 heights there.
 
-Nothing is approved, sent or generated: seeded rows, and only the switches are toggled.
+Nothing is approved, sent or generated: seeded rows, one tag put on an event, and switches
+toggled.
 """
 
 from __future__ import annotations
@@ -22,7 +25,9 @@ import pytest
 
 from .chat_fixtures import seed_cash_method
 from .conftest import expect
+from .test_menu_propose import _seed as _seed_menu
 from .test_piece_ad_destination import _seed_piece
+from .test_planner_own_upload import _open_step_one, _seed_ready_piece, _skip_without_fake_bucket
 from .test_reply_box import _open, _whatsapp
 from .test_variations_refusal import _seed as _seed_drafts
 
@@ -43,6 +48,7 @@ _DESKTOP: dict[str, float] = {
     "type select option": 32,
     "Eliminar grupo": 32,
     "Agregar producto": 40,
+    "empty picker": 40,
     "goal chip": 32,
     "last goal chip": 32,
     "Etiqueta": 24,
@@ -80,7 +86,8 @@ _MEASURE_JS = """(el) => {
   };
   const mine = area(el);
   const others = [...document.querySelectorAll(
-    'button, a[href], input:not([type=hidden]), textarea, label, [role=switch], [role=radio]')];
+    'button, a[href], input:not([type=hidden]), textarea, label, [role=switch], [role=radio],'
+    + ' [role=option], [title="Quitar etiqueta"]')];
   const clashes = others.filter((o) => {
     if (o === el || o.contains(el) || el.contains(o)) return false;
     // clipped away, or floating over the page (the bars the content scrolls under)
@@ -96,6 +103,14 @@ _MEASURE_JS = """(el) => {
   }).map((o) => (o.getAttribute('aria-label') || o.innerText || o.tagName).trim().slice(0, 40));
   return {height: Math.round(r.height * 10) / 10, touch: up + down,
           clashes};
+}"""
+
+#: How far the «+» of «Etiqueta» starts from the glyph of its «Etiquetas» heading.
+_TAG_OFFSET_JS = """() => {
+  const add = document.querySelector('.q-tag-add');
+  const heading = add.closest('.q-panel-section').querySelector('svg');
+  const x = (e) => e.getBoundingClientRect().left;
+  return Math.round(x(add.querySelector('svg')) - x(heading));
 }"""
 
 
@@ -123,8 +138,10 @@ class _Audit:
                 self.failures.append(f"{name}: touch area {got['touch']} px")
             if got["clashes"]:
                 self.failures.append(f"{name}: overlaps {got['clashes']}")
-        elif got["height"] != _DESKTOP[name]:
-            self.failures.append(f"{name}: {got['height']} px, was {_DESKTOP[name]}")
+        elif (was := _DESKTOP.get(name)) is None:
+            self.failures.append(f"{name}: {got['height']} px, no desktop height in _DESKTOP")
+        elif got["height"] != was:
+            self.failures.append(f"{name}: {got['height']} px, was {was}")
 
     def screen(self, name: str) -> None:
         """No sideways scroll, and the screenshots of the screen as it stands."""
@@ -148,8 +165,9 @@ class _Audit:
 
 
 def _schedule(tenant_id: uuid.UUID, user_id: uuid.UUID, draft_id: uuid.UUID) -> None:
-    """One publication of the week, so «Tu semana» has a window to open."""
+    """One publication of the week and a tag to give it, so «Tu semana» has a window to open."""
     from qualify_api.planner.models import CalendarEvent
+    from qualify_api.planner.repository import PostgresPlannerRepository
     from qualify_shared.db.session import tenant_session
     from sqlalchemy import text
 
@@ -163,9 +181,10 @@ def _schedule(tenant_id: uuid.UUID, user_id: uuid.UUID, draft_id: uuid.UUID) -> 
         session.execute(
             text("UPDATE content_drafts SET status = 'approved' WHERE id = :d"), {"d": draft_id}
         )
+        event_id = uuid.uuid4()
         session.add(
             CalendarEvent(
-                id=uuid.uuid4(),
+                id=event_id,
                 tenant_id=tenant_id,
                 brand_id=brand,
                 post_id=draft_id,
@@ -177,6 +196,7 @@ def _schedule(tenant_id: uuid.UUID, user_id: uuid.UUID, draft_id: uuid.UUID) -> 
                 created_by_user_id=user_id,
             )
         )
+    PostgresPlannerRepository().add_tag(tenant_id=tenant_id, name="Promo", color="blue")
 
 
 def _visit(app_server: str, page: Any, path: str) -> None:
@@ -235,8 +255,8 @@ def test_touch_targets(app_server: str, chats_page, width: int) -> None:  # noqa
     _schedule(tenant_id, user_id, drafts[0])
     seed_cash_method(tenant_id)
     page.set_viewport_size({"width": width, "height": 740 if width == 360 else 800})
-    later = page.get_by_role("button", name="Ahora no", exact=True)
-    page.add_locator_handler(later, lambda: later.click())
+    later = page.locator(".q-chime-notice button", has_text="Ahora no")  # CSS: dialogs aria-hide it
+    page.add_locator_handler(later, lambda: later.dispatch_event("click"))  # may sit under a dialog
     audit = _Audit(page, width)
     button = page.get_by_role
 
@@ -269,7 +289,17 @@ def test_touch_targets(app_server: str, chats_page, width: int) -> None:  # noqa
     card.locator("visible=true").first.click()
     audit.one("goal chip", page.locator(".q-goal-chip"))
     audit.one("last goal chip", page.locator(".q-goal-chip").last)
-    audit.one("Etiqueta", button("button", name="Etiqueta", exact=True))
+    add_tag = button("button", name="Etiqueta", exact=True)
+    audit.one("Etiqueta", add_tag)
+    # untagged, it starts where its heading does; tagged, it is the chip's neighbour
+    if width == 360:
+        off = page.evaluate(_TAG_OFFSET_JS)
+        if abs(off) > 1:
+            audit.failures.append(f"Etiqueta: {off} px off its heading")
+    add_tag.click()
+    page.get_by_role("menuitem", name="Promo").click()
+    expect(page.get_by_title("Quitar etiqueta")).to_be_visible(timeout=15_000)
+    audit.one("Etiqueta", add_tag)
     audit.screen("week-window")
     page.keyboard.press("Escape")
 
@@ -308,3 +338,58 @@ def test_touch_targets(app_server: str, chats_page, width: int) -> None:  # noqa
             json.dumps(audit.measured, indent=1, ensure_ascii=False), "utf-8"
         )
     assert not audit.failures, "\n".join(audit.failures)
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_add_product_in_the_empty_picker(app_server: str, signed_up_page, width: int) -> None:  # noqa: ANN001
+    page = signed_up_page
+    page.set_viewport_size({"width": width, "height": 740 if width == 360 else 800})
+    later = page.locator(".q-chime-notice button", has_text="Ahora no")  # CSS: dialogs aria-hide it
+    page.add_locator_handler(later, lambda: later.dispatch_event("click"))  # may sit under a dialog
+    audit = _Audit(page, width)
+    _visit(app_server, page, "/create")
+    page.get_by_role("button", name="Elegir producto").locator("visible=true").first.click()
+    drawer = page.locator(".q-drawer")
+    audit.one("empty picker", drawer.get_by_role("link", name="Agregar producto"))
+    audit.screen("empty-picker")
+    assert not audit.failures, "\n".join(audit.failures)
+
+
+def _taps_once(page: Any, name: str, words: str) -> None:
+    """A tap on the words, and one on the switch, each flips it exactly once."""
+    switch = page.get_by_role("switch", name=name)
+    expect(switch).to_be_visible(timeout=15_000)
+    for target in (page.get_by_text(words, exact=True).locator("visible=true"), switch):
+        before = switch.get_attribute("aria-checked")
+        after = "false" if before == "true" else "true"
+        target.click()
+        expect(switch).to_have_attribute("aria-checked", after, timeout=10_000)
+        page.wait_for_timeout(1_500)  # a second toggle of the same tap would have landed
+        expect(switch).to_have_attribute("aria-checked", after)
+
+
+@pytest.mark.parametrize("width", [360, 1280])
+def test_switch_words_toggle(app_server: str, chats_page, width: int) -> None:  # noqa: ANN001
+    _skip_without_fake_bucket()
+    page = chats_page
+    _seed_ready_piece(page._qualify_e2e_tenant_id, page._qualify_e2e_user_id)
+    _seed_menu(page._qualify_e2e_tenant_id)
+    page.set_viewport_size({"width": width, "height": 800})
+    later = page.locator(".q-chime-notice button", has_text="Ahora no")  # CSS: dialogs aria-hide it
+    page.add_locator_handler(later, lambda: later.dispatch_event("click"))  # may sit under a dialog
+
+    _open_step_one(page, app_server)
+    page.locator(".q-drawer .q-tile-grid .q-tile").nth(1).click()
+    switch = page.get_by_role("switch", name="Repetir cada semana")
+    more = page.get_by_role("button", name="Más opciones")
+    following = page.get_by_role("button", name="Siguiente")
+    expect(more.or_(following).first).to_be_visible(timeout=30_000)
+    if not more.count():
+        following.click()
+    more.click()
+    expect(switch).to_be_visible(timeout=15_000)
+    _taps_once(page, "Repetir cada semana", "Repetir cada semana")
+
+    _visit(app_server, page, "/chats/ajustes/whatsapp")
+    page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
+    _taps_once(page, "Responder al primer mensaje", "Responder al primer mensaje")

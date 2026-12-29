@@ -849,7 +849,11 @@
 .q-goal-chip--on,
 .q-goal-chip--on:hover { background: var(--tint-fill); border-color: var(--tint-fill); color: white; }
 .q-goal-chip--on:hover { box-shadow: 0 0 0 2px var(--tint-line); }
-@media (max-width: 640px) { .q-goal-chip { min-height: var(--q-tap); } }
+@media (max-width: 640px) {
+  .q-goal-chip { min-height: var(--q-tap); }
+  /* no inline padding before the text: it lines up with the section heading */
+  .radix-themes .rt-Button.q-tag-add { padding-inline-start: 0; }
+}
 
 /* «Programar publicación» tiles: the same Cold/Hot treatment as the /drafts cards — the
    picture covers the top, so frost and embers show from the bottom, with a tinted frame. */

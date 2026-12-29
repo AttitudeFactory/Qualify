@@ -892,18 +892,22 @@ def _repeat(row) -> rx.Component:
     return rx.cond(
         ~PlannerState.form_is_reschedule,
         rx.vstack(
-            rx.hstack(
-                rx.switch(
-                    checked=row.repeat,
-                    on_change=lambda v: PlannerState.set_item_repeat(row.post_id, v),
-                    aria_label="Repetir cada semana",
-                    size="2",
+            rx.el.label(
+                rx.hstack(
+                    rx.switch(
+                        checked=row.repeat,
+                        on_change=lambda v: PlannerState.set_item_repeat(row.post_id, v),
+                        aria_label="Repetir cada semana",
+                        size="2",
+                    ),
+                    rx.icon("repeat", size=14, color=T.TEXT_MUTED),
+                    rx.text("Repetir cada semana", size="2", weight="medium"),
+                    align="center",
+                    class_name="q-tap-phone",
+                    spacing="2",
                 ),
-                rx.icon("repeat", size=14, color=T.TEXT_MUTED),
-                rx.text("Repetir cada semana", size="2", weight="medium"),
-                align="center",
-                class_name="q-tap-phone",
-                spacing="2",
+                display="contents",
+                cursor="pointer",
             ),
             rx.cond(
                 row.repeat,
@@ -2010,7 +2014,7 @@ def _detail_add_tag() -> rx.Component:
                 "Etiqueta",
                 size="1",
                 variant="ghost",
-                class_name="q-tap-phone",
+                class_name="q-tap-phone q-tag-add",
             ),
         ),
         rx.dropdown_menu.content(
