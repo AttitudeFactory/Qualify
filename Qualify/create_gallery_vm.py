@@ -91,6 +91,8 @@ class ChosenVM:
     video: str
     duration: str
     label: str
+    #: The tile's picture: the small copy, or `thumb`.
+    grid_url: str = ""
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -127,10 +129,13 @@ def dropped_text(dropped: int, kept: int) -> str:
 
 
 def chosen_tiles(
-    media: Iterable[GalleryMedium], view_path: Callable[[str, str], str]
+    media: Iterable[GalleryMedium],
+    view_path: Callable[[str, str], str],
+    grid_path: Callable[[str], str | None] | None = None,
 ) -> list[ChosenVM]:
     """The chosen media as tiles. `view_path(key, kind)` turns a business medium's R2 key
-    into a browser path; a product's key is a local upload key, used as it is."""
+    into a browser path; a product's key is a local upload key, used as it is.
+    `grid_path(key)` is the path of a business picture's small copy (None: none)."""
     items = list(media)
     total = len(items)
     tiles: list[ChosenVM] = []
@@ -156,6 +161,8 @@ def chosen_tiles(
             label = f"{order} de {total}: video {whose}{length}"
         else:
             label = f"{order} de {total}: foto {whose}"
+        picture_key = (m.poster_key if m.is_video else m.object_key) if business else None
+        small = grid_path(picture_key) if grid_path and picture_key else None
         tiles.append(
             ChosenVM(
                 key=f"{m.origin}-{m.media_id}",
@@ -165,6 +172,7 @@ def chosen_tiles(
                 video=video,
                 duration=duration_label(m.duration_ms) if m.is_video and m.duration_ms else "",
                 label=label,
+                grid_url=small or thumb,
             )
         )
     return tiles

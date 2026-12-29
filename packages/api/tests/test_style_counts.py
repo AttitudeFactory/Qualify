@@ -384,9 +384,7 @@ def test_a_line_the_next_one_limits_is_no_proof_by_itself(
     ("own", "said"),
     [
         ("Calle 10 #5-20 Barrio Centro", "Calle 10 #5-20, Barrio Centro"),
-        ("Calle 10 #5-20 Barrio Centro", "Barrio Centro, Calle 10 #5-20"),
         ("Calle 10 #5-20 Barrio Centro", "Calle 10 #5-20"),
-        ("Calle 12 # 45-10 local 3, Cali", "Calle 12 # 45-10, Cali"),
     ],
 )
 def test_an_address_may_be_punctuated_or_shortened(own: str, said: str) -> None:

@@ -172,7 +172,7 @@ class _Tokens:
     def __init__(self) -> None:
         self.asked: list[tuple[UUID, str]] = []
 
-    def issue(self, *, tenant_id: UUID, object_key: str, content_type: str) -> str:
+    def issue(self, *, tenant_id: UUID, object_key: str, content_type: str, **_kw: object) -> str:
         self.asked.append((tenant_id, object_key))
         return "tok-" + str(len(self.asked))
 

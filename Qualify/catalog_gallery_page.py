@@ -70,7 +70,7 @@ from .catalog_gallery_vm import (
 )
 from .catalog_vm import BRAND_KIT_PATH, REMOVE_CONFIRM, REMOVE_MEDIA, REMOVE_STAY
 from .media_in_use import discard_dialog, in_use_panel
-from .post_card import viewable_src
+from .post_card import grid_src, viewable_src
 from .ui import (
     button_link,
     callout,
@@ -318,8 +318,8 @@ def _cut_card(cut: rx.Var[CutCardVM]) -> rx.Component:
     return card(
         rx.hstack(
             media_thumb(
-                viewable_src(cut.thumb_url),
-                has=cut.thumb_url != "",
+                viewable_src(grid_src(cut.grid_url, cut.thumb_url)),
+                has=grid_src(cut.grid_url, cut.thumb_url) != "",
                 size="4.5rem",
                 icon="clapperboard",
             ),
@@ -343,10 +343,11 @@ def _cut_card(cut: rx.Var[CutCardVM]) -> rx.Component:
 def _picture(item: rx.Var[GalleryItemVM]) -> rx.Component:
     """The photo, the video (its poster until it plays, its length in a corner), or the
     frame with a glyph while a video is not ready."""
+    picture = grid_src(item.grid_url, item.thumb_url)
     video = rx.box(
         rx.el.video(
             src=viewable_src(item.video_url),
-            poster=rx.cond(item.thumb_url != "", viewable_src(item.thumb_url), ""),
+            poster=rx.cond(picture != "", viewable_src(picture), ""),
             controls=True,
             preload="none",
             plays_inline=True,
@@ -404,8 +405,8 @@ def _picture(item: rx.Var[GalleryItemVM]) -> rx.Component:
             item.media_type == "video",
             video,
             media_thumb(
-                viewable_src(item.thumb_url),
-                has=item.thumb_url != "",
+                viewable_src(picture),
+                has=picture != "",
                 size=None,
                 width="100%",
                 height=_THUMB_H,

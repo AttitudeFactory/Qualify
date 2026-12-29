@@ -49,7 +49,6 @@ from qualify_api.mentions.repository import (
 
 from .connections_provider import connections_for
 from .mentions_paging import pages_label
-from .planner_vm import CALENDAR_DEFAULT_TZ
 from .publish_wizard_vm import account_handle
 
 NOT_AVAILABLE = "No disponible"
@@ -83,8 +82,9 @@ LONG_TEXT_CHARS = 140
 LONG_TEXT_LINES = 3
 
 _MONTHS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
-# The product's display zone — the same one the Planificador shows times in.
-DISPLAY_ZONE = ZoneInfo(CALENDAR_DEFAULT_TZ)
+# Every mention's hour is Caracas's, whatever the business's country: unlike Tu semana, which
+# opens in the business's own zone (m-25434919 left this screen as it was).
+DISPLAY_ZONE = ZoneInfo("America/Caracas")
 
 
 @dataclass(frozen=True)
