@@ -20,6 +20,8 @@ Three counters per month (founder, 2026-10-24), none of them money:
   (`charge_videos`: `videos`, `videos_period_month` — the month of the approval). A
   draft discarded, rejected or expired costs no video. A 1080p final that fails gives
   its video back (`refund_final`, once per video asset); a retried final is free.
+  Given back because the whole video could not be completed (`VIDEO_INCOMPLETE`,
+  m-25434896), approving it again charges the same row again, in the month of that approval.
 
 - Every charge takes a per-brand advisory lock, re-reads the month and writes in one
   transaction, so two asks at once cannot both spend the last of anything; a generation
@@ -59,7 +61,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Protocol
 from uuid import UUID, uuid4
@@ -288,6 +290,29 @@ class CreationsBalance:
         )
 
 
+#: m-25434896: `final_refund_reason` of videos given back because the video they belong to
+#: can never be completed. Unlike any other refund, it is not the owner's to keep: approving
+#: again charges the row again. Written only on rows of one video each (a Clip's children and
+#: avatar blocks, the parts of a video by parts).
+VIDEO_INCOMPLETE = "video_incomplete"
+
+
+def owed_again(status: str, videos: int, given_back: int, reason: str | None) -> bool:
+    """Whether a charge row's videos are to be paid again: all of them given back as
+    `VIDEO_INCOMPLETE`. All of them, so the row counts nothing in the month it leaves."""
+    return status == CHARGED and 0 < videos <= given_back and reason == VIDEO_INCOMPLETE
+
+
+def paid_video_row_sql(alias: str) -> str:
+    """SQL over `creation_charges AS alias`: the row paid its videos — it holds some and they
+    are not owed again (`owed_again`)."""
+    return (
+        f"{alias}.videos > 0 AND NOT ({alias}.status = '{CHARGED}'"
+        f" AND {alias}.final_refund_reason IS NOT DISTINCT FROM '{VIDEO_INCOMPLETE}'"
+        f" AND cardinality({alias}.final_refunded_assets) >= {alias}.videos)"
+    )
+
+
 @dataclass(frozen=True)
 class VideoCharge:
     """One generation's videos to charge at approval: how many videos it holds and their
@@ -297,6 +322,9 @@ class VideoCharge:
     revision: int
     videos: int
     seconds: int = 0
+    #: m-25434896: answered by the ledger — the given-back videos this charge paid again
+    #: (empty for a first charge). Undoing it gives them back, never `uncharge_videos`.
+    recharges: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -835,7 +863,20 @@ class PostgresCreationsLedger:
                     )
                     .with_for_update()
                 )
-                if row is not None and (row.videos > 0 or row.status != CHARGED):
+                if row is not None and owed_again(
+                    row.status,
+                    row.videos,
+                    len(row.final_refunded_assets or ()),
+                    row.final_refund_reason,
+                ):
+                    # m-25434896: what the row held, charged once more
+                    item = replace(
+                        item,
+                        videos=row.videos,
+                        seconds=row.video_seconds,
+                        recharges=tuple(row.final_refunded_assets),
+                    )
+                elif row is not None and (row.videos > 0 or row.status != CHARGED):
                     continue  # already charged (or refunded): never twice
                 pending.append((item, row))
             if not pending:
@@ -873,6 +914,9 @@ class PostgresCreationsLedger:
                 row.monthly_video_quota = state.quota.videos
                 row.videos_period_month = period
                 row.videos_charged_at = self._clock()
+                row.final_refunded_assets = []
+                row.final_refunded_at = None
+                row.final_refund_reason = None
                 session.flush()
                 self._allocate(session, tenant_id, row.id, share, period, state.plan)
                 ids.append((item, row.id))
@@ -985,6 +1029,9 @@ def refund_final_in_session(
     already = list(row.final_refunded_assets or ())
     given = _given_back(already, asset_ids, row.videos)
     if given is None:
+        if reason == VIDEO_INCOMPLETE and already:
+            # nothing more to give, but the video is closed: approving again charges it
+            row.final_refund_reason = VIDEO_INCOMPLETE
         return False
     if row.video_seconds > 0:
         # ADR 44 F1 = (b), D9 in seconds: the failed finals' share of the seconds
@@ -995,7 +1042,8 @@ def refund_final_in_session(
         reverse_allocations(session, row.id, VIDEOS, units=len(given) - len(already))
     row.final_refunded_assets = given
     row.final_refunded_at = now
-    row.final_refund_reason = reason[:200]
+    if row.final_refund_reason != VIDEO_INCOMPLETE:  # a later refund never forgets it
+        row.final_refund_reason = reason[:200]
     return True
 
 
@@ -1466,7 +1514,16 @@ class InMemoryCreationsLedger:
             if item.videos <= 0:
                 continue
             row = self.rows.get((item.draft_id, item.revision))
-            if row is not None and (row.videos > 0 or row.status != CHARGED):
+            if row is not None and owed_again(
+                row.status, row.videos, row.videos_given_back, row.final_reason
+            ):
+                item = replace(
+                    item,
+                    videos=row.videos,
+                    seconds=row.video_seconds,
+                    recharges=tuple(row.final_refunded_assets),
+                )
+            elif row is not None and (row.videos > 0 or row.status != CHARGED):
                 continue
             pending.append(item)
         if not pending:
@@ -1485,6 +1542,8 @@ class InMemoryCreationsLedger:
                 self.rows[(item.draft_id, item.revision)] = row
             row.videos = item.videos
             row.video_seconds = amount if self._weights.video_in_seconds else 0
+            row.final_refunded_assets = []
+            row.final_reason = None
             row.add(share)
             ids.append((item, row.id))
         return ids
@@ -1498,6 +1557,7 @@ class InMemoryCreationsLedger:
         row.videos = 0
         row.video_seconds = 0
         row.final_refunded_assets = []
+        row.final_reason = None
         return True
 
     def refund(self, *, tenant_id: UUID, draft_id: UUID, revision: int, reason: str) -> bool:
@@ -1534,6 +1594,8 @@ class InMemoryCreationsLedger:
             return False
         given = _given_back(row.final_refunded_assets, asset_ids, row.videos)
         if given is None:
+            if reason == VIDEO_INCOMPLETE and row.final_refunded_assets:
+                row.final_reason = VIDEO_INCOMPLETE
             return False
         already = len(row.final_refunded_assets)
         if row.video_seconds > 0:
@@ -1543,7 +1605,8 @@ class InMemoryCreationsLedger:
         else:
             row.give_back(VIDEOS, len(given) - already)
         row.final_refunded_assets = given
-        row.final_reason = reason
+        if row.final_reason != VIDEO_INCOMPLETE:
+            row.final_reason = reason
         return True
 
     def final_given_back(
@@ -1562,6 +1625,7 @@ __all__ = [
     "PreviewCharge",
     "summed_price",
     "REFUNDED",
+    "VIDEO_INCOMPLETE",
     "CreationsBalance",
     "CreationsLedger",
     "InMemoryCreationsLedger",
@@ -1575,6 +1639,8 @@ __all__ = [
     "month_start",
     "next_month_start",
     "not_enough_text",
+    "owed_again",
+    "paid_video_row_sql",
     "quota_for",
     "refund_in_session",
     "refunded_seconds",
