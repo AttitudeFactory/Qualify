@@ -768,5 +768,9 @@ async def test_a_short_month_turns_crear_off_without_the_tried_parts(
     if tried:
         assert (body, foot) == ("", "")
     else:
-        assert body == "Te queda 1 vista previa y estas 2 partes usan 2. Vuelven el próximo mes."
+        assert body == (
+            "Crear tu video usa 2 vistas previas y este mes te queda 1. Quita 1 parte con IA, "
+            "prueba una sola o espera al próximo mes, cuando vuelven tus "
+            f"{state.previews_quota} vistas previas."
+        )
         assert foot

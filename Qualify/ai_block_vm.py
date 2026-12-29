@@ -1282,13 +1282,14 @@ def create_reason(
     pays them (or no quota is wired). At 0 (design D13, 04C): «Crear tu video usa 2
     vistas previas, y ya usaste tus 15 de este mes. Vuelven el 1 de diciembre.» plus the
     free way out when there is own material («Si lo quieres hoy, quita las 2 partes con
-    IA: con tus fotos y tu video se crea gratis.»). Short of some: what is left, what
-    this «Crear» uses and when they come back. Feet: `reel_parts_vm`'s. `adopted`: parts
-    already paid by a try (they use nothing)."""
+    IA: con tus fotos y tu video se crea gratis.»). Short of some: how many to take out
+    or when they come back. Feet: `reel_parts_vm`'s. `adopted`: parts already paid by a
+    try (they use nothing)."""
     count = max(len(entries) - adopted, 0)
     if count <= 0 or previews_quota <= 0 or count <= previews_left:
         return "", ""
     uses = "usa 1 vista previa" if count == 1 else f"usa {count} vistas previas"
+    day = renews or "próximo mes"
     if previews_left <= 0:
         body = f"Crear tu video {uses}, y ya usaste tus {previews_quota} de este mes. " + (
             f"Vuelven el {renews}." if renews else "Vuelven el próximo mes."
@@ -1298,8 +1299,14 @@ def create_reason(
             which = "la parte con IA" if count == 1 else f"las {count} partes con IA"
             body += f" Si lo quieres hoy, quita {which}: con {own} se crea gratis."
         return body, parts.FOOT_NO_PREVIEWS
-    # short of some: m-25026640's approved «mes corto»
-    return try_short_month(previews_left, count, renews), parts.FOOT_SHORT
+    drop = count - previews_left
+    remove = "Quita 1 parte con IA" if drop == 1 else f"Quita {drop} partes con IA"
+    left = "te queda 1" if previews_left == 1 else f"te quedan {previews_left}"
+    body = (
+        f"Crear tu video {uses} y este mes {left}. {remove}, prueba una sola o espera al "
+        f"{day}, cuando vuelven tus {previews_quota} vistas previas."
+    )
+    return body, parts.FOOT_SHORT
 
 
 # -- building the block («Agregar → Parte con IA», design D10) --------------------------
