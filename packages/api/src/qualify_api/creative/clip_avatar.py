@@ -1131,7 +1131,7 @@ def joined_block_windows(
     """m-25389196: `block_windows` on the joined video, where texts and effects are drawn:
     each stretch starts where the one before ends, minus what their join overlaps (the
     reference tracks' count, `ai_parts._join_overlaps_s`). Only cuts: the same numbers as
-    `block_windows`. Saving, «Crear» and the assembly all decide with this. Pure."""
+    `block_windows`. Pure."""
     from qualify_api.creative.video_pipeline.ai_parts import _join_overlaps_s  # noqa: PLC0415
 
     windows: list[tuple[float, float]] = []
@@ -1165,6 +1165,39 @@ def avatar_effect_problems(
 def refuse_avatar_effects(effects: Sequence[Any], windows: Sequence[tuple[float, float]]) -> None:
     """`ClipAvatarRefused` (`avatar_block_effect`) when such an effect crosses a block."""
     bad = avatar_effect_problems(effects, windows)
+    if bad:
+        raise ClipAvatarRefused(
+            AVATAR_EFFECT_CODE, AVATAR_EFFECT_TEXT, raw=f"effects {list(bad)} cross an avatar"
+        )
+
+
+def joined_avatar_effect_problems(
+    effects: Sequence[Any], segments: Sequence[SourceSegment], blocks: Iterable[int]
+) -> tuple[int, ...]:
+    """m-25389196: the effects refused over an avatar by saving, «Crear» and the assembly:
+    those that cross one BOTH by the stretches' lengths alone (`block_windows`) and on the
+    joined video (`joined_block_windows`), for the same avatar.
+
+    Why both: the video that comes out shows the avatar earlier than the lengths say, by
+    what the joins before it overlap. Until m-25389196 only the lengths decided, so Clips
+    exist whose effect touches the avatar just in that overlap and that assemble today;
+    judging by the joined video alone would refuse to remake them. Asking for both only
+    relaxes the old rule: nothing it accepted is refused. Without joins the two are the
+    same. The screen still counts by lengths, so it can only warn more. Pure."""
+    lengths = [segment.output_seconds for segment in segments]
+    found: set[int] = set()
+    for block in set(blocks):
+        by_lengths = avatar_effect_problems(effects, block_windows(lengths, [block]))
+        joined = avatar_effect_problems(effects, joined_block_windows(segments, [block]))
+        found |= set(by_lengths) & set(joined)
+    return tuple(sorted(found))
+
+
+def refuse_joined_avatar_effects(
+    effects: Sequence[Any], segments: Sequence[SourceSegment], blocks: Iterable[int]
+) -> None:
+    """`refuse_avatar_effects` by `joined_avatar_effect_problems`."""
+    bad = joined_avatar_effect_problems(effects, segments, blocks)
     if bad:
         raise ClipAvatarRefused(
             AVATAR_EFFECT_CODE, AVATAR_EFFECT_TEXT, raw=f"effects {list(bad)} cross an avatar"
@@ -2173,12 +2206,10 @@ class ClipAvatarService:
         timeline = _ordered(media.segments, plan)
         # «Textos sí, efectos no» (ADR 50 §11): no smoke, embers or steam over an avatar,
         # on the timeline the owner sees (each avatar at its estimate)
-        refuse_avatar_effects(
+        refuse_joined_avatar_effects(
             media.effects,
-            joined_block_windows(
-                virtual_brief(brief, plan, tenant_id).media.segments,
-                [index for index, (_, entry) in enumerate(timeline) if entry is not None],
-            ),
+            virtual_brief(brief, plan, tenant_id).media.segments,
+            [index for index, (_, entry) in enumerate(timeline) if entry is not None],
         )
         # 2. reads, nothing written: the same request again, the brand, the recipe as the
         # owner sees it (blocks at their estimated length), the queue, today's local cap,
@@ -2735,9 +2766,8 @@ class ClipAvatarService:
             brief = ai_parts_virtual_brief(brief, tenant_id)
         timeline = _ordered(brief.media.segments, plan)
         blocks = [index for index, (_, entry) in enumerate(timeline) if entry is not None]
-        refuse_avatar_effects(
-            brief.media.effects,
-            joined_block_windows(virtual_brief(brief, plan, tenant_id).media.segments, blocks),
+        refuse_joined_avatar_effects(
+            brief.media.effects, virtual_brief(brief, plan, tenant_id).media.segments, blocks
         )
         refuse_unbuilt_recipe(virtual_brief(brief, plan, tenant_id), tenant_id=tenant_id)
 
@@ -2908,7 +2938,7 @@ class ClipAvatarService:
             ],
         )
         placed = {position} | {stretch.index for stretch in block_stretches(segments, sources)}
-        refuse_avatar_effects(brief.media.effects, joined_block_windows(segments, placed))
+        refuse_joined_avatar_effects(brief.media.effects, segments, placed)
         fresh = ContentBrief.model_validate(
             {
                 **brief.model_dump(),
@@ -3121,7 +3151,9 @@ __all__ = [
     "RECREATE_FROM_EDITOR_TEXT",
     "avatar_effect_problems",
     "block_windows",
+    "joined_avatar_effect_problems",
     "joined_block_windows",
+    "refuse_joined_avatar_effects",
     "owner_deadline",
     "refuse_avatar_effects",
     "AvatarQuota",

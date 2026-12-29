@@ -10,6 +10,7 @@ Offline only: no vendor, no R2 — the database and the file store are doubles."
 from __future__ import annotations
 
 import math
+import random
 import threading
 from collections.abc import Callable
 from dataclasses import replace
@@ -503,6 +504,40 @@ def test_without_joins_the_windows_are_the_same_as_before() -> None:
         assert ca.joined_block_windows(segments, blocks) == ca.block_windows(lengths, blocks)
 
 
+def test_joins_never_refuse_what_the_lengths_alone_accepted() -> None:
+    rng = random.Random(25389196)
+    relaxed = 0
+    for _ in range(3000):
+        segments = tuple(
+            _own(round(rng.uniform(1.5, 8.0), 2), speed=rng.choice((1.0, 1.5))).model_copy(
+                update={
+                    "transition_in": EffectUse(
+                        effect_id="fundido",
+                        version=2,
+                        params={"duration_s": rng.choice((0.3, 0.5, 1.0))},
+                    )
+                    if at and rng.random() < 0.6
+                    else None
+                }
+            )
+            for at in range(rng.randint(1, 6))
+        )
+        blocks = rng.sample(range(len(segments)), rng.randint(0, len(segments)))
+        start = round(rng.uniform(0, 30), 2)
+        smoke = EffectUse(
+            effect_id="humo_capa",
+            version=1,
+            start_s=start,
+            end_s=round(start + rng.uniform(0.1, 3), 2),
+        )
+        lengths = [s.output_seconds for s in segments]
+        old = ca.avatar_effect_problems((smoke,), ca.block_windows(lengths, blocks))
+        new = ca.joined_avatar_effect_problems((smoke,), segments, blocks)
+        assert set(new) <= set(old)
+        relaxed += new != old
+    assert relaxed
+
+
 _FADE = EffectUse(effect_id="fundido", version=2, params={"duration_s": 1.0})
 
 
@@ -548,10 +583,9 @@ def _assembly_refuses(m: Mixed, brief: ContentBrief, monkeypatch: pytest.MonkeyP
         (False, lambda start, end: (start - 0.8, start - 0.2), False),
         (False, lambda start, end: (end + 0.1, end + 0.9), False),
         (True, lambda start, end: (start + 1.2, start + 1.8), True),
-        # over the fade, where the avatar already shows. Accepted before m-25389196 (the
-        # lengths alone put it before the avatar): refusing it is pending the owner's call
-        (True, lambda start, end: (start + 0.2, start + 0.8), True),
-        # past the avatar, inside where its blocks' lengths alone would put it
+        # over the fade only: by the lengths alone it is before the avatar, so it is kept
+        (True, lambda start, end: (start + 0.2, start + 0.8), False),
+        # just past the avatar, inside where its blocks' lengths alone would put it
         (True, lambda start, end: (end + 0.1, end + 0.9), False),
         (True, lambda start, end: (start - 0.8, start - 0.2), False),
     ],

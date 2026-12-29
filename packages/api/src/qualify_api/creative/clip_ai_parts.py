@@ -115,9 +115,8 @@ from qualify_api.creative.clip_avatar import (
     _mapper,
     _ordered,
     check_avatar_daily_cap,
-    joined_block_windows,
     plan_seconds,
-    refuse_avatar_effects,
+    refuse_joined_avatar_effects,
     script_seconds,
 )
 from qualify_api.creative.clip_avatar import virtual_brief as avatar_virtual_brief
@@ -2460,12 +2459,10 @@ class ClipAiPartsService(ClipAvatarService):
                         raw=f"extend part {at_entry} right after an avatar",
                     )
             # «Textos sí, efectos no» over an avatar, on the timeline the owner sees
-            refuse_avatar_effects(
+            refuse_joined_avatar_effects(
                 media.effects,
-                joined_block_windows(
-                    avatar_virtual_brief(brief, plan, tenant_id).media.segments,
-                    [i for i, (_, entry) in enumerate(timeline) if entry is not None],
-                ),
+                avatar_virtual_brief(brief, plan, tenant_id).media.segments,
+                [i for i, (_, entry) in enumerate(timeline) if entry is not None],
             )
         return brief, plan
 

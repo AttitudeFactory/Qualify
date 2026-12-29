@@ -112,8 +112,7 @@ from qualify_api.creative.clip_avatar import (
     ClipRow,
     block_stretches,
     is_generated_file,
-    joined_block_windows,
-    refuse_avatar_effects,
+    refuse_joined_avatar_effects,
     stretch_problem,
     with_owner_rebuild,
 )
@@ -1213,9 +1212,7 @@ class ClipAiPartActions(ClipAiPartsService):
             problem = stretch_problem(stretch, clip_id)
             if problem is not None:
                 raise ClipAiPartsRefused(*problem, block=stretch.index)
-        refuse_avatar_effects(
-            fresh.media.effects, joined_block_windows(segments, [b.index for b in blocks])
-        )
+        refuse_joined_avatar_effects(fresh.media.effects, segments, [b.index for b in blocks])
 
     def _refuse_missing_files(self, tenant_id: UUID, segments: Sequence[SourceSegment]) -> None:
         """m-25389196: every file the new recipe plays is still there. «Gone» (which ones,
