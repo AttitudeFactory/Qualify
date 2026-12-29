@@ -29,7 +29,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import os
 import secrets
 from dataclasses import dataclass
 from uuid import UUID
@@ -38,7 +37,6 @@ DOMAIN = b"qualify:wa-flow-token:v1\x00"
 TEST_DOMAIN = b"qualify:wa-flow-token-test:v1\x00"
 SECRET_ENV = "QUALIFY_OAUTH_STATE_SECRET"
 TOKEN_LENGTH = 128
-_MIN_SECRET = 32
 _BODY_BYTES = 64
 _MAC_BYTES = 32
 
@@ -58,12 +56,12 @@ class FlowTokenClaims:
 
 
 def _secret() -> bytes:
-    from qualify_api.config import _DEV_STATE_SECRET  # noqa: PLC0415
+    from qualify_api.config import state_signing_secret  # noqa: PLC0415
 
-    secret = os.environ.get(SECRET_ENV, "")
-    if not secret or secret == _DEV_STATE_SECRET or len(secret) < _MIN_SECRET:
+    secret = state_signing_secret()
+    if secret is None:
         raise FlowTokenUnavailable("the flow token signing secret is not configured")
-    return secret.encode()
+    return secret
 
 
 def _mac(secret: bytes, body: bytes, *, test: bool = False) -> bytes:

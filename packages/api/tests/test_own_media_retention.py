@@ -44,7 +44,9 @@ class _Gate:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    def delete_prefix(self, tenant_id: UUID, prefix: str, *, execute: bool = False) -> object:
+    def delete_prefix(
+        self, tenant_id: UUID, prefix: str, *, execute: bool = False, last: object = None
+    ) -> object:
         self.calls.append(prefix)
 
         class _Found:

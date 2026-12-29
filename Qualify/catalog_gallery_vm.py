@@ -284,6 +284,8 @@ class CutCardVM:
     thumb_url: str
     #: The parts' posters, in order, once they exist.
     part_thumbs: list[str]
+    #: The card's picture: the small copy, or `thumb_url`.
+    grid_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -324,6 +326,9 @@ class GalleryItemVM:
     description: str = ""
     tags: list[str] = field(default_factory=list)
     facts: str = ""
+    #: The tile's picture: the small copy, or `thumb_url` (which the detail sheet and the
+    #: cut editor keep).
+    grid_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -415,13 +420,14 @@ def build_gallery_items(
     jobs: Sequence[JobLike],
     url_for: Callable[[str, str], str],
     zone: tzinfo = UTC,
+    grid_url_for: Callable[[str], str | None] | None = None,
 ) -> list[GalleryItemVM]:
     """The tiles, in the order the owner reads them: what is still being prepared (or
     failed) first, right under «Agregar fotos o videos», then the Galería newest first
     (main thread, 2026-11-06: what was just uploaded is in view). Media saved together
     (the parts of one cut) share their creation time and keep the service's own order.
     `url_for(key, "image" | "video")` mints the browser path of an R2 key ("" when it
-    cannot)."""
+    cannot); `grid_url_for(key)` that of its small copy (None when there is none)."""
     cutting = {
         str(j.source_media_id)
         for j in jobs
@@ -486,6 +492,7 @@ def build_gallery_items(
         if media_id in cutting:
             continue  # its card (above the tiles) shows it while it is being cut
         thumb_key = m.poster_key or ("" if is_video else m.object_key)
+        thumb_url = url_for(thumb_key, "image") if thumb_key else ""
         items.append(
             GalleryItemVM(
                 key=f"media-{media_id}",
@@ -493,7 +500,9 @@ def build_gallery_items(
                 media_id=media_id,
                 job_id="",
                 media_type="video" if is_video else "image",
-                thumb_url=url_for(thumb_key, "image") if thumb_key else "",
+                thumb_url=thumb_url,
+                grid_url=(grid_url_for(thumb_key) if grid_url_for and thumb_key else None)
+                or thumb_url,
                 video_url=url_for(m.object_key, "video") if is_video else "",
                 duration=duration_label(m.duration_ms) if is_video else "",
                 duration_ms=int(m.duration_ms or 0) if is_video else 0,
@@ -632,6 +641,7 @@ def build_cut_cards(
     cuts: Sequence[CutJobLike],
     media: Sequence[MediaLike],
     url_for: Callable[[str, str], str],
+    grid_url_for: Callable[[str], str | None] | None = None,
 ) -> list[CutCardVM]:
     """The cuts of the last day (`list_cut_jobs`), newest first, as the cards above the
     tiles. The state decides which ones show (the active ones, and the ended ones this
@@ -654,6 +664,7 @@ def build_cut_cards(
             phase, title = "active", cut_title(parts)
             detail = CUT_LEAVE_OK_ONE if parts <= 1 else CUT_LEAVE_OK
             stage = stage_text(job.status, parts)
+        thumb_url = url_for(poster, "image") if poster else ""
         cards.append(
             CutCardVM(
                 job_id=str(job.id),
@@ -664,7 +675,8 @@ def build_cut_cards(
                 detail=detail,
                 stage_text=stage,
                 steps=cut_steps(job.status, parts) if phase == "active" else [],
-                thumb_url=url_for(poster, "image") if poster else "",
+                thumb_url=thumb_url,
+                grid_url=(grid_url_for(poster) if grid_url_for and poster else None) or thumb_url,
                 part_thumbs=[url_for(k, "image") for k in part_keys] if phase == "done" else [],
             )
         )

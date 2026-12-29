@@ -70,13 +70,18 @@ stops showing and serving it (`creative.purged_media`) — and also
 `logical_only`. `purge_pending_objects` deletes them later, once deletes work; the
 daily run probes it (stopping at the first refusal) and `just piece-purge --pending`
 runs it by hand. Any other failure (R2 down, credentials) marks nothing, as before.
+
+**Thumbnails go last.** The lock runs from each object's own upload, and a grid thumbnail
+(`creative.media_thumbnails`) is newer than its original: every other file of the folder is
+deleted first, the thumbnails in a separate request. When only thumbnails are refused the
+piece stays pending, but that does not stop the daily probe.
 """
 
 from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -98,6 +103,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Session, aliased
 
+from qualify_api.creative import media_thumbnails, purged_media
 from qualify_api.creative.models import ContentBrief, ContentDraft, ContentDraftPurge, ImageAsset
 from qualify_api.planner.fsm import EventStatus
 from qualify_api.planner.models import CalendarEvent
@@ -434,7 +440,14 @@ def retention_of(
 class PrefixDeleter(Protocol):
     """The slice of `ObjectGate` the purge uses."""
 
-    def delete_prefix(self, tenant_id: UUID, prefix: str, *, execute: bool = False) -> object: ...
+    def delete_prefix(
+        self,
+        tenant_id: UUID,
+        prefix: str,
+        *,
+        execute: bool = False,
+        last: Callable[[str], bool] | None = None,
+    ) -> object: ...
 
 
 def is_delete_refused(exc: BaseException) -> bool:
@@ -509,7 +522,8 @@ class PendingReport:
     executed: bool
     candidates: int = 0
     deleted: list[PieceOutcome] = field(default_factory=list)
-    #: Still refused by the bucket: the pass stopped at the first one.
+    #: Pieces the bucket still refused. The probe stops at the first one, unless only its
+    #: thumbnails were refused (`THUMBNAIL_REFUSAL_CAP`).
     refused: int = 0
     errors: list[tuple[UUID, str]] = field(default_factory=list)
 
@@ -517,6 +531,10 @@ class PendingReport:
 #: At most this many pieces per tenant per run: a backlog drains over a few days instead
 #: of one run holding the worker for minutes.
 DEFAULT_PURGE_LIMIT = 200
+#: The daily probe goes past a piece whose thumbnails alone are refused, but each one is a
+#: refused request: after this many per tenant it stops. Each goes to the back of the queue,
+#: so the next run starts with other pieces.
+THUMBNAIL_REFUSAL_CAP = 10
 
 
 def _candidate_ids(session: Session, tenant_id: UUID, now: datetime, limit: int) -> list[UUID]:
@@ -748,8 +766,32 @@ def purge_expired_pieces(
             logger.exception("piece purge failed tenant=%s draft=%s", tenant_id, draft_id)
             report.errors.append((draft_id, type(exc).__name__))
             continue
+        if execute:
+            for outcome in outcomes:
+                if not outcome.logical_only and outcome.draft_id not in late:
+                    _sweep_after_mark(gate, tenant_id, outcome.draft_id, now)
         report.purged.extend(outcomes)
     return report
+
+
+def _sweep_after_mark(gate: PrefixDeleter, tenant_id: UUID, draft_id: UUID, now: datetime) -> None:
+    """List a folder again once its piece is committed as purged with nothing pending: a
+    copy written meanwhile is deleted now or queued for the daily pass. The writer asks
+    AFTER its write whether the piece is purged (`media_thumbnails._render_and_store`), so
+    a write lands before this listing or its writer sees the committed mark."""
+    prefix = piece_prefix(tenant_id, draft_id)
+    try:
+        if _kept_after_delete(gate, tenant_id, prefix) is None:
+            return
+        gate.delete_prefix(tenant_id, prefix, execute=True, last=media_thumbnails.is_thumbnail)
+        if _kept_after_delete(gate, tenant_id, prefix) is None:
+            return
+    except Exception:  # noqa: BLE001 — unknown what is left: queued below
+        logger.warning("purged folder not emptied tenant=%s draft=%s", tenant_id, draft_id)
+    try:
+        purged_media.mark_objects_pending(tenant_id, draft_id, now)
+    except Exception:  # noqa: BLE001 — logged; the rest of the run goes on
+        logger.exception("purged piece not queued tenant=%s draft=%s", tenant_id, draft_id)
 
 
 def _purge_folder(
@@ -761,7 +803,9 @@ def _purge_folder(
     prefix = piece_prefix(tenant_id, draft_id)
     logical = False
     try:
-        found = gate.delete_prefix(tenant_id, prefix, execute=execute)
+        found = gate.delete_prefix(
+            tenant_id, prefix, execute=execute, last=media_thumbnails.is_thumbnail
+        )
     except Exception as exc:
         if not (execute and is_delete_refused(exc)):
             raise
@@ -793,8 +837,12 @@ def _kept_after_delete(gate: PrefixDeleter, tenant_id: UUID, prefix: str) -> obj
     """What the store still lists under `prefix` after an executed delete, or None when
     it is empty. R2's answer to its own lock rule was never measured: a delete that
     returns without error but keeps the objects must not read as a real delete."""
-    left = gate.delete_prefix(tenant_id, prefix, execute=False)
+    left = gate.delete_prefix(tenant_id, prefix, execute=False, last=media_thumbnails.is_thumbnail)
     return left if int(left.objects) > 0 else None  # type: ignore[attr-defined]
+
+
+def _only_thumbnails(left: object) -> bool:
+    return 0 < int(left.objects) == int(left.last_objects)  # type: ignore[attr-defined]
 
 
 def purge_pending_objects(
@@ -811,6 +859,8 @@ def purge_pending_objects(
     pending mark is cleared and a log row (`logical_only=False`) records the real delete;
     a refusal leaves the mark for the next pass. With `probe=True` (the daily run) the
     pass stops at the first refusal: the bucket is still locked, nothing else would go.
+    A refusal of thumbnails only is not one of those: the piece is re-queued (a new
+    `media_objects_pending_at`) and the pass goes on, `THUMBNAIL_REFUSAL_CAP` times at most.
 
     The piece stays purged either way — this pass never touches `media_purged_at`."""
     report = PendingReport(tenant_id=tenant_id, executed=execute)
@@ -822,33 +872,39 @@ def purge_pending_objects(
             .limit(limit)
         ).all()
     report.candidates = len(pending)
+    thumbnail_refusals = 0
     for draft_id, purged_at in pending:
         prefix = piece_prefix(tenant_id, draft_id)
+        refused, left = False, None  # `left`: what the store still lists, when known
         try:
-            found = gate.delete_prefix(tenant_id, prefix, execute=execute)
+            found = gate.delete_prefix(
+                tenant_id, prefix, execute=execute, last=media_thumbnails.is_thumbnail
+            )
+            if execute:
+                left = _kept_after_delete(gate, tenant_id, prefix)
+                refused = left is not None  # "accepted" but kept: a refusal by another name
         except Exception as exc:  # noqa: BLE001 — one piece must not stop the rest
-            if is_delete_refused(exc):
-                report.refused += 1
-                if probe:
-                    break
+            if not is_delete_refused(exc):
+                logger.exception("pending purge failed tenant=%s draft=%s", tenant_id, draft_id)
+                report.errors.append((draft_id, type(exc).__name__))
                 continue
-            logger.exception("pending purge failed tenant=%s draft=%s", tenant_id, draft_id)
-            report.errors.append((draft_id, type(exc).__name__))
-            continue
-        if execute:
+            refused = True
             try:
-                kept = _kept_after_delete(gate, tenant_id, prefix)
-            except Exception as exc:  # noqa: BLE001 — cannot confirm: keep the mark
+                left = _kept_after_delete(gate, tenant_id, prefix)
+            except Exception:  # noqa: BLE001 — unknown what is left: a plain refusal
                 logger.exception(
                     "pending purge re-list failed tenant=%s draft=%s", tenant_id, draft_id
                 )
-                report.errors.append((draft_id, type(exc).__name__))
-                continue
-            if kept is not None:  # "accepted" but kept: a refusal by another name
-                report.refused += 1
-                if probe:
+        if refused:
+            report.refused += 1
+            if probe:
+                if left is None or not _only_thumbnails(left):
                     break
-                continue
+                _requeue(tenant_id, draft_id, now)
+                thumbnail_refusals += 1
+                if thumbnail_refusals >= THUMBNAIL_REFUSAL_CAP:
+                    break
+            continue
         objects, size = int(found.objects), int(found.bytes)  # type: ignore[attr-defined]
         outcome = PieceOutcome(draft_id, objects, size, purged_at)
         if execute:
@@ -884,6 +940,7 @@ def purge_pending_objects(
                 )
                 report.errors.append((draft_id, type(exc).__name__))
                 continue
+            _sweep_after_mark(gate, tenant_id, draft_id, now)
         report.deleted.append(outcome)
     if report.candidates:
         logger.info(
@@ -896,6 +953,16 @@ def purge_pending_objects(
             len(report.errors),
         )
     return report
+
+
+def _requeue(tenant_id: UUID, draft_id: UUID, now: datetime) -> None:
+    """Send a pending piece to the back of the queue."""
+    with tenant_session(tenant_id) as session:
+        session.execute(
+            update(ContentDraft)
+            .where(ContentDraft.id == draft_id, ContentDraft.media_objects_pending_at.is_not(None))
+            .values(media_objects_pending_at=now)
+        )
 
 
 def tenants_with_expired_pieces(now: datetime) -> list[UUID]:
