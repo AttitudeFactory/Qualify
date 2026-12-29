@@ -37,7 +37,7 @@ from . import catalog_whatsapp_vm as vm
 from .auth_state import AuthState
 from .catalog_provider import CatalogError
 from .catalog_state import CatalogState
-from .catalog_vm import ProductVM
+from .catalog_vm import PRODUCTS_ID, ProductVM
 from .catalog_whatsapp_provider import (
     CatalogNotConnected,
     CatalogPermissionMissing,
@@ -461,6 +461,18 @@ def _plan(new: int = 2, key: str = "k1") -> PlanVM:
     return PlanVM(new, 0, 0, 0, 0, {"no_photo": 1}, key)
 
 
+def test_a_finished_summary_is_gone_on_the_next_visit(world) -> None:
+    """It is drawn over the products (m-25418627), and nothing else takes it away."""
+    wa, _ = world
+    wa.summary_text = "Listo: 2 ya están en WhatsApp."
+    CatalogWhatsAppState.arrive.fn(wa)
+    assert wa.summary_text == ""
+
+    wa.running, wa.summary_text = True, vm.STILL_RUNNING
+    CatalogWhatsAppState.arrive.fn(wa)
+    assert wa.summary_text == vm.STILL_RUNNING
+
+
 async def test_bulk_plan_confirm_and_summary(world, fake, monkeypatch) -> None:
     wa, _ = world
     await _drain(CatalogWhatsAppState.load.fn(wa))
@@ -479,6 +491,8 @@ async def test_bulk_plan_confirm_and_summary(world, fake, monkeypatch) -> None:
     assert wa.running and wa.progress_total == 2 and wa.progress_done == 1
     assert wa.progress_title == "Subiendo a WhatsApp: 1 de 2"
     assert "watch" in _names(events)
+    # the progress is over the grid: the page goes there from a button under it
+    assert PRODUCTS_ID in _names(events)
 
     fake.view = SyncViewVM(
         connection="connected",

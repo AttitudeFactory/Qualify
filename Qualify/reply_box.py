@@ -7,7 +7,7 @@ its own state and hands over its channel's events; the box is the same on both:
 
     [«Para {name}», on a phone only while a text field of the box has focus]
     [what rides with the reply: a suggestion, an attachment, the buttons being written…]
-    [tools, icon AND name: Botones · Mensajes guardados · ❤ · Sugerir respuesta]
+    [tools: Foto o video · Botones · Mensajes guardados · Archivo · Nota de voz · ❤]
     [what to fix, when something stops the reply: above the text, so the phone's bottom
      bar never covers it (m-25418727)]
     [«+»] [the text, growing with what is written]                         [«Enviar»]
@@ -120,12 +120,26 @@ def reply_field(
     )
 
 
+#: m-25420730: the field hands its text to the state 300 ms after the last key, or on blur.
+#: Blurring in the click's capture queues that text ahead of the send (and closes the
+#: phone's keyboard).
+_BLUR_FIELD_ON_SEND = """(event) => {
+  const field = document.activeElement;
+  if (field?.matches("textarea, input")
+      && event.currentTarget.closest(".q-reply-box")?.contains(field)) field.blur();
+}"""
+
+
 def send_button(on_click: Any, *, loading: rx.Var[bool], disabled: rx.Var[bool]) -> rx.Component:
     """«Enviar»: the box's one solid button."""
     return rx.button(
         rx.icon("send", size=T.ICON_SM, aria_hidden="true"),
         SEND_LABEL,
         on_click=on_click,
+        # m-25420730: a press that blurred the field would unfold the page and move «Enviar»
+        # away before the release
+        on_mouse_down=rx.prevent_default,
+        custom_attrs={"onClickCapture": rx.Var(_BLUR_FIELD_ON_SEND)},
         loading=loading,
         disabled=disabled,
         size="3",

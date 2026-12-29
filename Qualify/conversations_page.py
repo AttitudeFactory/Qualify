@@ -64,6 +64,7 @@ from .chat_thread import (
     day_separator,
     message_row,
     no_chat_open,
+    phone_menu_rows,
     state_pill,
     thread_body,
     thread_frame,
@@ -84,6 +85,7 @@ from .conversations_pick_state import InstagramPickState as IGP
 from .conversations_pick_ui import instagram_pick_drawer
 from .conversations_state import ConversationsState
 from .conversations_vm import (
+    ACCESS_NEVER_SYNCED,
     ATTACHMENT_READY,
     ATTACHMENT_READY_OTHER,
     BUTTON_KINDS,
@@ -118,6 +120,7 @@ from .conversations_vm import (
     TemplateVM,
 )
 from .inbox_list_page import inbox_list_pane
+from .inbox_list_state import InboxListState
 from .inbox_tap import opening_id
 from .reconnect_panel import reconnect_button, reconnect_result_panel
 from .reply_box import (
@@ -266,14 +269,18 @@ def _access_content() -> rx.Component:
             flex_wrap="wrap",
         ),
         rx.text(access.message, size="2"),
-        rx.hstack(
-            rx.text(access.last_sync_label, size="1", color=T.TEXT_MUTED),
-            rx.spacer(),
-            rx.cond(access.show_reconnect, _reconnect_link(), rx.fragment()),
-            width="100%",
-            align="center",
-            spacing="3",
-            flex_wrap="wrap",
+        rx.cond(
+            (access.last_sync_label != "") | access.show_reconnect,
+            rx.hstack(
+                rx.text(access.last_sync_label, size="1", color=T.TEXT_MUTED),
+                rx.spacer(),
+                rx.cond(access.show_reconnect, _reconnect_link(), rx.fragment()),
+                width="100%",
+                align="center",
+                spacing="3",
+                flex_wrap="wrap",
+            ),
+            rx.fragment(),
         ),
         spacing="2",
         width="100%",
@@ -331,6 +338,7 @@ def _more_menu() -> rx.Component:
     """«⋯» (m-25027371): Cerrar / Reabrir · Ajustes de este canal. No «Asignar»:
     Instagram chats cannot be assigned yet."""
     return more_menu(
+        phone_menu_rows(S.open_thread.handle),
         _chat_status_item(),
         rx.menu.separator(),
         # m-25017861 (D1): the account's settings live in «Ajustes de chats»; this
@@ -685,7 +693,6 @@ def _heart_button() -> rx.Component:
         HEART_LABEL,
         on_click=S.send_heart(S.draft_chat),
         disabled=~S.can_compose | S.busy | S.recording,
-        tone="error",
     )
 
 
@@ -765,6 +772,8 @@ def _attachment_chip() -> rx.Component:
                 variant="ghost",
                 size="1",
                 aria_label="Quitar el adjunto",
+                min_width=T.TAP,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
             class_name="q-conv-attach",
@@ -804,6 +813,7 @@ def _suggestion_chip() -> rx.Component:
                 variant="ghost",
                 size="1",
                 type="button",
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
             class_name=rx.cond(
@@ -937,6 +947,7 @@ def _templates_picker() -> rx.Component:
                     variant="soft",
                     size="1",
                     type="button",
+                    min_height=T.TAP,
                     width="100%",
                     **T.tone_scheme("neutral"),
                 ),
@@ -1348,6 +1359,7 @@ def _applied_buttons() -> rx.Component:
         variant="ghost",
         size="1",
         type="button",
+        min_height=T.TAP,
         **T.tone_scheme("neutral"),
     )
     return rx.cond(
@@ -1394,11 +1406,16 @@ def _quick_replies_toggle() -> rx.Component:
         on_click=S.toggle_quick_replies,
         disabled=~S.can_compose | S.busy | S.recording,
         aria_expanded=S.quick_replies_open,
+        # m-25434572: a press that blurred the reply field would unfold the page under an
+        # open «Qualify te sugiere» and move this button away before the release
+        on_mouse_down=rx.prevent_default,
     )
 
 
 def _quick_reply_chip(title: rx.Var[str], i: rx.Var[int]) -> rx.Component:
-    return removable_pill(title, S.remove_quick_reply(i), remove_label="Quitar este botón")
+    return removable_pill(
+        title, S.remove_quick_reply(i), remove_label="Quitar este botón", remove_target=T.TAP
+    )
 
 
 def _quick_replies_editor() -> rx.Component:
@@ -1410,6 +1427,8 @@ def _quick_replies_editor() -> rx.Component:
                 wrap="wrap",
                 gap="0.4rem",
                 width="100%",
+                # m-25434572: the reply field may still have the focus (see «Botones»)
+                on_mouse_down=rx.prevent_default,
             ),
             rx.fragment(),
         ),
@@ -1480,6 +1499,10 @@ def _quick_replies_panel() -> rx.Component:
                         size="1",
                         type="button",
                         aria_label="Cerrar los botones",
+                        # m-25434572: the reply field may still have the focus
+                        on_mouse_down=rx.prevent_default,
+                        min_width=T.TAP,
+                        min_height=T.TAP,
                         **T.tone_scheme("neutral"),
                     ),
                     width="100%",
@@ -1529,14 +1552,15 @@ def _live_composer() -> rx.Component:
     plus_off = ~S.can_compose | S.busy | IGP.pick_locked
     # «Sugerir respuesta» moved to «Qualify te sugiere» (`messages_assistant`, m-25249767).
     tools: list[rx.Component] = []
-    if draws(box, TOOL_BUTTONS):
-        tools.append(_quick_replies_toggle())
-    if draws(box, TOOL_SAVED):
-        tools.append(_templates_picker())
+    # the signed order (docs/ux-chats-unificados.md §2)
     if draws(box, TOOL_PHOTO):
         tools.append(
             _attach_tool(_MEDIA_UPLOAD_ID, "image", PHOTO_LABEL, MEDIA_ACCEPT, MAX_MEDIA_BYTES)
         )
+    if draws(box, TOOL_BUTTONS):
+        tools.append(_quick_replies_toggle())
+    if draws(box, TOOL_SAVED):
+        tools.append(_templates_picker())
     if draws(box, TOOL_FILE):
         tools.append(
             _attach_tool(
@@ -1586,7 +1610,7 @@ def _live_composer() -> rx.Component:
             disabled=~S.can_compose | S.recording,
             field_id=_REPLY_FIELD_ID,
         ),
-        send=send_button(S.send_reply(S.draft_chat), loading=S.sending, disabled=~S.can_send),
+        send=send_button(S.press_send(S.draft_chat), loading=S.sending, disabled=~S.can_send),
         error=rx.cond(
             S.compose_hint != "",
             rx.text(
@@ -1837,18 +1861,25 @@ def _accounts_error() -> rx.Component:
 def _instagram_tools() -> rx.Component:
     """The Instagram account's own doors, over the list: which account (only with more
     than one) and the access banner (§6.3). Its «Preguntas iniciales» left for «Ajustes
-    de chats» (m-25017861, D1: settings apart from the messages)."""
+    de chats» (m-25017861, D1: settings apart from the messages). The «never checked»
+    banner stays out when the empty list already says it (m-25418623); with nothing to
+    show, the block is not in the tree."""
+    said_by_list = (S.access.kind == ACCESS_NEVER_SYNCED) & InboxListState.unchecked_empty
     return rx.cond(
-        S.has_accounts,
+        S.has_accounts & (S.has_many_accounts | (S.show_access_banner & ~said_by_list)),
         rx.vstack(
-            rx.hstack(
-                rx.cond(S.has_many_accounts, account_selector(), rx.fragment()),
-                spacing="3",
-                align="center",
-                wrap="wrap",
-                width="100%",
+            rx.cond(
+                S.has_many_accounts,
+                rx.hstack(
+                    account_selector(),
+                    spacing="3",
+                    align="center",
+                    wrap="wrap",
+                    width="100%",
+                ),
+                rx.fragment(),
             ),
-            access_banner(),
+            rx.cond(said_by_list, rx.fragment(), access_banner()),
             spacing="3",
             width="100%",
         ),

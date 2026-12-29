@@ -197,14 +197,8 @@ def _social(counts: ResultsCounts) -> list[ResultStatVM]:
 
 
 def _whatsapp(counts: ResultsCounts) -> list[ResultStatVM]:
+    # Messages received are said once, in «Actividad del número» (7 or 30 days).
     return [
-        ResultStatVM(
-            "messages",
-            "Mensajes que recibiste",
-            counts.messages_week_whatsapp,
-            "En tus chats de WhatsApp",
-            WHATSAPP_CHATS_URL,
-        ),
         ResultStatVM(
             "people",
             "Personas que te escribieron",
@@ -219,7 +213,7 @@ def build_results_vm(counts: ResultsCounts) -> ResultsVM:
     social = _social(counts)
     whatsapp = _whatsapp(counts)
     social_empty = all(stat.value == 0 for stat in social)
-    whatsapp_empty = all(stat.value == 0 for stat in whatsapp)
+    whatsapp_empty = counts.messages_week_whatsapp == 0 and counts.people_week_whatsapp == 0
     return ResultsVM(
         social=social,
         whatsapp=whatsapp,

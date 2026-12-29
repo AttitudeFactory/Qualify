@@ -42,6 +42,7 @@ from qualify_api.publishing import IMAGE_CONTENT_TYPE, MEDIA_TYPE_IMAGE, MEDIA_T
 
 from . import publish_engine as engine
 from .auth_state import AuthState
+from .close_guard import PUBLISH_GUARD, guard_scripts
 from .publish_engine import JobFile, JobRecord, PublishJob, RunEnd
 from .publish_wizard_vm import (
     GALLERY_MAX,
@@ -84,6 +85,7 @@ from .publish_wizard_vm import (
     review_sentence,
     rows_hint,
     single_for,
+    step_help,
     step_ids,
     step_number,
     step_reason,
@@ -126,14 +128,7 @@ _RESULT_TOAST_DURATION_MS = 6000
 _UNDO_MS = 8000
 
 # `beforeunload` while pieces are still waiting (spec §4.2); the text is the browser's.
-_GUARD_ON = (
-    "window.__qPubGuard = window.__qPubGuard || function (e) { e.preventDefault(); "
-    "e.returnValue = ''; return ''; }; "
-    "window.addEventListener('beforeunload', window.__qPubGuard);"
-)
-_GUARD_OFF = (
-    "if (window.__qPubGuard) { window.removeEventListener('beforeunload', window.__qPubGuard); }"
-)
+_GUARD_ON, _GUARD_OFF = guard_scripts(PUBLISH_GUARD)
 
 _RESTING = ("idle", "success", "failure", "partial")
 
@@ -385,6 +380,10 @@ class PublishState(rx.State):
     @rx.var
     def step_title(self) -> str:
         return step_title(self.step_id, file_count=len(self.pending_items), mode=self.mode)
+
+    @rx.var
+    def step_help(self) -> str:
+        return step_help(self.step_id, mode=self.mode)
 
     @rx.var
     def can_go(self) -> bool:

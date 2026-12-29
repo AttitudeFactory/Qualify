@@ -181,7 +181,8 @@ def test_botones_takes_the_first_tap_while_writing(
     expect(opened).to_be_visible()
 
     # with the editor open, its own field shows the line and stays where it is
-    first.evaluate("el => { el.blur(); el.scrollIntoView({block: 'center'}); }")
+    # no field focused: Instagram's «Botones» leaves the focus in the reply's (m-25434572)
+    first.evaluate("el => { document.activeElement.blur(); el.scrollIntoView({block: 'center'}); }")
     page.evaluate(_SHORT_OF_FOOT)
     page.wait_for_timeout(500)
     expect(line).to_be_hidden()

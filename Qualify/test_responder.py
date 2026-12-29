@@ -177,7 +177,7 @@ def test_the_counts_are_read_off_the_event_loop() -> None:
     import inspect
 
     source = inspect.getsource(ResponderState.load_counts.fn)  # type: ignore[attr-defined]
-    assert "asyncio.to_thread(counts_for" in source
+    assert "asyncio.to_thread(entry_for" in source
 
 
 # --- Routes ----------------------------------------------------------------------------

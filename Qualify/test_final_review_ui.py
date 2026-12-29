@@ -213,7 +213,7 @@ def test_home_counts_union_avoids_under_count_and_duplicates() -> None:
     assert review.label == "1 video listo para revisar"
     failed = next(card for card in cards if card.key == "final-failed")
     assert failed.count == 1
-    assert failed.label == "1 video final no se pudo preparar"
+    assert failed.label == "Revisa 1 video final que no se pudo preparar"
     cards = build_home_vm(HomeCounts(videos_to_confirm=2, videos_late=1, videos_ready_late=1)).today
     assert next(card for card in cards if card.key == "final-review").count == 2
 
@@ -862,7 +862,7 @@ def test_the_panel_offers_what_the_outcome_and_the_server_allow(
         closed_final=lambda **_kw: "Ya no se puede." if facts.get("closed") else None,
         clip_final_view=clip_view,
     )
-    lapsed = {"draft": {**final["draft"], "status": "failed", "final_lapsed": True}}
+    lapsed = {"draft": {**final["draft"], "status": "failed", "final_lost": True}}
     monkeypatch.setattr(provider, "tenant_session", lambda _t: _Session())
     monkeypatch.setattr(provider, "tenant_timezone", lambda _t: "America/Bogota")
     monkeypatch.setattr(provider, "candidate_ids", lambda _t: ())

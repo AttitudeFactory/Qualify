@@ -1681,8 +1681,8 @@ class ClipAiPartsService(ClipAvatarService):
         `avatar_blocks` — the Clip's avatars in the same «Crear» (before which of the
         owner's blocks each goes, `ClipAvatarPlacement.at`): the AI parts take the places
         1..M in timeline order, the avatars M+1..M+A; ONE transaction, lock, daily cap,
-        month check and `charge_many` (the Clip's price and one vista previa per part,
-        avatars at weight 0). Both switches must be on. Refused with
+        month check and `charge_many` (the Clip's price and one vista previa per part and
+        per avatar). Both switches must be on. Refused with
         nothing written nor paid: `RecipeRefused` (the switch first, then the contract's
         and the recipe's rules), `ClipAiPartsRefused`, `PartsExtendUnavailable`,
         `PartsSourceInvalid`, `PartsOverBudget`, `LocalDailyCapReached`,
@@ -1774,6 +1774,7 @@ class ClipAiPartsService(ClipAvatarService):
             ]
             if creations is not None:
                 # all or nothing, before any row: the Clip and one vista previa per part
+                # and per avatar
                 short = creations.balance(tenant_id=tenant_id, brand_id=brand_id).shortfall(
                     summed_price(
                         [

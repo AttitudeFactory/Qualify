@@ -84,7 +84,7 @@ Fuente de verdad: `Qualify/ui/tokens.py` (Python) + `assets/qualify.css` (CSS: t
 | 3-5 | Superficies interactivas (hover/activo) | lavado de zona del sidebar = `accent-a3`/`iris-a3`; hover de fila de tabla = `gray-a2`; fallback plano del nav activo = `accent-a4` (decidido el 2026-12-27: el color de la opción activa cambia, §10.20-2) |
 | 6-8 | Bordes y separadores | borde = gray-5 (`BORDER`), fuerte = gray-7, foco = accent-8, línea de zona = `accent-a6` |
 | 9-10 | Sólidos (punto de estado, cifra; lo relleno con letra usa 11 en claro y 8 en oscuro, §10.20-1) | `status_dot` = tono-9; cifra de stat = tono-10, gris en paso 12, y en claro paso 12 si es verde o ámbar (`T.figure_color`); tinte del material = `accent-9` |
-| 11-12 | Texto | texto normal = gray-12; secundario = gray-11 (`TEXT_MUTED`); nav activo = gray-12 (§10.20-2); verde y ámbar como texto en el tema claro = paso 12 (§10.20-6) |
+| 11-12 | Texto | texto normal = gray-12; secundario = gray-11 (`TEXT_MUTED`); nav activo = gray-12 (§10.20-2); verde, ámbar, azul, cian y naranja como texto en el tema claro = paso 12 (§10.20-6) |
 
 **Tonos semánticos** (`T.TONE_SCALE`, se piden por rol):
 
@@ -106,7 +106,7 @@ línea de tiempo usa la escala **iris**, la misma del lavado de la zona «Public
 un estado (el estado conserva su tono) y nunca va solo: siempre con el ✦ y una palabra. Detalle
 en §5.10.1.
 
-**Contraste:** texto solo en pasos 11-12 sobre fondos 1-3 (Radix garantiza ≥ 4.5:1); el secundario es el paso 11 (`TEXT_MUTED`). **Verde y ámbar en claro:** el paso 11 solo llega a 4,56 y 4,61:1 sobre blanco puro y baja de 4,5:1 sobre cualquier fondo gris o de su propio tono; por eso el texto pasa al 12 (§10.20-6). Lo hace `assets/qualify.css` en un solo sitio: `--<escala>-ink` (claro 12, oscuro 11) para teal, grass, green y amber, y `--accent-11`/`-a11` apuntan a él en esas escalas; enlaces, botones, insignias, avisos y `T.tone_color(…, 11)` lo siguen. Para texto nuevo se escribe `var(--<escala>-ink)`, nunca `var(--<escala>-11)`. El paso 11 se queda en los iconos de aviso y de estado (les basta 3:1), los rellenos (`--q-accent-11`) y todo el tema oscuro. En claro, los iconos que heredan `currentColor` en botones, enlaces e insignias siguen al texto al paso 12; en el 11 quedan los iconos de aviso y de estado. **Enlaces en claro:** el paso 12 ya no distingue un enlace del texto solo por el color, así que los enlaces de texto van subrayados (igual que `underline="always"`: color suave de la escala). No llevan subrayado los que envuelven una tarjeta, imagen, fila con icono o botón, ni los de navegación (`underline="none"`); un botón `ghost` que se lee como enlace usa `.q-underline-light`. En oscuro no cambia nada. Lo vigila `Qualify/test_ink_contrast_guard.py`. `TEXT_FAINT` (gray-8) es para iconos decorativos y placeholders, **no** para texto que deba leerse. Sobre vidrio claro el ratio no lo garantiza Radix sino el relleno del material — ver §8. En oscuro, en la tarjeta de ingreso y registro (`.q-auth-stage .q-card`) `--gray-11` vale `--gray-12`: sobre el vidrio el paso 11 bajaba a 3,64:1.
+**Contraste:** texto solo en pasos 11-12 sobre fondos 1-3 (Radix garantiza ≥ 4.5:1); el secundario es el paso 11 (`TEXT_MUTED`). **Verde y ámbar en claro:** el paso 11 solo llega a 4,56 y 4,61:1 sobre blanco puro y baja de 4,5:1 sobre cualquier fondo gris o de su propio tono; por eso el texto pasa al 12 (§10.20-6). **Azul** hace lo mismo (4,25:1 sobre su a3), y **cian** y **naranja** como tinta de identidad (4,26 y 3,99:1). Lo hace `assets/qualify.css` en un solo sitio: `--<escala>-ink` (claro 12, oscuro 11) para teal, grass, green, amber, blue, cyan y orange, y `--accent-11`/`-a11` apuntan a él en las escalas de componente (todas menos cyan y orange); enlaces, botones, insignias, avisos y `T.tone_color(…, 11)` lo siguen. Para texto nuevo se escribe `var(--<escala>-ink)`, nunca `var(--<escala>-11)`. El paso 11 se queda en los iconos de aviso y de estado (les basta 3:1), los rellenos (`--q-accent-11`) y todo el tema oscuro. En claro, los iconos que heredan `currentColor` en botones, enlaces e insignias siguen al texto al paso 12; en el 11 quedan los iconos de aviso y de estado. **Enlaces en claro:** el paso 12 ya no distingue un enlace del texto solo por el color, así que los enlaces de texto van subrayados (igual que `underline="always"`: color suave de la escala). No llevan subrayado los que envuelven una tarjeta, imagen, fila con icono o botón, ni los de navegación (`underline="none"`); un botón `ghost` que se lee como enlace usa `.q-underline-light`. En oscuro no cambia nada. Lo vigila `Qualify/test_ink_contrast_guard.py`. `TEXT_FAINT` (gray-8) es para iconos decorativos, **no** para texto que deba leerse. Los placeholders van en `--gray-a11` (lo hace `qualify.css`; los campos deshabilitados quedan como en Radix). **Rojo (tomato y red) en claro:** el texto se queda en el 11 (el 12 se ve marrón, como el ámbar) y el fondo suave de insignias, botones y avisos `soft` baja a a2; el botón marca el paso del puntero con una línea, no con un fondo más oscuro. **Blanco sobre «Por probar» / «Ya probada»:** todas las paradas del degradado son paso 11 en claro y 8 en oscuro. Sobre vidrio claro el ratio no lo garantiza Radix sino el relleno del material — ver §8. En oscuro, en la tarjeta de ingreso y registro (`.q-auth-stage .q-card`) `--gray-11` vale `--gray-12`: sobre el vidrio el paso 11 bajaba a 3,64:1.
 
 ### 3.2 Tipografía
 
@@ -414,7 +414,7 @@ Tres reglas que sostienen esto:
 
 - **Mismos nombres, mismos iconos, mismas rutas que el sidebar (N1).** La barra no define rutas propias: lee las constantes de `layout.py` (`HOME_ROUTE`, `RESPOND_ROUTE`, …), así cuando Inicio, «Por responder» o «Resultados» cambien de ruta (NAV-4, ATENDER-1, RESULTADOS-5), la barra los sigue sola. «Crear» es la **forma corta aprobada** de «Crear publicación» (la decisión 5 la nombra así); es la única forma corta de la barra.
 - **Los contadores son los del menú** (`NAV_COUNTERS` y `PendingState`, NAV-6 · m-24842963): mismo `tone_badge`, mismo `badge_text` (nada en 0, «99+» pasado el tope), mismo latido. La barra no consulta nada por su cuenta. «Más» cuenta solo lo que **no** está ya a la vista en la barra, para que ningún pendiente se cuente dos veces.
-- **«Más» reemplaza al botón ☰ flotante** (`_mobile_nav_toggle`), que hoy tapa la esquina del título. El cajón, su fondo y su comportamiento no cambian (fuera de alcance de NAV-7); solo cambia el botón que lo abre. Al abrirse, el cajón queda **por encima** de la barra.
+- **«Más» reemplaza al botón ☰ flotante** (`_mobile_nav_toggle`), que hoy tapa la esquina del título. El cajón, su fondo y su comportamiento no cambian (fuera de alcance de NAV-7); solo cambia el botón que lo abre. Al abrirse, el cajón queda **por encima** de la barra. Abierto, el «atrás» del celular lo cierra sin salir de la pantalla (N5), Escape también y el foco vuelve a «Más»; Tab no sale del cajón; al cargar la página siempre está cerrado. Cerrarlo de otra forma o tocar un enlace no deja una entrada de más en el historial (`Qualify/ui/drawer_history.py`, m-25434921).
 
 **Anatomía y tokens** (todo existente; ningún token, color ni sombra nuevos):
 
@@ -1788,6 +1788,12 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
 | `skeleton_card`, `loading_spinner`, `empty_state`, `callout` | existentes |
 
 > **Excepción (m-25367364, decisión de Deivid, 2026-12-26):** «Mejorar con IA» de los textos de un Clip no va en este panel: es una tarjeta bajo el campo que mejora (`Qualify/clip_text_ai_view.py`).
+> La misma tarjeta va en el editor de Clip bajo el guion del avatar y bajo «Texto en pantalla»
+> (`text_panel(under_field=…)`). Sin «Guardar»: al elegir se anuncia «Ya está en tu texto». El
+> dato que falta se repite antes de «Crear», sin bloquear, como fila del resumen, solo si ningún
+> guion ni texto en pantalla del video lo dice (un aviso por dato) y con su salida: «Puedes crear
+> tu video así o tocar «Cambiar» para agregarlo.» Contador del editor: «Puedes pedir versiones N
+> veces más hoy [para este texto].»
 
 ### 11.5 Formularios
 
@@ -2150,6 +2156,18 @@ que la pantalla ya leía (ninguna llamada nueva). Las dos tarjetas van **sin ✦
   panel esté cerrado); el bloque de WhatsApp (`bulk_block`) y el filtro de problemas de WhatsApp
   son configuración con sus propios estados, no una sugerencia sobre los productos; «Ordenar tu
   menú», Pinterest y las fotos y videos del negocio.
+- **Orden del trabajo (2026-12-28, m-25418627): los productos primero**, para que en un teléfono
+  de 360 px la primera fila se vea al entrar: «Productos», luego las fotos y videos del negocio,
+  las imágenes del estilo y Pinterest (solo si se puede usar, o si falló su lectura). Del bloque
+  de WhatsApp, **lo que pide atención queda arriba de la cuadrícula** (una actualización en curso,
+  su resumen o cambios pendientes con su botón), igual que el permiso perdido; lo demás
+  (invitación a pedir el catálogo, «subir tus productos», «todo al día») va debajo. Un error sale junto al
+  botón que se tocó y, al empezar una subida, la pantalla lleva al progreso. Se dibuja en
+  un solo lugar, nunca en los dos. «Más opciones» (`more_menu(words=True)`,
+  en la cabecera de «Productos») reúne «Elegir para una publicación», «Ordenar tu menú», «Ya no
+  se ofrecen (N)», «Ir a fotos y videos de tu negocio» e «Ir a tus productos en WhatsApp» (este
+  solo cuando el bloque está debajo). Sin
+  productos no hay menú y «Elegir para una publicación» va debajo del estado vacío.
 - **Sin panel (ni botón):** ordenando, eligiendo para una publicación y con el catálogo vacío
   (§11.4): ahí no hay ayuda que dar.
 - **Celular:** la hoja de siempre (§11.4); los botones de las tarjetas la pliegan antes de actuar.
@@ -2511,6 +2529,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 |---|---|
 | **Pieza** | `tab_strip` (§5.5, `ui/primitives.py`): la usan Por responder, Resultados y Promociones por WhatsApp |
 | **Medida** | Si la columna mide 800 px o más, `segmented_control` size 3, alto `T.TAP`. Si no, un selector a lo ancho, `T.TAP`, con etiqueta visible («Estás viendo»). Se mide la columna y no la pantalla: con el menú abierto, en una tableta los segmentos no caben y el último queda cortado |
+| **Con un chat abierto** | En un celular (menos de 768 px) el selector de Por responder se oculta: el chat ocupa la pantalla con sus últimos mensajes y la caja de respuesta a la vista, y «‹ Por responder» vuelve a la lista y al selector. En una ventana de menos de 500 px de alto y hasta 640 px de ancho (también si el teclado encoge la página) la barra de abajo no aparece mientras haya un chat abierto: ese espacio es de los mensajes (m-25434918) |
 | **Botón** | Ninguno: es un control de lugar, no una acción. La pestaña activa va en gris 12 con el vidrio, como la opción del menú |
 | **Cuándo** | De dos a cinco listas hermanas en la misma pantalla. La cuenta va en el texto: «Quieren comprar · 3» |
 | **Cuándo no** | Para filtrar una lista (§12.3), para pasos (§4.5) o para ir a otra pantalla del menú |
@@ -2529,6 +2548,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 | **Compacto** | Dentro del panel de sugerencias: `compact=True`, sin botón `solid` (§11.7) |
 | **Cuándo** | Se leyó bien y no hay nada |
 | **Cuándo no** | Si falló la lectura: `retry_callout` (§12.5.1). Mientras carga: skeleton. Un error nunca se dibuja como vacío |
+| **Sin revisar** | Antes de la primera revisión no es «Al día»: «Todavía no revisamos tus mensajes», icono `clock`, sin botón; en «Quién te espera», «Sin revisar». Si ninguna cuenta puede leer mensajes, el texto remite al aviso de arriba (reconectar o encender el acceso) (CONS-20) |
 | **Estado** | **Construida:** CONS-13 (m-25418615) |
 
 #### 12.5.1 Aviso de error con «Reintentar»

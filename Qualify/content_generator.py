@@ -7311,7 +7311,7 @@ def _parts_video_result() -> rx.Component:
     from .final_video_card import final_video_card  # noqa: PLC0415
 
     return rx.vstack(
-        part_progress_panel(CreativeState.gen_draft_id),
+        part_progress_panel(CreativeState.gen_draft_id, with_card=True),
         final_video_card(CreativeState.gen_draft_id),
         _card(_post_text(), actions=(_variant_switch(),)),
         spacing="3",

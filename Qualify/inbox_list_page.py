@@ -24,6 +24,7 @@ from .inbox_list_vm import (
     EMPTY_QR_ACTION,
     EMPTY_QR_HREF,
     EMPTY_QR_LABEL,
+    EMPTY_WAIT_ACTION,
     EXPLAINER_ACTION,
     EXPLAINER_TEXT,
     FILTERS_ARIA,
@@ -252,6 +253,7 @@ def _empty() -> rx.Component:
     empty = L.empty
     return rx.match(
         empty.action,
+        (EMPTY_WAIT_ACTION, empty_state("clock", empty.title, empty.body, card=True)),
         (
             "create",
             empty_state("circle-check", empty.title, empty.body, action=_create_link(), card=True),

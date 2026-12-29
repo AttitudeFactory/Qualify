@@ -13,6 +13,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from qualify_creative.creations import CreationPrice
 from qualify_creative.schemas import EffectUse, SourceSegment, VideoTextLayer
 
 from qualify_api.creative import clip_avatar as ca
@@ -237,7 +238,7 @@ def test_a_switched_off_block_can_only_be_removed() -> None:
 # «Intentar de nuevo»
 
 
-def test_retry_makes_a_new_attempt_at_zero_and_clears_the_failure() -> None:
+def test_retry_takes_a_new_preview_and_clears_the_failure() -> None:
     world, made = _failed_world()
     block = made.block_ids[0]
     calls = len(world.dispatcher.calls)
@@ -245,12 +246,29 @@ def test_retry_makes_a_new_attempt_at_zero_and_clears_the_failure() -> None:
     draft = world.repo.drafts[block]
     assert (draft.status, draft.revision, draft.failure_reason) == (DRAFTING, 2, None)
     row = world.ledger.rows[(block, 2)]
-    assert row.price.weight == 0 and row.videos == 0
+    assert (row.price.weight, row.price.videos, row.videos) == (0, 1, 0)
     assert world.dispatcher.calls[calls:] == [(TENANT_ID, block)]
     (entry,) = _clip_brief(world, made.clip_id).media.clip_avatar_plan
     assert entry.failed_at is None and entry.refused is None
     wait = world.wait(made)
     assert wait.state == "waiting_blocks" and not wait.needs_attention
+
+
+def test_retry_without_a_preview_left_is_refused_before_anything() -> None:
+    world, made = _failed_world()
+    left = world.ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).previews_left
+    world.ledger.charge(
+        tenant_id=TENANT_ID,
+        brand_id=BRAND_ID,
+        draft_id=uuid4(),
+        revision=1,
+        price=CreationPrice("generated_video", 0, videos=left),
+    )
+    before = _snapshot(world)
+    with pytest.raises(NotEnoughCreations) as short:
+        world.retry(made)
+    assert short.value.previews_left == 0
+    assert _snapshot(world) == before
 
 
 def test_retry_twice_makes_one_attempt() -> None:
@@ -414,6 +432,9 @@ def test_the_clip_fails_72_hours_after_the_latest_failure_and_gives_back_its_cre
     # P6: its blocks owe nothing; the screen reads «failed», no more buttons
     quota = world.service.avatar_quota(tenant_id=TENANT_ID, brand_id=BRAND_ID)
     assert quota is not None and quota.pending_blocks == 0
+    # m-25420979: the Clip never delivered: its avatar's vista previa is back
+    assert world.ledger.rows[(made.block_ids[0], 1)].status == "refunded"
+    assert world.ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).previews_used == 0
     wait = world.wait(made)
     assert wait.state == "failed" and wait.owner_text == ca.AVATAR_BLOCK_FAILED_TEXT
     assert all(b.actions == () for b in wait.blocks) and not wait.needs_attention

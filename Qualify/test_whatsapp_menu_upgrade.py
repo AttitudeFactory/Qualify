@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import re
 from collections.abc import Callable
 from dataclasses import replace
@@ -15,7 +16,7 @@ from uuid import uuid4
 import pytest
 import reflex as rx
 from pydantic import ValidationError
-from qualify_api.whatsapp.menus import MenuNeedsOrderFlow, MenuNotFound
+from qualify_api.whatsapp.menus import MenuNeedsOrderFlow, MenuNotFound, MenuVersionConflict
 from qualify_api.whatsapp.menus.order_form_upgrade import find_doors
 from qualify_api.whatsapp.menus.schema import BUTTON_TITLE_MAX_LEN, MenuDefinition
 from qualify_api.whatsapp.menus.starter import MenuHasGaps, StarterFacts, build_starter_menu
@@ -84,6 +85,8 @@ def _detail(menu: MenuDefinition, *versions: str, published: bool = False) -> Me
         versions=rows,
         latest=menu,
         payloads={v: payload for v in versions},
+        saved_id=versions[0] if versions else "",
+        saved_version=len(versions),
     )
 
 
@@ -107,7 +110,9 @@ def _fake(
     """The provider: what another read finds, and what is saved."""
     saved: list[dict[str, Any]] = []
 
-    def save(tenant_id: Any, scope: Any, menu_id: Any, payload: dict[str, Any]) -> MenuDetail:
+    def save(
+        tenant_id: Any, scope: Any, menu_id: Any, payload: dict[str, Any], **_: Any
+    ) -> MenuDetail:
         saved.append(copy.deepcopy(payload))
         menu = MenuDefinition.model_validate(payload)
         return _detail(menu, V2, V1, published=published)
@@ -418,9 +423,9 @@ def _during(monkeypatch: pytest.MonkeyPatch, when: str, happens: Callable[[], No
     where, name = (upgrade_module, "menu_detail") if when == "read" else (module, "save_version")
     original = getattr(where, name)
 
-    def call(*args: Any) -> MenuDetail:
+    def call(*args: Any, **kw: Any) -> MenuDetail:
         happens()
-        return original(*args)
+        return original(*args, **kw)
 
     monkeypatch.setattr(where, name, call)
 
@@ -796,8 +801,8 @@ async def test_a_retry_finds_the_version_it_already_wrote(monkeypatch: pytest.Mo
     _to_review(state)
     write = module.save_version
 
-    def written_but_not_read_back(*args: Any) -> MenuDetail:
-        write(*args)
+    def written_but_not_read_back(*args: Any, **kw: Any) -> MenuDetail:
+        write(*args, **kw)
         raise OperationalError("x", {}, Exception())
 
     monkeypatch.setattr(module, "save_version", written_but_not_read_back)
@@ -810,6 +815,7 @@ async def test_a_retry_finds_the_version_it_already_wrote(monkeypatch: pytest.Mo
     assert len(saved) == 1 and not state.saving and not state.dirty
     assert state.editing_version_id == V2 and state._valid_payload == saved[0]
     assert state.banner == vm.SAVED.format(n="2") and state.upgrade_step == ""
+    assert state.seen_version == 2
 
 
 def test_going_back_keeps_the_other_name(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -841,3 +847,41 @@ def test_the_dialog_and_the_offer_are_on_the_screen() -> None:
     rendered = str(whatsapp_tab_menu.menu_tab())
     for name in ("offers_order_form", "upgrade_step", "save_upgrade", "set_upgrade_rename"):
         assert name in rendered, name
+
+
+async def test_a_save_that_lands_between_the_read_and_the_write_is_not_overwritten(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake(monkeypatch)
+    state = _state(monkeypatch)
+    _to_review(state)
+    newer = str(uuid4())
+    reads = iter([_detail(_menu(), V1), _detail(_menu(), newer, V1)])
+    monkeypatch.setattr(upgrade_module, "menu_detail", lambda *a: next(reads))
+
+    def conflict(*a: Any, **k: Any) -> MenuDetail:
+        raise MenuVersionConflict(2)
+
+    monkeypatch.setattr(module, "save_version", conflict)
+    await _save(state)
+    assert not state.saving and state.upgrade_step == "" and state.conflict_latest == 0
+    assert state.editing_version_id == newer and state.banner == vm.CHANGED_ELSEWHERE
+
+
+async def test_a_version_that_lands_after_ours_does_not_count_as_seen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake(monkeypatch)
+    state = _state(monkeypatch)
+    _to_review(state)
+    write = module.save_version
+
+    def then_somebody_else(*args: Any, **kw: Any) -> MenuDetail:
+        ours = write(*args, **kw)
+        read = _detail(ours.latest, str(uuid4()), V2, V1)
+        return dataclasses.replace(read, saved_id=V2, saved_version=2)
+
+    monkeypatch.setattr(module, "save_version", then_somebody_else)
+    await _save(state)
+    assert state.editing_version_id == V2 and state.seen_version == 2
+    assert state.banner == vm.SAVED.format(n="2")

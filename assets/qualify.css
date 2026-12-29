@@ -762,10 +762,14 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     overscroll-behavior-y: contain;
     z-index: 60;
     transform: translateX(-100%);
+    /* m-25418630: closed, it is not focusable nor read (its «Crear publicación» would
+       double the bottom bar's). It hides after the slide. */
+    visibility: hidden;
     /* The shadow leaves with the slide, never at once when the menu closes. */
     transition:
       transform var(--q-dur) var(--q-ease),
-      box-shadow var(--q-dur) var(--q-ease);
+      box-shadow var(--q-dur) var(--q-ease),
+      visibility 0s linear var(--q-dur);
   }
   /* m-24976899: the drawer has no collapsed mode — the top row is always the full
      one, with «Cerrar el menú» where «Contraer» sits on a desktop. */
@@ -787,6 +791,12 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 
   .q-sidebar.q-mobile-open {
     transform: translateX(0);
+    /* At once: the focus moves in right after it opens (`FOCUS_DRAWER_CLOSE`). */
+    visibility: visible;
+    transition:
+      transform var(--q-dur) var(--q-ease),
+      box-shadow var(--q-dur) var(--q-ease),
+      visibility 0s;
     /* Existing opaque island material behind the glass: page text cannot bleed
        through the phone's «Más» menu. Desktop islands keep their current material. */
     background: var(--color-panel-solid);
@@ -1109,8 +1119,11 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    rules (same specificity: the later one wins — `.q-step-primary`'s 9rem minimum). */
 .q-step-slot { container: q-step-slot / inline-size; }
 @container q-step-slot (max-width: 480px) {
-  .q-step-foot,
-  .q-step-foot:has(> .q-step-reason:not(:empty)) {
+  /* Not the decision foot, excluded by name: the export's minifier merges this list into
+     one `:is()`, which gives both the `:has` specificity and beats its rules
+     (m-25418622). `:where` adds none of its own. */
+  .q-step-foot:where(:not(.q-decision-foot)),
+  .q-step-foot:where(:not(.q-decision-foot)):has(> .q-step-reason:not(:empty)) {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
       "reason reason"
@@ -1220,12 +1233,12 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 @container q-step-slot (max-width: 480px) {
   .q-step-foot.q-decision-foot { grid-template-columns: minmax(0, 1fr); grid-template-areas: "primary" "actions"; }
   .q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "reason" "primary" "actions"; }
-  .q-decision-actions > * { flex: 1 1 0; min-width: 0; }
+  .q-decision-actions > * { flex: 1 1 auto; min-width: 0; }
 }
 @media (max-width: 640px) {
   .q-step-foot.q-decision-foot { grid-template-columns: minmax(0, 1fr); grid-template-areas: "primary" "actions"; }
   .q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "reason" "primary" "actions"; }
-  .q-decision-actions > * { flex: 1 1 0; min-width: 0; }
+  .q-decision-actions > * { flex: 1 1 auto; min-width: 0; }
 }
 
 /* The «Aprobada» card is focused by script after approving (m-25418622), like a step title:
@@ -1997,20 +2010,20 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    Every colour is a Radix variable, so light and dark mode need no rules of their own. */
 /* What the content IS (image / video / carousel / package) — identity, not state. */
 .q-kind-image    { --kind: var(--amber-9);  --kind-soft: var(--amber-a3);  --kind-line: var(--amber-a7);  --kind-ink: var(--amber-ink); }
-.q-kind-video    { --kind: var(--cyan-9);   --kind-soft: var(--cyan-a3);   --kind-line: var(--cyan-a7);   --kind-ink: var(--cyan-11); }
-.q-kind-carousel { --kind: var(--orange-9); --kind-soft: var(--orange-a3); --kind-line: var(--orange-a7); --kind-ink: var(--orange-11); }
+.q-kind-video    { --kind: var(--cyan-9);   --kind-soft: var(--cyan-a3);   --kind-line: var(--cyan-a7);   --kind-ink: var(--cyan-ink); }
+.q-kind-carousel { --kind: var(--orange-9); --kind-soft: var(--orange-a3); --kind-line: var(--orange-a7); --kind-ink: var(--orange-ink); }
 .q-kind-pack     { --kind: var(--teal-9);   --kind-soft: var(--teal-a3);   --kind-line: var(--teal-a7);   --kind-ink: var(--teal-ink); }
 /* WHERE it goes out (QUA-118 v2): Publicación / Reel / Historia. Always glyph + word. */
-.q-dest-post  { --dest: var(--blue-9);    --dest-soft: var(--blue-a3);    --dest-line: var(--blue-a7);    --dest-ink: var(--blue-11); }
+.q-dest-post  { --dest: var(--blue-9);    --dest-soft: var(--blue-a3);    --dest-line: var(--blue-a7);    --dest-ink: var(--blue-ink); }
 .q-dest-reel  { --dest: var(--crimson-9); --dest-soft: var(--crimson-a3); --dest-line: var(--crimson-a7); --dest-ink: var(--crimson-11); }
 .q-dest-story { --dest: var(--purple-9);  --dest-soft: var(--purple-a3);  --dest-line: var(--purple-a7);  --dest-ink: var(--purple-11); }
 .q-tint-teal   { --tint: var(--teal-9);   --tint-soft: var(--teal-a3);   --tint-line: var(--teal-a7);   --tint-ink: var(--teal-ink); --tint-11: var(--teal-11); --tint-8: var(--teal-8); }
-.q-tint-blue   { --tint: var(--blue-9);   --tint-soft: var(--blue-a3);   --tint-line: var(--blue-a7);   --tint-ink: var(--blue-11); --tint-11: var(--blue-11); --tint-8: var(--blue-8); }
+.q-tint-blue   { --tint: var(--blue-9);   --tint-soft: var(--blue-a3);   --tint-line: var(--blue-a7);   --tint-ink: var(--blue-ink); --tint-11: var(--blue-11); --tint-8: var(--blue-8); }
 .q-tint-violet { --tint: var(--violet-9); --tint-soft: var(--violet-a3); --tint-line: var(--violet-a7); --tint-ink: var(--violet-11); --tint-11: var(--violet-11); --tint-8: var(--violet-8); }
 .q-tint-pink   { --tint: var(--pink-9);   --tint-soft: var(--pink-a3);   --tint-line: var(--pink-a7);   --tint-ink: var(--pink-11); --tint-11: var(--pink-11); --tint-8: var(--pink-8); }
 .q-tint-amber  { --tint: var(--amber-9);  --tint-soft: var(--amber-a3);  --tint-line: var(--amber-a7);  --tint-ink: var(--amber-ink); --tint-11: var(--amber-11); --tint-8: var(--amber-8); }
 .q-tint-green  { --tint: var(--green-9);  --tint-soft: var(--green-a3);  --tint-line: var(--green-a7);  --tint-ink: var(--green-ink); --tint-11: var(--green-11); --tint-8: var(--green-8); }
-.q-tint-orange { --tint: var(--orange-9); --tint-soft: var(--orange-a3); --tint-line: var(--orange-a7); --tint-ink: var(--orange-11); --tint-11: var(--orange-11); --tint-8: var(--orange-8); }
+.q-tint-orange { --tint: var(--orange-9); --tint-soft: var(--orange-a3); --tint-line: var(--orange-a7); --tint-ink: var(--orange-ink); --tint-11: var(--orange-11); --tint-8: var(--orange-8); }
 .q-tint-gray   { --tint: var(--gray-9);   --tint-soft: var(--gray-a3);   --tint-line: var(--gray-a7);   --tint-ink: var(--gray-11); --tint-11: var(--gray-11); --tint-8: var(--gray-8); }
 
 /* QUA-143 — a POST's campaign. Identity (q-tint-*), never state: a flag tile on the
@@ -2137,14 +2150,20 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    follow light/dark, exposed as tokens for the sheets that echo them (the /drafts
    gallery chips in qualify-creative.css, the calendar chips in qualify-planner.css). */
 .radix-themes {
-  --q-temp-hot: linear-gradient(135deg, var(--orange-9) 0%, var(--red-9) 55%, var(--crimson-9) 100%);
+  /* White text on them: every stop is step 11 in light and step 8 in dark (>= 4.5:1). */
+  --q-temp-hot: linear-gradient(135deg, var(--orange-11) 0%, var(--red-11) 55%, var(--crimson-11) 100%);
   --q-temp-hot-glow: 0 2px 10px var(--red-a6);
-  --q-temp-cold: linear-gradient(135deg, var(--sky-8) 0%, var(--sky-9) 45%, var(--indigo-9) 100%);
+  --q-temp-cold: linear-gradient(135deg, var(--sky-11) 0%, var(--sky-11) 45%, var(--indigo-11) 100%);
   --q-temp-cold-glow: 0 2px 10px var(--sky-a6);
+}
+:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme),
+.radix-themes:is(.dark, .dark-theme) {
+  --q-temp-hot: linear-gradient(135deg, var(--orange-8) 0%, var(--red-8) 55%, var(--crimson-8) 100%);
+  --q-temp-cold: linear-gradient(135deg, var(--sky-8) 0%, var(--sky-8) 45%, var(--indigo-8) 100%);
 }
 .q-temp--hot {
   background: var(--q-temp-hot);
-  box-shadow: var(--q-temp-hot-glow);
+  box-shadow: inset 0 0 0 1px var(--red-a8), var(--q-temp-hot-glow);
 }
 .q-temp--cold {
   background: var(--q-temp-cold);
@@ -2242,7 +2261,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    rule outranks Radix's own single-class rule. Semantics stay Radix's (variants,
    `color_scheme`, sizes); only the material changes. */
 
-/* ── Green and amber as text in light (m-25418609, design-system §10.20-6) ──────
+/* ── Text inks in light (m-25418609, m-25434917, design-system §10.20-6) ────────
    Step 11 of these scales stays under 4.5:1 on any tinted or gray ground, so in light the
    text takes step 12; dark keeps step 11. `--<scale>-ink` is that text colour, declared per
    theme, and Radix's `--accent-11`/`-a11` point to it on every element of those scales, so
@@ -2257,6 +2276,11 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --green-ink-a: var(--green-12);
   --amber-ink: var(--amber-12);
   --amber-ink-a: var(--amber-12);
+  --blue-ink: var(--blue-12);
+  --blue-ink-a: var(--blue-12);
+  /* identity only (`--kind-ink`, `--tint-ink`): no component takes these as its accent */
+  --cyan-ink: var(--cyan-12);
+  --orange-ink: var(--orange-12);
   /* A big figure wears step 10 in dark (`T.figure_color`). */
   --q-figure-accent: var(--accent-12);
   --q-figure-grass: var(--grass-12);
@@ -2271,6 +2295,10 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --green-ink-a: var(--green-a11);
   --amber-ink: var(--amber-11);
   --amber-ink-a: var(--amber-a11);
+  --blue-ink: var(--blue-11);
+  --blue-ink-a: var(--blue-a11);
+  --cyan-ink: var(--cyan-11);
+  --orange-ink: var(--orange-11);
   --q-figure-accent: initial;
   --q-figure-grass: initial;
   --q-figure-amber: initial;
@@ -2300,12 +2328,21 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-accent-11: var(--amber-11);
   --q-mark: var(--amber-a11);
 }
+.radix-themes[data-accent-color="blue"], .radix-themes [data-accent-color="blue"] {
+  --accent-11: var(--blue-ink);
+  --accent-a11: var(--blue-ink-a);
+  --q-accent-11: var(--blue-11);
+  --q-mark: var(--blue-a11);
+}
 .radix-themes svg {
   --accent-11: var(--q-accent-11);
   --teal-ink: var(--teal-11);
   --grass-ink: var(--grass-11);
   --green-ink: var(--green-11);
   --amber-ink: var(--amber-11);
+  --blue-ink: var(--blue-11);
+  --cyan-ink: var(--cyan-11);
+  --orange-ink: var(--orange-11);
 }
 .radix-themes .rt-CalloutRoot:not(.rt-high-contrast) > .rt-CalloutIcon {
   color: var(--q-mark, currentColor);
@@ -2313,6 +2350,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 /* Icons of amber and teal notes that inherit their text colour: the step 11 too. */
 .radix-themes .q-media-empty.q-kind-image svg { color: var(--amber-ink); }
 .radix-themes .q-media-empty.q-kind-pack svg { color: var(--teal-ink); }
+/* And the empty-media marks of cyan and orange. */
+.radix-themes .q-media-empty.q-kind-video svg { color: var(--cyan-ink); }
+.radix-themes .q-media-empty.q-kind-carousel svg { color: var(--orange-ink); }
 /* At step 12 a link no longer stands out from the text by colour alone, so light underlines it,
    as `underline="always"` does. Only text links: one wrapping a card, image, icon row or button
    has its own cue. `.q-underline-light` is for a ghost button that reads as a link. */
@@ -2454,6 +2494,16 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   outline: none;
   background: var(--q-field-fill-focus);
   box-shadow: inset 0 0 0 1px var(--accent-a8), 0 0 0 4px var(--accent-a3);
+}
+
+/* Placeholders read as text (m-25434917): Radix's step 10 stays under 4.5:1. The alpha step
+   is left alone by the dark cards that raise `--gray-11`, so it never looks typed. Disabled
+   and read-only fields keep Radix's. */
+.radix-themes :is(.rt-TextFieldRoot, .rt-TextAreaRoot):where(.rt-variant-surface, .rt-variant-classic)
+  :where(.rt-TextFieldInput, .rt-TextAreaInput):where(:not(:disabled, :read-only))::placeholder,
+.radix-themes .rt-SelectTrigger:where(.rt-variant-surface, .rt-variant-classic):where([data-placeholder]:not([data-disabled]))
+  :where(.rt-SelectTriggerInner) {
+  color: var(--gray-a11);
 }
 
 /* iOS Safari enlarges the page when a field under 16px takes focus, and leaves it so
@@ -2757,6 +2807,15 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 .radix-themes .rt-Badge.rt-variant-soft { box-shadow: inset 0 0 0 1px var(--accent-a5); }
 .radix-themes .rt-Badge.rt-variant-surface { box-shadow: inset 0 0 0 1px var(--accent-a6); }
+
+/* Red as text in light (m-25434917): step 11 stays (12 turns brown, like amber), so the soft
+   ground is the one that lightens, to a2. Hover and press keep it and draw the line. */
+.radix-themes :is(.rt-Badge, .rt-CalloutRoot, .rt-BaseButton:not(:disabled, [data-disabled])).rt-variant-soft:is([data-accent-color="tomato"], [data-accent-color="red"]):not(:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) *, .radix-themes:is(.dark, .dark-theme) *)) {
+  background-color: var(--accent-a2);
+}
+.radix-themes .rt-BaseButton.rt-variant-soft:is([data-accent-color="tomato"], [data-accent-color="red"]):is(:hover, :active, [data-state="open"]):not(:disabled, [data-disabled]):not(:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) *, .radix-themes:is(.dark, .dark-theme) *)) {
+  box-shadow: inset 0 0 0 1px var(--accent-a7), inset 0 1px 0 var(--q-control-hi), var(--q-control-shadow);
+}
 
 /* Callout: a card-material band in its tone. */
 .radix-themes .rt-CalloutRoot.rt-variant-surface {
@@ -3424,6 +3483,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    glass's top sheen. */
 :is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-sidebar .q-nav-group,
 .radix-themes:is(.dark, .dark-theme) .q-sidebar .q-nav-group { --gray-11: var(--gray-12); }
+/* «Pronto» is painted in the alpha step 11, which the redefinition above does not reach. */
+:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-sidebar .q-soon .rt-Badge[data-accent-color="gray"],
+.radix-themes:is(.dark, .dark-theme) .q-sidebar .q-soon .rt-Badge[data-accent-color="gray"] { color: var(--gray-12); }
 
 /* Anything on the shell's glass that still asks for gray step 10 reads at step 11:
    step 10 measured 2.5–3.8:1 over the glass, under WCAG's 4.5:1 (m-25249766).

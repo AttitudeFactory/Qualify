@@ -48,6 +48,8 @@ _SAME_UNIT = (
     ("%", "porciento"),
 )
 _UNIT_OF = {word: group[0] for group in _SAME_UNIT for word in group}
+#: Every way to say a measure: «gramos», «horas». «Unidades» counts things, so it is not one.
+MEASURE_WORDS = frozenset(w for w, unit in _UNIT_OF.items() if unit != "und")
 _MORE_UNITS = frozenset(
     "hoja hojas talla tallas puesto puestos bolsillo bolsillos planta plantas color colores jugo "
     "jugos arepa arepas pulgada pulgadas cuota cuotas x".split()

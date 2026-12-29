@@ -194,7 +194,7 @@ def test_three_total_vendor_attempts_then_clear_failed_state() -> None:
         retry_final_asset(
             tenant_id=tenant, draft_id=draft, asset_id=asset_id, now=NOW, automatic=True
         )
-        == "blocked"
+        == "exhausted"
     )
     with tenant_session(tenant) as session:
         assert (

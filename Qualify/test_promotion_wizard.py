@@ -572,6 +572,11 @@ def test_actual_component_tree_constructs_and_uses_sandboxed_preview() -> None:
     assert "confirm_charge" in rendered
 
 
+def test_nothing_is_reported_missing_before_the_first_read() -> None:
+    """m-25421989: «no encontramos una publicación» waits for `load` to ask."""
+    assert PromotionState.get_fields()["loading"].default is True
+
+
 def test_preview_and_source_display_models_have_no_credential_field() -> None:
     assert not {"token", "ciphertext", "access_token", "preview_html"}.intersection(
         asdict(review())

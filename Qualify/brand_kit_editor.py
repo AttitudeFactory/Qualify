@@ -39,7 +39,12 @@ from . import brand_rubro_vm as rubro_vm
 from .ad_enhancements_ui import ad_enhancement_permissions
 from .auth_state import AuthState
 from .brand_avatar_panel import brand_avatar_card
-from .brand_logo_card import LogoCardState, editor_card_fills, editor_logo_card
+from .brand_logo_card import (
+    LogoCardState,
+    editor_card_fills,
+    editor_logo_card,
+    logo_section_hidden,
+)
 from .brand_style_choice_state import StyleChoiceState
 from .brand_style_choice_ui import style_choice_card
 from .brand_style_choice_vm import STARTED_BY_LOGO
@@ -159,7 +164,7 @@ FONTS_HINT_NO_LOGO = "Sube tu logo y te ayudamos a encontrar tu letra."
 #: «Lo que ofrece tu negocio» (0166): the only section whose «Guardar» writes the perks.
 PERKS_SECTION = "ofrece"
 #: Its closed summary while the owner has written none.
-PERKS_EMPTY = "Todavía no has escrito nada"
+PERKS_EMPTY = "Todavía no has contado qué ofrece tu negocio"
 
 #: «Tu rubro y tus etiquetas»: the category select (Deivid, 2026-11-27) — its label, and
 #: the id «Descubrir cuentas nuevas» puts the focus on when it sends the owner here.
@@ -351,6 +356,15 @@ class BrandEditState(rx.State):
         if self.open_section != key:
             return []
         specs = [rx.scroll_to(f"seccion-{key}")]
+        if key == "brandboard":
+            # it may be drawn by this same update (the logo card stood in for it): a
+            # scroll run before the render would find nothing
+            specs = [
+                rx.call_script(
+                    f"setTimeout(() => document.getElementById('seccion-{key}')"
+                    "?.scrollIntoView(true), 250)"
+                )
+            ]
         if key == rubro_vm.RUBRO_SECTION and not self.sector_draft:
             specs.append(
                 rx.call_script(
@@ -968,9 +982,9 @@ def _empty_value(text: str) -> rx.Component:
 
 #: What a closed «Voz» says for each state of the clone; any other one is no clone.
 _VOICE_WORDS = (
-    ("complete", "Voz clonada"),
-    ("processing", "Clonando tu voz…"),
-    ("failed", "El clon de tu voz falló"),
+    ("complete", "Tu voz está lista"),
+    ("processing", "Estamos preparando tu voz…"),
+    ("failed", "No pudimos preparar tu voz. Toca «Cambiar» para intentarlo de nuevo."),
 )
 
 
@@ -1007,7 +1021,7 @@ def _summary_text(key: str, value: rx.Var[str], empty: str) -> rx.Component:
 def _palette_summary() -> rx.Component:
     return rx.cond(
         _missing("paleta"),
-        _empty_value("Sin colores"),
+        _empty_value("Todavía no has elegido tus colores"),
         rx.hstack(
             rx.foreach(
                 CreativeState.palette_colors,
@@ -1032,17 +1046,25 @@ def _voice_summary() -> rx.Component:
             *_VOICE_WORDS,
             # no "Pendiente" here (§ request 2026-10-05): editing comes after the first
             # check, which already asked for the voice — a missing clone is just a fact
-            "Sin voz clonada",
+            rx.cond(
+                CreativeState.tone_saved_custom,
+                "Tu tono está listo",
+                "Todavía no has preparado tu voz",
+            ),
         ),
         size="2",
         color=T.TEXT_MUTED,
-        font_style=rx.cond(_missing(VOICE_SECTION), "italic", "normal"),
+        font_style=rx.cond(
+            _missing(VOICE_SECTION) & ~CreativeState.tone_saved_custom, "italic", "normal"
+        ),
     )
 
 
 def _summary(key: str) -> rx.Component:
     if key == "marca":
-        return _summary_text(key, CreativeState.kit_positioning, "Sin posicionamiento")
+        return _summary_text(
+            key, CreativeState.kit_positioning, "Todavía no has contado qué te hace distinto"
+        )
     if key == "brandboard":
         versions = BrandWizardState.logo_versions.length()
         extras = BrandWizardState.brand_extras.length()
@@ -1055,14 +1077,18 @@ def _summary(key: str) -> rx.Component:
             color=T.TEXT_MUTED,
         )
     if key == "tipografia":
-        return _summary_text(key, CreativeState.kit_typography_summary, "Sin definir")
+        return _summary_text(
+            key, CreativeState.kit_typography_summary, "Todavía no has elegido tu letra"
+        )
     if key == "paleta":
         return _palette_summary()
     if key == VOICE_SECTION:
         return _voice_summary()
     if key == "anuncios":
         return _summary_text(
-            key, CreativeState.kit_ads_destination_url, "Sin enlace predeterminado"
+            key,
+            CreativeState.kit_ads_destination_url,
+            "Todavía no has dicho a dónde llevarán tus anuncios",
         )
     if key == PERKS_SECTION:
         return _summary_text(key, CreativeState.kit_perks_summary, PERKS_EMPTY)
@@ -1076,7 +1102,11 @@ def _rubro_summary() -> rx.Component:
     """Closed: the rubro and its etiquetas as they are saved — with none, the invitation
     to add them (most businesses have none yet, m-25029206)."""
     return rx.vstack(
-        _summary_text(rubro_vm.RUBRO_SECTION, BrandConnectState.rubro_text, "Sin rubro"),
+        _summary_text(
+            rubro_vm.RUBRO_SECTION,
+            BrandConnectState.rubro_text,
+            "Todavía no has dicho a qué se dedica tu negocio",
+        ),
         rx.cond(
             BrandConnectState.rubro_hashtags.length() > 0,
             rx.vstack(
@@ -1806,6 +1836,13 @@ def _summary_view() -> rx.Component:
 
     # §10.20-3: an open section's «Guardar» is the page's one filled button
     closed = BrandEditState.open_section == ""
+    sections = [
+        # m-25418628: the logo card stands in for «Logo», so the logo shows once
+        rx.cond(logo_section_hidden(closed), rx.fragment(), _section(*spec))
+        if spec[0] == "brandboard"
+        else _section(*spec)
+        for spec in SECTIONS
+    ]
     return rx.vstack(
         # m-25195038: without a logo yet, the profile picture is proposed first
         editor_logo_card(closed=closed),
@@ -1819,12 +1856,12 @@ def _summary_view() -> rx.Component:
         ),
         brand_avatar_card(),
         # m-25017300: «Datos de tu negocio», after «Tu rubro y tus etiquetas»
-        *(_section(*spec) for spec in SECTIONS[:_AFTER_RUBRO]),
+        *sections[:_AFTER_RUBRO],
         rx.cond(AuthState.is_authenticated & ~AuthState.is_guest, business_info_card()),
-        *(_section(*spec) for spec in SECTIONS[_AFTER_RUBRO:_AFTER_COLOURS]),
+        *sections[_AFTER_RUBRO:_AFTER_COLOURS],
         # m-25042545: after «Colores»; not a section of `SECTIONS` (no «Cambiar» to save)
         brand_style_section(_section_icon("sparkles")),
-        *(_section(*spec) for spec in SECTIONS[_AFTER_COLOURS:]),
+        *sections[_AFTER_COLOURS:],
         ad_enhancement_permissions(),
         # m-24976895: stickers and short videos of the brand, by season
         brand_section(),
@@ -1948,8 +1985,7 @@ def brand_edit_index() -> rx.Component:
     return app_shell(
         page_header(
             "Tu marca",
-            "Tus colores, tu logo y tu forma de hablar, para que todo lo que crees salga con tu "
-            "estilo. Completa o cambia lo que quieras.",
+            "Tus colores, tu logo y tu forma de hablar, para que todo salga con tu estilo.",
             rx.button(
                 rx.icon("pencil", size=T.ICON_SM),
                 "Editar mi marca",

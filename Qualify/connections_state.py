@@ -50,7 +50,7 @@ from .tiktok_vm import is_tiktok_result
 
 logger = logging.getLogger(__name__)
 
-# m-24840590: the DOM id of the connection guide card, the target of «Ver el paso N».
+# m-24840590: the DOM id of the connection guide card, the target of «Ver cómo se hace (paso N)».
 GUIDE_ELEMENT_ID = "guia-conexion"
 #: m-24945912: the folded steps inside the Instagram card (`aria-controls` of its toggle).
 GUIDE_STEPS_ELEMENT_ID = "guia-conexion-pasos"
@@ -222,7 +222,7 @@ class ConnectionsState(rx.State):
     @rx.var
     def show_guide_card(self) -> bool:
         """With Instagram already connected the guide is not on screen (m-24945912: no
-        «¿Vas a conectar otra cuenta?» line); a card hint's «Ver el paso N» or «Cómo
+        «¿Vas a conectar otra cuenta?» line); a card hint's «Ver cómo se hace (paso N)» or «Cómo
         activarlo» brings it up on that step. Without Instagram the guide lives folded
         inside the Instagram card instead, so this stays False."""
         if self.is_loading or self.load_error:
@@ -314,8 +314,9 @@ class ConnectionsState(rx.State):
 
     @rx.event
     def show_guide_step(self, key: str) -> rx.event.EventSpec:
-        """«Ver el paso N» on a card hint (m-24840590): unfold the guide with exactly that
-        step open and bring it into view — on a phone the guide is a long scroll away."""
+        """«Ver cómo se hace (paso N)» on a card hint (m-24840590): unfold the guide with
+        exactly that step open and bring it into view — on a phone the guide is a long scroll
+        away."""
         self.checklist_open = True
         self.expanded_requirement = key
         return rx.scroll_to(GUIDE_ELEMENT_ID)
