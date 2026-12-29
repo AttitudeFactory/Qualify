@@ -193,6 +193,19 @@ def _panel(page: Page) -> Locator:
     return page.locator("#whatsapp-menu-step-panel")
 
 
+def _errors(page: Page) -> list[str]:
+    """What the browser complains of, printed too: a map that does not draw only says so there."""
+    errors: list[str] = []
+
+    def add(text: str) -> None:
+        errors.append(text)
+        print("browser:", text[:600])
+
+    page.on("console", lambda m: add(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: add(str(e)))
+    return errors
+
+
 class _Socket:
     """What travels between the page and the server."""
 
@@ -220,10 +233,8 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     tenant = page._qualify_e2e_tenant_id
     _seed(tenant, two_buttons=False)
     base = re.match(r"https?://[^/]+", page.url)[0]
-    errors: list[str] = []
+    errors = _errors(page)
     leaves: list[str] = []
-    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-    page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("dialog", lambda d: (leaves.append(d.type), d.accept()))
     socket = _Socket(page)
     page.set_viewport_size({"width": 1440, "height": 900})
@@ -481,6 +492,7 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
 
 def test_a_failed_download_shows_the_list_and_recovers(chats_page: Page) -> None:
     page = chats_page
+    _errors(page)
     _seed(page._qualify_e2e_tenant_id, two_buttons=False)
     base = re.match(r"https?://[^/]+", page.url)[0]
     page.set_viewport_size({"width": 1440, "height": 900})
