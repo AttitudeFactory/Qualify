@@ -376,6 +376,7 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     page.get_by_role("option", name="Horario").click()
     expect(horario).to_be_focused()
     page.locator(".qm-edit").click()
+    expect(_panel(page)).to_be_focused()  # opening moves the focus: a key before that is lost
     body.fill("")
     expect(page.get_by_text("Para guardar, completa lo marcado en rojo.").first).to_be_visible()
     expect(horario).to_contain_text("Revisar")
