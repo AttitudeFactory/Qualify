@@ -54,6 +54,10 @@ POLL_SECONDS = 3.0
 #: The longest one poll runs (it starts again on the next visit or tap).
 POLL_MAX_SECONDS = 2 * 60 * 60
 POLL_MAX_FAILURES = 5
+#: «Revisa y crea» reads again after a passing failure: until it reads, «Crear» counts the
+#: tried parts too.
+REVIEW_RETRIES = 2
+RETRY_SECONDS = 1.0
 #: Marks the note of a quote that failed in passing: the next good read takes it away.
 _PASSING = "passing"
 #: The touches this process is sending right now.
@@ -335,29 +339,29 @@ class ClipPartTryMixin(rx.State, mixin=True):
 
     # -- reads -------------------------------------------------------------------------
 
-    async def _clip_try_read(self) -> None:
+    async def _clip_try_read(self) -> bool:
         """Quote every described AI part, as the Clip is now (free). Also how the live
-        tries are found again on coming back to the editor."""
+        tries are found again on coming back to the editor. True: it failed in passing."""
         ids = await self._session_ids()
         if ids is None:
-            return
+            return False
         tenant_id, brand_id, _user = ids
         async with self:
             self._clip_try_drop_orphan()
             if not (ai_block_vm.AI_TRY_BUILT and self._clip_ai_on() and self._clip_ai_tokens()):
-                return
+                return False
             self._clip_try_own(tenant_id, brand_id)
             self._clip_try_reads_made += 1
             mine = self._clip_try_reads_made
             self._clip_try_reading = mine
         try:
-            await self._clip_try_quote(ids, mine)
+            return await self._clip_try_quote(ids, mine)
         finally:
             async with self:
                 if self._clip_try_reading == mine:
                     self._clip_try_reading = 0
 
-    async def _clip_try_quote(self, ids: tuple[UUID, UUID, UUID], mine: int) -> None:
+    async def _clip_try_quote(self, ids: tuple[UUID, UUID, UUID], mine: int) -> bool:
         tenant_id, brand_id, _user = ids
         # the month first: reading it may refit a value of the form the stamp is made of
         await self._refresh_creations(tenant_id, brand_id)
@@ -404,13 +408,13 @@ class ClipPartTryMixin(rx.State, mixin=True):
                 logger.warning("clip part try unreadable: %s", type(exc).__name__)
                 statuses[draft_id] = ("", "")
         if await self._session_ids() != ids:
-            return
+            return False
         async with self:
             if mine != self._clip_try_reads_made:
-                return
+                return False
             self._clip_try_apply(asked, statuses)
             if stamp != self._clip_try_stamp():
-                return
+                return False
             quotes = {
                 uids[at]: _quote_of(read)
                 for at, read in reads.items()
@@ -445,6 +449,7 @@ class ClipPartTryMixin(rx.State, mixin=True):
             self._clip_try_runs = runs
             self._clip_try_read_for = stamp
             self._clip_try_announce(before)
+            return any(r.error is not None and _transient(r.error) for r in reads.values())
 
     def _clip_try_apply(
         self, asked: list[tuple[str, str]], statuses: dict[str, tuple[str, str]]
@@ -559,20 +564,32 @@ class ClipPartTryMixin(rx.State, mixin=True):
             if ended:
                 await self._clip_try_read()
 
-    async def _clip_try_read_and_follow(self, closes: int) -> None:
+    async def _clip_try_read_and_follow(self, closes: int, *, retries: int = 0) -> None:
         """A read that fails never keeps the tries being made from being watched."""
-        try:
-            await self._clip_try_read()
-        except Exception as exc:  # noqa: BLE001 — the next read says it
-            logger.warning("clip part try not read: %s", type(exc).__name__)
+        for left in range(retries, -1, -1):
+            try:
+                failed = await self._clip_try_read()
+            except Exception as exc:  # noqa: BLE001 — the next read says it
+                logger.warning("clip part try not read: %s", type(exc).__name__)
+                failed = True
+            if not (failed and left) or closes != self._clip_try_closes:
+                break
+            await asyncio.sleep(RETRY_SECONDS)
         await self._clip_try_follow(closes)
 
     @rx.event(background=True)
     async def refresh_clip_try(self) -> None:
-        """The editor, a part's panel or «Revisa y crea» mounted, or a field was left."""
+        """The editor or a part's panel mounted, or a field was left."""
         async with self:
             closes = self._clip_try_closes
         await self._clip_try_read_and_follow(closes)
+
+    @rx.event(background=True)
+    async def refresh_clip_try_review(self) -> None:
+        """«Revisa y crea» mounted: there what was tried decides whether «Crear» is on."""
+        async with self:
+            closes = self._clip_try_closes
+        await self._clip_try_read_and_follow(closes, retries=REVIEW_RETRIES)
 
     # -- the tap -------------------------------------------------------------------------
 

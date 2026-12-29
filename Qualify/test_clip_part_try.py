@@ -725,3 +725,48 @@ async def test_a_good_read_takes_the_passing_failure_away(
     monkeypatch.setattr(try_module, "clip_try_reads", real)
     await _read(state)
     assert state.clip_try_panel["status"] == ""
+
+
+async def test_the_review_reads_again_after_a_passing_failure(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = try_module.clip_try_reads
+    calls: list[int] = []
+
+    def flaky(*args: Any, **kw: Any) -> Any:
+        calls.append(1)
+        if len(calls) < 3:
+            raise OSError("no connection")
+        return real(*args, **kw)
+
+    monkeypatch.setattr(try_module, "RETRY_SECONDS", 0)
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    monkeypatch.setattr(try_module, "clip_try_reads", flaky)
+    await CreativeState.refresh_clip_try_review.fn(_Proxy(state))
+    assert len(calls) == 3 and state._clip_try_quotes
+    calls.clear()
+    monkeypatch.setattr(try_module, "clip_try_reads", lambda *a, **k: (calls.append(1), {}[0]))
+    state._clip_try_quotes = {}
+    await CreativeState.refresh_clip_try_review.fn(_Proxy(state))
+    assert len(calls) == 3  # no more than two more tries
+
+
+@pytest.mark.parametrize("tried", [0, 1])
+async def test_a_short_month_turns_crear_off_without_the_tried_parts(
+    world: World, tried: int
+) -> None:
+    state = _state()
+    blocks = [_add(state, "Una arepa en la plancha"), _add(state, "La salsa cayendo")]
+    await _read(state)
+    for block in blocks[:tried]:
+        state.clip_edit_block = block
+        await _tap(state)
+    await _read(state)
+    state.previews_left = 1
+    body, foot = state._clip_month_block()
+    if tried:
+        assert (body, foot) == ("", "")
+    else:
+        assert body == "Te queda 1 vista previa y estas 2 partes usan 2. Vuelven el próximo mes."
+        assert foot

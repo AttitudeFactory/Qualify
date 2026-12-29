@@ -6697,7 +6697,7 @@ def _ai_parts_review() -> rx.Component:
         rx.text(review["later"], size="2"),
         rx.text(review["not_counted"], size="1", color=T.TEXT_MUTED),
         # m-25026640: the parts a try already paid are not counted
-        rx.box(display="none", on_mount=CreativeState.refresh_clip_try),
+        rx.box(display="none", on_mount=CreativeState.refresh_clip_try_review),
         spacing="2",
         width="100%",
         align_items="start",

@@ -3715,7 +3715,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                 return True
             if self._clip_refs_over():
                 return True  # m-25142725: an AI part over its cap, off any step
-            if self._clip_avatar_quota_block()[0]:
+            if self._clip_month_block()[0]:
                 return True  # m-25420979: the vistas previas do not reach (reason beside)
             if self._clip_ai_create_off() or self._clip_blocks_queue_off():
                 return (
@@ -3756,8 +3756,8 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             return self._clip_refs_over()[0]  # m-25142725: not on the editor's step only
         if self.gen_is_last_view and self._clip_blocks_queue_off():
             return self._clip_blocks_queue_off()  # AI parts or avatars need the queue on
-        if self.gen_is_last_view and self._clip_avatar_quota_block()[1]:
-            return self._clip_avatar_quota_block()[1]  # m-25420979
+        if self.gen_is_last_view and self._clip_month_block()[1]:
+            return self._clip_month_block()[1]  # m-25420979
         if self.gen_is_last_view and self._clip_ai_create_off():
             return ai_block_vm.CREATE_OFF_SHORT  # ED-07: until PR 2 (the body says the rest)
         return ""
@@ -8388,6 +8388,27 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             self._clip_new_ai_parts(),  # m-25026640: a tried part is already paid
             own_media=any(m.get("kind") in ("photo", "video") for m in self._clip_tl_media()),
         )
+
+    def _clip_ai_month_block(self) -> tuple[str, str]:
+        """m-25026640: why «Crear» is off for the vistas previas of a video with AI parts
+        and no avatar, the tried ones taken out: `(body, beside the button)`; ("", "") = it
+        is on. With avatars `_clip_avatar_quota_block` counts both."""
+        if self.clip_avatars or not self._clip_ai_tokens() or self.creations_left < 0:
+            return "", ""
+        return ai_block_vm.create_reason(
+            self._clip_ai_segments(),
+            ai_block_vm.plans(self.clip_ai_parts),
+            previews_left=self.previews_left,
+            previews_quota=self.previews_quota,
+            renews=self.creations_renews,
+            adopted=self._clip_try_adopted(),
+        )
+
+    def _clip_month_block(self) -> tuple[str, str]:
+        """Why the month does not pay this «Crear» ("", "" = it does)."""
+        if self.clip_avatars:
+            return self._clip_avatar_quota_block()
+        return self._clip_ai_month_block()
 
     def _clip_avatar_seconds_block(self) -> tuple[str, str]:
         """`clip_avatar_vm.seconds_block` of the avatars on the video."""
@@ -13785,6 +13806,9 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         problems = self._clip_ai_problems()
         if problems:
             return problems[0]["text"], "warn"
+        month = self._clip_ai_month_block()[0]
+        if month:
+            return month, "warn"
         # m-25142725: an AI part over its cap is said by its own cards under the line
         # (`clip_ref_card_rows`), never twice here
         off = self._clip_ai_create_off() or self._clip_blocks_queue_off()
@@ -20836,7 +20860,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             await self._refresh_creations(tenant_id, brand_id)
             async with self:
                 self.is_submitting = False
-                self.create_error = self._clip_avatar_quota_block()[0] or (
+                self.create_error = self._clip_month_block()[0] or (
                     self._not_enough_text(exc.missing)
                     if exc.missing
                     # no figure: `exc.videos` also counts what other videos hold

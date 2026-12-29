@@ -905,10 +905,7 @@ def test_create_reason_short_and_fits() -> None:
     body, foot = vm.create_reason(
         clip, [entry()] * 3, previews_left=1, previews_quota=20, renews="1 de diciembre"
     )
-    assert body == (
-        "Crear tu video usa 3 vistas previas y este mes te queda 1. Quita 2 partes con IA, "
-        "prueba una sola o espera al 1 de diciembre, cuando vuelven tus 20 vistas previas."
-    )
+    assert body == ("Te queda 1 vista previa y estas 3 partes usan 3. Vuelven el 1 de diciembre.")
     assert foot == parts.FOOT_SHORT
     assert vm.create_reason(clip, [entry()] * 3, previews_left=3, previews_quota=20) == ("", "")
     assert vm.create_reason(clip, [entry()] * 3, previews_left=0, previews_quota=0) == ("", "")
