@@ -371,6 +371,12 @@ qué evidencia.
   hecho o pagándose (aunque después se haya quitado), no se puede cancelar y la pantalla no ofrece
   «Cancelar». Si ninguno se hizo ni se envió al proveedor, se puede cancelar y vuelven las vistas
   previas de todos los avatares, una sola vez. La regla de las escenas con personaje no cambia.
+- **Quitar un avatar que nunca se envió (m-25434848):** si el dueño toca «Quitar avatar» en uno
+  que todavía esperaba su turno (su tipo se apagó) y el video del avatar nunca se pidió al
+  proveedor, vuelve su vista previa en ese momento, una sola vez, aunque el presentador y la voz
+  ya estén hechos. Si ya está tomado, pagándose o en duda, solo se quita, y vuelve únicamente si
+  ese intento falla. Un avatar ya hecho no devuelve, y las versiones anteriores entregadas siguen
+  cobradas.
 - **Quién:** fundador, 2026-10-24.
 - **Por qué hace falta:** D6 hace gratis probar desde el punto de vista del dueño; alguien tiene
   que poner el límite. Una vista previa sí le cuesta al equipo: USD 0,60 (5 s) a 1,12 (10 s)
@@ -447,6 +453,27 @@ qué evidencia.
   hipótesis: cruzar la primera factura tarea por tarea (§7).
 - **Estado:** reutilización de `raw_final` y reintentos en `main` (#304); devolución del video
   en el PR #299.
+- **Volver a cobrar lo devuelto (m-25434896, 2026-12-28).** La regla que manda: cuando un video se
+  **cierra** porque ya no se puede completar (motivo `video_incomplete`) y el dueño lo aprueba
+  otra vez, se cobran **todas sus partes una vez**, incluida una que había salido con un reintento
+  gratis antes del cierre. Sin cierre, un reintento gratis que salió bien no se recobra.
+  - Final ya hecho: se cobra la misma fila, en el mes de la nueva aprobación (el mes anterior queda
+    en cero para esa fila), y no se pide nada al proveedor.
+  - Final no hecho y pieza que espera aprobación: se cobra en una **fila nueva** (revisión nueva).
+  - Final no hecho en una parte que sigue aprobada: se cobra su misma fila. Si el proveedor ya
+    entregó y cobró la tarea y solo faltó terminarla aquí, se **retoma** ese trabajo sin pedido
+    nuevo; si no, se pide un intento nuevo. En video por partes, una parte que agotó sus 3
+    intentos recibe **solo uno más**, sin reintento gratis.
+  - Un final cancelado o en duda nunca se vuelve a enviar. En video por partes la aprobación se
+    rechaza sin cobrar; en el Clip se aprueba sin cobrar ni pedir nada y queda sin final (ya era
+    así; la salida llega en cambios posteriores).
+  - Un trabajo que sigue en camino (tomado, enviado o en cola ya enviado al proveedor) no se pide
+    otra vez: el video vuelve a esperar ese mismo trabajo y se entrega con él; si el proveedor
+    falla, sus segundos se devuelven una vez.
+  - Un trabajo en cola sin tarea del proveedor pero que **pudo haberse enviado** (envío sin
+    respuesta) cuenta como en duda. Solo se pide de nuevo el que nunca se envió.
+  - Si el mes no alcanza, no se escribe nada. Las demás devoluciones siguen como arriba. Todavía
+    nada escribe ese motivo: el cierre automático es un cambio posterior.
 
 ### D10 — Decisiones anteriores reemplazadas
 
