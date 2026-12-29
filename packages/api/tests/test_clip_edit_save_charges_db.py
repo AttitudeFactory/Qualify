@@ -8,6 +8,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -207,7 +208,7 @@ def test_a_part_taken_out_is_neither_charged_nor_finished_nor_waited_for(
         asked.append(kwargs["brief"])
         return MediaOutcome(failure="render_error"), "digest"
 
-    monkeypatch.setattr(content._media, "assemble_clip_final", assemble, raising=False)  # noqa: SLF001
+    monkeypatch.setattr(content, "_media", SimpleNamespace(assemble_clip_final=assemble))
     content.run_clip_final(tenant_id=tenant, clip_id=made.clip_id)
     assert len(asked) == 1
 
@@ -222,16 +223,26 @@ def test_a_clip_with_nothing_taken_out_charges_as_before(monkeypatch: pytest.Mon
     assert _final_jobs(world["tenant"], made) == {part: 1 for part in made.part_ids}
 
 
-def test_a_part_whose_kept_1080p_sounds_is_charged(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_part_whose_kept_1080p_sounds_stays_charged_once(monkeypatch: pytest.MonkeyPatch) -> None:
     world = _made_three(monkeypatch)
-    tenant, third = world["tenant"], world["made"].part_ids[2]
+    tenant, made, content = world["tenant"], world["made"], world["content"]
+    third = made.part_ids[2]
     final = _key(tenant, third) + ".1080"
+    # approved before: charged once, then its 1080p came out
+    _approve(world)
+    content.reject(tenant_id=tenant, draft_id=made.clip_id, reason="otra", user_id=world["user"])
+    children = (*made.part_ids, *made.block_ids)
+    rows = {d: _rows_of(tenant, d) for d in children}
+    jobs = _final_jobs(tenant, made)
+    # a new version waits for approval again
+    _save(world, _brief(world).media.segments)
+    _new_version_made(world)
     _sql(
         tenant,
-        "UPDATE image_assets SET params = jsonb_set(params, '{draft,part_final_key}', "
-        "to_jsonb(CAST(:k AS text))) WHERE draft_id = :d",
+        "UPDATE image_assets SET params = jsonb_set(params, '{draft}', (params->'draft') || "
+        "CAST(:b AS jsonb)) WHERE draft_id = :d",
         d=third,
-        k=final,
+        b=json.dumps({"status": "part_final", "part_final_key": final}),
     )
     brief = _brief(world)
     segments = tuple(
@@ -248,8 +259,14 @@ def test_a_part_whose_kept_1080p_sounds_is_charged(monkeypatch: pytest.MonkeyPat
         ),
     )
     _laid(world)
+    assert _unplayed(world) == frozenset()
+    left = _left(world)
     _approve(world)
-    assert _charged(world)[third] == 1
+    assert _left(world) == left
+    assert {d: _rows_of(tenant, d) for d in children} == rows
+    assert rows[third].videos == 1
+    assert _final_jobs(tenant, made) == jobs
+    assert str(third) in _children_of_final(world)
 
 
 @pytest.mark.parametrize("unknown", ["another version", "no file", "no stretches recorded"])
