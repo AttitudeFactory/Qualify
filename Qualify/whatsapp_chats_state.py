@@ -777,6 +777,8 @@ class WhatsAppChatsState(rx.State):
     #: send proves anything. True once the chat warns about it (off screen); False while
     #: only its drawer said it.
     _drawer_doubts: dict[str, dict[str, bool]] = {}
+    #: The approved message behind each request key in doubt there.
+    _doubt_templates: dict[str, str] = {}
     #: m-25422579: what the chat's «no se envió» banner from a drawer is about, and its
     #: text: it goes once every one of them has gone ("" is one that cannot be told apart).
     _refused: tuple[frozenset[str], str] = (frozenset(), "")
@@ -1024,6 +1026,7 @@ class WhatsAppChatsState(rx.State):
         self.tpl_has_followups = options.has_followups
         self.tpl_no_permission = options.permission.value == "none"
         if self._tpl_option(self.tpl_selected) is None:
+            self._keep_template_doubt(self.draft_chat)
             self._clear_template_choice()
         else:
             self._render_template_choice()
@@ -2121,16 +2124,25 @@ class WhatsAppChatsState(rx.State):
         if template_id and template_id == self.tpl_selected:
             # The same message again (after «Atrás»): back to step 2, values intact.
             self.tpl_reviewing = True
+            self._say_template_doubt(template_id)
             return
         option = self._tpl_option(template_id)
         if option is None:
             return
+        self._keep_template_doubt(self.draft_chat)  # before its key goes
         self.tpl_selected = template_id
         self.tpl_reviewing = True
         self.tpl_error = ""
+        self._say_template_doubt(template_id)
         self._tpl_values = dict(option.prefill)
         self._tpl_request_key = str(uuid4())
         self._render_template_choice()
+
+    def _say_template_doubt(self, template_id: str) -> None:
+        """This message may already have gone to this chat: its panel says so."""
+        doubts = self._drawer_doubts.get(self.draft_chat, {})
+        if any(self._doubt_templates.get(key) == template_id for key in doubts):
+            self.tpl_error = UNCONFIRMED_NOTICE
 
     @rx.event
     def choose_template(self, template_id: str) -> None:
@@ -2360,6 +2372,8 @@ class WhatsAppChatsState(rx.State):
                     thread_id, connection_id, request_key, ours=ours
                 )
                 lost = drawer_lost_toast(chat_title, "el mensaje aprobado", error, unknown=unknown)
+                if unknown:
+                    self._doubt_templates = {**self._doubt_templates, request_key: str(template_id)}
                 toast = self._drawer_refused(
                     thread_id,
                     connection_id,
@@ -2377,7 +2391,8 @@ class WhatsAppChatsState(rx.State):
             else:
                 # Only a send known to be queued: a doubt leaves the panel reachable. Not
                 # while it is open on another message: its «atrás» still needs step 1.
-                if ours or not (same_chat and self.tpl_open):
+                other = same_chat and self.tpl_open and self.tpl_selected != str(template_id)
+                if ours or not other:
                     self._tpl_sent_threads = self._tpl_sent_threads | {thread_id}
                 if ours:
                     self.tpl_open = False

@@ -2240,3 +2240,90 @@ async def test_an_unconfirmed_message_warns_in_the_chat_once_its_choice_is_dropp
     state._warn_drawer_doubt()  # what loading the chat does
 
     assert state.banner == UNCONFIRMED_NOTICE
+
+
+async def _unconfirmed_in_the_open_panel(
+    monkeypatch: pytest.MonkeyPatch, world: World, state: WhatsAppChatsState
+) -> tuple[str, str]:
+    """A fails unconfirmed in its open panel, which lists B too; «Atrás» to step 1."""
+    first = await _templates_drawer_ready(world, state)
+    other = dataclasses.replace(state._tpl_options[0], template_id=uuid4())
+    state._tpl_options = [*state._tpl_options, other]
+
+    def send(*_args: object) -> None:
+        raise OSError("lost")
+
+    monkeypatch.setattr(state_module.gateway(), "send_template", send)
+    await _drain(WhatsAppChatsState.send_template.fn(state))
+    state.back_to_templates()
+    return first, str(other.template_id)
+
+
+async def test_the_doubt_follows_its_message_through_another_choice(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+) -> None:
+    world, state, _first, _ = chats
+    first, other = await _unconfirmed_in_the_open_panel(monkeypatch, world, state)
+    connection, thread = state._connection_id, state.open_thread_id
+
+    state.choose_template(other)
+    assert state.tpl_error == "" and state.banner == ""
+    field = state.tpl_fields[0].id
+    state.set_template_value(field, "Beto")
+    state.back_to_templates()
+    state.choose_template(other)
+    assert state._tpl_values[field] == "Beto" and state.tpl_error == ""
+
+    state.back_to_templates()
+    state.choose_template(first)
+    assert state.tpl_error == UNCONFIRMED_NOTICE and state.banner == ""
+    state.back_to_templates()
+    state.choose_template(first)  # the same one again
+    assert state.tpl_error == UNCONFIRMED_NOTICE
+
+    state._close_here()
+    state._change_chat(connection, thread)
+    state._warn_drawer_doubt()
+    assert state.banner == UNCONFIRMED_NOTICE
+
+
+async def test_a_doubtful_message_that_leaves_the_list_still_warns(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+) -> None:
+    world, state, _first, _ = chats
+    first, other = await _unconfirmed_in_the_open_panel(monkeypatch, world, state)
+    left = [o for o in state._tpl_options if str(o.template_id) == other]
+
+    state._apply_template_options(
+        SimpleNamespace(
+            options=left,
+            promotions_blocked=False,
+            consent_request=None,
+            has_followups=True,
+            permission=SimpleNamespace(value="x"),
+        )
+    )
+
+    assert not state.tpl_selected
+    assert state.draft_chat in state._unconfirmed_drawers
+
+
+async def test_the_same_message_chosen_again_mid_send_is_marked_sent(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+) -> None:
+    world, state, _first, _ = chats
+    chosen = await _templates_drawer_ready(world, state)
+
+    def send(*_args: object) -> None:
+        state._clear_template_choice()  # left and came back: «adelante» picks it again
+        state.choose_template(chosen)
+
+    monkeypatch.setattr(state_module.gateway(), "send_template", send)
+    thread = state.open_thread_id
+
+    await _drain(WhatsAppChatsState.send_template.fn(state))
+
+    assert thread in state._tpl_sent_threads

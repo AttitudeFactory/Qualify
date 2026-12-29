@@ -77,7 +77,9 @@ def _seed_product(tenant_id: uuid.UUID) -> None:
         )
 
 
-def _seed_template(tenant_id: uuid.UUID) -> None:
+def _seed_template(
+    tenant_id: uuid.UUID, name: str = "retomar_pedido", body: str = TEMPLATE_BODY
+) -> None:
     from qualify_api.whatsapp.models import WhatsAppTemplate
     from qualify_shared.db.session import tenant_session
 
@@ -87,11 +89,11 @@ def _seed_template(tenant_id: uuid.UUID) -> None:
                 id=uuid.uuid4(),
                 tenant_id=tenant_id,
                 waba_id="e2e-waba",
-                name="retomar_pedido",
+                name=name,
                 language="es",
                 category="utility",
                 status="APPROVED",
-                components=[{"type": "BODY", "text": TEMPLATE_BODY}],
+                components=[{"type": "BODY", "text": body}],
             )
         )
 
@@ -496,4 +498,33 @@ def test_leaving_an_unconfirmed_message_for_the_list_warns_on_return(chats_page,
     page.go_forward()
     expect(page.get_by_role("heading", name=name).first).to_be_visible(timeout=20_000)
     _chat_says(page, UNCONFIRMED_NOTICE)
+    assert _whatsapp_outbox(tenant_id) == before
+
+
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_an_unconfirmed_message_chosen_again_after_another_still_says_so(chats_page, size) -> None:  # noqa: ANN001
+    page = chats_page
+    tenant_id = page._qualify_e2e_tenant_id
+    other = "Hola, ya tenemos tu pedido."
+    _seed_template(tenant_id, "pedido_listo", other)
+    _with_history(page, size, "template")
+    before = _whatsapp_outbox(tenant_id)
+    send = _ready_to_send(page, "template")
+
+    with _slow_failing_outbox(tenant_id, "whatsapp_outbox") as held:
+        send()
+        _wait(page, held, "the message to reach the outbox")
+        _wait(page, lambda: not held(), "the send to fail")
+
+    sheet = page.get_by_role("dialog")
+    expect(sheet.locator(".rt-CalloutRoot")).to_have_count(1, timeout=20_000)
+    for body, doubt in ((other, False), (TEMPLATE_BODY, True)):
+        sheet.get_by_role("button", name="Atrás").click()
+        page.wait_for_timeout(1_000)
+        sheet.get_by_text(body).first.click()
+        expect(sheet.get_by_role("button", name="Enviar", exact=True)).to_be_visible()
+        page.wait_for_timeout(1_000)
+        said = sheet.locator(".rt-CalloutRoot").filter(has_text=UNCONFIRMED_NOTICE)
+        expect(said).to_have_count(int(doubt))
+    expect(page.locator(".rt-CalloutRoot").filter(has_text=UNCONFIRMED_NOTICE)).to_have_count(1)
     assert _whatsapp_outbox(tenant_id) == before
