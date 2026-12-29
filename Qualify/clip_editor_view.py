@@ -1952,6 +1952,7 @@ def _ai_try() -> rx.Component:
     view = S.clip_try_panel
     off = view["off"].bool()  # `.bool()`: a missing key of {} is off, not "something"
     return rx.vstack(
+        clip_player_script(),  # «Ver la prueba»'s player (mounting it twice is harmless)
         rx.box(
             display="none",
             key=S.clip_try_reader_key,
@@ -2002,9 +2003,10 @@ def _ai_try() -> rx.Component:
                     pause_label=view["pause"],
                     key=view["video"],
                     framed=True,
+                    width="100%",
+                    aspect_ratio="9 / 16",  # on the player: its picture is out of flow
                 ),
                 width="min(100%, 180px)",
-                aspect_ratio="9 / 16",
             ),
         ),
         spacing="2",

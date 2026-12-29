@@ -24,7 +24,7 @@ from packages.api.tests.test_clip_ai_parts import World, _world
 from packages.api.tests.test_content_service import BRAND_ID, TENANT_ID, USER_ID
 
 from . import ai_block_vm as ai_vm
-from . import clip_editor_vm, part_review_provider
+from . import clip_editor_view, clip_editor_vm, part_review_provider
 from . import clip_part_try_state as try_module
 from . import clip_part_try_vm as try_vm
 from . import creative_provider as provider
@@ -642,6 +642,42 @@ async def test_no_video_to_show_is_said_and_can_be_asked_again(
     await _tap(state)
     panel = state.clip_try_panel
     assert panel["status"] == try_vm.OPEN_FAILED_LINE and panel["off"] == ""
+
+
+async def test_a_try_that_fails_afterwards_is_not_hidden_by_the_video_notice(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(try_module, "clip_try_video", lambda tenant, draft: "")
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    _settle(world, GENERATED)
+    await _read(state)
+    await _tap(state)
+    assert state.clip_try_panel["status"] == try_vm.OPEN_FAILED_LINE
+    _settle(world, FAILED)
+    await _read(state)
+    status = state.clip_try_panel["status"]
+    assert status and status != try_vm.OPEN_FAILED_LINE
+
+
+def _nodes(node: Any) -> Any:
+    if isinstance(node, dict):
+        yield node
+        node = list(node.values())
+    if isinstance(node, list):
+        for inner in node:
+            yield from _nodes(inner)
+
+
+def test_the_try_panel_mounts_the_player_and_gives_it_a_height() -> None:
+    component = clip_editor_view._ai_try()
+    # `on_mount` is a hook of the component, not one of its rendered props
+    assert "__qClipPlayer" in str(component._get_all_hooks())
+    tree = component.render()
+    players = [str(n["props"]) for n in _nodes(tree) if "data-clip-src" in str(n.get("props", ""))]
+    assert players and all("aspectRatio" in props and "9 / 16" in props for props in players)
 
 
 async def test_status_and_video_are_read_of_this_business_only(

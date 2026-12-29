@@ -269,7 +269,12 @@ class ClipPartTryMixin(rx.State, mixin=True):
         )
         if not ai_block_vm.AI_TRY_BUILT:
             view = {**view, "off": "1", "line": ai_block_vm.TRY_OFF_LINE}
-        if note and note[0] == stamp and note[1]:
+        # «No pudimos abrir esta parte.» is about «Ver la prueba»: once the try failed or
+        # expired, what happened to it is said instead
+        opens = view["action"] == clip_part_try_vm.ACTION_PLAY
+        if note and note[0] == stamp and note[1] not in ("", clip_part_try_vm.OPEN_FAILED_LINE):
+            view["status"] = note[1]
+        elif note and note[0] == stamp and note[1] and opens:
             view["status"] = note[1]
         playing = self.clip_try_playing == uid and view["action"] == clip_part_try_vm.ACTION_PLAY
         state = self._clip_try_state(block)

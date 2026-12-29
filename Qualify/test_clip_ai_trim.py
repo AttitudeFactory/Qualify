@@ -11,6 +11,7 @@ import json
 import re
 import shutil
 import subprocess
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -623,3 +624,15 @@ def test_a_part_not_created_shows_its_seconds_and_no_trim_in_the_browser() -> No
         [shutil.which("node"), "-e", script], capture_output=True, text=True, timeout=30, check=True
     )
     assert json.loads(out.stdout) == [False, False, True]
+
+
+def test_the_panel_rows_keep_their_buttons_inside_a_narrow_panel() -> None:
+    """m-25026640: the CSS shared by every «Correr» / «Empieza» / «Termina» and «Desde» row."""
+    css = (Path(__file__).parent.parent / "assets" / "qualify-creative.css").read_text("utf-8")
+    rule = css.split(".q-tl-panel__row {", 1)[1].split("}", 1)[0]
+    # narrow first: two equal columns that may shrink, so a button never pushes past the panel
+    assert "display: grid" in rule and "repeat(2, minmax(0, 1fr))" in rule
+    assert "@container q-tl-panel (min-width: 24rem)" in css
+    assert "container: q-tl-panel / inline-size" in css
+    assert ".q-tl-panel__label { min-width" not in css
+    assert ".q-made-trim .q-tl-panel__row" not in css
