@@ -15,14 +15,18 @@ from uuid import UUID
 import pytest
 import reflex as rx
 from qualify_api.creative.clip_ai_parts import AiPartVideo
+from qualify_api.creative.clip_avatar import AVATAR_EFFECT_TEXT
+from qualify_creative.schemas import EffectUse
 
-from . import clip_editor_vm, clip_joins_vm
+from . import clip_editor_vm, clip_joins_vm, clip_texts_vm
+from . import clip_made_editor_rows_vm as rows_vm
+from . import clip_made_editor_save as save
 from . import clip_made_editor_state as editor
 from . import clip_made_editor_view as view
 from . import clip_made_editor_vm as vm
 from .clip_joins_vm import FIND_HINT
 from .clip_made_editor_provider import MadeClipRead
-from .clip_made_editor_save import FILES_MISSING, MOVED, OTHER, SaveOutcome
+from .clip_made_editor_save import DAY_SPENT, FILES_MISSING, MOVED, OTHER, SaveOutcome
 from .clip_made_editor_state import ClipMadeEditorState
 from .creative_provider import ClipTextLook
 from .test_clip_made_editor_vm import AVATAR, OWN, PART, _full, _two_texts
@@ -61,6 +65,7 @@ class _World:
         self.path, self.query = f"/drafts/{_CLIP}", {"editar": "video"}
         self.renewed: list[Any] = []
         self.on_save: Any = None
+        self.spent = ""
         self.session = (str(_TENANT), "login-1")
 
     def read_clip(self, tenant_id: UUID, clip_id: UUID) -> MadeClipRead | None:
@@ -103,6 +108,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     monkeypatch.setattr(editor, "read_made_clip", box.read_clip)
     monkeypatch.setattr(editor, "file_paths", box.paths)
     monkeypatch.setattr(editor, "preview_look", lambda *_a: ClipTextLook())
+    monkeypatch.setattr(editor, "business_rubro", lambda *_a: "comida")
+    monkeypatch.setattr(editor, "day_spent_text", lambda _tenant: box.spent)
     monkeypatch.setattr(editor, "read_strips", lambda *_a: SimpleNamespace(strips={}))
     monkeypatch.setattr(editor, "acting_user_id", lambda _tenant: _USER)
     monkeypatch.setattr(editor, "save_made_clip", box.save)
@@ -111,6 +118,10 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
 
 async def _all(events: Any) -> list[Any]:
     return [event async for event in events]
+
+
+async def _all_none(work: Any) -> None:
+    await work
 
 
 def _open(world: _World) -> ClipMadeEditorState:
@@ -224,9 +235,23 @@ def test_removing_leaves_the_focus_beside_and_never_an_empty_video(world: _World
     assert "sin nada que mostrar" in state.block_problem
 
 
+def test_a_day_with_no_changes_left_is_said_on_opening(world: _World) -> None:
+    world.spent = save.DAY_SPENT_TEXT
+    state = _open(world)
+    assert state.reason == "Hoy ya no quedan cambios. Mañana podrás editar este video."
+    S.select.fn(state, "block-1")
+    S.bar_action.fn(state, clip_editor_vm.REMOVE)
+    assert state.changed and state.save_off and state.reason == save.DAY_SPENT_TEXT
+
+    world.spent = ""  # the next day, after a reload
+    asyncio.run(_all_none(S.renew_paths.fn(state)))
+    assert not state.save_off
+
+
 def test_only_what_helps_now_is_said_under_the_tracks(world: _World) -> None:
     state = _open(world)
-    assert state.help_lines == [editor.HINT_AI, FIND_HINT, editor.OTHER_FILES]
+    assert state.help_lines == [editor.HINT_AI, editor.HINT_MOVE, FIND_HINT]
+    assert editor.HINT_MOVE == "Mantén pulsado un bloque y arrástralo para moverlo."
 
     S.select.fn(state, "block-1")
     assert state.help_lines == []  # only the live line: what just happened
@@ -237,10 +262,18 @@ def test_only_what_helps_now_is_said_under_the_tracks(world: _World) -> None:
     assert state.help_lines == []
     S.close_join.fn(state)
 
+    S.open_join.fn(state, state.joins[0]["id"])
+    state.sum_line, state.side_note = "Dura 11 s.", "«Hola» ahora dura menos."
+    assert state.help_lines == ["«Hola» ahora dura menos.", "Dura 11 s."]
+    S.close_join.fn(state)
+    S.select.fn(state, "block-1")
+    assert state.side_note == ""
+    S.done.fn(state)
+
     for block in ("block-1", "block-2", "block-3", "block-4"):
         S.select.fn(state, block)
         S.bar_action.fn(state, clip_editor_vm.REMOVE)
-    assert "uitaste" in state.notice and FIND_HINT not in state.help_lines  # one block left
+    assert "uitaste" in state.notice and state.help_lines == [editor.HINT]  # one block left
 
 
 def test_a_chosen_block_brings_its_panel_into_view(world: _World) -> None:
@@ -321,14 +354,180 @@ def test_a_join_changes_kind_and_seconds_and_goes(world: _World) -> None:
     assert vm.save_args(state._made())["segments"][3].transition_in is None
 
 
-def test_a_text_can_be_chosen_but_not_moved(world: _World) -> None:
+# -- texts and effects ---------------------------------------------------------------------
+
+
+def _text(state: ClipMadeEditorState, text_id: str) -> Any:
+    return next(t.value for t in state._made().texts if t.id == text_id)
+
+
+def _effects(state: ClipMadeEditorState) -> list[tuple[Any, ...]]:
+    found = vm.save_args(state._made())["effects"]
+    return [(e.effect_id, e.version, e.start_s, e.end_s) for e in found]
+
+
+def test_a_text_changes_words_look_and_time_and_nothing_else(world: _World) -> None:
+    state = _open(world)
+    before = vm.save_args(state._made())
+    S.select.fn(state, "text-2")
+    assert state.text_row["id"] == "text-2" and state.text_row["text"] == "Parte"
+
+    for words in ("Part", "Par", "Para ti "):
+        S.type_text.fn(state, "text-2", words)
+    assert state.text_row["text"] == "Para ti "  # as he types it
+    S.typed.fn(state, "text-2", "Para ti ")
+    assert state.notice == clip_editor_vm.TEXT_CHANGED_LINE
+    S.set_text_place.fn(state, "text-2", ["middle"])
+    S.set_text_fade.fn(state, "text-2", [0.8])
+    S.set_text_layout.fn(state, "text-2", "band")
+    S.set_text_size.fn(state, "text-2", "small")
+    S.set_text_motion_in.fn(state, "text-2", "slide")
+    S.drop_block.fn(state, "text-2", "time", 5.2)
+    S.block_key.fn(state, "text-2", "end", "ArrowRight")
+
+    value = _text(state, "text-2")
+    assert (value.text, value.place, value.fade_s) == ("Para ti", "middle", 0.8)
+    assert (value.layout_id, value.text_size, value.motion_in) == ("band", "small", "slide")
+    assert (value.start_s, value.end_s) == (5.0, 7.5)
+    after = vm.save_args(state._made())
+    assert after["segments"] == before["segments"]
+    assert after["text_layers"][::2] == before["text_layers"][::2]
+
+
+def test_a_new_text_is_not_in_the_video_until_it_says_something(world: _World) -> None:
+    state = _open(world)
+    S.select.fn(state, "text-1")
+    S.bar_action.fn(state, clip_editor_vm.REMOVE)
+    S.hear_time.fn(state, 9.0, "pause")
+    said = " ".join(str(event) for event in S.add.fn(state, "text"))
+    new = state.selected
+    assert "clip-text-field" in said and state.text_row["id"] == new
+    assert state.text_row["added_line"].startswith("Pusiste un texto de 0:09")
+    assert len(vm.save_args(state._made())["text_layers"]) == 2
+
+    S.type_text.fn(state, new, "Hola")
+    S.typed.fn(state, new, "Hola")
+    assert state.notice == clip_editor_vm.TEXT_PUT_LINE
+    assert vm.save_args(state._made())["text_layers"][-1].text == "Hola"
+    assert state.texts_full and state.add_note == clip_texts_vm.TEXTS_FULL
+    S.done.fn(state)
+    assert S.add.fn(state, "text") == [] and len(state.text_rows) == 3
+
+
+def test_a_text_left_empty_is_not_kept(world: _World) -> None:
     state = _open(world)
     S.select.fn(state, "text-2")
-    assert state.chosen_kind == "text"
-    S.drop_block.fn(state, "text-2", "move", 9)
-    S.block_key.fn(state, "text-2", "", "ArrowRight")
+    S.type_text.fn(state, "text-2", " ")
+    assert state.text_open and [r["id"] for r in state.text_rows] == ["text-1", "text-3"]
+    assert state.chosen_label == clip_texts_vm.TITLE
+    S.done.fn(state)
+    assert state.notice == clip_texts_vm.TEXT_REMOVED_LINE
+    assert [row["id"] for row in state.text_rows] == ["text-1", "text-3"]
+
+    S.add.fn(state, "text")
+    S.done.fn(state)
+    assert state.notice == "" and len(state.text_rows) == 2
+
+
+def test_two_texts_in_one_place_say_so_in_the_panel_and_stop_the_save(world: _World) -> None:
+    state = _open(world)
+    S.select.fn(state, "text-2")
+    S.set_text_place.fn(state, "text-2", "top")
+    assert state.text_warning == state.problem == clip_texts_vm.clash_line("top")
+    assert state.save_off
+    S.set_text_place.fn(state, "text-2", "bottom")
+    assert state.text_warning == "" and not state.changed
+
+
+def test_effects_go_on_the_parts_marked_and_never_over_the_avatar(world: _World) -> None:
+    state = _open(world)
+    S.add.fn(state, "effect")
+    assert state.effects_open and state.effect_avatar_note == rows_vm.NOT_OVER_AVATAR
+    parts = [row["id"] for row in state.effect_part_rows]
+    assert parts == ["block-1", "block-2", "block-3", "block-5"] == state.effect_parts
+    S.toggle_effect_part.fn(state, "block-4")
+    S.toggle_effect_part.fn(state, "block-1")
+    S.toggle_effect_part.fn(state, "block-2")
+    choice = state.effect_choices[0]["id"]
+    S.add_effect.fn(state, choice)
+
+    assert not state.effects_open and state.chosen_kind == "effect"
+    assert [span[2:] for span in _effects(state)] == [(3.5, 8.5), (11.5, 15.5)]
+    assert "en 2 partes" in state.notice and state.problem == ""
+
+    S.drop_block.fn(state, state.selected, "time@1", 9)  # the avatar is there
+    assert state.block_problem == state.notice == AVATAR_EFFECT_TEXT
+    S.drop_block.fn(state, state.selected, "end", 6)
+    assert _effects(state)[0][2:] == (3.5, 6.0)
+    S.add.fn(state, "effect")
+    S.add_effect.fn(state, choice)
+    assert state.effect_error and len(_effects(state)) == 2
+
+
+def test_an_effect_moved_keeps_what_it_is(world: _World) -> None:
+    use = EffectUse(effect_id="humo_capa", version=1, params={"intensity": 0.3}, start_s=1, end_s=3)
+    clip = _clip()
+    media = clip.brief.media.model_copy(update={"effects": (use,)})
+    world.read = MadeClipRead(
+        "", 3, vm.load(clip.brief.model_copy(update={"media": media}), avatar_keys={AVATAR})
+    )
+    state = _open(world)
+    S.block_key.fn(state, "effect-1", "", "ArrowRight")
+    moved = vm.save_args(state._made())["effects"][0]
+    assert moved == use.model_copy(update={"start_s": 1.5, "end_s": 3.5})
+    S.block_key.fn(state, "effect-1", "", "ArrowLeft")
+    assert not state.changed
+
+
+# -- «Deshacer» ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("gone", ["block-1", "block-3", "text-2"])
+def test_undo_gives_back_exactly_what_the_last_remove_took(world: _World, gone: str) -> None:
+    state = _open(world)
+    before = state._made()
+    S.select.fn(state, gone)
     S.bar_action.fn(state, clip_editor_vm.REMOVE)
-    assert not state.changed and len(state.text_rows) == 3
+    said = state.notice
+    assert state.can_undo and state.changed and "uitaste" in said
+    S.select.fn(state, "block-2")  # looking at another block is not a change
+    assert state.can_undo and state.notice == said
+
+    assert f'focusAfter("{gone}")' in _script(S.undo.fn(state))
+    assert state._made() is before and not state.can_undo
+    assert not state.changed and state.save_off and state.notice == ""
+    assert S.undo.fn(state) is None
+
+
+def _script(event: Any) -> str:
+    return str(event).replace("\\", "")
+
+
+@pytest.mark.parametrize("what", ["change", "save", "leave", "retry"])
+def test_undo_is_only_for_the_last_remove(world: _World, what: str) -> None:
+    state = _open(world)
+    S.select.fn(state, "block-1")
+    S.bar_action.fn(state, clip_editor_vm.REMOVE)
+    if what == "change":
+        S.drop_block.fn(state, "block-2", "end", 2)
+    elif what == "save":
+        world.outcome = SaveOutcome("No pudimos guardar tus cambios.", OTHER)
+        _save(state)
+    elif what == "leave":
+        S.discard.fn(state)
+    else:
+        S.retry.fn(state)
+    assert not state.can_undo and state._undo is None
+
+
+def test_undo_brings_back_a_block_whose_file_is_gone_still_marked(world: _World) -> None:
+    state = _changed(world)
+    world.outcome = SaveOutcome("Ya no encontramos Foto 2.", FILES_MISSING, ("block-1",))
+    _save(state)
+    S.bar_action.fn(state, clip_editor_vm.REMOVE)
+    assert state.problem == ""
+    S.undo.fn(state)
+    assert state._missing == ["block-1"] and state.save_off
 
 
 def test_texts_left_on_top_of_each_other_stay_named_until_they_part(world: _World) -> None:
@@ -446,6 +645,18 @@ def test_a_refusal_is_not_followed_by_the_free_line(world: _World) -> None:
     world.outcome = SaveOutcome("No pudimos guardar tus cambios.", OTHER)
     _save(state)
     assert state.reason == "" and not state.save_off
+
+
+def test_with_the_days_changes_spent_saving_stays_off(world: _World) -> None:
+    state = _changed(world)
+    world.outcome = SaveOutcome("Ya usaste los 10 cambios de hoy.", DAY_SPENT)
+    _save(state)
+    assert state.save_off and state.reason == ""  # the refusal on screen says it
+    S.drop_block.fn(state, "block-2", "move", 1)
+    S.drop_block.fn(state, "block-2", "end", 2)
+    assert state.save_off and state.reason == world.outcome.text
+    _save(state)
+    assert len(world.saves) == 1
 
 
 def _goes_to(world: _World, state: ClipMadeEditorState, piece: str) -> None:
@@ -682,7 +893,10 @@ def test_the_browsers_back_with_changes_asks_and_keeps_the_address(world: _World
     (event,) = S.sync_url.fn(state)
     assert state.leave_open and "editar=video" in str(event)
     world.query = {"editar": "video"}
-    assert S.sync_url.fn(state) == [] and state.changed  # and a reload keeps his changes
+    (event,) = S.sync_url.fn(state)
+    assert state.changed and "renew_paths" in repr(event)  # and a reload keeps his changes
+    asyncio.run(_all_none(S.renew_paths.fn(state)))
+    assert set(world.renewed) == {b.segment.key for b in state._made().blocks} and state.changed
 
 
 def test_a_reload_without_changes_reads_the_clip_again(world: _World) -> None:

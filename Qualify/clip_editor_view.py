@@ -44,6 +44,7 @@ built by `content_generator` from its own helpers and handed in.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import reflex as rx
@@ -456,7 +457,42 @@ def _brand_font(path: rx.Var | None = None, css_url: rx.Var | None = None) -> rx
 PARTS_TITLE_ID = "clip-effect-parts-title"
 
 
-def _part_box(row: rx.Var) -> rx.Component:
+@dataclass(frozen=True)
+class EffectPicker:
+    """What «+ Efecto» shows and does: this editor's (`_crear_effects`) or the one of a made
+    Clip («Editar video», m-25389196). ``note``: a line under the parts ("" = none)."""
+
+    parts: rx.Var
+    on_part: Callable[[rx.Var], Any]
+    filters: rx.Var
+    filter_shown: rx.Var
+    filter_offered: rx.Var
+    on_filter: Any
+    choices: rx.Var
+    off: rx.Var
+    error: rx.Var
+    on_add: Callable[[rx.Var], Any]
+    on_text: Any
+    note: rx.Var | str = ""
+
+
+def _crear_effects() -> EffectPicker:
+    return EffectPicker(
+        parts=S.clip_effect_part_rows,
+        on_part=lambda block: S.toggle_clip_effect_part(block),
+        filters=S.clip_effect_filters,
+        filter_shown=S.clip_effect_filter_shown,
+        filter_offered=S.clip_effect_filter_offered,
+        on_filter=S.set_clip_effect_filter,
+        choices=S.clip_tl_effect_choices,
+        off=S.clip_effect_add_reason,
+        error=S.clip_effect_error,
+        on_add=lambda effect: S.add_clip_effect(effect),
+        on_text=S.switch_clip_flow(vm.FLOW_TEXT),
+    )
+
+
+def _part_box(row: rx.Var, on_part: Callable[[rx.Var], Any]) -> rx.Component:
     """One block of «Fotos y videos» as a box: «Video 1 · de 0:00 a 0:05»."""
     on = row["on"] == "1"
     return choice_card(
@@ -470,7 +506,7 @@ def _part_box(row: rx.Var) -> rx.Component:
         ),
         selected=on,
         role="checkbox",
-        on_select=S.toggle_clip_effect_part(row["id"]),
+        on_select=on_part(row["id"]),
         padding="0.6rem 0.9rem",
         width="100%",
         min_height="44px",
@@ -478,18 +514,23 @@ def _part_box(row: rx.Var) -> rx.Component:
     )
 
 
-def _effect_parts() -> rx.Component:
+def _effect_parts(p: EffectPicker) -> rx.Component:
     """«¿En qué partes va?» (Deivid 2026-11-17: «solo en los recuadros que yo elija»):
     the blocks of «Fotos y videos» as boxes. Each group of parts side by side is one
     effect, stuck to them: it follows them when they move, are cut or trimmed."""
     return rx.vstack(
         rx.text(vm.PARTS_TITLE, size="2", weight="medium", id=PARTS_TITLE_ID),
         rx.vstack(
-            rx.foreach(S.clip_effect_part_rows, _part_box),
+            rx.foreach(p.parts, lambda row: _part_box(row, p.on_part)),
             spacing="2",
             width="100%",
             role="group",
             custom_attrs={"aria-labelledby": PARTS_TITLE_ID},
+        ),
+        *(
+            [rx.cond(p.note != "", rx.text(p.note, size="1", color=T.TEXT_MUTED))]
+            if isinstance(p.note, rx.Var)
+            else []
         ),
         spacing="2",
         width="100%",
@@ -497,19 +538,19 @@ def _effect_parts() -> rx.Component:
     )
 
 
-def _effect_filter() -> rx.Component:
+def _effect_filter(p: EffectPicker) -> rx.Component:
     """«Todos · Comida · …» (Deivid 2026-11-16): the effects by rubro, the business's
     first; «Todos» lists every effect, for any business."""
     return rx.box(
         rx.segmented_control.root(
             rx.foreach(
-                S.clip_effect_filters,
+                p.filters,
                 lambda option: rx.segmented_control.item(
                     option["text"], value=option["value"], min_height="44px"
                 ),
             ),
-            value=S.clip_effect_filter_shown,
-            on_change=S.set_clip_effect_filter,
+            value=p.filter_shown,
+            on_change=p.on_filter,
             size="2",
             aria_label=vm.FILTER_LABEL,
             class_name="q-tl-seg q-seg-fill",
@@ -519,7 +560,7 @@ def _effect_filter() -> rx.Component:
     )
 
 
-def _effect_choice(row: rx.Var) -> rx.Component:
+def _effect_choice(row: rx.Var, p: EffectPicker) -> rx.Component:
     """One effect to put: its name, its category (always shown: smoke may go in any
     business's video), «De tu rubro» when it is the business's, «Gratis». Off, with the
     reason above the list, at 8 effects or with no part marked."""
@@ -534,38 +575,39 @@ def _effect_choice(row: rx.Var) -> rx.Component:
         size="3",
         width="100%",
         min_height="44px",
-        disabled=S.clip_effect_add_reason != "",
+        disabled=p.off != "",
         aria_label=row["put_label"],
-        on_click=S.add_clip_effect(row["id"]),
+        on_click=p.on_add(row["id"]),
         class_name="q-edit-effect-choice",
     )
 
 
-def _effect_status() -> rx.Component:
+def _effect_status(p: EffectPicker) -> rx.Component:
     """Why the last change was not made, else why «+ Efecto» puts nothing now."""
     return rx.cond(
-        S.clip_effect_error != "",
-        callout(S.clip_effect_error, "warn"),
+        p.error != "",
+        callout(p.error, "warn"),
         rx.cond(
-            S.clip_effect_add_reason != "",
-            rx.text(S.clip_effect_add_reason, size="2", color=T.TEXT_MUTED, role="status"),
+            p.off != "",
+            rx.text(p.off, size="2", color=T.TEXT_MUTED, role="status"),
         ),
     )
 
 
-def _effects() -> rx.Component:
+def _effects(p: EffectPicker | None = None) -> rx.Component:
     """«+ Efecto»: where it goes («¿En qué partes va?»), the filter by rubro and the
     layer effects whose loop exists (none until EF-05 makes them: it says so).
-    «Cámara rápida» is the video's «Velocidad» now (D-T3)."""
+    «Cámara rápida» is the video's «Velocidad» now (D-T3). ``p``: another screen's."""
+    p = _crear_effects() if p is None else p
     return rx.cond(
-        S.clip_tl_effect_choices.length() > 0,
+        p.choices.length() > 0,
         rx.vstack(
-            _effect_parts(),
+            _effect_parts(p),
             # «Ver efectos por rubro» only with more than one category (UX review)
-            rx.cond(S.clip_effect_filter_offered, _effect_filter()),
-            _effect_status(),
+            rx.cond(p.filter_offered, _effect_filter(p)),
+            _effect_status(p),
             rx.vstack(
-                rx.foreach(S.clip_tl_effect_choices, _effect_choice),
+                rx.foreach(p.choices, lambda row: _effect_choice(row, p)),
                 spacing="2",
                 width="100%",
                 role="group",
@@ -585,7 +627,7 @@ def _effects() -> rx.Component:
                 variant="soft",
                 size="2",
                 min_height="44px",
-                on_click=S.switch_clip_flow(vm.FLOW_TEXT),
+                on_click=p.on_text,
             ),
             spacing="2",
             align_items="start",
