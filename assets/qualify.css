@@ -2366,8 +2366,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     overflow: hidden;
     clip-path: inset(50%);
   }
-  /* An ancestor that is entering would be what `fixed` is measured from. */
-  .q-settle > :has(.q-map-view) { animation: none; }
+  /* An ancestor that is entering would be what `fixed` is measured from. The root theme gives it
+     the weight to win over `.q-settle.q-content-ready > *`, which comes later. */
+  .radix-themes .q-settle > :has(.q-map-view) { animation: none; }
 }
 
 /* ── Text inks in light (m-25418609, m-25434917, design-system §10.20-6) ────────
