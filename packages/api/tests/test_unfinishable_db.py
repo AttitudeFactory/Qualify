@@ -280,6 +280,30 @@ def test_back_at_review_a_part_to_be_charged_again_is_not_said_free_db(
     assert reader.read(tenant_id=tenant, parent_id=parent).approved_parts == ()
 
 
+@pytest.mark.parametrize("why", ["doubt", "cancelled", "found after the charge"])
+@pytest.mark.parametrize("removed", [False, True])
+def test_approving_names_the_part_charges_nothing_and_changing_it_lets_approve_db(
+    parts_world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+    why: str,
+    removed: bool,
+) -> None:
+    service, parts, _, tenant, brand, user, parent, ids = parts_world
+    _approved_parts(parts_world, failing=1)
+    if why == "cancelled":
+        _set_block(service, tenant, ids[1], {"status": "failed", "failure_reason": "cancelled"})
+        _job_is(tenant, ids[1], "cancelled")
+    else:
+        _dies(service, tenant, ids[1], "stopped")
+    assert _settle(service, tenant, parent) == len(ids)
+    if removed:
+        with tenant_session(tenant) as session:
+            session.execute(
+                text("UPDATE content_drafts SET part_removed_at = now() WHERE id = :d"),
+                {"d": ids[0]},
+            )
+
+
 def test_two_passes_at_once_give_back_once_db(parts_world) -> None:  # noqa: ANN001
     service, _, _, tenant, brand, _, parent, ids = parts_world
     left = _approved_parts(parts_world, failing=1)

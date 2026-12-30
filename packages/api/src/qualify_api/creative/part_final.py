@@ -165,6 +165,16 @@ class VideoScheduled(InvalidTransition):
         super().__init__(SCHEDULED_RETRY_TEXT)
 
 
+class PartCannotBeAsked(InvalidTransition):
+    """Approving refused: a part's final may have been sent or was cancelled, so it can
+    never be asked for again (m-25434896). `number` is the one the owner sees. Nothing
+    charged; changing that part is the way on."""
+
+    def __init__(self, number: int, reason: str) -> None:
+        super().__init__(reason)
+        self.number = number
+
+
 class ApproveWholeVideo(Exception):
     """A video by parts is approved whole (`approve_parts`): neither its parent through
     the plain `approve` nor one of its parts on its own. Nothing written."""

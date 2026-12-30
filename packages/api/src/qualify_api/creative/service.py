@@ -155,6 +155,7 @@ from qualify_api.creative.fsm import (
     GENERATED,
     PUBLISHED,
     REJECTED,
+    STAGED,
     DraftTrigger,
     InvalidTransition,
     apply_transition,
@@ -6323,9 +6324,20 @@ class ContentService:
             self._approval_guard.check(
                 tenant_id=tenant_id, draft_id=parent_id, copy=variant.edited_copy or variant.copy
             )
-        new_status = apply_transition(
-            parent.status, DraftTrigger.APPROVE, selected_variant_id=variant_id
-        )
+        try:
+            new_status = apply_transition(
+                parent.status, DraftTrigger.APPROVE, selected_variant_id=variant_id
+            )
+        except InvalidTransition as exc:
+            # m-25434896: «ya está programado» is said only of a video that really is
+            if parent.status == STAGED or self._on_calendar(tenant_id, parent_id):
+                from qualify_api.creative.parts import (  # noqa: PLC0415
+                    PART_SCHEDULED_TEXT,
+                    PartVideoScheduled,
+                )
+
+                raise PartVideoScheduled(PART_SCHEDULED_TEXT) from exc
+            raise
         problem = pf.approval_problem(snapshot, tenant_id)
         if problem == pf.PART_FAILED:
             raise pf.PartFailed()
@@ -6343,11 +6355,16 @@ class ContentService:
         # back the revisions `_to_charge` opened); a part already paid is skipped
         # m-25434896: a final to be charged again that could never be sent refuses the
         # approval here, before anything is charged, with the queue or without it
+        # the number the owner sees: a removed part leaves no gap
+        numbers = {index: n for n, index in enumerate(snapshot.kept_indexes, start=1)}
         for child in children:
             if child.status != GENERATED and self._owed_again(tenant_id, child) is not None:
-                _refuse_unsendable(self._waiting_drafts(tenant_id, child.id))
-                if self._may_have_been_sent(tenant_id, child.id):
-                    raise InvalidTransition(UNCERTAIN_VIDEO_TEXT)
+                try:
+                    _refuse_unsendable(self._waiting_drafts(tenant_id, child.id))
+                    if self._may_have_been_sent(tenant_id, child.id):
+                        raise InvalidTransition(UNCERTAIN_VIDEO_TEXT)
+                except InvalidTransition as exc:
+                    raise pf.PartCannotBeAsked(numbers[child.part_index], str(exc)) from exc
         charges: list[VideoCharge] = []
         for child in children:
             item = self._to_charge(tenant_id, child)
@@ -6416,7 +6433,10 @@ class ContentService:
                             tenant_id, child.id, waiting, manual=False, schedule_for=parent_id
                         )
                     elif child.id in again:
-                        self._order_again(tenant_id, child.id, waiting, schedule_for=parent_id)
+                        try:
+                            self._order_again(tenant_id, child.id, waiting, schedule_for=parent_id)
+                        except InvalidTransition as exc:  # found in doubt after the charge
+                            raise pf.PartCannotBeAsked(numbers[child.part_index], str(exc)) from exc
                     elif any(
                         final_retryable(draft_state(a.params), now, approved=True) for a in waiting
                     ):
@@ -6681,6 +6701,20 @@ class ContentService:
             # the others are made or paid: the share a refund of these gives back
             return owed, refunded_seconds(price.video_seconds, price.videos, owed)
         return price.videos, price.video_seconds
+
+    def _on_calendar(self, tenant_id: UUID, draft_id: UUID) -> bool:
+        if not isinstance(self._repo, PostgresContentRepository):
+            return False
+        with tenant_session(tenant_id) as session:
+            return bool(
+                session.scalar(
+                    text("""
+                    SELECT 1 FROM calendar_events
+                    WHERE post_id = :p AND status = 'scheduled' LIMIT 1
+                """),
+                    {"p": draft_id},
+                )
+            )
 
     def parts_owed_again(self, *, tenant_id: UUID, parent_id: UUID) -> frozenset[UUID]:
         """m-25434896: the approved parts of a video by parts that approving it charges
