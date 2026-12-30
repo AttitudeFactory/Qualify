@@ -37,6 +37,7 @@ from .whatsapp_menu_vm import form_to_payload
 logger = logging.getLogger(__name__)
 
 ASK_FIELD_ID: Final = "whatsapp-menu-ask"
+ASK_CARD_ID: Final = "whatsapp-menu-ask-card"
 ASK_CANCEL_ID: Final = "whatsapp-menu-ask-cancel"
 ASK_UNDO_ID: Final = "whatsapp-menu-ask-undo"
 ASK_NO_ID: Final = "whatsapp-menu-ask-no"
@@ -302,6 +303,7 @@ def _leads(node: Any) -> set[str]:
 
 __all__ = [
     "ASK_CANCEL_ID",
+    "ASK_CARD_ID",
     "ASK_FIELD_ID",
     "ASK_NO_ID",
     "ASK_UNDO_ID",

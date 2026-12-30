@@ -2328,6 +2328,20 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-map-error-ink: var(--tomato-11);
 }
 
+/* The right column of the map with «¿Qué quieres cambiar?» on top (m-25434965): as tall as what is
+   left of the window under the header, and it scrolls. It goes a little past its cards, or what
+   scrolls would cut their shadow. */
+@media (min-width: 80em) {
+  .q-map-asks.q-map-asks {
+    width: calc(100% + 1rem);
+    max-height: calc(100vh - var(--q-sticky-header-height, 8rem) - 2rem);
+    margin: 0 -0.5rem;
+    padding: 0 0.5rem 0.5rem;
+    overflow-y: auto;
+  }
+  .q-map-asks > .q-map-step { min-height: 16rem; }
+}
+
 /* The map on a phone (m-25434831): it takes the whole view and the editor goes over it, both in
    their place in the page, so the map keeps its place and zoom behind the editor. The rest is
    hidden, for the eye, the keyboard and the reader; the drawers and lists that open are outside
@@ -2369,6 +2383,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-map-view > .rt-Flex { gap: 0.5rem; }
   .q-map-view .rt-Flex:has(> .q-map-box) { flex: 1; min-height: 0; gap: 0.5rem; }
   .q-map-view.q-map-view .q-map-box { flex: 1; height: auto; min-height: 11rem; }
+  /* With «¿Qué quieres cambiar?» under it, the view scrolls before the step that changed is cut. */
+  .q-map-view:has(#whatsapp-menu-ask-card) .q-map-box { min-height: 22rem; }
   .q-map-view .q-map-skip:not(:focus-visible) {
     position: absolute;
     width: 1px;

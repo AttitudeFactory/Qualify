@@ -1,0 +1,300 @@
+"""m-25434965: «¿Qué quieres cambiar?» by the map, in a real browser and with a made-up answer of
+the AI (`stubs/edit_menu_fake.py`). Which draft wins, who is stored as the author and every other
+answer are in `Qualify/test_menu_map_ask.py`."""
+
+import json
+import re
+from collections.abc import Iterator
+
+import pytest
+
+pytest.importorskip("playwright")
+
+from playwright.sync_api import Locator, Page  # noqa: E402
+
+from .conftest import SWITCHES_DIR, expect  # noqa: E402
+from .test_menu_map import _SHOTS, _errors, _menu, _save, _shot, _versions  # noqa: E402
+from .test_menu_map_build import OLD_BUTTONS, _real  # noqa: E402
+from .test_menu_map_connect import (  # noqa: E402
+    _ROOM,
+    _edit_mode,  # noqa: F401
+    _go,
+    _open,
+    _step,
+)
+from .test_menu_map_move import _menu_as_stored, _publish, _rows  # noqa: E402
+from .test_menu_order_form_upgrade import _seed  # noqa: E402
+
+pytestmark = pytest.mark.e2e
+
+FIELDS = ("step", "exit", "to", "kind", "name", "text")
+WORDS = "Agrega un paso de domicilios al saludo"
+_ANSWER = SWITCHES_DIR / "menu-map-ai-answer"
+_ASKED = SWITCHES_DIR / "menu-map-ai-asked"
+
+
+@pytest.fixture(autouse=True)
+def _ai() -> Iterator[None]:
+    switch = SWITCHES_DIR / "menu-map-ai"
+    switch.write_text("on", encoding="utf-8")
+    yield
+    for path in (switch, _ANSWER, _ASKED):
+        path.unlink(missing_ok=True)
+
+
+def _do(do: str, **fields: str) -> dict[str, str]:
+    return {"do": do, **dict.fromkeys(FIELDS, ""), **fields}
+
+
+def _answers(*actions: dict[str, str], outcome: str = "done", seconds: float = 1) -> None:
+    said = {"outcome": outcome, "actions": actions, "summary": "Cambié lo que pediste."}
+    _ANSWER.write_text(json.dumps({**said, "seconds": seconds}), encoding="utf-8")
+
+
+def _asked() -> int:
+    return len(_ASKED.read_text().splitlines()) if _ASKED.exists() else 0
+
+
+def _start(page: Page) -> tuple[object, list[str]]:
+    """A menu with nothing left to fill in, and its first step's exits."""
+    tenant = page._qualify_e2e_tenant_id
+    _seed(tenant, two_buttons=False)
+    menu = _menu(14)
+    for node in menu["nodes"].values():
+        for field, value in node.items():
+            if isinstance(value, str):
+                node[field] = re.sub(r"\[[^]]*\]", "listo", value)
+    _save(tenant, menu)
+    return tenant, [o["id"] for o in menu["nodes"]["inicio"]["options"]]
+
+
+def _delivery(exit_: str, text: str) -> tuple[dict[str, str], ...]:
+    return (
+        _do("add_step", step="nuevo_1", kind="text", name="Zonas de entrega", text=text),
+        _do("connect", step="inicio", exit=exit_, to="nuevo_1"),
+    )
+
+
+def _field(page: Page) -> Locator:
+    return page.get_by_label("¿Qué quieres cambiar?")
+
+
+def _button(page: Page, name: str) -> Locator:
+    """The one of this card: the bar of the map has its own «Deshacer»."""
+    return page.locator("#whatsapp-menu-ask-card").get_by_role("button", name=name, exact=True)
+
+
+def _said(page: Page) -> Locator:
+    return page.locator("#whatsapp-menu-ask-card").get_by_role("status")
+
+
+def _ask(page: Page, words: str = WORDS) -> None:
+    _field(page).fill(words)
+    _button(page, "Hacer el cambio").click()
+
+
+def _marked(page: Page) -> dict[str, str]:
+    return page.evaluate(
+        """() => Object.fromEntries([...document.querySelectorAll('.qm .qm-kind .qm-made')]
+          .map(e => [e.closest('.react-flow__node').dataset.id, e.textContent.trim()]))"""
+    )
+
+
+def _publish_on_screen(page: Page, tenant: object) -> None:
+    switch = SWITCHES_DIR / f"whatsapp-graph-{tenant}"
+    switch.touch()
+    try:
+        page.get_by_role("button", name="Publicar en mi WhatsApp").first.click()
+        window = page.get_by_role("alertdialog")
+        window.get_by_role("button", name="Sí, publicar").click()
+        expect(window).to_have_count(0)
+        expect(page.get_by_text("ya está activo en WhatsApp").first).to_be_visible()
+    finally:
+        switch.unlink()
+
+
+def test_asking_undoing_saving_and_publishing(chats_page: Page) -> None:
+    page = chats_page
+    tenant, exits = _start(page)
+    errors = _errors(page)
+    _open(page, width=1280, height=800)
+    page.locator("#whatsapp-menu-steps").evaluate("e => e.scrollIntoView()")
+    page.wait_for_timeout(500)
+    room = page.evaluate(_ROOM)
+    print("height of the drawing at 1280x800:", room)
+    assert room >= 300
+    expect(_field(page)).to_be_in_viewport(ratio=1)
+    expect(_button(page, "Hacer el cambio")).to_be_in_viewport(ratio=1)
+    _shot(page, "ia-quieto")
+
+    # Nothing travels without the button, nor with an empty field.
+    stored = _menu_as_stored(tenant)
+    _button(page, "Hacer el cambio").click()
+    expect(_said(page)).to_have_text("Escribe qué quieres cambiar.")
+    _field(page).fill(WORDS)
+    page.wait_for_timeout(800)
+    assert _asked() == 0
+
+    # A double click asks once; meanwhile the map can be read.
+    _answers(*_delivery(exits[0], "Entregamos en [zonas]."), seconds=5)
+    _button(page, "Hacer el cambio").dblclick()
+    expect(_said(page)).to_contain_text("Haciendo el cambio")
+    expect(_button(page, "Cancelar")).to_be_visible()
+    if _SHOTS:
+        page.screenshot(path=f"{_SHOTS}/ia-trabajando-1440.png")
+    _go(page, "Horario")
+    expect(_said(page)).to_contain_text("Listo, hicimos el cambio.")
+    assert _asked() == 1
+    [new] = [k for k, word in _marked(page).items() if word == "Nuevo"]
+    assert _marked(page) == {"inicio": "Cambiado", new: "Nuevo"}
+    expect(_step(page, new)).to_have_attribute("aria-label", re.compile(r"entrega\. Nuevo\."))
+    for text in ("Cambié lo que pediste.", "Nuevo: «Zonas de entrega»", "Falta un dato: [zonas]"):
+        expect(_said(page)).to_contain_text(text)
+    expect(_field(page)).to_have_value("")
+    assert _menu_as_stored(tenant) == stored, "asking never saves"
+    page.wait_for_timeout(700)
+    _shot(page, "ia-hecho")
+
+    # What is missing does not let it be published; undone, the draft is the one before.
+    _button(page, "Deshacer").click()
+    expect(_said(page)).to_contain_text("Deshicimos el cambio.")
+    expect(_field(page)).to_have_value(WORDS)
+    expect(_step(page, new)).to_have_count(0)
+    assert _marked(page) == {}
+
+    # Asked again, saved and published: the version says who wrote it.
+    _answers(*_delivery(exits[0], "Entregamos en todo el barrio."))
+    _button(page, "Hacer el cambio").click()
+    expect(_said(page)).to_contain_text("Listo, hicimos el cambio.")
+    assert _menu_as_stored(tenant) == stored
+    _publish_on_screen(page, tenant)
+    query = (
+        "SELECT version, ai_model_id, ai_prompt_version FROM whatsapp_menu_versions "
+        "ORDER BY version DESC LIMIT 1"
+    )
+    [(_version, model, prompt)] = _rows(tenant, query)
+    assert model == "claude-sonnet-5-6" and prompt
+    assert _marked(page) == {}
+    assert not _real(errors), errors
+
+
+def test_what_is_not_understood_and_a_draft_that_changed(chats_page: Page) -> None:
+    page = chats_page
+    tenant, exits = _start(page)
+    before = _versions(tenant)
+    _open(page, width=1440, height=900)
+    cards = page.locator(".qm .react-flow__node:has(.qm-step)")
+    count = cards.count()
+
+    _answers(outcome="not_understood", seconds=0)
+    _ask(page, "Ponlo mejor")
+    expect(_said(page)).to_contain_text("No entendimos qué quieres cambiar.")
+    expect(_field(page)).to_have_value("Ponlo mejor")
+    _shot(page, "ia-no-entendido")
+
+    _ANSWER.unlink()  # the network fails
+    _ask(page)
+    expect(_said(page)).to_contain_text("No pudimos hacer el cambio.")
+    expect(_field(page)).to_have_value(WORDS)
+
+    _answers(*_delivery(exits[0], "Entregamos."), seconds=6)
+    _button(page, "Hacer el cambio").click()
+    _button(page, "Cancelar").click()
+    expect(_said(page)).to_contain_text("Cancelamos el cambio.")
+
+    # The menu changes by hand while it works.
+    _button(page, "Hacer el cambio").click()
+    _step(page, "horario").focus()
+    page.keyboard.press("Enter")
+    title = page.locator("#whatsapp-menu-step-title")
+    expect(title).to_be_focused()
+    words = page.locator("#whatsapp-menu-step-panel textarea").first
+    words.fill("Abrimos todos los días.")
+    words.blur()
+    expect(_said(page)).to_contain_text("Tu menú cambió mientras tanto", timeout=20_000)
+    expect(words).to_have_value("Abrimos todos los días.")
+    expect(_field(page)).to_have_value(WORDS)
+    assert cards.count() == count and _marked(page) == {}
+    _shot(page, "ia-editando")
+    assert _versions(tenant) == before
+
+
+def test_a_published_step_asks_before(chats_page: Page) -> None:
+    page = chats_page
+    tenant = page._qualify_e2e_tenant_id
+    _seed(tenant, two_buttons=False)
+    _publish(tenant)
+    _open(page, width=1440, height=900)
+    _answers(_do("remove_step", step="horario"))
+    _ask(page, "Quita el horario")
+    expect(_said(page)).to_contain_text(OLD_BUTTONS)
+    expect(_button(page, "No quitar")).to_be_visible()
+    expect(_step(page, "horario")).to_have_count(1)
+    _shot(page, "ia-pregunta")
+    _button(page, "No quitar").click()
+    expect(_said(page)).to_contain_text("No quitamos nada.")
+    expect(_step(page, "horario")).to_have_count(1)
+
+    _button(page, "Hacer el cambio").click()
+    _button(page, "Quitar").click()
+    expect(_said(page)).to_contain_text("Quitado: ")
+    expect(_said(page)).to_contain_text("Sin destino: ")
+    expect(_step(page, "horario")).to_have_count(0)
+    _shot(page, "ia-quitado")
+    _button(page, "Deshacer").click()
+    expect(_step(page, "horario")).to_have_count(1)
+
+
+def test_on_a_phone(chats_page: Page) -> None:
+    page = chats_page
+    _tenant, exits = _start(page)
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(re.match(r"https?://[^/]+", page.url)[0] + "/chats/ajustes/whatsapp")
+    page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
+    page.get_by_role("radio", name="Mapa", exact=True).click()
+    expect(_field(page)).to_have_count(1)
+    page.wait_for_timeout(1_000)
+    if _SHOTS:
+        page.screenshot(path=f"{_SHOTS}/ia-celular-quieto.png")
+    for name in ("Hacer el cambio",):
+        assert _button(page, name).bounding_box()["height"] >= 44
+    _answers(*_delivery(exits[0], "Entregamos en [zonas]."))
+    _ask(page)
+    expect(_said(page)).to_contain_text("Falta un dato: [zonas]")
+    assert sorted(_marked(page).values()) == ["Cambiado", "Nuevo"]
+    assert page.locator(".qm-exit").count() == 0, "the map of a phone is only read"
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.wait_for_timeout(700)
+    if _SHOTS:
+        page.screenshot(path=f"{_SHOTS}/ia-celular-hecho.png")
+        _said(page).scroll_into_view_if_needed()
+        page.wait_for_timeout(300)
+        page.screenshot(path=f"{_SHOTS}/ia-celular-lista.png")
+    _button(page, "Deshacer").click()
+    expect(_said(page)).to_contain_text("Deshicimos el cambio.")
+    assert _marked(page) == {}
+
+
+def test_with_the_keyboard_alone(chats_page: Page) -> None:
+    page = chats_page
+    _tenant, exits = _start(page)
+    _open(page, width=1440, height=900)
+    _answers(*_delivery(exits[0], "Entregamos en todo el barrio."), seconds=3)
+    _field(page).focus()
+    page.keyboard.type(WORDS)
+    page.keyboard.press("Tab")
+    expect(_button(page, "Hacer el cambio")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(_button(page, "Cancelar")).to_be_focused()
+    expect(_button(page, "Deshacer")).to_be_focused(timeout=20_000)
+    page.keyboard.press("Enter")
+    expect(_field(page)).to_be_focused()
+    expect(_field(page)).to_have_value(WORDS)
+
+
+def test_without_its_switch_there_is_no_field(chats_page: Page) -> None:
+    (SWITCHES_DIR / "menu-map-ai").write_text("off", encoding="utf-8")
+    page = chats_page
+    _start(page)
+    _open(page, width=1440, height=900)
+    expect(_field(page)).to_have_count(0)
