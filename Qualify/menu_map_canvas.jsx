@@ -703,8 +703,8 @@ function MenuMapView({
     [automatic, kept, still, lift],
   );
   // `held`: drawn over the places of before a connection, which moves no step.
-  const arranged =
-    !down && (!!automatic.held || automatic.steps.some((s) => Object.hasOwn(moved, s.id)));
+  const anyMoved = automatic.steps.some((s) => Object.hasOwn(moved, s.id));
+  const arranged = !down && (!!automatic.held || anyMoved);
   useEffect(() => setPending((all) => all.filter((m) => m.n > answered)), [answered]);
   // A step removed under the mouse: React Flow never says that the drag ended.
   useEffect(() => setLift((up) => (up && kept.has(up.id) ? up : null)), [kept]);

@@ -1,6 +1,9 @@
 """m-25434835: connecting the steps of the map, in a real browser: dragging, with two clicks and
 with the keyboard. That `view` rejects an event sent by hand is in
-`Qualify/test_menu_map_connect.py`."""
+`Qualify/test_menu_map_connect.py`.
+
+Run this file by itself: the app of a session has one `QUALIFY_MENU_MAP`, and the other files of
+the map ask for `view`. With them it is skipped."""
 
 import re
 
@@ -27,6 +30,13 @@ from .test_menu_order_form_upgrade import _seed  # noqa: E402
 FAKE_ENV["QUALIFY_MENU_MAP"] = "edit"  # after those modules, which only look
 
 pytestmark = pytest.mark.e2e
+
+
+@pytest.fixture(autouse=True)
+def _by_itself() -> None:
+    if FAKE_ENV["QUALIFY_MENU_MAP"] != "edit":
+        pytest.skip("otro archivo pidió QUALIFY_MENU_MAP=view: corre este archivo solo")
+
 
 _LINES = """() => [...document.querySelectorAll('.qm .react-flow__edge')]
   .map(e => e.dataset.id).filter(id => !id.startsWith('entry:')).sort()"""
