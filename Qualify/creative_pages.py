@@ -2606,9 +2606,12 @@ def _detail_reading() -> rx.Var[bool]:
 
 def _assist_shown() -> rx.Var[bool]:
     """Panel and toggle only while the owner edits a generated piece; elsewhere there is no
-    help to give (§11.12-h)."""
+    help to give (§11.12-h), nor over «Editar video» (m-25389196)."""
+    from .clip_made_editor_view import editor_open  # noqa: PLC0415
+
     return (
         CreativeState.edit_mode
+        & ~editor_open()
         & CreativeState.draft
         & ~_detail_reading()
         & ~CreativeState.draft.is_own_media
@@ -4162,7 +4165,7 @@ def draft_detail_index() -> rx.Component:
     return app_shell(
         # m-25389196: «Editar video» takes the whole panel while it is open
         rx.cond(editor_open(), editor_page(), detail),
-        assistant=rx.cond(_assist_shown() & ~editor_open(), draft_assistant()),
+        assistant=rx.cond(_assist_shown(), draft_assistant()),
     )
 
 
