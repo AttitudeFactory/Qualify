@@ -487,7 +487,7 @@ def test_the_final_join_lays_every_parts_composed_1080p() -> None:
     snapshot = _approved(_snapshot(*parts, block=shown))
     joiner, files = Joiner(), Store(dict(store.files))
 
-    write = join_final(files, FinalJoins(snapshot), MEDIA_TENANT, PARENT, joiner=joiner)
+    write = join_final(files, FinalJoins(snapshot), MEDIA_TENANT, PARENT, joiner=joiner).write
 
     assert write is not None, "the final join did not run"
     assert len(joiner.calls) == 1

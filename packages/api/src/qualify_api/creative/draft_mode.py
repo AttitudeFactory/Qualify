@@ -137,12 +137,18 @@ def kept_raw_final(block: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
     return None
 
 
+def approved_join(block: Mapping[str, Any]) -> bool:
+    """m-25434911: the join of a video by parts, once approved. Its date is its oldest
+    part's, and each part answers for its own expiry: the join itself has none."""
+    return block.get("finish") == "join" and bool(block.get("approved_fingerprint"))
+
+
 def draft_expired(block: Mapping[str, Any], now: float | None = None) -> bool:
     """Whether the draft's id can no longer make a final (7 days from `created_at`,
     Unix seconds). A draft whose date did not come back is left for ModelArk to judge;
     one whose raw final is already paid for and kept (`kept_raw_final`) needs the
-    vendor no more, so it never expires."""
-    if kept_raw_final(block) is not None:
+    vendor no more, so it never expires. Nor does an approved join (`approved_join`)."""
+    if kept_raw_final(block) is not None or approved_join(block):
         return False
     created = block.get("created_at")
     if isinstance(created, bool) or not isinstance(created, int | float):
@@ -163,7 +169,7 @@ def draft_expires_at(params: list[Mapping[str, object] | None]) -> float | None:
     paid final is kept); None when there is none, or no date came back."""
     ends = []
     for block in (draft_state(p) for p in params):
-        if block is None or kept_raw_final(block) is not None:
+        if block is None or kept_raw_final(block) is not None or approved_join(block):
             continue
         if str(block.get("status") or DRAFT_READY) not in (DRAFT_READY, DRAFT_FAILED):
             continue

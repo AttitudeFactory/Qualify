@@ -3,7 +3,7 @@
 Pure and deterministic; it never reads a text. `LR` (computer) puts one lane per actor and
 one column per level of the conversation: the mockup's order (`docs/maquetas/mapa-menu-whatsapp/
 react-flow-src/src/calculo.js`), without its search over every lane for the long lines, which
-Python cannot afford on each change. `TB` (phone) has no lanes yet, only levels.
+Python cannot afford on each change. `TB` (phone, m-25434831) is one column without lanes.
 """
 
 from __future__ import annotations
@@ -27,14 +27,16 @@ PORT_OUT: Final = 115  # where the line of the first option leaves
 GAP: Final = 40  # between two steps of a column: «Editar» shows there
 #: Kept free under every step: its notice hangs there, so that typing moves nothing.
 NOTICE_H: Final = ROW_H
-RANK_GAP: Final = 80
 #: A note that wraps: this air and one line of text per `NOTE_LINE_H`; one line is a `ROW_H`.
 NOTE_PAD: Final = 14
 NOTE_LINE_H: Final = 16
+#: Top to bottom «Editar» is a finger tall (44 px): it still fits at the least readable zoom.
+STEP_GAP: Final = 60
 
 _LANE_TOP, _LANE_BOTTOM, _LANE_GAP, _LANE_MIN = 42, 22, 14, 60
 _SIDE = 28  # air at both ends of the lanes
 _TRACK_START, _TRACK, _TRACK_END = 24, 11, 32  # the corridor between two columns
+_EDGE, _ENTRY_GAP = 12, 16  # top to bottom: air at the sides, and between two entries
 _LOOPS = 6  # bound of every «until nothing improves»
 #: Pieces of line over which the crossings are no longer searched for: that search grows with
 #: their square, and it runs on the event loop (5 s with 60 lists of 10 options).
@@ -129,7 +131,7 @@ _Order = list[list[list[str]]]  # [column][lane] → items from top to bottom
 
 def layout(shape: MapShape, direction: Direction = "LR") -> MapLayout:
     if direction == "TB":
-        return _levels(shape)
+        return _column(shape)
     main = [s for s in shape.steps if not s.loose]
     loose = [s for s in shape.steps if s.loose]
     cap = isqrt(len(shape.steps))
@@ -482,35 +484,82 @@ def _corridor(
     return track, cost
 
 
-def _levels(shape: MapShape) -> MapLayout:
-    """Top to bottom: the entries, then one level per step ahead, the loose steps last."""
-    height = {e.id: e.height for e in shape.entries}
-    height |= {s.id: s.height + NOTICE_H for s in shape.steps}
-    links = [(e.id, e.target) for e in shape.entries if e.target]
-    links += [(e.source, e.target) for e in shape.links]
-    main = [*(e.id for e in shape.entries), *(s.id for s in shape.steps if not s.loose)]
-    pitch = STEP_W + GAP
+def _told(steps: Sequence[StepBox], links: Sequence[Link]) -> list[str]:
+    """As the conversation goes: a step after all that lead to it, the options in their order.
+    Reverse postorder, so a loop only ignores the line that closes it."""
+    after: dict[str, list[str]] = {s.id: [] for s in steps}
+    for e in links:
+        if e.source in after and e.target in after:
+            after[e.source].append(e.target)
+    seen: set[str] = set()
+    done: list[str] = []
+    for first in reversed(after):
+        way = [first] if first not in seen else []
+        seen.add(first)
+        while way:
+            ahead = next((i for i in reversed(after[way[-1]]) if i not in seen), None)
+            if ahead is None:
+                done.append(way.pop())
+            else:
+                seen.add(ahead)
+                way.append(ahead)
+    return done[::-1]
+
+
+def _column(shape: MapShape) -> MapLayout:
+    """Top to bottom, for a phone: one column in the order of the conversation (the entries
+    first, the loose steps last), with every line in a gutter at its right. A single column is
+    what fits 360 px with its words readable."""
     at: dict[str, Point] = {}
     top = 0
-    for group in (main, [s.id for s in shape.steps if s.loose]):
-        depth = _depths(group, links)
-        if shape.entries and group is main:  # a step no entry points to still goes below them
-            entries = {e.id for e in shape.entries}
-            depth = {i: d if i in entries else max(1, d) for i, d in depth.items()}
-        parents: dict[str, list[str]] = defaultdict(list)
-        for source, target in links:
-            parents[target].append(source)
-        for level in sorted(set(depth.values())):
-            row = [i for i in group if depth[i] == level]
-            wish = {}  # under the steps that lead here
-            for i in row:
-                near = [at[p][0] for p in parents[i] if p in at]
-                wish[i] = sum(near) / len(near) if near else 0.0
-            row.sort(key=wish.__getitem__)
-            left = round(sum(wish.values()) / len(row) - (len(row) - 1) * pitch / 2)
-            at |= {i: (left + n * pitch, top) for n, i in enumerate(row)}
-            top += max(height[i] for i in row) + RANK_GAP
-    edge = min((x for x, _ in at.values()), default=0) - _SIDE
-    at = {i: (x - edge, y) for i, (x, y) in at.items()}
-    width = max((x for x, _ in at.values()), default=0) + STEP_W + _SIDE
-    return MapLayout(at, {}, [], width, max(0, top - RANK_GAP))
+    for e in shape.entries:
+        at[e.id] = (_EDGE, top)
+        top += e.height + _ENTRY_GAP
+    if shape.entries:
+        top += STEP_GAP - _ENTRY_GAP
+    height = {s.id: s.height + NOTICE_H for s in shape.steps}
+    for loose in (False, True):
+        for i in _told([s for s in shape.steps if s.loose == loose], shape.links):
+            at[i] = (_EDGE, top)
+            top += height[i] + STEP_GAP
+
+    lines = [(e.id, 0, e.target, PORT_IN) for e in shape.entries if e.target]
+    lines += [(e.source, e.row, e.target, PORT_OUT + ROW_H * e.row) for e in shape.links]
+    shared: dict[tuple[str, int], int] = defaultdict(int)
+    for source, row, _, _ in lines:
+        shared[source, row] += 1
+    ends: dict[tuple[str, int, str], tuple[tuple[object, ...], int, int]] = {}
+    span: dict[tuple[object, ...], tuple[int, int]] = {}
+    for source, row, target, out in lines:
+        if source not in at or target not in at:
+            continue
+        # As from left to right: «y {n} más» opens in several, the rest join by their target.
+        net = (source, row) if shared[source, row] > 1 else (target,)
+        a, b = at[source][1] + out, at[target][1] + PORT_IN
+        ends[source, row, target] = (net, a, b)
+        low, high = span.get(net, (a, a))
+        span[net] = (min(low, a, b), max(high, a, b))
+    right = _EDGE + STEP_W
+    track: dict[tuple[object, ...], int] = {}
+    used: list[list[tuple[int, int]]] = []
+    # The shortest go next to the cards, so the long ones do not cut them.
+    for net in sorted(span, key=lambda k: (span[k][1] - span[k][0], span[k][0])):
+        low, high = span[net]
+        n = next(
+            (
+                n
+                for n, taken in enumerate(used)
+                if all(high + 20 <= a or b + 20 <= low for a, b in taken)
+            ),
+            len(used),
+        )
+        if n == len(used):
+            used.append([])
+        used[n].append((low, high))
+        track[net] = right + _TRACK_START + n * _TRACK
+    paths = {
+        key: [(right + 5, a), (track[net], a), (track[net], b), (right + 7, b)]
+        for key, (net, a, b) in ends.items()
+    }
+    width = max(track.values(), default=right) + _EDGE
+    return MapLayout(at, paths, [], width, max(0, top - STEP_GAP))

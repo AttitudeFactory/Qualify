@@ -13,6 +13,7 @@ from qualify_api.creative.failed_final_discard import (
 )
 from qualify_api.creative.final_review import FinalIdentity
 from qualify_api.creative.fsm import InvalidTransition
+from qualify_api.creative.part_final import VideoScheduled
 from qualify_api.creative.service import DraftExpired
 
 from .auth_state import AuthState
@@ -35,6 +36,8 @@ from .final_review_vm import (
     PANEL_NOTICE_ID,
     PANEL_RETRY_ID,
     PANEL_SUCCESS_ID,
+    REJOINING_CHARGED_TEXT,
+    REJOINING_TEXT,
     FinalPanelVM,
 )
 from .fresh_mark import fresh_mark, mark_field
@@ -58,7 +61,9 @@ def _retry_events(
         can_retry=panel.can_retry,
     )
     if said := retry_response(video, outcome):
-        events.append(getattr(rx.toast, said[0])(said[1]))
+        # m-25434911: parts being joined again is news, not a warning
+        kind = "info" if said[1] in (REJOINING_TEXT, REJOINING_CHARGED_TEXT) else said[0]
+        events.append(getattr(rx.toast, kind)(said[1]))
     return events
 
 
@@ -69,6 +74,9 @@ class FinalReviewState(rx.State):
     error: str = ""
     success: str = ""
     panel: FinalPanelVM = FinalPanelVM()
+    #: m-25434911: why the last tap on «Intentar de nuevo» could not go on ("" = it could).
+    #: Kept through the panel's own refreshes, which clear `error`.
+    blocked_note: str = ""
     #: The piece the «Descartar» dialog names ("" = closed), and its title.
     discard_id: str = ""
     discard_title: str = ""
@@ -127,6 +135,8 @@ class FinalReviewState(rx.State):
             self.error = ""
             if clear_success:
                 self.success = ""
+            if not from_refresh:
+                self.blocked_note = ""
             self._manifest = ()
             self._load_token = fresh_mark()
             token = self._load_token
@@ -151,6 +161,8 @@ class FinalReviewState(rx.State):
                 if token == self._load_token:
                     self.panel = panel
                     self._manifest = manifest
+                    if not panel.event_id:  # m-25434911: off the calendar: said no more
+                        self.blocked_note = ""
         finally:
             async with self:
                 if token == self._load_token:
@@ -318,12 +330,21 @@ class FinalReviewState(rx.State):
             if ids is None or piece is None or self.busy or not self.panel.can_retry:
                 return None
             self.busy = True
+            self.blocked_note = ""
             token = self._load_token
         try:
             outcome = await asyncio.to_thread(retry_review, ids[0], piece)
             if await self._write_if_current(ids, token):
                 await self._read(piece)
                 return _retry_events(self.panel, outcome)
+        except VideoScheduled as exc:
+            # m-25434911: on the calendar: the panel says what to do, and keeps saying it
+            if await self._write_if_current(ids, token):
+                await self._read(piece)
+                async with self:
+                    if self.panel.piece_id == str(piece):
+                        self.blocked_note = str(exc)
+                return [rx.call_script(focus_script(PANEL_NOTICE_ID))]
         except (InvalidTransition, DraftExpired):
             # m-25406905: the button was stale: the panel as it is now says why
             if await self._write_if_current(ids, token):

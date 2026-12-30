@@ -18,7 +18,7 @@ import json
 import re
 import shutil
 import subprocess
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -247,7 +247,63 @@ def test_the_parent_shows_its_card_parts_and_text_in_order() -> None:
 @pytest.mark.parametrize("marker", _SINGLE_PIECE_ONLY)
 def test_the_single_pieces_blocks_are_hidden_for_the_parent(marker: str) -> None:
     for branch in (cp._parts_parent_made, cp._parts_parent_failed, cp._parts_parent_waiting):
+        if marker == "video_draft" and branch is cp._parts_parent_made:
+            continue  # m-25434911: its retry, only while it can be tapped
         assert marker not in _js(branch()), (branch.__name__, marker)
+
+
+def test_the_parent_says_the_wait_and_keeps_its_watch_alive() -> None:
+    """m-25434911: the notice hangs from `rendering`, so it goes by itself once the final
+    lands; the watch is the page's own, mounted once for every kind of piece."""
+    assert '["video_draft"]?.["rendering"]' in _js(cp._parts_parent_made())
+    assert "final_wait_heartbeat" not in _js(cp._parts_parent_made())
+    assert str(cp.draft_detail_index()).count("creative_state.final_wait_heartbeat") == 1
+
+
+def test_the_parents_notice_goes_from_the_wait_to_ready_and_gone_once_confirmed() -> None:
+    """m-25434911: the three moments of a final, as the notice's condition reads them."""
+    made = _js(cp._parts_parent_made())
+    assert '["video_draft"]?.["state"]' in made and '"final_ready"' in made
+    assert "revisar=videos&pieza=" in made
+    shown = [
+        video.can_retry or video.rendering or video.state == "final_ready"
+        for video in (
+            video_draft_vm("rendering", None, approved=True),
+            video_draft_vm("final_ready", None, approved=True),
+            video_draft_vm("final", None, approved=True),
+        )
+    ]
+    assert shown == [True, True, False]
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("status", "state", "shown"),
+    [
+        # a part changed before confirming: back to review, the join still `final_ready`
+        ("generated", "final_ready", False),
+        ("generated", "rendering", False),
+        ("approved", "final_ready", True),
+        ("approved", "rendering", True),
+        ("approved", "failed", True),
+        ("approved", "final", False),
+    ],
+)
+def test_the_parents_notice_needs_an_approved_video(status: str, state: str, shown: bool) -> None:
+    video = video_draft_vm(state, None, approved=status == "approved")
+    creative = {
+        "draft": {"status": status, "video_draft": asdict(video)},
+        "lost_final_note": "",
+    }
+    assert _evaluate(cp._parts_notice_due(), creative) is shown
+
+
+def test_the_parent_offers_the_retry_above_its_card() -> None:
+    made = _js(cp._parts_parent_made())
+    button = _at("Intentar de nuevo", made)
+    assert made.index('["video_draft"]?.["can_retry"]') < button
+    assert button < made.index("final_video_state.load")
+    assert "retry_final_render" in made and "var(--q-tap)" in made
 
 
 def test_the_post_text_is_a_heading_and_copying_says_so() -> None:

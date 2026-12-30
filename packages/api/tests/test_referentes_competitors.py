@@ -280,7 +280,8 @@ def _spend(ledger: usage.InMemoryUsageStore, tenant: UUID, credits: int) -> None
             usd_estimate=Decimal("0"),
             pricing_table_version=usage.PRICING_TABLE_VERSION,
             request_key=f"seed:{uuid4()}",
-            created_at=datetime.now(UTC) - timedelta(minutes=1),
+            # not «a minute ago»: right after local midnight that is yesterday, outside the cap
+            created_at=datetime.now(UTC),
         )
     )
 
