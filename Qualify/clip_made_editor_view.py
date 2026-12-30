@@ -26,7 +26,6 @@ from .ui.primitives import asset_script, back_link, callout, card, progress_pane
 from .ui.steps import REASON_ID_PAGE, decision_foot
 from .ui.timeline import (
     timeline,
-    timeline_actions,
     timeline_join_panel,
     timeline_panel,
     timeline_script,
@@ -34,12 +33,25 @@ from .ui.timeline import (
 
 S = ClipMadeEditorState
 
-#: What the bar offers here: a block's order, cuts and joins change on the track itself.
-_REMOVE = ((clip_editor_vm.REMOVE, "trash-2"),)
-_ACTIONS = {kind: _REMOVE for kind in ("video", "photo", "ai", "avatar")} | {
-    "text": (),
-    "effect": (),
-}
+#: The open panel grows after it came into view (a wipe's directions, why a block stays): the
+#: page follows, so «Listo» is never left behind the foot. A panel just opened is not
+#: followed here: the timeline's own `reveal` brings it.
+_FOLLOW_PANEL = """(() => {
+  const box = document.getElementById('q-clip-editor-panels');
+  if (!box || box.__qFollow || !window.ResizeObserver) return;
+  let last = null, tall = 0;
+  box.__qFollow = new ResizeObserver(() => {
+    const panel = box.querySelector('.q-tl-panel');
+    const now = panel ? panel.offsetHeight : 0;
+    if (panel && panel === last && now > tall) {
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      panel.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'nearest' });
+    }
+    last = panel;
+    tall = now;
+  });
+  box.__qFollow.observe(box);
+})()"""
 #: Existing words of the waits.
 SAVING_TITLE = "Guardando tu video…"
 _ENTRY_NOTE_ID = "q-clip-editor-entry-note"
@@ -149,6 +161,21 @@ def _join_panel() -> rx.Component:
     )
 
 
+def _remove() -> rx.Component:
+    return rx.button(
+        rx.icon("trash-2", size=T.ICON_SM, aria_hidden="true"),
+        clip_editor_vm.REMOVE,
+        type="button",
+        variant="soft",
+        color_scheme=T.tone_scale("neutral"),
+        size="3",
+        min_height=T.TAP,
+        width=rx.breakpoints(initial="100%", sm="auto"),
+        aria_label=clip_editor_vm.REMOVE + " " + S.chosen_label,
+        on_click=S.bar_action(clip_editor_vm.REMOVE),
+    )
+
+
 def _refusal() -> rx.Component:
     """Why the last save was refused, where the focus goes."""
     return rx.box(
@@ -190,9 +217,7 @@ def _editor() -> rx.Component:
             rx.el.div(
                 rx.el.div(
                     _tracks(),
-                    rx.cond(S.sum_line != "", _note(S.sum_line, class_name="q-nums")),
-                    _note(S.hint),
-                    rx.cond(S.joins.length() > 0, _note(clip_joins_vm.FIND_HINT)),
+                    rx.foreach(S.help_lines, lambda line: _note(line, class_name="q-nums")),
                     class_name="q-tl-stack__track",
                 ),
                 class_name="q-tl-stack q-tl-stack--bar-below",
@@ -201,18 +226,8 @@ def _editor() -> rx.Component:
         ),
         rx.el.div(
             rx.el.div(
-                rx.cond(
-                    media_chosen,
-                    timeline_actions(
-                        S.chosen_kind,
-                        on_add=lambda _key: rx.noop(),
-                        on_action=S.bar_action,
-                        label=S.chosen_label,
-                        actions=_ACTIONS,
-                    ),
-                    # where «Agregar» sits in «Crear»
-                    _note(state.OTHER_FILES),
-                ),
+                # a block's order, cuts and joins change on the track itself
+                rx.cond(media_chosen, _remove()),
                 class_name="q-tl-stack__actions",
             ),
             class_name="q-tl-stack q-tl-stack--bar-below q-edit__bar",
@@ -222,11 +237,14 @@ def _editor() -> rx.Component:
             rx.cond(chosen, _block_panel()),
             rx.cond(S.join_open != "", _join_panel()),
             class_name="q-edit__main",
+            id="q-clip-editor-panels",
+            on_mount=rx.call_script(_FOLLOW_PANEL),
         ),
         class_name="q-edit q-edit--timeline",
         custom_attrs={
             "data-edit-sync": "",
             "data-chosen": rx.cond(chosen, "true", "false"),
+            "data-join-open": rx.cond(S.join_open != "", "true", "false"),
         },
     )
     return rx.box(edit, class_name="q-edit-host")

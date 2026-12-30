@@ -137,7 +137,7 @@ def test_the_address_opens_the_editor_for_the_business_and_piece(world: _World) 
     assert world.reads == [(_TENANT, UUID(_CLIP))]
     assert state.ready and not state.loading and not state.changed
     assert _order(state) == [f"block-{n}" for n in range(1, 6)]
-    assert state.has_ai and state.hint == editor.HINT_AI
+    assert state.has_ai and state.help_lines[0] == editor.HINT_AI
     assert state.seq_json and state.problem == ""
 
 
@@ -222,6 +222,25 @@ def test_removing_leaves_the_focus_beside_and_never_an_empty_video(world: _World
     assert S.bar_action.fn(state, clip_editor_vm.REMOVE) is None
     assert _order(state) == ["block-5"]
     assert "sin nada que mostrar" in state.block_problem
+
+
+def test_only_what_helps_now_is_said_under_the_tracks(world: _World) -> None:
+    state = _open(world)
+    assert state.help_lines == [editor.HINT_AI, FIND_HINT, editor.OTHER_FILES]
+
+    S.select.fn(state, "block-1")
+    assert state.help_lines == []  # only the live line: what just happened
+    S.open_join.fn(state, state.joins[0]["id"])
+    state.sum_line = "Tus partes suman 11 s."
+    assert state.help_lines == ["Tus partes suman 11 s."]
+    state.sum_line = ""
+    assert state.help_lines == []
+    S.close_join.fn(state)
+
+    for block in ("block-1", "block-2", "block-3", "block-4"):
+        S.select.fn(state, block)
+        S.bar_action.fn(state, clip_editor_vm.REMOVE)
+    assert "uitaste" in state.notice and FIND_HINT not in state.help_lines  # one block left
 
 
 def test_a_chosen_block_brings_its_panel_into_view(world: _World) -> None:
@@ -791,7 +810,7 @@ def test_the_screen_carries_the_approved_words() -> None:
     assert editor.WAIT_NOTE not in page
     assert editor.WAIT_NOTE in _said(view.saved_wait(rx.fragment()))
 
-    for text in (editor.EDIT_VIDEO, editor.OTHER_FILES, editor.LEAVE_UNSAVED, FIND_HINT):
+    for text in (editor.EDIT_VIDEO, editor.LEAVE_UNSAVED):
         assert text in page
     assert editor.BACK_TO_PIECE in page and editor.OPEN_NEW_VERSION in page
     assert editor.EDIT_NOTE in entry and editor.OLD_VERSION in entry

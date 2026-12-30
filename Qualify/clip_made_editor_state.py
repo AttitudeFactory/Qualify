@@ -25,6 +25,7 @@ from . import ai_block_vm, clip_editor_vm, clip_joins_vm, clip_photos_vm, clip_t
 from . import clip_made_editor_rows_vm as rows_vm
 from . import clip_made_editor_vm as vm
 from .auth_state import AuthState
+from .clip_joins_vm import FIND_HINT
 from .clip_made_edit_state import DETAIL_TITLE_ID, NO_CHANGES, SAVE_NOTE, focus_script
 from .clip_made_editor_provider import MadeClipRead, read_made_clip
 from .clip_made_editor_save import (
@@ -304,8 +305,16 @@ class ClipMadeEditorState(rx.State):
         return self.chosen.get("label", "")
 
     @rx.var
-    def hint(self) -> str:
-        return HINT_AI if self.has_ai else HINT
+    def help_lines(self) -> list[str]:
+        """What helps now, under the tracks: with a join open, how long the video is; with a
+        block chosen, nothing but what just happened (the timeline's own live line); else what
+        can be touched."""
+        if self.join_open:
+            return [self.sum_line] if self.sum_line else []
+        if self.selected:
+            return []
+        lines = [HINT_AI if self.has_ai else HINT, FIND_HINT if self.joins else "", OTHER_FILES]
+        return [line for line in lines if line]
 
     @rx.var
     def reason(self) -> str:
