@@ -15,8 +15,9 @@ video are not its parts: an AI part by `pieces.unplayed_parts_sql` (through
 
 Locks, taken only for a video that is dead, and without waiting (a busy video is left for
 the next pass; the exception is settling an expired part, which waits): its calendar
-dates, then the video — final runs, final jobs, its row (`NO KEY UPDATE`, as
-`failed_final_discard`), its videos — then each part in order, then the charge rows.
+dates, then the video — final runs, final jobs, its row (`FOR UPDATE`: the screen's reads
+take it that way, so nothing is upgraded later), its videos — then each part in order
+(their rows `NO KEY UPDATE`), then the charge rows.
 """
 
 from __future__ import annotations
@@ -200,7 +201,7 @@ def settle_unfinishable(tenant_id: UUID, parent_id: UUID, *, service: Any) -> in
             return 0
         if cause is None:
             # an expired preview is still to be settled, as the owner's tap would. This
-            # one does wait for locks and takes the video's row `FOR UPDATE`
+            # one does wait for locks
             _release_expired(service.repository, tenant_id=tenant_id, draft_id=parent_id)
             dead, cause = _dead(service, tenant_id, record)
             if cause is None:
@@ -382,8 +383,12 @@ def _lock(session: Session, parent_id: UUID) -> bool:
                 "WHERE draft_id = :d AND kind = 'final' ORDER BY id",
                 "UPDATE",
             ),
-            # NO KEY UPDATE: a run opened for the piece (its foreign key) is not held up
-            ("SELECT CAST(id AS text) FROM content_drafts WHERE id = :d", "NO KEY UPDATE"),
+            (
+                "SELECT CAST(id AS text) FROM content_drafts WHERE id = :d",
+                # the video's own row: `get_draft` reads it `FOR UPDATE` right after; a part's
+                # does not hold up a run opened for it (its foreign key)
+                "UPDATE" if draft_id == parent_id else "NO KEY UPDATE",
+            ),
             (
                 "SELECT CAST(id AS text) FROM image_assets WHERE draft_id = :d ORDER BY id",
                 "UPDATE",

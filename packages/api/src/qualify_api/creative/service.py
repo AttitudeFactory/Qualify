@@ -6503,6 +6503,7 @@ class ContentService:
                     "status": JOIN_FINAL_PENDING,
                     "error": None,
                     "child_losses": 0,
+                    "raw_missing_key": None,
                     "raw_missing_since": None,
                     "join_reopens": 0,
                     "join_parts_changed": False,

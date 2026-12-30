@@ -244,7 +244,9 @@ class PartFinalStore(Protocol):
         parts_gone: bool = False,
     ) -> bool: ...
 
-    def mark_raw_missing(self, *, tenant_id: UUID, parent_id: UUID, at: float) -> None: ...
+    def mark_raw_missing(
+        self, *, tenant_id: UUID, parent_id: UUID, key: str | None, at: float | None
+    ) -> None: ...
 
 
 # ---------------------------------------------------------------------------
@@ -545,6 +547,10 @@ def _provenance(
 class PartsGone(Exception):
     """A part's raw final is no longer in the store: final, like undecodable parts."""
 
+    def __init__(self, message: str, key: str = "") -> None:
+        super().__init__(message)
+        self.key = key
+
 
 def segment_fingerprint(
     part: PartPreview,
@@ -660,7 +666,9 @@ def _fetch_raw(store: Any, tenant_id: UUID, part: PartPreview, path: Path) -> No
     except Exception as exc:
         if not _missing(exc) or not _surely_missing(store, tenant_id, str(raw_key(part))):
             raise  # transport / IO, or nobody can tell: the next pass retries
-        raise PartsGone(f"part {part.part_index}: its raw final {raw_key(part)} is gone") from exc
+        raise PartsGone(
+            f"part {part.part_index}: its raw final {raw_key(part)} is gone", str(raw_key(part))
+        ) from exc
 
 
 def _whole_join(
@@ -898,6 +906,12 @@ def join_final(
             return failed(JOIN_FINAL_FAILED_TEXT)
         logger.info("parent %s: not every part's final is kept yet; nothing joined", parent_id)
         return JoinResult(JoinOutcome.WAITING)
+    seen = block.get("raw_missing_key")
+    if seen and not _surely_missing(store, tenant_id, str(seen)):
+        # it came back: a later loss is counted from zero
+        joins.mark_raw_missing(tenant_id=tenant_id, parent_id=parent_id, key=None, at=None)
+        block.pop("raw_missing_key", None)
+        block.pop("raw_missing_since", None)
     spans = [part_span(p.params) for p in parts]
     transitions = join_transitions(snapshot, parts)
     from_approved = False
@@ -958,9 +972,15 @@ def join_final(
                     )
             except PartsGone as gone:
                 since = block.get("raw_missing_since")
-                if not isinstance(since, int | float) or time.time() - since < RAW_GONE_AFTER_S:
+                counting = isinstance(since, int | float) and block.get("raw_missing_key") == (
+                    gone.key
+                )
+                if not counting or time.time() - since < RAW_GONE_AFTER_S:
                     logger.warning("parent %s: %s; asked again later", parent_id, gone)
-                    joins.mark_raw_missing(tenant_id=tenant_id, parent_id=parent_id, at=time.time())
+                    if not counting:  # first time for THIS file
+                        joins.mark_raw_missing(
+                            tenant_id=tenant_id, parent_id=parent_id, key=gone.key, at=time.time()
+                        )
                     raise
                 logger.error("parent %s: %s", parent_id, gone)
                 # m-25434896: no retry can bring it: the video is closed (`unfinishable`)
@@ -1008,7 +1028,13 @@ def join_final(
         **({"spans_from": "approved_preview"} if from_approved else {}),
         "cost_usd": "0",
     }
-    for stale in ("join_parts_changed", "join_parts_gone", "raw_missing_since", "join_reopens"):
+    for stale in (
+        "join_parts_changed",
+        "join_parts_gone",
+        "raw_missing_key",
+        "raw_missing_since",
+        "join_reopens",
+    ):
         block.pop(stale, None)
     write = MediaWrite(
         position=0,
@@ -1180,25 +1206,36 @@ def child_lost(*, tenant_id: UUID, parent_id: UUID) -> int:
     return int(count or 0)
 
 
-def mark_raw_missing(*, tenant_id: UUID, parent_id: UUID, at: float) -> None:
-    """Keep on the parent's join row when a part's file was first not there
-    (`raw_missing_since`), fenced by the lease; a later sighting keeps the first."""
+def mark_raw_missing(
+    *, tenant_id: UUID, parent_id: UUID, key: str | None, at: float | None
+) -> None:
+    """Keep on the parent's join row which part's file was not there and since when
+    (`raw_missing_key`, `raw_missing_since`), fenced by the lease; (None, None) forgets
+    it. The last one written stands."""
     with tenant_unit_of_work(tenant_id) as session:
         run = current_preparation()
         if run is not None:
             PipelineStore().fence(session, run)
         session.execute(
             text("""
-            UPDATE image_assets a SET params = jsonb_set(a.params, '{draft,raw_missing_since}',
-                    COALESCE(a.params->'draft'->'raw_missing_since',
-                             to_jsonb(CAST(:at AS double precision)))),
+            UPDATE image_assets a SET params = jsonb_set(jsonb_set(a.params,
+                    '{draft,raw_missing_key}',
+                    COALESCE(to_jsonb(CAST(:key AS text)), 'null'::jsonb)),
+                    '{draft,raw_missing_since}',
+                    COALESCE(to_jsonb(CAST(:at AS double precision)), 'null'::jsonb)),
                 updated_at = now()
             FROM content_drafts p
             WHERE a.draft_id = p.id AND p.id = :p AND p.status = :approved
               AND a.version_id IS NOT DISTINCT FROM p.active_version_id
               AND a.params->'draft'->>'finish' = :finish
         """),
-            {"p": parent_id, "at": at, "approved": APPROVED, "finish": FINISH_JOIN},
+            {
+                "p": parent_id,
+                "key": key,
+                "at": at,
+                "approved": APPROVED,
+                "finish": FINISH_JOIN,
+            },
         )
 
 

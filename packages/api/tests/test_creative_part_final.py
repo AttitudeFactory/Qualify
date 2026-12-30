@@ -178,9 +178,11 @@ class FinalJoins:
         self.parts_gone = parts_gone
         return True
 
-    def mark_raw_missing(self, *, tenant_id: UUID, parent_id: UUID, at: float) -> None:
+    def mark_raw_missing(
+        self, *, tenant_id: UUID, parent_id: UUID, key: str | None, at: float | None
+    ) -> None:
         block = dict(self.snapshot.joined_block or {})
-        block.setdefault("raw_missing_since", at)
+        block.update(raw_missing_key=key, raw_missing_since=at)
         self.snapshot = replace(self.snapshot, joined_block=block)
 
 
@@ -485,6 +487,36 @@ def test_a_lost_raw_file_closes_the_join_only_on_a_second_later_answer(
     assert join_final(missing, gone, TENANT, PARENT, joiner=Joiner()).write is None
     assert gone.failed == [part_final.JOIN_FINAL_FAILED_TEXT]
     assert gone.parts_gone  # m-25434896: no retry can bring the file back
+
+
+def test_the_wait_is_counted_for_one_file_and_again_after_it_came_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parts = (_final(1), _final(2))
+    first, second = (str(part_final.raw_key(p)) for p in parts)
+    joins = FinalJoins(_approved(_snapshot(*parts)))
+    now = [1_000.0]
+    monkeypatch.setattr(part_final.time, "time", lambda: now[0])
+
+    def attempt(*there: str) -> None:
+        store = AskingStore({key: b"raw" for key in there})
+        with pytest.raises(part_final.PartsGone):
+            join_final(store, joins, TENANT, PARENT, joiner=Joiner())
+        assert joins.failed == []
+        now[0] += part_final.RAW_GONE_AFTER_S + 1
+
+    def counted() -> tuple[str, float]:
+        block = joins.snapshot.joined_block
+        return block["raw_missing_key"], block["raw_missing_since"]
+
+    attempt(second)  # the first file is not there
+    assert counted() == (first, 1_000.0)
+    started = now[0]
+    attempt(first)  # it came back, another one is missing: counted from zero
+    assert counted() == (second, started)
+    started = now[0]
+    attempt(second)  # and the first again
+    assert counted() == (first, started)
 
 
 @pytest.mark.parametrize("answer", ["there", "cannot tell", "no way to ask"])
