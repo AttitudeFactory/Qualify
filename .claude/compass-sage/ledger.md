@@ -633,3 +633,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-30 | programador | qualify-dev-env, qualify-copy-es | m-25418785 | success | model=sonnet; design=none; escalated=no; one currency module for the chats, plus the review fixes |
 | 2026-12-30 | revisor | review-agent | m-25418785 | success | model=opus; design=none; escalated=no; the widened price regex leaked the second of two prices; fixed and re-checked on a million strings |
 | 2026-12-30 | ux-designer | qualify-ux | m-25418785 | success | model=opus; design=none; escalated=no; amount and code split across lines at 360 px; used another session's test app by mistake for 2-3 minutes |
+| 2026-12-30 | programador | qualify-dev-env, qualify-copy-es | m-25434896 closing an unfinishable video | partial | model=sonnet; design=none; escalated=no; the worker closes it under non-waiting locks; database tests written, waiting for their turn |
