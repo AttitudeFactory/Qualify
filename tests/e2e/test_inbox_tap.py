@@ -167,13 +167,15 @@ def test_the_tapped_chat_shows_it_is_coming_before_the_server_answers(chats_page
     expect(_pane_loading(page).first).to_be_visible(timeout=1_000)
     page.wait_for_timeout(300)
     # One message opens the chat, and it carries the scroll: no question comes first.
-    # (The page's own timers may fall in between: they are not the tap's.)
+    # (The page's own timers may fall in between, the menu's heartbeat included: they are
+    # not the tap's.)
     names = [
         name.rsplit(".", 1)[-1]
         for message in link.sent
         for name in re.findall(r'"name":"([^"]+)"', message)
     ]
-    assert [name for name in names if name not in {"refresh", "tick"}] == ["open_row"]
+    timers = {"refresh", "tick", "watch_membership"}
+    assert [name for name in names if name not in timers] == ["open_row"]
     assert any('"scroll":[' in m for m in link.sent), link.sent
     link.let_go()
     _thread_ready(page)
@@ -202,6 +204,38 @@ def test_the_tapped_chat_shows_it_is_coming_before_the_server_answers(chats_page
     link.let_go()
     page.wait_for_timeout(500)
     expect(_current(page)).to_contain_text("Camila Ríos")
+
+
+#: What must not move from one open chat to the next: the list, the page's header.
+_FRAME = """
+() => ['.q-wa-chats__list', '.q-page-header'].map((selector) => {
+  const box = document.querySelector(selector).getBoundingClientRect();
+  return [selector, Math.round(box.top), Math.round(box.height)];
+})
+"""
+
+
+@pytest.mark.parametrize(
+    "size", [{"width": 1280, "height": 800}, WIDE], ids=["short-window", "desk"]
+)
+def test_from_one_chat_to_the_next_nothing_around_it_jumps(chats_page, size) -> None:  # noqa: ANN001
+    """m-25453527: while the next chat loads, the list keeps its place and height and the
+    page header its own (on a short window, without its subtitle)."""
+    page = chats_page
+    link = _Link(page)
+    page.set_viewport_size(size)
+    _list(page, "&filtro=todos")
+    _row(page, "Laura Gómez").click()
+    _thread_ready(page)
+    before = page.evaluate(_FRAME)
+    link.hold()
+    _row(page, "Camila Ríos").click()
+    expect(_pane_loading(page).first).to_be_visible(timeout=1_000)
+    page.wait_for_timeout(300)
+    assert page.evaluate(_FRAME) == before
+    link.let_go()
+    _thread_ready(page)
+    _settled(page)
 
 
 def test_the_open_whatsapp_chat_tapped_again_keeps_the_reply(chats_page) -> None:  # noqa: ANN001
@@ -494,9 +528,9 @@ def test_a_tab_changes_the_address_at_once_and_keeps_its_step(signed_up_page) ->
 
     # The phone's select does the same; an address that names no tab opens «Mensajes».
     page.set_viewport_size(PHONE)
-    page.get_by_role("combobox", name="Qué ver").click()
+    page.get_by_role("combobox", name="Estás viendo").click()
     page.get_by_role("option", name=re.compile("Quieren comprar")).click()
     expect(page).to_have_url(re.compile(r"tab=comprar$"))
-    expect(page.get_by_role("combobox", name="Qué ver")).to_contain_text("Quieren comprar")
+    expect(page.get_by_role("combobox", name="Estás viendo")).to_contain_text("Quieren comprar")
     page.goto(origin + "/responder?tab=nada")
-    expect(page.get_by_role("combobox", name="Qué ver")).to_contain_text("Mensajes")
+    expect(page.get_by_role("combobox", name="Estás viendo")).to_contain_text("Mensajes")

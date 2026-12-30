@@ -243,9 +243,9 @@ def test_instagram_reply_box_on_a_phone(chats_page) -> None:  # noqa: ANN001
     tools = box.locator(".q-reply-tools .q-reply-tool")
     names = [(t.get_attribute("aria-label") or t.inner_text()).strip() for t in tools.all()]
     assert names == [
+        "Foto o video",
         "Botones",
         "Mensajes guardados",
-        "Foto o video",
         "Archivo",
         "Nota de voz",
         "Enviar un corazón",
