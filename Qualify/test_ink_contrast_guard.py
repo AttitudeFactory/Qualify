@@ -348,6 +348,33 @@ def test_a_link_drawn_as_a_button_reads_under_the_pointer(
         assert ratio >= 4.5, f"{theme} {variant} high_contrast={loud}: {ratio:.2f} on {ground}"
 
 
+def _is_link_hover(selector: str) -> bool:
+    return ".rt-Link" in selector and ":hover" in selector and "rt-underline-auto" not in selector
+
+
+def test_the_link_hover_rules_are_in_no_media_query() -> None:
+    """Reflex's `:hover` is ungated: gated, ours would leave a tapped link on step 8."""
+    css = re.sub(r"/\*.*?\*/", "", (_ASSETS / "qualify.css").read_text("utf-8"), flags=re.S)
+    opened: list[str] = []
+    seen, gated = 0, []
+    for text, brace in re.findall(r"([^{}]*)([{}])", css):
+        if brace == "}":
+            opened.pop()
+            continue
+        selector = " ".join(text.split(";")[-1].split())
+        if _is_link_hover(selector):
+            seen += 1
+            gated += [selector for outer in opened if outer.startswith("@media")]
+        opened.append(selector)
+    assert seen and not gated, gated
+
+
+def test_the_inherited_colour_rule_comes_after_every_competing_hover() -> None:
+    """Same specificity as the link-button rules: only the order makes it win."""
+    hovers = [selector for selector, _ in _rules("qualify.css") if _is_link_hover(selector)]
+    assert hovers[-1] == f"{_HOVER}.q-link-inherit:hover", hovers
+
+
 def _call(node: ast.AST, name: str) -> bool:
     return isinstance(node, ast.Call) and ast.unparse(node.func) == name
 
