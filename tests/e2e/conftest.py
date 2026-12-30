@@ -101,6 +101,8 @@ FAKE_ENV = {
     "QUALIFY_E2E_FAKE_CAPTION_HASHTAGS": "1",
     # m-25414545: «Cuéntanos cómo vendes» plans with `stubs/propose_menu_fake.py`
     "QUALIFY_E2E_FAKE_PROPOSE_MENU": "1",
+    # m-25434965: «¿Qué quieres cambiar?» answers with `stubs/edit_menu_fake.py`
+    "QUALIFY_E2E_FAKE_EDIT_MENU": "1",
     # m-25042557: «¿Cómo se vería tu marca?»; its rounds are run by `style_fixtures`
     "QUALIFY_BRAND_STYLE": "on",
     # m-25418727: Instagram's «Botones», whose missing text is its reply error

@@ -78,6 +78,9 @@ BlockKind = Literal["photo", "video", "ai_part", "avatar"]
 #: whole video.
 _WHOLE_SLACK_S = 0.05
 _EPS = 1e-6
+#: Stored starts are rounded to the millisecond and the blocks' are not: two rounded seconds
+#: this close are the same one.
+_ROUNDED_S = 2e-3
 
 
 # -- can it be opened ----------------------------------------------------------------------
@@ -359,7 +362,8 @@ def _pulled_back(item: MadeText, spans: Mapping[str, tuple[float, float]]) -> bo
     was = item.anchor.span
     if was is None or item.base.start_s is None:
         return False
-    return item.value.start_s - spans[item.block_id][0] < item.base.start_s - was[0] - _EPS
+    now = spans[item.block_id][0]
+    return item.value.start_s - now < item.base.start_s - was[0] - _ROUNDED_S
 
 
 def _cut_clashes(

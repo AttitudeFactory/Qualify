@@ -182,6 +182,7 @@ def stat_card(
             height="100%",
             display="block",
             color="inherit",
+            class_name="q-link-inherit",
         )
     if on_click is None:
         return card(*children, **surface)

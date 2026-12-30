@@ -636,6 +636,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | ux-designer | qualify-ux | m-25418785 | success | model=opus; design=none; escalated=no; amount and code split across lines at 360 px; used another session's test app by mistake for 2-3 minutes |
 | 2026-12-30 | programador | qualify-dev-env | m-25418712 split headlines | success | model=sonnet; design=none; escalated=no; two or three adjacent lines read as one claim; six production designs replayed free |
 | 2026-12-30 | revisor | review-agent | m-25418712 split headlines | success | model=opus; design=none; escalated=no; joined lines were judged as a bag of words, so «SIN QUESO / CON CEBOLLA» passed; fixed and re-reviewed |
+| 2026-12-30 | programador | qualify-dev-env, qualify-copy-es | m-25434896 closing an unfinishable video | success | model=sonnet; design=none; escalated=no; the worker closes it under non-waiting locks; database tests green; review findings fixed (lost file asked twice, evaluate without held locks, turns) |
+| 2026-12-30 | reflex-ui-engineer | qualify-reflex, qualify-ux, qualify-copy-es | m-25389196 (PR 3) | success | model=opus; design=new screen; escalated=no; «Editar video» screen of a made Clip, button off; not seen in a browser yet |
 | 2026-12-30 | programador | qualify-reflex, qualify-dev-env | m-25434831 | partial | model=sonnet; design=none; escalated=no; merge, review fixes and UX changes; one caller of a changed handler was missed and the page did not build, because the page tests were not in the selection |
 | 2026-12-30 | revisor | review-agent | m-25434831 | success | model=opus; design=none; escalated=no; three rounds; found two races between «atrás» and a tap, but missed that the page did not build |
 | 2026-12-30 | ux-designer | qualify-ux | m-25434831 | success | model=opus; design=none; escalated=no; seven suggestions on the phone map, six applied |
@@ -644,3 +646,19 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | revisor | review-agent | m-25434835 | success | model=opus; design=none; escalated=no; two rounds: six defects and five doubts, all real; the second left one silent notice |
 | 2026-12-30 | ux-designer | qualify-ux | m-25434835 | success | model=opus; design=none; escalated=no; eight suggestions, seven applied and one in part; measured the map height |
 | 2026-12-30 | programador | — | m-25434835 | success | model=sonnet; design=none; escalated=no; one silent notice, three tests |
+| 2026-12-30 | revisor | review-agent | m-25434896 automatic closing, three review rounds | success | model=opus; design=none; escalated=no; the first blocked it: a brief database failure was read as a lost file; the next two cleared it |
+| 2026-12-30 | ux-designer | qualify-ux, qualify-copy-es | m-25434896 automatic closing, UX review | success | model=opus; design=none; escalated=no; found the closing missing on the parts page and a false calendar text on approve |
+| 2026-12-30 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434836 | success | model=opus; design=open; escalated=no; adding and removing steps over pure actions of the API; ten review fixes in a second round |
+| 2026-12-30 | revisor | review-agent | m-25434836 | success | model=opus; design=none; escalated=no; three rounds: a yes counted twice or late, a notice pointing at nothing; the last one clean |
+| 2026-12-30 | ux-designer | qualify-ux | m-25434836 | success | model=opus; design=none; escalated=no; seven suggestions, six applied, one left to the owner |
+| 2026-12-30 | programador | — | m-25434836 | success | model=sonnet; design=none; escalated=no; the menu's own error on the map notice, three tests |
+| 2026-12-30 | lector | — | m-25434965 | success | model=haiku; design=none; escalated=no; read the existing menu proposal flow before designing |
+| 2026-12-30 | backend-engineer | qualify-measure, qualify-migration | m-25434965 | success | model=opus; design=open; escalated=no; asked-for menu changes, daily places, provenance and the eval; the real model never called, no key here |
+| 2026-12-30 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434965 | success | model=opus; design=open; escalated=no; the field by the map and the list of changes; two rounds of review fixes |
+| 2026-12-30 | revisor | review-agent | m-25434965 | success | model=opus; design=none; escalated=no; backend two rounds, screen three: provenance lost on reopening, a list that stopped matching the draft |
+| 2026-12-30 | ux-designer | qualify-ux | m-25434965 | success | model=opus; design=none; escalated=no; eight suggestions, all applied |
+| 2026-12-30 | ux-designer | qualify-ux | m-25418600 close check | success | model=opus; design=none; escalated=no; 465 screen/state combinations, found four kinds of text under 4.5:1 that the earlier audit had not opened |
+| 2026-12-30 | revisor | review-agent | m-25418600 close check | success | model=opus; design=none; escalated=no; repeated-pieces audit, criterion 2 not met |
+| 2026-12-30 | programador | qualify-reflex | m-25453296 | partial | model=sonnet; design=none; escalated=no; first pass remapped a custom property on hover and it leaked into a chip (4.89 to 1.82); second pass gated the rule by hover media; both corrected |
+| 2026-12-30 | revisor | review-agent | m-25453296 | success | model=opus; design=none; escalated=no; three rounds; found the touch-device gap; missed the chip regression, which only the screen showed |
+| 2026-12-30 | ux-designer | qualify-ux | m-25453296 | success | model=opus; design=none; escalated=no; caught the chip regression, the link-buttons and one last link at 4.45 |

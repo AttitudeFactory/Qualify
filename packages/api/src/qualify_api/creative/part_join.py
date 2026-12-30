@@ -1112,6 +1112,13 @@ class DbPartJoins:
 
         return save_final(tenant_id=tenant_id, parent_id=parent_id, write=write)
 
+    def mark_raw_missing(
+        self, *, tenant_id: UUID, parent_id: UUID, key: str | None, at: float | None
+    ) -> None:
+        from qualify_api.creative.part_final import mark_raw_missing  # noqa: PLC0415
+
+        mark_raw_missing(tenant_id=tenant_id, parent_id=parent_id, key=key, at=at)
+
     def child_lost(self, *, tenant_id: UUID, parent_id: UUID) -> int:
         """VE-10b: one more lost join child (`part_final.child_lost`)."""
         from qualify_api.creative.part_final import child_lost  # noqa: PLC0415
@@ -1119,13 +1126,23 @@ class DbPartJoins:
         return child_lost(tenant_id=tenant_id, parent_id=parent_id)
 
     def fail_final(
-        self, *, tenant_id: UUID, parent_id: UUID, error: str, parts_changed: bool = False
+        self,
+        *,
+        tenant_id: UUID,
+        parent_id: UUID,
+        error: str,
+        parts_changed: bool = False,
+        parts_gone: bool = False,
     ) -> bool:
         """VE-10b: a final join that failed for good (`part_final.fail_final`)."""
         from qualify_api.creative.part_final import fail_final  # noqa: PLC0415
 
         return fail_final(
-            tenant_id=tenant_id, parent_id=parent_id, error=error, parts_changed=parts_changed
+            tenant_id=tenant_id,
+            parent_id=parent_id,
+            error=error,
+            parts_changed=parts_changed,
+            parts_gone=parts_gone,
         )
 
 

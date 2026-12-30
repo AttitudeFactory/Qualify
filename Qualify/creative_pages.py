@@ -1173,7 +1173,7 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
             # so it stays out of the tab order and the screen reader (no double stop).
             tab_index=-1,
             aria_hidden="true",
-            class_name="q-gcard-media",
+            class_name="q-gcard-media q-link-inherit",
         ),
         rx.box(
             rx.text(post.title, class_name="q-gcard-title", style=T.CLAMP_2),
@@ -2606,9 +2606,12 @@ def _detail_reading() -> rx.Var[bool]:
 
 def _assist_shown() -> rx.Var[bool]:
     """Panel and toggle only while the owner edits a generated piece; elsewhere there is no
-    help to give (§11.12-h)."""
+    help to give (§11.12-h), nor over «Editar video» (m-25389196)."""
+    from .clip_made_editor_view import editor_open  # noqa: PLC0415
+
     return (
         CreativeState.edit_mode
+        & ~editor_open()
         & CreativeState.draft
         & ~_detail_reading()
         & ~CreativeState.draft.is_own_media
@@ -3973,7 +3976,7 @@ def _inspiration_card(parent_id: rx.Var[str] | str) -> rx.Component:
 def _parts_notice_due() -> rx.Var[bool]:
     """m-25434911: a parts video's final being made, ready for the owner to confirm (until
     confirmed) or failed, while the video is approved: changing a part takes it back to
-    review and its join keeps the old state. A lost one is said by its own note."""
+    review and its join keeps the old state. One that will never come has its own note."""
     draft = CreativeState.draft
     video = draft.video_draft
     return (
@@ -3984,7 +3987,7 @@ def _parts_notice_due() -> rx.Var[bool]:
             # not `can_review_final`: a confirmed video keeps that button
             | (video.state == VIDEO_FINAL_READY)
         )
-        & (CreativeState.lost_final_note == "")
+        & (CreativeState.no_final_note == "")
     )
 
 
@@ -4003,11 +4006,11 @@ def _parts_parent_made() -> rx.Component:
         # m-25016656 (Deivid, «Sí, opción A»): the whole video on top, then the parts'
         # one status line and the parts that wait for a decision (the generator keeps
         # the panel above the card: `content_generator._parts_video_result`)
-        # m-25419928: the card below says nothing of a paid final that was lost
+        # m-25419928: the card below says nothing of a final that will never come
         rx.cond(
-            CreativeState.lost_final_note != "",
+            CreativeState.no_final_note != "",
             rx.vstack(
-                callout(CreativeState.lost_final_note, "warn"),
+                callout(CreativeState.no_final_note, "warn"),
                 create_another_button(),
                 spacing="2",
                 width="100%",
@@ -4083,8 +4086,9 @@ def draft_detail_index() -> rx.Component:
     by parts' parent (m-25016656) — its parts and «Tu video completo», as right after
     creating it."""
     from .clip_made_edit_state import DETAIL_TITLE_ID  # noqa: PLC0415
+    from .clip_made_editor_view import editor_open, editor_page  # noqa: PLC0415
 
-    return app_shell(
+    detail = rx.fragment(
         page_header(
             "Revisar publicación",
             "Tú decides qué sale con el nombre de tu marca.",
@@ -4157,6 +4161,10 @@ def draft_detail_index() -> rx.Component:
         ),
         # after the body, so on a desktop it sticks to the panel's bottom edge
         _decision_foot(),
+    )
+    return app_shell(
+        # m-25389196: «Editar video» takes the whole panel while it is open
+        rx.cond(editor_open(), editor_page(), detail),
         assistant=rx.cond(_assist_shown(), draft_assistant()),
     )
 
@@ -4189,14 +4197,17 @@ def _clip_being_made() -> rx.Component:
     """A Clip being made: its AI parts' list (m-25026640); without parts listed, its
     avatars' box if it has them (m-25112921), else the usual wait. While an avatar is
     awaited its box also goes over the parts' list."""
+    from .clip_made_editor_view import saved_wait  # noqa: PLC0415
     from .clip_parts_wait_view import clip_parts_wait_section  # noqa: PLC0415
 
     return clip_parts_wait_section(
-        clip_wait_or(
-            CreativeState.draft.draft_id,
-            CreativeState.draft.clip_mixed,
-            _drafting_panel(),
-            _card,
+        saved_wait(
+            clip_wait_or(
+                CreativeState.draft.draft_id,
+                CreativeState.draft.clip_mixed,
+                _drafting_panel(),
+                _card,
+            )
         ),
         above=rx.cond(
             avatar_waiting(CreativeState.draft.draft_id),
@@ -4213,6 +4224,7 @@ def _single_piece_detail() -> rx.Component:
         made_trim_section,
         redo_open,
     )
+    from .clip_made_editor_view import edit_video_entry, saved_wait_over  # noqa: PLC0415
     from .offer_mark_ui import offer_mark_control  # noqa: PLC0415
     from .queue_notice import queue_notice  # noqa: PLC0415
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
@@ -4220,6 +4232,7 @@ def _single_piece_detail() -> rx.Component:
     return rx.vstack(
         # m-25367033: a video just made from an approved one's trim
         made_copy_notice(),
+        saved_wait_over(),
         # m-25398007: once approved, the old-data warning is the first thing seen
         approved_notice(),
         _retention_notice(),
@@ -4281,6 +4294,7 @@ def _single_piece_detail() -> rx.Component:
                         callout(CreativeState.draft.failure_detail, "warn"),
                     ),
                     _review_panel(),
+                    edit_video_entry(),
                     # EF-18 (m-25026598): the video's frames with its texts and
                     # effects, right before the decision; informative, never blocking
                     _contact_sheet(),

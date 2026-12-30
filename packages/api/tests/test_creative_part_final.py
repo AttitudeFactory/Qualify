@@ -156,6 +156,7 @@ class FinalJoins:
         self.snapshot = snapshot
         self.failed: list[str] = []
         self.parts_changed = False
+        self.parts_gone = False
 
     def read(self, *, tenant_id: UUID, parent_id: UUID) -> PartsToJoin | None:
         return self.snapshot if parent_id == self.snapshot.parent_id else None
@@ -164,11 +165,32 @@ class FinalJoins:
         return True
 
     def fail_final(
-        self, *, tenant_id: UUID, parent_id: UUID, error: str, parts_changed: bool = False
+        self,
+        *,
+        tenant_id: UUID,
+        parent_id: UUID,
+        error: str,
+        parts_changed: bool = False,
+        parts_gone: bool = False,
     ) -> bool:
         self.failed.append(error)
         self.parts_changed = parts_changed
+        self.parts_gone = parts_gone
         return True
+
+    def mark_raw_missing(
+        self, *, tenant_id: UUID, parent_id: UUID, key: str | None, at: float | None
+    ) -> None:
+        block = dict(self.snapshot.joined_block or {})
+        block.update(raw_missing_key=key, raw_missing_since=at)
+        self.snapshot = replace(self.snapshot, joined_block=block)
+
+
+class AskingStore(Store):
+    """A store that can say a file is not there (R2's HEAD)."""
+
+    def surely_missing(self, tenant_id: UUID, key: str) -> bool:
+        return key not in self.files
 
 
 def _raw_files(*parts: PartPreview) -> dict[str, bytes]:
@@ -447,10 +469,78 @@ def test_an_undecodable_raw_final_fails_the_join_for_good_and_an_io_error_retrie
     with pytest.raises(JoinError):
         join_final(store, FinalJoins(snapshot), TENANT, PARENT, joiner=Joiner(error))
 
-    gone = FinalJoins(snapshot)
-    missing = Store({str(part_final.raw_key(parts[0])): b"raw-1"})
+
+def test_a_lost_raw_file_closes_the_join_only_on_a_second_later_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parts = (_final(1), _final(2))
+    gone = FinalJoins(_approved(_snapshot(*parts)))
+    missing = AskingStore({str(part_final.raw_key(parts[0])): b"raw-1"})
+    now = [1_000.0]
+    monkeypatch.setattr(part_final.time, "time", lambda: now[0])
+    for _ in range(2):  # asked again before the wait is over: still not proof
+        with pytest.raises(part_final.PartsGone):
+            join_final(missing, gone, TENANT, PARENT, joiner=Joiner())
+        assert gone.failed == [] and gone.snapshot.joined_block["raw_missing_since"] == 1_000.0
+        now[0] += 1
+    now[0] += part_final.RAW_GONE_AFTER_S
     assert join_final(missing, gone, TENANT, PARENT, joiner=Joiner()).write is None
     assert gone.failed == [part_final.JOIN_FINAL_FAILED_TEXT]
+    assert gone.parts_gone  # m-25434896: no retry can bring the file back
+
+
+def test_the_wait_is_counted_for_one_file_and_again_after_it_came_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parts = (_final(1), _final(2))
+    first, second = (str(part_final.raw_key(p)) for p in parts)
+    joins = FinalJoins(_approved(_snapshot(*parts)))
+    now = [1_000.0]
+    monkeypatch.setattr(part_final.time, "time", lambda: now[0])
+
+    def attempt(*there: str) -> None:
+        store = AskingStore({key: b"raw" for key in there})
+        with pytest.raises(part_final.PartsGone):
+            join_final(store, joins, TENANT, PARENT, joiner=Joiner())
+        assert joins.failed == []
+        now[0] += part_final.RAW_GONE_AFTER_S + 1
+
+    def counted() -> tuple[str, float]:
+        block = joins.snapshot.joined_block
+        return block["raw_missing_key"], block["raw_missing_since"]
+
+    attempt(second)  # the first file is not there
+    assert counted() == (first, 1_000.0)
+    started = now[0]
+    attempt(first)  # it came back, another one is missing: counted from zero
+    assert counted() == (second, started)
+    started = now[0]
+    attempt(second)  # and the first again
+    assert counted() == (first, started)
+
+
+@pytest.mark.parametrize("answer", ["there", "cannot tell", "no way to ask"])
+def test_a_read_that_only_looks_like_a_loss_is_retried_and_marks_nothing(answer: str) -> None:
+    """A purge lookup that fails reads as «not found»: the file is not lost for that."""
+    from qualify_shared.objects.gate import ObjectNotFound
+
+    class Refusing(Store):
+        def read(self, key: str) -> bytes:
+            raise ObjectNotFound(key)
+
+    def ask(_tenant: UUID, _key: str) -> bool:
+        if answer == "cannot tell":
+            raise ConnectionError("R2 is not answering")
+        return False
+
+    parts = (_final(1), _final(2))
+    joins = FinalJoins(_approved(_snapshot(*parts)))
+    store = Refusing(_raw_files(*parts))
+    if answer != "no way to ask":
+        store.surely_missing = ask  # type: ignore[attr-defined]
+    with pytest.raises(ConnectionError if answer == "cannot tell" else ObjectNotFound):
+        join_final(store, joins, TENANT, PARENT, joiner=Joiner())
+    assert joins.failed == [] and "raw_missing_since" not in joins.snapshot.joined_block
 
 
 def _recipe(parts: tuple[PartPreview, ...]) -> dict[str, Any]:

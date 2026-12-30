@@ -774,12 +774,12 @@ def _form(build: _Build, raw: object) -> dict[str, Any]:
 # --- The entry point ----------------------------------------------------------------------
 
 
-def claude_client(api_key: str) -> Any:
+def claude_client(api_key: str, *, seconds: float = CALL_TIMEOUT_SECONDS) -> Any:
     """No SDK retries: `PROPOSE_BUDGET_USD` counts the calls it knows about."""
     import anthropic  # noqa: PLC0415 — lazy, like `claude_tools.default_client`
 
     return default_client(api_key).with_options(
-        max_retries=0, timeout=anthropic.Timeout(CALL_TIMEOUT_SECONDS, connect=5.0)
+        max_retries=0, timeout=anthropic.Timeout(seconds, connect=5.0)
     )
 
 

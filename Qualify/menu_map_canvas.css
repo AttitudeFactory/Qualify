@@ -51,6 +51,9 @@
 .qm-kind>svg{margin-left:auto}
 .qm-kind .qm-loose{display:flex;align-items:center;gap:4px;margin-left:-2px;padding:0 6px;border-radius:4px;background:var(--amber-3);color:var(--amber-ink);font-weight:500}
 .qm-kind .qm-editing{display:flex;align-items:center;gap:4px;color:var(--teal-ink);font-weight:500}
+.qm-made{display:inline-flex;flex:none;align-items:center;gap:4px;padding:0 6px;border-radius:4px;background:var(--teal-3);color:var(--teal-ink);font-weight:600}
+.qm-kind .qm-made{margin-left:-2px}
+.qm-far-start .qm-made svg{width:1em;height:1em}
 .qm-text{height:36px;margin:0 12px 10px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 .qm-row{height:30px;position:relative;display:flex;align-items:center;gap:6px;padding:0 12px;border-top:1px solid var(--gray-5)}
 .qm-row svg{width:14px;height:14px}
@@ -112,6 +115,8 @@
 .is-edit .qm-notes{height:36px}
 @container (max-width:680px){.is-edit .qm-wide{display:none}}
 @container (max-width:900px){.qm-strip.is-saying .qm-start span{display:none}}
+@container (max-width:680px){.qm-strip .qm-first span{display:none}}
+.qm-strip .qm-start{flex:none}
 
 /* From far: the same box with another drawing. The name grows as the map shrinks: 12 px or more. */
 .qm-simple{display:none;position:absolute;inset:0;padding:max(4px,calc(4px/var(--q-map-z))) max(6px,calc(6px/var(--q-map-z)))}

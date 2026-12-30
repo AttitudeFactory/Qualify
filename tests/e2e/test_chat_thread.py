@@ -8,6 +8,7 @@ import re
 
 import pytest
 
+from .chat_fixtures import seed_long_thread
 from .conftest import expect
 
 pytestmark = pytest.mark.e2e
@@ -80,3 +81,90 @@ def test_both_threads_share_the_header_bubbles_and_menu(chats_page) -> None:  # 
     _head_is_short(page)
     head.get_by_role("button", name=MORE).click()
     expect(page.get_by_role("menuitem")).to_have_text(["Cerrar", "Ajustes de este canal"])
+
+
+#: Scrolls the messages until the one with this text is cut by the top edge of the box.
+_SCROLL_TO = """
+(text) => {
+  const box = document.querySelector('.q-chat-thread .q-chat-scroll');
+  const msg = [...box.querySelectorAll('.q-chat-msg')]
+    .find((el) => el.querySelector('.q-bubble').textContent.startsWith(text));
+  box.scrollTop += msg.getBoundingClientRect().top - box.getBoundingClientRect().top;
+}
+"""
+
+#: The date on screen at the top of the messages: of those stuck there, the one painted
+#: over the others; how far it sits from the top; whether a tap on its row stops at it.
+_TOP_DATE = """
+() => {
+  const box = document.querySelector('.q-chat-thread .q-chat-scroll');
+  const top = box.getBoundingClientRect().top + parseFloat(getComputedStyle(box).paddingTop);
+  const days = [...box.querySelectorAll('.q-chat-day')];
+  const pill = days[0].firstElementChild.getBoundingClientRect();
+  const at = () => document.elementFromPoint(pill.left + pill.width / 2, top + pill.height / 2);
+  const tapStops = !!at().closest('.q-chat-day');
+  days.forEach((d) => { d.style.pointerEvents = 'auto'; });
+  const painted = at().closest('.q-chat-day');
+  days.forEach((d) => { d.style.pointerEvents = ''; });
+  return {
+    label: painted && painted.getAttribute('aria-label'),
+    offset: painted && painted.getBoundingClientRect().top - top,
+    tapStops,
+    widths: days.map((d) => d.firstElementChild.getBoundingClientRect().width),
+  };
+}
+"""
+
+#: The oldest message after scrolling all the way up: in the box, under its day's date.
+_OLDEST = """
+() => {
+  const box = document.querySelector('.q-chat-thread .q-chat-scroll');
+  box.scrollTop = -box.scrollHeight;
+  const edge = box.getBoundingClientRect();
+  const msg = box.querySelector('.q-chat-msg').getBoundingClientRect();
+  const date = box.querySelector('.q-chat-day').getBoundingClientRect();
+  return date.top >= edge.top && msg.top >= date.bottom && msg.bottom <= edge.bottom;
+}
+"""
+
+_ENTERING = """
+() => [...document.querySelectorAll('.q-chat-thread .q-chat-msg')]
+  .filter((el) => getComputedStyle(el).animationName !== 'none')
+  .map((el) => el.querySelector('.q-bubble').textContent)
+"""
+
+
+@pytest.mark.parametrize(
+    "size",
+    [{"width": 390, "height": 844}, {"width": 1280, "height": 800}],
+    ids=["phone", "desktop"],
+)
+def test_the_date_of_what_is_read_stays_at_the_top(chats_page, size) -> None:  # noqa: ANN001
+    page = chats_page
+    ids = page._qualify_e2e_chats
+    thread_id, days = seed_long_thread(page._qualify_e2e_tenant_id, ids["whatsapp_connection"])
+    page.set_viewport_size(size)
+    _open(
+        page,
+        f"/whatsapp?tab=chats&cuenta={ids['whatsapp_connection']}&chat={thread_id}"
+        "&filtro=por-responder&desde=por-responder",
+    )
+    expect(page.locator(".q-chat-thread .q-chat-msg")).to_have_count(
+        sum(len(texts) for _, texts in days)
+    )
+    expect(page.locator(".q-chat-thread .q-chat-day")).to_have_text([label for label, _ in days])
+    # only the newest bubble plays the entrance
+    (entering,) = page.evaluate(_ENTERING)
+    assert entering.startswith(days[-1][1][-1])
+
+    # back in time and forward again: always the date of the messages under the top edge
+    for label, texts in [*reversed(days), *days[1:]]:
+        page.evaluate(_SCROLL_TO, texts[len(texts) // 2])
+        top = page.evaluate(_TOP_DATE)
+        assert top["label"] == label, (label, top)
+        assert abs(top["offset"]) < 1, (label, top)
+        assert not top["tapStops"]
+        # as wide as each other: the one on top leaves nothing of those under it
+        assert len(set(top["widths"])) == 1, top["widths"]
+
+    assert page.evaluate(_OLDEST)

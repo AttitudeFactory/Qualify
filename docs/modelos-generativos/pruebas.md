@@ -3857,57 +3857,120 @@ Cristóbal»: la dirección leída ya traía la ciudad y la plantilla la agrega 
 
 <a id="sent-haiku-001"></a>
 
-## SENT-HAIKU-001 — Sentimiento de comentarios: Haiku contra robertuito sobre los 408 comentarios públicos (m-24854495) — 2026-10-25 · PENDIENTE
+## SENT-HAIKU-001 — Sentimiento de comentarios con Claude Haiku 5.5 sobre los 408 comentarios públicos (m-24854495) — 2026-12-29 · `neg` NO FIABLE
 
-`[PENDIENTE DE ETIQUETAS · preparado 2026-10-25]`
+`[MEDIDO 2026-12-29 · pos y neu pasan · neg no pasa]`
+
+**Resultado.** Haiku con el prompt `atender4a.3-conf` pasa los umbrales en `pos` y `neu` y **no pasa en `neg`**: en `test` encontró 8 de las 12 quejas (hacían falta 11) y 3 de las 11 que marcó no lo eran. Según la regla del ticket, `neg` se informa como «no fiable».
+
+> **Cómo leer todas las cifras de esta entrada.** Las etiquetas las puso Claude, no personas (decisión del fundador, 2026-12-29). Cada número mide **acuerdo con un Claude más fuerte, no verdad**: si los modelos comparten un error, aquí cuenta como acierto. Los intervalos son solo de muestreo (95 %) y no incluyen ese riesgo.
+
+| Umbral (sin cambios desde 2026-10-25), en `test` | `pos` (n = 69) | `neu` (n = 124) | `neg` (n = 12) |
+|---|---|---|---|
+| Precisión ≥ 0,80 | 0,897 (61/68) [0,80–0,95] · pasa | 0,921 (116/126) [0,86–0,96] · pasa | **0,727 (8/11) [0,43–0,90] · no pasa** |
+| Recall ≥ 0,70 (`neg` ≥ 0,90) | 0,884 (61/69) [0,79–0,94] · pasa | 0,935 (116/124) [0,88–0,97] · pasa | **0,667 (8/12) [0,39–0,86] · no pasa** |
+| Al menos 8 ejemplos | pasa | pasa | pasa |
+| Veredicto | fiable | fiable | **no fiable** |
+
+- Exactitud 0,902 (185/205) [0,85–0,94]; macro-F1 0,838 [0,74–0,91] (acuerdo con un Claude más fuerte, no con personas).
+- El umbral «macro-F1 de Haiku ≥ macro-F1 de robertuito» **ya no aplica**: robertuito se retiró el 2026-12-25 (m-24854498) y no hay línea base.
 
 | Campo | Valor |
 |---|---|
-| Fecha | 2026-10-25 (preparación y prueba de humo). La medición se corre cuando vuelvan las etiquetas |
+| Fecha | Preparación 2026-10-25; medición 2026-12-29 |
 | Quién | Agente data-scientist-fde (Claude Code). Ticket [m-24854495](https://project.larksuite.com/5h2wsx/issue/detail/24854495) |
-| Decisión que mide | Fundador, 2026-10-25, opción C: el sentimiento de comentarios y menciones pasa de robertuito a Claude Haiku 5.5 reutilizando `replies.triage.ClaudeCommentTriager`, separado de la intención. robertuito se apaga en producción por defecto (PR #340, `QUALIFY_SENTIMENT_ENABLED`) |
-| Candidato | `claude-haiku-5-5`, esfuerzo `low`, herramienta estricta `registrar_comentarios`, `tool_choice: auto`, lotes de 25. Prompt **`atender4a.1-conf`** = `atender4a.1` palabra por palabra más una sección que pide `confidence` (0 a 1) del sentimiento, para que `score` siga siendo un número real. No se llama `atender4a.2` porque ese nombre ya es del prompt de borradores. `atender4a.1` sigue disponible y sigue siendo el valor por defecto en el código (`TRIAGE_PROMPTS`) |
-| Línea base | `pysentimiento/robertuito-sentiment-analysis`, revisión `a2cc0f67ebd705c55191e25a05ba23d885fcc09b`, `robertuito-sentiment-v1`, local en CPU (grupo `ml`), tal como corría en producción |
-| Conjunto | **Solo los 408 comentarios públicos** ya anonimizados de `intent_golden_v1.jsonl`, con la misma división `dev`/`test` (203/205), en `packages/api/eval_data/sentiment_golden_v1.public.jsonl` con la columna de sentimiento vacía. Decisión del fundador del 2026-10-25: sin exportación de producción |
-| Etiquetado | A ciegas, Raul y Yesika, sin ver ninguna propuesta de modelo. Reglas S1–S8 en [`guia-etiquetado-sentimiento.md`](../guia-etiquetado-sentimiento.md). 100 comentarios en común para el κ (umbral 0,70 sobre al menos 50) y 154 propios: **254 comentarios por persona**. Los desacuerdos los decide una tercera persona. Kit final: `~/qualify-eval-data/sentiment/kit-solo-publicos/` (fuera del repositorio) |
-| Umbrales para cambiar | Cada clase con P ≥ 0,80, R ≥ 0,70 y n ≥ 8 en `test`; recall de `neg` ≥ 0,90; macro-F1 de Haiku ≥ macro-F1 de robertuito. Una clase que no llega se informa como «no fiable» por nombre |
-| Herramientas | `just sentiment-kit public | build | merge` ([`sentiment_kit.py`](../../packages/api/evals/replies_ai/sentiment_kit.py)); `just eval-replies --sentiment [--robertuito] [--split dev|test]` ([`run_experiment.py`](../../packages/api/evals/replies_ai/run_experiment.py)); métricas puras en `qualify_api/evals/comment_sentiment.py` |
+| Candidato | `claude-haiku-5-5` (la API devuelve el mismo alias, sin revisión fija), esfuerzo `low`, herramienta estricta `registrar_comentarios`, `tool_choice: auto`, lotes de 25 |
+| Prompts | `atender4a.1-conf` (en `replies/triage.py`) y `atender4a.3-conf`, el final: el mismo texto más un bloque con dos fuentes: las reglas S1, S3, S5, S6 y S7 de la guía, y aclaraciones sacadas de los errores de la primera corrida en `dev` (pedir que le escriban, aclarar un dato o preguntar cómo se consigue algo, sin molestia, es `neu`; el espacio cuenta como queja concreta). sha256 del texto de `atender4a.3-conf`: `e63be8fda27046eadf53a3fcdff3c5e0cb837002cd28982f3f6ae53d7986fc57`. Está en [`candidate_prompts.py`](../../packages/api/evals/replies_ai/candidate_prompts.py), **no en producción**. No se llama `atender4a.2-conf` porque `atender4a.2` es el prompt de borradores |
+| Conjunto | Los 408 comentarios públicos anonimizados, división `dev`/`test` de siempre (203/205). Etiquetado: [`sentiment_golden_v1.public.claude.jsonl`](../../packages/api/eval_data/sentiment_golden_v1.public.claude.jsonl), sha256 medido `c4a3384f79f1fe4dabfc1a4d72e0d5e8dd39eef647a6dd5dae4990ba1cc1f05c`, sha256 actual `7afcee5a2b5a9ee43db59e011aabb765ce00184bf14ad661940a9e4cf2041cca` (ver «Teléfonos tapados») |
+| Herramientas | `just sentiment-kit build, merge, publish`; `just eval-replies --sentiment --split dev`; métricas en `qualify_api/evals/comment_sentiment.py` |
+| Informes | `~/qualify-eval-data/sentiment/results-claude-20261229/` (fuera del repositorio) |
 
-**Comentarios reales: no usados.** La exportación de solo lectura [`export_real_comments.sql`](../../packages/api/evals/replies_ai/export_real_comments.sql) se dejó escrita y probada en local, pero **no se usó: el fundador eligió solo comentarios públicos el 2026-10-25**. Nunca se corrió en producción.
+**Etiquetas.** Dos pasadas completas y a ciegas, en sesiones separadas: `claude-opus-5-6` y `claude-sonnet-5-6`. Cada una vio solo el `id`, el texto y las reglas S1–S8; ninguna vio la otra, la división ni una salida de Haiku. κ de Cohen **0,967** sobre los 408 (acuerdo 98,3 %). Los 7 desacuerdos los decidió una tercera pasada a ciegas de Opus 5.6 en otra sesión. El conjunto se congeló en un commit antes de correr Haiku y ninguna etiqueta cambió después.
 
-**Límite que hay que leer junto al resultado: el recall de `neg` descansa solo en datos públicos.** Los 408 son comentarios públicos de negocios hispanohablantes con pocas quejas, y casi ninguna de los rubros ni de los países de los clientes. Un `neg` fiable aquí dice poco de cómo se detectan las quejas reales de Bianki, PuntoServis o la inmobiliaria, que son las que el dueño no puede dejar pasar. **Cuántos `neg` hay en cada división se sabe al volver las etiquetas**: `just sentiment-kit merge` lo informa en `support_by_split` (`acuerdo.json`) y se copia aquí. Con menos de 8 `neg` en `test` la clase queda «no fiable» por falta de ejemplos, sin importar el modelo; con menos de 15 el recall varía mucho de una corrida a otra.
+- Un κ tan alto no prueba que las etiquetas estén bien: dos modelos de la misma familia pueden dudar igual. Alguna de las dos pasadas marcó como dudosos 58 de los 408, y 5 de los 12 `neg` de `test`.
+- Las hojas de octubre con nombres de personas (`kit-solo-publicos/`) no se usaron ni se modificaron.
 
-| `neg` por división | `dev` | `test` |
+**Teléfonos tapados (2026-12-30).** Los comentarios `pub-0216` y `pub-0328` traían tres números de teléfono que la recolección del 2026-10-20 no tapó. Se reemplazaron por `[teléfono]` en este conjunto y en los dos de los que sale (`sentiment_golden_v1.public.jsonl` e `intent_golden_v1.jsonl`). De los comentarios solo cambiaron esos dígitos: los `id`, las etiquetas y la división son los mismos, y en el encabezado de los archivos se actualizaron los sha256, se anotó el cambio y se puso al día el texto del conjunto sin etiquetas. Haiku se midió con el archivo anterior (sha256 medido) y no se volvió a correr. Los números siguen en el historial de git.
+
+| Ejemplos por división | `pos` | `neu` | `neg` |
+|---|---|---|---|
+| `dev` | 74 | 117 | 12 |
+| `test` | 69 | 124 | 12 |
+
+**Corridas en `dev`** (203 comentarios; dos por prompt, para ver cuánto varía el modelo consigo mismo; acuerdo con un Claude más fuerte, no con personas):
+
+| Prompt y corrida | Exactitud | Macro-F1 | `neg` precisión | `neg` recall | ¿Pasa? |
+|---|---|---|---|---|---|
+| `atender4a.1-conf`, 1.ª | 0,901 | 0,882 | **0,786 (11/14)** | 0,917 (11/12) | no |
+| `atender4a.1-conf`, 2.ª | 0,906 | 0,895 | 0,846 (11/13) | 0,917 (11/12) | sí |
+| `atender4a.3-conf`, 1.ª | 0,946 | 0,928 | 0,800 (12/15) | 1,000 (12/12) | sí |
+| `atender4a.3-conf`, 2.ª | 0,946 | 0,937 | 0,857 (12/14) | 1,000 (12/12) | sí |
+
+La primera corrida falló un umbral, y por eso se escribió una versión nueva, con una sola ronda de ajuste. La repetición mostró que ese fallo dependía de un comentario. `atender4a.3-conf` se fijó como final antes de correr `test`, y **`test` se corrió una sola vez**. La caída de `neg` entre `dev` (12/12) y `test` (8/12) indica que `dev` era optimista: 12 quejas no alcanzan para ajustar. `atender4a.1-conf` no tiene cifra en `test`.
+
+**Matriz de confusión en `test`** (filas: etiqueta; columnas: Haiku):
+
+| | `pos` | `neu` | `neg` | sin respuesta |
+|---|---|---|---|---|
+| `pos` | 61 | 7 | 1 | 0 |
+| `neu` | 6 | 116 | 2 | 0 |
+| `neg` | 1 | 3 | 8 | 0 |
+
+**En qué se equivoca en `test`** (20 de 205):
+
+- **Quejas que deja pasar (4):** pedir de mala gana que publiquen el precio, comparar el precio con el de otra tienda, una burla del diseño y un insulto corto a una persona. En tres de las cuatro, alguna de las pasadas de etiquetado también dudó. La del precio publicado es clara.
+- **Quejas que inventa (3):** una risa por algo raro, un aviso de que el video no se oye y la emoción por varios lanzamientos seguidos.
+- **`pos` que deja en `neu` (7):** animar a un amigo con un «vamos», una interjección suelta, un pedido de precios con aplauso.
+- **`neu` que sube a `pos` (6):** preguntar dónde se compra o decir «estoy interesada» sin entusiasmo. Es un efecto probable de la regla nueva sobre ganas de comprar.
+
+**Cortes en `test`.** Solo emojis: 12 de 12, muestra pequeña, y ninguno era `neg`; en `dev`, 25 de 26 con el prompt final y 23 de 26 con el anterior. Sarcasmo: un solo ejemplo en los 408, acertado; **no concluyente**. País: los comentarios públicos no lo traen.
+
+**Confianza** (`test`; acuerdo con un Claude más fuerte, no con personas). Ordena bien, aunque es prudente: acierta más de lo que dice (error de calibración 0,113).
+
+| Confianza | n | Aciertos |
 |---|---|---|
-| Comentarios etiquetados `neg` | pendiente | pendiente |
+| menos de 0,5 | 6 | 0,50 |
+| 0,5 a 0,7 | 32 | 0,66 |
+| 0,7 a 0,85 | 52 | 0,90 |
+| 0,85 a 0,95 | 100 | 0,99 |
+| 0,95 o más | 15 | 1,00 |
 
-**El país no se puede cortar.** Los 408 no traen país (`country:desconocido`), así que el corte CO/VE/UY que pide el ticket queda vacío en esta medición. Los cortes de sarcasmo y de solo emojis sí se informan.
+- **No sirve un mínimo de confianza para `neg`:** exigir 0,7 escondería 2 de las 8 quejas bien detectadas, y exigir 0,8, 4 de las 8.
+- **Sí sirve para `pos` y `neu`:** en `dev`, por debajo de 0,7 los aciertos son 0,80 (39 de 49) y desde 0,7 son 0,98 (321 de 328), contando solo los comentarios que Haiku marcó `pos` o `neu` en las dos corridas con el prompt final. Si un `pos` o `neu` con menos de 0,7 se muestra «sin certeza», en `test` quedan así 33 de 205, el resto acierta 0,948 y las 4 quejas perdidas caen en ese grupo. Que caigan las 4 se vio después de medir: es una pista, no un resultado probado.
 
-**Prueba de humo del 2026-10-25 (la única llamada pagada de esta preparación).** Se corrió con el nombre provisional `atender4a.2`; el texto del prompt es el mismo de `atender4a.1-conf`.
+**Operación** (`test`, 9 lotes). Comentarios sin respuesta, respuestas mal formadas, lotes fallidos y respuestas sin confianza: 0 en las siete corridas. Latencia por lote de 25: 3,5 s (p50) y 15,5 s (p95, que con 9 lotes es el máximo). Tokens: 5.543 de entrada sin caché, 9.867 de salida y 16.857 leídos de caché; los 9 lotes leyeron la caché (1.873 tokens cada uno). Costo: **US$0,0276 por cada 1.000 comentarios**, ≈ US$0,008 al mes para un cliente con 300 comentarios. Con lotes más pequeños sube, porque cada llamada paga el prompt.
 
-| Medida | Haiku `atender4a.1-conf` | robertuito |
-|---|---|---|
-| Material | Los 10 primeros comentarios públicos (`pub-0001`…`pub-0010`), sin etiquetar, en 2 lotes de 5 para comprobar la caché | los mismos 10 |
-| Costo | **US$0,000591** (280 tokens de entrada sin caché, 722 de salida, 1.498 escritos y luego 1.498 leídos de caché) | US$0 (CPU local) |
-| Latencia por lote de 5 (p50 / p95) | 1,74 s / 4,69 s | 0,07 s / 0,37 s |
-| Caché del prompt | **Se lee**: el segundo lote leyó 1.498 tokens (`cache_read_input_tokens > 0`). Haiku 5.5 cachea desde 512 tokens | — |
-| Confianza devuelta | 10 de 10, entre 0,35 y 0,90, no constante | puntaje softmax 0,49–0,85 |
-| Coincidencia | 8 de 10 con robertuito. Difieren «Beauty» y un elogio corto: robertuito `pos`, Haiku `neu` | |
+**Prueba aparte con quejas SINTÉTICAS: no se suma a lo anterior.** [`sentiment_stress_v1.synthetic.jsonl`](../../packages/api/eval_data/sentiment_stress_v1.synthetic.jsonl) tiene 60 comentarios escritos por Opus 5.6 (40 quejas de Colombia, Venezuela y Uruguay; 10 elogios y 10 neutros que parecen quejas). Sonnet 5.6 los etiquetó a ciegas y coincidió en 60 de 60.
 
-- Las herramientas funcionan de punta a punta: ambas corridas, confianza, latencia por lote, caché y procedencia (modelo, revisión, versión del prompt, sha256 del conjunto) quedan en el informe, que se guarda fuera del repositorio.
-- **Observación, no medición:** Haiku dejó «Belleza» en `neu` con confianza 0,4. Según S1 de la guía es `pos`. Si se repite en `dev` cuando haya etiquetas, se corrige el prompt **en `dev`**, con una versión nueva, nunca mirando `test`.
-- El costo de la prueba de humo no sirve como costo por comentario: con lotes de 5 pesa la escritura de caché. Con lotes de 25 la medición anterior dio US$0,000019 por comentario (`atender4a.1`).
+| Prompt | `neg` recall | `neg` precisión | Falla |
+|---|---|---|---|
+| `atender4a.3-conf` | 40/40 [0,91–1,00] | 40/40 | ninguna |
+| `atender4a.1-conf` | 39/40 [0,87–1,00] | 39/39 | 👎👎👎 lo dejó en `neu` |
 
-**Lo que falta, en orden.**
+Dice que Haiku entiende quejas claras con palabras de los tres países, incluidas 6 sarcásticas. **No compensa el fallo en `test`**: son frases escritas por un modelo, más claras que las reales.
 
-1. El fundador envía a Raul y a Yesika su hoja (`etiquetado_raul.csv`, `etiquetado_yesika.csv`) y la guía, desde `~/qualify-eval-data/sentiment/kit-solo-publicos/`. Nadie se las ha enviado todavía.
-2. Al volver las hojas: `just sentiment-kit merge --dir ~/qualify-eval-data/sentiment/kit-solo-publicos --sheet raul=… --sheet yesika=…`. Si κ < 0,70, se ajustan las reglas y se vuelve a etiquetar; los desacuerdos van a una tercera persona (`desacuerdos.csv`, columna `decision`). Copiar aquí los `neg` por división.
-3. `just eval-replies --sentiment --robertuito --golden-sentiment ~/qualify-eval-data/sentiment/kit-solo-publicos/golden.jsonl --split dev` para ajustar (si hace falta), y una sola vez `--split test`, con `atender4a.1` y con `atender4a.1-conf`.
-4. Resultado aquí, en la ficha [`claude-haiku-5-5.md`](claude-haiku-5-5.md) y en [`robertuito-sentiment.md`](robertuito-sentiment.md).
+**Qué no se puede comprobar con los archivos.** Lo declara quien midió; no queda un registro que lo demuestre.
 
-**Costo estimado de la medición completa:** unas 408 clasificaciones por vuelta en total; 5 vueltas en `dev` (203) y 2 en `test` (205, los dos prompts) suman unas 1.400, a unos US$0,00002–0,00003 cada una: **≈ US$0,03–0,05**. Por cliente al mes (300 comentarios) son ≈ US$0,006–0,009.
+- **Que las pasadas fueran a ciegas y en sesiones separadas.** Las hojas prueban qué etiqueta puso cada una, no qué vio.
+- **Que `test` se corriera una sola vez.** Hay un solo informe guardado de `test`, pero una corrida sin guardar no dejaría rastro ahí.
+- **El texto exacto del prompt de cada corrida.** Los informes del 2026-12-29 guardan el nombre de la versión, no su sha256. El archivo del prompt se guardó en un commit antes de `test` y su texto no ha cambiado. Desde el 2026-12-30 cada informe guarda el sha256 del prompt.
 
-**Gasto de esta preparación:** US$0,000591 (la prueba de humo). Ninguna otra llamada pagada; ningún crédito de ScrapeCreators.
+**Qué queda sin concluir.**
+
+- **El valor exacto de `neg`.** Con 12 ejemplos, cada comentario mueve el recall 8 puntos. Aun así, el intervalo del recall (hasta 0,86) no llega a 0,90: con estas etiquetas es un fallo, no solo falta de datos.
+- **Quejas reales de clientes.** Estos comentarios son de otros negocios y casi no traen reclamos de pedidos, demoras o trato. Mide poco de lo que le llega a un cliente de Qualify.
+- **Sarcasmo real y diferencias por país.**
+
+**Qué se propone.**
+
+1. Si se enciende, usar `atender4a.3-conf`, el único medido en `test`, y llevarlo palabra por palabra a `TRIAGE_PROMPTS`.
+2. Mostrar `neg` como «no fiable»: ni «no hay quejas» ni un conteo de quejas pueden descansar en este dato. No poner un mínimo de confianza a `neg`.
+3. Mostrar `pos` y `neu` con menos de 0,7 como «sin certeza».
+4. No ajustar más el prompt contra este `test`, que ya se vio. Para volver a medir `neg` hacen falta quejas nuevas: al menos 30 en `test`.
+
+**Gasto.** US$0,0299 el 2026-12-29 (cuatro corridas en `dev`, una en `test` y dos sintéticas) y US$0,0006 en la prueba de humo del 2026-10-25 (10 comentarios sin etiquetar). Las etiquetas se hicieron en sesiones de Claude Code, sin gasto de la llave del proyecto. Ningún otro proveedor.
+
+**Comentarios reales: no usados.** La exportación [`export_real_comments.sql`](../../packages/api/evals/replies_ai/export_real_comments.sql) sigue escrita y nunca se corrió en producción (decisión del fundador, 2026-10-25).
 
 ---
 

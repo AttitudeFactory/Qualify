@@ -636,6 +636,37 @@ def strip_plan(
     return out
 
 
+def strip_draw(
+    item: Mapping[str, Any], strip: Mapping[str, Any]
+) -> tuple[list[dict[str, str]], dict[str, str]] | None:
+    """One video block's strip as read (`upload_preview_state.read_strips`), computed once:
+    its cells (`strip_cells`: the tiles of the stretch it uses, at its speed) and its row's
+    style (`strip_style`); None without a strip or without a cell to draw."""
+    if item.get("kind") != "video" or not strip:
+        return None
+    try:
+        cells = strip_cells(
+            float(item["src_start"]),
+            float(item["src_end"]),
+            speed_of(dict(item)),
+            frames=int(strip["frames"]),
+            columns=int(strip["columns"]),
+            rows=int(strip["rows"]),
+            interval_s=float(strip.get("interval_s") or 1),
+            offset_s=float(strip.get("offset_s", 0.5)),
+        )
+        style = strip_style(
+            str(strip["url"]),
+            columns=int(strip["columns"]),
+            rows=int(strip["rows"]),
+            tile_width=int(strip["tile_width"]),
+            tile_height=int(strip["tile_height"]),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+    return (cells, style) if cells and style["strip"] else None
+
+
 def _overlay_names(item: dict[str, Any]) -> tuple[str, str, str]:
     start, end = clock(item["start"]), clock(item["end"])
     if item["kind"] == "text":

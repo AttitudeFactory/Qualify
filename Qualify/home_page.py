@@ -70,6 +70,7 @@ def _card_link(href: rx.Var[str] | str, *children: rx.Component) -> rx.Component
         height="100%",
         display="block",
         color="inherit",
+        class_name="q-link-inherit",
     )
 
 

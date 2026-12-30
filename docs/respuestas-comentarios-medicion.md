@@ -6,9 +6,9 @@ Este documento explica cómo se mide, antes de responder a todos los comentarios
 
 ## Resultado
 
-- **Sentimiento (2026-10-25, m-24854495):** el sentimiento se mide aparte, sobre los 408 comentarios públicos y contra robertuito, con su propia guía ([`guia-etiquetado-sentimiento.md`](guia-etiquetado-sentimiento.md)) y el prompt `atender4a.1-conf` del clasificador (con confianza). Plan y estado en la [bitácora, SENT-HAIKU-001](modelos-generativos/pruebas.md#sent-haiku-001).
+- **Sentimiento, medido el 2026-12-29 (m-24854495):** sobre los 408 comentarios públicos, `pos` y `neu` son fiables y **`neg` no**: encontró 8 de 12 quejas en `test`. Las etiquetas las puso Claude, así que las cifras son acuerdo con un Claude más fuerte, no con personas. Detalle en la [bitácora, SENT-HAIKU-001](modelos-generativos/pruebas.md#sent-haiku-001); reglas en [`guia-etiquetado-sentimiento.md`](guia-etiquetado-sentimiento.md).
 
-- **La medición sigue pendiente.** Las herramientas están listas y probadas. Lo que falta son los datos: un conjunto real de unos 400 comentarios, etiquetado por dos personas que no vean las etiquetas de la otra, y una persona que revise los borradores. La sección 8 dice exactamente qué tiene que conseguir el fundador.
+- **La medición del tipo de comentario, de «necesita respuesta» y de los borradores sigue pendiente.** Las herramientas están listas y probadas. Lo que falta son los datos: un conjunto real de unos 400 comentarios, etiquetado por dos personas que no vean las etiquetas de la otra, y una persona que revise los borradores. La sección 8 dice exactamente qué tiene que conseguir el fundador.
 - **Prueba de humo sintética (2026-10-23):** se hizo con 80 comentarios que escribió el agente. No hay acuerdo entre etiquetadores (κ) porque solo hubo uno, y los negocios son ficticios. La prueba sirve para comprobar que las herramientas funcionan. **No mide calidad.** En esos comentarios, el clasificador candidato pasó todos los umbrales en `test`. Los borradores no inventaron precios ni hablaron en tercera persona según los controles automáticos. La parte «usable» sigue sin revisión humana.
 - **Hallazgo sobre el sistema actual:** en producción solo se preparan borradores para comentarios con intención comercial. La imagen de producción no trae torch, así que robertuito nunca corre y ningún comentario recibe sentimiento. Con ese criterio, el sistema actual **no detecta ninguna queja**: «necesita respuesta» tuvo una cobertura de 0,55 tanto en `dev` como en `test`, frente a una meta de 0,95. Ese hueco es el que cierra ATENDER-4b.
 
@@ -164,7 +164,7 @@ Los borradores de Fase B ya lo hacían. Desde este cambio también lo hacen los 
 1. **Autorizar la fuente de los ~400 comentarios.** Hay dos opciones:
    - Exportar solo el texto, anonimizado, de los comentarios de las cuentas conectadas de los negocios reales (Bianki, Polette, PuntoServis, la inmobiliaria, la agencia de viajes). Esto exige su permiso explícito para leer comentarios de producción, que este ticket no tenía.
    - Usar como base los 408 comentarios públicos de `packages/api/eval_data/intent_golden_v1.jsonl` y completarlos con quejas reales. Esa base no son clientes, y tiene pocas quejas.
-2. **Dos personas que etiqueten por separado** con las reglas de la sección 2 (por ejemplo Raul y Yesika), al menos 50 comentarios en común y mejor todos. Calcula unas 3 horas por persona para 400 comentarios.
+2. **Dos personas que etiqueten por separado** con las reglas de la sección 2, al menos 50 comentarios en común y mejor todos. Calcula unas 3 horas por persona para 400 comentarios.
 3. **Una persona que revise los 40 o más borradores de `test`** en la hoja CSV (usable / inventado / tercera persona / promete o admite).
 4. **El catálogo de cada negocio** del conjunto, en `catalogs.json`.
 

@@ -208,14 +208,14 @@ def tone_color(tone: str, step: int = 9) -> rx.Var:
 
 
 def figure_color(tone: str) -> rx.Var:
-    """The colour of a big figure: step 10, and step 12 in light for green and amber,
-    where step 10 reads under 4.5:1 (§10.20-6). Gray is step 12: step 10 would be fainter
-    than the figure's own label."""
+    """The colour of a big figure (§10.20-6). Accent, green and amber: step 12 in light; in
+    dark step 11 for accent and green and step 10 for amber. Red and blue: step 11, since step
+    10 reads under 4.5:1. Gray: step 12, or it would be fainter than the figure's own label."""
     scale = tone_scale(tone)
     if scale == "gray":
         return rx.color(scale, 12)
     if tone not in ("accent", "ok", "warn"):
-        return rx.color(scale, 10)
+        return rx.color(scale, 11)
     return rx.Var.create(f"var(--q-figure-{scale}, var(--{scale}-10))")
 
 

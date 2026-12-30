@@ -32,8 +32,9 @@ SENTIMENT mode (m-24854495) — Haiku on the sentiment golden set
 
 Haiku's prompt is `--prompt-version` (default `atender4a.1-conf`, with confidence). The report
 (per-class P/R/F1, macro-F1, confusion, slices, calibration, cost, p50/p95 per batch of
-25, cache reads) goes to `--out-dir`, OUTSIDE the repo by default: it lists texts.
-The robertuito arm was removed with the local models (m-24854498).
+25, cache reads, 95 % intervals) goes to `--out-dir`, OUTSIDE the repo by default: it lists texts.
+The default set is labelled by CLAUDE, not by people: its scores measure agreement with a
+stronger Claude. The robertuito arm was removed with the local models (m-24854498).
 """
 
 from __future__ import annotations
@@ -50,9 +51,11 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 from uuid import uuid4
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 
 
 def _load_env(path: str | None) -> None:
@@ -301,27 +304,81 @@ def _score_review(sheet: Path, results_file: Path, golden: list[Any]) -> dict[st
     return evaluate_drafts(results).to_json()
 
 
+PUBLIC_CLAUDE_GOLDEN = HERE.parents[1] / "eval_data" / "sentiment_golden_v1.public.claude.jsonl"
 SENTIMENT_DIR = Path.home() / "qualify-eval-data" / "sentiment"
 #: A realistic client (docs/respuestas-comentarios-medicion.md §6): comments per month.
 COMMENTS_PER_MONTH = 300
 
 
+def _failed_batch_ceiling_usd(triager: Any, batch: list[str]) -> float:
+    """The most a batch that raised can have billed. Its usage is unknown (the triager
+    keeps no stats for it), so: every byte of the request as one input token at the cache
+    write price, the whole `max_tokens` as output, and every attempt of the SDK."""
+    from anthropic import DEFAULT_MAX_RETRIES  # noqa: PLC0415
+
+    from qualify_api.claude_tools import cost_breakdown  # noqa: PLC0415
+    from qualify_api.replies import triage  # noqa: PLC0415
+
+    prompt = triager._prompt
+    tool = triage._triage_tool(with_confidence=prompt.with_confidence)
+    request = prompt.system + json.dumps(tool) + triage._user_message(batch)
+    parts = cost_breakdown(
+        triager.model_id,
+        input_tokens=0,
+        cache_creation_tokens=len(request.encode("utf-8")),
+        output_tokens=max(4096, 100 * len(batch)),
+    )
+    if not parts:  # a model with no price: refuse to guess, stop the run
+        return float("inf")
+    return sum(parts.values()) * (1 + DEFAULT_MAX_RETRIES)
+
+
 def _haiku_sentiment(
-    texts: list[str], api_key: str, prompt_version: str, batch_size: int = 25
+    texts: list[str],
+    api_key: str,
+    prompt_version: str,
+    batch_size: int = 25,
+    cap_usd: float = 0.25,
 ) -> dict[str, Any]:
+    """One call per batch, so a failed batch loses its own comments (counted, scored as
+    unanswered) and not the whole run: `test` is only run once per prompt version. No batch
+    starts once `cap_usd` is spent; a failed batch counts towards it at its ceiling."""
+    from candidate_prompts import CANDIDATE_PROMPTS  # noqa: PLC0415
+
     from qualify_api.evals.comment_sentiment import (  # noqa: PLC0415
         cache_report,
         latency_report,
     )
-    from qualify_api.replies.triage import ClaudeCommentTriager  # noqa: PLC0415
+    from qualify_api.replies import triage  # noqa: PLC0415
 
-    triager = ClaudeCommentTriager(
-        api_key=api_key, prompt_version=prompt_version, batch_size=batch_size
-    )
+    # A prompt under test (`candidate_prompts.py`) is known to this process only.
+    known = {**CANDIDATE_PROMPTS, **triage.TRIAGE_PROMPTS}
+    with patch.object(triage, "TRIAGE_PROMPTS", known):
+        triager = triage.ClaudeCommentTriager(
+            api_key=api_key, prompt_version=prompt_version, batch_size=batch_size
+        )
     from qualify_api.claude_tools import Attribution  # noqa: PLC0415
 
-    predictions = triager.triage(texts, attribution=Attribution.no_business("eval-triaje"))
-    stats = triager.last_stats
+    predictions: list[Any] = []
+    stats: list[Any] = []
+    latencies: list[float] = []
+    failed: list[dict[str, Any]] = []
+    failed_ceiling = 0.0
+    for start in range(0, len(texts), batch_size):
+        batch = texts[start : start + batch_size]
+        if sum(s.cost_usd for s in stats) + failed_ceiling >= cap_usd:
+            failed.append({"from": start, "items": len(batch), "error": "cap"})
+            predictions.extend([None] * len(batch))
+            continue
+        try:
+            found = triager.triage(batch, attribution=Attribution.no_business("eval-triaje"))
+        except Exception as exc:  # noqa: BLE001 — recorded in the report by class name
+            failed.append({"from": start, "items": len(batch), "error": type(exc).__name__})
+            failed_ceiling += _failed_batch_ceiling_usd(triager, batch)
+            found = [None] * len(batch)
+        predictions.extend(found)
+        stats.extend(triager.last_stats)
+        latencies.extend(triager.last_latencies_s)
     cost = sum(s.cost_usd for s in stats)
     per_comment = cost / len(texts) if texts else 0.0
     return {
@@ -330,29 +387,57 @@ def _haiku_sentiment(
             "model_revision": next((s.model_revision for s in stats if s.model_revision), None),
             "effort": triager.config.effort,
             "prompt_version": triager.prompt_version,
+            "prompt_sha256": hashlib.sha256(triager._prompt.system.encode("utf-8")).hexdigest(),
             "batch_size": triager.batch_size,
         },
         "labels": [p.sentiment.value if p else None for p in predictions],
         "confidence": [p.confidence if p else None for p in predictions],
+        "missing": {
+            "failed_batches": failed,
+            "items_without_answer": sum(1 for p in predictions if p is None),
+            "answers_without_confidence": sum(
+                1 for p in predictions if p is not None and p.confidence is None
+            ),
+        },
         "cost": {
             "usd": round(cost, 6),
+            # Not in `usd`: what the failed batches may have billed at most.
+            "failed_batches_usd_at_most": round(failed_ceiling, 6),
             "usd_per_comment": round(per_comment, 8),
             "usd_per_client_month": round(per_comment * COMMENTS_PER_MONTH, 6),
             "comments_per_month": COMMENTS_PER_MONTH,
             "input_tokens": sum(s.input_tokens for s in stats),
             "output_tokens": sum(s.output_tokens for s in stats),
         },
-        "latency": latency_report(triager.last_latencies_s, triager.batch_size),
+        "latency": latency_report(latencies, triager.batch_size),
         "cache": cache_report(
             [s.cache_read_tokens for s in stats], [s.cache_creation_tokens for s in stats]
         ),
     }
 
 
+def _can_decide(args: argparse.Namespace, raw: bytes, unlabelled: int) -> bool:
+    """`switch` is a verdict on the whole `test` split of the committed golden set. A dev
+    run, a smoke run, the synthetic set or any other file (a locally
+    edited copy of the golden set too) only gets the per-class report."""
+    from qualify_api.evals.comment_sentiment import (  # noqa: PLC0415
+        PUBLIC_CLAUDE_GOLDEN_SHA256,
+    )
+
+    return (
+        args.split == "test"
+        and not args.smoke
+        and unlabelled == 0
+        and hashlib.sha256(raw).hexdigest() == PUBLIC_CLAUDE_GOLDEN_SHA256
+    )
+
+
 def _sentiment_main(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     from qualify_api.evals.comment_sentiment import (  # noqa: PLC0415
         calibration,
+        confidence_cuts,
         decision,
+        intervals,
         parse_sentiment_golden,
         score,
         sliced_scores,
@@ -382,7 +467,11 @@ def _sentiment_main(args: argparse.Namespace, parser: argparse.ArgumentParser) -
     api_key = os.environ.get("QUALIFY_ANTHROPIC_API_KEY", "").strip()
     if not api_key:
         parser.error("QUALIFY_ANTHROPIC_API_KEY is not set (looked in --env-file too)")
-    runs = {"haiku": _haiku_sentiment(texts, api_key, args.prompt_version, args.batch_size)}
+    runs = {
+        "haiku": _haiku_sentiment(
+            texts, api_key, args.prompt_version, args.batch_size, args.cap_usd
+        )
+    }
 
     scored = [i for i, it in enumerate(chosen) if it.sentiment]
     gold = [chosen[i].sentiment or "" for i in scored]
@@ -396,11 +485,16 @@ def _sentiment_main(args: argparse.Namespace, parser: argparse.ArgumentParser) -
             entry["scores"] = score(gold, predicted).to_json()
             entry["slices"] = sliced_scores(sub_items, predicted)
             entry["calibration"] = calibration(gold, predicted, conf)
+            entry["confidence_cuts"] = confidence_cuts(gold, predicted, conf)
+            entry["intervals_95"] = intervals(gold, predicted)
         results[name] = entry
     payload["runs"] = results
     if scored:
         haiku = score(gold, [runs["haiku"]["labels"][i] for i in scored])
-        payload["decision"] = decision(haiku, None)
+        verdict = decision(haiku, None)
+        if not _can_decide(args, raw, len(items) - len(labelled)):
+            verdict["switch"] = None
+        payload["decision"] = verdict
     payload["rows"] = [
         {
             "id": it.id,
@@ -437,12 +531,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--results", type=Path, help="the run JSON the sheet belongs to")
     sentiment = parser.add_argument_group("sentiment (m-24854495)")
     sentiment.add_argument("--sentiment", action="store_true", help="Haiku on the golden set")
-    sentiment.add_argument(
-        "--golden-sentiment", type=Path, default=SENTIMENT_DIR / "kit" / "golden.jsonl"
-    )
+    sentiment.add_argument("--golden-sentiment", type=Path, default=PUBLIC_CLAUDE_GOLDEN)
     sentiment.add_argument("--prompt-version", default="atender4a.1-conf")
     sentiment.add_argument("--smoke", type=int, default=0, help="first N items, any labels")
     sentiment.add_argument("--batch-size", type=int, default=25)
+    sentiment.add_argument("--cap-usd", type=float, default=0.25)
     sentiment.add_argument("--out-dir", type=Path, default=SENTIMENT_DIR / "results")
     args = parser.parse_args(argv)
 

@@ -8,8 +8,9 @@
   succeed, so those screens can be seen. Every other Graph call still fails: flip it only
   around those.
 
-And one for the whole app: a file `menu-map` holds the `QUALIFY_MENU_MAP` of the moment, so that
-the files of one session can ask for different modes (m-25434835).
+And two for the whole app: the files `menu-map` and `menu-map-ai` hold the `QUALIFY_MENU_MAP` and
+the `QUALIFY_MENU_MAP_AI` of the moment, so that the files of one session can ask for different
+modes (m-25434835, m-25434965).
 """
 
 from __future__ import annotations
@@ -25,12 +26,15 @@ def _on(name: str, tenant_id: object) -> bool:
     return (Path(os.environ["QUALIFY_E2E_SWITCHES"]) / f"{name}-{tenant_id}").exists()
 
 
+_FILES = {"QUALIFY_MENU_MAP": "menu-map", "QUALIFY_MENU_MAP_AI": "menu-map-ai"}
+
+
 class _Environ(type(os.environ)):  # type: ignore[misc]
-    """`menu_map_mode` reads the variable on every call."""
+    """`menu_map_mode` and `menu_map_ai_enabled` read their variable on every call."""
 
     def __getitem__(self, key: str) -> str:
-        if key == "QUALIFY_MENU_MAP":
-            asked = Path(super().__getitem__("QUALIFY_E2E_SWITCHES")) / "menu-map"
+        if key in _FILES:
+            asked = Path(super().__getitem__("QUALIFY_E2E_SWITCHES")) / _FILES[key]
             if asked.exists():
                 return asked.read_text(encoding="utf-8")
         return super().__getitem__(key)

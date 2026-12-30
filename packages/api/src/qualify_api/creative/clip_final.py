@@ -357,6 +357,9 @@ class ClipFinalView:
     owner_text: str
     failed_children: tuple[UUID, ...] = ()
     can_retry: bool = False
+    #: m-25434896: why it can no longer be made (`draft_mode.closed_video_text`); None
+    #: while it can, or while an expired part is still to be settled
+    cause: str | None = None
 
 
 def final_view(
@@ -409,15 +412,16 @@ def final_view(
     )
     if lost:
         words = lost_part_text(given_back=all(c in given_back for c in lost))
-        return ClipFinalView("expired", words, lost)
+        return ClipFinalView("expired", words, lost, cause="lost")
     if expired:
         words = _with_refund(CHILD_EXPIRED_TEXT, given_back=all(c in given_back for c in expired))
-        return ClipFinalView("expired", words, expired)
+        return ClipFinalView("expired", words, expired, cause="expired")
     for dead in _DEAD_FINAL_WORDS:
         found = tuple(c for c, seen in states.items() if any(st == dead for _, st in seen))
         if found:
             words = dead_final_text(dead, given_back=all(c in given_back for c in found))
-            return ClipFinalView("expired", words, found)
+            cause = "cancelled" if dead == "cancelled" else "stopped"
+            return ClipFinalView("expired", words, found, cause=cause)
     failed = tuple(c for c, found in states.items() if any(st == "failed" for _, st in found))
     if failed:
         # «Te devolvimos sus segundos» only when a final really failed (D9 gave them
