@@ -473,7 +473,7 @@ def order_strip(label: rx.Var[str], content: rx.Component) -> rx.Component:
     return rx.accordion.root(
         rx.accordion.item(
             header=rx.hstack(
-                rx.icon("shopping-bag", size=T.ICON_MD, aria_hidden="true"),
+                rx.icon("shopping-bag", size=T.ICON_MD, aria_hidden="true", flex_shrink="0"),
                 rx.text(label, size="2", weight="medium", text_align="left"),
                 spacing="2",
                 align="center",

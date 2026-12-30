@@ -210,10 +210,13 @@ def test_whatsapp_gets_day_separators_and_clock_only_bubbles() -> None:
 
 
 def test_order_strip_label_reads_items_total_and_what_the_channel_adds() -> None:
-    assert order_strip_label("1 producto", "$9.000 COP") == "Pedido · 1 producto · $9.000 COP"
     assert (
-        order_strip_label("2 productos", "$20.000 COP", "Forma de pago: quiere otra")
-        == "Pedido · 2 productos · $20.000 COP · Forma de pago: quiere otra"
+        order_strip_label("1 producto", "$9.000\u00a0COP")
+        == "Pedido · 1 producto · $9.000\u00a0COP"
+    )
+    assert (
+        order_strip_label("2 productos", "$20.000\u00a0COP", "Forma de pago: quiere otra")
+        == "Pedido · 2 productos · $20.000\u00a0COP · Forma de pago: quiere otra"
     )
 
 
@@ -247,9 +250,11 @@ def test_the_strip_names_the_payment_only_when_the_header_does_not(
     assert payment.label == header
     assert strip_payment_part(payment) == strip
     state = WhatsAppChatsState()
-    state.order = OrderCardVM(present=True, items_label="2 productos", total_label="$20.000 COP")
+    state.order = OrderCardVM(
+        present=True, items_label="2 productos", total_label="$20.000\u00a0COP"
+    )
     state.payment = payment
-    expected = "Pedido · 2 productos · $20.000 COP" + (f" · {strip}" if strip else "")
+    expected = "Pedido · 2 productos · $20.000\u00a0COP" + (f" · {strip}" if strip else "")
     assert state.order_strip_label == expected
 
 

@@ -847,7 +847,7 @@ def build_message_vm(
     sent_media: Mapping[str, SentMedia] | None = None,
 ) -> MessageVM:
     """`carts` maps a cart message's `external_message_id` to its detail («3 productos ·
-    COP 45.000», `cart_details`); a cart message not in it is worded without detail.
+    $45.000 COP», `cart_details`); a cart message not in it is worded without detail.
     `sent_media` maps an outbound message id to its resolved file (`chat_sent_media`)."""
     outbound = message.direction == "outbound"
     text = (message.text or "").strip()

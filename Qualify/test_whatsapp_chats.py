@@ -529,10 +529,10 @@ def test_order_card_from_thread_context() -> None:
     card = build_order_card(read_order(_CONTEXT), now=NOW, zone=ZONE)
     assert card.present
     assert [(line.label, line.amount) for line in card.lines] == [
-        ("2 × Hamburguesa", "$25.000 COP"),
-        ("1 × Limonada", "$10.000 COP"),
+        ("2 × Hamburguesa", "$25.000\u00a0COP"),
+        ("1 × Limonada", "$10.000\u00a0COP"),
     ]
-    assert card.total_label == "$35.000 COP"
+    assert card.total_label == "$35.000\u00a0COP"
     assert card.items_label == "3 productos"
     assert card.collected == [OrderFieldVM(label="Dirección", value="Calle 10 # 5-20")]
     assert card.confirmed_label == "Confirmado 11:30\u00a0a.\u00a0m."
@@ -582,7 +582,7 @@ def test_order_total_keeps_one_price_per_currency() -> None:
             }
         }
     )
-    assert order_total_label(order) == "$15.000 COP + $10 USD"
+    assert order_total_label(order) == "$15.000\u00a0COP + $10\u00a0USD"
 
 
 # --- composer ------------------------------------------------------------------------

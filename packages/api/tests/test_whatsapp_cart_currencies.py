@@ -81,15 +81,15 @@ def _at(node_id: str, order: list[dict[str, Any]] | None = None, **ctx: Any) -> 
 def test_the_production_summary_never_adds_pesos_to_dollars() -> None:
     result = step(BIANKI_DEMO_MENU, _at("agregado", PROD_ORDER), Inbound.button_reply("ver_pedido"))
     body = _body(result.actions)
-    assert "1 x Shawarma de pollo — $7 USD" in body
-    assert "2 x Combo Pollo — $58.000 COP" in body
-    assert "Total: $58.000 COP + $7 USD" in body
+    assert "1 x Shawarma de pollo — $7\u00a0USD" in body
+    assert "2 x Combo Pollo — $58.000\u00a0COP" in body
+    assert "Total: $58.000\u00a0COP + $7\u00a0USD" in body
     assert "58.007" not in body
 
 
 def test_order_totals_keep_one_amount_per_currency() -> None:
     assert order_totals(PROD_ORDER) == {"COP": Decimal("58000"), "USD": Decimal("7")}
-    assert order_total_label(PROD_ORDER) == "$58.000 COP + $7 USD"
+    assert order_total_label(PROD_ORDER) == "$58.000\u00a0COP + $7\u00a0USD"
     assert order_total(PROD_ORDER) == (Decimal("0"), None)  # no single total exists
     assert order_total(PROD_ORDER[:1]) == (Decimal("7"), "USD")
     assert order_total_label([]) == "0"
@@ -100,7 +100,7 @@ def test_a_line_without_currency_never_borrows_another_lines() -> None:
     result = step(BIANKI_DEMO_MENU, _at("agregado", order), Inbound.button_reply("ver_pedido"))
     body = _body(result.actions)
     assert "1 x Salsa — 2\n" in body
-    assert "Total: 2 + $7 USD" in body
+    assert "Total: 2 + $7\u00a0USD" in body
 
 
 def test_the_confirmed_mixed_order_is_recorded_per_currency() -> None:
@@ -117,8 +117,8 @@ def test_the_confirmed_mixed_order_is_recorded_per_currency() -> None:
     order = read_order({CTX_ORDER_RECORD: record})
     assert order is not None and order.mixed_currency
     text = order_ready_text(order)
-    assert "Total: $58.000 COP + $7 USD" in text and "58.007" not in text
-    assert "1 x Shawarma de pollo — $7 USD" in text
+    assert "Total: $58.000\u00a0COP + $7\u00a0USD" in text and "58.007" not in text
+    assert "1 x Shawarma de pollo — $7\u00a0USD" in text
 
 
 def test_an_old_summed_record_reads_per_currency_without_being_rewritten() -> None:
@@ -138,7 +138,7 @@ def test_an_old_summed_record_reads_per_currency_without_being_rewritten() -> No
     order = read_order(context)
     assert order is not None
     assert order.totals_by_currency == {"COP": Decimal("58000"), "USD": Decimal("7")}
-    assert "Total: $58.000 COP + $7 USD" in order_ready_text(order)
+    assert "Total: $58.000\u00a0COP + $7\u00a0USD" in order_ready_text(order)
     assert context[CTX_ORDER_RECORD]["total"] == "58007"  # the stored record is untouched
 
 
@@ -149,12 +149,12 @@ ZELLE = PaymentOption(id="m2", name="Zelle", currency="USD", instructions="zelle
 def test_the_payment_question_and_card_show_every_currency() -> None:
     state = _at("direccion", PROD_ORDER, **{CTX_ORDER_CONFIRMED: True})
     asked = step(BIANKI_DEMO_MENU, state, Inbound.text("Calle 5"), payment_methods=(ZELLE,))
-    assert "¿Cómo quieres pagar? Total: $58.000 COP + $7 USD" in _body(asked.actions)
+    assert "¿Cómo quieres pagar? Total: $58.000\u00a0COP + $7\u00a0USD" in _body(asked.actions)
 
     picked = step(BIANKI_DEMO_MENU, asked.state, Inbound.button_reply("pay:m2"),
                   payment_methods=(ZELLE,))  # fmt: skip
     (card,) = [a for a in picked.actions if type(a).__name__ == "SendPaymentCard"]
-    assert "Total: $58.000 COP + $7 USD" in card.caption
+    assert "Total: $58.000\u00a0COP + $7\u00a0USD" in card.caption
     # One method cannot take two currencies: a person confirms the amount, never converted.
     assert card.caption.endswith(
         "Antes de pagar, espera un momento: una persona del equipo te confirma cuánto pagar "
@@ -179,9 +179,9 @@ def test_a_mixed_card_without_method_currency_names_the_chosen_one() -> None:
 
 def test_a_single_currency_card_is_unchanged() -> None:
     caption = payment_card_caption(ZELLE, total=Decimal("7"), order_currency="USD")
-    assert "Total: $7 USD" in caption and "Te confirmamos" not in caption
+    assert "Total: $7\u00a0USD" in caption and "Te confirmamos" not in caption
     mixed = payment_card_caption(PAGO_MOVIL, totals={"COP": Decimal("5"), "USD": Decimal("1")})
-    assert "Total: $5 COP + $1 USD" in mixed and "en bolívares" in mixed
+    assert "Total: $5\u00a0COP + $1\u00a0USD" in mixed and "en bolívares" in mixed
 
 
 # --- 2. «Cancelar pedido» empties the cart on every route --------------------------------
@@ -200,7 +200,7 @@ def test_cancel_from_producto_agregado_empties_the_cart_then_a_new_pick_is_alone
     summary = step(BIANKI_DEMO_MENU, added.state, Inbound.button_reply("ver_pedido"))
     body = _body(summary.actions)
     assert "Shawarma" not in body
-    assert "1 x Combo Pollo — $29.000 COP" in body and "Total: $29.000 COP" in body
+    assert "1 x Combo Pollo — $29.000\u00a0COP" in body and "Total: $29.000\u00a0COP" in body
 
 
 def replace_node(state: ThreadMenuState, node_id: str) -> ThreadMenuState:
@@ -302,12 +302,12 @@ def test_the_summary_reads_live_prices_and_says_what_changed() -> None:
     result = step(BIANKI_DEMO_MENU, state, Inbound.button_reply("ver_pedido"),
                   catalog=(repriced,), live_catalog=True)  # fmt: skip
     body = _body(result.actions)
-    assert "1 x Shawarma de pollo — $22.000 COP" in body
+    assert "1 x Shawarma de pollo — $22.000\u00a0COP" in body
     assert "USD" not in body
     assert "Quitamos de tu pedido «Combo Pollo» porque ya no está disponible." in body
     assert "El precio de «Shawarma de pollo» cambió. Abajo va el precio de hoy." in body
     assert body.index("Quitamos") < body.index("1 x Shawarma")
-    assert "Total: $22.000 COP" in body
+    assert "Total: $22.000\u00a0COP" in body
     assert CTX_ORDER_NOTICE not in result.state.context  # told once
 
     again = step(
@@ -337,7 +337,7 @@ def test_after_confirmar_the_cart_is_frozen() -> None:
     asked = step(BIANKI_DEMO_MENU, state, Inbound.text("Calle 5"), catalog=(CHEAPER,),
                  payment_methods=(PAGO_MOVIL,), live_catalog=True)  # fmt: skip
     body = _body(asked.actions)
-    assert "cambió" not in body and "Total: $58.000 COP" in body
+    assert "cambió" not in body and "Total: $58.000\u00a0COP" in body
     assert asked.state.context[CTX_ORDER] == PROD_ORDER[1:]
     assert CTX_ORDER_NOTICE not in asked.state.context
 
@@ -373,9 +373,13 @@ def _reopened(
 @pytest.mark.parametrize(
     ("node", "inbound", "shawarmas"),
     [
-        ("productos", Inbound.list_reply("prod:p-shawarma"), "2 x Shawarma de pollo — $14 USD"),
-        ("resumen", Inbound.text("sin cebolla"), "1 x Shawarma de pollo — $7 USD"),
-        ("resumen", Inbound.text("3"), "3 x Shawarma de pollo — $21 USD"),
+        (
+            "productos",
+            Inbound.list_reply("prod:p-shawarma"),
+            "2 x Shawarma de pollo — $14\u00a0USD",
+        ),
+        ("resumen", Inbound.text("sin cebolla"), "1 x Shawarma de pollo — $7\u00a0USD"),
+        ("resumen", Inbound.text("3"), "3 x Shawarma de pollo — $21\u00a0USD"),
     ],
 )
 def test_changing_a_confirmed_cart_shows_todays_price_in_that_step(
@@ -384,7 +388,7 @@ def test_changing_a_confirmed_cart_shows_todays_price_in_that_step(
     result = _reopened(node, inbound, (SHAWARMA, CHEAPER))
     body = _body(result.actions)
     assert "El precio de «Combo Pollo» cambió." in body
-    assert shawarmas in body and "2 x Combo Pollo — $50.000 COP" in body
+    assert shawarmas in body and "2 x Combo Pollo — $50.000\u00a0COP" in body
     assert CTX_ORDER_CONFIRMED not in result.state.context
 
 
@@ -397,7 +401,7 @@ def test_a_reopened_cart_drops_what_is_no_longer_offered() -> None:
 def test_the_form_over_a_repriced_confirmed_cart_is_not_the_customers_change() -> None:
     result = _reopened("direccion", Inbound.text("formulario"), (SHAWARMA, CHEAPER))
     body = _body(result.actions)
-    assert "2 x Combo Pollo — $50.000 COP" in body
+    assert "2 x Combo Pollo — $50.000\u00a0COP" in body
     assert "Cambiaste tu pedido" not in body
 
 
@@ -426,7 +430,7 @@ def test_a_typed_one_after_a_pick_is_not_the_confirmar_button() -> None:
     state = _at("resumen", PROD_ORDER, last_added="p-shawarma")
     result = step(_summary_after_pick(), state, Inbound.text("1"),
                   catalog=(SHAWARMA, CHEAPER), live_catalog=True)  # fmt: skip
-    assert "2 x Combo Pollo — $50.000 COP" in _body(result.actions)
+    assert "2 x Combo Pollo — $50.000\u00a0COP" in _body(result.actions)
     assert CTX_ORDER_CONFIRMED not in result.state.context
 
 
@@ -479,8 +483,8 @@ def test_the_first_message_after_expiry_says_so_once() -> None:
 
 
 def test_product_prices_say_which_currency() -> None:
-    assert product_price_label(Decimal("22000"), "COP") == "$22.000 COP"
-    assert product_price_label(Decimal("7"), "usd") == "$7 USD"
-    assert product_price_label(Decimal("1.5"), "USD") == "$1,50 USD"
+    assert product_price_label(Decimal("22000"), "COP") == "$22.000\u00a0COP"
+    assert product_price_label(Decimal("7"), "usd") == "$7\u00a0USD"
+    assert product_price_label(Decimal("1.5"), "USD") == "$1,50\u00a0USD"
     assert product_price_label(Decimal("5"), None) == "5"
     assert product_price_label(None, "COP") == ""

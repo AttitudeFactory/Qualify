@@ -1013,7 +1013,7 @@ class ChatAttachmentService:
 
         order = read_order(self._payments_store().context(tenant_id, thread_id))
         # Same card as the menu's: an order in several currencies prints one amount per
-        # currency («COP 58.000 + USD 7») and «Te confirmamos el monto en …» — never a sum,
+        # currency («$58.000 COP + $7 USD») and «Te confirmamos el monto en …» — never a sum,
         # never a conversion (Bianki, 2026-11-30).
         caption = payment_card_caption(
             as_option(method),

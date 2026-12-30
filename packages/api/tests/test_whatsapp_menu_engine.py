@@ -139,7 +139,7 @@ def test_full_order_through_demo_menu(catalog: list[CatalogItem]) -> None:
     assert isinstance(drinks, SendList)
     assert [s.title for s in drinks.sections] == ["Bebidas", "Más"]
     assert [r_.id for r_ in drinks.rows] == ["prod:p10", "prod:p11", "prod:p12", "cats:back"]
-    assert drinks.rows[0].description == "$10.000 COP"
+    assert drinks.rows[0].description == "$10.000\u00a0COP"
     assert state.context == {
         CTX_CATEGORIES_PAGE: 0,
         CTX_PRODUCTS_CATEGORY: "bebidas",
@@ -176,8 +176,8 @@ def test_full_order_through_demo_menu(catalog: list[CatalogItem]) -> None:
     summary = r.actions[0]
     assert isinstance(summary, SendButtons)
     assert summary.body == (
-        "1 x Producto 11 — $11.000 COP\n2 x Producto 2 — $4.000 COP\n\n"
-        "Total: $15.000 COP\n¿Confirmas tu pedido?"
+        "1 x Producto 11 — $11.000\u00a0COP\n2 x Producto 2 — $4.000\u00a0COP\n\n"
+        "Total: $15.000\u00a0COP\n¿Confirmas tu pedido?"
     )
     assert summary.buttons == (
         Button("confirm", "Confirmar"),
@@ -299,7 +299,7 @@ def test_long_names_and_categories_are_clipped_to_meta_limits() -> None:
     assert isinstance(send, SendList)
     assert len(send.sections[0].title) <= 24 and send.sections[0].title.endswith("…")
     assert len(send.rows[0].title) <= 24 and send.rows[0].title.endswith("…")
-    assert send.rows[0].description == "$9,50 USD"
+    assert send.rows[0].description == "$9,50\u00a0USD"
 
 
 # --- entries -------------------------------------------------------------------------
@@ -589,11 +589,11 @@ def test_inbound_from_message_propagates_first_message_flag() -> None:
 @pytest.mark.parametrize(
     ("amount", "currency", "expected"),
     [
-        (Decimal("12500"), "COP", "$12.500 COP"),
-        (Decimal("12500.00"), "COP", "$12.500 COP"),
-        (Decimal("9.5"), "USD", "$9,50 USD"),
+        (Decimal("12500"), "COP", "$12.500\u00a0COP"),
+        (Decimal("12500.00"), "COP", "$12.500\u00a0COP"),
+        (Decimal("9.5"), "USD", "$9,50\u00a0USD"),
         (Decimal("1234567.89"), None, "1.234.567,89"),
-        (Decimal("0"), "COP", "$0 COP"),
+        (Decimal("0"), "COP", "$0\u00a0COP"),
     ],
 )
 def test_format_price(amount: Decimal, currency: str | None, expected: str) -> None:

@@ -15,11 +15,14 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Final
 
+#: Joins amount and code, so a phone never splits «$9,99 / USD».
+NBSP: Final = "\u00a0"
+
 
 @dataclass(frozen=True)
 class Currency:
     code: str
-    #: Written before the number («$», «Bs. »); "" writes the code after it instead.
+    #: Written before the number («$», «Bs.» + `NBSP`); "" writes the code after it instead.
     symbol: str
     #: A shared symbol («$») needs the code after the amount.
     code_after: bool
@@ -33,7 +36,7 @@ CURRENCIES: Final[dict[str, Currency]] = {
     for c in (
         Currency("COP", "$", True, "peso colombiano", "pesos colombianos", "pesos"),
         Currency("USD", "$", True, "dólar", "dólares", "dólares"),
-        Currency("VES", "Bs. ", False, "bolívar", "bolívares", "bolívares"),
+        Currency("VES", f"Bs.{NBSP}", False, "bolívar", "bolívares", "bolívares"),
         Currency("UYU", "$", True, "peso uruguayo", "pesos uruguayos", "pesos"),
         Currency("USDT", "", False, "USDT", "USDT", "USDT"),
         Currency("EUR", "€", False, "euro", "euros", "euros"),
@@ -80,7 +83,7 @@ def format_number(amount: Decimal) -> str:
 
 def format_price(amount: Decimal, currency: str | None) -> str:
     """«$45.000 COP», «Bs. 1.500,50», «€10,50», «18 USDT»; with no currency just the number
-    (one is never invented)."""
+    (one is never invented). The spaces shown are no-break (`NBSP`)."""
     code = clean_code(currency)
     number = format_number(amount)
     if not code:
@@ -89,9 +92,9 @@ def format_price(amount: Decimal, currency: str | None) -> str:
     number = number.removeprefix("-")
     known = CURRENCIES.get(code)
     if known is None or not known.symbol:
-        return f"{sign}{number} {code}"
+        return f"{sign}{number}{NBSP}{code}"
     text = f"{sign}{known.symbol}{number}"
-    return f"{text} {code}" if known.code_after else text
+    return f"{text}{NBSP}{code}" if known.code_after else text
 
 
 def add_by_currency(pairs: Iterable[tuple[str | None, Decimal]]) -> dict[str, Decimal]:

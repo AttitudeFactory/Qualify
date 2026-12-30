@@ -155,7 +155,7 @@ async def test_the_order_is_kept_and_the_customer_is_asked(methods: tuple, menu:
     await shop.order()
 
     (row,) = shop.rows
-    assert _body(row) == "Recibimos tu pedido. Total: $12.000 COP. ¿Cómo quieres pagar?"
+    assert _body(row) == "Recibimos tu pedido. Total: $12.000\u00a0COP. ¿Cómo quieres pagar?"
     prefix = flow_payment_prefix(WAMID)
     expected = [prefix + m.id for m in methods] + ([prefix + "other"] if len(methods) != 3 else [])
     assert _ids(row) == expected
@@ -217,7 +217,7 @@ async def test_the_card_goes_with_its_qr_and_total() -> None:
 
     card = shop.rows[1]
     assert card["attachment"]["object_key"] == QR and card["attachment"]["method_id"] == "m1"
-    assert "Total: $12.000 COP\nTe confirmamos el monto en bolívares." in _body(card)
+    assert "Total: $12.000\u00a0COP\nTe confirmamos el monto en bolívares." in _body(card)
     payment = read_payment(shop.context())
     assert (payment.status, payment.method_name) == ("awaiting", "Pago móvil")
     assert shop.context()["_payment"]["order_message_id"] == WAMID
@@ -247,7 +247,7 @@ async def test_pay_on_delivery_never_invents_a_total(payable: bool) -> None:
     await shop.tap("m2")
 
     caption = _body(shop.rows[1])
-    assert ("Total: $12.000 COP" in caption) is payable
+    assert ("Total: $12.000\u00a0COP" in caption) is payable
     assert "Total: 0" not in caption
     assert caption.endswith(
         PAYMENT_ON_DELIVERY_CLOSING if payable else FLOW_ON_DELIVERY_CONFIRM_CLOSING

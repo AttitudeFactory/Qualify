@@ -167,10 +167,10 @@ def test_order_ready_text() -> None:
     assert order_ready_text(order) == (
         "¡Tu pedido está listo!\n"
         "\n"
-        "2 x Hamburguesa — $30.000 COP\n"
-        "1 x Gaseosa — $5.000 COP\n"
+        "2 x Hamburguesa — $30.000\u00a0COP\n"
+        "1 x Gaseosa — $5.000\u00a0COP\n"
         "\n"
-        "Total: $35.000 COP\n"
+        "Total: $35.000\u00a0COP\n"
         "Gracias por tu pedido."
     )
     assert order_ready_text(order).startswith(ORDER_READY_HEADLINE)
@@ -184,5 +184,5 @@ def test_order_ready_text_omits_the_amount_of_unpriced_lines() -> None:
     )
     text = order_ready_text(order)
     assert "1 x Salsa\n" in text
-    assert "2 x Agua — $5.001 COP\n" in text
-    assert "Total: $5.001 COP" in text
+    assert "2 x Agua — $5.001\u00a0COP\n" in text
+    assert "Total: $5.001\u00a0COP" in text

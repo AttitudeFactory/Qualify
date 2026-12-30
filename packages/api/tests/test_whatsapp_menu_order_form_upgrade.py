@@ -460,7 +460,7 @@ def _bodies(sent: list[dict[str, Any]]) -> list[str]:
 def _asked_to_review(chat: Chat, sent: list[dict[str, Any]]) -> None:
     """One message: the notice over the summary, the order open and not confirmed."""
     (body,) = _bodies(sent)
-    assert body.startswith(f"{NOTICE}\n\n1 x Pizza — $9 USD\n\nTotal: $9 USD")
+    assert body.startswith(f"{NOTICE}\n\n1 x Pizza — $9\u00a0USD\n\nTotal: $9\u00a0USD")
     assert chat.state.node_id == "resumen" and chat.state.paused_at is None
     assert chat.cart == [("Pizza", 1)] and "order_confirmed" not in chat.state.context
     assert chat.order is None and "collected" not in chat.state.context
@@ -675,7 +675,8 @@ async def test_a_menu_with_no_summary_hands_the_order_to_a_person() -> None:
     chat.publish(_person_menu())
     (body,) = _bodies(await chat.says("Calle 5 #12"))
     assert body == (
-        "Actualizamos el menú y tu pedido sigue guardado:\n1 x Pizza — $9 USD\n\nYa te escriben."
+        "Actualizamos el menú y tu pedido sigue guardado:\n"
+        "1 x Pizza — $9\u00a0USD\n\nYa te escriben."
     )
     assert chat.state.paused_at is not None and chat.order is None
     summary = chat.state.context[CTX_HANDOFF]["summary"]

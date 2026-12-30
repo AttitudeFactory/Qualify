@@ -428,12 +428,12 @@ async def test_products_dedupe_against_the_catalog_and_default_ticks(
     assert review.products_title == "Productos: 3 en tu foto"
     assert review.existing_line == "1 ya está en la Galería: no lo cambiamos."
     assert review.conflicts == [
-        "SHAWARMA Mixto: en tu foto dice $6 USD y en la Galería $5 USD. Dejamos el de la "
+        "SHAWARMA Mixto: en tu foto dice $6\u00a0USD y en la Galería $5\u00a0USD. Dejamos el de la "
         "Galería; si cambió, cámbialo ahí."
     ]
     # a bare «$»: saved in the business's own currency, and the row says so first
     falafel = next(p for p in review.new_products if p.name == "Falafel")
-    assert falafel.price == "$4 COP (moneda de tu negocio)"
+    assert falafel.price == "$4\u00a0COP (moneda de tu negocio)"
     assert review.checked_line == "Marcamos los que tienen precio (1 de 2)"
     assert [(p.name, p.checked) for p in review.new_products] == [
         ("Falafel", True),  # with a price: ticked

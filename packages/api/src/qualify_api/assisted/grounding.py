@@ -42,11 +42,12 @@ _CURRENCY_BEFORE = r"(?:U\$S|US\$|\$|€|Bs\.?|USDT|USD|COP|VES|EUR|UYU)"
 _CURRENCY_AFTER = r"(?:\$|€|USDT|USD|COP|VES|EUR|UYU|Bs\.?|pesos?|bol[ií]vares|d[oó]lares?|euros?)"
 _NO_LETTER = r"(?![a-záéíóúñ])"
 #: A code or word repeating the currency after «symbol amount» («$45.000 COP»). Only right
-#: after a digit, so a sentence that follows «$10.» is left alone.
+#: after a digit, so a sentence that follows «$10.» is left alone, and never when a number
+#: follows: that code belongs to the next price («$5 COP 20.000»).
 _CURRENCY_REPEATED = (
     r"(?:(?<=\d)\s?(?:USDT|USD|COP|VES|EUR|UYU|CLP|ARS|MXN|PEN|bol[ií]var(?:es)?"
     r"|pesos?(?:\s(?:colombianos?|uruguayos?))?"
-    rf"|d[oó]lar(?:es)?|euros?){_NO_LETTER})?"
+    rf"|d[oó]lar(?:es)?|euros?){_NO_LETTER}(?!\s?\d))?"
 )
 #: The whole amount with its currency, wider than `PRICE_TOKEN` (Uruguay's `U$S`/`UYU`,
 #: currency words). Used to scrub prices out of free text and by the public-reply check.

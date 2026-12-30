@@ -187,7 +187,7 @@ def test_catalog_rows_show_the_price_or_say_there_is_none() -> None:
         )
     )
     assert [(r.name, r.price) for r in rows] == [
-        ("Shawarma mixto", "$18.000 COP"),
+        ("Shawarma mixto", "$18.000\u00a0COP"),
         ("Ensalada", "Sin precio"),
     ]
 

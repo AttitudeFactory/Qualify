@@ -74,7 +74,7 @@ _SHORT = "Si confirmas igual, Arepa quedará en 0 disponibles."
 
 def test_a_live_order_waits_for_the_owner() -> None:
     card = _card(_order())
-    assert (card.title, card.total_label) == (ORDER_TITLE_FLOW, "$18.000 COP")
+    assert (card.title, card.total_label) == (ORDER_TITLE_FLOW, "$18.000\u00a0COP")
     assert card.confirm_key and card.confirm_notices == [] and card.price_notice == ""
     assert card.confirmed_label.startswith("Llegó")
 
@@ -133,7 +133,7 @@ def test_a_changed_price_is_said_before_confirming() -> None:
     )
     card = _card(_order(changed))
     assert card.price_notice == f"{said} El total usa el precio que vio tu cliente."
-    assert card.lines[0].price_note == "En tu Galería: $7.000 COP cada uno"
+    assert card.lines[0].price_note == "En tu Galería: $7.000\u00a0COP cada uno"
     # The customer saw no price: there is no total to talk about.
     assert _card(_order(changed | {"unit_price": None}, total="0")).price_notice == said
 
@@ -158,10 +158,10 @@ def test_a_cart_is_confirmed_too_and_every_other_order_stays_as_it_was() -> None
 
 def test_the_folded_card_says_it_waits() -> None:
     state = _state()
-    assert state.order_strip_label == "Pedido · 3 productos · $18.000 COP · Por confirmar"
+    assert state.order_strip_label == "Pedido · 3 productos · $18.000\u00a0COP · Por confirmar"
     state._order_raw = _order(owner_confirmed={"at": NOW.isoformat()})
     state._render_conversation()
-    assert state.order_strip_label == "Pedido · 3 productos · $18.000 COP"
+    assert state.order_strip_label == "Pedido · 3 productos · $18.000\u00a0COP"
 
 
 def test_previous_orders_say_whether_they_were_confirmed() -> None:
