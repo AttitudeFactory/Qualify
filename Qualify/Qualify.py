@@ -43,6 +43,7 @@ from .catalog_state import CatalogState
 from .chat_settings_page import chat_settings_index
 from .chat_settings_state import ChatSettingsState
 from .clip_made_edit_state import ClipMadeEditState  # noqa: F401 (registers the state at start-up)
+from .clip_made_editor_state import ClipMadeEditorState
 from .clip_parts_wait_state import ClipPartsWaitState  # noqa: F401 (registers the state at start-up)
 from .clip_wait_state import ClipWaitState  # noqa: F401 (registers the state at start-up)
 from .connections_page import connections_index
@@ -758,6 +759,7 @@ app.add_page(
         AuthState.require_login,
         WeekBackState.read,  # m-24842987: «‹ Tu semana» when opened from there
         CreativeState.load_draft,
+        ClipMadeEditorState.sync_url,  # m-25389196: `?editar=video`
         StaleNoticeState.load_piece,  # m-25042561: does it show old data?
         CampaignState.load,
         TikTokDraftState.load,  # m-24921091: «Enviar a TikTok»

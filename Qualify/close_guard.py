@@ -10,6 +10,7 @@ import reflex as rx
 #: Every guard of the app, one listener each (`window.<name>`).
 PUBLISH_GUARD = "__qPubGuard"
 MENU_GUARD = "__qWaGuard"
+CLIP_GUARD = "__qClipGuard"
 
 
 def guard_scripts(name: str) -> tuple[str, str]:
@@ -26,7 +27,7 @@ def guard_scripts(name: str) -> tuple[str, str]:
 
 def disarm_all_script() -> str:
     """For a full navigation that must not be cancelled: it already destroyed something."""
-    return " ".join(guard_scripts(name)[1] for name in (PUBLISH_GUARD, MENU_GUARD))
+    return " ".join(guard_scripts(name)[1] for name in (PUBLISH_GUARD, MENU_GUARD, CLIP_GUARD))
 
 
 def close_guard(unsaved: rx.Var[bool], name: str) -> rx.Component:

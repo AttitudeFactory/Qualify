@@ -361,6 +361,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .chat_settings_state import ChatSettingsState
     from .clarity_state import ClarityState
     from .clip_made_edit_state import ClipMadeEditState
+    from .clip_made_editor_state import ClipMadeEditorState
     from .clip_parts_wait_state import ClipPartsWaitState
     from .clip_text_ai_state import ClipTextAiState
     from .clip_wait_state import ClipWaitState
@@ -465,6 +466,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         CreativeState,
         # m-25367033: the AI parts of a made Clip being trimmed on its detail
         ClipMadeEditState,
+        ClipMadeEditorState,  # m-25389196: the made Clip open in «Editar video»
         # m-25026640: a Clip waiting for its AI parts, on its detail
         ClipPartsWaitState,
         # m-25367364: the business's texts and their suggestions

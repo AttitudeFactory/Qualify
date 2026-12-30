@@ -614,16 +614,16 @@ def test_the_picture_does_not_hold_the_event_loop(form: MenuForm) -> None:
 
 
 @pytest.mark.parametrize(
-    ("errors", "paused", "live", "seen", "said"),
+    ("fix", "paused", "live", "seen", "said"),
     [
-        (True, True, "3", True, (vm.SAVE_NEEDS_FIX, "error")),
-        (False, True, "3", True, (vm.PAUSED_HELP, "warn")),
-        (False, False, "", False, (vm.LINE_NOTHING_LIVE, "info")),
-        (False, False, "3", False, (vm.LINE_OLDER_LIVE.format(n="3"), "info")),
-        (False, False, "3", True, (vm.LINE_SEEN, "ok")),
+        ("Falta algo.", True, "3", True, ("Falta algo.", "error")),
+        ("", True, "3", True, (vm.PAUSED_HELP, "warn")),
+        ("", False, "", False, (vm.LINE_NOTHING_LIVE, "info")),
+        ("", False, "3", False, (vm.LINE_OLDER_LIVE.format(n="3"), "info")),
+        ("", False, "3", True, (vm.LINE_SEEN, "ok")),
     ],
 )
 def test_the_fixed_line_says_the_first_that_holds(
-    errors: bool, paused: bool, live: str, seen: bool, said: tuple[str, str]
+    fix: str, paused: bool, live: str, seen: bool, said: tuple[str, str]
 ) -> None:
-    assert vm.live_line(errors=errors, paused=paused, live_number=live, seen=seen) == said
+    assert vm.live_line(fix=fix, paused=paused, live_number=live, seen=seen) == said
