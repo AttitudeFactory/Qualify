@@ -120,11 +120,11 @@ def test_the_week_opens_in_the_business_zone_and_moves_nothing(
     stored = _rows(tenant_id)
     assert stored[event_id]["scheduled_at"] == at
 
-    # 1. the week and the panel: Bogotá's hour, with no line about another zone
+    # 1. the week and the panel: Bogotá's hour, and the week says the city once
     _open_week(page, app_server, at.date())
     expect(page.get_by_text("2:30 p. m.").first).to_be_visible()
     expect(page.get_by_text("3:30 p. m.")).to_have_count(0)
-    expect(page.get_by_text("Horas de ")).to_have_count(0)
+    expect(page.get_by_text("Horas de Bogotá")).to_have_count(1)
     _shot(page, "semana")
     _menu(page, "Más detalles")
     panel = page.get_by_role("dialog")
@@ -149,13 +149,15 @@ def test_the_week_opens_in_the_business_zone_and_moves_nothing(
     expect(zones.get_by_text("Sugerencias")).to_be_visible()
     expect(marked).to_contain_text("Bogotá, Colombia")
 
-    # 3. another zone for this session is said on the week; the own one clears it
+    # 3. the week names the city picked for this session, and the own one again after
     zones.get_by_placeholder("Buscar ciudad o país").fill("venezuela")
     zones.get_by_role("button", name="Caracas, Venezuela").first.click()
     expect(page.get_by_text("Horas de Caracas")).to_have_count(1)
+    expect(page.get_by_text("Horas de Bogotá")).to_have_count(0)
     expect(zones.get_by_text("con la hora de Caracas")).to_be_visible()
     zones.get_by_role("button", name="Bogotá, Colombia").first.click()
-    expect(page.get_by_text("Horas de ")).to_have_count(0)
+    expect(page.get_by_text("Horas de Bogotá")).to_have_count(1)
+    expect(page.get_by_text("Horas de Caracas")).to_have_count(0)
     page.keyboard.press("Escape")
     expect(zones).to_have_count(0)
     assert _rows(tenant_id) == stored  # looking changed nothing

@@ -701,11 +701,6 @@ class PlannerState(rx.State):
     def tz_city_label(self) -> str:
         return tz_option(self.tz_name, datetime.now(UTC)).city if self.tz_name else ""
 
-    @rx.var
-    def other_zone_shown(self) -> bool:
-        """The week is not in the business's own zone: said under its dates."""
-        return bool(self.tz_name and self.tenant_tz) and not same_zone(self.tz_name, self.tenant_tz)
-
     def _form_zone(self) -> str:
         """The one zone of the open form: what it shows, checks and saves."""
         return self._form_tz or self.tz_name
