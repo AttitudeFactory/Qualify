@@ -7,6 +7,9 @@
   reads as empty, and «Publicar en mi WhatsApp» and «Publicar mi formulario» (m-25434832)
   succeed, so those screens can be seen. Every other Graph call still fails: flip it only
   around those.
+
+And one for the whole app: a file `menu-map` holds the `QUALIFY_MENU_MAP` of the moment, so that
+the files of one session can ask for different modes (m-25434835).
 """
 
 from __future__ import annotations
@@ -20,6 +23,17 @@ from uuid import UUID, uuid4
 
 def _on(name: str, tenant_id: object) -> bool:
     return (Path(os.environ["QUALIFY_E2E_SWITCHES"]) / f"{name}-{tenant_id}").exists()
+
+
+class _Environ(type(os.environ)):  # type: ignore[misc]
+    """`menu_map_mode` reads the variable on every call."""
+
+    def __getitem__(self, key: str) -> str:
+        if key == "QUALIFY_MENU_MAP":
+            asked = Path(super().__getitem__("QUALIFY_E2E_SWITCHES")) / "menu-map"
+            if asked.exists():
+                return asked.read_text(encoding="utf-8")
+        return super().__getitem__(key)
 
 
 class _NoMeta:
@@ -39,6 +53,8 @@ _FLOWS = {
 
 
 def install() -> None:
+    os.environ.__class__ = _Environ
+
     from qualify_api.connections.resolver import InjectingCredentialResolver
     from qualify_api.whatsapp.client import BusinessProfile, FlowCreateResult, HttpWhatsAppClient
 

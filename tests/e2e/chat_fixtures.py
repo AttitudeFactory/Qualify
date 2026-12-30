@@ -436,6 +436,54 @@ def seed_chats(
     return ids
 
 
+#: The days of the long chat, as days before today, oldest first.
+LONG_CHAT_DAYS = (20, 9, 1, 0)
+LONG_CHAT_PER_DAY = 10
+
+
+def seed_long_thread(
+    tenant_id: uuid.UUID, connection_id: str, *, now: datetime | None = None
+) -> tuple[str, list[tuple[str, list[str]]]]:
+    """A WhatsApp chat of several days, long enough to scroll on any screen: returns the
+    thread id and, oldest first, each day's separator label with its messages' texts."""
+    from qualify_api.inbox.models import Thread
+    from qualify_shared.db.session import tenant_session
+
+    from Qualify.chat_thread_vm import day_label
+
+    now = now or datetime.now(UTC)
+    zone = _tenant_zone(tenant_id)
+    ago = _on_local_day(now, zone)
+    noon = now.astimezone(zone).replace(hour=12, minute=0, second=0, microsecond=0)
+    days: list[tuple[str, list[str]]] = []
+    with tenant_session(tenant_id) as session:
+        row = Thread(
+            id=uuid.uuid4(),
+            tenant_id=tenant_id,
+            connection_id=uuid.UUID(connection_id),
+            channel="whatsapp",
+            external_thread_id="573015550000",
+            status="open",
+            last_message_at=ago(timedelta(minutes=1)),
+            last_inbound_at=ago(timedelta(minutes=1)),
+            counterpart_name="Marta Compras",
+        )
+        session.add(row)
+        session.flush()
+        for number, back in enumerate(LONG_CHAT_DAYS, start=1):
+            texts = [f"Día {number}, mensaje {i + 1}" for i in range(LONG_CHAT_PER_DAY)]
+            for i, text in enumerate(texts):
+                at = (
+                    noon - timedelta(days=back) + timedelta(minutes=i)
+                    if back
+                    else ago(timedelta(minutes=LONG_CHAT_PER_DAY - i))
+                )
+                direction = "inbound" if i % 2 == 0 else "outbound"
+                session.add(_message(row, direction=direction, at=at, text=text, status="read"))
+            days.append((day_label(at, zone, now), texts))
+        return str(row.id), days
+
+
 SHOP_ADDRESS = "Calle 10 # 5-20, Cúcuta"
 SHOP_PAYMENT = "Nequi 300 123 4567 a nombre de Arepera E2E"
 
