@@ -130,10 +130,10 @@ def _save(tenant: uuid.UUID, menu: dict[str, Any]) -> None:
     with tenant_session(tenant) as session:
         phone = session.execute(select(WhatsAppPhoneNumber.id)).scalar_one()
     repo = PostgresMenuRepository()
-    menu = repo.list_menus(tenant_id=tenant, phone_number_row_id=phone)[0]
+    record = repo.list_menus(tenant_id=tenant, phone_number_row_id=phone)[0]
     repo.save_version(
         tenant_id=tenant,
-        menu_id=menu.id,
+        menu_id=record.id,
         definition=MenuDefinition.model_validate(menu),
         expected_latest=None,
     )

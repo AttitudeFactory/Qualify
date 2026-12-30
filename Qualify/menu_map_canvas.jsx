@@ -98,7 +98,12 @@ const pendingOf = (text) => text.notice ?? text.said.find((note) => note.tone);
 const alertOf = (text) =>
   pendingOf(text) ??
   (text.loose ? { tone: "warn", text: text.loose, icon: TriangleAlert } : null);
-const sentences = (...parts) => parts.filter(Boolean).join(". ");
+// What is read aloud: each part ends once, with its own mark or a full stop.
+const sentences = (...parts) =>
+  parts
+    .filter(Boolean)
+    .map((part) => (/[.!?…]$/.test(part) ? part : `${part}.`))
+    .join(" ");
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const Row = ({ icon: Icon, tone = "", height, children }) => (
