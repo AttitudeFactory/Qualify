@@ -637,3 +637,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | programador | qualify-reflex, qualify-dev-env | m-25434831 | partial | model=sonnet; design=none; escalated=no; merge, review fixes and UX changes; one caller of a changed handler was missed and the page did not build, because the page tests were not in the selection |
 | 2026-12-30 | revisor | review-agent | m-25434831 | success | model=opus; design=none; escalated=no; three rounds; found two races between «atrás» and a tap, but missed that the page did not build |
 | 2026-12-30 | ux-designer | qualify-ux | m-25434831 | success | model=opus; design=none; escalated=no; seven suggestions on the phone map, six applied |
+| 2026-12-30 | lector | — | m-25434835 | success | model=haiku; design=none; escalated=no; map of how the editor changes the draft |
+| 2026-12-30 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434835 | success | model=opus; design=open; escalated=no; connecting by mouse and keyboard over a pure action of the API; the first version changed the undo of the list in production, found in review |
+| 2026-12-30 | revisor | review-agent | m-25434835 | success | model=opus; design=none; escalated=no; two rounds: six defects and five doubts, all real; the second left one silent notice |
+| 2026-12-30 | ux-designer | qualify-ux | m-25434835 | success | model=opus; design=none; escalated=no; eight suggestions, seven applied and one in part; measured the map height |
+| 2026-12-30 | programador | — | m-25434835 | success | model=sonnet; design=none; escalated=no; one silent notice, three tests |
