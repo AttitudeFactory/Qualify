@@ -251,3 +251,52 @@ def test_only_an_avatar_of_this_clip_is_its_avatar(own: bool, kind: str) -> None
 
     assert read is not None and read.clip is not None
     assert [block.kind for block in read.clip.blocks] == ["video", kind]
+
+
+def test_a_clip_with_a_removed_part_does_not_open_with_the_switch_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QUALIFY_CLIP_AI_PARTS", "off")
+    tenant, brand, user = _business()
+    clip = _made_clip(tenant, brand, user)
+    part, _key = _child(tenant, user, clip, _part_brief)
+    assert PostgresContentRepository().mark_part_removed(
+        tenant_id=tenant, draft_id=part, user_id=user
+    )
+
+    read = made_provider.read_made_clip(tenant, clip)
+
+    assert read is not None and (read.reason, read.clip) == ("ai_parts_off", None)
+
+
+def test_a_part_adopted_from_a_try_is_read_as_a_part(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QUALIFY_CLIP_AI_PARTS", "on")
+    tenant, brand, user = _business()
+    clip = _made_clip(tenant, brand, user)
+    repo = PostgresContentRepository()
+    with tenant_session(tenant) as session:
+        brief_id = session.execute(
+            text("SELECT brief_id FROM content_drafts WHERE id = :d"), {"d": clip}
+        ).scalar_one()
+    own = repo.get_brief(tenant_id=tenant, brief_id=brief_id)
+    assert own is not None
+    loose = repo.insert_brief_and_draft(
+        tenant_id=tenant,
+        user_id=user,
+        brief=_part_brief(own),
+        voice_profile_version=1,
+        pipeline_version="creative-v1",
+        try_key=uuid4(),
+    )
+    assert repo.adopt_tries(tenant_id=tenant, clip_id=clip, places=((loose, 1),)) == {loose}
+    key = f"t/{tenant}/generated/{loose}/{uuid4()}.mp4"
+    params = {"duration_seconds": 4, "part": {"made_seconds": 4.0}}
+    _asset(tenant, loose, _version(tenant, brand, loose, 1, active=True), key, params)
+    _plays(tenant, clip, key)
+
+    read = made_provider.read_made_clip(tenant, clip)
+
+    assert read is not None and read.clip is not None
+    block = read.clip.blocks[1]
+    assert (block.kind, block.part_id, block.trim_code) == ("ai_part", loose, "")
+    assert block.made == (0.0, 4.0)

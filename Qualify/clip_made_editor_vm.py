@@ -17,6 +17,10 @@ Confirmed rules:
 - one that covers the whole video belongs to no block and keeps covering it;
 - a trim keeps its duration; one that ended inside its block does not leave it, and a text
   of a trimmed block ends where the next one in its place starts, if it stays long enough;
+- a moved or trimmed one keeps at least 1 s (or what it lasted, if less), starting earlier
+  inside its block when it has to; a block shorter than that leaves it the block's length;
+- a text with no end that starts in the last block lasts until its block ends, and has no
+  end again when that block is last; one that starts earlier keeps none;
 - the join of a block that becomes the first one goes out as a cut, and comes back when
   the move is undone. A stored join beside an avatar stays; a new one is not offered.
 
@@ -43,6 +47,7 @@ from qualify_api.creative.draft_mode import (
     DRAFT_FINAL,
     DRAFT_FINAL_READY,
     DRAFT_FINAL_SCHEDULED,
+    DRAFT_RENDERING,
     draft_state,
 )
 from qualify_api.creative.fsm import APPROVED, GENERATED, PUBLISHED, REJECTED, STAGED
@@ -64,8 +69,6 @@ BlockKind = Literal["photo", "video", "ai_part", "avatar"]
 #: A text or effect that starts this close to 0 and ends this close to the end covers the
 #: whole video.
 _WHOLE_SLACK_S = 0.05
-#: The least a moved text or effect keeps inside the block it belongs to.
-_ITEM_MIN_S = 0.1
 _EPS = 1e-6
 
 
@@ -120,6 +123,7 @@ def has_final(video_params: Mapping[str, Any] | None) -> bool:
     return block.get("status") in (
         CLIP_FINAL_PENDING,
         CLIP_FINAL_FAILED,
+        DRAFT_RENDERING,
         DRAFT_FINAL_READY,
         DRAFT_FINAL_SCHEDULED,
         DRAFT_FINAL,
@@ -198,15 +202,16 @@ class MadeClip:
 class Edit:
     """What an operation left. `problem` (a code, "" = done): refused, `clip` unchanged.
     For the screen to tell the owner: `dropped_texts` / `dropped_effects`, the ids that
-    left with a removed block; `shortened_texts`, the ids that now show for less time
-    without him asking for it; `dropped_join`, the block whose join now goes out as a cut
-    because it became the first one."""
+    left with a removed block; `shortened_texts` / `shortened_effects`, the ids that now
+    show for less time without him asking for it; `dropped_join`, the block whose join now
+    goes out as a cut because it became the first one."""
 
     clip: MadeClip
     problem: str = ""
     dropped_texts: tuple[str, ...] = ()
     dropped_effects: tuple[str, ...] = ()
     shortened_texts: tuple[str, ...] = ()
+    shortened_effects: tuple[str, ...] = ()
     dropped_join: str = ""
 
 
@@ -307,11 +312,17 @@ def _place(
     assert was is not None
     if not resized and abs(now[0] - was[0]) <= _EPS and abs(now[1] - was[1]) <= _EPS:
         return base
-    offset = min(max(start - was[0], 0.0), max(now[1] - now[0] - _ITEM_MIN_S, 0.0))
+    duration = None if end is None else end - start
+    keep = ctv.MIN_S if duration is None else min(ctv.MIN_S, duration)
+    offset = min(max(start - was[0], 0.0), max(now[1] - now[0] - keep, 0.0))
     begin = now[0] + offset
     finish = None
-    if end is not None:
-        finish = begin + (end - start)
+    if end is None:
+        # no end, from the last block: until its block ends while another comes after it
+        if was[1] >= anchor.total - _EPS and now[1] < total - _EPS:
+            finish = now[1]
+    else:
+        finish = begin + duration
         if end <= was[1] + _EPS:  # it ended inside its block: it stays inside
             finish = min(finish, now[1])
         finish = min(finish, total)
@@ -428,7 +439,11 @@ def changed(clip: MadeClip) -> bool:
 
 def problems(clip: MadeClip, tenant_id: UUID | None = None) -> tuple[str, ...]:
     """The codes of every rule the recipe breaks as it is now (the server's checks of
-    `rearrange`: length, joins, overlaps, counts); () when it can be saved."""
+    `rearrange`: length, joins, overlaps, counts); () when it can be saved.
+
+    Not yet: an effect over an avatar. It joins here with the server's
+    `joined_avatar_effect_problems(effects, segments, avatar block indexes)`, on the
+    arguments of `save_args`, once the branch that adds it is in."""
     media = clip.brief.media
     args = save_args(clip)
     try:
@@ -456,22 +471,31 @@ def problems(clip: MadeClip, tenant_id: UUID | None = None) -> tuple[str, ...]:
 
 
 def _done(before: MadeClip, after: MadeClip, *, asked: str = "", **dropped: Any) -> Edit:
-    """The `Edit` from `before` to `after`. `asked`: the text the owner is changing."""
-    shown = {t.id: t.value for t in before.texts}
-    shortened = []
-    for item in after.texts:
-        was, now = shown.get(item.id), item.value
-        if was is None or item.id == asked or not item.block_id:
-            continue
-        if was.end_s is None or now.end_s is None:
-            continue
-        if now.end_s - now.start_s < was.end_s - was.start_s - 1e-3:
-            shortened.append(item.id)
+    """The `Edit` from `before` to `after`. `asked`: the text or effect the owner is
+    changing."""
+    old_total, new_total = _timeline(before.blocks)[1], _timeline(after.blocks)[1]
+
+    def shortened(olds: Sequence[Any], news: Sequence[Any]) -> tuple[str, ...]:
+        shown = {item.id: item.value for item in olds}
+        found = []
+        for item in news:
+            was, now = shown.get(item.id), item.value
+            if was is None or item.id == asked or not item.block_id or now.start_s is None:
+                continue
+            if was.end_s is None and now.end_s is None:
+                continue  # still until the end of the video
+            was_end = old_total if was.end_s is None else was.end_s
+            now_end = new_total if now.end_s is None else now.end_s
+            if now_end - now.start_s < was_end - was.start_s - 1e-3:
+                found.append(item.id)
+        return tuple(found)
+
     first = after.blocks[0]
     lost = _join_dropped(after.blocks, 0) and first.id != before.blocks[0].id
     return Edit(
         after,
-        shortened_texts=tuple(shortened),
+        shortened_texts=shortened(before.texts, after.texts),
+        shortened_effects=shortened(before.effects, after.effects),
         dropped_join=first.id if lost else "",
         **dropped,
     )
@@ -518,6 +542,12 @@ def remove_block(clip: MadeClip, block_id: str) -> Edit:
     return _relaid(clip, [b for b in clip.blocks if b.id != block_id])
 
 
+def _with_segment(clip: MadeClip, at: int, segment: SourceSegment) -> Edit:
+    blocks = list(clip.blocks)
+    blocks[at] = replace(blocks[at], segment=segment)
+    return _relaid(clip, blocks)
+
+
 def trim_block(
     clip: MadeClip,
     block_id: str,
@@ -537,6 +567,11 @@ def trim_block(
     old = block.segment
     if (start_s, end_s) == (old.start_s, old.end_s):
         return Edit(clip)
+    # back to the stored stretch is always allowed, even off the trim's steps
+    stored = clip.brief.media.segments[int(block.id.removeprefix("block-")) - 1]
+    if abs(start_s - stored.start_s) < _EPS and abs(end_s - stored.end_s) < _EPS:
+        segment = old.model_copy(update={"start_s": stored.start_s, "end_s": stored.end_s})
+        return _with_segment(clip, at, stored if segment == stored else segment)
     if block.kind == "avatar":
         return Edit(clip, "avatar_not_trimmable")
     if block.kind == "ai_part":
@@ -561,9 +596,7 @@ def trim_block(
         )
     except ValidationError as error:
         return Edit(clip, str(error.errors()[0]["type"]))
-    blocks = list(clip.blocks)
-    blocks[at] = replace(block, segment=segment)
-    return _relaid(clip, blocks)
+    return _with_segment(clip, at, segment)
 
 
 def set_join(clip: MadeClip, block_id: str, use: EffectUse | None) -> Edit:
@@ -629,7 +662,7 @@ def add_effect(clip: MadeClip, value: EffectUse) -> Edit:
     """One more effect, on the block where it starts."""
     item = _added(clip, MadeEffect, "effect", value)
     fresh = replace(clip, effects=(*clip.effects, item), next_id=clip.next_id + 1)
-    return Edit(_settle(fresh))
+    return _done(clip, _settle(fresh))
 
 
 def change_effect(clip: MadeClip, effect_id: str, value: EffectUse) -> Edit:
@@ -637,7 +670,7 @@ def change_effect(clip: MadeClip, effect_id: str, value: EffectUse) -> Edit:
     if not any(e.id == effect_id for e in clip.effects):
         return Edit(clip, "unknown_effect")
     effects = tuple(_edited(clip, e, value) if e.id == effect_id else e for e in clip.effects)
-    return Edit(_settle(replace(clip, effects=effects)))
+    return _done(clip, _settle(replace(clip, effects=effects)), asked=effect_id)
 
 
 def remove_effect(clip: MadeClip, effect_id: str) -> Edit:
@@ -645,4 +678,4 @@ def remove_effect(clip: MadeClip, effect_id: str) -> Edit:
     if not any(e.id == effect_id for e in clip.effects):
         return Edit(clip, "unknown_effect")
     effects = tuple(e for e in clip.effects if e.id != effect_id)
-    return Edit(_settle(replace(clip, effects=effects)))
+    return _done(clip, _settle(replace(clip, effects=effects)))

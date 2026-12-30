@@ -67,7 +67,7 @@ def _full() -> vm.MadeClip:
                 end_s=3.0,
             ),
             EffectUse(
-                effect_id="brasas_capa", version=7, params={"zone": "top"}, start_s=9, end_s=10
+                effect_id="brasas_capa", version=7, params={"zone": "top"}, start_s=12, end_s=13
             ),
         ),
     )
@@ -100,7 +100,7 @@ def test_the_round_trip_is_identical() -> None:
     assert vm.total_seconds(clip) == 15.5
     assert vm.block_spans(clip)["block-3"] == (3.5, 8.5)
     assert [t.block_id for t in clip.texts] == ["", "block-3", "block-5"]
-    assert [e.block_id for e in clip.effects] == ["", "block-2", "block-4"]
+    assert [e.block_id for e in clip.effects] == ["", "block-2", "block-5"]
 
 
 def test_moving_a_block_takes_its_texts_and_effects_and_back_restores_them() -> None:
@@ -110,9 +110,9 @@ def test_moving_a_block_takes_its_texts_and_effects_and_back_restores_them() -> 
 
     assert _order(moved) == ["block-1", "block-3", "block-4", "block-5", "block-2"]
     assert _seconds(moved, "effect-2") == (13.7, 14.5)
-    assert _seconds(moved, "effect-3") == (7.0, 8.0)
+    assert _seconds(moved, "effect-3") == (10.0, 11.0)
     assert _seconds(moved, "text-2") == (2.0, 4.0)
-    assert _seconds(moved, "text-3") == (10.0, None)
+    assert _seconds(moved, "text-3") == (10.0, 13.5)
     assert moved.texts[0].value is clip.texts[0].value
     assert moved.effects[0].value is clip.effects[0].value
     assert moved.effects[1].value.param_values == {"intensity": 0.3, "zone": "middle"}
@@ -235,10 +235,13 @@ def test_a_text_that_spills_over_is_cut_at_the_next_one() -> None:
 
 def test_a_clash_with_no_room_is_said_not_cut() -> None:
     brief = _brief(
-        (SourceSegment(key=OWN, start_s=0, end_s=5), SourceSegment(key=OWN, start_s=5, end_s=10)),
+        (
+            SourceSegment(key=OWN, start_s=0, end_s=5),
+            SourceSegment(key=OWN, start_s=5, end_s=10, transition_in=FADE),
+        ),
         text_layers=(
-            VideoTextLayer(text="uno", start_s=4, end_s=5.5),
-            VideoTextLayer(text="dos", start_s=5.5, end_s=9),
+            VideoTextLayer(text="uno", start_s=3.5, end_s=4.7),
+            VideoTextLayer(text="dos", start_s=4.7, end_s=9),
         ),
     )
 
@@ -489,7 +492,87 @@ def test_a_clip_that_is_no_local_recipe_or_has_scenes_is_not_opened() -> None:
         ({"clip_final": {}}, True),
         ({"draft": {"status": "clip_final_pending"}}, True),
         ({"draft": {"status": "clip_final_failed"}}, True),
+        ({"draft": {"status": "rendering"}}, True),
     ],
 )
 def test_a_video_with_a_final(params: dict[str, Any] | None, final: bool) -> None:
     assert vm.has_final(params) is final
+
+
+def _ends_open(start: float) -> vm.MadeClip:
+    """Two blocks of 4 s and a text with no end from `start`."""
+    return vm.load(
+        _brief(
+            (
+                SourceSegment(key=OWN, start_s=0, end_s=4),
+                SourceSegment(key=PHOTO, start_s=0, end_s=4),
+            ),
+            text_layers=(VideoTextLayer(text="Ven", start_s=start),),
+        )
+    )
+
+
+def test_a_text_with_no_end_from_the_last_block_ends_with_its_block_and_comes_back() -> None:
+    clip = _ends_open(5)
+
+    moved = vm.move_block(clip, "block-2", 0)
+
+    assert _seconds(moved.clip, "text-1") == (1, 4)
+    assert moved.shortened_texts == ()
+    behind = vm.move_block(clip, "block-1", 1)
+    assert _seconds(behind.clip, "text-1") == (1, 4)
+    back = vm.move_block(moved.clip, "block-2", 1).clip
+    assert back.texts[0].value is clip.brief.media.text_layers[0]
+    assert not vm.changed(back)
+
+
+def test_a_text_with_no_end_from_an_earlier_block_keeps_none() -> None:
+    clip = _ends_open(1)
+
+    moved = vm.move_block(clip, "block-1", 1).clip
+
+    assert _seconds(moved, "text-1") == (5, None)
+
+
+def test_a_trim_leaves_a_second_and_says_what_it_shortened() -> None:
+    brief = _brief(
+        (SourceSegment(key=OWN, start_s=0, end_s=5), SourceSegment(key=OWN, start_s=5, end_s=9)),
+        text_layers=(VideoTextLayer(text="Ya", start_s=4, end_s=5),),
+        effects=(EffectUse(effect_id="humo_capa", version=1, start_s=1, end_s=4),),
+    )
+    clip = vm.load(brief)
+
+    short = vm.trim_block(clip, "block-1", 0, 3)
+
+    assert _seconds(short.clip, "text-1") == (2, 3)
+    assert _seconds(short.clip, "effect-1") == (1, 3)
+    assert (short.shortened_texts, short.shortened_effects) == ((), ("effect-1",))
+
+
+def test_a_block_shorter_than_a_second_leaves_its_own_length() -> None:
+    brief = _brief(
+        (
+            SourceSegment(key=OWN, start_s=0, end_s=4, speed=2),
+            SourceSegment(key=OWN, start_s=4, end_s=10),
+        ),
+        text_layers=(VideoTextLayer(text="Ya", start_s=0.5, end_s=1.5),),
+    )
+
+    short = vm.trim_block(vm.load(brief), "block-1", 0, 1)
+
+    assert _seconds(short.clip, "text-1") == (0, 0.5)
+    assert short.shortened_texts == ("text-1",)
+
+
+def test_the_stored_trim_comes_back_even_off_the_half_second() -> None:
+    brief = _brief((SourceSegment(key=PART, start_s=0.2, end_s=4.7),))
+    video = AiPartVideo(
+        asset_id=uuid4(), object_key=PART, seconds=5.0, params={"part": {"made_seconds": 5.0}}
+    )
+    clip = vm.load(brief, parts={PART: vm.PartFile(uuid4(), video)})
+
+    cut = vm.trim_block(clip, "block-1", 0, 4)
+    back = vm.trim_block(cut.clip, "block-1", 0.2, 4.7)
+
+    assert (cut.problem, back.problem) == ("", "")
+    assert vm.save_args(back.clip)["segments"][0] is brief.media.segments[0]

@@ -75,7 +75,8 @@ def read_made_clip(tenant_id: UUID, clip_id: UUID) -> MadeClipRead | None:
         child=child,
         has_final=any(vm.has_final(p) for p in params),
         purged=purged,
-        has_ai_parts=bool(played),
+        # every part, the removed ones too: what `rearrange` needs the switch on for
+        has_ai_parts=bool(store.parts_of(tenant_id=tenant_id, clip_id=clip_id)),
         ai_parts_on=clip_ai_parts_on(),
     )
     if reason:
