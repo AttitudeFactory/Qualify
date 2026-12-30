@@ -544,9 +544,9 @@ def final_in_doubt(*, tenant_id: UUID, draft_id: UUID, asset_id: UUID) -> bool:
         return job is not None and _in_doubt(session, job, asset_id)
 
 
-# Race left as is: the job's `finish` may end between its read of the video and this write.
-# The video then comes out undelivered with its seconds given back once; nothing is asked
-# again.
+# The job's `finish` may have read the video `failed` before this write (m-25434896):
+# `final_recovery.close_lost_final(only_if_failed=True)` then writes nothing and the job is
+# asked again, so the video it now waits for is delivered.
 def _wait_for(
     session: Session, asset: orm.ImageAsset, block: dict[str, Any], job: Mapping[str, Any]
 ) -> None:
