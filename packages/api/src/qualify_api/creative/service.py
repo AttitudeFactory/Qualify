@@ -6399,6 +6399,7 @@ class ContentService:
                     # m-25434911: a new approval starts its counts again
                     "join_reopens": 0,
                     "join_parts_changed": False,
+                    "join_parts_gone": False,
                 },
             )
             ordered = False
@@ -7279,7 +7280,19 @@ class ContentService:
                     closed.add(child.id)
             if gone and self._finals_given_back(tenant_id, child.id, gone):
                 given_back.add(child.id)
-        return final_view(draft_state(video.params), children, given_back=given_back, closed=closed)
+        view = final_view(draft_state(video.params), children, given_back=given_back, closed=closed)
+        if view is None or view.cause is None:
+            return view
+        words = self._closed_words(tenant_id, record, view.cause)
+        return view if words is None else replace(view, owner_text=words)
+
+    def _closed_words(self, tenant_id: UUID, record: DraftRecord, cause: str) -> str | None:
+        """`unfinishable.closed_words` (m-25434896): what a CLOSED video says."""
+        if not isinstance(self._repo, PostgresContentRepository):
+            return None
+        from qualify_api.creative.unfinishable import closed_words  # noqa: PLC0415
+
+        return closed_words(self, tenant_id, record, cause)
 
     def _closed_videos(
         self, tenant_id: UUID, draft_id: UUID, *, approving: bool = False
@@ -7381,10 +7394,25 @@ class ContentService:
         return closed_final_text(given_back=self._finals_given_back(tenant_id, draft_id, closed))
 
     def _closed_parts_final(self, tenant_id: UUID, parent_id: UUID) -> str | None:
-        """`closed_final` of a video by parts (m-25419928): one part that will never have its
-        final ends the whole video, whatever the others do. Every part is read: while an
-        expired one still holds its seconds the tap stays, to give them back
-        (`CHILD_EXPIRED_UNSETTLED_TEXT`, the Clip's own rule). Reads only."""
+        """`closed_final` of a video by parts: `_dead_parts_final`'s words, or the closed
+        video's (m-25434896)."""
+        dead = self._dead_parts_final(tenant_id, parent_id)
+        if dead is None:
+            return None
+        cause, words = dead
+        if cause is None:
+            return words
+        record = self._repo.get_draft(tenant_id=tenant_id, draft_id=parent_id)
+        assert record is not None  # its parts were just read
+        return self._closed_words(tenant_id, record, cause) or words
+
+    def _dead_parts_final(self, tenant_id: UUID, parent_id: UUID) -> tuple[str | None, str] | None:
+        """Whether a video by parts can never be completed (m-25419928), as (why, words);
+        why is None while an expired part is still to be settled. One part that will never
+        have its final ends the whole video, whatever the others do. Every part is read:
+        while an expired one still holds its seconds the tap stays, to give them back
+        (`CHILD_EXPIRED_UNSETTLED_TEXT`, the Clip's own rule). A part's file lost under
+        the final join ends it too (m-25434896). Reads only."""
         from qualify_api.creative.clip_final import (  # noqa: PLC0415
             CHILD_EXPIRED_TEXT,
             CHILD_EXPIRED_UNSETTLED_TEXT,
@@ -7421,17 +7449,23 @@ class ContentService:
             )
 
         if "unsettled" in found:
-            return CHILD_EXPIRED_UNSETTLED_TEXT
+            return None, CHILD_EXPIRED_UNSETTLED_TEXT
         if "lost" in found:
-            return lost_part_text(given_back=given_back("lost"))
+            return "lost", lost_part_text(given_back=given_back("lost"))
         if "expired" in found:
             words = CHILD_EXPIRED_TEXT
-            return words if given_back("expired") else words.replace(_REFUND_SENTENCE, "")
+            if not given_back("expired"):
+                words = words.replace(_REFUND_SENTENCE, "")
+            return "expired", words
         if "uncertain" in found:
-            return UNCERTAIN_VIDEO_TEXT
-        for state in ("cancelled", "closed"):
+            return "stopped", UNCERTAIN_VIDEO_TEXT
+        for state, cause in (("cancelled", "cancelled"), ("closed", "stopped")):
             if state in found:
-                return closed_final_text(given_back=given_back(state))
+                return cause, closed_final_text(given_back=given_back(state))
+        snapshot = self._parts_store().read(tenant_id=tenant_id, parent_id=parent_id)
+        join = (snapshot.joined_block if snapshot is not None else None) or {}
+        if join.get("status") == DRAFT_FAILED and join.get("join_parts_gone"):
+            return "lost", lost_part_text(given_back=False)
         return None
 
     def _settle_expired_finals(self, tenant_id: UUID, draft_id: UUID, now: float) -> None:
@@ -7848,11 +7882,15 @@ class ContentService:
         *,
         schedule_for: UUID,
     ) -> None:
-        """m-25434896: the finals of an approved child charged again. One whose vendor task
-        is paid is finished with that job, the video of one already on its way waits for it
-        again, one that may have been sent is left alone (`final_retries.resume_paid_final`);
-        only the others are ordered anew, at the next attempt. A doubt found only now, after
-        the charge, raises: the whole approval is rolled back (the queue's transaction)."""
+        """m-25434896: what approving does with the finals (`assets`: those not kept yet)
+        of a child approved before whose charge row it has just paid AGAIN — the video was
+        closed as impossible to complete. Unlike «Intentar de nuevo» they were paid, so
+        the vendor is never asked twice for one job (`final_retries.resume_paid_final`):
+        a paid task is finished with its own job, one already on its way is waited for
+        again, and only one never sent is ordered anew, at the next attempt. One that may
+        have been sent raises here, after the charge: the whole approval is rolled back
+        (the queue's transaction). Without the queue there are no jobs to reuse: every
+        asset is ordered."""
         if getattr(self.dispatcher, "supports_deferred_final", False):
             from qualify_api.creative.final_retries import resume_paid_final  # noqa: PLC0415
 
