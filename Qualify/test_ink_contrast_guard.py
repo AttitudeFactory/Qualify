@@ -229,10 +229,10 @@ def test_figures_read_on_the_card_and_the_tinted_glass(
         assert _contrast(colour, ground) >= 4.5, f"{theme} {figure} on {ground}"
 
 
-#: theme: the worst thing that scrolls under the pinned header (a dark video, a white photo),
+#: theme: the worst thing that can scroll under the pinned header (black, white),
 #: then slate 11, and the gray soft badge's ground (a3) and ink (a11).
 _UNDER_HEADER = {
-    "light": ("002234", "60646c", "0000330f", "0007149f"),
+    "light": ("000000", "60646c", "0000330f", "0007149f"),
     "dark": ("ffffff", "b0b4ba", "ddeaf814", "f1f7feb5"),
 }
 
@@ -245,14 +245,17 @@ def test_the_header_glass_keeps_its_text_over_anything(theme: str) -> None:
         for selector, body in _rules(path.name)
         if "--q-header-fill:" in body
     ]
-    assert [value for _, value in fills] == ["var(--q-dialog-fill)"] * 2, fills
-    dialog = next(
-        _value(body, "--q-dialog-fill")
-        for selector, body in _rules("qualify.css")
-        if "--q-dialog-fill:" in body and (".dark" in selector) == (theme == "dark")
-    )
+    values = {".dark" in selector: value for selector, value in fills}
+    assert len(fills) == 2 and values[True] == "var(--q-dialog-fill)", fills
+    fill = values[theme == "dark"]
+    if fill == "var(--q-dialog-fill)":
+        fill = next(
+            _value(body, "--q-dialog-fill")
+            for selector, body in _rules("qualify.css")
+            if "--q-dialog-fill:" in body and (".dark" in selector) == (theme == "dark")
+        )
     under, muted, badge, badge_ink = _UNDER_HEADER[theme]
-    glass = _paint(dialog, under)
+    glass = _paint(fill, under)
     assert _contrast(muted, glass) >= 4.5, f"{theme} subtitle on {glass}"
     ground = _over(badge, glass)
     assert _contrast(_over(badge_ink, ground), ground) >= 4.5, f"{theme} badge on {ground}"
@@ -267,22 +270,82 @@ def test_the_chosen_card_writes_its_muted_text_in_step_12_in_dark() -> None:
         assert _contrast("edeef0", ground) >= 4.5, ground
 
 
-def test_a_hovered_link_reads_in_both_themes() -> None:
-    """Reflex's own `rx.link` hover is step 8, under 4.5:1: the step is pointed at the ink."""
+_HOVER = ".radix-themes .rt-Link"
+_PLAIN = ":hover:not(.rt-BaseButton, .q-link-inherit)"
+_GLASSY = ":where(.rt-variant-soft, .rt-variant-ghost, .rt-variant-outline, .rt-variant-surface)"
+
+
+def test_a_hovered_link_takes_its_ink_and_sets_no_custom_property() -> None:
+    """Reflex's own `rx.link` hover is step 8, under 4.5:1."""
     assert "var(--accent-8)" in str(rx.link("a", href="/")), "Reflex changed its link hover"
-    hover = ".radix-themes .rt-Link:hover:not(.rt-BaseButton)"
-    assert _value(_body(hover), "--accent-8") == "var(--accent-11)"
-    loud = ".radix-themes .rt-Link.rt-high-contrast:hover:not(.rt-BaseButton)"
-    assert _value(_body(loud), "--accent-8") == "var(--accent-12)"
-    # no colour of our own: it would beat a link that inherits its colour
-    painted = [
-        selector
-        for selector, body in _rules("qualify.css")
-        if ".rt-Link" in selector and ":hover" in selector and re.search(r"(?<![-\w])color:", body)
+    assert _value(_body(_HOVER + _PLAIN), "color") == "var(--accent-11)"
+    assert _value(_body(f"{_HOVER}.rt-high-contrast{_PLAIN}"), "color") == "var(--accent-12)"
+    assert _value(_body(f"{_HOVER}.q-link-inherit:hover"), "color") == "inherit"
+    leaking = [
+        f"{path.name}: {selector}"
+        for path in sorted(_ASSETS.glob("*.css"))
+        for selector, body in _rules(path.name)
+        if ".rt-Link" in selector
+        and ":hover" in selector
+        and re.search(r"(?<![-\w])--[-\w]+:", body)
     ]
-    assert not painted, painted
+    assert not leaking, leaking
     for ink, ground in (("0d3d38", "ffffff"), ("0bd8b6", "373839")):
         assert _contrast(ink, ground) >= 4.5, f"{ink} on {ground}"
+
+
+#: teal, the accent these buttons render in: what each token paints, per theme.
+_TEAL = {
+    "light": {
+        "--accent-a11": "0d3d38",  # the ink (step 12)
+        "--accent-12": "0d3d38",
+        "--accent-contrast": "ffffff",
+        "--accent-8": "53b9ab",
+        "grounds": ("ffffff", "f9f9fb"),
+        "a2": "00aa800a",
+        "a3": "00c69d1f",
+        "a4": "00c39633",
+    },
+    "dark": {
+        "--accent-a11": "0afed5d6",
+        "--accent-12": "adf0dd",
+        "--accent-contrast": "ffffff",
+        "--accent-8": "207e73",
+        "grounds": ("27282a", "373839"),
+        "a2": "12fbe60c",
+        "a3": "00ffe61e",
+        "a4": "00ffe92d",
+    },
+}
+#: `--q-fill-hover` of teal: step 11 85 % + 12 in light, step 8 75 % + 7 in dark.
+_SOLID_HOVER = {"light": "027a6a", "dark": "1f796e"}
+#: variant: the ground Radix gives it under the pointer.
+_HOVER_FILL = {"soft": "a4", "surface": "a2", "outline": "a2", "ghost": "a3", "solid": None}
+
+
+@pytest.mark.parametrize("theme", ("light", "dark"))
+@pytest.mark.parametrize("variant", sorted(_HOVER_FILL))
+@pytest.mark.parametrize("loud", (False, True))
+def test_a_link_drawn_as_a_button_reads_under_the_pointer(
+    theme: str, variant: str, loud: bool
+) -> None:
+    group = ":where(.rt-variant-solid" if variant == "solid" else _GLASSY
+    start = f"{_HOVER}.rt-BaseButton{'.rt-high-contrast' if loud else ''}:hover"
+    bodies = [
+        body
+        for selector, body in _rules("qualify.css")
+        if selector.startswith(start) and group in selector
+    ]
+    assert len(bodies) == 1, f"qualify.css lost the hover of a {variant} link button"
+    token = re.fullmatch(r"var\((--[-\w]+)\)", _value(bodies[0], "color"))
+    teal = _TEAL[theme]
+    ink = teal[token[1]]
+    for under in teal["grounds"]:
+        fill = _HOVER_FILL[variant]
+        ground = _SOLID_HOVER[theme] if fill is None else _over(teal[fill], under)
+        text = _over(ink, ground) if len(ink) == 8 else ink
+        ratio = _contrast(text, ground)
+        assert ratio >= 4.5, f"{theme} {variant} high_contrast={loud}: {ratio:.2f} on {ground}"
 
 
 def _call(node: ast.AST, name: str) -> bool:
@@ -294,20 +357,15 @@ def test_a_link_that_inherits_its_colour_keeps_it_on_hover() -> None:
     for path in sorted(_APP_ROOT.rglob("*.py")):
         if path.name.startswith("test_"):
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        # links drawn as buttons are not text links
-        drawn = {
-            id(child) for node in ast.walk(tree) if _call(node, "rx.button") for child in node.args
-        }
-        for node in ast.walk(tree):
-            if not _call(node, "rx.link") or id(node) in drawn:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not _call(node, "rx.link"):
                 continue
-            kwargs = {k.arg: ast.unparse(k.value) for k in node.keywords}
-            if kwargs.get("color") == "'inherit'" and kwargs.get("_hover") != (
-                "{'color': 'inherit'}"
-            ):
+            kwargs = {k.arg: k.value for k in node.keywords}
+            colour, classes = kwargs.get("color"), kwargs.get("class_name")
+            inherits = isinstance(colour, ast.Constant) and colour.value == "inherit"
+            if inherits and "q-link-inherit" not in ast.unparse(classes or ast.Constant("")):
                 offenders.append(f"{path.name}:{node.lineno}")
-    assert not offenders, 'Add _hover={"color": "inherit"}: ' + ", ".join(offenders)
+    assert not offenders, 'Add class_name="q-link-inherit": ' + ", ".join(offenders)
 
 
 def test_an_element_with_its_own_colour_drops_the_inherited_icon_mark() -> None:

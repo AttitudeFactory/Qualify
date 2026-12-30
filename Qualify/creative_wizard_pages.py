@@ -3420,7 +3420,7 @@ def _fork_option(icon: str, title: str, description: str, href: str) -> rx.Compo
         width="100%",
         text_decoration="none",
         color="inherit",
-        _hover={"color": "inherit"},
+        class_name="q-link-inherit",
     )
 
 
@@ -7317,7 +7317,7 @@ def _discovery_account(item: rx.Var[dict[str, str]]) -> rx.Component:
         height="100%",
         text_decoration="none",
         color="inherit",
-        _hover={"color": "inherit"},
+        class_name="q-link-inherit",
     )
 
 
@@ -7459,7 +7459,7 @@ def _rank_card(item: rx.Var[dict[str, str]], bucket: str, *, board: str = "") ->
                         is_external=True,
                         aria_label="Ver perfil de " + item["handle"].to(str),
                         color="inherit",
-                        _hover={"color": "inherit"},
+                        class_name="q-link-inherit",
                         max_width="100%",
                         overflow_wrap="anywhere",
                     )

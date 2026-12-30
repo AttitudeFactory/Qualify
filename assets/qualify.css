@@ -2279,9 +2279,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-field-fill-focus: rgba(255, 255, 255, 0.92);
   --q-overlay-fill: rgba(255, 255, 255, 0.82);
   --q-dialog-fill: rgba(255, 255, 255, 0.88);
-  /* Pinned over whatever scrolls (photos, video): the dialog's material, or its gray text
-     drops under 4.5:1 (m-25453296). */
-  --q-header-fill: var(--q-dialog-fill);
+  /* Pinned over whatever scrolls (photos, video): under 0.9 its gray text drops below 4.5:1
+     on a black picture (m-25453296). Dark takes the dialog's fill. */
+  --q-header-fill: rgba(255, 255, 255, 0.9);
   --q-tooltip-fill: rgba(8, 11, 22, 0.92); /* the kit's tooltip is dark in both themes */
   --q-tooltip-edge: rgba(255, 255, 255, 0.14);
 }
@@ -2494,11 +2494,20 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   ):not(:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) *, .radix-themes:is(.dark, .dark-theme) *)) {
   text-decoration-line: underline;
 }
-/* Reflex paints every `rx.link` in `--accent-8` on hover, under 4.5:1 in both themes: a
-   hovered link points that step at its ink (m-25453296). A link that inherits its colour says
-   so with its own `_hover`. Links drawn as buttons are left as they are. */
-.radix-themes .rt-Link:hover:not(.rt-BaseButton) { --accent-8: var(--accent-11); }
-.radix-themes .rt-Link.rt-high-contrast:hover:not(.rt-BaseButton) { --accent-8: var(--accent-12); }
+/* Reflex paints every `rx.link` in `--accent-8` on hover, under 4.5:1 in both themes, so a
+   hovered link takes its ink (m-25453296). Only `color` is set: a custom property would reach
+   what the link wraps. A link drawn as a button keeps the ink Radix gives its variant at rest.
+   `q-link-inherit` marks a link that inherits its colour; its rule goes last, to win. */
+@media (hover: hover) {
+  .radix-themes .rt-Link:hover:not(.rt-BaseButton, .q-link-inherit) { color: var(--accent-11); }
+  .radix-themes .rt-Link.rt-high-contrast:hover:not(.rt-BaseButton, .q-link-inherit) { color: var(--accent-12); }
+  .radix-themes .rt-Link.rt-BaseButton:hover:where(.rt-variant-soft, .rt-variant-ghost, .rt-variant-outline, .rt-variant-surface) { color: var(--accent-a11); }
+  .radix-themes .rt-Link.rt-BaseButton:hover:where(.rt-variant-solid, .rt-variant-classic) { color: var(--accent-contrast); }
+  .radix-themes .rt-Link.rt-BaseButton.rt-high-contrast:hover:where(.rt-variant-soft, .rt-variant-ghost, .rt-variant-outline, .rt-variant-surface) { color: var(--accent-12); }
+  .radix-themes .rt-Link.rt-BaseButton.rt-high-contrast:hover:where(.rt-variant-solid) { color: var(--accent-contrast); }
+  .radix-themes .rt-Link.rt-BaseButton.rt-high-contrast:hover:where(.rt-variant-classic) { color: var(--gray-1); }
+  .radix-themes .rt-Link.q-link-inherit:hover { color: inherit; }
+}
 .radix-themes .q-underline-light {
   text-decoration-color: color-mix(in oklab, var(--accent-a5), var(--gray-a6));
   text-underline-offset: calc(0.025em + 2px);

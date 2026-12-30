@@ -1173,7 +1173,7 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
             # so it stays out of the tab order and the screen reader (no double stop).
             tab_index=-1,
             aria_hidden="true",
-            class_name="q-gcard-media",
+            class_name="q-gcard-media q-link-inherit",
         ),
         rx.box(
             rx.text(post.title, class_name="q-gcard-title", style=T.CLAMP_2),
