@@ -14,6 +14,7 @@ from uuid import uuid4
 import pytest
 from qualify_api.whatsapp.menus import MemoryMenuRepository
 from qualify_api.whatsapp.menus.edit import FINAL, Refusal
+from qualify_api.whatsapp.menus.schema import MenuDefinition
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import menu_map_vm as vm
@@ -41,12 +42,13 @@ from .whatsapp_menu_edit_vm import (
     NOW_COMPLETE_FINAL,
     REFUSED,
     AddStep,
+    Connect,
     RemoveStep,
     edit_form,
     edit_said,
     edit_warned,
 )
-from .whatsapp_menu_map_state import FOCUS_STEP_TEXT, ORIGIN_LIST, PANEL_STEP
+from .whatsapp_menu_map_state import FOCUS_STEP_TEXT, ORIGIN_LIST, PANEL_STEP, SHOW_MAP
 from .whatsapp_menu_route import LOOSE_PUBLISHED
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import (
@@ -152,7 +154,7 @@ def _entries(**more: Any) -> MenuForm:
             _every_kind(),
             "a",
             "Quitaste «Saludo». 1 opción quedó sin destino."
-            " También quedó sin destino el inicio de tu menú.",
+            " También quedó sin destino el paso inicial.",
         ),
         (
             _entries(keywords=[KeywordForm("envío", "f")]),
@@ -173,8 +175,48 @@ def _entries(**more: Any) -> MenuForm:
                 keywords=[KeywordForm(w, "f") for w in ("uno", "dos", "tres")], fallback_node="f"
             ),
             "f",
-            "Quitaste «Formulario». Quedaron sin destino la palabra clave «uno», la palabra"
-            " clave «dos» y 2 más.",
+            "Quitaste «Formulario». Quedaron sin destino las palabras clave «uno», «dos» y"
+            " «tres». Falta elegir qué pasa si seguimos sin entender.",
+        ),
+        (
+            _entries(fallback_node="f"),
+            "f",
+            "Quitaste «Formulario». Falta elegir qué pasa si seguimos sin entender.",
+        ),
+        (
+            _entries(
+                start_node="f",
+                keywords=[KeywordForm(w, "f") for w in ("uno", "dos")],
+                commands=[CommandForm("pedir", "", "f")],
+            ),
+            "f",
+            "Quitaste «Formulario». Quedaron sin destino el paso inicial, las palabras clave"
+            " «uno» y «dos», y el comando «/pedir».",
+        ),
+        (  # more than three names: how many of each
+            _entries(
+                keywords=[KeywordForm(w, "f") for w in ("uno", "dos", "tres")],
+                ice_breakers=[IceBreakerForm("¿Qué venden?", "f")],
+            ),
+            "f",
+            "Quitaste «Formulario». Quedaron sin destino 3 palabras clave y la pregunta"
+            " inicial «¿Qué venden?».",
+        ),
+        (
+            _entries(ice_breakers=[IceBreakerForm(" ", "f")]),
+            "f",
+            "Quitaste «Formulario». Quedó sin destino una pregunta inicial sin texto.",
+        ),
+        (
+            _entries(ice_breakers=[IceBreakerForm("", "f")], commands=[CommandForm("", "", "f")]),
+            "f",
+            "Quitaste «Formulario». Quedaron sin destino una pregunta inicial sin texto y un"
+            " comando sin nombre.",
+        ),
+        (
+            _entries(commands=[CommandForm("", "", "f"), CommandForm("pedir", "", "f")]),
+            "f",
+            "Quitaste «Formulario». Quedaron sin destino 2 comandos.",
         ),
     ],
 )
@@ -239,6 +281,26 @@ def test_the_loose_lane_is_made_and_goes_with_its_step() -> None:
     assert gone and gone["lanes"] == picture["lanes"] and gone["steps"] == picture["steps"]
 
 
+def test_the_loose_lane_says_when_one_of_its_steps_is_connected() -> None:
+    form = _form(_buttons("a", "b"), _node(KIND_HANDOFF, "b"))
+    form = replace(form, nodes=[*form.nodes, *(_node(KIND_TEXT, i, title=i) for i in "xy")])
+    before = _draft(form, edits=True).shape
+    picture = vm.map_picture(before)
+    changed, _ = edit_form(form, Connect("a", "o0", "x"))
+    drawn = _draft(changed, edits=True)
+    held = vm.held_picture(before, picture, drawn.shape)
+    assert held
+    lane = held["lanes"][3]
+    assert (lane["label"], lane["hint"]) == ("Por acomodar", "Ordena el mapa")
+    assert {**lane, "label": "", "hint": ""} == {**picture["lanes"][3], "label": "", "hint": ""}
+    spots = lambda p: {s["id"]: (s["x"], s["y"], s["lane"]) for s in p["steps"]}  # noqa: E731
+    assert spots(held) == spots(picture)
+    # Each card says its own: the connected one, nothing; the other, that nobody leads to it.
+    assert (drawn.texts["x"]["loose"], drawn.texts["y"]["loose"]) == ("", vm.LOOSE_SHORT)
+    assert picture["lanes"][3]["label"] == vm.LOOSE_LANE[0]  # what «Deshacer» goes back to
+    assert vm.map_picture(drawn.shape)["lanes"][3]["label"] == vm.LOOSE_LANE[0]
+
+
 @pytest.mark.parametrize("step", ["a", "b", "q", "l", "p", "o", "f", "fin"])
 def test_removing_moves_nobody(step: str) -> None:
     form = _entries(keywords=[KeywordForm("x", step), KeywordForm("y", "no")], fallback_node=step)
@@ -271,6 +333,49 @@ def test_a_step_just_added_is_not_a_mistake() -> None:
     assert texts["a"]["notice"] == {"tone": "error", "text": vm.NOTICE_ERROR}
 
 
+# -- the line above ------------------------------------------------------------------------
+
+
+def test_the_line_above_names_what_stops_saving(edit: WhatsAppMenuState) -> None:  # noqa: F811
+    form = edit._form()
+
+    def line(form: MenuForm, **where: bool) -> str:
+        return vm.save_line(validate_form(form).form, **where)
+
+    assert line(form) == ""
+    one, _ = edit_form(form, AddStep(KIND_BUTTONS, "Botones"))
+    two, _ = edit_form(one, AddStep(KIND_TEXT, "Texto"))
+    three, _ = edit_form(two, AddStep(KIND_LIST, "Lista"))
+    assert line(one) == "Para guardar, completa «Botones»."
+    assert line(two) == "Para guardar, completa «Botones» y 1 paso más."
+    assert line(three) == "Para guardar, completa «Botones» y 2 pasos más."
+    marked = "lo marcado en rojo en «Entrada»"
+    for broken in (
+        {"start_node": "no"},
+        {"keywords": [KeywordForm("x", "no")]},
+        {"ice_breakers": [IceBreakerForm("¿Qué venden?", "no")]},
+        {"commands": [CommandForm("pedir", "Pide", "no")]},
+        {"fallback_node": "no"},
+    ):
+        only = replace(form, **broken)
+        assert line(only) == f"Para guardar, completa {marked}, debajo del mapa.", broken
+        assert line(only, below=False) == f"Para guardar, completa {marked}."
+    both = {"start_node": "no"}
+    end = f"{marked}, debajo del mapa."
+    assert line(replace(one, **both)) == f"Para guardar, completa «Botones» y {end}"
+    assert line(replace(two, **both)) == f"Para guardar, completa «Botones», 1 paso más y {end}"
+    assert line(replace(three, **both)) == f"Para guardar, completa «Botones», 2 pasos más y {end}"
+
+
+def test_the_line_of_the_open_map_follows_the_draft(edit: WhatsAppMenuState) -> None:  # noqa: F811
+    edit.add_node(KIND_BUTTONS)
+    assert edit.map_line == ["Para guardar, completa «Botones».", "error"]
+    edit._apply(replace(edit._form(), start_node="no"))
+    assert edit.map_line[0].endswith("y lo marcado en rojo en «Entrada», debajo del mapa.")
+    edit.map_width(True)  # a phone's map takes the whole screen
+    assert edit.map_line[0].endswith("en «Entrada».")
+
+
 # -- the events ------------------------------------------------------------------------
 
 
@@ -278,8 +383,8 @@ def _logged(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.message for r in caplog.records if "map_edit" in r.message]
 
 
-def _remove(state: WhatsAppMenuState, step: str, warned: bool = False) -> None:  # noqa: F811
-    asyncio.run(WhatsAppMenuState.map_remove.fn(state, step, warned))
+def _remove(state: WhatsAppMenuState, step: str, warned: bool = False) -> Any:  # noqa: F811
+    return asyncio.run(WhatsAppMenuState.map_remove.fn(state, step, warned))
 
 
 @pytest.fixture
@@ -344,6 +449,74 @@ def test_a_final_asks_before_it_cuts(edit: WhatsAppMenuState) -> None:  # noqa: 
     assert edit.map_said["text"] == NOW_COMPLETE_FINAL and "ask" not in edit.map_said
 
 
+def _publish(state: WhatsAppMenuState, *steps: str) -> None:  # noqa: F811
+    state.versions = [SimpleNamespace(version_id="v0", published_at="x")]
+    state._payloads = {"v0": {"nodes": {step: {} for step in steps}}}
+
+
+def test_a_yes_counts_once(edit: WhatsAppMenuState) -> None:  # noqa: F811
+    step, exit_, _was, _other = _exit(edit)
+    edit.map_add(KIND_HANDOFF, step, exit_)
+    edit.map_add(KIND_HANDOFF, step, exit_, True)
+    form, said = edit._form(), edit.map_said
+    assert edit.map_add(KIND_HANDOFF, step, exit_, True) is None
+    assert edit._form() == form and edit.map_said == said and len(edit._undo_stack) == 1
+    gone = edit.nodes[0].node_id
+    _publish(edit, gone)
+    _remove(edit, gone)
+    _remove(edit, gone, True)
+    form, said = edit._form(), edit.map_said
+    _remove(edit, gone, True)
+    assert edit._form() == form and edit.map_said == said and len(edit._undo_stack) == 2
+
+
+@pytest.mark.parametrize("late", ["nobody asked", "typed", "undone", "opened", "another question"])
+@pytest.mark.parametrize("ask", ["add", "remove"])
+def test_a_late_yes_changes_nothing(edit: WhatsAppMenuState, ask: str, late: str) -> None:  # noqa: F811
+    """The menu, or the question, is no longer the one that was read."""
+    step, exit_, was, other = _exit(edit)
+    _publish(edit, *(n.node_id for n in edit.nodes))
+
+    def answer(sure: bool) -> None:
+        if ask == "add":
+            assert edit.map_add(KIND_HANDOFF, step, exit_, sure) is None
+        else:
+            _remove(edit, was, sure)
+
+    if late == "undone":
+        edit.map_connect(step, exit_, other)
+    if late != "nobody asked":
+        answer(False)
+        assert edit.map_said["ask"] == ask
+    if late == "typed":
+        edit.map_connect(step, exit_, other)
+    elif late == "undone":
+        edit.undo_change(0)
+    elif late == "opened":
+        edit.versions = []
+        edit._load_definition(MenuDefinition.model_validate(form_to_payload(edit._form())), "v0")
+    elif late == "another question":
+        if ask == "add":
+            _remove(edit, was)
+        else:
+            _remove(edit, other)
+    form, said, undos = edit._form(), edit.map_said, len(edit._undo_stack)
+    answer(True)
+    assert edit._form() == form and edit.map_said == said and len(edit._undo_stack) == undos
+
+
+@pytest.mark.parametrize(
+    "other", [(KIND_FLOW, "", ""), ("", "no", ""), ("", "", "no")], ids=["kind", "step", "exit"]
+)
+def test_a_yes_is_only_for_what_was_asked(edit: WhatsAppMenuState, other: Any) -> None:  # noqa: F811
+    step, exit_, _was, _other = _exit(edit)
+    edit.map_add(KIND_HANDOFF, step, exit_)
+    form, said = edit._form(), edit.map_said
+    kind, another, its = other
+    edit.map_add(kind or KIND_HANDOFF, another or step, its or exit_, True)
+    assert edit._form() == form and edit.map_said == said
+
+
 def test_the_button_of_the_title_adds_a_loose_step(
     edit: WhatsAppMenuState,  # noqa: F811
     caplog: pytest.LogCaptureFixture,
@@ -386,7 +559,7 @@ def test_removing_is_one_change_and_undoing_it_brings_all_back(
     never.map_edit(was)
     open_ = never.nodes[never.selected_node].node_id
     with caplog.at_level(logging.INFO):
-        _remove(never, was)
+        assert _remove(never, was) == SHOW_MAP  # as adding does
     assert _logged(caplog) == ["whatsapp_menu_map_edit tenant=t-1 kind=remove"]
     assert was == open_ and never.map_editing == never.map_selected == ""
     assert was not in {n.node_id for n in never.nodes} and _leads(never, step, exit_) == was

@@ -30,6 +30,7 @@ izquierda a derecha.
 | Qualify | Texto, Botones, Lista de opciones, Productos del catálogo, Resumen del pedido |
 | Tu equipo | Pasar a una persona |
 | Pasos sueltos | Los pasos a los que no se llega desde ninguna entrada. Abajo, y solo si hay |
+| Por acomodar | El mismo carril de los sueltos, mientras tiene un paso que ya se conectó y sigue ahí. Debajo dice «Ordena el mapa» |
 
 **Paso.** Una sola tarjeta para los 8 tipos, de 240 px de ancho. De arriba abajo:
 
@@ -51,7 +52,7 @@ El color del ícono agrupa por familia y nunca es la única pista: el tipo siemp
 muestra el primero de cada lista:
 
 - **Línea del tipo:** «Aquí no cabe», «Moviendo», «No se puede» (en las entradas), «Suelta aquí» al
-  arrastrar, «Llevar aquí» al elegir con clic o teclado, «Ya lleva aquí», «Editando ahora», «Nadie llega aquí».
+  arrastrar, «Llevar aquí» al elegir con clic o teclado, «Ya lleva aquí», «Nadie llega aquí», «Editando ahora».
   El paso por donde empieza el menú agrega «· Inicio» («Botones · Inicio»), la palabra de la lista;
   también en la tarjeta simple.
 - **Aviso de abajo:** «Revisar» y después «Falta completar».
@@ -75,7 +76,8 @@ el resto.
 - **Tres maneras:** arrastrar el punto; tocar el punto (o el renglón del paso elegido) y después el
   paso; o «Lleva a» en el editor. Soltar en el fondo, o Escape, no cambia nada.
 - **Con teclado:** Espacio elige el paso y entra a sus opciones, ↑ y ↓ pasan de una a otra, Entrar toma
-  una, las flechas van al paso y Entrar conecta. El foco vuelve a la opción, y el mapa se corre para
+  una, las flechas van al paso y Entrar conecta; Escape la deja como estaba, y eso lo dice solo la
+  descripción accesible. El foco vuelve a la opción, y el mapa se corre para
   que la opción enfocada siempre se vea. Las opciones no son otra parada del tabulador. Mientras se
   elige, el nombre accesible de cada paso dice «Llevar aquí», «Ya lleva aquí» o «No se puede».
 - **Para un paso lejos:** «Ir a un paso» lo busca sin soltar la opción. Al arrastrar, el mapa se corre
@@ -92,7 +94,13 @@ el resto.
   automáticamente» va sin borde, y con menos de 680 px de ancho «Alejar» y «Acercar» son íconos.
 - **El orden automático no se calcula de nuevo al conectar, agregar o quitar pasos**, ni si un paso
   queda sin llegada. Se calcula al cambiar las opciones o las entradas, al abrir otra vez el mapa, o
-  con «Ordenar automáticamente», que por eso aparece después de esos cambios.
+  con «Ordenar automáticamente», que por eso aparece después de esos cambios. Al ordenar, el paso
+  elegido queda a la vista.
+- **Un paso suelto que se conecta no cambia de lugar:** su carril pasa a llamarse «Por acomodar», y los
+  que siguen sin llegada lo dicen en su tarjeta.
+- **El aviso de arriba del mapa nombra lo que falta para guardar:** «Para guardar, completa «Botones» y 1
+  paso más.» Si falta algo en las entradas: «Para guardar, completa lo marcado en rojo en «Entrada»,
+  debajo del mapa.» La lista conserva su aviso.
 
 **Agregar y quitar pasos** (m-25434836; solo en el computador y con `QUALIFY_MENU_MAP=edit`).
 
@@ -107,8 +115,11 @@ el resto.
   paso, nunca en una opción ni al escribir. El último paso no se quita.
 - **Si el paso estuvo en alguna versión publicada**, primero se avisa que los botones de mensajes viejos
   dejan de funcionar. Si no se puede saber, también se avisa. El foco empieza en «No quitar».
-- **El mensaje dice qué quedó sin destino:** cuántas opciones y, por su nombre, el inicio, las palabras
-  clave, las preguntas iniciales y los comandos. El foco pasa a un paso cercano.
+- **El mensaje dice qué quedó sin destino,** con los nombres de «Entrada»: cuántas opciones, el paso
+  inicial, las palabras clave, las preguntas iniciales y los comandos. Con más de 3 nombres dice cuántos
+  hay de cada uno. El foco pasa a un paso cercano y el mapa queda a la vista.
+- **Un «sí» vale una vez** y solo para la pregunta que está en la franja: si el menú cambió o se abrió
+  otra versión, no hace nada. El segundo clic de un doble clic en la franja tampoco.
 - **Cada acción es un solo «Deshacer»**, con sus conexiones; el paso quitado vuelve a su lugar.
 - **Con menos de 680 px de ancho**, «Empezar por este paso» es siempre un ícono; con un mensaje y menos
   de 900 px, también «Quitar este paso». Conservan su nombre accesible.

@@ -80,7 +80,8 @@ const MOVE_KEYS = "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRigh
 
 // Connecting (m-25434835). It is ours and not React Flow's, which cannot be cancelled with Escape.
 const EXIT_KEYS =
-  " Con la barra espaciadora entras a las opciones del paso, para cambiar a dónde lleva cada una." +
+  " Con la barra espaciadora entras a las opciones del paso, para cambiar a dónde lleva cada una;" +
+  " con Escape la dejas como estaba." +
   " Con Mayús y las flechas acomodas el paso en el mapa: tu menú no cambia." +
   " Con Suprimir quitas el paso.";
 const SHOWN = 3; // options of a card; the rest, under «y {n} más»
@@ -217,15 +218,15 @@ const Step = memo(
                   {hint === LEADS_HERE ? <Check /> : <CornerDownRight />}
                   {hint}
                 </span>
-              ) : editing ? (
-                <span className="qm-editing">
-                  <FilePenLine />
-                  Editando ahora{text.start && ` · ${text.start}`}
-                </span>
               ) : text.loose ? (
                 <span className="qm-loose">
                   <TriangleAlert />
                   {text.loose}
+                </span>
+              ) : editing ? (
+                <span className="qm-editing">
+                  <FilePenLine />
+                  Editando ahora{text.start && ` · ${text.start}`}
                 </span>
               ) : (
                 <span>
@@ -737,6 +738,7 @@ function MenuMapView({
   const asked = useRef(false); // a step added or removed from here: its answer moves the focus
   const no = useRef(null); // the button that leaves the menu as it is
   const [declined, setDeclined] = useState(null); // the question that got a no
+  const [accepted, setAccepted] = useState(null); // the one that got a yes, not answered yet
   const lastMove = useRef(0);
   const tidying = useRef(0); // the number of the «Ordenar automáticamente» not answered yet
   const zooming = useKeyPress(CTRL);
@@ -900,6 +902,10 @@ function MenuMapView({
   useEffect(() => {
     if (!tidying.current || answered < tidying.current) return;
     tidying.current = 0;
+    // The steps went elsewhere: the chosen one comes along or, without one, the map is not left
+    // empty.
+    if (places.has(current)) reveal(places.get(current));
+    else if (![...places.values()].some((place) => inFrame(place, true))) center(tab, flow.getZoom());
     if (!arranged && document.activeElement === document.body) {
       // From very far the tab stop is a group, and the steps are hidden.
       const stops = box.current?.querySelectorAll(".qm-canvas [tabindex='0']") ?? [];
@@ -1002,6 +1008,7 @@ function MenuMapView({
     back(question);
   };
   const sayYes = () => {
+    setAccepted(question);
     const { ask, kind, step, exit } = question;
     if (ask === "remove") remove(step, true);
     else add(kind, step, exit, true);
@@ -1026,6 +1033,21 @@ function MenuMapView({
     return () => window.removeEventListener("keydown", onEscape, true);
   }, [begun, !link]);
   useEffect(() => () => dragging.current?.(), []);
+  // The second click of a double one on the strip falls on whatever the first one put there, or
+  // scrolled there: it does nothing, and takes no focus.
+  useEffect(() => {
+    let strip = false;
+    const onlyOnce = (event) => {
+      if (event.detail < 2) strip = !!event.target.closest?.(".qm-strip");
+      else if (strip) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    const heard = ["mousedown", "click"];
+    heard.forEach((name) => window.addEventListener(name, onlyOnce, true));
+    return () => heard.forEach((name) => window.removeEventListener(name, onlyOnce, true));
+  }, []);
   useEffect(() => {
     // A «Deshacer» may go unanswered, while a save is on its way: the next message is not its.
     const undone = undoing.current;
@@ -1199,20 +1221,22 @@ function MenuMapView({
     event.preventDefault();
   };
   // With `partly`, a step stays where it is while any of it is inside the frame.
-  const reveal = (place, duration, partly) => {
+  const inFrame = (place, partly) => {
     const { x, y, zoom } = flow.getViewport();
     const { clientWidth, clientHeight } = frame();
     const left = place.x * zoom + x;
     const top = place.y * zoom + y;
     const right = left + STEP_W * zoom;
     const bottom = top + (place.h + ROW_H) * zoom;
-    const seen = partly
+    return partly
       ? right > 0 && bottom > 0 && left < clientWidth && top < clientHeight
       : left >= 0 &&
         top >= (down ? FINGER : EDIT_H) && // «Editar» too
         right <= clientWidth &&
         bottom <= clientHeight;
-    if (!seen) center(place, zoom, duration);
+  };
+  const reveal = (place, duration, partly) => {
+    if (!inFrame(place, partly)) center(place, flow.getZoom(), duration);
   };
   // A phone that is turned: the chosen step stays in sight. Only the width says it: the browser's
   // bars and the keyboard change the height.
@@ -1467,7 +1491,7 @@ function MenuMapView({
       : link.how === "drag"
         ? `Suelta ${linkName} sobre el paso al que debe llevar.`
         : link.how === "keys"
-          ? `¿A dónde lleva ${linkName}? Ve a un paso con las flechas y presiona Entrar. Con Escape lo dejas como estaba.`
+          ? `¿A dónde lleva ${linkName}? Ve a un paso con las flechas y presiona Entrar.`
           : `¿A dónde lleva ${linkName}? Toca el paso o búscalo en «Ir a un paso».`;
 
   return (
@@ -1537,7 +1561,7 @@ function MenuMapView({
         <Strip
           said={answer?.ask ? question?.text : answer?.text}
           prompt={prompt}
-          onEscape={question && sayNo}
+          onEscape={question && question !== accepted ? sayNo : undefined}
         >
           {link && link.how !== "drag" && (
             <>
@@ -1558,10 +1582,10 @@ function MenuMapView({
           )}
           {question && (
             <>
-              <StripButton onClick={sayYes}>
+              <StripButton onClick={sayYes} disabled={question === accepted}>
                 {question.ask === "remove" ? "Quitar" : "Agregar"}
               </StripButton>
-              <StripButton ref={no} onClick={sayNo}>
+              <StripButton ref={no} onClick={sayNo} disabled={question === accepted}>
                 {question.ask === "remove" ? "No quitar" : "No agregar"}
               </StripButton>
             </>
