@@ -3847,12 +3847,14 @@ Cristóbal»: la dirección leída ya traía la ciudad y la plantilla la agrega 
 | Fecha | Preparación 2026-10-25; medición 2026-12-29 |
 | Quién | Agente data-scientist-fde (Claude Code). Ticket [m-24854495](https://project.larksuite.com/5h2wsx/issue/detail/24854495) |
 | Candidato | `claude-haiku-5-5` (la API devuelve el mismo alias, sin revisión fija), esfuerzo `low`, herramienta estricta `registrar_comentarios`, `tool_choice: auto`, lotes de 25 |
-| Prompts | `atender4a.1-conf` (en `replies/triage.py`) y `atender4a.3-conf`, el final: el mismo texto más un bloque con las reglas S1, S3, S5, S6 y S7 de la guía. Está en [`candidate_prompts.py`](../../packages/api/evals/replies_ai/candidate_prompts.py), **no en producción**. No se llama `atender4a.2-conf` porque `atender4a.2` es el prompt de borradores |
-| Conjunto | Los 408 comentarios públicos anonimizados, división `dev`/`test` de siempre (203/205). Etiquetado: [`sentiment_golden_v1.public.claude.jsonl`](../../packages/api/eval_data/sentiment_golden_v1.public.claude.jsonl), sha256 `c4a3384f79f1fe4dabfc1a4d72e0d5e8dd39eef647a6dd5dae4990ba1cc1f05c` |
+| Prompts | `atender4a.1-conf` (en `replies/triage.py`) y `atender4a.3-conf`, el final: el mismo texto más un bloque con dos fuentes: las reglas S1, S3, S5, S6 y S7 de la guía, y aclaraciones sacadas de los errores de la primera corrida en `dev` (pedir que le escriban, aclarar un dato o preguntar cómo se consigue algo, sin molestia, es `neu`; el espacio cuenta como queja concreta). sha256 del texto de `atender4a.3-conf`: `e63be8fda27046eadf53a3fcdff3c5e0cb837002cd28982f3f6ae53d7986fc57`. Está en [`candidate_prompts.py`](../../packages/api/evals/replies_ai/candidate_prompts.py), **no en producción**. No se llama `atender4a.2-conf` porque `atender4a.2` es el prompt de borradores |
+| Conjunto | Los 408 comentarios públicos anonimizados, división `dev`/`test` de siempre (203/205). Etiquetado: [`sentiment_golden_v1.public.claude.jsonl`](../../packages/api/eval_data/sentiment_golden_v1.public.claude.jsonl), sha256 medido `c4a3384f79f1fe4dabfc1a4d72e0d5e8dd39eef647a6dd5dae4990ba1cc1f05c`, sha256 actual `91cc6f348dba3de0457544f8bc4a5516e1be94f3ffff843658abbdafdd3bb621` (ver «Teléfonos tapados») |
 | Herramientas | `just sentiment-kit build, merge, publish`; `just eval-replies --sentiment --split dev`; métricas en `qualify_api/evals/comment_sentiment.py` |
 | Informes | `~/qualify-eval-data/sentiment/results-claude-20261229/` (fuera del repositorio) |
 
-**Etiquetas.** Dos pasadas completas y a ciegas, en sesiones separadas: `claude-opus-5-6` y `claude-sonnet-5-6`. Cada una vio solo el `id`, el texto y las reglas S1–S8; ninguna vio la otra, la división ni una salida de Haiku. κ de Cohen **0,967** sobre los 408 (acuerdo 98,3 %). Los 7 desacuerdos los decidió una tercera pasada a ciegas de Opus 5.6 en otra sesión. El conjunto se congeló en un commit antes de correr Haiku y no se tocó después.
+**Etiquetas.** Dos pasadas completas y a ciegas, en sesiones separadas: `claude-opus-5-6` y `claude-sonnet-5-6`. Cada una vio solo el `id`, el texto y las reglas S1–S8; ninguna vio la otra, la división ni una salida de Haiku. κ de Cohen **0,967** sobre los 408 (acuerdo 98,3 %). Los 7 desacuerdos los decidió una tercera pasada a ciegas de Opus 5.6 en otra sesión. El conjunto se congeló en un commit antes de correr Haiku y ninguna etiqueta cambió después.
+
+**Teléfonos tapados (2026-12-30).** Los comentarios `pub-0216` y `pub-0328` traían tres números de teléfono que la recolección del 2026-10-20 no tapó. Se reemplazaron por `[teléfono]` en este conjunto y en los dos de los que sale (`sentiment_golden_v1.public.jsonl` e `intent_golden_v1.jsonl`). De los comentarios solo cambiaron esos dígitos: los `id`, las etiquetas y la división son los mismos, y en el encabezado de los archivos se actualizaron los sha256 y se anotó el cambio. Haiku se midió con el archivo anterior (sha256 medido) y no se volvió a correr. Los números siguen en el historial de git.
 
 - Un κ tan alto no prueba que las etiquetas estén bien: dos modelos de la misma familia pueden dudar igual. Alguna de las dos pasadas marcó como dudosos 58 de los 408, y 5 de los 12 `neg` de `test`.
 - Las hojas de octubre con nombres de personas (`kit-solo-publicos/`) no se usaron ni se modificaron.
@@ -3901,7 +3903,7 @@ La primera corrida falló un umbral, y por eso se escribió una versión nueva, 
 | 0,95 o más | 15 | 1,00 |
 
 - **No sirve un mínimo de confianza para `neg`:** exigir 0,7 escondería 2 de las 8 quejas bien detectadas, y exigir 0,8, 4 de las 8.
-- **Sí sirve para `pos` y `neu`:** en `dev`, por debajo de 0,7 los aciertos son 0,75 con el prompt final (42 de 56 en dos corridas), y desde 0,7 son 0,98 (342 de 350). Si un `pos` o `neu` con menos de 0,7 se muestra «sin certeza», en `test` quedan así 33 de 205, el resto acierta 0,948 y las 4 quejas perdidas caen en ese grupo. Que caigan las 4 se vio después de medir: es una pista, no un resultado probado.
+- **Sí sirve para `pos` y `neu`:** en `dev`, por debajo de 0,7 los aciertos son 0,80 (39 de 49) y desde 0,7 son 0,98 (321 de 328), contando solo los comentarios que Haiku marcó `pos` o `neu` en las dos corridas con el prompt final. Si un `pos` o `neu` con menos de 0,7 se muestra «sin certeza», en `test` quedan así 33 de 205, el resto acierta 0,948 y las 4 quejas perdidas caen en ese grupo. Que caigan las 4 se vio después de medir: es una pista, no un resultado probado.
 
 **Operación** (`test`, 9 lotes). Comentarios sin respuesta, respuestas mal formadas, lotes fallidos y respuestas sin confianza: 0 en las siete corridas. Latencia por lote de 25: 3,5 s (p50) y 15,5 s (p95, que con 9 lotes es el máximo). Tokens: 5.543 de entrada sin caché, 9.867 de salida y 16.857 leídos de caché; los 9 lotes leyeron la caché (1.873 tokens cada uno). Costo: **US$0,0276 por cada 1.000 comentarios**, ≈ US$0,008 al mes para un cliente con 300 comentarios. Con lotes más pequeños sube, porque cada llamada paga el prompt.
 
@@ -3913,6 +3915,12 @@ La primera corrida falló un umbral, y por eso se escribió una versión nueva, 
 | `atender4a.1-conf` | 39/40 [0,87–1,00] | 39/39 | 👎👎👎 lo dejó en `neu` |
 
 Dice que Haiku entiende quejas claras con palabras de los tres países, incluidas 6 sarcásticas. **No compensa el fallo en `test`**: son frases escritas por un modelo, más claras que las reales.
+
+**Qué no se puede comprobar con los archivos.** Lo declara quien midió; no queda un registro que lo demuestre.
+
+- **Que las pasadas fueran a ciegas y en sesiones separadas.** Las hojas prueban qué etiqueta puso cada una, no qué vio.
+- **Que `test` se corriera una sola vez.** Hay un solo informe guardado de `test`, pero una corrida sin guardar no dejaría rastro ahí.
+- **El texto exacto del prompt de cada corrida.** Los informes del 2026-12-29 guardan el nombre de la versión, no su sha256. El archivo del prompt se guardó en un commit antes de `test` y su texto no ha cambiado. Desde el 2026-12-30 cada informe guarda el sha256 del prompt.
 
 **Qué queda sin concluir.**
 

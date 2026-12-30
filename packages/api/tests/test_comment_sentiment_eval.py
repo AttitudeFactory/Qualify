@@ -4,6 +4,7 @@ scorer — and the `atender4a.1-conf` triage prompt with confidence. Offline, no
 from __future__ import annotations
 
 import csv
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -13,6 +14,7 @@ from typing import Any
 import pytest
 
 from qualify_api.claude_tools import Attribution as _Attribution
+from qualify_api.claude_tools import cost_breakdown
 from qualify_api.evals import comment_sentiment as cs
 from qualify_api.replies.triage import (
     SYSTEM_PROMPT,
@@ -31,6 +33,8 @@ TEST_ATTRIBUTION = _Attribution.no_business("test")
 
 EVAL_DIR = Path(__file__).resolve().parents[1] / "evals" / "replies_ai"
 REPO = Path(__file__).resolve().parents[3]
+#: The labelled golden set, frozen: also written in docs/modelos-generativos/pruebas.md.
+GOLDEN_SHA256 = "91cc6f348dba3de0457544f8bc4a5516e1be94f3ffff843658abbdafdd3bb621"
 
 
 def _module(name: str) -> ModuleType:
@@ -399,7 +403,12 @@ def test_kit_build_and_merge_end_to_end(tmp_path: Path) -> None:
     manifest = json.loads((out / "manifest.json").read_text())
     assert manifest["items"] == 408 and manifest["overlap"] == 100
     assert manifest["sheets"]["etq_a"]["items"] == 100 + 154
-    assert (out / "guia-etiquetado-sentimiento.md").exists()
+    # The annotators get rules S1-S8 and nothing else: no past results, no known gaps.
+    files = {f.name for f in out.iterdir() if f.suffix == ".md"}
+    rules = (out / "reglas-S1-S8.md").read_text()
+    assert files == {"reglas-S1-S8.md"}
+    assert all(f"**S{n}." in rules for n in range(1, 9))
+    assert "se quedan cortas" not in rules and "κ" not in rules and "Haiku" not in rules
     for name in ("etq_a", "etq_b"):
         sheet = out / f"etiquetado_{name}.csv"
         with sheet.open(encoding="utf-8-sig", newline="") as fh:
@@ -473,6 +482,7 @@ def test_runner_sentiment_mode_scores_the_run_offline(
     report = json.loads(next(out.glob("*-sentiment-test.json")).read_text())
     assert report["items"] == 30 and report["unlabelled_skipped"] == 1
     assert report["decision"]["all_classes_reliable"] is True
+    assert report["decision"]["switch"] is None  # not the committed golden set
     assert report["runs"]["haiku"]["scores"]["macro_f1"] == 1.0
     assert report["runs"]["haiku"]["slices"]["country:CO"]["n"] == 30
 
@@ -530,6 +540,91 @@ def test_publish_refuses_people_and_foreign_comments(tmp_path: Path) -> None:
         kit.main(args)
 
 
+def test_publish_refuses_missing_labels_and_missing_agreement(tmp_path: Path) -> None:
+    kit = _module("sentiment_kit")
+    args = _publishable(kit, tmp_path / "hole", ("claude-a", "claude-b"))
+    golden = tmp_path / "hole" / "golden.jsonl"
+    first, rest = golden.read_text().split("\n", 1)
+    hole = {**json.loads(first), "sentiment": None}
+    golden.write_text(json.dumps(hole) + "\n" + rest)
+    with pytest.raises(SystemExit, match="no label yet"):
+        kit.main(args)
+    for status in ("pending", "failed"):
+        args = _publishable(kit, tmp_path / status, ("claude-a", "claude-b"))
+        report = tmp_path / status / "acuerdo.json"
+        report.write_text(json.dumps({**json.loads(report.read_text()), "status": status}))
+        with pytest.raises(SystemExit, match=f"agreement is {status}"):
+            kit.main(args)
+        assert not (tmp_path / status / "out.jsonl").exists()
+
+
+def test_publish_does_not_replace_a_frozen_set_unless_asked(tmp_path: Path) -> None:
+    kit = _module("sentiment_kit")
+    args = _publishable(kit, tmp_path / "k", ("claude-a", "claude-b"))
+    out = tmp_path / "k" / "out.jsonl"
+    out.write_text("frozen")
+    with pytest.raises(SystemExit, match="use --overwrite"):
+        kit.main(args)
+    assert out.read_text() == "frozen"
+    assert kit.main([*args, "--overwrite"]) == 0
+    assert len(cs.parse_sentiment_golden(out.read_text().splitlines())) == 408
+
+
+def test_committed_golden_hash_is_the_documented_one() -> None:
+    """A changed label, text or split changes this hash: whoever changes the frozen set has
+    to say so in the log entry of the measurement."""
+    kit = _module("sentiment_kit")
+    digest = kit._sha256(kit.CLAUDE_PUBLIC_SET)
+    log = (REPO / "docs/modelos-generativos/pruebas.md").read_text(encoding="utf-8")
+    entry = log.partition('<a id="sent-haiku-001"></a>')[2].partition('<a id="')[0]
+    assert digest == GOLDEN_SHA256
+    assert f"sha256 actual `{digest}`" in entry
+    # The chain of headers: each file names the exact file it was built from.
+    assert kit._sha256(kit.PUBLIC_SET) in kit.CLAUDE_PUBLIC_SET.read_text(encoding="utf-8")
+    assert kit._sha256(kit.INTENT_GOLDEN) in kit.PUBLIC_SET.read_text(encoding="utf-8")
+
+
+def test_committed_comments_carry_no_phone_mail_or_link() -> None:
+    kit = _module("sentiment_kit")
+    for path in (kit.INTENT_GOLDEN, kit.PUBLIC_SET, kit.CLAUDE_PUBLIC_SET):
+        rows = [json.loads(r) for r in path.read_text().splitlines() if r.startswith("{")]
+        assert len(rows) == 408
+        leaks = [
+            n
+            for n, row in enumerate(rows, 1)
+            for tag in ("[teléfono]", "[correo]", "[enlace]")
+            if cs.anonymize(row["text"]).count(tag) != row["text"].count(tag)
+        ]
+        assert leaks == [], path.name  # row numbers only: never print the contact data
+
+
+def test_the_guide_quotes_no_comment_outside_the_rules() -> None:
+    kit = _module("sentiment_kit")
+    guide = kit.GUIDE.read_text(encoding="utf-8")
+    gaps = guide.partition("## Dónde las reglas se quedan cortas")[2]
+    assert gaps and "«" not in gaps
+
+
+@pytest.mark.parametrize(
+    ("split", "smoke", "same_file", "unlabelled", "expected"),
+    [
+        ("test", 0, True, 0, True),
+        ("dev", 0, True, 0, False),
+        (None, 0, True, 0, False),
+        ("test", 5, True, 0, False),
+        ("test", 0, False, 0, False),
+        ("test", 0, True, 1, False),
+    ],
+)
+def test_switch_is_only_decided_on_the_whole_test_split_of_the_golden_set(
+    split: str | None, smoke: int, same_file: bool, unlabelled: int, expected: bool
+) -> None:
+    runner = _module("run_experiment")
+    raw = runner.PUBLIC_CLAUDE_GOLDEN.read_bytes() if same_file else b"other"
+    args = SimpleNamespace(split=split, smoke=smoke)
+    assert runner._can_decide(args, raw, unlabelled) is expected
+
+
 def test_committed_claude_golden_is_the_public_set_fully_labelled() -> None:
     kit = _module("sentiment_kit")
     text = kit.CLAUDE_PUBLIC_SET.read_text()
@@ -556,6 +651,21 @@ def test_confidence_cuts_show_the_complaints_a_minimum_would_hide() -> None:
     assert half["kept"] == 1 and half["neg_found"] == 1 and half["neg_hidden"] == 1
 
 
+def test_confidence_cuts_do_not_count_other_classes_as_hidden_complaints() -> None:
+    # Right `pos`/`neu` answers and a `neg` that was missed: none is a hidden complaint.
+    rows = cs.confidence_cuts(["pos", "neu", "neg"], ["pos", "neu", "neu"], [0.4, 0.4, 0.4])
+    assert [r["neg_hidden"] for r in rows] == [0] * len(rows)
+
+
+def test_the_bars_are_the_ones_of_the_ticket() -> None:
+    assert (cs.MIN_PRECISION, cs.MIN_RECALL, cs.MIN_SUPPORT) == (0.80, 0.70, 8)
+    assert cs.RECALL_BARS == {"neg": 0.90}
+    # `pos` at precision 0.75 with full recall: reliable only if the bar is lowered.
+    gold = ["pos"] * 9 + ["neu"] * 13 + ["neg"] * 10
+    pred = ["pos"] * 12 + ["neu"] * 10 + ["neg"] * 10
+    assert cs.score(gold, pred).unreliable == ["pos"]
+
+
 def test_a_failed_batch_is_counted_and_the_run_goes_on(monkeypatch: pytest.MonkeyPatch) -> None:
     runner = _module("run_experiment")
     row = {"id": 1, "sentiment": "neg", "kind": "complaint", "needs_reply": True}
@@ -568,6 +678,48 @@ def test_a_failed_batch_is_counted_and_the_run_goes_on(monkeypatch: pytest.Monke
     assert run["missing"]["failed_batches"][0]["error"] == "ClaudeToolError"
     capped = runner._haiku_sentiment(["a"], "sk-test", "atender4a.1-conf", 1, 0.0)
     assert capped["missing"]["failed_batches"][0]["error"] == "cap"
+    assert capped["cost"]["failed_batches_usd_at_most"] == 0.0  # never sent
+
+
+def test_run_cost_adds_every_batch_and_the_prompt_is_identified(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner = _module("run_experiment")
+    row = {"id": 1, "sentiment": "pos", "kind": "praise", "needs_reply": False}
+    client = _Scripted(_response([row], 1500), _response([row], 1500))
+    monkeypatch.setattr("qualify_api.replies.triage.default_client", lambda _: client)
+    run = runner._haiku_sentiment(["a", "b"], "sk-test", "atender4a.1-conf", 1)
+    each = sum(
+        cost_breakdown(
+            "claude-haiku-5-5", input_tokens=100, output_tokens=50, cache_read_tokens=1500
+        ).values()
+    )
+    assert run["cost"]["usd"] == pytest.approx(2 * each, abs=1e-6) and each > 0
+    assert run["cost"]["usd_per_comment"] == pytest.approx(each, abs=1e-8)
+    assert run["cost"]["failed_batches_usd_at_most"] == 0.0
+    sent = client.calls[0]["system"][0]["text"]
+    assert run["provenance"]["prompt_sha256"] == hashlib.sha256(sent.encode()).hexdigest()
+
+
+def test_failed_batches_spend_the_cap_at_their_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _module("run_experiment")
+    broken = [_response([], 0) for _ in range(3)]
+    for response in broken:
+        response.content = []
+    client = _Scripted(*broken)
+    monkeypatch.setattr("qualify_api.replies.triage.default_client", lambda _: client)
+    args = (["a", "b", "c"], "sk-test", "atender4a.1-conf", 1)
+    # The output alone of three attempts: 3 x 4096 tokens at US$0.50 per million.
+    floor = 3 * 4096 * 0.50 / 1_000_000
+    run = runner._haiku_sentiment(*args, floor)
+    assert [f["error"] for f in run["missing"]["failed_batches"]] == [
+        "ClaudeToolError",
+        "cap",
+        "cap",
+    ]
+    assert len(client.calls) == 1
+    assert run["cost"]["usd"] == 0.0  # measured spend stays apart from the ceiling
+    assert run["cost"]["failed_batches_usd_at_most"] > floor
 
 
 def test_candidate_prompt_only_adds_the_guide_rules_and_stays_out_of_production() -> None:

@@ -2,8 +2,15 @@
 
 A candidate lives here while it is measured; the one that wins moves, word for word, to
 `qualify_api.replies.triage.TRIAGE_PROMPTS` together with its version name. The extra
-rules are those of `docs/guia-etiquetado-sentimiento.md` (S1, S3, S5, S6, S7) that the
-production prompt leaves out; no example is copied from the golden set.
+block has two sources:
+
+- rules of `docs/guia-etiquetado-sentimiento.md` (S1, S3, S5, S6, S7) that the production
+  prompt leaves out;
+- clarifications drawn from the errors of the first run on `dev`, which the guide does not
+  say: asking to be written to, clarifying a fact or asking how to get something is `neu`
+  when there is no annoyance, and lack of space is a concrete complaint.
+
+So `dev` scores of this prompt are optimistic; only `test` counts.
 """
 
 from __future__ import annotations

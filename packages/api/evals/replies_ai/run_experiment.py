@@ -310,6 +310,29 @@ SENTIMENT_DIR = Path.home() / "qualify-eval-data" / "sentiment"
 COMMENTS_PER_MONTH = 300
 
 
+def _failed_batch_ceiling_usd(triager: Any, batch: list[str]) -> float:
+    """The most a batch that raised can have billed. Its usage is unknown (the triager
+    keeps no stats for it), so: every byte of the request as one input token at the cache
+    write price, the whole `max_tokens` as output, and every attempt of the SDK."""
+    from anthropic import DEFAULT_MAX_RETRIES  # noqa: PLC0415
+
+    from qualify_api.claude_tools import cost_breakdown  # noqa: PLC0415
+    from qualify_api.replies import triage  # noqa: PLC0415
+
+    prompt = triager._prompt
+    tool = triage._triage_tool(with_confidence=prompt.with_confidence)
+    request = prompt.system + json.dumps(tool) + triage._user_message(batch)
+    parts = cost_breakdown(
+        triager.model_id,
+        input_tokens=0,
+        cache_creation_tokens=len(request.encode("utf-8")),
+        output_tokens=max(4096, 100 * len(batch)),
+    )
+    if not parts:  # a model with no price: refuse to guess, stop the run
+        return float("inf")
+    return sum(parts.values()) * (1 + DEFAULT_MAX_RETRIES)
+
+
 def _haiku_sentiment(
     texts: list[str],
     api_key: str,
@@ -319,7 +342,7 @@ def _haiku_sentiment(
 ) -> dict[str, Any]:
     """One call per batch, so a failed batch loses its own comments (counted, scored as
     unanswered) and not the whole run: `test` is only run once per prompt version. No batch
-    starts once `cap_usd` is spent."""
+    starts once `cap_usd` is spent; a failed batch counts towards it at its ceiling."""
     from candidate_prompts import CANDIDATE_PROMPTS  # noqa: PLC0415
 
     from qualify_api.evals.comment_sentiment import (  # noqa: PLC0415
@@ -340,9 +363,10 @@ def _haiku_sentiment(
     stats: list[Any] = []
     latencies: list[float] = []
     failed: list[dict[str, Any]] = []
+    failed_ceiling = 0.0
     for start in range(0, len(texts), batch_size):
         batch = texts[start : start + batch_size]
-        if sum(s.cost_usd for s in stats) >= cap_usd:
+        if sum(s.cost_usd for s in stats) + failed_ceiling >= cap_usd:
             failed.append({"from": start, "items": len(batch), "error": "cap"})
             predictions.extend([None] * len(batch))
             continue
@@ -350,6 +374,7 @@ def _haiku_sentiment(
             found = triager.triage(batch, attribution=Attribution.no_business("eval-triaje"))
         except Exception as exc:  # noqa: BLE001 — recorded in the report by class name
             failed.append({"from": start, "items": len(batch), "error": type(exc).__name__})
+            failed_ceiling += _failed_batch_ceiling_usd(triager, batch)
             found = [None] * len(batch)
         predictions.extend(found)
         stats.extend(triager.last_stats)
@@ -362,6 +387,7 @@ def _haiku_sentiment(
             "model_revision": next((s.model_revision for s in stats if s.model_revision), None),
             "effort": triager.config.effort,
             "prompt_version": triager.prompt_version,
+            "prompt_sha256": hashlib.sha256(triager._prompt.system.encode("utf-8")).hexdigest(),
             "batch_size": triager.batch_size,
         },
         "labels": [p.sentiment.value if p else None for p in predictions],
@@ -375,6 +401,8 @@ def _haiku_sentiment(
         },
         "cost": {
             "usd": round(cost, 6),
+            # Not in `usd`: what the failed batches may have billed at most.
+            "failed_batches_usd_at_most": round(failed_ceiling, 6),
             "usd_per_comment": round(per_comment, 8),
             "usd_per_client_month": round(per_comment * COMMENTS_PER_MONTH, 6),
             "comments_per_month": COMMENTS_PER_MONTH,
@@ -386,6 +414,18 @@ def _haiku_sentiment(
             [s.cache_read_tokens for s in stats], [s.cache_creation_tokens for s in stats]
         ),
     }
+
+
+def _can_decide(args: argparse.Namespace, raw: bytes, unlabelled: int) -> bool:
+    """`switch` is a verdict on the whole `test` split of the committed golden set. A dev
+    run, a smoke run, the synthetic set or any other file only gets the per-class report."""
+    committed = hashlib.sha256(PUBLIC_CLAUDE_GOLDEN.read_bytes()).digest()
+    return (
+        args.split == "test"
+        and not args.smoke
+        and unlabelled == 0
+        and hashlib.sha256(raw).digest() == committed
+    )
 
 
 def _sentiment_main(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
@@ -447,7 +487,10 @@ def _sentiment_main(args: argparse.Namespace, parser: argparse.ArgumentParser) -
     payload["runs"] = results
     if scored:
         haiku = score(gold, [runs["haiku"]["labels"][i] for i in scored])
-        payload["decision"] = decision(haiku, None)
+        verdict = decision(haiku, None)
+        if not _can_decide(args, raw, len(items) - len(labelled)):
+            verdict["switch"] = None
+        payload["decision"] = verdict
     payload["rows"] = [
         {
             "id": it.id,

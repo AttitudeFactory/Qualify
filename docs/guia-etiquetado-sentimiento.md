@@ -15,6 +15,8 @@ Son comentarios que la gente deja en publicaciones de Instagram y Facebook de pe
 3. **Desacuerdos:** los decide una tercera pasada, también a ciegas.
 4. **Se congela** el conjunto, con su sha256, antes de correr el modelo medido. Después no se cambia ninguna etiqueta.
 
+`just sentiment-kit build` entrega a cada pasada su hoja y un archivo con **solo las reglas S1–S8**: ni los resultados ni los huecos de esta página. Que cada pasada fue a ciegas lo declara quien la hizo; las hojas no lo prueban.
+
 Cada etiqueta lleva el nombre del modelo que la puso. Una etiqueta de Claude nunca se guarda con el nombre de una persona ni se presenta como humana.
 
 **Límite:** Claude mide a Claude. Los dos pueden compartir errores, así que el resultado es acuerdo con un Claude más fuerte, no verdad.
@@ -41,8 +43,10 @@ Cada etiqueta lleva el nombre del modelo que la puso. Una etiqueta de Claude nun
 
 Las tres pasadas del 2026-12-29 señalaron los mismos huecos. Las reglas no se cambiaron a mitad de la medición; conviene cerrarlos antes de la próxima.
 
-- **S1 y S4:** querer comprar sin entusiasmo («estoy interesada») quedó entre POS y NEU.
+- **S1 y S4:** decir que se quiere comprar, sin entusiasmo, quedó entre POS y NEU.
 - **S3 y S4:** una pregunta de precio con un emoji de amor y sin palabras de elogio.
-- **S6:** elogio con una queja que la propia persona perdona («esperé mucho, pero valió la pena»). Se etiquetó NEG.
+- **S6:** elogio con una queja que la propia persona perdona. Se etiquetó NEG.
 - **S1:** tono hacia algo que no es el negocio (un equipo, una ciudad, otra persona).
-- **S7:** animar a alguien solo con un «vamos».
+- **S7:** animar a alguien con una sola palabra, sin decir nada del negocio.
+
+Esta sección describe los casos sin copiar comentarios del conjunto. Algunos ejemplos de S1 y S4 son frases tan comunes (un agradecimiento, pedir el precio) que también aparecen en él; se dejaron porque son las reglas con las que se etiquetó.
