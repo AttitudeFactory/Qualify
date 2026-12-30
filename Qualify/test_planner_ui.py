@@ -764,7 +764,7 @@ def test_a_zone_pick_is_stored_as_chosen() -> None:
     state.choose_tz("America/Caracas")  # no longer anyone's default: a pick like any other
     assert state.view_tz == "America/Caracas"
     state.choose_tz("America/Bogota")  # the business's own: the load drops it
-    assert state.view_tz == "America/Bogota" and not state.other_zone_shown
+    assert state.view_tz == "America/Bogota" and state.filters_active_count == 0
 
 
 @pytest.mark.parametrize("own", ["America/Bogota", "America/Caracas", "America/Montevideo"])
