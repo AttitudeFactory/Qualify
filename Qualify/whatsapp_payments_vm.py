@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
 
+from qualify_shared import money
+
 MAX_NAME: Final = 20
 MAX_INSTRUCTIONS: Final = 900
 MAX_ACTIVE: Final = 10
@@ -136,27 +138,10 @@ SHORTCUTS: Final[tuple[tuple[str, str, str, bool, str], ...]] = (
 SHORTCUT_KEYS: Final = frozenset(k for k, *_ in SHORTCUTS)
 
 #: The currencies offered, by name; the four markets first. "" is not a Radix value.
-CURRENCIES: Final[tuple[tuple[str, str], ...]] = (
-    ("COP", "Pesos colombianos (COP)"),
-    ("VES", "Bolívares (VES)"),
-    ("USD", "Dólares (USD)"),
-    ("UYU", "Pesos uruguayos (UYU)"),
-    ("USDT", "USDT"),
-    ("EUR", "Euros (EUR)"),
+CURRENCIES: Final[tuple[tuple[str, str], ...]] = tuple(
+    (code, money.currency_name(code)) for code in ("COP", "VES", "USD", "UYU", "USDT", "EUR")
 )
 CURRENCY_CODES: Final = frozenset(code for code, _ in CURRENCIES)
-_IN_WORDS: Final = {
-    "VES": "En bolívares",
-    "COP": "En pesos",
-    "UYU": "En pesos",
-    "ARS": "En pesos",
-    "CLP": "En pesos",
-    "MXN": "En pesos",
-    "USD": "En dólares",
-    "USDT": "En USDT",
-    "EUR": "En euros",
-    "PEN": "En soles",
-}
 _MONTHS: Final = (
     "ene.",
     "feb.",
@@ -175,10 +160,8 @@ _MONTHS: Final = (
 
 def currency_words(code: str) -> str:
     """«En bolívares»; an unknown code as «En XYZ»; none → ""."""
-    clean = (code or "").strip().upper()
-    if not clean:
-        return ""
-    return _IN_WORDS.get(clean, f"En {clean}")
+    words = money.currency_words(code)
+    return f"En {words}" if words else ""
 
 
 def updated_label(iso: str) -> str:

@@ -19,7 +19,8 @@ Confirmed rules:
   of a trimmed block ends where the next one in its place starts, if it stays long enough;
 - one whose own block changed length keeps at least 1 s (or what it lasted, if less),
   starting earlier inside its block when it has to; a block shorter than that leaves it the
-  block's length. Moving or trimming another block never shifts it inside its own;
+  block's length. Moving or trimming another block never shifts it inside its own, unless
+  the end of the video would leave it less than that: then it starts just early enough;
 - two texts of one place that such a change leaves on top of each other: the earlier one
   ends where the later starts, if it stays long enough; else they are left so, named in
   `Edit.clashing_texts`, and `problems` says `texts_overlap`;
@@ -341,6 +342,10 @@ def _place(
         if end <= was[1] + _EPS:  # it ended inside its block: it stays inside
             finish = min(finish, now[1])
         finish = min(finish, total)
+    # the end of the video leaves it too little: it starts just early enough, in its block
+    keep = min(ctv.MIN_S, anchor.total - start if duration is None else duration)
+    if (finish is None or finish >= total - _EPS) and total - begin < keep - _EPS:
+        begin = max(total - keep, now[0])
     return _retimed(base, begin, finish)
 
 
@@ -349,29 +354,38 @@ def _given_over(text: VideoTextLayer, other: VideoTextLayer) -> bool:
     return text.end_s is None or other.start_s < text.end_s - _EPS
 
 
+def _pulled_back(item: MadeText, spans: Mapping[str, tuple[float, float]]) -> bool:
+    """Whether it starts earlier inside its block than its own seconds say."""
+    was = item.anchor.span
+    if was is None or item.base.start_s is None:
+        return False
+    return item.value.start_s - spans[item.block_id][0] < item.base.start_s - was[0] - _EPS
+
+
 def _cut_clashes(
     texts: Sequence[MadeText], spans: Mapping[str, tuple[float, float]], total: float
 ) -> tuple[MadeText, ...]:
-    """A text of a block whose length changed ends where the next text in its place
-    starts, when it keeps the least a text lasts; else `problems` says they clash. Only
-    for a clash the trim made: two texts given on top of each other are left so."""
+    """A text ends where the next one in its place starts, when its block's length changed
+    or that next one had to start earlier, and it keeps the least a text lasts; else
+    `problems` says they clash. Two texts given on top of each other are left so."""
     out = []
     for item in texts:
         was = item.anchor.span
         if was is not None:
             now = spans[item.block_id]
-            if abs((now[1] - now[0]) - (was[1] - was[0])) > _EPS:
-                value = item.value
-                end = total if value.end_s is None else value.end_s
-                later = [
-                    other.value.start_s
-                    for other in texts
-                    if other.value.place == value.place
-                    and value.start_s + _EPS < other.value.start_s < end - _EPS
-                    and not _given_over(item.base, other.base)
-                ]
-                if later and min(later) - value.start_s >= ctv.MIN_S - _EPS:
-                    item = replace(item, value=_retimed(item.base, value.start_s, min(later)))
+            resized = abs((now[1] - now[0]) - (was[1] - was[0])) > _EPS
+            value = item.value
+            end = total if value.end_s is None else value.end_s
+            later = [
+                other.value.start_s
+                for other in texts
+                if other.value.place == value.place
+                and value.start_s + _EPS < other.value.start_s < end - _EPS
+                and not _given_over(item.base, other.base)
+                and (resized or _pulled_back(other, spans))
+            ]
+            if later and min(later) - value.start_s >= ctv.MIN_S - _EPS:
+                item = replace(item, value=_retimed(item.base, value.start_s, min(later)))
         out.append(item)
     return tuple(out)
 

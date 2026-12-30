@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from .nav_url import back_url_script, conversation_href, push_url_script, thread_param, uuid_param
-from .ui.route_history import _POP_SCRIPT
+from .ui.route_history import _LEASE_SCRIPT, _POP_SCRIPT, visit_opening
 
 ACCOUNT, OTHER, THREAD = str(uuid4()), str(uuid4()), str(uuid4())
 
@@ -129,3 +129,17 @@ async def test_whatsapp_deep_link_cannot_read_another_tenants_thread(monkeypatch
     assert state.open_thread_id == ""
     assert not state.messages
     assert state.banner == module._THREAD_GONE
+
+
+@pytest.mark.parametrize(
+    ("mark", "opening"), [("null", ""), ("{dataset: {}}", ""), ("{dataset: {opening: '3'}}", "3")]
+)
+def test_a_visit_says_which_opening_was_on_screen(mark: str, opening: str) -> None:
+    lease = _node(f"""
+const window = {{location: {{href: 'http://x/chats/ajustes/whatsapp'}}}};
+const performance = {{timeOrigin: 1, now: () => 1}};
+const document = {{querySelector: s => s.endsWith('.q-route-pop') ? {{dataset: {{}}}} : {mark}}};
+console.log(JSON.stringify({_LEASE_SCRIPT}));
+""")
+    assert isinstance(lease, dict) and lease["visit"] and lease["href"]
+    assert visit_opening(lease) == opening

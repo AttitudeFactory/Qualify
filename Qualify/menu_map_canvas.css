@@ -14,6 +14,7 @@
 .qm-notes::-webkit-scrollbar-thumb{border-radius:4px;background:var(--gray-9)}
 /* Too narrow for the notes to go beside the buttons: in their own row, they take less from the map. */
 @container (max-width:680px){.qm-notes{height:36px}}
+.qm-spoken{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .qm-body{flex:1;min-height:0;display:flex;overflow:hidden;border:1px solid var(--q-map-lane-line);border-radius:16px;background:var(--gray-2)}
 .qm-canvas{position:relative;flex:1;min-width:0;overflow:hidden}
 
@@ -24,6 +25,7 @@
 .qm .react-flow__attribution a{color:var(--gray-11)}
 .qm .react-flow__node{cursor:pointer}
 .qm .react-flow__node:hover{z-index:5!important}
+.qm .react-flow__node.dragging{cursor:grabbing}
 .qm .react-flow__node:focus-visible{outline:none}
 
 /* The card */
@@ -64,6 +66,8 @@
 .qm .qm-port{width:var(--q-map-port);height:var(--q-map-port);min-width:0;min-height:0;border:2px solid var(--q-map-edge);border-radius:50%;background:var(--q-map-node-bg)}
 .qm .qm-port.react-flow__handle-left{left:-6px;top:21px;transform:none}
 .qm .qm-port.react-flow__handle-right{right:-6px;top:10px;transform:none}
+/* An entry has one, at the height of the ports in: React Flow measures it for the lines to moved steps. */
+.qm .qm-entry .qm-port.react-flow__handle-right{top:21px}
 .qm .qm-port.is-off{opacity:0}
 /* Top to bottom, every option leaves from the foot of the card. */
 .qm-row:has(.react-flow__handle-bottom){position:static}

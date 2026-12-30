@@ -1200,10 +1200,10 @@ def _toolbar() -> rx.Component:
             rx.vstack(
                 rx.heading(PlannerState.month_label, size="4", as_="h2"),
                 rx.text(PlannerState.week_label, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
-                # The zone moved into «Filtros»; when it is not the business's own,
-                # it stays in sight so nobody plans another city's hours unaware.
+                # The zone moved into «Filtros»; the city whose hours these are is always
+                # said here (nothing before the first load has named it).
                 rx.cond(
-                    PlannerState.other_zone_shown,
+                    PlannerState.tz_city_label,
                     rx.text("Horas de " + PlannerState.tz_city_label, size="1", color=T.TEXT_MUTED),
                 ),
                 spacing="0",

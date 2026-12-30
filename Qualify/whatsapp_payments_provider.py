@@ -31,6 +31,7 @@ from qualify_api.whatsapp.payments import (
     production_payment_method_service,
     qr_thumb_url,
 )
+from qualify_shared.money import format_price
 
 from . import inbox_provider
 from .catalog_provider import business_currency as _business_currency
@@ -70,17 +71,14 @@ def _service() -> PaymentMethodService:
 
 
 def example_amount(currency: str, amount: int = 18) -> str:
-    """«VES 18», «USD 18», «USDT 18» — exactly how the card the customer gets writes the
-    total (the menu's `format_money`: pesos and dollars never both read «$»; pure, no
-    conversion)."""
+    """«Bs. 18», «$18 USD», «18 USDT» — exactly how the card the customer gets writes the
+    total (`format_price`: pesos and dollars never both read «$»; pure, no conversion)."""
     from decimal import Decimal  # noqa: PLC0415
-
-    from qualify_api.whatsapp.menus.engine import format_money  # noqa: PLC0415
 
     code = (currency or "").strip().upper()
     if not code:
         return ""  # no currency: the caller falls back to `EXAMPLE_TOTAL`
-    return format_money(Decimal(amount), code)
+    return format_price(Decimal(amount), code)
 
 
 def instruction_gaps(text: str) -> tuple[str, ...]:

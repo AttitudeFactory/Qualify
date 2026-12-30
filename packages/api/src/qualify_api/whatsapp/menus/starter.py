@@ -34,6 +34,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
+from qualify_shared.money import CURRENCIES, clean_code
+
 from qualify_api.catalog.order import category_key
 from qualify_api.whatsapp.menus.schema import (
     MAX_BUTTONS,
@@ -255,14 +257,6 @@ PICKUP_CONFIRMED_MESSAGE: Final = (
 )
 
 
-#: How the «Formas de pago» answer names a currency (UX spec `ux-paso-de-pago.md` §6).
-CURRENCY_WORDS: Final[dict[str, str]] = {
-    "VES": "bolívares",
-    "COP": "pesos",
-    "UYU": "pesos",
-    "USD": "dólares",
-    "USDT": "USDT",
-}
 PAYMENT_LIST_CLOSING: Final = "Te pasamos los datos al terminar tu pedido."
 #: The same, when the customer picks a method right there (m-25389784).
 PAYMENT_DATA_CLOSING: Final = "Elige una opción y te pasamos los datos."
@@ -357,8 +351,8 @@ def payment_phrase(name: str, currency: str = "", pay_on_delivery: bool = False)
         if any(word in folded for word in _ON_DELIVERY_WORDS):
             return cleaned
         return f"{cleaned} al recibir"
-    word = CURRENCY_WORDS.get((currency or "").strip().upper())
-    return f"{cleaned} (en {word})" if word else cleaned
+    known = CURRENCIES.get(clean_code(currency))
+    return f"{cleaned} (en {known.short})" if known else cleaned
 
 
 def _join_es(items: Sequence[str]) -> str:

@@ -704,3 +704,53 @@ def test_a_saved_text_with_no_end_on_the_last_block_is_read_as_that_blocks() -> 
 
     assert reopened.texts[0].block_id == "block-2"
     assert _seconds(again, "text-1") == (1, 4)
+
+
+def _near_the_end_of_its_block(**media: Any) -> vm.MadeClip:
+    """Two blocks of 5 s; what `media` holds runs past the first one."""
+    return vm.load(
+        _brief(
+            (
+                SourceSegment(key=OWN, start_s=0, end_s=5),
+                SourceSegment(key=OWN, start_s=5, end_s=10),
+            ),
+            **media,
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "shown"),
+    [
+        (lambda clip: vm.remove_block(clip, "block-2"), (4, 5)),
+        (lambda clip: vm.move_block(clip, "block-1", 1), (9, 10)),
+    ],
+)
+def test_the_end_of_the_video_leaves_a_text_and_an_effect_a_second(
+    change: Any, shown: tuple[float, float]
+) -> None:
+    clip = _near_the_end_of_its_block(
+        text_layers=(VideoTextLayer(text="Ya", start_s=4.7, end_s=6.7),),
+        effects=(EffectUse(effect_id="humo_capa", version=1, start_s=4.7, end_s=6.7),),
+    )
+
+    edit = change(clip)
+
+    assert _seconds(edit.clip, "text-1") == shown
+    assert _seconds(edit.clip, "effect-1") == shown
+    assert (edit.shortened_texts, edit.shortened_effects) == (("text-1",), ("effect-1",))
+
+
+def test_the_text_before_one_that_starts_earlier_gives_way() -> None:
+    clip = _near_the_end_of_its_block(
+        text_layers=(
+            VideoTextLayer(text="a", start_s=2, end_s=4.5),
+            VideoTextLayer(text="b", start_s=4.7, end_s=6.7),
+        )
+    )
+
+    edit = vm.remove_block(clip, "block-2")
+
+    assert _seconds(edit.clip, "text-1") == (2, 4)
+    assert _seconds(edit.clip, "text-2") == (4, 5)
+    assert edit.clashing_texts == ()

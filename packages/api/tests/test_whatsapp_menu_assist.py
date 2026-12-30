@@ -188,7 +188,7 @@ def test_a_number_after_a_pick_sets_its_quantity_and_says_so() -> None:
     assert buttons.body == "Listo, ahora tienes 2 x Shawarma de pollo en tu pedido."
     assert result.state.node_id == "agregado"
     summary = step(MENU, result.state, Inbound.button_reply("ver_pedido"))
-    assert "2 x Shawarma de pollo — USD 14" in _bodies(summary.actions)
+    assert "2 x Shawarma de pollo — $14\u00a0USD" in _bodies(summary.actions)
 
 
 def test_a_quantity_out_of_range_changes_nothing() -> None:

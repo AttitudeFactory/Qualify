@@ -40,8 +40,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+import time
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any, Protocol
 from uuid import UUID
@@ -63,6 +64,7 @@ from qualify_api.whatsapp.client import (
     WhatsAppApiError,
 )
 from qualify_api.whatsapp.menus import (
+    InvalidStepPositions,
     MenuIsAnswering,
     MenuNotFound,
     MenuRecord,
@@ -70,6 +72,7 @@ from qualify_api.whatsapp.menus import (
     MenuVersionNotFound,
     MenuVersionRecord,
     PostgresMenuRepository,
+    StepPositions,
 )
 from qualify_api.whatsapp.menus.automation import to_conversational_automation
 from qualify_api.whatsapp.menus.engine import CatalogItem
@@ -109,6 +112,7 @@ from qualify_shared.db.session import tenant_session
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
+from .menu_map_vm import menu_map_mode
 from .whatsapp_menu_vm import (
     MenuCardInput,
     MenuSummaryVM,
@@ -428,11 +432,26 @@ class MenuDetail:
     #: afterwards may already hold somebody else's on top.
     saved_id: str = ""
     saved_version: int = 0
+    #: Where a person put each step on the map (m-25434838): of the menu, not of a version.
+    positions: StepPositions = field(default_factory=dict)
+    read_at: float = 0.0  # just before the read: a move stored since is newer than `positions`
+
+
+def _positions(repo: MenuRepository, tenant_id: UUID, menu_id: UUID) -> StepPositions:
+    """Without them the map opens in its automatic order: never a reason not to open the menu."""
+    if menu_map_mode() == "off":
+        return {}
+    try:
+        return repo.step_positions(tenant_id=tenant_id, menu_id=menu_id)
+    except SQLAlchemyError as exc:
+        logger.error("whatsapp menu step positions unread: %s", type(exc).__name__)
+        return {}
 
 
 def menu_detail(
     tenant_id: UUID, scope: NumberScope, menu_id: UUID, *, repo: MenuRepository | None = None
 ) -> MenuDetail:
+    read_at = time.time()
     repo = repo or default_repository()
     menu = _owned_menu(repo, tenant_id, scope, menu_id)
     versions = repo.list_versions(tenant_id=tenant_id, menu_id=menu_id)
@@ -443,7 +462,49 @@ def menu_detail(
         latest=latest,
         payloads={str(v.id): v.definition.model_dump(mode="json") for v in versions},
         card=_card_input(menu, versions),
+        positions=_positions(repo, tenant_id, menu_id),
+        read_at=read_at,
     )
+
+
+def save_step_positions(
+    tenant_id: UUID,
+    scope: NumberScope,
+    menu_id: UUID,
+    positions: Mapping[str, tuple[int, int]],
+    step_ids: Collection[str],
+    *,
+    repo: MenuRepository | None = None,
+) -> StepPositions:
+    """Remember where these steps were left on the map; nothing of the menu changes."""
+    repo = repo or default_repository()
+    _owned_menu(repo, tenant_id, scope, menu_id)
+    return repo.save_step_positions(
+        tenant_id=tenant_id, menu_id=menu_id, positions=positions, step_ids=step_ids
+    )
+
+
+def restore_step_positions(
+    tenant_id: UUID,
+    scope: NumberScope,
+    menu_id: UUID,
+    positions: Mapping[str, tuple[int, int]],
+    *,
+    repo: MenuRepository | None = None,
+) -> StepPositions:
+    """Its «Deshacer»: every position of the menu once those not placed since are back."""
+    repo = repo or default_repository()
+    _owned_menu(repo, tenant_id, scope, menu_id)
+    return repo.restore_step_positions(tenant_id=tenant_id, menu_id=menu_id, positions=positions)
+
+
+def clear_step_positions(
+    tenant_id: UUID, scope: NumberScope, menu_id: UUID, *, repo: MenuRepository | None = None
+) -> StepPositions:
+    """«Ordenar automáticamente»: the positions it forgot, for «Deshacer»."""
+    repo = repo or default_repository()
+    _owned_menu(repo, tenant_id, scope, menu_id)
+    return repo.clear_step_positions(tenant_id=tenant_id, menu_id=menu_id)
 
 
 def create_menu(
@@ -858,6 +919,7 @@ __all__ = [
     "ImportProposal",
     "ImportSource",
     "ImportUnavailable",
+    "InvalidStepPositions",
     "NothingFound",
     "SourceUnsupported",
     "add_catalog_products",
@@ -871,6 +933,7 @@ __all__ = [
     "NumberScope",
     "PublishOutcome",
     "automation_for",
+    "clear_step_positions",
     "create_menu",
     "default_repository",
     "menu_detail",
@@ -879,6 +942,8 @@ __all__ = [
     "preview_catalog",
     "propose_whole_menu",
     "publish_version",
+    "restore_step_positions",
+    "save_step_positions",
     "save_version",
     "set_paused",
     "starter_facts",

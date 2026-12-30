@@ -281,6 +281,7 @@ Reglas: el receptor no interpreta el cuerpo (un sobre que no es de WhatsApp es d
 |---|---|---|
 | `whatsapp_phone_numbers` | `(tenant_id, phone_number_id)` | waba_id, display_name, name_status, quality_rating, messaging_limit_tier, automation_config (jsonb), FK compuesta a `social_connections` (R2) |
 | `whatsapp_menus` + `whatsapp_menu_versions` | `(tenant_id, phone_number_id, name)` | definición jsonb validada por Pydantic; `published_version_id` |
+| `whatsapp_menu_step_positions` (`0218`, m-25434838) | `(menu_id, step_id)` | dónde puso el dueño cada paso del mapa (`x`, `y`); por menú, no por versión; se borra con el menú; el proceso que responde a clientes no tiene permiso para leerla |
 | `whatsapp_thread_state` | `thread_id` | nodo actual, `automation_paused_at`, `menu_version_id` |
 | `whatsapp_templates` | `(waba_id, name, language)` | categoría, estado, calidad, componentes jsonb, `meta_template_id` |
 | `whatsapp_opt_ins` | `(tenant_id, brand_id, phone_e164)` | source, proof, revoked_at |
