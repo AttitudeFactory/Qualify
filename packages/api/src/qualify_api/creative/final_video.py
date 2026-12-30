@@ -222,12 +222,12 @@ class FinalVideo:
     @property
     def creating_parts(self) -> tuple[int, ...]:
         """The parts being made (`drafting`): no vista previa yet."""
-        return tuple(p.index for p in self.parts if p.creating)
+        return tuple(p.shown for p in self.parts if p.creating)
 
     @property
     def unmade_parts(self) -> tuple[int, ...]:
         """The parts of the plan never created: «Crear la parte 6» makes them."""
-        return tuple(p.index for p in self.parts if p.unmade)
+        return tuple(p.shown for p in self.parts if p.unmade)
 
     @property
     def changeable_parts(self) -> tuple[PartCondition, ...]:
@@ -240,7 +240,7 @@ class FinalVideo:
     @property
     def approved_parts(self) -> tuple[int, ...]:
         """The parts approved before, whose seconds approving does not charge again."""
-        return tuple(p.index for p in self.parts if p.approved)
+        return tuple(p.shown for p in self.parts if p.approved)
 
 
 # ---------------------------------------------------------------------------
@@ -300,7 +300,10 @@ def _has_preview(part: PartPreview, tenant_id: UUID, now: float) -> bool:
 
 
 def part_conditions(
-    snapshot: PartsToJoin, tenant_id: UUID, now: float
+    snapshot: PartsToJoin,
+    tenant_id: UUID,
+    now: float,
+    charged_again: frozenset[UUID] = frozenset(),
 ) -> tuple[PartCondition, ...]:
     """Every planned part's condition, in plan order (a part not made yet has no
     draft). m-24985192: a part the owner removed is not listed, and the others are
@@ -339,7 +342,7 @@ def part_conditions(
                 number=number,
                 creating=part.status == DRAFTING and not part.purged,
                 poster_key=_poster(part),
-                approved=part.status == APPROVED,
+                approved=part.status == APPROVED and part.draft_id not in charged_again,
             )
         )
     return tuple(out)
@@ -439,9 +442,11 @@ def final_video_from(
     video_use: VideoUse | None = None,
     recreate_use: PreviewUse | None = None,
     purged: bool = False,
+    charged_again: frozenset[UUID] = frozenset(),
 ) -> FinalVideo:
-    """«Tu video completo» from what was read. Pure."""
-    parts = part_conditions(snapshot, tenant_id, now)
+    """«Tu video completo» from what was read. Pure. `charged_again`: parts approved before
+    whose seconds approving charges once more (m-25434896): not said as free."""
+    parts = part_conditions(snapshot, tenant_id, now, charged_again)
     state = join_state(snapshot, tenant_id, run, now, purged=purged)
     if state in (JoinState.JOINING, JoinState.REJOINING, JoinState.FAILED) and any(
         p.needs_redo for p in parts
@@ -589,9 +594,16 @@ class FinalVideoReader:
         if found is not None:
             video_use = video_use_from(*found)
         expired = [p.draft_id for p in snapshot.parts if part_expired(p, now) and not p.purged]
+        owed = getattr(self._content, "parts_owed_again", None)
+        charged_again = (
+            owed(tenant_id=tenant_id, parent_id=parent_id)
+            if callable(owed) and any(p.status == APPROVED for p in snapshot.parts)
+            else frozenset()
+        )
         return final_video_from(
             snapshot,
             tenant_id,
+            charged_again=charged_again,
             now=now,
             run=run,
             plan_seconds=[  # m-24985192: a removed part adds no seconds

@@ -7541,11 +7541,11 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         )
 
     @rx.var
-    def lost_final_note(self) -> str:
-        """m-25419928: the server's words for a paid final of the piece that was lost
-        ("" = none): what a video by parts' page says above its card."""
+    def no_final_note(self) -> str:
+        """m-25419928, m-25434896: the server's words for a video that will never have its
+        final ("" = none): what a video by parts' page says above its card."""
         video = self.draft.video_draft if self.draft is not None else None
-        return video.note if video is not None and video.lost else ""
+        return video.note if video is not None and video.no_final else ""
 
     @rx.var
     def clip_notes_line(self) -> str:
@@ -12787,32 +12787,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         """One video block's strip, computed once: its cells (`timeline_vm.strip_cells`:
         the tiles of the stretch it uses, at its speed) and its row's style
         (`strip_style`); None without a strip or without a cell to draw."""
-        if item.get("kind") != "video":
-            return None
-        strip = self._clip_strip_of(str(item.get("key") or ""))
-        if not strip:
-            return None
-        try:
-            cells = timeline_vm.strip_cells(
-                float(item["src_start"]),  # type: ignore[arg-type]
-                float(item["src_end"]),  # type: ignore[arg-type]
-                timeline_vm.speed_of(dict(item)),
-                frames=int(strip["frames"]),
-                columns=int(strip["columns"]),
-                rows=int(strip["rows"]),
-                interval_s=float(strip.get("interval_s") or 1),
-                offset_s=float(strip.get("offset_s", 0.5)),
-            )
-            style = timeline_vm.strip_style(
-                str(strip["url"]),
-                columns=int(strip["columns"]),
-                rows=int(strip["rows"]),
-                tile_width=int(strip["tile_width"]),
-                tile_height=int(strip["tile_height"]),
-            )
-        except (KeyError, TypeError, ValueError):
-            return None
-        return (cells, style) if cells and style["strip"] else None
+        return timeline_vm.strip_draw(item, self._clip_strip_of(str(item.get("key") or "")))
 
     @rx.var
     def clip_tl_frames(self) -> dict[str, list[dict[str, str]]]:
@@ -12985,16 +12960,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         seconds of the video (`trim_bounds`: inside its material, never under the least a
         piece takes, never over A9's minute) and their exact values, for
         `assets/timeline-drag.js` too."""
-        start, end, speed = float(piece[0]), float(piece[1]), float(piece[2])
-        fields = {"handles": "1"}
-        for edge, now in (("start", start), ("end", end)):
-            low, high = clip_editor_vm.trim_bounds(
-                edge=edge, start=start, end=end, length=self.clip_source_seconds, speed=speed
-            )
-            fields[f"{edge}_now"] = f"{round(now, 2):g}"
-            fields[f"{edge}_min"] = f"{low:g}"
-            fields[f"{edge}_max"] = f"{high:g}"
-        return fields
+        return clip_editor_vm.handle_fields(piece, self.clip_source_seconds)
 
     @rx.var
     def clip_tl_media_rows(self) -> list[dict[str, str]]:

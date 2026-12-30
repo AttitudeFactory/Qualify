@@ -1262,6 +1262,11 @@ e2e *ARGS:
 e2e-galeria *ARGS:
     uv run --no-sync --with pytest-playwright pytest tests/e2e/test_galeria_to_por_aprobar.py -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
 
+# m-25389196: «Editar video» of a made Clip, at 375 px and on a computer. Its switches change
+# other screens, so `just e2e` skips it. Fake bucket, no paid call, no render service.
+e2e-editar-video *ARGS:
+    QUALIFY_CLIP_EDITOR=on QUALIFY_CREATIVE_DISPATCHER=queue QUALIFY_CLIP_BLOCK_TRANSITIONS=on uv run --no-sync --with pytest-playwright pytest tests/e2e/test_edit_made_clip.py -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
+
 # m-25042546 (ADR 52 §2.9): load ONE brand's existing style as its first `ported` version.
 # Dry run unless --apply --confirm-target … --confirm-business … (both as the dry run prints them).
 #   just brand-style-load --tenant <uuid> --brand <uuid> --folder <dir> --source "…" --loaded-by "…"
