@@ -415,10 +415,10 @@ def test_order_ready_text_names_an_unlinked_cart_line_by_its_code() -> None:
         [
             ORDER_READY_HEADLINE,
             "",
-            "2 x Shawarma mixto — USD 60",
-            "1 x Producto (código ABC123) — USD 5",
+            "2 x Shawarma mixto — $60\u00a0USD",
+            "1 x Producto (código ABC123) — $5\u00a0USD",
             "",
-            "Total: USD 65",
+            "Total: $65\u00a0USD",
             "Gracias por tu pedido.",
         ]
     )
@@ -431,8 +431,8 @@ def test_order_ready_text_of_a_menu_order_is_unchanged() -> None:
         currency="COP",
     )
     assert order_ready_text(order) == (
-        "¡Tu pedido está listo!\n\n2 x Hamburguesa — COP 30.000\n\n"
-        "Total: COP 30.000\nGracias por tu pedido."
+        "¡Tu pedido está listo!\n\n2 x Hamburguesa — $30.000\u00a0COP\n\n"
+        "Total: $30.000\u00a0COP\nGracias por tu pedido."
     )
 
 
@@ -440,7 +440,7 @@ def test_order_ready_text_with_mixed_currencies_totals_each() -> None:
     context: dict[str, Any] = {}
     _cart(context, "w", _item("a", 1, 15000, "COP"), _item("b", 2, 5, "USD"))
     text = order_ready_text(read_order(context))  # type: ignore[arg-type]
-    assert "Total: COP 15.000 + USD 10" in text
+    assert "Total: $15.000\u00a0COP + $10\u00a0USD" in text
 
 
 # --- readers: metrics and the chats list -----------------------------------------------
@@ -587,14 +587,14 @@ def test_readers_never_raise_on_absurd_stored_values() -> None:
     ]
     assert order.total == Decimal("0") and order.totals_by_currency == {}
     text = order_ready_text(order)
-    assert "1 x Gigante" in text and "2 x Normal — USD 10" in text
+    assert "1 x Gigante" in text and "2 x Normal — $10\u00a0USD" in text
 
 
-def test_format_money_writes_an_unroundable_amount_as_is() -> None:
-    from qualify_api.whatsapp.menus.engine import format_money
+def test_format_price_writes_an_unroundable_amount_as_is() -> None:
+    from qualify_shared.money import format_price
 
-    assert format_money(Decimal("1E+30"), "USD") == "USD 1E+30"
-    assert format_money(Decimal("12500"), "COP") == "COP 12.500"
+    assert format_price(Decimal("1E+30"), "USD") == "$1E+30\u00a0USD"
+    assert format_price(Decimal("12500"), "COP") == "$12.500\u00a0COP"
 
 
 def test_cart_needs_repair_only_for_a_new_readable_cart() -> None:

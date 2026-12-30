@@ -122,6 +122,7 @@ from qualify_api.whatsapp.attachments import (
     product_text,
 )
 from qualify_shared.db.session import tenant_session
+from qualify_shared.money import currency_words
 from qualify_shared.objects.keys import media_key
 from sqlalchemy import func, select
 
@@ -789,7 +790,6 @@ class ConversationsGateway:
     ) -> list[PaymentPick]:
         """The business's active methods, by position — WhatsApp's own list and card
         shape (`whatsapp.attachments.PaymentPick`), the QR shown through `/r2media`."""
-        from qualify_api.whatsapp.menus.engine import currency_words  # noqa: PLC0415
 
         return [
             PaymentPick(

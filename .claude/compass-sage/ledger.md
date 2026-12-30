@@ -626,3 +626,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-29 | revisor | review-agent | m-25445053 | success | model=opus; design=none; escalated=no; found a toolbar test that also passed on the old code |
 | 2026-12-29 | ux-designer | qualify-ux | m-25445053 | success | model=opus; design=none; escalated=no; two suggestions left pending |
 | 2026-12-30 | programador | qualify-dev-env | m-25389196 recovery and order tests | success | model=sonnet; design=none; escalated=no; the recovery test passed without a claimable job, now mutation-checked; each winner of save vs approve has a fixed order |
+| 2026-12-30 | lector | — | m-25418785 currency inventory | success | model=haiku; design=none; escalated=no; about a dozen formatters and several copied currency tables |
+| 2026-12-30 | programador | qualify-dev-env, qualify-copy-es | m-25418785 | success | model=sonnet; design=none; escalated=no; one currency module for the chats, plus the review fixes |
+| 2026-12-30 | revisor | review-agent | m-25418785 | success | model=opus; design=none; escalated=no; the widened price regex leaked the second of two prices; fixed and re-checked on a million strings |
+| 2026-12-30 | ux-designer | qualify-ux | m-25418785 | success | model=opus; design=none; escalated=no; amount and code split across lines at 360 px; used another session's test app by mistake for 2-3 minutes |

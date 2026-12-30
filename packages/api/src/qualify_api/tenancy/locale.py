@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
+from qualify_shared.money import CURRENCIES
 
 from qualify_api.tenancy.models import Tenant
 
@@ -75,10 +76,7 @@ def _currency_list(country: CountryLocale) -> str:
 
 
 CURRENCY_NAMES: dict[str, str] = {
-    "COP": "pesos colombianos",
-    "USD": "dólares",
-    "VES": "bolívares",
-    "UYU": "pesos uruguayos",
+    code: CURRENCIES[code].many for code in ("COP", "USD", "VES", "UYU")
 }
 
 
