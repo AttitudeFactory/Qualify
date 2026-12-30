@@ -210,10 +210,13 @@ def test_whatsapp_gets_day_separators_and_clock_only_bubbles() -> None:
 
 
 def test_order_strip_label_reads_items_total_and_what_the_channel_adds() -> None:
-    assert order_strip_label("1 producto", "COP 9.000") == "Pedido · 1 producto · COP 9.000"
     assert (
-        order_strip_label("2 productos", "COP 20.000", "Forma de pago: quiere otra")
-        == "Pedido · 2 productos · COP 20.000 · Forma de pago: quiere otra"
+        order_strip_label("1 producto", "$9.000\u00a0COP")
+        == "Pedido · 1 producto · $9.000\u00a0COP"
+    )
+    assert (
+        order_strip_label("2 productos", "$20.000\u00a0COP", "Forma de pago: quiere otra")
+        == "Pedido · 2 productos · $20.000\u00a0COP · Forma de pago: quiere otra"
     )
 
 
@@ -247,9 +250,11 @@ def test_the_strip_names_the_payment_only_when_the_header_does_not(
     assert payment.label == header
     assert strip_payment_part(payment) == strip
     state = WhatsAppChatsState()
-    state.order = OrderCardVM(present=True, items_label="2 productos", total_label="COP 20.000")
+    state.order = OrderCardVM(
+        present=True, items_label="2 productos", total_label="$20.000\u00a0COP"
+    )
     state.payment = payment
-    expected = "Pedido · 2 productos · COP 20.000" + (f" · {strip}" if strip else "")
+    expected = "Pedido · 2 productos · $20.000\u00a0COP" + (f" · {strip}" if strip else "")
     assert state.order_strip_label == expected
 
 
@@ -700,3 +705,28 @@ def test_the_closed_drawer_is_neither_focusable_nor_read() -> None:
     assert "visibility: hidden;" in closed and "visibility 0s linear var(--q-dur)" in closed
     opened = _rule(css, "  .q-sidebar.q-mobile-open {")
     assert "visibility: visible;" in opened and "visibility 0s;" in opened
+
+
+# --- the date stays at the top while scrolling -----------------------------------------------
+
+
+@pytest.mark.parametrize("page", [whatsapp_tab_chats, conversations_page])
+def test_the_day_separator_is_a_child_of_the_threads_column(page) -> None:  # noqa: ANN001
+    """A sticky row stays only while its parent is on screen: the separator is a sibling of
+    the message's box, never inside it. The message id keys the pair, and the box is its
+    last child (the newest one is what plays the entrance)."""
+    entry = page._message(page.S.messages[0])
+    assert entry.tag == "Fragment" and "message_id" in str(entry.key)
+    separator, message = entry.children
+    assert "q-chat-day" in str(separator) and "q-chat-msg" not in str(separator)
+    assert "q-chat-msg" in str(message) and "q-chat-day" not in str(message)
+
+
+def test_the_stuck_date_is_solid_and_lets_taps_through() -> None:
+    css = _rules(_CSS, "/* Day separators between messages")
+    row = _rule(css, ".q-chat-scroll .q-chat-day {")
+    for line in ("position: sticky;", "top: 0;", "pointer-events: none;"):
+        assert line in row, line
+    pill = _rule(css, ".q-conv-day {")
+    # a later day covers the earlier one, stuck under it: as wide as any date, and opaque
+    assert "min-width:" in pill and "var(--color-panel-solid)" in pill

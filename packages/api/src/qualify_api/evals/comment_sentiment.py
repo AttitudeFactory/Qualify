@@ -1,27 +1,31 @@
-"""Measuring comment SENTIMENT on real comments before Claude Haiku replaces robertuito
-(m-24854495, founder decision 2026-10-25, option C). Pure and offline: the live run is
+"""Measuring comment SENTIMENT on real comments before Claude Haiku labels them in
+production (m-24854495, founder decision 2026-10-25, option C). Pure and offline: the live run is
 `packages/api/evals/replies_ai/run_experiment.py --sentiment`, the labelling kit is
 `packages/api/evals/replies_ai/sentiment_kit.py`, the rules the labellers follow are in
 `docs/guia-etiquetado-sentimiento.md`.
 
 Gates (the ticket's acceptance criteria):
 
-1. **The labels** — two people label blind; Cohen's κ on sentiment ≥ `MIN_KAPPA` over at
-   least `MIN_DOUBLE_LABELED` overlapping comments, or nothing below counts.
+1. **The labels** — two annotators label blind (since 2026-12-29, two different Claude
+   models stronger than Haiku: founder decision; the labels are then `claude`-sourced and
+   the scores measure agreement with a stronger Claude, not with people);
+   Cohen's κ on sentiment ≥ `MIN_KAPPA` over at least `MIN_DOUBLE_LABELED` overlapping
+   comments, or nothing below counts.
 2. **Each class** (`pos`, `neu`, `neg`) on the frozen `test` split: precision ≥ 0.80,
    recall ≥ 0.70, support ≥ 8; `neg` recall ≥ 0.90. A class below its bar is reported
    «no fiable» by name, never averaged away.
-3. **Against the baseline:** Haiku's macro-F1 ≥ robertuito's on the same items.
+3. **Against a baseline, when there is one.** robertuito was retired (m-24854498), so this
+   gate does not apply any more: `decision(candidate, None)` rests on gate 2 alone.
 
-Also reported, not gated: the confusion matrix, slices (sarcasm, emoji-only, country,
-public vs real), calibration of the model's confidence, cost and p50/p95 latency per
-batch, and whether the prompt cache was read.
+Also reported, not gated: Wilson and bootstrap 95 % intervals, the confusion
+matrix, slices (sarcasm, emoji-only, country, public vs real), calibration of the model's
+confidence, cost and p50/p95 latency per batch, and whether the prompt cache was read.
 
 Golden JSONL, one comment per line (`#` and blank lines ignored):
 
     {"id": "real-3f2a9c01d4", "text": "...", "sentiment": "neg", "split": "test",
      "source": "real:bianki", "country": "VE", "sarcasm": true,
-     "labelers": {"raul": "neg", "yesika": "neg"}}
+     "labelers": {"claude-opus-5-6": "neg", "claude-sonnet-5-6": "neg"}}
 
 `sentiment` empty / missing = not labelled yet (the item is skipped by the scorer and
 counted). Only the text is ever stored: mentions masked as `@usuario`, phone numbers and
@@ -128,7 +132,10 @@ class SentimentItem:
 
     @property
     def origin(self) -> str:
-        """`real` (a tenant's comment) or `public` (the 408 of the intent set)."""
+        """`real` (a tenant's comment), `synthetic` (written for a stress set) or `public`
+        (the 408 of the intent set)."""
+        if self.source.startswith("synthetic"):
+            return "synthetic"
         return "real" if self.source.startswith("real") else "public"
 
     @property
@@ -327,6 +334,79 @@ def sliced_scores(
     return report
 
 
+def wilson(successes: int, total: int, z: float = 1.959964) -> tuple[float, float] | None:
+    """The 95 % Wilson interval of a proportion; None when there is nothing to divide."""
+    if total <= 0:
+        return None
+    p = successes / total
+    denominator = 1 + z * z / total
+    centre = (p + z * z / (2 * total)) / denominator
+    half = z * math.sqrt(p * (1 - p) / total + z * z / (4 * total * total)) / denominator
+    return round(max(0.0, centre - half), 4), round(min(1.0, centre + half), 4)
+
+
+def intervals(
+    gold: Sequence[str], predicted: Sequence[str | None], *, draws: int = 2000, seed: int = 24854495
+) -> dict[str, Any]:
+    """95 % uncertainty: Wilson per class precision/recall and accuracy, percentile
+    bootstrap over comments for macro-F1. Sampling noise only: it says nothing about
+    labels that are wrong."""
+    scores = score(gold, predicted)
+    hits = sum(c.true_positives for c in scores.per_class.values())
+    rng = random.Random(seed)
+    size = len(gold)
+    macro: list[float] = []
+    for _ in range(draws if size else 0):
+        picked = [rng.randrange(size) for _ in range(size)]
+        macro.append(score([gold[i] for i in picked], [predicted[i] for i in picked]).macro_f1)
+    return {
+        "accuracy": wilson(hits, size),
+        "per_class": {
+            label: {
+                "precision": wilson(c.true_positives, c.predicted),
+                "recall": wilson(c.true_positives, c.support),
+            }
+            for label, c in scores.per_class.items()
+        },
+        "macro_f1": (
+            [round(percentile(macro, 2.5) or 0.0, 4), round(percentile(macro, 97.5) or 0.0, 4)]
+            if macro
+            else None
+        ),
+    }
+
+
+def confidence_cuts(
+    gold: Sequence[str],
+    predicted: Sequence[str | None],
+    confidence: Sequence[float | None],
+    cuts: Sequence[float] = (0.0, 0.5, 0.6, 0.7, 0.8, 0.9),
+) -> list[dict[str, Any]]:
+    """What a minimum confidence would buy: how many answers stay, how right they are, and
+    how many TRUE `neg` would be hidden by it (the expensive side of a cut)."""
+    rows: list[dict[str, Any]] = []
+    answered = [
+        (g, p, c)
+        for g, p, c in zip(gold, predicted, confidence, strict=True)
+        if p is not None and c is not None
+    ]
+    for cut in cuts:
+        kept = [(g, p) for g, p, c in answered if c >= cut]
+        rows.append(
+            {
+                "min_confidence": cut,
+                "kept": len(kept),
+                "coverage": round(len(kept) / len(gold), 4) if gold else None,
+                "accuracy": (
+                    round(sum(1 for g, p in kept if g == p) / len(kept), 4) if kept else None
+                ),
+                "neg_found": sum(1 for g, p in kept if g == p == "neg"),
+                "neg_hidden": sum(1 for g, p, c in answered if g == p == "neg" and c < cut),
+            }
+        )
+    return rows
+
+
 def calibration(
     gold: Sequence[str], predicted: Sequence[str | None], confidence: Sequence[float | None]
 ) -> dict[str, Any]:
@@ -398,8 +478,17 @@ def cache_report(cache_reads: Sequence[int], cache_writes: Sequence[int]) -> dic
     }
 
 
+#: sha256 of `eval_data/sentiment_golden_v1.public.claude.jsonl`, the frozen labelled set. The
+#: runner gives a `switch` verdict on this exact file only; also in the SENT-HAIKU-001 log entry.
+PUBLIC_CLAUDE_GOLDEN_SHA256: Final = (
+    "7afcee5a2b5a9ee43db59e011aabb765ce00184bf14ad661940a9e4cf2041cca"
+)
+
+
 def decision(candidate: SentimentScores, baseline: SentimentScores | None) -> dict[str, Any]:
-    """The ticket's switch rule: every class reliable AND candidate macro-F1 ≥ baseline's."""
+    """The ticket's switch rule: every class reliable AND, when a baseline exists, candidate
+    macro-F1 ≥ the baseline's. Without one (robertuito is retired, m-24854498) that second
+    condition is reported as None and does not count."""
     beats = None if baseline is None else candidate.macro_f1 >= baseline.macro_f1
     return {
         "all_classes_reliable": not candidate.unreliable,
@@ -407,7 +496,7 @@ def decision(candidate: SentimentScores, baseline: SentimentScores | None) -> di
         "candidate_macro_f1": round(candidate.macro_f1, 4),
         "baseline_macro_f1": None if baseline is None else round(baseline.macro_f1, 4),
         "macro_f1_at_least_baseline": beats,
-        "switch": (not candidate.unreliable) and bool(beats),
+        "switch": (not candidate.unreliable) and beats is not False,
     }
 
 
@@ -564,10 +653,13 @@ def merge_labels(
     master: Sequence[SentimentItem],
     sheets: Mapping[str, Mapping[str, SheetRow]],
     adjudicated: Mapping[str, str] | None = None,
+    *,
+    adjudicator: str = "",
 ) -> MergeResult:
-    """Fold the people's sheets into the master set. A single label is the label; two
+    """Fold the annotators' sheets into the master set. A single label is the label; two
     that agree are the label; two that disagree stay EMPTY until `adjudicated` (a third
-    person) decides — never resolved by majority of one or by the model. Sarcasm is
+    blind pass) decides — never by the model under test. `adjudicator` names that third
+    pass in the item's `labelers`; κ only ever uses the first two. Sarcasm is
     marked if any labeller marked it."""
     adjudicated = adjudicated or {}
     names = sorted(sheets)
@@ -607,6 +699,9 @@ def merge_labels(
                     "decision": adjudicated.get(it.id, ""),
                 }
             )
+        named = dict(labels)
+        if adjudicator and it.id in adjudicated and final:
+            named[adjudicator] = final
         merged.append(
             SentimentItem(
                 id=it.id,
@@ -616,7 +711,7 @@ def merge_labels(
                 country=it.country,
                 sentiment=final,
                 sarcasm=it.sarcasm or any(row.sarcasm for row in given.values()),
-                labelers=labels,
+                labelers=named,
             )
         )
     kappa = cohen_kappa(pairs_a, pairs_b) if pairs_a else None
@@ -650,7 +745,9 @@ __all__ = [
     "assign_split",
     "cache_report",
     "calibration",
+    "confidence_cuts",
     "decision",
+    "intervals",
     "is_emoji_only",
     "item_id",
     "latency_report",
@@ -664,5 +761,6 @@ __all__ = [
     "sliced_scores",
     "slices",
     "support_by_split",
+    "wilson",
     "write_sheet",
 ]

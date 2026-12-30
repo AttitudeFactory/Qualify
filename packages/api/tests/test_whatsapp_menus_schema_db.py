@@ -42,6 +42,7 @@ from qualify_api.whatsapp.menus import (
     load_menu_version,
     load_published_menu_for_phone,
 )
+from qualify_api.whatsapp.menus.edit import AiSource
 from qualify_api.whatsapp.menus.engine import ENGINE_VERSION
 from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
 from qualify_api.whatsapp.models import WhatsAppPhoneNumber, WhatsAppThreadState
@@ -640,3 +641,39 @@ def test_two_saves_at_once_one_wins_and_the_other_conflicts(seeded) -> None:
     # RLS: another business gets «not found», never a conflict with a number
     with pytest.raises(MenuNotFound):
         repo.save_version(tenant_id=uuid4(), menu_id=menu.id, definition=_tiny(), expected_latest=0)
+
+
+def test_a_version_stores_the_ai_that_changed_it(seeded) -> None:
+    repo = PostgresMenuRepository()
+    menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=seeded["phone"], name="Con IA")
+    ai = AiSource("claude-sonnet-5-6", "wa-edit-1")
+    saved = [
+        repo.save_version(
+            tenant_id=TENANT, menu_id=menu.id, definition=_tiny(), expected_latest=None, ai=source
+        )
+        for source in (ai, None)
+    ]
+    assert [v.ai for v in saved] == [ai, None]
+    assert [v.ai for v in repo.list_versions(tenant_id=TENANT, menu_id=menu.id)] == [ai, None]
+    # The process that answers customers reads the version without it.
+    assert load_menu_version(saved[0].id) == saved[0].definition
+
+
+@pytest.mark.parametrize("pair", [("claude", None), (None, "wa-edit-1"), ("", ""), ("claude", "")])
+def test_the_ai_of_a_version_is_whole_or_none(seeded, pair: tuple[str | None, str | None]) -> None:
+    repo = PostgresMenuRepository()
+    menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=seeded["phone"], name="A medias")
+    insert = text(
+        "INSERT INTO whatsapp_menu_versions (tenant_id, menu_id, version, definition, "
+        "engine_version, ai_model_id, ai_prompt_version) VALUES (:t, :m, 1, '{}', 'x', :a, :b)"
+    )
+    with pytest.raises(IntegrityError, match="ck_wa_menu_version_ai"):
+        with tenant_session(TENANT) as session:
+            session.execute(insert, {"t": TENANT, "m": menu.id, "a": pair[0], "b": pair[1]})
+
+
+def test_the_ai_of_a_version_is_not_rewritten_nor_read_by_the_worker(engines) -> None:
+    rewrite = "UPDATE whatsapp_menu_versions SET ai_model_id = ai_model_id WHERE false"
+    assert _attempt(engines["app"], rewrite) == "denied"
+    read = "SELECT ai_model_id FROM whatsapp_menu_versions LIMIT 1"
+    assert _attempt(engines["worker"], read) == "denied"

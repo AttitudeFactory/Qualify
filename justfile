@@ -791,6 +791,12 @@ eval-mejorar-texto *args:
 eval-menu-whatsapp *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/menu_whatsapp/run_experiment.py {{args}}
 
+# m-25434965: «Pídele un cambio a la IA» — 42 fictional requests, three runs, against the agreed
+# minimums: the right changes, unrequested ones, invented data, cost per request. Spends an
+# estimated USD 1.3-3.2 (never measured); stops at `--cap-usd`. `--verdict` judges again for free.
+eval-menu-whatsapp-cambios *args:
+    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/menu_whatsapp_edit/run_experiment.py {{args}}
+
 # m-25026482: awareness levels + business perks — angles, copy and video by parts, baseline
 # vs change, Haiku 5.5 judge. `--suite identity` is free; a paid run stops at `--cap-usd`.
 eval-niveles *args:
@@ -1261,6 +1267,11 @@ e2e *ARGS:
 # creates/migrates `qualify_test` itself, never the dev `qualify`.
 e2e-galeria *ARGS:
     uv run --no-sync --with pytest-playwright pytest tests/e2e/test_galeria_to_por_aprobar.py -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
+
+# m-25389196: «Editar video» of a made Clip, at 375 px and on a computer. Its switches change
+# other screens, so `just e2e` skips it. Fake bucket, no paid call, no render service.
+e2e-editar-video *ARGS:
+    QUALIFY_CLIP_EDITOR=on QUALIFY_CREATIVE_DISPATCHER=queue QUALIFY_CLIP_BLOCK_TRANSITIONS=on uv run --no-sync --with pytest-playwright pytest tests/e2e/test_edit_made_clip.py -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
 
 # m-25042546 (ADR 52 §2.9): load ONE brand's existing style as its first `ported` version.
 # Dry run unless --apply --confirm-target … --confirm-business … (both as the dry run prints them).

@@ -108,6 +108,47 @@ def lost_part_text(*, given_back: bool) -> str:
     )
 
 
+#: m-25434896: what ended a video that can no longer be completed, as `closed_video_text`
+#: says it. `stopped`: used up, blocked or in doubt.
+_CLOSED_WORDS: dict[str, tuple[str, str]] = {
+    "lost": (
+        f"{_UNRECOVERED}una parte de tu video final, así que no podemos completarlo.",
+        "Para tenerlo, crea la publicación otra vez.",
+    ),
+    "stopped": (
+        "No pudimos preparar una parte de tu video final, así que no podemos completarlo.",
+        "Crea otra publicación para tenerlo.",
+    ),
+    "expired": (
+        "Pasó mucho tiempo y ya no podemos preparar una parte de tu video final.",
+        "Crea otra publicación para tenerlo.",
+    ),
+    "cancelled": (
+        "Se canceló una parte de tu video final, así que no podemos completarlo.",
+        "Crea otra publicación para tenerlo.",
+    ),
+}
+
+
+def closed_video_text(cause: str, *, seconds: int, pending: int = 0) -> str:
+    """What the owner reads of a closed video (m-25434896): why, the seconds the ledger
+    gave back (`seconds`), those of the parts still on their way (`pending`) and what to
+    do. Pure."""
+    what, todo = _CLOSED_WORDS[cause]
+    back = "Te devolvimos 1 segundo." if seconds == 1 else f"Te devolvimos los {seconds} segundos."
+    if pending == 1:
+        back += " El otro segundo vuelve cuando termine la parte que sigue en proceso."
+    elif pending > 1:
+        back += f" Los otros {pending} vuelven cuando termine la parte que sigue en proceso."
+    return f"{what} {back} {todo}"
+
+
+def says_closed(words: str) -> bool:
+    """Whether `words` (the server's) are a closed video's (`closed_video_text`): it will
+    never have its final and its seconds are back."""
+    return any(words.startswith(f"{what} Te devolvimos ") for what, _ in _CLOSED_WORDS.values())
+
+
 def says_lost(words: str) -> bool:
     """Whether `words` (the server's) say a paid final was lost."""
     return words.startswith(_UNRECOVERED)
@@ -137,12 +178,18 @@ def kept_raw_final(block: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
     return None
 
 
+def approved_join(block: Mapping[str, Any]) -> bool:
+    """m-25434911: the join of a video by parts, once approved. Its date is its oldest
+    part's, and each part answers for its own expiry: the join itself has none."""
+    return block.get("finish") == "join" and bool(block.get("approved_fingerprint"))
+
+
 def draft_expired(block: Mapping[str, Any], now: float | None = None) -> bool:
     """Whether the draft's id can no longer make a final (7 days from `created_at`,
     Unix seconds). A draft whose date did not come back is left for ModelArk to judge;
     one whose raw final is already paid for and kept (`kept_raw_final`) needs the
-    vendor no more, so it never expires."""
-    if kept_raw_final(block) is not None:
+    vendor no more, so it never expires. Nor does an approved join (`approved_join`)."""
+    if kept_raw_final(block) is not None or approved_join(block):
         return False
     created = block.get("created_at")
     if isinstance(created, bool) or not isinstance(created, int | float):
@@ -163,7 +210,7 @@ def draft_expires_at(params: list[Mapping[str, object] | None]) -> float | None:
     paid final is kept); None when there is none, or no date came back."""
     ends = []
     for block in (draft_state(p) for p in params):
-        if block is None or kept_raw_final(block) is not None:
+        if block is None or kept_raw_final(block) is not None or approved_join(block):
             continue
         if str(block.get("status") or DRAFT_READY) not in (DRAFT_READY, DRAFT_FAILED):
             continue

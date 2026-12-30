@@ -60,7 +60,13 @@ from qualify_shared.db.session import tenant_session, tenant_unit_of_work
 from sqlalchemy import text
 
 from qualify_api.creative.contact_sheet import CONTACT_SHEET_PARAMS_KEY, keep_contact_sheet
-from qualify_api.creative.draft_mode import DRAFT_FAILED, DRAFT_READY, draft_expired, draft_state
+from qualify_api.creative.draft_mode import (
+    DRAFT_FAILED,
+    DRAFT_READY,
+    draft_expired,
+    draft_state,
+    kept_raw_final,
+)
 from qualify_api.creative.fsm import APPROVED, GENERATED
 from qualify_api.creative.media import JPEG, MP4, MediaWrite, owned_by
 from qualify_api.creative.part_extend import extend_offset
@@ -148,6 +154,9 @@ class PartsToJoin:
     joined_asset_id: UUID | None = None
     joined_object_key: str | None = None
     joined_block: Mapping[str, Any] | None = None
+    #: m-25434911: the row's `params.join`, what the joined preview was made with (parts,
+    #: files, trims, transitions) — what an approval approved
+    joined_recipe: Mapping[str, Any] | None = None
     #: m-24985192: the places in the plan of the parts the owner removed («Quitar
     #: parte»). They are not in `parts` and the video is joined without them.
     removed: frozenset[int] = frozenset()
@@ -591,10 +600,12 @@ def _read_logo(store: Any, tenant_id: UUID, key: str | None) -> bytes | None:
 
 def _oldest_created_at(parts: Sequence[PartPreview]) -> float | None:
     """The oldest part's vista previa date (Unix seconds): the whole video's deadline
-    starts there (design §3.2, «el plazo del padre es el de su parte más vieja»)."""
+    starts there (design §3.2, «el plazo del padre es el de su parte más vieja»).
+    m-25434911: a part whose paid 1080p is kept has no deadline any more."""
+    blocks = [draft_state(p.params) or {} for p in parts]
     dates = [
         value
-        for value in (_number((draft_state(p.params) or {}).get("created_at")) for p in parts)
+        for value in (_number(b.get("created_at")) for b in blocks if kept_raw_final(b) is None)
         if value is not None
     ]
     return min(dates) if dates else None
@@ -942,7 +953,8 @@ class DbPartJoins:
             joined = (
                 session.execute(
                     text("""
-                SELECT a.id, a.object_key, a.params->'draft' AS block FROM image_assets a
+                SELECT a.id, a.object_key, a.params->'draft' AS block,
+                       a.params->'join' AS recipe FROM image_assets a
                 WHERE a.draft_id = :p AND a.params->'draft'->>'finish' = :finish
                   AND a.version_id IS NOT DISTINCT FROM :v
                 ORDER BY a.updated_at DESC LIMIT 1
@@ -976,6 +988,7 @@ class DbPartJoins:
             joined_asset_id=None if joined is None else joined["id"],
             joined_object_key=None if joined is None else joined["object_key"],
             joined_block=block,
+            joined_recipe=None if joined is None else joined["recipe"],
             removed=frozenset(int(i) for i in removed if i is not None),
             transitions=plan_transitions(parent["transitions"]),
         )
@@ -1099,17 +1112,38 @@ class DbPartJoins:
 
         return save_final(tenant_id=tenant_id, parent_id=parent_id, write=write)
 
+    def mark_raw_missing(
+        self, *, tenant_id: UUID, parent_id: UUID, key: str | None, at: float | None
+    ) -> None:
+        from qualify_api.creative.part_final import mark_raw_missing  # noqa: PLC0415
+
+        mark_raw_missing(tenant_id=tenant_id, parent_id=parent_id, key=key, at=at)
+
     def child_lost(self, *, tenant_id: UUID, parent_id: UUID) -> int:
         """VE-10b: one more lost join child (`part_final.child_lost`)."""
         from qualify_api.creative.part_final import child_lost  # noqa: PLC0415
 
         return child_lost(tenant_id=tenant_id, parent_id=parent_id)
 
-    def fail_final(self, *, tenant_id: UUID, parent_id: UUID, error: str) -> bool:
+    def fail_final(
+        self,
+        *,
+        tenant_id: UUID,
+        parent_id: UUID,
+        error: str,
+        parts_changed: bool = False,
+        parts_gone: bool = False,
+    ) -> bool:
         """VE-10b: a final join that failed for good (`part_final.fail_final`)."""
         from qualify_api.creative.part_final import fail_final  # noqa: PLC0415
 
-        return fail_final(tenant_id=tenant_id, parent_id=parent_id, error=error)
+        return fail_final(
+            tenant_id=tenant_id,
+            parent_id=parent_id,
+            error=error,
+            parts_changed=parts_changed,
+            parts_gone=parts_gone,
+        )
 
 
 __all__ = [

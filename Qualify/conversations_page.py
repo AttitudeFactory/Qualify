@@ -61,12 +61,12 @@ from .chat_thread import (
     bubble_meta,
     chat_opening,
     close_button,
-    day_separator,
     message_row,
     no_chat_open,
     phone_menu_rows,
     state_pill,
     thread_body,
+    thread_entry,
     thread_frame,
     thread_header,
     thread_scroll,
@@ -617,8 +617,7 @@ def _message(m: MessageVM) -> rx.Component:
     with its context line (an ad, a story, a tap) above; the day separator over the
     first message of a day; «Visto» under the newest read reply. A sticker heart has no
     bubble fill (`bare`). Keyed by message id: only a new bubble plays the entrance."""
-    return rx.vstack(
-        day_separator(m.day_label),
+    return thread_entry(
         message_row(
             outbound=m.is_outbound,
             body=_bubble_body(m),
@@ -630,8 +629,7 @@ def _message(m: MessageVM) -> rx.Component:
             bare=m.media_control == MEDIA_STICKER,
         ),
         _seen_footer(m),
-        spacing="1",
-        width="100%",
+        day_label=m.day_label,
         key=m.message_id,
     )
 

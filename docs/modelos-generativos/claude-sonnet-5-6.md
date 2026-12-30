@@ -54,6 +54,7 @@ US$0,00497 de media. Sin textos de clientes ni revisión de una persona:
 | «Sugerir con IA» del menú de WhatsApp | `whatsapp/menus/suggest_ai.py` | `low` | 3.072 |
 | Cargar el menú desde foto o página | `whatsapp/menus/import_ai.py` | `low` | 8.000 |
 | Proponer el menú de WhatsApp completo (sin medir) | `whatsapp/menus/propose_ai.py` | `low` | 10.000 |
+| Cambiar el menú de WhatsApp con un pedido (apagado, sin medir) | `whatsapp/menus/edit_ai.py` | `low` | 5.000 |
 | Borrador de tickets del bot de Lark | `larkbot/draft.py` | `low` | 4.000 |
 
 ## Comportamiento que cambia el código

@@ -376,6 +376,7 @@ _NO_BUSINESS_ALLOWED = {
     "packages/api/evals/hashtag_caption/run_eval.py": "eval (m-25032581)",
     "packages/api/evals/mejorar_texto/run_experiment.py": "eval",
     "packages/api/evals/menu_whatsapp/run_experiment.py": "eval",
+    "packages/api/evals/menu_whatsapp_edit/run_experiment.py": "eval (m-25434965)",
     "packages/api/evals/reels_ai/run_eval.py": "eval",
     "packages/api/evals/referentes_ai/run_eval.py": "eval",
     "packages/api/evals/referentes_ai/run_pais_eval.py": "eval",
@@ -414,7 +415,7 @@ _DIRECT_CALLS = re.compile(
 _DIRECT_ALLOWED: dict[str, str | None] = {
     "packages/api/src/qualify_api/claude_tools.py": None,
     "packages/api/src/qualify_api/referentes/reel_analysis_ai.py": "_Recording",
-    "packages/api/src/qualify_api/menu_proposals/__init__.py": "_Messages",
+    "packages/api/src/qualify_api/menu_proposals/places.py": "_Messages",
     "packages/creative/src/qualify_creative/adapters/anthropic_copy.py": None,
     "packages/api/evals/textos_clip/run_once.py": "MeteredBaseline",
 }

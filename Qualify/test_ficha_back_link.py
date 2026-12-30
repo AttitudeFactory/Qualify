@@ -4,6 +4,8 @@ publication does not load. Offline: the compiled component tree of the ficha.
 The ficha's states are client-side ternaries (`rx.cond`), so «shown in the error state»
 means: the way back is not nested inside any branch of the ficha's own conditions
 (loading, the loaded draft, the error), only inside the one that picks its two forms.
+m-25389196: with «Editar video» open over the ficha, the editor draws its own way back, held
+to the same rule.
 """
 
 from __future__ import annotations
@@ -12,6 +14,8 @@ import re
 
 import pytest
 
+from .clip_made_editor_state import ClipMadeEditorState
+from .clip_made_editor_view import editor_open
 from .creative_pages import draft_detail_index
 from .planner_back import ficha_back_link
 from .planner_vm import BACK_TO_DRAFTS, BACK_TO_WEEK
@@ -33,10 +37,11 @@ def _paren_map(js: str) -> dict[int, int]:
     return pairs
 
 
-def _enclosing_conditions(js: str, pos: int) -> list[str]:
-    """The condition of every `(cond)?(a):(b)` branch that contains ``pos``."""
+def _enclosing_conditions(js: str, pos: int) -> list[tuple[str, bool]]:
+    """The condition of every `(cond)?(a):(b)` branch that contains ``pos``, its `!`
+    included, and whether ``pos`` is in the branch drawn when it holds."""
     pairs = _paren_map(js)
-    found: list[str] = []
+    found: list[tuple[str, bool]] = []
     for start, end in pairs.items():
         if js[start] != "(" or not (start < pos < end) or start < 2:
             continue
@@ -48,7 +53,10 @@ def _enclosing_conditions(js: str, pos: int) -> list[str]:
             if js[true_start - 1] != "?" or js[true_start - 2] != ")":
                 continue
             cond_end = true_start - 2
-        found.append(js[pairs[cond_end] : cond_end + 1])
+        cond_start = pairs[cond_end]
+        if js[cond_start - 1] == "!":
+            cond_start -= 1
+        found.append((js[cond_start : cond_end + 1], js[start - 1] == "?"))
     return found
 
 
@@ -65,9 +73,24 @@ def test_the_way_back_is_outside_every_state_of_the_ficha(label: str) -> None:
     assert positions, f"«‹ {label}» is not on the ficha"
     for pos in positions:
         conditions = _enclosing_conditions(page, pos)
-        # Only the choice between «Tu semana» and «Por aprobar» — never the draft,
+        # With the editor open, its own way back is there instead (the test below).
+        assert conditions.count((str(editor_open()), False)) == 1, conditions
+        # Else only the choice between «Tu semana» and «Por aprobar» — never the draft,
         # the loading or the error: so it shows when the publication does not load.
-        assert conditions and all(_WEEK_BACK_VAR in c for c in conditions), conditions
+        own = [c for c, _ in conditions if c != str(editor_open())]
+        assert own and all(_WEEK_BACK_VAR in c for c in own), conditions
+
+
+def test_the_editors_way_back_is_outside_all_its_states_but_saving() -> None:
+    """Loading, refused, not read, not found: the way back is there. While it saves there is
+    none, and `check_saving` ends that wait (`test_clip_made_editor_state.py`)."""
+    page = str(draft_detail_index())
+    links = [m.start() for m in re.finditer('"aria-label":"Volver a Revisar publicaci', page)]
+    assert links, "«‹ Revisar publicación» is not on the editor"
+    for pos in links:
+        assert sorted(_enclosing_conditions(page, pos)) == sorted(
+            [(str(editor_open()), True), (str(~ClipMadeEditorState.saving), True)]
+        )
 
 
 def test_both_forms_say_where_they_go_and_are_thumb_sized() -> None:

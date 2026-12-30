@@ -62,12 +62,12 @@ from .chat_thread import (
     back_button,
     bubble_meta,
     close_button,
-    day_separator,
     message_row,
     order_strip,
     phone_menu_rows,
     state_pill,
     thread_body,
+    thread_entry,
     thread_frame,
     thread_header,
     thread_scroll,
@@ -735,7 +735,7 @@ def _confirm_order_block() -> rx.Component:
 
 def _order_card() -> rx.Component:
     """m-25027371 (UX §4 point 9): the order folds into a strip «Pedido · 3 productos ·
-    COP 45.000 · Pago por revisar»; one tap opens today's card inside, unchanged."""
+    $45.000 COP · Pago por revisar»; one tap opens today's card inside, unchanged."""
     return rx.cond(
         S.order.present,
         order_strip(S.order_strip_label, _order_card_body()),
@@ -772,7 +772,13 @@ def _order_card_body() -> rx.Component:
                     order.total_label != "",
                     rx.hstack(
                         rx.text(order.total_caption, size="2", weight="bold", flex="1"),
-                        rx.text(order.total_label, size="3", weight="bold", class_name="q-nums"),
+                        rx.text(
+                            order.total_label,
+                            size="3",
+                            weight="bold",
+                            class_name="q-nums",
+                            text_align="right",
+                        ),
                         width="100%",
                         align="baseline",
                     ),
@@ -1282,8 +1288,7 @@ def _message(m: MessageVM) -> rx.Component:
     WhatsApp's soft tint, the customer's on the left with the ad it came from above; the
     day separator over the first message of a day. Keyed by message id, so only a new
     bubble plays the entrance."""
-    return rx.vstack(
-        day_separator(m.day_label),
+    return thread_entry(
         message_row(
             outbound=m.is_outbound,
             body=_bubble_body(m),
@@ -1293,8 +1298,7 @@ def _message(m: MessageVM) -> rx.Component:
             # A sent sticker sits without the bubble's fill, as on the customer's phone.
             bare=(m.preview_kind == PREVIEW_STICKER) & (m.preview_src != ""),
         ),
-        spacing="1",
-        width="100%",
+        day_label=m.day_label,
         key=m.message_id,
     )
 

@@ -15,10 +15,12 @@ import pytest
 from qualify_creative.creations import load_weights
 from qualify_creative.queue_errors import UNCERTAIN_VIDEO_TEXT
 from qualify_creative.schemas import CopyPayload
+from qualify_shared.db.admin import admin_session
 from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
+from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.creative import character_scene as cs
 from qualify_api.creative import clip_avatar as ca
 from qualify_api.creative import creations, final_retries
@@ -31,8 +33,10 @@ from qualify_api.creative.creations import (
     VideoCharge,
 )
 from qualify_api.creative.final_recovery import RECOVERY
+from qualify_api.creative.final_video import FinalVideoReader
 from qualify_api.creative.fsm import InvalidTransition
-from qualify_api.creative.parts import PartChanges
+from qualify_api.creative.part_final import PartCannotBeAsked
+from qualify_api.creative.parts import PartChanges, PartVideoScheduled
 from qualify_api.creative.pipeline import PipelineStore
 from qualify_api.creative.service import PostgresContentRepository
 from qualify_api.creative.worker.downloads import DownloadGate
@@ -40,6 +44,7 @@ from qualify_api.creative.worker.executor import JobContext, TaskPoll
 from qualify_api.creative.worker.pipeline import PipelinePreparation
 from qualify_api.creative.worker.runner import MAX_FINISH_ATTEMPTS, CreativeWorker, WorkerConfig
 from qualify_api.creative.worker.store import PostgresQueueStore
+from qualify_api.planner.models import CalendarEvent
 from qualify_api.plans.catalog import load_plans
 
 from . import test_approve_after_kept_version_db as own
@@ -988,6 +993,134 @@ def test_a_final_never_to_be_sent_again_refuses_before_any_charge(
     assert byparts._seconds_left(brand, tenant) == left
     assert [_row(tenant, child) for child in ids] == before
     assert byparts._status(tenant, parent) == "generated"
+
+
+@pytest.mark.parametrize("removed", [False, True])
+@pytest.mark.parametrize("why", ["cancelled", "uncertain", "found after the charge"])
+def test_the_refused_part_is_named_nothing_is_charged_and_changing_it_lets_approve(
+    parts_world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+    why: str,
+    removed: bool,
+) -> None:
+    """m-25434896: the number is the one the owner sees, a removed part leaving no gap;
+    «Cambiar una parte» is offered for it and afterwards the video is approved."""
+    service, _, media, tenant, brand, _, parent, ids = parts_world
+    if why == "found after the charge":
+        media.fail.add(ids[1])
+    byparts._approve(parts_world)
+    byparts._finals_and_join(parts_world)
+    media.fail.clear()
+    if why != "found after the charge":
+        (asset,) = _assets(tenant, ids[1])
+        reason = "cancelled" if why == "cancelled" else UNCERTAIN_VIDEO_TEXT
+        service.repository.set_video_draft(
+            tenant_id=tenant,
+            asset_id=asset,
+            changes={"status": "failed", "failure_reason": reason},
+        )
+    for child in ids:
+        _give_back(tenant, child)
+    if removed:
+        with tenant_session(tenant) as session:
+            session.execute(
+                text(
+                    "UPDATE content_drafts SET part_removed_at = now(), "
+                    "part_removed_by = :u WHERE id = :d"
+                ),
+                {"d": ids[0], "u": parts_world[5]},
+            )
+    _fix(parts_world, 3)
+    left = byparts._seconds_left(brand, tenant)
+    rows = [_row(tenant, child) for child in ids]
+
+    with monkeypatch.context() as patch:
+        if why == "found after the charge":
+            patch.setattr(final_retries, "resume_paid_final", lambda **_: "doubt")
+        with pytest.raises(PartCannotBeAsked) as refused:
+            byparts._approve(parts_world)
+    assert refused.value.number == (1 if removed else 2)
+    assert byparts._seconds_left(brand, tenant) == left
+    assert [_row(tenant, child) for child in ids] == rows
+    assert byparts._status(tenant, parent) == "generated"
+
+    card = FinalVideoReader(service).read(tenant_id=tenant, parent_id=parent)
+    assert 2 in [part.index for part in card.changeable_parts]
+    _fix(parts_world, 2)
+    byparts._approve(parts_world)
+    assert byparts._status(tenant, parent) == "approved"
+
+
+def _on_the_calendar(world: tuple[Any, ...]) -> None:
+    _, _, _, tenant, brand, user, parent, _ = world
+    with admin_session() as session:
+        app = PlatformApp(app_id=f"m25434896-{uuid4()}", secret_ref="test", api_version="v21.0")
+        session.add(app)
+        session.flush()
+        app_id = app.id
+    with tenant_session(tenant) as session:
+        connection = SocialConnection(
+            tenant_id=tenant, platform_app_id=app_id, platform="instagram",
+            account_type="business", external_account_id=str(uuid4()), linked_page_id="t",
+            granted_scopes=[], status="active", access_posture="development",
+            current_credential_version=0, connected_by_user_id=user,
+        )  # fmt: skip
+        session.add(connection)
+        session.flush()
+        session.add(
+            CalendarEvent(
+                tenant_id=tenant, brand_id=brand, post_id=parent, connection_id=connection.id,
+                scheduled_at=datetime.now(UTC) + timedelta(days=1), scheduled_tz="UTC",
+                status="scheduled", created_by_user_id=user,
+            )
+        )  # fmt: skip
+
+
+def test_approving_from_an_old_screen_says_scheduled_only_when_it_is(
+    parts_world,  # noqa: ANN001
+) -> None:
+    service, _, _, tenant, _, _, parent, _ = parts_world
+    byparts._approve(parts_world)
+    byparts._finals_and_join(parts_world)
+    with tenant_session(tenant) as session:  # approved, then changed underneath
+        session.execute(
+            text(
+                "UPDATE image_assets SET params = jsonb_set(params, "
+                "'{draft,approved_fingerprint}', '\"other\"') WHERE draft_id = :d"
+            ),
+            {"d": parent},
+        )
+    with pytest.raises(InvalidTransition) as changed:
+        byparts._approve(parts_world)
+    assert not isinstance(changed.value, PartVideoScheduled)
+    _on_the_calendar(parts_world)
+    with pytest.raises(PartVideoScheduled):
+        byparts._approve(parts_world)
+
+
+def test_a_closed_video_by_parts_with_changed_parts_is_charged_again_once(
+    parts_world,  # noqa: ANN001
+) -> None:
+    """m-25434911 with m-25434896: the parts' seconds are given back while the video waits
+    with parts that are not the approved ones; reviewing it charges each part once."""
+    service, _, media, tenant, brand, _, parent, ids = parts_world
+    left = byparts._seconds_left(brand, tenant)
+    byparts._fail_for_changed_parts(parts_world)
+    paid = list(media.finals)
+    for child in ids:
+        _give_back(tenant, child)
+    assert byparts._seconds_left(brand, tenant) == left
+
+    service.retry_final(tenant_id=tenant, draft_id=parent)
+    assert byparts._seconds_left(brand, tenant) == left  # reviewing charges nothing
+    byparts._finals_and_join(parts_world)
+    byparts._approve(parts_world)
+    byparts._approve(parts_world)  # twice
+    assert byparts._seconds_left(brand, tenant) == left - sum(byparts.SECONDS)
+    byparts._finals_and_join(parts_world)
+    assert byparts._join_row(tenant, parent).params["draft"]["status"] == "final_ready"
+    assert byparts._seconds_left(brand, tenant) == left - sum(byparts.SECONDS)
+    assert media.finals == paid  # nothing asked of the vendor again
 
 
 # -- a Clip with AI parts, a scene and an avatar -------------------------------------------------

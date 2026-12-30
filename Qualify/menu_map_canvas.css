@@ -51,11 +51,16 @@
 .qm-kind>svg{margin-left:auto}
 .qm-kind .qm-loose{display:flex;align-items:center;gap:4px;margin-left:-2px;padding:0 6px;border-radius:4px;background:var(--amber-3);color:var(--amber-ink);font-weight:500}
 .qm-kind .qm-editing{display:flex;align-items:center;gap:4px;color:var(--teal-ink);font-weight:500}
+.qm-made{display:inline-flex;flex:none;align-items:center;gap:4px;padding:0 6px;border-radius:4px;background:var(--teal-3);color:var(--teal-ink);font-weight:600}
+.qm-kind .qm-made{margin-left:-2px}
+.qm-far-start .qm-made svg{width:1em;height:1em}
 .qm-text{height:36px;margin:0 12px 10px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 .qm-row{height:30px;position:relative;display:flex;align-items:center;gap:6px;padding:0 12px;border-top:1px solid var(--gray-5)}
 .qm-row svg{width:14px;height:14px}
 .qm-row .qm-option{flex:0 1 auto}
 .qm-row .qm-to{flex:0 1 auto;max-width:62%;margin-left:auto;font-size:12px;color:var(--gray-11)}
+/* On a phone the button's name comes first: where it leads is cut before it. */
+.is-down .qm-row .qm-option{flex-shrink:0;max-width:60%}
 .qm-tag{font-size:12px;color:var(--gray-11)}
 .qm-said{align-items:flex-start;padding:6px 12px 7px;line-height:16px}
 .qm-said svg{margin-top:1px}
@@ -69,13 +74,49 @@
 /* An entry has one, at the height of the ports in: React Flow measures it for the lines to moved steps. */
 .qm .qm-entry .qm-port.react-flow__handle-right{top:21px}
 .qm .qm-port.is-off{opacity:0}
-/* Top to bottom, every option leaves from the foot of the card. */
-.qm-row:has(.react-flow__handle-bottom){position:static}
+/* Top to bottom, the lines also arrive at the right. */
+.qm .qm-port.in.react-flow__handle-right{top:21px}
 
 .qm-entry{position:relative;height:100%;display:flex;align-items:center;gap:8px;padding:0 14px;border:1px solid var(--q-map-node-line);border-radius:26px;background:var(--q-map-node-bg);font-size:13px;line-height:16px}
 .qm-entry svg{width:16px;height:16px}
 .qm-entry span{min-width:0;max-height:48px;overflow:hidden;overflow-wrap:anywhere}
 .qm-entry em{display:block;font-style:normal;font-weight:500;color:var(--q-map-error-ink)}
+
+/* Connecting (m-25434835). The point is 10 px; what the mouse hits, all the height of the row. */
+.qm-exit{position:absolute;z-index:1;right:-16px;top:0;width:30px;height:29px;padding:0;border:0;background:none;cursor:crosshair}
+.qm-exit:focus-visible{outline:none}
+.qm-row:has(.qm-exit:focus-visible){outline:2px solid var(--gray-12);outline-offset:-2px}
+.qm-row:has(.qm-exit:hover) .qm-port,.qm-row:has(.qm-exit:focus-visible) .qm-port,.qm-row.is-from .qm-port{background:var(--q-map-edge-on);border-color:var(--q-map-edge-on)}
+.qm-row:has(.qm-exit:hover) .qm-port{scale:1.4}
+.qm-row.is-from{background:var(--teal-4);color:var(--teal-ink)}
+.qm-row.is-from .qm-to{color:inherit}
+.qm-all{position:absolute;z-index:1;left:-1px;right:-1px;top:98px;border:1px solid var(--q-map-node-line);border-top:0;border-radius:0 0 11px 11px;background:var(--q-map-node-bg)}
+/* The ring goes around all of them. */
+.qm-step.is-selected.is-open::after{bottom:calc(-1px - max(2px,calc(2px/var(--q-map-z))) - var(--q-map-longer))}
+.qm-all .qm-port{position:absolute;pointer-events:none}
+.qm-step.is-target,.qm-entry.is-refused{border-color:var(--q-map-edge-on);outline:max(2px,calc(2px/var(--q-map-z))) solid var(--q-map-edge-on)}
+.qm-step.is-target{background:var(--teal-3)}
+.qm-entry.is-refused{border-color:var(--q-map-error-ink);outline-color:var(--q-map-error-ink)}
+.is-linking .react-flow__node{cursor:pointer}
+.qm-link{position:absolute;z-index:7;width:1px;height:1px;overflow:visible;pointer-events:none}
+.qm-link path{fill:none;stroke:var(--q-map-edge-on);stroke-width:max(2px,calc(2px/var(--q-map-z)));stroke-dasharray:calc(6px/var(--q-map-z)) calc(5px/var(--q-map-z))}
+.qm-link circle{fill:var(--q-map-edge-on)}
+.qm-link path.refused{stroke:var(--q-map-error-ink)}
+.qm-link circle.refused{fill:var(--q-map-error-ink)}
+/* Always as tall, so that no message moves the map. */
+.qm-strip{flex:none;display:flex;align-items:center;gap:8px;height:54px;padding:0 4px 0 12px;border-radius:12px;background:var(--gray-3)}
+.qm-strip-text{flex:1;min-width:0;max-height:54px;overflow:auto;font-size:14px;line-height:18px}
+.qm-strip p{margin:0;overflow-wrap:anywhere}
+.qm-strip .qm-strip-help{color:var(--gray-11)}
+
+/* A mouse, and the height goes to the drawing (m-25434835). */
+.qm.is-edit .qm-tap{min-height:32px}
+.qm.is-edit .qm-tap:is(.rt-variant-ghost){margin:0;padding:0 12px;height:32px}
+.is-edit .qm-notes{height:36px}
+@container (max-width:680px){.is-edit .qm-wide{display:none}}
+@container (max-width:900px){.qm-strip.is-saying .qm-start span{display:none}}
+@container (max-width:680px){.qm-strip .qm-first span{display:none}}
+.qm-strip .qm-start{flex:none}
 
 /* From far: the same box with another drawing. The name grows as the map shrinks: 12 px or more. */
 .qm-simple{display:none;position:absolute;inset:0;padding:max(4px,calc(4px/var(--q-map-z))) max(6px,calc(6px/var(--q-map-z)))}
@@ -121,3 +162,20 @@
 
 .qm-edit{position:absolute;z-index:6;display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;transform:translateX(-100%);white-space:nowrap;cursor:pointer;font-size:13px;font-weight:500;color:var(--teal-ink);background:var(--teal-4);border:1px solid var(--teal-8);border-radius:10px}
 .qm-edit svg{width:14px;height:14px}
+
+/* On a phone (m-25434831): a finger's «Editar», and the lines let it through. */
+.is-down .qm-edit{height:var(--q-tap);padding:0 16px;font-size:14px}
+.is-down .react-flow__edge{pointer-events:none}
+/* Over the drawing, left of the «React Flow» mark: it takes no height from the map. */
+.qm-hint{position:absolute;z-index:5;left:8px;bottom:3px;max-width:calc(100% - 100px);margin:0;pointer-events:none;font-size:12px;line-height:16px;color:var(--gray-11);background:var(--gray-2)}
+/* The list of «Ir a un paso» opens outside the map. */
+.radix-themes.qm-list-down .rt-SelectItem{height:auto;min-height:var(--q-tap)}
+/* Turned on its side there is no height for the bars: they go beside the map. */
+@media (max-height:500px){
+.qm.is-down{display:grid;grid-template:auto minmax(0,1fr)/auto minmax(0,1fr)}
+.is-down .qm-bar{display:grid;grid-template-columns:1fr 1fr;align-self:start}
+.is-down .qm-bar>*{grid-column:1/-1}
+/* «Acercar» and «Alejar» share a row: in four rows the last button goes under the foot. */
+.is-down .qm-body~.qm-bar>:nth-child(-n+2){grid-column:auto}
+.is-down .qm-body{grid-area:1/2/3/3}
+}

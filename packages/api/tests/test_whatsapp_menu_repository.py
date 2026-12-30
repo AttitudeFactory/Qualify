@@ -23,6 +23,7 @@ from qualify_api.whatsapp.menus import (
     MenuVersionNotFound,
     MenuVersionRecord,
 )
+from qualify_api.whatsapp.menus.edit import AiSource
 from qualify_api.whatsapp.menus.engine import ENGINE_VERSION
 from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
 from qualify_api.whatsapp.menus.schema import MenuDefinition
@@ -364,3 +365,14 @@ def test_positions_of_an_unknown_or_foreign_menu_are_refused(repo: MemoryMenuRep
             repo.clear_step_positions(**where)
         with pytest.raises(MenuNotFound):
             repo.restore_step_positions(**where, positions={"a": (1, 1)})
+
+
+def test_a_version_says_which_ai_changed_it_or_none(repo: MemoryMenuRepository) -> None:
+    menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=PHONE, name="Con IA")
+    ai = AiSource("claude-sonnet-5-6", "wa-edit-1")
+    for source in (ai, None):
+        repo.save_version(
+            tenant_id=TENANT, menu_id=menu.id, definition=_tiny(), expected_latest=None, ai=source
+        )
+    versions = repo.list_versions(tenant_id=TENANT, menu_id=menu.id)
+    assert [v.ai for v in versions] == [ai, None]

@@ -25,6 +25,7 @@ from .menu_map_layout import (
     PORT_IN,
     PORT_OUT,
     ROW_H,
+    STEP_GAP,
     STEP_W,
     Direction,
     EntryBox,
@@ -358,6 +359,100 @@ def test_a_line_starts_at_its_option_and_ends_at_its_step() -> None:
         assert all(a[0] == b[0] or a[1] == b[1] for a, b in zip(path, path[1:]))
 
 
+def _lists(count: int, options: int) -> MenuForm:
+    """`count` lists of `options` options that lead anywhere: the cost follows the lines."""
+    rand = random.Random(0)
+    return _form(
+        *(
+            _node(
+                KIND_LIST,
+                f"s{i}",
+                options=[
+                    OptionForm(f"o{n}", f"Opción {n}", "", f"s{rand.randrange(count)}", "")
+                    for n in range(options)
+                ],
+            )
+            for i in range(count)
+        )
+    )
+
+
+def _many(back: int = 20) -> MenuForm:
+    """25 steps, a list of 10 options and `back` returns: the ticket's example (m-25434831)."""
+    ways = [OptionForm(f"o{i}", f"Opción {i}", "", f"s{i + 1}", "") for i in range(10)]
+    steps = [_node(KIND_LIST, "s0", title="Saludo", options=ways)]
+    for i in range(1, 25):
+        ahead = [f"s{i + 10}"] if i + 10 < 25 else []
+        steps.append(_buttons(f"s{i}", *ahead, *(["s0"] if i <= back else []), title=f"Paso {i}"))
+    return _form(*steps)
+
+
+@pytest.mark.parametrize("form", [_tree(1), _tree(25), _tree(60), _many(), _lists(25, 10)])
+def test_on_a_phone_the_map_is_one_column_with_its_lines_at_the_right(form: MenuForm) -> None:
+    shape = _draft(form).shape
+    drawn = layout(shape, "TB")
+    assert len({x for x, _ in drawn.at.values()}) == 1  # one thumb, up and down
+    edge = drawn.at[shape.steps[0].id][0] + STEP_W
+    assert set(drawn.paths) == {
+        *((e.source, e.row, e.target) for e in shape.links),
+        *((e.id, 0, e.target) for e in shape.entries if e.target),
+    }
+    for link in shape.links:
+        path = drawn.paths[link.source, link.row, link.target]
+        assert path[0] == (edge + 5, drawn.at[link.source][1] + PORT_OUT + ROW_H * link.row)
+        assert path[-1] == (edge + 7, drawn.at[link.target][1] + PORT_IN)
+        assert all(a[0] == b[0] or a[1] == b[1] for a, b in zip(path, path[1:]))
+        assert all(edge < x < drawn.width for x, _ in path)  # never under a card
+    # Two lines share a track only when they reach the same step or leave from the same row.
+    tracks: dict[int, list[tuple[int, int, set[object]]]] = {}
+    for (source, row, target), path in drawn.paths.items():
+        low, high = sorted((path[1][1], path[2][1]))
+        for a, b, ends in tracks.setdefault(path[1][0], []):
+            assert high < a or b < low or ends & {target, (source, row)}
+        tracks[path[1][0]].append((low, high, {target, (source, row)}))
+
+
+def test_on_a_phone_the_order_is_the_one_of_the_conversation() -> None:
+    form = _form(
+        _buttons("a", "b", "c", title="Saludo"),
+        _node(KIND_HANDOFF, "d"),
+        _node(KIND_HANDOFF, "x"),
+        _node(KIND_COLLECT, "c", next="d"),
+        _node(KIND_COLLECT, "b", next="d"),
+    )
+    shape = _draft(form).shape
+    picture = vm.map_picture(shape, "TB")
+    # Each option before the next one, a shared step after all that lead to it, the loose last.
+    assert [s["id"] for s in picture["steps"]] == ["a", "b", "c", "d", "x"]
+    heights = [e["y"] + e["h"] for e in picture["entries"]]
+    assert max(heights) < picture["steps"][0]["y"]
+    assert picture["start"] == "a" and picture["lanes"] == []
+
+
+def test_a_finger_fits_between_two_steps_of_the_phone() -> None:
+    canvas = (Path(__file__).parent / "menu_map_canvas.jsx").read_text(encoding="utf-8")
+    readable = float(re.search(r"const READABLE = ([\d.]+)", canvas)[1])
+    assert "const FINGER = 44;" in canvas
+    assert STEP_GAP * readable >= 44
+
+
+def test_a_reader_hears_where_a_step_leads() -> None:
+    drawn = _draft(
+        _form(
+            _buttons("a", "p", "h", "p", "a", "q", title="Saludo"),
+            _node(KIND_HANDOFF, "p", title="Ver productos"),
+            _node(KIND_HANDOFF, "h", title="Horario"),
+            _buttons("q", "i", "h", title="Hablar con una persona"),
+            _node(KIND_HANDOFF, "i", title="Información"),
+        )
+    )
+    leads = {i: text["leads"] for i, text in drawn.texts.items() if "leads" in text}
+    assert leads["a"] == "Lleva a Ver productos, Horario y Hablar con una persona"
+    assert leads["q"] == "Lleva a Información y Horario"
+    assert leads["p"] == ""
+    assert vm._leads(["Horario", "Información"]) == "Lleva a Horario e Información"
+
+
 def test_a_loop_left_in_the_links_still_ends() -> None:
     shape = MapShape(
         (StepBox("a", 1, 1), StepBox("b", 1, 1)), (Link("a", 0, "b"), Link("b", 0, "a")), ()
@@ -504,24 +599,6 @@ def test_the_payload_stays_small(count: int, limit: int) -> None:
     assert size < limit, size
 
 
-def _lists(count: int, options: int) -> MenuForm:
-    """`count` lists of `options` options that lead anywhere: the cost follows the lines."""
-    rand = random.Random(0)
-    return _form(
-        *(
-            _node(
-                KIND_LIST,
-                f"s{i}",
-                options=[
-                    OptionForm(f"o{n}", f"Opción {n}", "", f"s{rand.randrange(count)}", "")
-                    for n in range(options)
-                ],
-            )
-            for i in range(count)
-        )
-    )
-
-
 @pytest.mark.parametrize("form", [_tree(60), _lists(14, 10), _lists(25, 10), _lists(60, 10)])
 def test_the_picture_does_not_hold_the_event_loop(form: MenuForm) -> None:
     """Without its bound, 25 lists took 0.5 s and 60 took 5 s. Processor time and the best of
@@ -537,16 +614,16 @@ def test_the_picture_does_not_hold_the_event_loop(form: MenuForm) -> None:
 
 
 @pytest.mark.parametrize(
-    ("errors", "paused", "live", "seen", "said"),
+    ("fix", "paused", "live", "seen", "said"),
     [
-        (True, True, "3", True, (vm.SAVE_NEEDS_FIX, "error")),
-        (False, True, "3", True, (vm.PAUSED_HELP, "warn")),
-        (False, False, "", False, (vm.LINE_NOTHING_LIVE, "info")),
-        (False, False, "3", False, (vm.LINE_OLDER_LIVE.format(n="3"), "info")),
-        (False, False, "3", True, (vm.LINE_SEEN, "ok")),
+        ("Falta algo.", True, "3", True, ("Falta algo.", "error")),
+        ("", True, "3", True, (vm.PAUSED_HELP, "warn")),
+        ("", False, "", False, (vm.LINE_NOTHING_LIVE, "info")),
+        ("", False, "3", False, (vm.LINE_OLDER_LIVE.format(n="3"), "info")),
+        ("", False, "3", True, (vm.LINE_SEEN, "ok")),
     ],
 )
 def test_the_fixed_line_says_the_first_that_holds(
-    errors: bool, paused: bool, live: str, seen: bool, said: tuple[str, str]
+    fix: str, paused: bool, live: str, seen: bool, said: tuple[str, str]
 ) -> None:
-    assert vm.live_line(errors=errors, paused=paused, live_number=live, seen=seen) == said
+    assert vm.live_line(fix=fix, paused=paused, live_number=live, seen=seen) == said

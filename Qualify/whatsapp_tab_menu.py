@@ -52,6 +52,7 @@ from .catalog_group_vm import NAME_HELP as CATEGORY_NAME_HELP
 from .catalog_group_vm import NAME_LABEL as CATEGORY_NAME_LABEL
 from .catalog_group_vm import NAME_PLACEHOLDER as CATEGORY_NAME_PLACEHOLDER
 from .close_guard import MENU_GUARD, close_guard
+from .menu_map_vm import GO_PUBLISH
 from .ui import (
     DragCard,
     asset_script,
@@ -83,10 +84,13 @@ from .whatsapp_menu_map_state import (
     MAP_FLOW,
     ORIGIN_GUIDED,
     STEPS_CARD_ID,
+    TOOLBAR_ELEMENT_ID,
 )
 from .whatsapp_menu_map_ui import (
-    GO_PUBLISH,
     MAP_TITLE,
+    MAP_VIEW_CLASS,
+    UNDER_LG_NOW,
+    kind_label,
     map_side,
     menu_map,
     open_as_map,
@@ -114,7 +118,6 @@ from .whatsapp_menu_state import (
     IMPORT_REVIEW_HEADING_ID,
     MENU_PICK_ID,
     MENUS_HEADING_ID,
-    TOOLBAR_ELEMENT_ID,
 )
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_upgrade_state import _focus
@@ -265,6 +268,9 @@ from .whatsapp_vm import (
     TAB_QR,
 )
 
+PREVIEW_FIX = "Corrige lo marcado en el editor para probar el menú."
+PREVIEW_STALE = "Cambiaste el menú. Reinicia para probar los cambios."
+
 _TONES = ("ok", "warn", "error", "info", "neutral")
 PREVIEW_ELEMENT_ID = "whatsapp-menu-preview"
 # Guide N12: touch targets of at least 44 px on the phone.
@@ -402,7 +408,11 @@ def _hint(text: str) -> rx.Component:
 
 
 def _section_title(
-    title: str | rx.Var, *extra: rx.Component, heading_id: str = "", wrap: str = "nowrap"
+    title: str | rx.Var,
+    *extra: rx.Component,
+    heading_id: str = "",
+    wrap: str = "nowrap",
+    before: rx.Component | None = None,
 ) -> rx.Component:
     ids = (
         {"id": heading_id, "tab_index": -1, "scroll_margin_top": _UNDER_HEADER}
@@ -410,6 +420,7 @@ def _section_title(
         else {}
     )
     return rx.hstack(
+        *([before] if before else []),
         rx.heading(title, size="3", as_="h2", **ids),
         rx.spacer(),
         *extra,
@@ -1142,6 +1153,8 @@ def _menus_card() -> rx.Component:
         ),
         padding="1.25rem 1.5rem",
         id=TOOLBAR_ELEMENT_ID,
+        tab_index=-1,  # «Listo, ir a publicar» leaves the focus here
+        outline="none",
         scroll_margin_top=T.SCROLL_MARGIN_TOP,
         min_width="0",
     )
@@ -1732,21 +1745,11 @@ def _add_step_menu() -> rx.Component:
         ),
         rx.menu.content(
             *[
-                rx.menu.item(_kind_label(kind, label), on_click=S.add_node(kind))
+                rx.menu.item(kind_label(kind, label), on_click=S.add_node(kind))
                 for kind, label in NODE_KINDS
             ]
         ),
     )
-
-
-#: m-25362556: the order-form option says when the business has no form yet.
-ORDER_FORM_MISSING_SUFFIX = " (todavía no lo tienes)"
-
-
-def _kind_label(kind: str, label: str) -> rx.Var | str:
-    if kind != KIND_FLOW:
-        return label
-    return rx.cond(S.order_form_ready, label, label + ORDER_FORM_MISSING_SUFFIX)
 
 
 def _flow_fields() -> rx.Component:
@@ -2143,15 +2146,32 @@ def _undo_button() -> rx.Component:
 
 
 def _steps_card() -> rx.Component:
+    whole = S.map_shown & ~S.map_broken  # under `lg` the map takes the whole view
     return card(
         rx.vstack(
             # Two buttons do not fit beside the title on a phone: they go below, together.
             _section_title(
                 rx.cond(S.map_shown, MAP_TITLE, "Pasos"),
                 view_switch(),
-                rx.hstack(_undo_button(), _add_step_menu()),
+                rx.hstack(
+                    _undo_button(),
+                    _add_step_menu(),
+                    display=rx.breakpoints(initial=rx.cond(whole, "none", "flex"), lg="flex"),
+                ),
+                # With «¿Qué quieres cambiar?» a phone changes the menu from its map too.
+                rx.cond(
+                    whole & S.map_ai_on,
+                    rx.box(_undo_button(), display=rx.breakpoints(initial="block", lg="none")),
+                    rx.fragment(),
+                ),
                 heading_id=STEPS_CARD_ID,
                 wrap="wrap",
+                # The page's header, which has it, is not behind the map there.
+                before=rx.cond(
+                    whole,
+                    rx.box(back_from_map(), display=rx.breakpoints(initial="block", lg="none")),
+                    rx.fragment(),
+                ),
             ),
             rx.cond(S.map_shown, menu_map(), rx.fragment()),
             rx.cond(~S.map_shown | S.map_broken, _steps_list(), rx.fragment()),
@@ -2160,6 +2180,7 @@ def _steps_card() -> rx.Component:
             align_items="start",
         ),
         padding="1.25rem 1.5rem",
+        class_name=rx.cond(whole, f"q-card {MAP_VIEW_CLASS}", "q-card"),
     )
 
 
@@ -2350,6 +2371,12 @@ def _preview_start() -> rx.Component:
     )
 
 
+def _preview_notice(text: str, tone: str) -> rx.Component:
+    """One voice at a time: «¿Qué quieres cambiar?» tells its own change."""
+    quiet = callout(text, tone, live=False)
+    return rx.cond(S.ask_heard, quiet, callout(text, tone))
+
+
 def _preview_card() -> rx.Component:
     return card(
         rx.vstack(
@@ -2368,12 +2395,12 @@ def _preview_card() -> rx.Component:
             rx.text(S.catalog_text, size="1", color=T.TEXT_MUTED),
             rx.cond(
                 ~S.preview_available & ~S.preview_started,
-                callout("Corrige lo marcado en el editor para probar el menú.", "warn"),
+                _preview_notice(PREVIEW_FIX, "warn"),
                 rx.fragment(),
             ),
             rx.cond(
                 S.preview_stale,
-                callout("Cambiaste el menú. Reinicia para probar los cambios.", "info"),
+                _preview_notice(PREVIEW_STALE, "info"),
                 rx.fragment(),
             ),
             rx.box(
@@ -3263,7 +3290,7 @@ def _publish_gaps() -> rx.Component:
                 callout(gaps.elsewhere_text, "warn"),
                 rx.button(
                     "Revisar en «Más opciones»",
-                    on_click=S.set_advanced(True),
+                    on_click=S.set_advanced(True, UNDER_LG_NOW),
                     variant="soft",
                     size="3",
                     min_height=TARGET_MIN,
@@ -3587,7 +3614,7 @@ def _guided_publish() -> rx.Component:
                 ),
                 rx.button(
                     "Revisar en «Más opciones»",
-                    on_click=S.set_advanced(True),
+                    on_click=S.set_advanced(True, UNDER_LG_NOW),
                     variant="soft",
                     size="3",
                     min_height=TARGET_MIN,
@@ -3622,7 +3649,7 @@ def _guided_card() -> rx.Component:
             rx.button(
                 rx.icon("settings-2", size=T.ICON_SM),
                 "Más opciones (avanzado)",
-                on_click=S.set_advanced(True),
+                on_click=S.set_advanced(True, UNDER_LG_NOW),
                 variant="ghost",
                 size="3",
                 min_height=TARGET_MIN,
@@ -4276,7 +4303,9 @@ def _import_link() -> rx.Component:
 def back_to_guided() -> rx.Component:
     """Mounted in the module's existing sticky header while the long editor is open."""
     return back_link(
-        "Los 4 pasos", on_click=S.set_advanced(False), aria_label="Volver a los 4 pasos"
+        "Los 4 pasos",
+        on_click=S.set_advanced(False, UNDER_LG_NOW),
+        aria_label="Volver a los 4 pasos",
     )
 
 
