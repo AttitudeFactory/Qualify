@@ -42,6 +42,7 @@ from fastapi.responses import StreamingResponse
 from qualify_shared.objects.gate import ObjectGate, ObjectNotFound
 from qualify_shared.objects.keys import TenantPrefixViolation
 
+from qualify_api.catalog.removed_media import refuse_if_removed
 from qualify_api.creative.purged_media import refuse_if_purged
 from qualify_api.publishing.media_token import MediaTokenStore, MediaTokenTarget
 
@@ -189,10 +190,11 @@ def _open(gate: ObjectGate, tenant_id: UUID, object_key: str) -> _Opened:
 
 def _open_unpurged(gate: ObjectGate, tenant_id: UUID, object_key: str) -> _Opened:
     """`_open`, refusing first an object of a piece the retention rule purged
-    (m-24973446): R2 may still hold its bytes (bucket lock on `t/`), and it must answer
-    the same 404 as a deleted object. Only this tenant's own piece folders are looked
+    (m-24973446) or of a removed Galería medium: R2 may still hold its bytes, and it must
+    answer the same 404 as a deleted object. Only this tenant's own folders are looked
     up; the gate's prefix check inside `_open` is unchanged."""
     refuse_if_purged(tenant_id, object_key)
+    refuse_if_removed(tenant_id, object_key)
     return _open(gate, tenant_id, object_key)
 
 
@@ -215,9 +217,11 @@ async def serve_public_media(
     request: Request,
     get_store: Callable[[], MediaTokenStore],
     get_gate: Callable[[], ObjectGate],
+    cache_control: Callable[[MediaTokenTarget], str] | None = None,
 ) -> Response:
     """The route's answer, with the store and the gate given as factories so that callers
-    (`r2_media`) build them off the event loop too."""
+    (`r2_media`) build them off the event loop too. `cache_control` gives the
+    `Cache-Control` of the bytes sent (200/206); without it they are not cached."""
     try:
         found = await asyncio.to_thread(_resolve_and_open, token, get_store, get_gate)
     except TokenStoreUnavailable:
@@ -237,6 +241,8 @@ async def serve_public_media(
         )
     start, end = wanted if isinstance(wanted, tuple) else (0, size - 1)
     headers = {**_HEADERS, "Content-Length": str(max(end - start + 1, 0))}
+    if cache_control is not None:
+        headers["Cache-Control"] = cache_control(target)
     status = 200
     if isinstance(wanted, tuple):
         status = 206

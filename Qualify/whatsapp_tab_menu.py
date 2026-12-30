@@ -76,14 +76,35 @@ from .ui import tokens as T
 from .ui.flow_history import flow_sync
 from .ui.steps import step_foot, step_frame, step_head
 from .whatsapp_form_state import WhatsAppFormState
-from .whatsapp_form_ui import editor_button, form_editor
+from .whatsapp_form_ui import form_editor
 from .whatsapp_form_vm import KEEP_MINE, USE_THEIRS
-from .whatsapp_marketing_ui import order_form_help
+from .whatsapp_menu_map_state import (
+    ENTRY_CARD_ID,
+    MAP_FLOW,
+    ORIGIN_GUIDED,
+    STEPS_CARD_ID,
+)
+from .whatsapp_menu_map_ui import (
+    GO_PUBLISH,
+    MAP_TITLE,
+    map_side,
+    menu_map,
+    open_as_map,
+    view_switch,
+)
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_ui import propose_step, propose_steps
 from .whatsapp_menu_propose_vm import MENU_ITEM as PROPOSE_ITEM
 from .whatsapp_menu_propose_vm import TEMPLATE_HELP as TELL_HELP
 from .whatsapp_menu_propose_vm import TEMPLATE_TITLE as TELL_TITLE
+from .whatsapp_menu_route import (
+    FALLBACK_FIELD,
+    FORM_SPARE,
+    LOOSE_FORM,
+    LOOSE_PUBLISHED,
+    LOOSE_STEP,
+    START_STEP,
+)
 from .whatsapp_menu_state import (
     _NO_SESSION,
     ANSWER_TEXT_ID,
@@ -97,7 +118,7 @@ from .whatsapp_menu_state import (
 )
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_upgrade_state import _focus
-from .whatsapp_menu_upgrade_ui import order_form_dialog, order_form_offer
+from .whatsapp_menu_upgrade_ui import loose_form_action, order_form_dialog, order_form_offer
 from .whatsapp_menu_vm import (
     ADDRESS_ASK,
     ADDRESS_SKIP,
@@ -118,7 +139,6 @@ from .whatsapp_menu_vm import (
     DELETE_UNDO,
     DELETE_UNSAVED,
     DELETE_YES,
-    FLOW_STEP_ENDS,
     GAP_FILL_HINT,
     HANDOFF_REASONS,
     IMPORT_ADD_BUTTON,
@@ -209,6 +229,7 @@ from .whatsapp_menu_vm import (
     TEMPLATE_EMPTY,
     TEMPLATE_FAST_FOOD,
     TEMPLATE_TELL,
+    UNDO_LABEL,
     UNSAVED_TAG,
     USE_THEIRS_HINT,
     AnswerVM,
@@ -229,13 +250,14 @@ from .whatsapp_menu_vm import (
     SuggestionVM,
     SuggestVM,
 )
-from .whatsapp_state import WhatsAppState
-from .whatsapp_templates_vm import (
-    ORDER_FORM_HELP,
-    ORDER_FORM_HELP_MESSAGE,
-    ORDER_FORM_REVIEW,
-    ORDER_FORM_REVIEW_MESSAGE,
+from .whatsapp_order_form_ui import (
+    exit_note,
+    form_button,
+    form_status,
+    note,
+    ordering_notes,
 )
+from .whatsapp_state import WhatsAppState
 from .whatsapp_vm import (
     CHAT_SETTINGS_TITLE,
     STARTER_QUESTIONS_LINE,
@@ -259,6 +281,25 @@ _UNDER_HEADER = f"calc({T.SCROLL_MARGIN_TOP} + 1rem)"
 
 #: The rows' pointer script (`ui.asset_script`, guarded against running twice).
 _RANK_DRAG_JS = asset_script("rank-drag.js")
+
+#: m-25434821: Ctrl/Cmd+Z presses this hidden button, in the list and the guided view.
+UNDO_KEY_ID = "q-menu-undo-key"
+# In a text field the browser's own undo rules; behind a dialog or a menu, nothing.
+_UNDO_KEY_ARM = (
+    "if (window.__qMenuUndo) { document.removeEventListener('keydown', window.__qMenuUndo); } "
+    "window.__qMenuUndo = function (e) { "
+    "if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.defaultPrevented) return; "
+    "if (String(e.key).toLowerCase() !== 'z') return; "
+    "var t = e.target; "
+    "if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return; "
+    "if (document.querySelector('[role=dialog],[role=alertdialog],[role=menu]')) return; "
+    f"var b = document.getElementById('{UNDO_KEY_ID}'); "
+    "if (b) { e.preventDefault(); b.click(); } }; "
+    "document.addEventListener('keydown', window.__qMenuUndo);"
+)
+_UNDO_KEY_DISARM = (
+    "if (window.__qMenuUndo) { document.removeEventListener('keydown', window.__qMenuUndo); }"
+)
 
 
 #: Where «keep mine» and «use theirs» leave the focus: below the sticky header.
@@ -302,7 +343,14 @@ def _save_conflict() -> rx.Component:
             rx.vstack(
                 callout(SAVE_CONFLICT, "warn", live=False),
                 rx.flex(
-                    _choice(KEEP_MINE, KEEP_MINE_HINT, S.keep_mine),
+                    # Filled where «Publicar» (off during a conflict) was; soft in steps 1
+                    # to 3, whose «Siguiente» stays on.
+                    _choice(
+                        KEEP_MINE,
+                        KEEP_MINE_HINT,
+                        S.keep_mine,
+                        variant=rx.cond(S.advanced_open | (S.guided_step == 4), "solid", "soft"),
+                    ),
                     _choice(
                         USE_THEIRS,
                         USE_THEIRS_HINT,
@@ -353,14 +401,21 @@ def _hint(text: str) -> rx.Component:
     return rx.text(text, size="1", color=T.TEXT_MUTED)
 
 
-def _section_title(title: str, *extra: rx.Component, heading_id: str = "") -> rx.Component:
-    ids = {"id": heading_id, "tab_index": -1} if heading_id else {}
+def _section_title(
+    title: str | rx.Var, *extra: rx.Component, heading_id: str = "", wrap: str = "nowrap"
+) -> rx.Component:
+    ids = (
+        {"id": heading_id, "tab_index": -1, "scroll_margin_top": _UNDER_HEADER}
+        if heading_id
+        else {}
+    )
     return rx.hstack(
         rx.heading(title, size="3", as_="h2", **ids),
         rx.spacer(),
         *extra,
         width="100%",
         align="center",
+        wrap=wrap,
     )
 
 
@@ -676,7 +731,8 @@ def _warn_mark() -> rx.Component:
 def _publish_draft_action() -> rx.Component:
     """Changes customers do not have yet: the editor's own «Publicar en mi WhatsApp» (its
     confirmation, its `can_publish`). Not in «Más opciones» nor in step 4, where the
-    same button already sits right there."""
+    same button already sits right there. Soft: in steps 1 to 3 the filled button is the
+    foot's «Siguiente»."""
     blocked = S.publish_block_reason != ""
     return rx.cond(
         S.advanced_open | (S.guided_step == 4),
@@ -688,6 +744,7 @@ def _publish_draft_action() -> rx.Component:
                 on_click=S.set_publish_confirm_open(True),
                 disabled=~S.can_publish,
                 loading=S.publishing,
+                variant="soft",
                 size="3",
                 min_height=TARGET_MIN,
                 aria_describedby=rx.cond(blocked, CARD_PUBLISH_REASON_ID, ""),
@@ -1109,11 +1166,16 @@ def _publish_dialog() -> rx.Component:
             rx.alert_dialog.title(PUBLISH_BUTTON),
             rx.alert_dialog.description(PUBLISH_CONFIRM, size="2"),
             rx.vstack(
-                rx.foreach(
-                    S.publish_confirm_lines,
-                    lambda line: rx.text(line, size="2", color=T.TEXT_MUTED),
+                rx.vstack(
+                    rx.foreach(
+                        S.publish_confirm_lines,
+                        lambda line: rx.text(line, size="2", color=T.TEXT_MUTED),
+                    ),
+                    spacing="1",
+                    align_items="start",
                 ),
-                spacing="1",
+                rx.cond(S.has_loose_form, callout(LOOSE_FORM, "warn", live=False), rx.fragment()),
+                spacing="3",
                 align_items="start",
                 margin_top="0.5rem",
             ),
@@ -1220,7 +1282,7 @@ def _actions() -> rx.Component:
 
 def _next_step() -> rx.Component:
     """Guide N3: after publishing, «listo» and the next job — the QR for the counter —
-    with one solid button to it and a soft one to go back to the editor."""
+    with the button to it and a grey one to go back to the editor."""
     return rx.vstack(
         rx.hstack(
             rx.icon("circle-check", size=T.ICON_MD, color=T.tone_color("ok", 11)),
@@ -1269,7 +1331,7 @@ def _next_step() -> rx.Component:
 
 def _published_but_paused() -> rx.Component:
     """Published while paused: the pause stays, so «listo» would be false. Say so, and
-    offer the resume as the one solid action (the same handler as the switch)."""
+    offer the resume first (the same handler as the switch)."""
     return rx.vstack(
         callout(PUBLISHED_BUT_PAUSED, "warn"),
         rx.flex(
@@ -1422,7 +1484,7 @@ def _add_row_button(label: str, table: str, disabled: rx.Var[bool] | bool = Fals
 def _entry_card() -> rx.Component:
     return card(
         rx.vstack(
-            _section_title("Entrada"),
+            _section_title("Entrada", heading_id=ENTRY_CARD_ID),
             rx.text(
                 "Cómo empieza la conversación. Las preguntas iniciales y los comandos también "
                 "se publican en WhatsApp: el cliente los ve al abrir el chat.",
@@ -1441,16 +1503,21 @@ def _entry_card() -> rx.Component:
                 _err(S.entry_errors, "welcome"),
                 _hint("Se envía antes del paso inicial en el primer mensaje de cada cliente."),
             ),
-            rx.hstack(
-                rx.switch(
-                    checked=S.on_first_message,
-                    on_change=S.set_on_first_message,
-                    size="2",
-                    aria_label="Responder al primer mensaje",
+            rx.el.label(
+                rx.hstack(
+                    rx.switch(
+                        checked=S.on_first_message,
+                        on_change=S.set_on_first_message,
+                        size="2",
+                        aria_label="Responder al primer mensaje",
+                    ),
+                    rx.text("Responder al primer mensaje", size="2", weight="medium"),
+                    class_name="q-tap-phone",
+                    spacing="3",
+                    align="center",
                 ),
-                rx.text("Responder al primer mensaje", size="2", weight="medium"),
-                spacing="3",
-                align="center",
+                display="contents",
+                cursor="pointer",
             ),
             rx.grid(
                 _field(
@@ -1459,7 +1526,7 @@ def _entry_card() -> rx.Component:
                     _err(S.entry_errors, "start_node"),
                 ),
                 _field(
-                    "Si no entiende dos veces seguidas",
+                    FALLBACK_FIELD,
                     _node_select(
                         S.fallback_node,
                         S.set_fallback_node,
@@ -1513,8 +1580,25 @@ def _entry_card() -> rx.Component:
 # ======================================================================================
 
 
+def _line(text: rx.Var[str], *, warn: bool = False, back: bool = False) -> rx.Component:
+    """One line of a step, nothing when empty. `back` draws the «↩», hidden from readers."""
+    return rx.cond(
+        text != "",
+        rx.text(
+            rx.text.span("↩ ", aria_hidden="true") if back else rx.fragment(),
+            text,
+            size="1",
+            color=T.tone_color("warn", 11) if warn else T.TEXT_MUTED,
+            text_align="left",
+            overflow_wrap="anywhere",
+        ),
+        rx.fragment(),
+    )
+
+
 def _step_row(node: NodeForm, index: rx.Var[int]) -> rx.Component:
     selected = index == S.selected_node
+    lines = S.step_lines[index]
     row = rx.hstack(
         choice_card(
             rx.vstack(
@@ -1522,20 +1606,23 @@ def _step_row(node: NodeForm, index: rx.Var[int]) -> rx.Component:
                     rx.text(node.label, size="2", weight="medium"),
                     rx.cond(
                         node.node_id == S.start_node,
-                        tag("Inicio"),
+                        tag(START_STEP),
                         rx.fragment(),
                     ),
                     spacing="2",
                     align="center",
                     wrap="wrap",
                 ),
-                rx.hstack(
-                    rx.text(node.kind_label, size="1", color=T.TEXT_MUTED),
-                    rx.cond(node.has_issue, signal_pill("Revisar", "warn"), rx.fragment()),
-                    rx.cond(node.unused, tag("Sin usar"), rx.fragment()),
-                    spacing="2",
-                    align="center",
-                    wrap="wrap",
+                _line(lines.kind_line),
+                _line(lines.leads_to),
+                _line(lines.returns, back=True),
+                _line(lines.comes_from),
+                _line(lines.broken, warn=True),
+                rx.cond(node.kind == KIND_FLOW, _line(S.order_form_status.text), rx.fragment()),
+                rx.cond(
+                    node.has_issue | ((node.kind == KIND_FLOW) & S.order_form_status.warns),
+                    signal_pill("Revisar", "warn"),
+                    rx.fragment(),
                 ),
                 spacing="1",
                 align_items="start",
@@ -1554,14 +1641,49 @@ def _step_row(node: NodeForm, index: rx.Var[int]) -> rx.Component:
     )
     return rx.vstack(
         row,
-        rx.cond(
-            node.unused,
-            rx.hstack(
-                rx.text(
-                    "Nadie llega a este paso. Puedes quitarlo.",
-                    size="1",
-                    color=T.TEXT_MUTED,
+        rx.cond(lines.is_loose & ~lines.is_unused, _loose_notice(node, index), rx.fragment()),
+        spacing="0",
+        width="100%",
+    )
+
+
+def _loose_notice(node: NodeForm, index: rx.Var[int]) -> rx.Component:
+    """What to do with a step no new customer gets to. A form is connected, not removed."""
+    return rx.cond(
+        S.step_lines[index].is_loose_form,
+        rx.vstack(
+            rx.cond(
+                S.order_form_ready,
+                rx.vstack(
+                    rx.cond(  # else the row says it
+                        S.order_form_status.says_loose,
+                        rx.fragment(),
+                        rx.text(LOOSE_FORM, size="1", color=T.TEXT_MUTED),
+                    ),
+                    loose_form_action(node.has_issue),
+                    spacing="1",
+                    align_items="start",
                 ),
+                form_button(),  # the row says how the form is
+            ),
+            padding_left="0.75rem",
+            padding_top="0.5rem",
+            width="100%",
+            align_items="start",
+        ),
+        rx.vstack(
+            rx.cond(
+                S.step_lines[index].is_spare_form,
+                rx.text(FORM_SPARE, size="1", color=T.TEXT_MUTED),
+                rx.text(LOOSE_STEP, size="1", color=T.TEXT_MUTED),
+            ),
+            rx.cond(
+                S.step_lines[index].can_remove & S.published_step_ids.contains(node.node_id),
+                rx.text(LOOSE_PUBLISHED, size="1", color=T.TEXT_MUTED),
+                rx.fragment(),
+            ),
+            rx.cond(
+                S.step_lines[index].can_remove,
                 rx.button(
                     "Quitar",
                     on_click=S.remove_node(index),
@@ -1570,15 +1692,29 @@ def _step_row(node: NodeForm, index: rx.Var[int]) -> rx.Component:
                     min_height=TARGET_MIN,
                     **T.tone_scheme("neutral"),
                 ),
-                spacing="2",
-                align="center",
-                wrap="wrap",
-                padding_left="0.75rem",
+                rx.fragment(),
             ),
-            rx.fragment(),
+            spacing="1",
+            align_items="start",
+            padding_left="0.75rem",
         ),
-        spacing="0",
+    )
+
+
+def _step_route() -> rx.Component:
+    """The open step's route with every name, and what the engine adds."""
+    lines = S.step_lines[S.selected_node]
+    return rx.vstack(
+        _line(lines.all_leads_to),
+        _line(lines.all_returns, back=True),
+        _line(lines.ending),
+        _line(lines.all_comes_from),
+        _line(lines.broken, warn=True),
+        _line(lines.unused_note),
+        rx.foreach(lines.notes, _hint),
+        spacing="1",
         width="100%",
+        align_items="start",
     )
 
 
@@ -1633,33 +1769,8 @@ def _flow_fields() -> rx.Component:
             ),
             _err(node.errors, "button_label"),
         ),
-        _hint(FLOW_STEP_ENDS),
-        # A blocked form's own notice says what happened; the generic line is for no form.
-        rx.cond(
-            S.order_form_notice != "",
-            callout(S.order_form_notice, "warn"),
-            rx.cond(
-                S.order_form_ready,
-                _hint("Tu formulario está listo."),
-                callout(
-                    "Todavía no tienes tu formulario de pedido, así que el menú no se puede "
-                    "publicar con este paso.",
-                    "warn",
-                ),
-            ),
-        ),
-        editor_button(S.order_form_ready),
-        rx.cond(
-            # one help drawer at a time: the editor mounts its own
-            S.order_form_ready | WhatsAppFormState.is_open,
-            rx.fragment(),
-            order_form_help(
-                rx.cond(S.order_form_notice != "", ORDER_FORM_REVIEW, ORDER_FORM_HELP),
-                rx.cond(
-                    S.order_form_notice != "", ORDER_FORM_REVIEW_MESSAGE, ORDER_FORM_HELP_MESSAGE
-                ),
-            ),
-        ),
+        form_status(),
+        ordering_notes(),
         spacing="3",
         width="100%",
         align_items="start",
@@ -1685,6 +1796,7 @@ def _node_ref(
     return _field(
         label,
         _node_select(value, lambda v: S.set_node_field(field, v), none_label=none_label),
+        exit_note(field.removesuffix("_next")),  # «confirm_next» holds the exit «confirm»
         _err(S.selected.errors, field),
     )
 
@@ -1732,6 +1844,7 @@ def _option_row(option: OptionForm, index: rx.Var[int]) -> rx.Component:
                 _field(
                     "Lleva a",
                     _node_select(option.next, lambda v: S.set_option_field(index, "next", v)),
+                    exit_note(option.option_id),
                     _err(option.errors, "next"),
                 ),
                 columns=rx.breakpoints(initial="1", md="2"),
@@ -1875,6 +1988,7 @@ def _kind_fields() -> rx.Component:
                     width="100%",
                 ),
                 _node_input("Si el pedido está vacío", "empty_line", node.empty_line),
+                ordering_notes(),
                 spacing="3",
                 width="100%",
             ),
@@ -1951,7 +2065,8 @@ def _kind_fields() -> rx.Component:
     )
 
 
-def _step_detail() -> rx.Component:
+def _step_detail(*, narrow: bool = False) -> rx.Component:
+    """The open step. `narrow`: the right column of the map, one field per row."""
     node = S.selected
     return card(
         rx.vstack(
@@ -1969,11 +2084,12 @@ def _step_detail() -> rx.Component:
                         on_change=S.set_node_kind,
                     ),
                 ),
-                columns=rx.breakpoints(initial="1", md="2"),
+                columns="1" if narrow else rx.breakpoints(initial="1", md="2"),
                 spacing="3",
                 width="100%",
             ),
             _hint("Solo lo ves tú. Cambiarlo no cambia nada en tu WhatsApp."),
+            _step_route(),
             _err(node.errors, "node_id"),
             _err(node.errors, "_node"),
             _field(
@@ -1990,6 +2106,7 @@ def _step_detail() -> rx.Component:
                     width="100%",
                     rows="3",
                 ),
+                note(S.selected_orders.person_note),
                 _err(node.errors, "body"),
             ),
             _kind_fields(),
@@ -2001,36 +2118,82 @@ def _step_detail() -> rx.Component:
     )
 
 
+def _undo_key() -> rx.Component:
+    return rx.box(
+        rx.el.button(id=UNDO_KEY_ID, type="button", on_click=S.undo_change(0, False)),
+        display="none",
+        on_mount=rx.call_script(_UNDO_KEY_ARM),
+        on_unmount=rx.call_script(_UNDO_KEY_DISARM),
+    )
+
+
+def _undo_button() -> rx.Component:
+    return rx.button(
+        rx.icon("undo-2", size=T.ICON_SM),
+        UNDO_LABEL,
+        on_click=S.undo_change(0, False),
+        # Not the native `disabled`: it would drop the focus after the last undo.
+        aria_disabled=rx.cond(S.can_undo, "false", "true"),
+        class_name=rx.cond(S.can_undo, "", "q-button-off"),
+        variant="soft",
+        size="1",
+        min_height=TARGET_MIN,
+        **T.tone_scheme("neutral"),
+    )
+
+
 def _steps_card() -> rx.Component:
     return card(
         rx.vstack(
-            _section_title("Pasos", _add_step_menu()),
-            rx.text(
-                "Cada paso es un mensaje: texto, botones, una lista, el catálogo, el resumen "
-                "del pedido, una pregunta, un formulario de pedido o pasar a una persona. "
-                "Elige uno para editarlo.",
-                size="2",
-                color=T.TEXT_MUTED,
+            # Two buttons do not fit beside the title on a phone: they go below, together.
+            _section_title(
+                rx.cond(S.map_shown, MAP_TITLE, "Pasos"),
+                view_switch(),
+                rx.hstack(_undo_button(), _add_step_menu()),
+                heading_id=STEPS_CARD_ID,
+                wrap="wrap",
             ),
-            rx.grid(
-                rx.vstack(
-                    rx.foreach(S.nodes, _step_row),
-                    spacing="1",
-                    width="100%",
-                ),
-                rx.cond(S.has_selected, _step_detail(), rx.fragment()),
-                grid_template_columns=rx.breakpoints(
-                    initial="minmax(0, 1fr)", md="minmax(0, 15rem) minmax(0, 1fr)"
-                ),
-                gap="1rem",
-                width="100%",
-                align_items="start",
-            ),
+            rx.cond(S.map_shown, menu_map(), rx.fragment()),
+            rx.cond(~S.map_shown | S.map_broken, _steps_list(), rx.fragment()),
             spacing="3",
             width="100%",
             align_items="start",
         ),
         padding="1.25rem 1.5rem",
+    )
+
+
+def _steps_list() -> rx.Component:
+    return rx.vstack(
+        rx.text(
+            "Cada paso es un mensaje: texto, botones, una lista, el catálogo, el resumen "
+            "del pedido, una pregunta, un formulario de pedido o pasar a una persona. "
+            "Elige uno para editarlo.",
+            size="2",
+            color=T.TEXT_MUTED,
+        ),
+        rx.cond(
+            S.unused_steps_notice != "",
+            rx.text(S.unused_steps_notice, size="2", color=T.TEXT_MUTED),
+            rx.fragment(),
+        ),
+        rx.grid(
+            rx.vstack(
+                rx.foreach(S.nodes, _step_row),
+                spacing="1",
+                width="100%",
+            ),
+            rx.cond(S.has_selected, _step_detail(), rx.fragment()),
+            grid_template_columns=rx.breakpoints(
+                initial="minmax(0, 1fr)", md="minmax(0, 15rem) minmax(0, 1fr)"
+            ),
+            gap="1rem",
+            width="100%",
+            align_items="start",
+        ),
+        spacing="3",
+        width="100%",
+        align_items="start",
     )
 
 
@@ -2275,7 +2438,7 @@ def _preview_card() -> rx.Component:
             ),
             rx.button(
                 rx.icon("arrow-up", size=T.ICON_SM),
-                "Listo, ir a publicar",
+                GO_PUBLISH,
                 on_click=rx.scroll_to(TOOLBAR_ELEMENT_ID),
                 variant="soft",
                 size="3",
@@ -3211,6 +3374,7 @@ def _guided_products() -> rx.Component:
                         GROUP_BUTTON,
                         on_click=S.save_and_open_group,
                         disabled=leave_blocked | S.saving | S.publishing,
+                        variant="soft",
                         size="3",
                         min_height=TARGET_MIN,
                     ),
@@ -3255,6 +3419,7 @@ def _guided_products() -> rx.Component:
                     on_click=S.save_and_open_catalog,
                     disabled=leave_blocked | S.saving | S.publishing,
                     loading=S.saving & ~S.publishing,
+                    variant="soft",  # the filled button is the foot's «Siguiente»
                     size="3",
                     min_height=TARGET_MIN,
                 ),
@@ -3403,6 +3568,7 @@ def _guided_publish() -> rx.Component:
             width="100%",
             align_items="start",
         ),
+        open_as_map(),
         # Each step with something to fix, and the way back to it (N6/N10).
         _step_issue(g.greeting_issue, "Falta tu saludo.", 1),
         _step_issue(g.buttons_issue, ANSWER_ISSUE, 2),
@@ -3926,6 +4092,7 @@ def _import_category_field() -> rx.Component:
             rx.button(
                 "Listo",
                 on_click=S.save_import_category,
+                variant="soft",  # one row of the window; its filled button is at the end
                 size="2",
                 min_height=TARGET_MIN,
                 type="button",
@@ -4113,10 +4280,19 @@ def back_to_guided() -> rx.Component:
     )
 
 
+def back_from_map() -> rx.Component:
+    """In the same header, while the map is on screen: where it was opened from."""
+    return back_link(
+        rx.cond(S.map_origin == ORIGIN_GUIDED, "Paso 4", "Pasos"), on_click=S.leave_map(False)
+    )
+
+
 def _advanced() -> rx.Component:
     return rx.vstack(
-        _entry_card(),
+        # The map goes first, right under what to fix and what to publish.
+        rx.cond(S.map_shown, rx.fragment(), _entry_card()),
         _steps_card(),
+        rx.cond(S.map_shown, _entry_card(), rx.fragment()),
         spacing="4",
         width="100%",
         min_width="0",
@@ -4135,7 +4311,11 @@ def _editor() -> rx.Component:
             min_width="0",
         ),
         rx.box(
-            _preview_card(),
+            rx.cond(
+                S.map_shown & ~S.map_broken,
+                map_side(_step_detail(narrow=True), _preview_card()),
+                _preview_card(),
+            ),
             id=PREVIEW_ELEMENT_ID,
             # On the phone the preview waits for step 4 «Pruébalo y publícalo» (or the
             # advanced editor), so steps 1-3 are one decision with nothing below.
@@ -4144,7 +4324,8 @@ def _editor() -> rx.Component:
                 lg="block",
             ),
             position=rx.breakpoints(initial="static", lg="sticky"),
-            top="1rem",
+            # Beside the map, under the page's header: the tabs stay in sight.
+            top=rx.cond(S.map_shown, _UNDER_HEADER, "1rem"),
             scroll_margin_top=T.SCROLL_MARGIN_TOP,
         ),
         grid_template_columns=rx.breakpoints(
@@ -4170,10 +4351,14 @@ def menu_tab() -> rx.Component:
     failed = ~ready & (S.loading_for == "") & (S.load_error != "")
     return rx.vstack(
         flow_sync(
-            "menu", S.guided_step, ready=ready & S.has_menu & S.flow_ready, objeto=S.menu.menu_id
+            rx.cond(S.map_shown, MAP_FLOW, "menu"),
+            rx.cond(S.map_shown, rx.cond(S.map_editing != "", 2, 1), S.guided_step),
+            ready=ready & S.has_menu & S.flow_ready,
+            objeto=S.menu.menu_id,
         ),
         _banner(S.banner, S.banner_tone),
         _save_conflict(),
+        rx.cond(ready & S.has_menu, _undo_key(), rx.fragment()),
         # A failed read shows its error where the menus go; menus already read stay.
         rx.cond(
             S.load_error != "",
@@ -4218,6 +4403,8 @@ def menu_step_frame() -> rx.Component:
             primary_disabled=S.saving | S.publishing | ((S.guided_step == 4) & ~S.can_publish),
             primary_loading=S.saving | S.publishing,
             reason=rx.cond(S.guided_step == 4, S.publish_block_reason, ""),
+            # Just published: what comes next, in the step's body, is the filled button.
+            primary_variant=rx.cond((S.guided_step == 4) & S.just_published, "soft", "solid"),
         ),
         # The editor and the preview own native inputs; history uses flow_sync and
         # the route's existing POP listener, so changing steps need not remount them.

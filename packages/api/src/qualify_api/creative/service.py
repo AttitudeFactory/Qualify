@@ -102,10 +102,12 @@ from qualify_api.creative.brand_spend import month_spend_usd
 from qualify_api.creative.brand_style_gate import require_style_choice, takes_brand_design
 from qualify_api.creative.creations import (
     CHARGED,
+    VIDEO_INCOMPLETE,
     CreationsBalance,
     CreationsLedger,
     NotEnoughCreations,
     VideoCharge,
+    owed_again,
     refunded_seconds,
 )
 from qualify_api.creative.data_templates import PIPELINE_VERSION as TEMPLATE_PIPELINE_VERSION
@@ -192,6 +194,7 @@ from qualify_api.creative.pipeline import (
     has_paid_steps,
     pipeline_assembly,
 )
+from qualify_api.creative.preview_recovery import PreviewStates, preview_states
 from qualify_api.creative.queue_dispatch import (
     CheckpointError,
     QueueDispatcher,
@@ -228,6 +231,7 @@ from qualify_api.creative.video_pipeline.local import effects_version_for, is_lo
 from qualify_api.creative.video_pipeline.recipe import RecipeRefused, refuse_unbuilt_recipe
 from qualify_api.creative.video_pipeline.recompose import composes_over_seedance
 from qualify_api.plans.packs import legacy_seconds_per_video
+from qualify_api.tenancy.acting import require_acting_member
 
 logger = logging.getLogger(__name__)
 #: Every vendor call of a generation and its cost, one line each plus a total per
@@ -531,6 +535,11 @@ class DraftDetail:
     #: m-24852154: still `drafting` because its video waits in the vendor's queue past
     #: the usual time — the screen says so (it will land in Por aprobar on its own).
     waiting_vendor: bool = False
+    #: m-25419940: still `drafting` while a paid video that could not be brought is
+    #: recovered by itself
+    recovering: bool = False
+    #: m-25419940: failed because that video never came, and its creation is back
+    preview_refunded: bool = False
     #: still `drafting`, and Claude designs it freely (`free_run`): it takes about three minutes
     long_design: bool = False
     #: m-24828906: every version of this draft, ordered by revision (the version
@@ -1253,9 +1262,27 @@ class _VideoRow:
     status: str
     videos: int
     given_back: frozenset[UUID]
+    video_seconds: int = 0
+    reason: str | None = None
 
     def pays(self, asset_id: UUID) -> bool:
         return self.status == CHARGED and self.videos > 0 and asset_id not in self.given_back
+
+    @property
+    def owed_again(self) -> bool:
+        """m-25434896: given back because the video could not be completed."""
+        return owed_again(self.status, self.videos, len(self.given_back), self.reason)
+
+
+def _refuse_unsendable(assets: Iterable[ImageRecord]) -> None:
+    """As «Reintentar» (`retry_final`): a final cancelled, or whose submission nobody knows
+    the end of, is never sent again."""
+    for asset in assets:
+        block = draft_state(asset.params) or {}
+        if block.get("failure_reason") == "cancelled":
+            raise InvalidTransition(CANCELLED_TEXT)
+        if uncertain_error(block.get("failure_reason")) or uncertain_error(block.get("error")):
+            raise InvalidTransition(UNCERTAIN_VIDEO_TEXT)
 
 
 class PostgresContentRepository:
@@ -3149,6 +3176,12 @@ class ContentService:
             existing = self._repo.draft_id_for_request(tenant_id=tenant_id, request_key=request_key)
             if existing is not None:
                 return existing
+        if brief.kind is ContentKind.SHOT_VIDEO:
+            # m-25129410: covers «Crear», `recreate` and any other caller, before the
+            # style, the balance or a row
+            from qualify_api.creative.parts import refuse_new_video_by_parts  # noqa: PLC0415
+
+            refuse_new_video_by_parts()
         if not keeps_design and takes_brand_design(brief):
             require_style_choice(tenant_id, brand_id)
         received_middle = len(brief.media.clip_image_keys)
@@ -3663,6 +3696,35 @@ class ContentService:
         except Exception:
             logger.exception("tenant %s: waiting drafts unreadable", tenant_id)
             return frozenset()
+
+    def preview_states(
+        self, *, tenant_id: UUID, drafts: Iterable[DraftRecord | DraftDetail]
+    ) -> PreviewStates:
+        """m-25419940: which of `drafts` recovers a paid video, or lost it and was given
+        back (`preview_recovery.preview_states`): one query, and only when one of them is
+        `drafting` or `failed`. Never a reason to fail the read."""
+        ids = [d.id for d in drafts if d.status in (DRAFTING, FAILED)]
+        if not ids or not isinstance(self._repo, PostgresContentRepository):
+            return PreviewStates()
+        try:
+            with tenant_session(tenant_id) as session:
+                return preview_states(session, ids)
+        except Exception:
+            logger.exception("tenant %s: preview recovery unreadable", tenant_id)
+            return PreviewStates()
+
+    def _with_previews(
+        self, tenant_id: UUID, details: dict[UUID, DraftDetail]
+    ) -> dict[UUID, DraftDetail]:
+        states = self.preview_states(tenant_id=tenant_id, drafts=details.values())
+        return {
+            draft_id: replace(
+                detail,
+                recovering=draft_id in states.recovering,
+                preview_refunded=draft_id in states.lost_refunded,
+            )
+            for draft_id, detail in details.items()
+        }
 
     def _heartbeat(self, tenant_id: UUID, draft_id: UUID) -> Callable[[], None] | None:
         """The draft's progress stamp as a no-argument callable, or None when this
@@ -5694,6 +5756,7 @@ class ContentService:
             )
         )
         detail = self._with_published(tenant_id, {draft_id: detail})[draft_id]
+        detail = self._with_previews(tenant_id, {draft_id: detail})[draft_id]
         if shown := self._shown_blocks(tenant_id, record, detail.media):
             detail = replace(
                 detail,
@@ -5818,6 +5881,7 @@ class ContentService:
         seen: str | None = None,
     ) -> DraftDetail:
         """Approve the selected saved variant; a refused approval restores nothing."""
+        require_acting_member(tenant_id)
         with tenant_unit_of_work(tenant_id):
             self.restore_version(tenant_id=tenant_id, draft_id=draft_id, version_id=version_id)
             return self.approve(
@@ -5872,6 +5936,7 @@ class ContentService:
         details = self._with_published(
             tenant_id, {draft_id: _detail(bundle) for draft_id, bundle in bundles.items()}
         )
+        details = self._with_previews(tenant_id, details)
         waiting = self._waiting(tenant_id, list(details.values()))
         return {
             draft_id: replace(detail, waiting_vendor=True) if draft_id in waiting else detail
@@ -6019,6 +6084,7 @@ class ContentService:
         copy approved (the operator's edit when there is one) must pass the approval
         guard first — `ApprovalBlocked`, nothing written. `seen`: the images the owner had
         on screen (`text_edit.images_seen`); `ApprovalUnseen` when they are not these."""
+        require_acting_member(tenant_id)
         if has_queue(self):
             with tenant_session(tenant_id) as session:
                 lock_piece(session, draft_id)  # `_require_draft` locks the piece: finals first
@@ -6067,9 +6133,9 @@ class ContentService:
         # the piece's videos are counted — all or nothing; without enough videos left
         # (`NotEnoughCreations`) nothing is written and the piece waits as it was
         # (`_to_charge`: at a new revision when the current one's row can no longer pay)
-        approving, charge_id = self._charge_videos(tenant_id, record)
+        _, taken = self._charge_videos(tenant_id, record)
         # m-25112920: the seconds of the Clip's avatar blocks, each once, on its own row
-        blocks = self._charge_clip_blocks(tenant_id, record, charge_id, approving)
+        blocks = self._charge_clip_blocks(tenant_id, record, taken)
         try:
             with self._approval_gate(tenant_id, draft_id, seen):
                 self._repo.set_approved(
@@ -6082,15 +6148,7 @@ class ContentService:
                 )
         except Exception:
             # only what THIS approval charged is undone
-            if charge_id is not None and self._creations is not None:
-                self._creations.uncharge_videos(
-                    tenant_id=tenant_id, draft_id=draft_id, revision=approving
-                )
-            for block in blocks:
-                if self._creations is not None:
-                    self._creations.uncharge_videos(
-                        tenant_id=tenant_id, draft_id=block.draft_id, revision=block.revision
-                    )
+            self._undo_charges(tenant_id, (*((taken,) if taken else ()), *blocks))
             raise
         # the operator's verdict, on the generation's Langfuse trace (plan §8)
         review.score_approval(
@@ -6202,6 +6260,7 @@ class ContentService:
         `join_final_pending`, and one final per part still at its vista previa ordered
         in the night lane (ADR 41, following the parent's calendar). Idempotent: a
         second approval of the same preview charges and orders nothing."""
+        require_acting_member(tenant_id)
         if isinstance(self._repo, PostgresContentRepository):
             with tenant_unit_of_work(tenant_id) as session:
                 session.execute(
@@ -6259,6 +6318,13 @@ class ContentService:
         )
         # D6/D29: every part's REQUESTED seconds, together, all or nothing (a refusal rolls
         # back the revisions `_to_charge` opened); a part already paid is skipped
+        # m-25434896: a final to be charged again that could never be sent refuses the
+        # approval here, before anything is charged, with the queue or without it
+        for child in children:
+            if child.status != GENERATED and self._owed_again(tenant_id, child) is not None:
+                _refuse_unsendable(self._waiting_drafts(tenant_id, child.id))
+                if self._may_have_been_sent(tenant_id, child.id):
+                    raise InvalidTransition(UNCERTAIN_VIDEO_TEXT)
         charges: list[VideoCharge] = []
         for child in children:
             item = self._to_charge(tenant_id, child)
@@ -6266,10 +6332,10 @@ class ContentService:
                 charges.append(item)
         charged: list[VideoCharge] = []
         if charges and self._creations is not None:
-            self._creations.charge_videos_many(
+            charged = self._creations.charged_videos_many(
                 tenant_id=tenant_id, brand_id=parent.brand_id, charges=charges
             )
-            charged = charges
+        again = {item.draft_id for item in charged if item.recharges}
         try:
             moment = datetime.now(UTC)
             self._repo.set_approved(
@@ -6322,6 +6388,8 @@ class ContentService:
                         self._order_finals(
                             tenant_id, child.id, waiting, manual=False, schedule_for=parent_id
                         )
+                    elif child.id in again:
+                        self._order_again(tenant_id, child.id, waiting, schedule_for=parent_id)
                     elif any(
                         final_retryable(draft_state(a.params), now, approved=True) for a in waiting
                     ):
@@ -6339,12 +6407,9 @@ class ContentService:
                 with tenant_session(tenant_id) as session:
                     open_parent_join_final(session, parent_id)
         except Exception:
-            if not isinstance(self._repo, PostgresContentRepository) and self._creations:
+            if not isinstance(self._repo, PostgresContentRepository):
                 # Postgres rolls the charge back with the unit of work
-                for item in charged:
-                    self._creations.uncharge_videos(
-                        tenant_id=tenant_id, draft_id=item.draft_id, revision=item.revision
-                    )
+                self._undo_charges(tenant_id, charged)
             raise
         review.score_approval(
             draft_id=parent_id,
@@ -6467,7 +6532,11 @@ class ContentService:
         with tenant_session(tenant_id) as session:
             return {
                 row.revision: _VideoRow(
-                    row.status, row.videos, frozenset(row.final_refunded_assets or ())
+                    row.status,
+                    row.videos,
+                    frozenset(row.final_refunded_assets or ()),
+                    row.video_seconds,
+                    row.final_refund_reason,
                 )
                 for row in session.execute(
                     select(
@@ -6475,6 +6544,8 @@ class ContentService:
                         orm.CreationCharge.status,
                         orm.CreationCharge.videos,
                         orm.CreationCharge.final_refunded_assets,
+                        orm.CreationCharge.video_seconds,
+                        orm.CreationCharge.final_refund_reason,
                     ).where(orm.CreationCharge.draft_id == draft_id)
                 )
             }
@@ -6485,9 +6556,12 @@ class ContentService:
         for anything else, without a quota, or when already paid. A final whose seconds
         were given back is not paid: approving orders it again, so it is charged again, that
         video's share only (m-25406928). On a piece still APPROVED (a part whose siblings
-        changed) it is ordered again as «Reintentar» does: free (D9)."""
+        changed) it is ordered again as «Reintentar» does: free (D9) — unless it was given
+        back because the video could not be completed (`_owed_again`, m-25434896)."""
         if self._creations is None:
             return 0, 0
+        if (again := self._owed_again(tenant_id, record)) is not None:
+            return again[1].videos, again[1].video_seconds
         owed = drafted = 0
         if isinstance(self._repo, PostgresContentRepository) and record.active_version_id:
             rows = self._video_charges(tenant_id, record.id)
@@ -6530,6 +6604,58 @@ class ContentService:
             # the others are made or paid: the share a refund of these gives back
             return owed, refunded_seconds(price.video_seconds, price.videos, owed)
         return price.videos, price.video_seconds
+
+    def _owed_again(self, tenant_id: UUID, record: DraftRecord) -> tuple[int, _VideoRow] | None:
+        """m-25434896: (revision, row) of a video this generation shows whose seconds were
+        given back because it could not be completed: approving charges that SAME row again.
+        A final already made is kept and never asked again. One not made, on a piece that
+        waits for approval, goes the ordinary way (a new revision); on a part still approved
+        its row is charged and the final ordered again. None for anything else."""
+        if not isinstance(self._repo, PostgresContentRepository) or not record.active_version_id:
+            return None
+        rows = self._video_charges(tenant_id, record.id)
+        if not any(row.owed_again for row in rows.values()):
+            return None
+        shown = (self._generation_revision(tenant_id, record), record.revision)
+        videos = self._drafted(tenant_id, record)
+        if not videos:  # made without a vendor draft: it is final already
+            live = [r for r in shown if r in rows and rows[r].videos > 0]
+            if any(not rows[r].owed_again for r in live):
+                return None
+            return next(((r, rows[r]) for r in live), None)
+        for asset in videos:
+            block = draft_state(asset.params) or {}
+            made = block.get("status") not in (DRAFT_READY, DRAFT_FAILED)
+            if not made and record.status != APPROVED:
+                continue
+            marked = block.get("charge_revision")
+            by = (marked,) if isinstance(marked, int) else shown
+            paid = [r for r in by if r in rows]
+            if any(rows[r].pays(asset.id) for r in paid):
+                continue
+            for r in paid:
+                if rows[r].owed_again and asset.id in rows[r].given_back:
+                    return r, rows[r]
+        return None
+
+    def _undo_charges(self, tenant_id: UUID, charges: Iterable[VideoCharge]) -> None:
+        """Undo what an approval that could not be written charged. A row charged again is
+        given back as it was (m-25434896): `uncharge_videos` would forget it was ever owed."""
+        if self._creations is None:
+            return
+        for item in charges:
+            if item.recharges:
+                self._creations.refund_final(
+                    tenant_id=tenant_id,
+                    draft_id=item.draft_id,
+                    revision=item.revision,
+                    reason=VIDEO_INCOMPLETE,
+                    asset_ids=item.recharges,
+                )
+            else:
+                self._creations.uncharge_videos(
+                    tenant_id=tenant_id, draft_id=item.draft_id, revision=item.revision
+                )
 
     # -- a Clip with AI children, approved on ONE path (m-25129408, ADR 50 §13.4) -------
 
@@ -6753,6 +6879,7 @@ class ContentService:
                     tenant_id=tenant_id, brand_id=record.brand_id, charges=charges
                 )
             )
+        again = {item.draft_id for item in charged if item.recharges}
         try:
             moment = datetime.now(UTC)
             self._repo.set_approved(
@@ -6822,6 +6949,8 @@ class ContentService:
                             manual=False,
                             schedule_for=clip_id,
                         )
+                    elif child.id in again:
+                        self._order_again(tenant_id, child.id, assets, schedule_for=clip_id)
                     elif any(
                         final_retryable(draft_state(a.params), now, approved=True) for a in assets
                     ):
@@ -6836,12 +6965,9 @@ class ContentService:
             if needs_final:
                 self._open_clip_final(tenant_id, clip_id)
         except Exception:
-            if not isinstance(self._repo, PostgresContentRepository) and self._creations:
+            if not isinstance(self._repo, PostgresContentRepository):
                 # Postgres rolls the charge back with the unit of work
-                for item in charged:
-                    self._creations.uncharge_videos(
-                        tenant_id=tenant_id, draft_id=item.draft_id, revision=item.revision
-                    )
+                self._undo_charges(tenant_id, charged)
             raise
         logger.info(
             "clip %s approved by user %s: %d AI child(ren), %d charge(s) taken",
@@ -7118,6 +7244,10 @@ class ContentService:
             }
             if states & {"uncertain", "cancelled", "expired"}:
                 return True
+            # m-25434896: a final to be charged again that may already have been sent
+            owed = self._owed_again(tenant_id, child.record) is not None
+            if owed and self._may_have_been_sent(tenant_id, child.id):
+                return True
             if "failed" in states and self._closed_videos(tenant_id, child.id, approving=True)[0]:
                 return True
         return False
@@ -7273,7 +7403,7 @@ class ContentService:
         )
 
     def _charge_clip_blocks(
-        self, tenant_id: UUID, record: DraftRecord, clip_charge: UUID | None, clip_revision: int
+        self, tenant_id: UUID, record: DraftRecord, taken: VideoCharge | None
     ) -> tuple[Any, ...]:
         """Charge the Clip's uncharged avatar blocks with its approval, all or nothing;
         when the month cannot pay them, what the Clip's own approval charged is undone
@@ -7288,19 +7418,18 @@ class ContentService:
                 tenant_id=tenant_id, brand_id=record.brand_id, charges=charges
             )
         except Exception:
-            if clip_charge is not None:
-                self._creations.uncharge_videos(
-                    tenant_id=tenant_id, draft_id=record.id, revision=clip_revision
-                )
+            self._undo_charges(tenant_id, (taken,) if taken else ())
             raise
         return tuple(charged)
 
-    def _charge_videos(self, tenant_id: UUID, record: DraftRecord) -> tuple[int, UUID | None]:
-        """(the revision charged, its row) for this approval's videos; no row (None) without
-        a video, without a quota, or when what it shows is paid already. On Postgres the new
-        revision (`_to_charge`) and the charge are one transaction under the piece's lock:
-        without enough seconds neither is written, and a second approval at the same time
-        reads what the first one charged."""
+    def _charge_videos(
+        self, tenant_id: UUID, record: DraftRecord
+    ) -> tuple[int, VideoCharge | None]:
+        """(the revision charged, what was taken) for this approval's own videos; nothing
+        (None) without a video, without a quota, or when what it shows is paid already. On
+        Postgres the new revision (`_to_charge`) and the charge are one transaction under the
+        piece's lock: without enough seconds neither is written, and a second approval at the
+        same time reads what the first one charged."""
         if self._creations is None:
             return record.revision, None
         if not isinstance(self._repo, PostgresContentRepository):
@@ -7309,18 +7438,16 @@ class ContentService:
             now = self._require_draft(tenant_id=tenant_id, draft_id=record.id)
             return self._charge_videos_at(tenant_id, now)
 
-    def _charge_videos_at(self, tenant_id: UUID, record: DraftRecord) -> tuple[int, UUID | None]:
+    def _charge_videos_at(
+        self, tenant_id: UUID, record: DraftRecord
+    ) -> tuple[int, VideoCharge | None]:
         item = self._to_charge(tenant_id, record)
         if item is None or self._creations is None:
             return record.revision, None
-        return item.revision, self._creations.charge_videos(
-            tenant_id=tenant_id,
-            brand_id=record.brand_id,
-            draft_id=item.draft_id,
-            revision=item.revision,
-            videos=item.videos,
-            seconds=item.seconds,
+        taken = self._creations.charged_videos_many(
+            tenant_id=tenant_id, brand_id=record.brand_id, charges=(item,)
         )
+        return item.revision, next(iter(taken), None)
 
     def _to_charge(self, tenant_id: UUID, record: DraftRecord) -> VideoCharge | None:
         """What approving `record` charges, and where; None when nothing. The charge and the
@@ -7328,10 +7455,14 @@ class ContentService:
         every refund look for the charge there. When that revision's row can no longer take
         them (given back with a new version that was cancelled or did not come out, or its
         final's seconds given back: m-25406928) the piece moves to a new revision, as an
-        edited text does. Writes that revision: only inside the approval's transaction."""
+        edited text does. Writes that revision: only inside the approval's transaction. A row
+        given back because the video could not be completed is charged again itself, at its
+        own revision (`_owed_again`, m-25434896)."""
         videos, seconds = self._videos_of(tenant_id, record)
         if not videos:
             return None
+        if (again := self._owed_again(tenant_id, record)) is not None:
+            return VideoCharge(record.id, again[0], videos, seconds)
         revision = record.revision
         if isinstance(self._repo, PostgresContentRepository):
             if record.active_version_id and not self._drafted(tenant_id, record):
@@ -7511,10 +7642,12 @@ class ContentService:
         *,
         manual: bool = True,
         schedule_for: UUID | None = None,
+        again: bool = False,
     ) -> None:
         """`schedule_for` (VE-10b): the piece whose publications set the night lane — a
         part's finals follow its video by parts' calendar, not their own (a part is
-        never on the calendar)."""
+        never on the calendar). `again` (m-25434896): a final charged again on the same
+        revision, whose earlier job is spent: it takes the next attempt."""
         if not assets:
             return
         from qualify_api.creative.final_review import configured_night_hours, schedule_final
@@ -7573,6 +7706,7 @@ class ContentService:
                     "failure_reason": None,
                     # charged again after it was lost: the new final is not lost (m-25419928)
                     **({FINAL_LOST: None} if source.get(FINAL_LOST) else {}),
+                    **(self._next_attempt(tenant_id, draft_id, asset) if again else {}),
                 },
             )
         if self.dispatcher is None:
@@ -7592,6 +7726,71 @@ class ContentService:
                 tenant_id, draft_id, "final_not_ordered", tuple(a.id for a in assets)
             )
             raise
+
+    def _may_have_been_sent(self, tenant_id: UUID, draft_id: UUID) -> bool:
+        """Whether a waiting video of the draft has a final in doubt (`final_in_doubt`)."""
+        if not isinstance(self._repo, PostgresContentRepository):
+            return False
+        from qualify_api.creative.final_retries import final_in_doubt  # noqa: PLC0415
+
+        return any(
+            final_in_doubt(tenant_id=tenant_id, draft_id=draft_id, asset_id=asset.id)
+            for asset in self._waiting_drafts(tenant_id, draft_id)
+        )
+
+    def _order_again(
+        self,
+        tenant_id: UUID,
+        draft_id: UUID,
+        assets: tuple[ImageRecord, ...],
+        *,
+        schedule_for: UUID,
+    ) -> None:
+        """m-25434896: the finals of an approved child charged again. One whose vendor task
+        is paid is finished with that job, the video of one already on its way waits for it
+        again, one that may have been sent is left alone (`final_retries.resume_paid_final`);
+        only the others are ordered anew, at the next attempt. A doubt found only now, after
+        the charge, raises: the whole approval is rolled back (the queue's transaction)."""
+        if getattr(self.dispatcher, "supports_deferred_final", False):
+            from qualify_api.creative.final_retries import resume_paid_final  # noqa: PLC0415
+
+            unsent: list[ImageRecord] = []
+            for asset in assets:
+                outcome = resume_paid_final(
+                    tenant_id=tenant_id, draft_id=draft_id, asset_id=asset.id
+                )
+                if outcome == "doubt":
+                    raise InvalidTransition(UNCERTAIN_VIDEO_TEXT)
+                if outcome == "order":
+                    unsent.append(asset)
+            assets = tuple(unsent)
+        self._order_finals(
+            tenant_id, draft_id, assets, manual=False, schedule_for=schedule_for, again=True
+        )
+
+    def _next_attempt(
+        self, tenant_id: UUID, draft_id: UUID, asset: ImageRecord
+    ) -> dict[str, object]:
+        """The draft block's changes for a new job of a video that had one: a job of the
+        same attempt would be taken for it (`uq_creative_jobs_step`) and nothing made."""
+        if not isinstance(self._repo, PostgresContentRepository):
+            return {}
+        with tenant_session(tenant_id) as session:
+            last = session.scalar(
+                text("""
+                SELECT max(final_attempt) FROM creative_jobs
+                WHERE draft_id = :d AND kind = 'final' AND position = :p
+            """),
+                {"d": draft_id, "p": asset.position},
+            )
+        if last is None:
+            return {}
+        return {
+            "final_attempt": int(last) + 1,
+            "final_local_retries": 0,
+            "final_retry_exhausted": False,
+            "final_transient_failure": False,
+        }
 
     def review_final(self, *, tenant_id: UUID, draft_id: UUID, user_id: UUID) -> tuple[Any, ...]:
         """Panel-only manifest of the objects to show, with safe legacy hash backfill."""

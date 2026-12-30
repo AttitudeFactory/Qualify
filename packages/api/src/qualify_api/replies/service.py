@@ -737,7 +737,9 @@ class ReplyService:
         Only a passing failure is retried (`replies.failures.is_retryable`): a deleted
         comment, another refusal or an unknown outcome never is. A second tap finds the
         first tap's draft and raises `RetryRefused` — the reply is never doubled. Raises
-        `UnknownDraft` when the id is not visible to this tenant."""
+        `UnknownDraft` when the id is not visible to this tenant. The acting login's
+        membership is checked first: a refusal writes nothing."""
+        require_acting_member(tenant_id)
         old = self._repo.get_draft(tenant_id=tenant_id, draft_id=draft_id)
         if old is None:
             raise UnknownDraft(str(draft_id))
@@ -761,7 +763,9 @@ class ReplyService:
         decided_by_user_id: UUID,
     ) -> DecisionResult:
         """`decision` in `('accepted', 'edited', 'discarded')`. Every draft records
-        which of the three a human chose — QUA-22's own criterion, verbatim."""
+        which of the three a human chose — QUA-22's own criterion, verbatim. The acting
+        login's membership is checked first: a refusal writes nothing."""
+        require_acting_member(tenant_id)
         record = self._repo.decide_draft(
             tenant_id=tenant_id,
             draft_id=draft_id,

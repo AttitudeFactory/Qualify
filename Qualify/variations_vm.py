@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
+from qualify_api.auth import NotAMember
 from qualify_api.catalog.service import UnknownProduct
 from qualify_api.creative.angle_sets import (
     _GENERIC_FAILURE,
@@ -480,6 +481,8 @@ def build_outcome_vm(outcome: GenerationOutcome) -> OutcomeVM:
 def variation_error_message(exc: BaseException) -> str:
     """What the operator reads when an action of the flow fails — Spanish, actionable,
     never a vendor's raw text."""
+    if isinstance(exc, NotAMember):
+        return exc.message
     if isinstance(
         exc,
         (

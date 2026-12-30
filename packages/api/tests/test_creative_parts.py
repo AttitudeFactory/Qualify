@@ -7,6 +7,8 @@ The Postgres side (one transaction, RLS between businesses, the listings) is in
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -296,6 +298,15 @@ class PartsMedia:
         return MediaOutcome(media=(VIDEO,))
 
 
+@contextmanager
+def video_by_parts_offered() -> Iterator[None]:
+    """m-25129410: both switches off while a new parent is made, whatever the `.env` says."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delenv("QUALIFY_CLIP_EDITOR", raising=False)
+        patch.delenv("QUALIFY_CLIP_AI_PARTS", raising=False)
+        yield
+
+
 def world(
     *,
     previews_used: int = 0,
@@ -326,12 +337,13 @@ def world(
         media=PartsMedia(),  # type: ignore[arg-type]
         creations=ledger,
     )
-    parent = content.create_draft(
-        tenant_id=TENANT_ID,
-        brand_id=BRAND_ID,
-        brief=parent_brief(*plan, **(media or {})),
-        user_id=USER_ID,
-    )
+    with video_by_parts_offered():
+        parent = content.create_draft(
+            tenant_id=TENANT_ID,
+            brand_id=BRAND_ID,
+            brief=parent_brief(*plan, **(media or {})),
+            user_id=USER_ID,
+        )
     content.run_generation(tenant_id=TENANT_ID, draft_id=parent)
     assert repo.drafts[parent].status == GENERATED
     dispatcher.calls.clear()

@@ -241,6 +241,18 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
 }
 
 
+#: m-25419940 (approved words): a paid video that could not be brought, recovered by
+#: itself — on «Crear», on the piece and its cards — and the same one given up for good,
+#: said only when the creation is on record as given back.
+PREVIEW_RECOVERING_CREATE_TEXT = (
+    "Tu video sigue en camino. No tienes que hacer nada: cuando esté listo, aparecerá en "
+    "Por aprobar."
+)
+PREVIEW_RECOVERING_TEXT = "Este video sigue en camino. No tienes que hacer nada."
+PREVIEW_LOST_TEXT = (
+    "No pudimos recuperar tu video y te devolvimos la creación. Créalo otra vez cuando quieras."
+)
+
 #: UX review 2026-11-03 #4: a refusal whose fix is in «Tu marca» (a brand image saved
 #: under two categories — `qualify_api.creative.brand_references`) carries the way there.
 BRAND_FIX_LABEL = "Ir a Tu marca"
@@ -288,14 +300,19 @@ def _limit_note(given_back: GivenBack | None) -> str:
 
 
 def failure_vm(
-    reason: str | None, detail: str = "", *, given_back: GivenBack | None = None
+    reason: str | None,
+    detail: str = "",
+    *,
+    given_back: GivenBack | None = None,
+    preview_refunded: bool = False,
 ) -> FailureVM | None:
     """Translate a typed failure reason; None in, None out. An unknown reason (a newer
     backend) reads as `provider_error` (the code goes to the log, never to the screen)
     rather than hiding that the draft failed. A `detail` whose fix is in «Tu marca» gets
     that way as its action (`needs_brand_fix`), and one the owner cannot fix offers no
     action: the detail already asks her to write to us. `given_back` is the ledger's
-    answer for a piece the monthly limit stopped."""
+    answer for a piece the monthly limit stopped. `preview_refunded`: its paid video never
+    came and its creation is on record as given back (`PREVIEW_LOST_TEXT`)."""
     if not reason:
         return None
     if reason == "budget_exceeded" and _LOCAL_FAILED_MARKER in detail:
@@ -305,6 +322,8 @@ def failure_vm(
     label, action, route = FAILURE_INFO.get(reason, FAILURE_INFO["provider_error"])
     if reason == "budget_exceeded":
         label += _limit_note(given_back)
+    if preview_refunded:
+        label = PREVIEW_LOST_TEXT
     if needs_brand_fix(detail):
         action, route = BRAND_FIX_LABEL, BRAND_FIX_ROUTE
     elif _OUR_SIDE_MARKER in detail:
@@ -990,8 +1009,11 @@ def build_draft_summary_vm(
     failure_reason: str | None,
     failure_detail: str = "",
     given_back: GivenBack | None = None,
+    preview_refunded: bool = False,
 ) -> DraftSummaryVM:
-    failure = failure_vm(failure_reason, failure_detail, given_back=given_back)
+    failure = failure_vm(
+        failure_reason, failure_detail, given_back=given_back, preview_refunded=preview_refunded
+    )
     return DraftSummaryVM(
         draft_id=draft_id,
         topic=topic,
@@ -1284,10 +1306,28 @@ class QueueVM:
     #: What «Cancelar» says, and the line under it, before it is pressed.
     button: str = "Cancelar"
     button_line: str = ""
+    #: Whether the words about the piece say «video».
+    video: bool = True
+
+
+#: The kinds whose queue words say «video». Mirrors `_VIDEO_KINDS` of
+#: `qualify_api.creative.queue_visibility` (pinned equal by a test).
+QUEUE_VIDEO_KINDS: frozenset[str] = frozenset(
+    {"clip", "avatar_video", "animated_avatar_video", "shot_video"}
+)
+
+
+#: `CANCEL_NOT_AVAILABLE` for a piece that is not a video (m-25419929).
+PIECE_CANCEL_NOT_AVAILABLE = "Tu publicación ya se está preparando. Ya no se puede cancelar."
+
+
+#: What a cancelled final says on screen (m-25419929). The stored `CANCELLED_TEXT` also
+#: claims a creation came back, and a final gives seconds back.
+FINAL_CANCELLED_NOTE = "Cancelamos tu video."
 
 
 def _given_back(previews: int, creations: int) -> str:
-    """The end of a kept version's notice: only what really came back (m-25406928)."""
+    """What really came back, named (m-25406928); "" for nothing."""
     if not (previews or creations):
         return ""
     if previews == 1 and creations == 1:
@@ -1301,7 +1341,7 @@ def _given_back(previews: int, creations: int) -> str:
         said = "la vista previa" if previews == 1 else f"{previews} vistas previas"
     else:
         said = "la creación" if creations == 1 else f"{creations} creaciones"
-    return f" y te devolvimos {said}"
+    return said
 
 
 def _cancelled_note(
@@ -1315,19 +1355,17 @@ def _cancelled_note(
     if kept_previous:
         subject = "Tu video" if video else "Tu publicación"
         given = _given_back(refunded_previews or 0, refunded_creations)
-        note = f"Cancelamos el cambio. {subject} sigue como estaba{given}."
+        end = f" y te devolvimos {given}" if given else ""
+        note = f"Cancelamos el cambio. {subject} sigue como estaba{end}."
         if not was_approved:
             return note
         if video:
             return f"{note} Apruébalo de nuevo para poder programarlo."
         return f"{note} Apruébala de nuevo para poder programarla."
-    if refunded_previews == 1:
-        return "Cancelamos tu video. Te devolvimos la vista previa."
-    if refunded_previews:
-        return f"Cancelamos tu video. Te devolvimos {refunded_previews} vistas previas."
-    if refunded_previews == 0:
-        return "Cancelamos tu video."
-    return "Cancelamos tu video. Te devolvimos la creación."
+    note = "Cancelamos tu video." if video else "Cancelamos tu publicación."
+    # not read from the rows: nothing is said to have come back
+    given = _given_back(refunded_previews or 0, refunded_creations)
+    return f"{note} Te devolvimos {given}." if given else note
 
 
 def queue_vm(
@@ -1351,7 +1389,10 @@ def queue_vm(
         )
     elif queued and estimated_minutes is not None and estimated_minutes >= 1:
         end = "1 minuto" if estimated_minutes == 1 else f"unos {estimated_minutes} minutos"
-        note = f"Tu video está en fila. Estará listo en {end}."
+        ready = "Tu video está en fila. Estará listo"
+        if not video:
+            ready = "Tu publicación está en fila. Estará lista"
+        note = f"{ready} en {end}."
     button, button_line = "Cancelar", ""
     if cancels_change:
         subject = "Tu video" if video else "Tu publicación"
@@ -1362,7 +1403,9 @@ def queue_vm(
     elif first_video:
         button = "Cancelar este video"
     label = "En fila" if queued and note else ""
-    return QueueVM(queued, can_cancel, cancelled, note, label, kept_previous, button, button_line)
+    return QueueVM(
+        queued, can_cancel, cancelled, note, label, kept_previous, button, button_line, video
+    )
 
 
 @dataclass(frozen=True)
@@ -1443,6 +1486,8 @@ class DraftVM:
     waiting_vendor: bool = False
     #: still generating, and its design takes about three minutes (`LONG_DESIGN_TEXT`)
     long_design: bool = False
+    #: m-25419940: still generating while its paid video is recovered by itself
+    recovering: bool = False
     #: m-25419928: `DraftDetail.final_retry` of the tap this was read by ("" = none).
     final_retry: str = ""
     #: What the composition had to leave out (ticket 24803289: a catalog price that
@@ -1886,7 +1931,12 @@ def video_draft_vm(
     if state == VIDEO_FAILED and error == CANCELLED_TEXT:
         # m-25406905: approved, nothing to retry: the page offers another publication
         return VideoDraftVM(
-            state, "Cancelado", "gray", CANCELLED_TEXT, can_retry=False, final_expired=approved
+            state,
+            "Cancelado",
+            "gray",
+            FINAL_CANCELLED_NOTE,
+            can_retry=False,
+            final_expired=approved,
         )
     if state == VIDEO_FAILED and uncertain_error(error):
         return VideoDraftVM(
@@ -2042,6 +2092,8 @@ def build_draft_vm(
     notes: tuple[str, ...] = (),
     waiting_vendor: bool = False,
     long_design: bool = False,
+    recovering: bool = False,
+    preview_refunded: bool = False,
     source_reel: Mapping[str, object] | None = None,
     reuse_type: str | None = None,
     data_template: bool = False,
@@ -2089,7 +2141,12 @@ def build_draft_vm(
         # m-25042561: it prints what the business saved; no model writes it again
         and not data_template,
         blocking_reason=blocking_reason,
-        failure=failure_vm(failure_reason, failure_detail or "", given_back=given_back),
+        failure=failure_vm(
+            failure_reason,
+            failure_detail or "",
+            given_back=given_back,
+            preview_refunded=preview_refunded,
+        ),
         requires_ai_disclosure=requires_ai_disclosure,
         created_label=created_label,
         is_drafting=status == DraftStatus.DRAFTING.value,
@@ -2103,7 +2160,8 @@ def build_draft_vm(
         media=tuple(media),
         has_video=any(item.media_type == "video" for item in media),
         has_script=kind in ("creator_script", "avatar_video", "animated_avatar_video"),
-        failure_detail=failure_detail or "",
+        # the screen says the detail over the label: a lost video has one message
+        failure_detail="" if preview_refunded else failure_detail or "",
         warnings=tuple(warnings),
         notes=notes,
         # m-25019217: the owner's own upload is what went out, word for word — editing
@@ -2113,6 +2171,7 @@ def build_draft_vm(
         view_only_note=VIEW_ONLY_NOTE if is_view_only_upload(kind, reuse_type) else "",
         waiting_vendor=waiting_vendor and status == DraftStatus.DRAFTING.value,
         long_design=long_design and status == DraftStatus.DRAFTING.value,
+        recovering=recovering and status == DraftStatus.DRAFTING.value,
         source_reel_note=source_note,
         source_reel_url=source_url,
     )

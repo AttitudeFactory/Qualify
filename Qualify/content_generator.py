@@ -57,6 +57,7 @@ from .creative_state import (
     INSPIRATION_SLOT_LIMITS,
     MEDIA_DRAWER_CLIP,
     MEDIA_DRAWER_PRODUCT,
+    OWN_SCRIPT_FIELD_ID,
     PINTEREST_IMAGE_TARGETS,
     PRODUCT_ROW_ID,
     REEL_PART_CARD_ID,
@@ -75,6 +76,7 @@ from .creative_vm import (
     LONG_DESIGN_TEXT,
     PHRASE_LIMIT,
     PHRASE_LIMIT_HINT,
+    PREVIEW_RECOVERING_CREATE_TEXT,
     PRICE_FACT_LABEL,
     STYLED_CATEGORIES,
     VIDEO_TYPE_OPTIONS,
@@ -121,6 +123,7 @@ from .ui import (
     dropzone,
     empty_state,
     expandable_text,
+    field_error,
     form_field,
     loading_spinner,
     media_thumb,
@@ -2864,6 +2867,7 @@ def _catalog_product_grid() -> rx.Component:
                             rx.icon("plus", size=T.ICON_SM),
                             ADD_PRODUCT_LABEL,
                             size="3",
+                            class_name="q-tap-phone",
                             href=new_product_href(CREATE_RETURN_PATH),
                         ),
                     ),
@@ -3911,7 +3915,7 @@ def _slide_generated_fields() -> rx.Component:
                 on_change=lambda value: CreativeState.set_slide_field(index, "seconds", value),
                 size="2",
                 width="100%",
-                class_name="q-seg-fit q-seg-fit--nowrap",
+                class_name="q-seg-fit q-seg-fit--nowrap q-tap-phone",
             ),
             # § request 2026-10-23: the gallery's video may bring its sound — off by default
             _audio_switch(
@@ -4375,14 +4379,19 @@ def _avatar_section() -> rx.Component:
 def _subtitles_switch() -> rx.Component:
     """Subtitles of what the presenter says (m-24828920), on or off for this video."""
     return rx.vstack(
-        rx.hstack(
-            rx.switch(
-                checked=CreativeState.media_subtitles,
-                on_change=CreativeState.set_media_subtitles,
+        rx.el.label(
+            rx.hstack(
+                rx.switch(
+                    checked=CreativeState.media_subtitles,
+                    on_change=CreativeState.set_media_subtitles,
+                ),
+                rx.text("Subtítulos", size="2"),
+                class_name="q-tap-phone",
+                spacing="2",
+                align="center",
             ),
-            rx.text("Subtítulos", size="2"),
-            spacing="2",
-            align="center",
+            display="contents",
+            cursor="pointer",
         ),
         rx.text(
             "Lo que dice el presentador, escrito en el video con la tipografía y los colores "
@@ -4394,6 +4403,14 @@ def _subtitles_switch() -> rx.Component:
         width="100%",
         align_items="start",
     )
+
+
+def _error_attrs(field_id: str, error: rx.Var) -> dict[str, rx.Var]:
+    """What ties a field to the error line under it (m-25434925)."""
+    return {
+        "aria-invalid": rx.cond(error != "", "true", "false"),
+        "aria-describedby": rx.cond(error != "", f"{field_id}-error", ""),
+    }
 
 
 def _script_source() -> rx.Component:
@@ -4417,13 +4434,23 @@ def _script_source() -> rx.Component:
         ),
         rx.cond(
             CreativeState.own_script_on,
-            rx.text_area(
-                value=CreativeState.own_script,
-                on_change=CreativeState.set_own_script,
-                placeholder="Lo que va a decir el avatar, palabra por palabra.",
+            rx.vstack(
+                rx.text_area(
+                    value=CreativeState.own_script,
+                    on_change=CreativeState.set_own_script,
+                    id=OWN_SCRIPT_FIELD_ID,
+                    placeholder="Lo que va a decir el avatar, palabra por palabra.",
+                    width="100%",
+                    rows="5",
+                    max_length=2000,
+                    custom_attrs=_error_attrs(OWN_SCRIPT_FIELD_ID, CreativeState.own_script_error),
+                ),
+                field_error(
+                    CreativeState.own_script_error, error_id=f"{OWN_SCRIPT_FIELD_ID}-error"
+                ),
+                spacing="1",
                 width="100%",
-                rows="5",
-                max_length=2000,
+                align_items="start",
             ),
             _duration_select(),
         ),
@@ -4453,7 +4480,7 @@ def _duration_select() -> rx.Component:
             ),
             value=CreativeState.media_duration,
             on_change=CreativeState.set_media_duration,
-            class_name="q-seg-fit q-seg-fit--nowrap",
+            class_name="q-seg-fit q-seg-fit--nowrap q-tap-phone",
         ),
         spacing="1",
         width="100%",
@@ -4471,6 +4498,7 @@ def _section(
     subtitle: str | rx.Var,
     *body: rx.Component,
     lead: rx.Component | None = None,
+    title_id: str | None = None,
 ) -> rx.Component:
     """One section: its title and help, then its fields; `title` is None when the step's
     own title already says it. It is the body of its own view since 2026-10-14 (the
@@ -4481,7 +4509,15 @@ def _section(
         rx.vstack(
             *([lead] if lead is not None else []),
             rx.vstack(
-                *([] if title is None else [rx.heading(title, size="4", as_="h3")]),
+                *(
+                    []
+                    if title is None
+                    else [
+                        rx.heading(
+                            title, size="4", as_="h3", **({"id": title_id} if title_id else {})
+                        )
+                    ]
+                ),
                 rx.text(subtitle, size="2" if title is None else "1", color=T.TEXT_MUTED),
                 spacing="0",
                 align_items="start",
@@ -4576,12 +4612,13 @@ def _own_photo_switch() -> rx.Component:
     return rx.vstack(
         _switch_row("Usar mi foto", CreativeState.own_photo_on, CreativeState.set_ad_own_photo),
         rx.text(
-            "Pondremos el texto sobre tu foto, sin cambiarla. No gasta creaciones.",
+            "Tu foto queda igual. No gasta creaciones.",
             size="1",
             color=T.TEXT_MUTED,
         ),
         spacing="0",
         width="100%",
+        class_name="q-cr-own-photo",
     )
 
 
@@ -4602,6 +4639,10 @@ def _own_photo_lead() -> rx.Component:
 OWN_PHOTO_ONE_TEXT = "Para usarla tal cual, deja solo una foto."
 
 
+#: m-25434925: the visible title that names the context field.
+CONTEXT_TITLE_ID = "q-context-title"
+
+
 def _section_topic() -> rx.Component:
     # § request 2026-10-06: not a topic or a product name — the general context of what
     # the operator wants, in their own words. Objetivo was asked here until 2026-10-05;
@@ -4610,6 +4651,10 @@ def _section_topic() -> rx.Component:
     # clave»); the flyer's context is its scene, asked here too since that day
     flyer = CreativeState.brief_kind == "static_flyer"
     own = flyer & CreativeState.own_photo_on
+    attrs = {
+        "aria-labelledby": CONTEXT_TITLE_ID,
+        **_error_attrs(CONTEXT_FIELD_ID, CreativeState.context_error),
+    }
     return _section(
         "topic",
         rx.cond(
@@ -4638,36 +4683,44 @@ def _section_topic() -> rx.Component:
             ),
         ),
         _carried_text_notice(),
-        rx.cond(
-            flyer,
-            rx.text_area(
-                value=CreativeState.ad_scene_prompt,
-                on_change=CreativeState.set_ad_scene_prompt,
-                on_blur=CreateDataNoticeState.check,
-                id=CONTEXT_FIELD_ID,
-                placeholder=rx.cond(
-                    own,
-                    "Ej.: Shawarma mixto + bebida, solo este viernes. Pide por WhatsApp.",
-                    "Una mano sosteniendo el vaso a la altura del pecho, de frente, con el "
-                    "local desenfocado detrás y luz cálida…",
+        rx.vstack(
+            rx.cond(
+                flyer,
+                rx.text_area(
+                    value=CreativeState.ad_scene_prompt,
+                    on_change=CreativeState.set_ad_scene_prompt,
+                    on_blur=CreateDataNoticeState.check,
+                    id=CONTEXT_FIELD_ID,
+                    custom_attrs=attrs,
+                    placeholder=rx.cond(
+                        own,
+                        "Ej.: Shawarma mixto + bebida, solo este viernes. Pide por WhatsApp.",
+                        "Una mano sosteniendo el vaso a la altura del pecho, de frente, con el "
+                        "local desenfocado detrás y luz cálida…",
+                    ),
+                    width="100%",
+                    rows="5",
+                    max_length=600,
                 ),
-                width="100%",
-                rows="5",
-                max_length=600,
-            ),
-            rx.text_area(
-                value=CreativeState.brief_topic,
-                on_change=CreativeState.set_brief_topic,
-                on_blur=CreateDataNoticeState.check,
-                id=CONTEXT_FIELD_ID,
-                placeholder=(
-                    "Ej.: quiero mostrar nuestra hamburguesa doble con papas, en promo solo "
-                    "este fin de semana. Que se sienta antojable y cercano, para gente joven "
-                    "que pide a domicilio, y que cierre invitando a pedir por WhatsApp."
+                rx.text_area(
+                    value=CreativeState.brief_topic,
+                    on_change=CreativeState.set_brief_topic,
+                    on_blur=CreateDataNoticeState.check,
+                    id=CONTEXT_FIELD_ID,
+                    custom_attrs=attrs,
+                    placeholder=(
+                        "Ej.: quiero mostrar nuestra hamburguesa doble con papas, en promo solo "
+                        "este fin de semana. Que se sienta antojable y cercano, para gente joven "
+                        "que pide a domicilio, y que cierre invitando a pedir por WhatsApp."
+                    ),
+                    width="100%",
+                    rows="7",
                 ),
-                width="100%",
-                rows="7",
             ),
+            field_error(CreativeState.context_error, error_id=f"{CONTEXT_FIELD_ID}-error"),
+            spacing="1",
+            width="100%",
+            align_items="start",
         ),
         data_notice(),
         _context_ai_tools(),
@@ -4677,6 +4730,7 @@ def _section_topic() -> rx.Component:
             CreativeState.brief_kind == "clip", audience_question("clip-audience", closable=True)
         ),
         lead=_own_photo_lead(),
+        title_id=CONTEXT_TITLE_ID,
     )
 
 
@@ -4947,12 +5001,15 @@ def _section_channel() -> rx.Component:
         form_field(
             "Tipo de publicación",
             rx.select.root(
-                rx.select.trigger(width="100%", aria_label="Tipo de publicación"),
+                rx.select.trigger(
+                    width="100%", aria_label="Tipo de publicación", class_name="q-tap-phone"
+                ),
                 rx.select.content(
                     rx.foreach(
                         CreativeState.content_type_choices,
                         lambda pair: rx.select.item(pair[1], value=pair[0]),
                     ),
+                    class_name="q-tap-phone",
                 ),
                 value=CreativeState.brief_content_type,
                 on_change=CreativeState.set_content_type,
@@ -4986,7 +5043,7 @@ def _section_channel() -> rx.Component:
                     on_change=CreativeState.set_media_duration,
                     size="2",
                     aria_label="Duración",
-                    class_name="q-seg-fit q-seg-fit--nowrap",
+                    class_name="q-seg-fit q-seg-fit--nowrap q-tap-phone",
                 ),
             ),
         ),
@@ -5007,7 +5064,7 @@ def _section_channel() -> rx.Component:
                         on_change=CreativeState.set_clip_duration,
                         size="2",
                         aria_label="Duración",
-                        class_name="q-seg-fit q-seg-fit--nowrap",
+                        class_name="q-seg-fit q-seg-fit--nowrap q-tap-phone",
                     ),
                     # VE-21 U1: the seconds this length will use, before creating it
                     rx.cond(
@@ -5725,7 +5782,9 @@ _PART_UNIT_W = ["min(100%, 18rem)", "auto"]
 _WHY_CLAMP = {"WebkitLineClamp": "3"}
 #: Round 15 (Deivid: «no las quiero»): no arrows on the cards. A keyboard user still
 #: sees where the focus is.
-_CARD_FOCUS = {"&:focus-visible": {"outline": "2px solid var(--accent-8)", "outline_offset": "2px"}}
+_CARD_FOCUS = {
+    "&:focus-visible": {"outline": "2px solid var(--q-focus-ring)", "outline_offset": "2px"}
+}
 #: The parts' keyboard (round 15): ←/→ with no modifier on a focused card press its
 #: hidden «move» buttons (`data-part-move`) — only those keys reach the server, and the
 #: page does not scroll with them. Nothing of it is on screen; a stuck part has none.
@@ -6490,6 +6549,21 @@ def _clip_editor() -> rx.Component:
     )
 
 
+def _reel_fallback_notice() -> rx.Component:
+    """m-25129410: the reel could not be laid as blocks — a notice over the empty editor.
+    The status region is there from the wait on, so what appears in it is read once;
+    empty, it takes no place in the step's stack."""
+    return rx.box(
+        rx.cond(
+            CreativeState.clip_reel_blocks & CreativeState.clip_reel_fallback,
+            callout(editor_idea_vm.REEL_FALLBACK_LINE, "warn", live=False),
+        ),
+        role="status",
+        width="100%",
+        style={"&:empty": {"position": "absolute"}},
+    )
+
+
 def _step_show() -> rx.Component:
     """① Qué mostrar: Avatar's types, the references, the presenter and the kind's own
     section — everything a kind cannot do without (CREAR-2). From «Hacer uno parecido»,
@@ -6520,6 +6594,7 @@ def _step_show() -> rx.Component:
     # step (mockup §3a); a normal Clip and a finished analysis show the usual step
     return rx.vstack(
         rx.cond(CreativeState.reel_wait_shown, _reel_wait_view()),
+        _reel_fallback_notice(),
         rx.cond(CreativeState.reel_wait_takes_step, rx.fragment(), usual),
         spacing="6",
         width="100%",
@@ -6554,6 +6629,8 @@ def _step_say() -> rx.Component:
         spacing="5",
         width="100%",
         align_items="start",
+        # m-25434925: a phone tightens this step so the context shows without scrolling
+        class_name="q-cr-say",
     )
 
 
@@ -6696,6 +6773,8 @@ def _ai_parts_review() -> rx.Component:
         rx.text(review["now"], size="2"),
         rx.text(review["later"], size="2"),
         rx.text(review["not_counted"], size="1", color=T.TEXT_MUTED),
+        # m-25026640: the parts a try already paid are not counted
+        rx.box(display="none", on_mount=CreativeState.refresh_clip_try_review),
         spacing="2",
         width="100%",
         align_items="start",
@@ -7340,23 +7419,40 @@ def _template_result() -> rx.Component:
 def _waiting() -> rx.Component:
     # § request 2026-10-02: every Brand Kit loader is the progress-bar one. A render
     # reports no progress, so the bar creeps; a video can outlast it (gen_timed_out).
-    return _card(
-        progress_panel(
-            CreativeState.gen_waiting_label,
-            rx.cond(
-                CreativeState.gen_long_design,
-                LONG_DESIGN_TEXT,
-                "Puedes quedarte aquí: el resultado aparece solo cuando esté listo.",
+    return rx.cond(
+        CreativeState.gen_recovering,
+        # m-25419940: only the notice — no bar, no «takes a few minutes»; it may take days
+        rx.fragment(
+            _card(callout(PREVIEW_RECOVERING_CREATE_TEXT, "info")),
+            # the slow watch lasts while the page says it is on screen
+            rx.moment(
+                interval=REEL_WAIT_HEARTBEAT_MS,
+                on_change=lambda _tick: CreativeState.final_wait_heartbeat,
+                display="none",
             ),
-            creep_seconds=rx.cond(CreativeState.gen_long_design, 180, 60),
         ),
-        rx.cond(
-            CreativeState.gen_waiting_vendor,
-            # m-24852154: true now — the video lands in Por aprobar on its own
-            callout(WAITING_VENDOR_TEXT, "warn"),
+        _card(
+            progress_panel(
+                CreativeState.gen_waiting_label,
+                rx.cond(
+                    CreativeState.gen_long_design,
+                    LONG_DESIGN_TEXT,
+                    rx.cond(
+                        CreativeState.gen_timed_out,
+                        "",
+                        "Puedes quedarte aquí: el resultado aparece solo cuando esté listo.",
+                    ),
+                ),
+                creep_seconds=rx.cond(CreativeState.gen_long_design, 180, 60),
+            ),
             rx.cond(
-                CreativeState.gen_timed_out,
-                callout(LATE_DESIGN_TEXT, "warn"),
+                CreativeState.gen_waiting_vendor,
+                # m-24852154: true now — the video lands in Por aprobar on its own
+                callout(WAITING_VENDOR_TEXT, "warn"),
+                rx.cond(
+                    CreativeState.gen_timed_out,
+                    callout(LATE_DESIGN_TEXT, "warn"),
+                ),
             ),
         ),
     )
@@ -7773,7 +7869,13 @@ def _workspace(readiness: rx.Var) -> rx.Component:
         # a piece: the reels ideas (R7, UX review 6) do not show them — on a phone they
         # pushed the first idea below the screen.
         rx.cond(
-            (CreativeState.gen_mode != "discover") & ~blocked,
+            (CreativeState.gen_mode != "discover")
+            & ~blocked
+            # m-25434925: in the numbered wizard, its first step only
+            & (
+                ~CreativeState.create_uses_step_frame
+                | (CreativeState.gen_is_first_view & (CreativeState.generator_view != "result"))
+            ),
             rx.fragment(
                 rx.cond(notices.brand, _brand_flag()),
                 rx.cond(notices.voice, _voice_flag()),

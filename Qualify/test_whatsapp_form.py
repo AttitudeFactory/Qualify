@@ -273,6 +273,8 @@ class Editor:
         self.shell = SimpleNamespace(selected_connection_id=str(CONNECTION))
         self.proposed: dict[str, Any] | None = None  # «Cuéntanos cómo vendes»
         self.menu = SimpleNamespace(
+            takes_order_form=False,
+            step_lines=[],
             flow_ready=True,
             _form_from={},
             _flow_params=lambda: {"flujo": "menu", "paso": "4"},
@@ -514,7 +516,8 @@ async def test_leaving_without_saving_drops_them_only_when_asked(editor: Editor)
     editor.state.is_open = False  # the page went away: the edits wait
     await editor.run(WhatsAppFormState.open_editor)
     assert editor.state.steps[0].title == "Uno" and editor.backend.calls == ["load"]
-    await editor.state.leave_without_saving()
+    events = await editor.state.leave_without_saving()
+    assert "refresh_order_form" in str(events)  # the menu reads the form again
     assert not editor.state.is_open and not editor.state.dirty
     assert editor.backend.calls == ["load"]
 
@@ -921,6 +924,20 @@ async def test_a_publish_ends_with_the_editor_closed(editor: Editor, reopened: b
     assert not state.published and state.view == vm.VIEW_STEPS  # seen: a fresh start
 
 
+@pytest.mark.parametrize(
+    ("use", "said"), [("none", vm.PUBLISHED_CONNECT), ("live", vm.PUBLISHED_LIVE)]
+)
+async def test_a_menu_that_does_not_use_the_form_yet_is_told_to_connect_it(
+    editor: Editor, use: str, said: str
+) -> None:
+    editor.menu.takes_order_form = True
+    editor.backend.live = "PUBLISHED"
+    editor.backend.outcome = PublishOutcome(PublishResult("published"), use)
+    await editor.to_publish()
+    await editor.run(WhatsAppFormState.publish)
+    assert editor.state.published == said
+
+
 async def test_the_version_that_never_reached_the_phone_is_said(editor: Editor) -> None:
     await editor.to_publish()
     state = editor.state
@@ -1153,7 +1170,9 @@ async def test_leaving_the_page_closes_the_switch_dialog(monkeypatch: pytest.Mon
     states: dict[type, SimpleNamespace] = {}
 
     async def get_state(_self: object, cls: type) -> SimpleNamespace:
-        return states.setdefault(cls, SimpleNamespace(switching=True, is_open=True))
+        return states.setdefault(
+            cls, SimpleNamespace(switching=True, is_open=True, _leave_page=lambda: None)
+        )
 
     monkeypatch.setattr(WhatsAppState, "get_state", get_state)
     await WhatsAppState.leave_page_flows.fn(WhatsAppState())  # type: ignore[attr-defined]

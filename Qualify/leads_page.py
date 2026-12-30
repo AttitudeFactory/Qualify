@@ -104,7 +104,7 @@ def _lead_card(lead: LeadVM) -> rx.Component:
                 (lead.kind == "web") & (lead.wa_href != ""),
                 rx.button(
                     # A plain <a>, not rx.link: Radix Link would paint its own text colour
-                    # over the solid button.
+                    # over the button's.
                     rx.el.a(
                         rx.icon("message-circle", size=16),
                         WRITE_LABEL,
@@ -113,6 +113,10 @@ def _lead_card(lead: LeadVM) -> rx.Component:
                         rel="noopener noreferrer",
                     ),
                     as_child=True,
+                    # Repeated on every card, so never filled (§10.20-3). One button with two
+                    # looks: whoever still waits stands out, whoever was written to rests.
+                    variant=rx.cond(lead.contacted, "outline", "soft"),
+                    color_scheme=rx.cond(lead.contacted, "gray", T.tone_scale("accent")),
                     size="3",
                     width="100%",
                     min_height=_TARGET,
@@ -144,6 +148,7 @@ def _lead_card(lead: LeadVM) -> rx.Component:
                     rx.button(
                         MARK_PENDING_LABEL,
                         variant="ghost",
+                        color_scheme="gray",
                         size="2",
                         min_height=_TARGET,
                         on_click=LeadsState.mark_pending(lead.id),

@@ -81,6 +81,26 @@
   }
 }
 
+/* m-25434927 (N12): a 44 px target on a phone for a control whose Radix size is smaller.
+   `.q-tap-phone` is opt-in; switches get it all, on an invisible `::after` over the drawing
+   (Radix paints the track on `::before`). */
+@media (max-width: 640px) {
+  .radix-themes .q-tap-phone { min-height: var(--q-tap); }
+  .radix-themes .rt-IconButton.q-tap-phone { min-width: var(--q-tap); }
+  .radix-themes.q-tap-phone .rt-SelectItem { height: auto; min-height: var(--q-tap); }
+  /* a ghost button's negative margins would reach over its neighbours */
+  .radix-themes .rt-Button.rt-variant-ghost.q-tap-phone { box-sizing: border-box; margin: 0; }
+  .radix-themes .rt-SwitchRoot::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, var(--q-tap));
+    height: var(--q-tap);
+    transform: translate(-50%, -50%);
+  }
+}
+
 /* ── Reset ────────────────────────────────────────────────────────────────────
    `app_shell` sizes itself to exactly 100vh (its own min-height, plus the panel's
    `calc(100vh - 2 * gap)`). The browser's default `body` margin (8px a side) adds
@@ -100,11 +120,32 @@ body {
 /* Identifiers (handles, ids, keys) use the mono face at the surrounding size. */
 .q-mono { font-family: var(--code-font-family); font-size: 0.92em; }
 
-/* Keyboard focus is always visible and always the accent, never the browser blue. */
+/* Keyboard focus is always visible and always the accent, never the browser blue. One
+   ring for the whole app (m-25434920): every rule that moves it uses this variable. Step 11
+   reaches 3:1 on every surface in both themes; step 8 stayed at 2.4:1 on light. Set by the
+   theme and not by `[data-accent-color]`, so it is the same on a red or a gray button. */
+:where(.radix-themes, .light, .dark) { --q-focus-ring: var(--accent-11); }
 .radix-themes :focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--q-focus-ring);
   outline-offset: 2px;
 }
+/* A text field shows its border to everybody who types, mouse and touch too, so on light it
+   is one step softer: step 10, 3:1 or more where fields sit. Dark keeps the common ring. */
+:where(.radix-themes, .light, .dark) { --q-field-ring: var(--accent-10); }
+:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme), .radix-themes:is(.dark, .dark-theme)) {
+  --q-field-ring: var(--q-focus-ring);
+}
+/* On a window's glass and in the reply box step 10 stays under 3:1: the common ring. */
+:is([role="dialog"], [role="alertdialog"], .q-reply-field) { --q-field-ring: var(--q-focus-ring); }
+/* What takes the focus without being a control (`ui/window_focus.py`): a chat's title, a
+   card whose button is busy, the heading above. Never under the page's sticky header. */
+:is([data-chat-heading], [data-focus-place]) {
+  scroll-margin-block: calc(var(--q-sticky-header-height, 0px) + var(--q-gap)) var(--q-gap);
+}
+:where([data-chat-heading], [data-focus-place]):where(:focus-visible) { border-radius: var(--radius-2); }
+.radix-themes [data-chat-heading]:focus-visible { outline-offset: 0; } /* the number sits right below */
+/* An accordion clips what goes past its edge: its ring stays inside. */
+.radix-themes .AccordionTrigger:focus-visible { outline-offset: -2px; }
 
 /* ── Islands ──────────────────────────────────────────────────────────────────
    Every surface floats on the app ground with air around it. The shape morphs
@@ -205,6 +246,8 @@ body {
     clip-path var(--q-dur-slow) var(--q-ease),
     opacity var(--q-dur-fast) var(--q-ease);
 }
+/* A label that is a link («Con el respaldo de…»): the mask leaves room for its ring. */
+.q-label:focus-visible { clip-path: inset(-5px); }
 .q-zen .q-label {
   max-width: 0;
   clip-path: inset(0 100% 0 0);
@@ -261,7 +304,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-biz-trigger:focus-visible,
 .q-rail-btn:focus-visible,
 .q-rail-expand:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--q-focus-ring);
   outline-offset: 2px;
 }
 /* The logo tile: neutral, so a white or transparent logo reads on dark glass too. */
@@ -850,7 +893,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 /* The focus ring is drawn inside the cell, so the island's round edge never cuts it. */
 .q-bottom-link:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--q-focus-ring);
   outline-offset: -2px;
 }
 .q-bottom-cell {
@@ -1385,7 +1428,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   padding: 0;
 }
 /* bare: the children are the look (a button, a whole tile); only the hit area */
-.q-dropzone--bare { cursor: pointer; }
+.q-dropzone--bare { cursor: pointer; border-radius: 14px; } /* its ring follows the button */
 /* section (m-24976806): a whole block takes dropped files; no click, so no pointer.
    `.q-dropzone-veil` (with `drop_hint`) covers it only while files hover: react-dropzone
    sets `--q-drop-active: 1` on the root then, and the veil reads it. */
@@ -1462,7 +1505,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   box-shadow: none;
   border: 1px dashed var(--q-control-edge);
 }
-.q-choice-card:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
+.q-choice-card:focus-visible { outline: 2px solid var(--q-focus-ring); outline-offset: 2px; }
 /* UI-4 (m-24921078): a form the part cannot take stays focusable (`aria-disabled`, so
    its reason is read) but looks quiet, like `.q-choice-card--off`; only its icon,
    name and help dim — the reason (`.q-choice-reason`) keeps full contrast: it says
@@ -1581,7 +1624,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 .q-clip__btn:hover { background: var(--black-a11); }
 .q-clip__btn:focus-visible,
-.q-clip__pause:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
+.q-clip__pause:focus-visible { outline: 2px solid var(--q-focus-ring); outline-offset: 2px; }
+/* Over a picture of any colour the ring rides on a band of the app's ground (m-25434920). */
+.q-clip__btn:focus-visible { box-shadow: 0 0 0 6px var(--color-background); }
 .q-clip__play {
   top: 50%;
   left: 50%;
@@ -1606,7 +1651,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   justify-content: center;
   cursor: pointer;
 }
-.q-clip__pause:focus-visible { outline-offset: -2px; }
+.q-clip__pause:focus-visible { outline-offset: -4px; box-shadow: inset 0 0 0 6px var(--color-background); }
 .q-clip__pause-mark {
   display: flex;
   align-items: center;
@@ -1632,7 +1677,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 .q-clip__sound:hover { background: transparent; }
 /* inside the frame: `.q-clip` clips what goes past its edge */
-.q-clip__sound:focus-visible { outline-offset: -2px; }
+.q-clip__sound:focus-visible { outline-offset: -4px; box-shadow: inset 0 0 0 6px var(--color-background); }
 .q-clip__sound > div {
   display: flex;
   align-items: center;
@@ -2058,7 +2103,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   background: var(--tint, var(--gray-9));
   box-shadow: inset 0 0 0 1px var(--tint-line, var(--gray-a7));
 }
-.q-swatch:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
+.q-swatch:focus-visible { outline: 2px solid var(--q-focus-ring); outline-offset: 2px; }
 .q-swatch--on { box-shadow: 0 0 0 2px var(--color-panel-solid, var(--gray-1)), 0 0 0 4px var(--tint); }
 
 /* Stepper with glyphs instead of numbers */
@@ -2260,6 +2305,28 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    kit's (liquidos.css), tokens are the bridge's. Scoped under `.radix-themes` so each
    rule outranks Radix's own single-class rule. Semantics stay Radix's (variants,
    `color_scheme`, sizes); only the material changes. */
+
+/* ── Menu map (m-25434829, docs/design-system-mapa-menu.md §2) ──────────────────
+   Used by `Qualify/menu_map_canvas.css`. A line needs 3:1 on its lane: in light the dim one
+   takes slate 10, in dark slate 9. */
+:where(.radix-themes) {
+  --q-map-edge: var(--slate-11);
+  --q-map-edge-on: var(--teal-11);
+  --q-map-edge-dim: var(--slate-10);
+  --q-map-edge-w: 2px;
+  --q-map-edge-w-on: 3px;
+  --q-map-lane: var(--slate-3);
+  --q-map-lane-line: var(--slate-6);
+  --q-map-node-bg: var(--slate-1);
+  --q-map-node-line: var(--q-map-edge-dim);
+  --q-map-port: 10px;
+  --q-map-error-ink: var(--tomato-12);
+}
+:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme), .radix-themes:is(.dark, .dark-theme)) {
+  --q-map-edge-dim: var(--slate-9);
+  --q-map-node-line: var(--q-map-edge-dim);
+  --q-map-error-ink: var(--tomato-11);
+}
 
 /* ── Text inks in light (m-25418609, m-25434917, design-system §10.20-6) ────────
    Step 11 of these scales stays under 4.5:1 on any tinted or gray ground, so in light the
@@ -2489,11 +2556,24 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   box-shadow: inset 0 0 0 1px var(--q-control-edge), inset 0 1px 0 var(--q-control-hi);
   transition: box-shadow 180ms ease, background 180ms ease;
 }
-.radix-themes :is(.rt-TextFieldRoot, .rt-TextAreaRoot):where(:focus-within),
-.radix-themes .rt-SelectTrigger.rt-variant-surface:where(:focus-visible, [data-state="open"]) {
-  outline: none;
+/* As specific as the rule above, or its shadow wins (m-25434920). The ring hugs the edge and
+   shows for the field itself, not for a button in one of its slots. */
+.radix-themes .rt-SelectTrigger.rt-variant-surface:is(:focus-visible, [data-state="open"]) {
+  outline: 2px solid var(--q-field-ring);
+  outline-offset: -1px;
   background: var(--q-field-fill-focus);
-  box-shadow: inset 0 0 0 1px var(--accent-a8), 0 0 0 4px var(--accent-a3);
+  box-shadow: 0 0 0 4px var(--accent-a3);
+}
+/* One border, on the box: not a second one on the text inside it. A browser without `:has()`
+   skips both and keeps the common ring on the text. */
+@supports selector(:has(a)) {
+  .radix-themes :is(.rt-TextFieldInput, .rt-TextAreaInput):focus-visible { outline: none; }
+  .radix-themes :is(.rt-TextFieldRoot, .rt-TextAreaRoot):has(:is(.rt-TextFieldInput, .rt-TextAreaInput):focus) {
+    outline: 2px solid var(--q-field-ring);
+    outline-offset: -1px;
+    background: var(--q-field-fill-focus);
+    box-shadow: 0 0 0 4px var(--accent-a3);
+  }
 }
 
 /* Placeholders read as text (m-25434917): Radix's step 10 stays under 4.5:1. The alpha step
@@ -2678,6 +2758,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .radix-themes .rt-SegmentedControlRoot.q-seg-fit.rt-r-size-1 { min-height: var(--space-5); }
   .radix-themes .rt-SegmentedControlRoot.q-seg-fit.rt-r-size-2 { min-height: var(--space-6); }
   .radix-themes .rt-SegmentedControlRoot.q-seg-fit.rt-r-size-3 { min-height: var(--space-7); }
+  /* m-25434927: after the sizes above, which have the same weight */
+  .radix-themes .rt-SegmentedControlRoot.q-seg-fit.q-tap-phone { min-height: var(--q-tap); }
   .radix-themes .q-seg-fit .rt-SegmentedControlItem { min-width: 0; }
   .radix-themes .q-seg-fit .rt-SegmentedControlItemLabel {
     position: relative;
@@ -3083,7 +3165,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   touch-action: manipulation;
 }
 .q-expandable__toggle:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--q-focus-ring);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -3162,11 +3244,11 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   cursor: grab;
   touch-action: none;
 }
-.q-sort-handle:focus-visible { outline: 2px solid var(--accent-8); outline-offset: -2px; }
+.q-sort-handle:focus-visible { outline: 2px solid var(--q-focus-ring); outline-offset: -2px; }
 .q-sort-handle[aria-pressed="true"] {
   color: var(--accent-11);
   background: var(--accent-a3);
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--q-focus-ring);
   outline-offset: -2px;
 }
 
@@ -3597,7 +3679,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   padding: var(--space-3);
 }
 .q-assist-peek:focus-visible,
-.q-assist-close:focus-visible { outline: 2px solid var(--accent-8); outline-offset: -2px; }
+.q-assist-close:focus-visible { outline: 2px solid var(--q-focus-ring); outline-offset: -2px; }
 .q-assist-toggle { display: none !important; }
 /* «Pedir más a Qualify» in the work area (m-25249767): only while the panel is a folded
    sheet; the column carries the card. */

@@ -246,6 +246,8 @@
 .q-conv-row {
   padding: 0.9rem 1rem;
 }
+/* The list scrolls and clips what goes past it: the ring stays inside the row. */
+.radix-themes .q-conv-row:focus-visible { outline-offset: -2px; }
 .q-conv-avatar-wrap {
   display: inline-block;
   line-height: 0;
@@ -582,7 +584,7 @@
   cursor: zoom-in;
 }
 .q-chat-sent-open:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--q-focus-ring);
   outline-offset: 2px;
 }
 /* The menu's options as the customer saw them (UX review of 72e5c85c): plain lines
@@ -1179,6 +1181,8 @@ textarea.q-reply-field::placeholder,
   .q-reply-tools::-webkit-scrollbar {
     display: none;
   }
+  /* a row that scrolls clips what goes past it: its rings stay inside */
+  .radix-themes .q-reply-tools :focus-visible { outline-offset: -2px; }
   /* the text takes the width: «Enviar» keeps its word with less air around it */
   .q-reply-send.rt-Button {
     padding-inline: 0.625rem;
@@ -1192,7 +1196,8 @@ textarea.q-reply-field::placeholder,
      clipped «Enviar». With something written, the reply box then sticks to the foot of what is
      left, under the pinned top line. Only with the sheet open: folded, the box would jump on
      the blur of the very press on «Enviar» and lose the tap. Never with a text field focused
-     (the keyboard is up and the sheet folds). The tools come back when the sheet folds. */
+     (the keyboard is up and the sheet folds). The tools come back when the sheet folds, and stay
+     while «Mensajes guardados» is open: the list hangs from its button (m-25434955). */
   .q-work:not(:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus)):has(
       .q-assist[data-sheet="true"]
     )
@@ -1230,7 +1235,7 @@ textarea.q-reply-field::placeholder,
     .q-chat-thread--instagram
     .q-chat-talk:has(.q-reply-field textarea:not(:placeholder-shown))
     > .q-wa-composer
-    .q-reply-tools {
+    .q-reply-tools:not(:has([aria-haspopup="dialog"][aria-expanded="true"])) {
     display: none;
   }
   .q-work:not(:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus)):has(
@@ -1261,6 +1266,12 @@ textarea.q-reply-field::placeholder,
     .q-reply-field textarea {
     max-height: 3rem;
   }
+}
+/* m-25434955: «Mensajes guardados» takes the room Radix finds by its button and scrolls, so
+   no saved message ends up above the screen. */
+.q-conv-templates {
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
 }
 /* m-24984052 kept: no entrance and no breathing under «reducir movimiento». */
 @media (prefers-reduced-motion: reduce) {

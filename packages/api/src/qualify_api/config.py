@@ -25,6 +25,18 @@ from qualify_api.redis_env import redis_url as redis_url  # re-exported
 # real Meta credentials cannot work with these anyway (the app id/secret are not valid),
 # so a forgotten override fails at the platform, not silently with weak crypto.
 _DEV_STATE_SECRET = "dev-only-state-secret-not-for-production"
+_MIN_STATE_SECRET = 32
+
+
+def state_signing_secret() -> bytes | None:
+    """`QUALIFY_OAUTH_STATE_SECRET` to sign or derive with, or None when it is missing, the
+    development default or shorter than 32 characters."""
+    secret = os.environ.get("QUALIFY_OAUTH_STATE_SECRET", "")
+    if not secret or secret == _DEV_STATE_SECRET or len(secret) < _MIN_STATE_SECRET:
+        return None
+    return secret.encode()
+
+
 _DEFAULT_GRAPH_BASE_URL = "https://graph.facebook.com"
 _DEFAULT_AUTHORIZE_URL = "https://www.facebook.com/dialog/oauth"
 _DEFAULT_API_VERSION = "v26.0"

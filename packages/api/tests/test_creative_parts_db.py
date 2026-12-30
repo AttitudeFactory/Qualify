@@ -48,6 +48,9 @@ pytestmark = pytest.mark.db
 
 def _business(monkeypatch: pytest.MonkeyPatch) -> tuple[UUID, UUID, UUID]:
     monkeypatch.setattr(base, "DB_TENANT", uuid4())
+    # m-25129410: these businesses still make videos by parts, whatever the `.env` says
+    monkeypatch.delenv("QUALIFY_CLIP_EDITOR", raising=False)
+    monkeypatch.delenv("QUALIFY_CLIP_AI_PARTS", raising=False)
     return base.seed_db_tenant()
 
 

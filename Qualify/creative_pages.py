@@ -52,6 +52,7 @@ from .creative_vm import (
     HASHTAG_KIND_LABELS,
     LONG_DESIGN_TEXT,
     LONG_DESIGN_TITLE,
+    PREVIEW_RECOVERING_TEXT,
     PURGED_TEXT,
     RECREATE_LABEL,
     REGENERATE_LABEL,
@@ -90,6 +91,7 @@ from .post_card import (
     campaign_badge,
     color_swatches,
     destination_badge,
+    grid_src,
     kind_chip,
     media_fill,
     readiness_note,
@@ -1151,7 +1153,7 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
     )
     return rx.box(
         rx.link(
-            media_fill(post.thumbnail_url, post.video_url, post.kind),
+            media_fill(grid_src(post.grid_url, post.thumbnail_url), post.video_url, post.kind),
             rx.box(class_name="q-gcard-shade"),
             rx.box(_gallery_state_badge(post), class_name="q-gcard-tl"),
             # «Ya probada» / «Por probar» only where it helps decide whether to repeat it
@@ -1566,31 +1568,50 @@ def _drafting_panel() -> rx.Component:
                 as_="h2",
             ),
             rx.spacer(),
-            rx.text(CreativeState.poll_elapsed_label, size="1", color=T.TEXT_MUTED),
+            rx.cond(
+                ~CreativeState.draft.recovering,
+                rx.text(CreativeState.poll_elapsed_label, size="1", color=T.TEXT_MUTED),
+            ),
             width="100%",
             align="center",
         ),
-        rx.hstack(
-            *[tone_badge(stage, "info", size="2") for stage in GENERATION_STAGES],
-            spacing="2",
-        ),
-        rx.text(
-            rx.cond(
-                CreativeState.draft.long_design,
-                LONG_DESIGN_TEXT,
-                "Texto → imagen → revisión. La pantalla se actualiza sola.",
+        # m-25419940: while the video is recovered, no stages or clock: only the notice
+        rx.cond(
+            CreativeState.draft.recovering,
+            rx.text(PREVIEW_RECOVERING_TEXT, role="status", size="1", color=T.TEXT_MUTED),
+            rx.fragment(
+                rx.hstack(
+                    *[tone_badge(stage, "info", size="2") for stage in GENERATION_STAGES],
+                    spacing="2",
+                ),
+                rx.text(
+                    rx.cond(
+                        CreativeState.draft.long_design,
+                        LONG_DESIGN_TEXT,
+                        rx.cond(
+                            CreativeState.poll_timed_out,
+                            # it no longer reads: nothing updates on its own
+                            "Texto → imagen → revisión.",
+                            "Texto → imagen → revisión. La pantalla se actualiza sola.",
+                        ),
+                    ),
+                    size="1",
+                    color=T.TEXT_MUTED,
+                ),
             ),
-            size="1",
-            color=T.TEXT_MUTED,
         ),
     )
+
+
+def _cancelled_title() -> rx.Var[str]:
+    return rx.cond(CreativeState.draft.queue.video, "Video cancelado", "Publicación cancelada")
 
 
 def _failed_panel() -> rx.Component:
     return rx.cond(
         CreativeState.draft.queue.cancelled,
         _card(
-            rx.heading("Video cancelado", size="4", as_="h2"),
+            rx.heading(_cancelled_title(), size="4", as_="h2"),
             # a new publication starts clean, as the approved card's (UX review 2026-11-03)
             rx.button(
                 "Crear otra publicación",
@@ -1612,7 +1633,7 @@ def _generation_failed_panel() -> rx.Component:
             rx.heading(
                 rx.cond(
                     CreativeState.draft.queue.cancelled,
-                    "Video cancelado",
+                    _cancelled_title(),
                     "No pudimos crear tu publicación",
                 ),
                 size="4",
@@ -2077,6 +2098,7 @@ def _edit_actions() -> rx.Component:
                         | redo_open()
                         | (CreativeState.image_text_position >= 0),
                         size="2",
+                        class_name="q-tap-phone",
                     ),
                     rx.cond(redo_open(), rx.text(TEXT_WAITS_FOR_PARTS, size="2")),
                     align="center",
@@ -3686,6 +3708,7 @@ def _campaign_field() -> rx.Component:
                         on_click=s.start_create,
                         variant="soft",
                         size="2",
+                        class_name="q-tap-phone",
                         disabled=s.busy | s.loading,
                     ),
                     align="center",
@@ -4074,7 +4097,9 @@ def draft_detail_index() -> rx.Component:
                 align="center",
             ),
             rx.cond(
-                (CreativeState.detail_error != "") & ~_detail_behind(),
+                (CreativeState.detail_error != "")
+                & ~_detail_behind()
+                & ~CreativeState.late_notice_hidden,
                 _detail_error(),
             ),
             rx.cond(
@@ -4097,9 +4122,10 @@ def draft_detail_index() -> rx.Component:
                     rx.fragment(),
                 ),
             ),
-            # m-25419928: the watch of a final lasts while the page says it is on screen
+            # m-25419928: the watch of a final lasts while the page says it is on screen;
+            # m-25419940: so does the watch of a paid preview being recovered
             rx.cond(
-                CreativeState.draft.video_draft.rendering,
+                CreativeState.draft.video_draft.rendering | CreativeState.draft.recovering,
                 rx.moment(
                     interval=REEL_WAIT_HEARTBEAT_MS,
                     on_change=lambda _tick: CreativeState.final_wait_heartbeat,

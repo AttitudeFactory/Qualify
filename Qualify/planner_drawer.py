@@ -107,6 +107,7 @@ from .post_card import (
     color_swatches,
     destination_badge,
     destination_icon,
+    grid_src,
     kind_chip,
     media_fill,
     temperature_badge,
@@ -295,7 +296,7 @@ def _tile(post) -> rx.Component:
     )
     return rx.el.button(
         rx.box(
-            media_fill(post.thumbnail_url, post.video_url, post.kind),
+            media_fill(grid_src(post.grid_url, post.thumbnail_url), post.video_url, post.kind),
             rx.box(class_name="q-tile-shade"),
             rx.box(kind_chip(post.kind, post.kind_label, glass=True), class_name="q-tile-tl"),
             rx.cond(
@@ -892,17 +893,22 @@ def _repeat(row) -> rx.Component:
     return rx.cond(
         ~PlannerState.form_is_reschedule,
         rx.vstack(
-            rx.hstack(
-                rx.switch(
-                    checked=row.repeat,
-                    on_change=lambda v: PlannerState.set_item_repeat(row.post_id, v),
-                    aria_label="Repetir cada semana",
-                    size="2",
+            rx.el.label(
+                rx.hstack(
+                    rx.switch(
+                        checked=row.repeat,
+                        on_change=lambda v: PlannerState.set_item_repeat(row.post_id, v),
+                        aria_label="Repetir cada semana",
+                        size="2",
+                    ),
+                    rx.icon("repeat", size=14, color=T.TEXT_MUTED),
+                    rx.text("Repetir cada semana", size="2", weight="medium"),
+                    align="center",
+                    class_name="q-tap-phone",
+                    spacing="2",
                 ),
-                rx.icon("repeat", size=14, color=T.TEXT_MUTED),
-                rx.text("Repetir cada semana", size="2", weight="medium"),
-                align="center",
-                spacing="2",
+                display="contents",
+                cursor="pointer",
             ),
             rx.cond(
                 row.repeat,
@@ -1214,7 +1220,7 @@ def _when_fields(row) -> rx.Component:
                         type="date",
                         value=row.date,
                         on_change=lambda v: PlannerState.set_item_date(row.post_id, v),
-                        min=PlannerState.today_iso,
+                        min=PlannerState.form_today_iso,
                         width="100%",
                         aria_label="Día",
                     ),
@@ -1424,7 +1430,7 @@ def _plan_card(row) -> rx.Component:
     return rx.box(
         rx.box(
             rx.box(
-                media_fill(row.thumbnail_url, row.video_url, row.kind),
+                media_fill(grid_src(row.grid_url, row.thumbnail_url), row.video_url, row.kind),
                 class_name="q-plan-thumb",
                 style={"aspect_ratio": row.aspect},
             ),
@@ -1535,9 +1541,9 @@ def _step_schedule() -> rx.Component:
             ),
             rx.box(
                 rx.icon("globe", size=12),
-                rx.text(PlannerState.tz_city_label, as_="span"),
+                rx.text("Hora de " + PlannerState.form_tz_city, as_="span"),
                 class_name="q-tz-chip",
-                title=PlannerState.tz_city_label,
+                title="Hora de " + PlannerState.form_tz_city,
             ),
             justify="between",
             align="center",
@@ -1563,7 +1569,7 @@ def _avatar() -> rx.Component:
 
 def _story_mock(row) -> rx.Component:
     return rx.box(
-        media_fill(row.thumbnail_url, row.video_url, row.kind),
+        media_fill(grid_src(row.grid_url, row.thumbnail_url), row.video_url, row.kind),
         rx.box(class_name="q-mock-top-shade"),
         rx.box(
             rx.box(class_name="q-story-bar q-story-bar--on"),
@@ -1591,7 +1597,7 @@ def _story_mock(row) -> rx.Component:
 
 def _reel_mock(row) -> rx.Component:
     return rx.box(
-        media_fill(row.thumbnail_url, row.video_url, row.kind),
+        media_fill(grid_src(row.grid_url, row.thumbnail_url), row.video_url, row.kind),
         rx.box(class_name="q-mock-bottom-shade"),
         rx.text("Reels", class_name="q-mock-reels"),
         rx.vstack(
@@ -1629,7 +1635,7 @@ def _feed_mock(row) -> rx.Component:
             class_name="q-mock-feed-head",
         ),
         rx.box(
-            media_fill(row.thumbnail_url, row.video_url, row.kind),
+            media_fill(grid_src(row.grid_url, row.thumbnail_url), row.video_url, row.kind),
             rx.cond(
                 row.mock == "carousel",
                 rx.box("1/3", class_name="q-mock-counter"),
@@ -2004,7 +2010,13 @@ def _detail_tag(tag) -> rx.Component:
 def _detail_add_tag() -> rx.Component:
     return rx.dropdown_menu.root(
         rx.dropdown_menu.trigger(
-            rx.button(rx.icon("plus", size=12), "Etiqueta", size="1", variant="ghost"),
+            rx.button(
+                rx.icon("plus", size=12),
+                "Etiqueta",
+                size="1",
+                variant="ghost",
+                class_name="q-tap-phone q-tag-add",
+            ),
         ),
         rx.dropdown_menu.content(
             rx.cond(

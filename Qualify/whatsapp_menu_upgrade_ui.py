@@ -13,6 +13,7 @@ from .ui import tokens as T
 from .ui.steps import step_progress
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_vm import OPEN_EDITOR
+from .whatsapp_menu_route import CONNECT_NEEDS_OTHER, CONNECT_NEEDS_STEP
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_upgrade_state import HEADING_ID
 from .whatsapp_menu_vm import CANCEL_BUTTON, SAVE_ONLY_BUTTON
@@ -24,8 +25,56 @@ _FOLLOW_ID = "whatsapp-menu-upgrade-follow"
 
 
 def _button(label: str, on_click: Any, **props: Any) -> rx.Component:
-    return rx.button(
-        label, on_click=on_click, type="button", **{"size": "3", "min_height": T.TAP, **props}
+    # `height="auto"`: a long label wraps on a narrow column and the button grows with it.
+    look = {"size": "3", "min_height": T.TAP, "height": "auto", "padding_y": "0.5rem"}
+    return rx.button(label, on_click=on_click, type="button", **{**look, **props})
+
+
+def _connect_action() -> rx.Component:
+    """«Usar mi formulario de pedido», or saving first: never saved for the owner."""
+    return rx.cond(
+        S.dirty,
+        _button(
+            vm.OFFER_SAVE,
+            S.save_current_version,
+            variant="soft",
+            disabled=~S.can_save | S.publishing,
+            loading=S.saving,
+        ),
+        _button(
+            vm.OFFER_BUTTON,
+            S.open_upgrade,
+            variant="soft",
+            disabled=S.saving
+            | S.publishing
+            | S.opening
+            | S.pausing
+            | (S.card_busy != "")
+            | (S.suggest_busy != ""),
+        ),
+    )
+
+
+def loose_form_action(step_has_issue: rx.Var[bool]) -> rx.Component:
+    """On a form step nobody reaches, when the form is published (m-25434825)."""
+    return rx.cond(
+        S.error_count > 0,
+        rx.vstack(
+            _button(vm.OFFER_BUTTON, S.open_upgrade, variant="soft", disabled=True),
+            rx.text(
+                rx.cond(step_has_issue, CONNECT_NEEDS_STEP, CONNECT_NEEDS_OTHER),
+                size="1",
+                color=T.TEXT_MUTED,
+            ),
+            spacing="1",
+            align_items="start",
+        ),
+        rx.vstack(
+            rx.cond(S.dirty, rx.text(vm.OFFER_UNSAVED, size="1", color=T.TEXT_MUTED)),
+            _connect_action(),
+            spacing="1",
+            align_items="start",
+        ),
     )
 
 
@@ -34,39 +83,19 @@ def order_form_offer() -> rx.Component:
     one. With unsaved changes, the way to save them: they are never saved for the owner nor
     lost."""
     return rx.cond(
-        S.offers_order_form,
+        S.offers_order_form & ~S.row_connects_form,
         rx.vstack(
             rx.text(vm.OFFER_TITLE, size="2", weight="medium"),
             rx.text(
                 rx.cond(S.dirty, vm.OFFER_UNSAVED, vm.OFFER_TEXT), size="2", color=T.TEXT_MUTED
             ),
-            rx.cond(
-                S.dirty,
-                _button(
-                    vm.OFFER_SAVE,
-                    S.save_current_version,
-                    variant="soft",
-                    disabled=~S.can_save | S.publishing,
-                    loading=S.saving,
-                ),
-                _button(
-                    vm.OFFER_BUTTON,
-                    S.open_upgrade,
-                    variant="soft",
-                    disabled=S.saving
-                    | S.publishing
-                    | S.opening
-                    | S.pausing
-                    | (S.card_busy != "")
-                    | (S.suggest_busy != ""),
-                ),
-            ),
+            _connect_action(),
             spacing="2",
             width="100%",
             align_items="start",
         ),
         rx.cond(
-            S.has_menu & S.takes_order_form & ~S.order_form_ready,
+            S.has_menu & S.takes_order_form & ~S.order_form_ready & ~S.row_connects_form,
             _button(OPEN_EDITOR, WhatsAppFormState.open_editor, variant="soft"),
             rx.fragment(),
         ),

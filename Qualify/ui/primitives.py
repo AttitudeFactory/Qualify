@@ -642,9 +642,11 @@ def callout(
     }[tone if tone in T.TONE_SCALE else "info"]
     if live:
         props = {"role": "alert" if tone == "error" else "status", **props}
-    return rx.callout(
-        message,
-        icon=icon or default_icon,
+    # The parts of `rx.callout`, for a text that is a <div>: `message` may be a stack with
+    # buttons, and the <p> it draws by default admits no block (m-25434928).
+    return rx.callout.root(
+        rx.callout.icon(rx.icon(icon or default_icon)),
+        rx.callout.text(message, custom_attrs={"as": "div"}),
         variant="surface",
         width="100%",
         **T.tone_scheme(tone),
@@ -679,6 +681,7 @@ def retry_callout(
                 rx.icon("log-in", size=T.ICON_MD),
                 "Iniciar sesión",
                 href="/login",
+                variant="soft",  # content and its filled button may stay on screen
                 size="3",
                 min_height=T.TAP,
             ),
@@ -1447,6 +1450,29 @@ def chat_bubble(
 _LABELLED_ONE = frozenset({"TextFieldRoot", "TextArea", "Input", "Textarea"})
 
 
+def field_error(error: str | rx.Var, *, error_id: str | None = None) -> rx.Component:
+    """A field's error line (§11.5: tomato 11, icon and words). Alone, for a field whose
+    title is not `form_field`'s; the caller points the control's ``aria-describedby``
+    at ``error_id``."""
+    line = rx.hstack(
+        rx.icon("circle-alert", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
+        rx.text(error, size="1"),
+        spacing="1",
+        align="center",
+        color=T.tone_color("error", 11),
+        **({"id": error_id} if error_id else {}),
+    )
+    if isinstance(error, rx.Var):
+        # the live region is there before the error, or a screen reader says nothing; while
+        # empty it is out of the flow, so the column keeps its spacing
+        return rx.box(
+            rx.cond(error != "", line),
+            aria_live="polite",
+            style={"&:empty": {"position": "absolute"}},
+        )
+    return line
+
+
 def form_field(
     label: str | rx.Var,
     control: rx.Component,
@@ -1491,23 +1517,7 @@ def form_field(
             described.append(hint_id)
     if error is not None:
         error_id = f"{html_for}-error" if html_for else None
-        line = rx.hstack(
-            rx.icon("circle-alert", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
-            rx.text(error, size="1"),
-            spacing="1",
-            align="center",
-            color=T.tone_color("error", 11),
-            **({"id": error_id} if error_id else {}),
-        )
-        if isinstance(error, rx.Var):
-            # the live region is there before the error, or a screen reader says nothing; while
-            # empty it is out of the flow, so the column keeps its spacing
-            line = rx.box(
-                rx.cond(error != "", line),
-                aria_live="polite",
-                style={"&:empty": {"position": "absolute"}},
-            )
-        below.append(line)
+        below.append(field_error(error, error_id=error_id))
         if error_id:
             described.append(error_id)
     column = {"spacing": "1", "width": "100%", "align_items": "start", "min_width": "0"}

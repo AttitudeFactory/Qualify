@@ -806,7 +806,7 @@ NO_ORDER_FORMS = "Todavía no tienes formularios publicados"
 ORDER_FORM_HELP = "Escríbenos y te lo dejamos listo"
 ORDER_FORM_HELP_MESSAGE = "Quiero que me dejen listo mi formulario de pedido de WhatsApp."
 ORDER_FORM_REVIEW = "Escríbenos y lo revisamos"
-ORDER_FORM_REVIEW_MESSAGE = "WhatsApp bloqueó mi formulario de pedido. Quiero revisarlo."
+ORDER_FORM_REVIEW_MESSAGE = "WhatsApp limitó o bloqueó mi formulario de pedido. Quiero revisarlo."
 
 
 NEWEST_FORM_BLOCKED = (

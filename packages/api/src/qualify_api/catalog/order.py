@@ -24,12 +24,14 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Callable, Iterable, Sequence
+from functools import lru_cache
 from typing import Final
 
 #: Section title for products whose `category` is blank (0038 defaults it to '').
 FALLBACK_CATEGORY: Final = "Otros"
 
 
+@lru_cache(maxsize=4096)  # the menu editor asks for the whole catalog on every keystroke
 def category_key(name: str | None) -> str:
     """The comparable form of a category name; blank → the fallback's key."""
     cleaned = " ".join((name or "").split())

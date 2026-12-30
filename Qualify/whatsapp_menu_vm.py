@@ -54,6 +54,7 @@ from qualify_api.whatsapp.menus.engine import (
 )
 from qualify_api.whatsapp.menus.ids import new_node_id, new_option_id
 from qualify_api.whatsapp.menus.import_ai import MAX_UPLOAD_BYTES, REASON_TOO_BIG, fact_kind
+from qualify_api.whatsapp.menus.order_form_upgrade import FORM_BODY
 from qualify_api.whatsapp.menus.schema import (
     FLOW_CTA_MAX_LEN,
     MAX_BUTTONS,
@@ -155,12 +156,6 @@ _DEFAULT_NO = "No"
 _DEFAULT_REASON = "customer_request"
 _DEFAULT_FIELD = "respuesta"
 DEFAULT_FLOW_CTA = "Hacer pedido"
-#: The «Formulario de pedido» step's one line: what happens after it (it has no «Después»).
-FLOW_STEP_ENDS = (
-    "Aquí termina el menú: el pedido te llega al chat. Si cargaste Formas de pago en Ajustes "
-    "de chats, le preguntamos a tu cliente cómo quiere pagar y, si el total está confirmado, "
-    "le enviamos los datos. Después sigue una persona."
-)
 
 # What a question stores, in the owner's words (m-24848536: no «Se guarda como» with an
 # identifier). The keys are the ones Chats already labels (`whatsapp_chats_vm.
@@ -261,7 +256,6 @@ class NodeForm:
     has_issue: bool = False
     kind_label: str = ""
     label: str = ""  # what the editor shows for the step (`node_label`), never the id
-    unused: bool = False  # nothing leads here: not the entry, a button nor another step
 
 
 @dataclass(frozen=True)
@@ -322,7 +316,11 @@ def apply_kind_defaults(node: NodeForm) -> NodeForm:
     if kind == KIND_HANDOFF:
         return replace(node, reason=keep(node.reason, _DEFAULT_REASON))
     if kind == KIND_FLOW:
-        return replace(node, button_label=keep(node.button_label, DEFAULT_FLOW_CTA))
+        return replace(
+            node,
+            button_label=keep(node.button_label, DEFAULT_FLOW_CTA),
+            body=keep(node.body, FORM_BODY),
+        )
     return node
 
 
@@ -1084,7 +1082,6 @@ def referenced_node_ids(form: MenuForm) -> set[str]:
 def _annotate(form: MenuForm, errors: _Errors) -> MenuForm:
     nodes: list[NodeForm] = []
     labels = node_labels(form.nodes)
-    referenced = referenced_node_ids(form)
     for i, node in enumerate(form.nodes):
         options = [
             replace(option, errors=dict(errors.options.get((i, j), {})))
@@ -1099,7 +1096,6 @@ def _annotate(form: MenuForm, errors: _Errors) -> MenuForm:
                 has_issue=bool(node_errors) or any(o.errors for o in options),
                 kind_label=KIND_LABELS.get(node.kind, node.kind),
                 label=labels[i],
-                unused=node.node_id.strip() not in referenced,
             )
         )
     return replace(
@@ -1144,6 +1140,8 @@ def change_kind(node: NodeForm, kind: str) -> NodeForm:
     if KIND_FLOW in (kind, node.kind):
         # «Ver opciones» is no order button, nor «Hacer pedido» a list's: each its own default.
         node = replace(node, button_label="")
+    if node.kind == KIND_FLOW and node.body == FORM_BODY:
+        node = replace(node, body="")  # the form's own text; one the owner wrote stays
     return apply_kind_defaults(replace(node, kind=kind, options=options))
 
 
@@ -1964,6 +1962,20 @@ def remove_confirm_text(label: str) -> str:
     return f"¿Quitar «{label}»? Tus clientes ya no la verán. Puedes volver a agregarla."
 
 
+#: m-25434821: «Deshacer» of the editor (the button and Ctrl/Cmd+Z).
+UNDO_LABEL: Final = "Deshacer"
+UNDONE: Final = "Deshicimos tu último cambio."
+UNDONE_HINT: Final = "Tus clientes no ven los cambios hasta que publiques."
+UNDO_STALE: Final = (
+    "No la devolvimos a su lugar porque ya hiciste otro cambio después. Si quieres, muévela "
+    "de nuevo."
+)
+STEP_REMOVED: Final = "Quitamos el paso «{name}»."
+UNDO_STEP_STALE: Final = (
+    "No lo deshicimos porque ya hiciste otro cambio después. Toca «Deshacer» en la lista de "
+    "pasos hasta que vuelva el paso."
+)
+
 #: m-24955644: step 2's help, above the list.
 ANSWERS_DRAG_HELP: Final = (
     "Arrastra para cambiar el orden. Las dos primeras salen como botones; el resto, en "
@@ -2244,15 +2256,6 @@ def answers_move_to(form: MenuForm, index: int, to: int) -> MenuForm:
         return form
     answers.insert(to, answers.pop(index))
     return write_answers(form, answers)
-
-
-def answers_in_order(form: MenuForm, option_ids: Sequence[str]) -> MenuForm:
-    """The answers in `option_ids` order (any other kept after them, as they were):
-    «Deshacer» of a move, without touching anything else of the draft."""
-    answers = read_answers(form)
-    rank = {oid: i for i, oid in enumerate(option_ids)}
-    ordered = sorted(answers, key=lambda a: rank.get(a.option_id, len(rank)))
-    return write_answers(form, ordered)
 
 
 def button_swap(
@@ -4631,7 +4634,6 @@ __all__ = [
     "KIND_FLOW",
     "DEFAULT_FLOW_CTA",
     "FLOW_CTA_MAX_LEN",
-    "FLOW_STEP_ENDS",
     "KIND_LABELS",
     "KIND_LIST",
     "KIND_ORDER_SUMMARY",

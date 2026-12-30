@@ -68,7 +68,8 @@ logger = logging.getLogger(__name__)
 
 #: §13.6: off (the default, in every environment) refuses every AI block with
 #: `switched_off`; `on` lets the contract's rules run. Turning it on needs §13.8 and
-#: Deivid's OK. The screen also needs `QUALIFY_CLIP_EDITOR` on; the server reads only this.
+#: Deivid's OK. The screen also needs `QUALIFY_CLIP_EDITOR` on; the contract reads only this.
+#: m-25129410: turning BOTH on retires «Video por partes» (`parts.video_by_parts_retired`).
 CLIP_AI_PARTS_SWITCH = "QUALIFY_CLIP_AI_PARTS"
 #: m-25129406 (Deivid, 2026-11-26: «Construirlo ya en el PR2»): «Sigue a la anterior» right
 #: after the owner's OWN video continues that video (`PartRef.extend_own`). Off (the
@@ -204,6 +205,12 @@ def _switch_on(name: str) -> bool:
         return True
     _warn_bad_switch(name, value)
     return False
+
+
+def clip_editor_switch_on(value: str | None) -> bool:
+    """Whether a `QUALIFY_CLIP_EDITOR` value is on: `1`/`on`/`true`; anything else is off.
+    The one reading of it, for the screen and the server (m-25129410)."""
+    return (value or "").strip().lower() in ("1", "on", "true")
 
 
 def clip_ai_parts_on() -> bool:
