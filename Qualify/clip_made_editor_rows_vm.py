@@ -89,8 +89,11 @@ def operation_text(code: str) -> str:
 
 def media(clip: vm.MadeClip, seconds: Mapping[str, float] | None = None) -> Media:
     """The blocks as the timeline's media. `seconds`: how long each own video is, by file,
-    once the browser measured it (until then it ends where the block ends)."""
-    seconds = seconds or {}
+    once the browser measured it (until then, as far as the saved video plays it, so a cut
+    can be undone)."""
+    known = dict(seconds or {})
+    for saved in clip.brief.media.segments:
+        known[saved.key] = max(float(known.get(saved.key) or 0.0), saved.end_s)
     out: Media = []
     counts = {"ai": 0, "avatar": 0}
     for at, (block, segment) in enumerate(
@@ -109,7 +112,7 @@ def media(clip: vm.MadeClip, seconds: Mapping[str, float] | None = None) -> Medi
                 kind={"ai_part": "ai", "avatar": "avatar"}.get(block.kind, "video"),
                 src_start=segment.start_s,
                 src_end=segment.end_s,
-                src_len=max(float(seconds.get(segment.key) or 0.0), segment.end_s),
+                src_len=max(known.get(segment.key, 0.0), segment.end_s),
             )
         if item["kind"] in counts:
             counts[item["kind"]] += 1

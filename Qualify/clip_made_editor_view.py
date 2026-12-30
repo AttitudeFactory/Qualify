@@ -305,7 +305,7 @@ def editor_page() -> rx.Component:
             title_id=state.TITLE_ID,
         ),
         page_body(
-            close_guard(S.changed, CLIP_GUARD),
+            close_guard(S.changed & ~S.saving, CLIP_GUARD),
             rx.box(display="none", on_unmount=S.page_left),
             rx.cond(
                 S.saving,

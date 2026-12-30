@@ -1,0 +1,490 @@
+"""m-25389196: «Editar video» of a made Clip — its state, its address, saving, and when its
+button and its screen show. Offline: `.fn` handlers on standalone states, the outside faked."""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import pickle
+import re
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID
+
+import pytest
+from qualify_api.creative.clip_ai_parts import AiPartVideo
+
+from . import clip_editor_vm, clip_joins_vm
+from . import clip_made_editor_state as editor
+from . import clip_made_editor_view as view
+from . import clip_made_editor_vm as vm
+from .clip_made_editor_provider import MadeClipRead
+from .clip_made_editor_save import FILES_MISSING, MOVED, OTHER, SaveOutcome
+from .clip_made_editor_state import ClipMadeEditorState
+from .creative_provider import ClipTextLook
+from .test_clip_made_editor_vm import AVATAR, OWN, PART, _full, _two_texts
+
+_TENANT, _USER = UUID(int=101), UUID(int=103)
+_CLIP, _OTHER = str(UUID(int=7)), str(UUID(int=9))
+S = ClipMadeEditorState
+
+
+def _clip() -> vm.MadeClip:
+    """`_full` as the server takes it: no effects."""
+    full = _full()
+    media = full.brief.media.model_copy(update={"effects": ()})
+    parts = {PART: vm.PartFile(full.blocks[2].part_id, _part_video())}
+    return vm.load(
+        full.brief.model_copy(update={"media": media}), parts=parts, avatar_keys={AVATAR}
+    )
+
+
+def _part_video() -> AiPartVideo:
+    return AiPartVideo(
+        asset_id=UUID(int=5),
+        object_key=PART,
+        seconds=5.0,
+        params={"part": {"made_seconds": 5.0}},
+    )
+
+
+class _World:
+    def __init__(self) -> None:
+        self.clip: vm.MadeClip = _clip()
+        self.read: MadeClipRead | None = MadeClipRead("", 3, self.clip)
+        self.reads: list[tuple[UUID, UUID]] = []
+        self.saves: list[tuple[Any, ...]] = []
+        self.outcome = SaveOutcome()
+        self.path, self.query = f"/drafts/{_CLIP}", {"editar": "video"}
+        self.renewed: list[Any] = []
+        self.on_save: Any = None
+
+    def read_clip(self, tenant_id: UUID, clip_id: UUID) -> MadeClipRead | None:
+        self.reads.append((tenant_id, clip_id))
+        return self.read
+
+    def save(self, *args: Any) -> SaveOutcome:
+        self.saves.append(args)
+        if self.on_save is not None:
+            self.on_save()
+        return self.outcome
+
+    def paths(self, _tenant: UUID, files: Any, renew: Any = ()) -> dict[str, str]:
+        self.renewed.extend(renew)
+        return {key: f"/m/{key}" for key, _kind in files}
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch) -> _World:
+    box = _World()
+    monkeypatch.setattr(clip_editor_vm, "CLIP_EDITOR_ON", True)
+    monkeypatch.setattr(clip_joins_vm, "joins_enabled", lambda: True)
+    monkeypatch.setenv("QUALIFY_CLIP_BLOCK_TRANSITIONS", "on")
+    monkeypatch.delenv("QUALIFY_DEPLOY_ENV", raising=False)
+
+    async def get_state(self: Any, cls: type) -> Any:
+        return SimpleNamespace(session_tenant_id=str(_TENANT), draft=None)
+
+    monkeypatch.setattr(S, "get_state", get_state)
+    monkeypatch.setattr(
+        S,
+        "router",
+        property(
+            lambda _s: SimpleNamespace(
+                url=SimpleNamespace(path=box.path, query_parameters=box.query)
+            )
+        ),
+    )
+    monkeypatch.setattr(editor, "read_made_clip", box.read_clip)
+    monkeypatch.setattr(editor, "file_paths", box.paths)
+    monkeypatch.setattr(editor, "preview_look", lambda *_a: ClipTextLook())
+    monkeypatch.setattr(editor, "read_strips", lambda *_a: SimpleNamespace(strips={}))
+    monkeypatch.setattr(editor, "acting_user_id", lambda _tenant: _USER)
+    monkeypatch.setattr(editor, "save_made_clip", box.save)
+    return box
+
+
+async def _all(events: Any) -> list[Any]:
+    return [event async for event in events]
+
+
+def _open(world: _World) -> ClipMadeEditorState:
+    state = S()
+    assert len(S.sync_url.fn(state)) == 1
+    asyncio.run(_all(S.read.fn(state)))
+    return state
+
+
+def _save(state: ClipMadeEditorState) -> list[str]:
+    return [str(event) for event in asyncio.run(_all(S.save.fn(state)))]
+
+
+def _order(state: ClipMadeEditorState) -> list[str]:
+    return [row["id"] for row in state.media_rows]
+
+
+# -- opening -------------------------------------------------------------------------------
+
+
+def test_the_address_opens_the_editor_for_the_business_and_piece(world: _World) -> None:
+    state = _open(world)
+
+    assert world.reads == [(_TENANT, UUID(_CLIP))]
+    assert state.ready and not state.loading and not state.changed
+    assert _order(state) == [f"block-{n}" for n in range(1, 6)]
+    assert state.has_ai and state.hint == editor.HINT_AI
+    assert state.seq_json and state.problem == ""
+
+
+@pytest.mark.parametrize("off", ["editor", "production"])
+def test_where_it_is_off_the_address_goes_back_to_the_piece(
+    world: _World, monkeypatch: pytest.MonkeyPatch, off: str
+) -> None:
+    if off == "editor":
+        monkeypatch.setattr(clip_editor_vm, "CLIP_EDITOR_ON", False)
+    else:
+        monkeypatch.setenv("QUALIFY_DEPLOY_ENV", "production")
+    state = S()
+    (event,) = S.sync_url.fn(state)
+
+    assert f"/drafts/{_CLIP}" in str(event) and "editar" not in str(event)
+    assert state.piece_id == "" and world.reads == []
+
+
+@pytest.mark.parametrize("reason", ["character_scenes", "approved", "purged", "queue_off", None])
+def test_a_video_that_cannot_be_edited_says_why(world: _World, reason: str | None) -> None:
+    world.read = None if reason is None else MadeClipRead(reason, 3)
+    state = _open(world)
+
+    assert state.closed and not state.ready
+    assert reason is None or reason not in state.closed
+
+
+def test_a_failed_read_offers_to_try_again(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_a: Any) -> None:
+        raise RuntimeError("sin base")
+
+    monkeypatch.setattr(editor, "read_made_clip", broken)
+    state = _open(world)
+
+    assert state.closed and state.closed_retry
+    assert "sin base" not in state.closed
+
+
+def test_a_late_read_of_another_piece_is_dropped(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = S()
+    S.sync_url.fn(state)
+
+    def moves(*_a: Any) -> MadeClipRead:
+        state._reset(_OTHER)
+        return MadeClipRead("", 3, _full())
+
+    monkeypatch.setattr(editor, "read_made_clip", moves)
+    asyncio.run(_all(S.read.fn(state)))
+
+    assert state.piece_id == _OTHER and not state.ready and state._clip is None
+
+
+def test_the_state_can_be_stored(world: _World) -> None:
+    state = _open(world)
+    assert pickle.loads(pickle.dumps(state._made())) == world.clip
+
+
+# -- changing ------------------------------------------------------------------------------
+
+
+def test_a_block_moves_by_drag_and_by_keyboard(world: _World) -> None:
+    state = _open(world)
+    S.drop_block.fn(state, "block-2", "move", 0)
+    assert _order(state)[:2] == ["block-2", "block-1"]
+    assert state.changed and state.notice
+
+    S.block_key.fn(state, "block-2", "", "ArrowRight")
+    assert _order(state) == [f"block-{n}" for n in range(1, 6)]
+    assert not state.changed  # back as it was: nothing to save
+
+
+def test_removing_leaves_the_focus_beside_and_never_an_empty_video(world: _World) -> None:
+    state = _open(world)
+    for block in ("block-1", "block-2", "block-3", "block-4"):
+        S.select.fn(state, block)
+        assert "focusAfter" in str(S.bar_action.fn(state, clip_editor_vm.REMOVE))
+        assert state.selected == "" and "uitaste" in state.notice
+    S.select.fn(state, "block-5")
+
+    assert S.bar_action.fn(state, clip_editor_vm.REMOVE) is None
+    assert _order(state) == ["block-5"]
+    assert "sin nada que mostrar" in state.block_problem
+
+
+def test_an_avatar_is_never_trimmed(world: _World) -> None:
+    state = _open(world)
+    for edge in ("start", "end"):
+        S.drop_block.fn(state, "block-4", edge, 1.0)
+        S.block_key.fn(state, "block-4", edge, "ArrowLeft")
+    assert not state.changed
+
+
+def test_an_own_video_and_a_photo_are_trimmed(world: _World) -> None:
+    state = _open(world)
+    S.drop_block.fn(state, "block-5", "end", 6.5)
+    S.drop_block.fn(state, "block-1", "end", 1.5)
+    segments = vm.save_args(state._made())["segments"]
+
+    assert (segments[4].start_s, segments[4].end_s) == (4, 6.5)
+    assert segments[0].end_s == 1.5
+    assert segments[1] is world.clip.brief.media.segments[1]  # untouched, as it was read
+
+
+def test_an_ai_part_is_trimmed_with_its_buttons_and_escape_gives_it_back(world: _World) -> None:
+    state = _open(world)
+    S.select.fn(state, "block-3")
+    assert state.trim["label"]
+    S.drop_block.fn(state, "block-3", "trim-end", 4.5)
+    segment = vm.save_args(state._made())["segments"][2]
+    assert segment.end_s - segment.start_s == 4.5
+    S.drop_block.fn(state, "block-3", "undo", 0)
+    assert not state.changed
+
+
+def test_a_part_with_no_known_length_says_why_it_is_not_trimmed(world: _World) -> None:
+    clip = _full()
+    part = dataclasses.replace(clip.blocks[2], made=None, trim_code="trim_unknown_length")
+    clip = dataclasses.replace(clip, blocks=(*clip.blocks[:2], part, *clip.blocks[3:]))
+    world.read = MadeClipRead("", 3, clip)
+    state = _open(world)
+    S.select.fn(state, "block-3")
+
+    assert state.trim == {} and state.block_problem
+
+
+def test_a_join_changes_kind_and_seconds_and_goes(world: _World) -> None:
+    state = _open(world)
+    S.open_join.fn(state, "block-3")
+    assert state.join_chosen["kind"] == clip_joins_vm.FADE
+    S.set_join_seconds.fn(state, [0.3])
+    use = vm.save_args(state._made())["segments"][2].transition_in
+    assert dict(use.params)["duration_s"] == 0.3
+    S.set_join.fn(state, clip_joins_vm.CUT)
+    assert vm.save_args(state._made())["segments"][2].transition_in is None
+    assert float(state.total) == 16
+
+    S.open_join.fn(state, "block-4")
+    S.set_join.fn(state, clip_joins_vm.FADE)  # beside the avatar: not offered
+    assert vm.save_args(state._made())["segments"][3].transition_in is None
+
+
+def test_a_text_can_be_chosen_but_not_moved(world: _World) -> None:
+    state = _open(world)
+    S.select.fn(state, "text-2")
+    assert state.chosen_kind == "text"
+    S.drop_block.fn(state, "text-2", "move", 9)
+    S.block_key.fn(state, "text-2", "", "ArrowRight")
+    S.bar_action.fn(state, clip_editor_vm.REMOVE)
+    assert not state.changed and len(state.text_rows) == 3
+
+
+def test_texts_left_on_top_of_each_other_stay_named_until_they_part(world: _World) -> None:
+    world.read = MadeClipRead("", 3, _two_texts((3, 4), (4, 5)))
+    state = _open(world)
+    S.drop_block.fn(state, "block-1", "end", 4)
+    first = state.problem
+    S.drop_block.fn(state, "block-2", "end", 8)
+
+    assert first and state.problem == first and state.save_off
+    assert [row["warn"] for row in state.text_rows] == ["1", "1"]
+    S.drop_block.fn(state, "block-1", "end", 5)
+    assert [row["warn"] for row in state.text_rows] == ["", ""]
+    assert state.problem == "" and not state.save_off
+
+
+# -- saving --------------------------------------------------------------------------------
+
+
+def _changed(world: _World) -> ClipMadeEditorState:
+    state = _open(world)
+    S.drop_block.fn(state, "block-2", "move", 0)
+    return state
+
+
+def test_it_saves_once_over_the_version_read_and_goes_back_to_the_piece(world: _World) -> None:
+    state = _changed(world)
+    kept = state._made()
+    twice: list[list[str]] = []
+    world.on_save = lambda: None
+
+    async def both() -> None:
+        async def one() -> None:
+            twice.append([str(e) for e in await _all(S.save.fn(state))])
+
+        await asyncio.gather(one(), one())
+
+    asyncio.run(both())
+
+    assert world.saves == [(_TENANT, _USER, UUID(_CLIP), kept, 3)]
+    said = " ".join(sum(twice, []))
+    assert "load_draft" in said and "refresh_now" in said
+    assert state.piece_id == "" and state.saved_piece == _CLIP and state._in_flight == []
+
+
+def test_nothing_changed_is_not_saved(world: _World) -> None:
+    state = _open(world)
+    assert _save(state) == [] and world.saves == []
+    assert state.reason == editor.NO_CHANGES
+
+
+def test_after_a_failed_save_his_changes_stay_over_the_new_revision(world: _World) -> None:
+    state = _changed(world)
+    kept = state._made()
+    world.outcome = SaveOutcome("No pudimos guardar tus cambios.", OTHER)
+    world.read = MadeClipRead("", 4, _full_as(world.clip))
+    said = _save(state)
+
+    assert state.error == world.outcome.text and editor.ERROR_ID in " ".join(said)
+    assert state._made() is kept and state.changed and not state.saving
+    assert state._revision == 4
+    world.outcome = SaveOutcome()
+    _save(state)
+    assert world.saves[-1][-1] == 4
+
+
+def _full_as(clip: vm.MadeClip) -> vm.MadeClip:
+    """The same recipe, read again."""
+    return dataclasses.replace(clip)
+
+
+def test_after_a_failed_save_another_recipe_is_never_written_over(world: _World) -> None:
+    state = _changed(world)
+    world.outcome = SaveOutcome("No pudimos guardar tus cambios.", OTHER)
+    world.read = MadeClipRead("", 4, _two_texts((0, 1), (2, 3)))
+    _save(state)
+
+    assert state._revision == 3  # the next save is refused as moved
+
+
+def test_another_version_offers_to_open_it(world: _World) -> None:
+    state = _changed(world)
+    world.outcome = SaveOutcome("Tu video cambió mientras tanto.", MOVED)
+    _save(state)
+
+    assert state.moved and state.save_off and state.reason == ""
+    assert S.retry.fn(state) is not None
+    assert not state.moved and state.loading and not state.changed
+
+
+def test_a_missing_file_marks_its_block_until_it_is_removed(world: _World) -> None:
+    state = _changed(world)
+    world.outcome = SaveOutcome("Ya no encontramos Foto 2.", FILES_MISSING, ("block-1",))
+    _save(state)
+    warned = [row["id"] for row in state.media_rows if row["warn"]]
+    assert warned == ["block-1"] and state.save_off
+
+    S.select.fn(state, "block-1")
+    S.bar_action.fn(state, clip_editor_vm.REMOVE)
+    assert not any(row["warn"] for row in state.media_rows)
+    assert not state.save_off and state.error == ""
+
+
+# -- leaving -------------------------------------------------------------------------------
+
+
+def test_leaving_with_changes_asks_first(world: _World) -> None:
+    state = _changed(world)
+    assert S.request_close.fn(state) == [] and state.leave_open
+    S.stay.fn(state)
+    assert state.changed and not state.leave_open
+    events = " ".join(str(e) for e in S.discard.fn(state))
+    assert f"/drafts/{_CLIP}" in events and state.piece_id == ""
+    assert world.saves == []
+
+
+def test_the_browsers_back_with_changes_asks_and_keeps_the_address(world: _World) -> None:
+    state = _changed(world)
+    world.query = {}
+    (event,) = S.sync_url.fn(state)
+    assert state.leave_open and "editar=video" in str(event)
+    world.query = {"editar": "video"}
+    assert S.sync_url.fn(state) == [] and state.changed  # and a reload keeps his changes
+
+
+def test_back_without_changes_closes_and_another_piece_never_inherits(world: _World) -> None:
+    state = _open(world)
+    world.query = {}
+    assert S.sync_url.fn(state) == [] and state.piece_id == ""
+
+    state = _changed(world) if world.query.update({"editar": "video"}) is None else state
+    world.path = f"/drafts/{_OTHER}"
+    S.sync_url.fn(state)
+    assert state.piece_id == _OTHER and not state.changed and state._clip is None
+
+
+def test_opened_from_the_detail_it_leaves_with_the_browsers_back(world: _World) -> None:
+    state = S()
+    assert "editar=video" in str(S.open_editor.fn(state, _CLIP))
+    S.sync_url.fn(state)
+    asyncio.run(_all(S.read.fn(state)))
+    assert "history.back" in " ".join(str(e) for e in S.request_close.fn(state))
+
+
+# -- the preview's files -------------------------------------------------------------------
+
+
+def test_a_video_that_does_not_load_gets_a_new_address_once(world: _World) -> None:
+    state = _open(world)
+    again = S.report_media.fn(state, OWN, -1)
+    assert again is not None
+    asyncio.run(S.renew_path.fn(state, OWN))
+    assert world.renewed == [OWN]
+    assert S.report_media.fn(state, OWN, -1) is None
+    assert state._paths[OWN] == "" and state._paths[PART]
+    assert S.report_media.fn(state, "de-otro", 5) is None
+
+
+def test_a_measured_video_can_be_made_longer_than_its_cut(world: _World) -> None:
+    state = _open(world)
+    S.report_media.fn(state, OWN, 20.0)
+    S.drop_block.fn(state, "block-5", "end", 9)
+    assert vm.save_args(state._made())["segments"][4].end_s == 9
+
+
+# -- the button and the screen -------------------------------------------------------------
+
+
+def test_the_button_is_off_and_reads_nothing(world: _World) -> None:
+    assert editor.BUTTON_ON is False
+    assert editor.EDIT_VIDEO not in str(view.edit_video_entry())
+    state = S()
+    asyncio.run(S.load_entry.fn(state, _CLIP))
+    assert world.reads == [] and state.entry_piece == ""
+
+
+@pytest.mark.parametrize(
+    ("reason", "offered", "off"),
+    [("", True, False), ("character_scenes", True, True), ("approved", False, False)],
+)
+def test_once_on_the_button_shows_only_where_it_leads_somewhere_or_says_why(
+    world: _World, monkeypatch: pytest.MonkeyPatch, reason: str, offered: bool, off: bool
+) -> None:
+    monkeypatch.setattr(editor, "BUTTON_ON", True)
+    world.read = MadeClipRead(reason, 3)
+    state = S()
+    asyncio.run(S.load_entry.fn(state, _CLIP))
+
+    assert (state.entry_piece == _CLIP, bool(state.entry_note)) == (offered, off)
+
+
+def _said(component: Any) -> str:
+    """The compiled words, accents included."""
+    return re.sub(r"\\u([0-9a-f]{4})", lambda m: chr(int(m[1], 16)), str(component))
+
+
+def test_the_screen_carries_the_approved_words() -> None:
+    page = _said(view.editor_page())
+    entry = _said(view.edit_video_entry(True))
+
+    for text in (editor.EDIT_VIDEO, editor.OTHER_FILES, editor.LEAVE_UNSAVED, editor.WAIT_NOTE):
+        assert text in page
+    assert editor.BACK_TO_PIECE in page and editor.OPEN_NEW_VERSION in page
+    assert editor.EDIT_NOTE in entry and editor.OLD_VERSION in entry

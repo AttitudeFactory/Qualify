@@ -1,0 +1,110 @@
+"""m-25389196: saving a made Clip and its refusals; the parts taken out are not offered."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from qualify_api.creative.clip_ai_part_actions import ClipFilesMissing
+from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused
+from qualify_api.creative.local_cap import LocalDailyCapReached
+from qualify_api.creative.parts import PartChangeRefused
+from qualify_api.creative.service import UnknownDraft
+from qualify_api.creative.video_pipeline.recipe import RecipeRefused
+from qualify_creative.effects import RecipeProblem
+
+from . import clip_made_editor_save as save
+from . import clip_made_editor_vm as vm
+from . import creative_provider
+from .test_clip_made_editor_vm import _full
+
+_TENANT, _USER, _CLIP = UUID(int=101), UUID(int=103), UUID(int=7)
+
+
+def _saved(monkeypatch: pytest.MonkeyPatch, failure: Exception | None) -> tuple[Any, list[Any]]:
+    calls: list[Any] = []
+
+    def rearrange(**asked: Any) -> None:
+        calls.append(asked)
+        if failure is not None:
+            raise failure
+
+    monkeypatch.setattr(save, "clip_ai_part_actions", lambda: SimpleNamespace(rearrange=rearrange))
+    return save.save_made_clip(_TENANT, _USER, _CLIP, _full(), 3), calls
+
+
+def test_it_saves_the_whole_clip_over_the_version_that_was_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = _full()
+    outcome, (asked,) = _saved(monkeypatch, None)
+
+    assert outcome == save.SaveOutcome()
+    assert asked["expected_revision"] == 3
+    assert (asked["tenant_id"], asked["user_id"], asked["clip_id"]) == (_TENANT, _USER, _CLIP)
+    # what was not touched goes back exactly as it was read
+    assert {k: asked[k] for k in ("segments", "text_layers", "effects")} == vm.save_args(clip)
+
+
+@pytest.mark.parametrize(
+    ("failure", "code", "said"),
+    [
+        (LocalDailyCapReached(used=10, cap=10), save.OTHER, "Ya usaste los 10 cambios de hoy"),
+        (ClipAiPartsRefused("clip_moved", "Cambió."), save.MOVED, "Cambió."),
+        (ClipAiPartsRefused("clip_busy", "Espera."), save.OTHER, "Espera."),
+        (PartChangeRefused("No se puede."), save.OTHER, "No se puede."),
+        (UnknownDraft("x"), save.OTHER, "No pudimos guardar tus cambios."),
+        (
+            RecipeRefused([RecipeProblem(code="malformed_key", part=None, field="x")]),
+            save.OTHER,
+            "",
+        ),
+    ],
+)
+def test_every_refusal_is_said_in_the_owners_words(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, code: str, said: str
+) -> None:
+    outcome, _calls = _saved(monkeypatch, failure)
+
+    assert outcome.code == code
+    assert outcome.text and outcome.text.startswith(said)
+    assert "malformed_key" not in outcome.text
+
+
+def test_a_missing_file_is_named_as_the_timeline_names_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    outcome, _calls = _saved(monkeypatch, ClipFilesMissing((0,), "x"))
+
+    assert (outcome.code, outcome.missing) == (save.FILES_MISSING, ("block-1",))
+    assert outcome.text.startswith("Ya no encontramos Foto 1.")
+
+
+def test_a_part_out_of_the_video_is_not_a_child_of_the_clip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    played, out, removed = uuid4(), uuid4(), uuid4()
+    brief = uuid4()
+    rows = [
+        SimpleNamespace(id=played, removed=False),
+        SimpleNamespace(id=out, removed=False),
+        SimpleNamespace(id=removed, removed=True),
+    ]
+    asked: list[dict[str, Any]] = []
+
+    def unplayed_parts(**what: Any) -> frozenset[UUID]:
+        asked.append(what)
+        return frozenset({out})
+
+    repo = SimpleNamespace(
+        get_draft=lambda **_k: SimpleNamespace(brief_id=brief), unplayed_parts=unplayed_parts
+    )
+    monkeypatch.setattr(creative_provider, "_plain_repository", lambda: repo)
+    monkeypatch.setattr(
+        creative_provider, "_plain_parts", lambda: SimpleNamespace(parts_of=lambda **_k: rows)
+    )
+
+    assert creative_provider._clip_children(_TENANT, _CLIP, ()) == [played]
+    assert asked == [
+        {"tenant_id": _TENANT, "clip_id": _CLIP, "brief_id": brief, "version_id": None}
+    ]
