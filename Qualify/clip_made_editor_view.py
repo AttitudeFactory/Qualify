@@ -342,7 +342,6 @@ def saved_wait(otherwise: rx.Component) -> rx.Component:
         S.saved_piece == CreativeState.draft.draft_id,
         rx.box(
             card(progress_panel(ASSEMBLING, state.WAIT_NOTE), padding="1.25rem 1.5rem"),
-            on_mount=S.saved_making,
             width="100%",
         ),
         otherwise,
@@ -353,8 +352,11 @@ def saved_wait_over() -> rx.Component:
     """On the detail: once the piece saved from the editor is made, its wait is forgotten."""
     draft = CreativeState.draft
     return rx.cond(
-        draft & ~draft.is_drafting & (S.saved_piece == draft.draft_id),
-        rx.box(display="none", on_mount=S.forget_saved),
+        draft
+        & ~draft.is_drafting
+        & (S.saved_piece == draft.draft_id)
+        & (draft.revision > S.saved_revision),
+        rx.box(display="none", on_mount=S.forget_saved(draft.draft_id, draft.revision)),
     )
 
 

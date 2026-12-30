@@ -61,6 +61,7 @@ class _World:
         self.path, self.query = f"/drafts/{_CLIP}", {"editar": "video"}
         self.renewed: list[Any] = []
         self.on_save: Any = None
+        self.session = (str(_TENANT), "login-1")
 
     def read_clip(self, tenant_id: UUID, clip_id: UUID) -> MadeClipRead | None:
         self.reads.append((tenant_id, clip_id))
@@ -86,7 +87,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     monkeypatch.delenv("QUALIFY_DEPLOY_ENV", raising=False)
 
     async def get_state(self: Any, cls: type) -> Any:
-        return SimpleNamespace(session_tenant_id=str(_TENANT), draft=None)
+        tenant, login = box.session
+        return SimpleNamespace(session_tenant_id=tenant, _session_user_id=login, draft=None)
 
     monkeypatch.setattr(S, "get_state", get_state)
     monkeypatch.setattr(
@@ -507,11 +509,118 @@ def test_the_heartbeat_leaves_a_live_save_alone(world: _World) -> None:
 def test_the_saved_wait_is_forgotten_once_the_piece_is_made(world: _World) -> None:
     state = _changed(world)
     _save(state)
-    S.forget_saved.fn(state)  # the detail still shows the piece as it was
-    assert state.saved_piece == _CLIP
-    S.saved_making.fn(state)
-    S.forget_saved.fn(state)
+    S.forget_saved.fn(state, _CLIP, 3)  # the detail still shows the version saved over
+    S.forget_saved.fn(state, _OTHER, 9)
+    assert (state.saved_piece, state.saved_revision) == (_CLIP, 3)
+    S.forget_saved.fn(state, _CLIP, 4)  # made, even if its wait was never on screen
     assert state.saved_piece == ""
+
+
+@pytest.mark.parametrize("who", [("", ""), (str(UUID(int=102)), "login-1"), None])
+@pytest.mark.parametrize("text", ["", "No pudimos guardar tus cambios."])
+def test_a_save_that_ends_in_another_session_leaves_no_trace(
+    world: _World, text: str, who: tuple[str, str] | None
+) -> None:
+    """After a logout, in another business, or with another person in the same one."""
+    state = _changed(world)
+    world.outcome = SaveOutcome(text, OTHER if text else "")
+
+    def another_session() -> None:
+        world.session = who or (str(_TENANT), "login-2")
+        state._reset()
+        state._in_flight = {}
+
+    world.on_save = another_session
+    assert _save(state) == []
+    assert state.saved_piece == "" and state._kept == {} and state._in_flight == {}
+    assert state.piece_id == "" and state.error == "" and not state.changed
+
+
+def _saves_again(world: _World, state: ClipMadeEditorState, retry: Any) -> list[str]:
+    """A save given up for lost that ends well after `retry`, another save, has ended. What
+    both of them said."""
+    said: list[str] = []
+
+    async def both() -> None:
+        lost = S.save.fn(state)
+        calls = 0
+
+        async def lost_call(call: Any, *args: Any) -> Any:
+            nonlocal calls
+            if call is editor.save_made_clip and not calls:
+                calls = 1
+                state._in_flight = {_CLIP: time.time() - editor.SAVE_HOLD_S - 1}
+                S.check_saving.fn(state)
+                assert not state.saving and state.error
+                await retry(said)
+                world.outcome = SaveOutcome()
+            return call(*args)
+
+        editor.asyncio.to_thread = lost_call
+        said.extend([str(event) for event in await _all(lost)])
+
+    real = asyncio.to_thread
+    try:
+        asyncio.run(both())
+    finally:
+        editor.asyncio.to_thread = real
+    return said
+
+
+def test_a_lost_save_that_ended_well_forgets_the_retry_it_refused(world: _World) -> None:
+    state = _changed(world)
+
+    async def refused_elsewhere(said: list[str]) -> None:
+        world.outcome = SaveOutcome("Tu video cambió mientras tanto.", MOVED)
+        world.on_save = lambda: _goes_to(world, state, _OTHER)
+        said.extend([str(event) for event in await _all(S.save.fn(state))])
+        assert _CLIP in state._kept
+
+    _saves_again(world, state, refused_elsewhere)
+
+    assert state._kept == {} and state.saved_piece == _CLIP
+    assert state.piece_id == _OTHER and state.error == ""
+
+
+def test_a_retry_refused_after_the_lost_save_ended_well_says_nothing(world: _World) -> None:
+    state = _changed(world)
+    kept = state._made()
+
+    def first_ends_well() -> None:
+        state.saved_piece, state.saved_revision = _CLIP, 3
+        state._saved_recipe = vm.save_args(kept)
+        state._reset()
+
+    world.outcome = SaveOutcome("Tu video cambió mientras tanto.", MOVED)
+    world.on_save = first_ends_well
+
+    assert _save(state) == []
+    assert state._kept == {} and state._in_flight == {} and state.saved_piece == _CLIP
+
+
+def test_other_changes_made_after_a_lost_save_are_told_there_is_a_newer_version(
+    world: _World,
+) -> None:
+    state = _changed(world)
+
+    async def goes_on(_said: list[str]) -> None:
+        S.drop_block.fn(state, "block-3", "move", 0)
+
+    said = " ".join(_saves_again(world, state, goes_on))
+
+    assert state.error == editor.SAVE_MOVED_TEXT and state.moved and state.save_off
+    assert _order(state)[0] == "block-3" and state.changed and state.saved_piece == _CLIP
+    assert "load_draft" in said and "history.back" not in said
+
+
+def test_the_same_changes_after_a_lost_save_just_close(world: _World) -> None:
+    state = _changed(world)
+
+    async def nothing(_said: list[str]) -> None:
+        return None
+
+    _saves_again(world, state, nothing)
+    assert state.piece_id == "" and state.saved_piece == _CLIP and state.error == ""
 
 
 # -- leaving -------------------------------------------------------------------------------

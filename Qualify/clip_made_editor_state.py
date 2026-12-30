@@ -133,8 +133,10 @@ class ClipMadeEditorState(rx.State):
     selected: str = ""
     join_open: str = ""
     has_ai: bool = False
-    #: The piece whose video is being made after a save from here.
+    #: The piece whose video is being made after a save from here, and the version it was
+    #: saved over.
     saved_piece: str = ""
+    saved_revision: int = 0
     #: m-25389196: the detail's button, once it is on: the piece it was read for, and why
     #: this kind of video is never edited ("" = the button leads here).
     entry_piece: str = ""
@@ -181,7 +183,8 @@ class ClipMadeEditorState(rx.State):
     _kept: dict[str, Any] = {}
     #: The page of the editor is on screen.
     _on_page: bool = False
-    _saved_seen: bool = False
+    #: The recipe of `saved_piece`, as it was sent.
+    _saved_recipe: Any = None
     _entry_mark: int = 0
 
     # -- reading and drawing ---------------------------------------------------------------
@@ -209,6 +212,11 @@ class ClipMadeEditorState(rx.State):
     async def _tenant(self) -> UUID | None:
         auth = await self.get_state(AuthState)
         return tenant_uuid(auth.session_tenant_id) if auth.session_tenant_id else None
+
+    async def _session(self) -> tuple[str, str]:
+        """The business and the person of this tab's session."""
+        auth = await self.get_state(AuthState)
+        return auth.session_tenant_id, auth._session_user_id
 
     def _address(self) -> tuple[str, bool]:
         """`(piece, whether its address asks for the editor)`."""
@@ -453,7 +461,7 @@ class ClipMadeEditorState(rx.State):
     def _bring_back(self, outcome: SaveOutcome, read: MadeClipRead) -> None:
         """His refused changes, shown again with why: over the version just read when its
         recipe is the one he changed, else over a newer one, which is never written over."""
-        self._kept = {p: v for p, v in self._kept.items() if p != self.piece_id}
+        self._forget_kept(self.piece_id)
         clip = self._made()
         if clip is not None and read.clip is not None:
             if read.clip.brief.media != clip.brief.media:
@@ -883,7 +891,8 @@ class ClipMadeEditorState(rx.State):
     @rx.event(background=True)
     async def save(self) -> AsyncIterator[Any]:
         """«Guardar cambios»: one call, over the version that was read. Refused, his changes
-        stay and that version is read again for the next try."""
+        stay and that version is read again for the next try. Ended after a logout or in
+        another business, it leaves no trace on the new session."""
         async with self:
             piece = self.piece_id
             clip = self._made()
@@ -893,7 +902,7 @@ class ClipMadeEditorState(rx.State):
             clip_id = tenant_uuid(piece)
             tenant_id = await self._tenant()
             mark, revision = self._generation, self._revision
-            began = time.time()
+            began, session = time.time(), await self._session()
             if tenant_id is None or clip_id is None:
                 self.error = NO_SESSION_TEXT
             else:
@@ -904,6 +913,7 @@ class ClipMadeEditorState(rx.State):
             yield rx.call_script(focus_script(ERROR_ID))
             return
         outcome = SaveOutcome(SAVE_FAILED_TEXT, OTHER)
+        recipe = vm.save_args(clip)
         events: list[Any] = []
         try:
             again: MadeClipRead | None = None
@@ -921,11 +931,18 @@ class ClipMadeEditorState(rx.State):
                 except Exception as exc:  # noqa: BLE001 — the next save still says it moved
                     logger.warning("made clip not read again (%s)", type(exc).__name__)
             async with self:
+                if await self._session() != session:
+                    return
+                if outcome.text and self._saved_already(piece, revision, recipe):
+                    return  # an earlier save, given up for lost, had kept these changes
                 here = self.piece_id == piece
                 same = here and self._generation == mark
                 if not outcome.text:
-                    self.saved_piece, self._saved_seen = piece, False
-                    if here and self.changed and self._made() != clip:
+                    self.saved_piece, self.saved_revision = piece, revision
+                    self._saved_recipe = recipe
+                    self._forget_kept(piece)
+                    now = self._made()
+                    if here and self.changed and now and vm.save_args(now) != recipe:
                         # he went on after this save was given up for lost
                         self.error, self.moved = SAVE_MOVED_TEXT, True
                     elif here:
@@ -952,6 +969,14 @@ class ClipMadeEditorState(rx.State):
         if not outcome.text:
             yield CreativeState.load_draft(piece)  # «armando», and the poll starts
             yield PendingState.refresh_now
+
+    def _saved_already(self, piece: str, revision: int, recipe: Any) -> bool:
+        """These same changes, over that same version, were saved from here."""
+        saved = (self.saved_piece, self.saved_revision, _plain(self._saved_recipe))
+        return saved == (piece, revision, recipe)
+
+    def _forget_kept(self, piece: str) -> None:
+        self._kept = {p: v for p, v in self._kept.items() if p != piece}
 
     def _refused(self, outcome: SaveOutcome, again: MadeClipRead | None) -> None:
         """Why the save on screen was refused; a missing file's block stays chosen."""
@@ -989,16 +1014,11 @@ class ClipMadeEditorState(rx.State):
             self.error = SAVE_FAILED_TEXT
 
     @rx.event
-    def saved_making(self) -> None:
-        """The wait of the video saved from here is on screen."""
-        self._saved_seen = True
-
-    @rx.event
-    def forget_saved(self) -> None:
-        """The piece is no longer being made: its next wait is another one's. Right after
-        saving, the detail still shows the piece as it was: that one does not count."""
-        if self._saved_seen:
-            self.saved_piece, self._saved_seen = "", False
+    def forget_saved(self, piece_id: str, revision: int) -> None:
+        """The detail shows `piece_id` made, at `revision`: its next wait is another one's.
+        Right after saving it still shows the version saved over: that one does not count."""
+        if piece_id == self.saved_piece and revision > self.saved_revision:
+            self.saved_piece, self.saved_revision, self._saved_recipe = "", 0, None
 
     # -- the detail's button (`BUTTON_ON`) -------------------------------------------------
 
