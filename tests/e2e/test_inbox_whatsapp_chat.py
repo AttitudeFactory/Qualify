@@ -268,7 +268,7 @@ def test_a_long_list_scrolls_inside_beside_the_open_chat(chats_page) -> None:  #
     seed_more_whatsapp_chats(
         page._qualify_e2e_tenant_id, page._qualify_e2e_chats["whatsapp_connection"], 20
     )
-    # 1600 px tall: past the height where the phone's `max-height: 70vh` cut the rows short
+    # 1600 px tall: past the height where the list's own `max-height: 70vh` cut the rows short
     for width, height in ((1280, 800), (1600, 1600)):
         page.set_viewport_size({"width": width, "height": height})
         _list(page, "&filtro=todos")
