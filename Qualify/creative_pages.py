@@ -59,6 +59,7 @@ from .creative_vm import (
     SOURCE_REEL_HINT,
     VIDEO_DRAFT,
     VIDEO_EXPIRED,
+    VIDEO_FINAL_READY,
     VIDEO_NOTICE_ID,
     VIDEO_RETRY_ID,
     CopyVariantVM,
@@ -3969,6 +3970,24 @@ def _inspiration_card(parent_id: rx.Var[str] | str) -> rx.Component:
     )
 
 
+def _parts_notice_due() -> rx.Var[bool]:
+    """m-25434911: a parts video's final being made, ready for the owner to confirm (until
+    confirmed) or failed, while the video is approved: changing a part takes it back to
+    review and its join keeps the old state. A lost one is said by its own note."""
+    draft = CreativeState.draft
+    video = draft.video_draft
+    return (
+        (draft.status == "approved")
+        & (
+            video.can_retry
+            | video.rendering
+            # not `can_review_final`: a confirmed video keeps that button
+            | (video.state == VIDEO_FINAL_READY)
+        )
+        & (CreativeState.lost_final_note == "")
+    )
+
+
 def _parts_parent_made() -> rx.Component:
     """The parent once its text came out: «Tu video completo» (the ONLY place it is
     approved), its parts' status line and the parts waiting for a decision, its text,
@@ -3994,6 +4013,9 @@ def _parts_parent_made() -> rx.Component:
                 width="100%",
             ),
         ),
+        # m-25434911: the card says nothing of the final once approved: the wait,
+        # «Revisar video» and «Intentar de nuevo» go here
+        rx.cond(_parts_notice_due(), _video_draft_notice()),
         final_video_card(draft.draft_id, layout=COLUMNS),
         # founder 2026-11-26: the same phone actions as a single piece, under the video
         story_page_phone_actions(draft.draft_id),

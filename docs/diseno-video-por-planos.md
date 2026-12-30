@@ -470,3 +470,21 @@ Decidió: **Deivid Vargas, 2026-11-02**. La fila del ADR 44 ya está en `docs/ar
 
 - **P3. Un hijo sin el texto de su padre.** Este documento dice que todo hijo lleva el texto de su padre (`_inherited_copy`). Un bloque de avatar elegido en el primer «Crear» de un Clip se hace cuando el Clip todavía no tiene texto. Ese bloque lleva una **variante vacía**: sin llamada a un proveedor y con costo 0. Su guion son las palabras del dueño, y su `fidelity` dice `clip_avatar_block_without_text`. Un bloque nunca se publica solo: el texto lo lleva el Clip. Las partes de un video por partes y los bloques de la opción A siguen heredando el texto como hasta ahora.
 - **P4. El padre que espera en `drafting`.** El riesgo N1 deja al padre de un video por partes fuera de `drafting` mientras sus partes se hacen. Un Clip que espera a sus bloques sí espera en `drafting`, como ya esperan la parte «Sigue a la anterior» de VE-13 y un Clip local mientras se normalizan sus videos. Espera con su trabajo `queued` (el reaper no lo toca) y con latido. La corrida se suelta sin marcarla hecha (`ClipBlocksWait`, que es un `LocalVideoWait`) y se reintenta cada 30 s. `mark_parent_dirty` la despierta cuando un bloque termina. La espera tiene fin: cada bloque termina solo, y si uno falla el dueño tiene 72 h para elegir (P2 del §11 del ADR 50).
+
+## 15. La unión final nunca se queda esperando para siempre (m-25434911, 2026-12-28)
+
+Cada pasada de la unión final termina de una de cuatro formas (`part_final.JoinOutcome`): guardada,
+esperando una parte que aún no está, fallida con salida para el dueño, o sin nada que hacer.
+
+- **Solo cambió el cálculo** (un despliegue entre aprobar y unir): se une con los recortes y las
+  transiciones de la vista previa aprobada (`params.join`), si todas las partes, versiones y
+  archivos son los aprobados.
+- **Algo no coincide o falta el registro:** la fila queda `failed` con la marca
+  `join_parts_changed`. Al tocar «Intentar de nuevo», el video vuelve a revisión, las partes se unen
+  otra vez y se aprueba de nuevo. No se cobra lo ya cobrado. Si el video está programado, primero
+  hay que sacarlo del calendario.
+- **Plazo:** la unión de un video aprobado no vence a los 7 días (cada parte responde por la suya, y
+  una con su 1080p guardado ya no vence). Sin aprobar, o con una parte sin versión final, sí.
+- **Atascados:** el `creative-worker` vuelve a abrir cada minuto las uniones que quedaron sin nada
+  que las mueva (`idle_joins.reopen_idle_joins`), tres veces como máximo; después quedan fallidas.
+  «Intentar de nuevo» reinicia la cuenta.
