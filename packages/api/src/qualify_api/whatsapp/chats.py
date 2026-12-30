@@ -94,7 +94,7 @@ from qualify_api.whatsapp.client import (
     build_media_body,
     build_text_body,
 )
-from qualify_api.whatsapp.outbox import OutboxRepository
+from qualify_api.whatsapp.outbox import KeyState, OutboxRepository
 from qualify_api.whatsapp.repository import HAS_MESSAGE_SQL
 from qualify_api.whatsapp.window import WINDOW, is_free_form_allowed, window_state
 
@@ -1188,10 +1188,10 @@ class ChatService:
             is not None
         )
 
-    def is_unsent(self, tenant_id: UUID, request_key: str) -> bool:
-        """Whether the send queued with this `request_key` will never go out (m-25453522):
-        only then may the same content be queued again with a new one."""
-        return self._outbox.is_unsent(tenant_id=tenant_id, request_key=request_key)
+    def request_key_state(self, tenant_id: UUID, request_key: str) -> KeyState:
+        """What became of a send with this `request_key` (m-25453522): never queued, queued
+        and never going out, or queued."""
+        return self._outbox.request_key_state(tenant_id=tenant_id, request_key=request_key)
 
     def send_prepared(
         self,

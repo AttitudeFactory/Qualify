@@ -383,24 +383,29 @@ def test_only_requeue_failed_queues_again_for_a_failed_row(
 
 
 @pytest.mark.parametrize(
-    ("status", "unsent"),
-    [("pending", False), ("sending", False), ("sent", False), ("failed", True), ("dead", True)],
+    ("status", "state"),
+    [
+        ("pending", "queued"),
+        ("sending", "queued"),
+        ("sent", "queued"),
+        ("failed", "unsent"),
+        ("dead", "unsent"),
+    ],
 )
-def test_only_a_failed_or_dead_row_is_unsent(
+def test_what_became_of_a_request_key(
     service: ChatService,
     repo: MemoryChatRepository,
     outbox: MemoryOutboxRepository,
     status: str,
-    unsent: bool,
+    state: str,
 ) -> None:
-    """m-25453522: the chat reuses the key of an unconfirmed send only while its row may
-    still go out."""
+    """m-25453522: the chat asks before it repeats the key of an earlier try."""
     thread_id = _thread(repo, inbound_at=NOW - timedelta(hours=1))
     item = service.send(TENANT, thread_id, USER, TextSend(text="Voy"), request_key="k")
     outbox.rows[item].status = status
-    assert service.is_unsent(TENANT, "k") is unsent
-    assert service.is_unsent(uuid4(), "k") is False  # another business's key
-    assert service.is_unsent(TENANT, "never-queued") is False
+    assert service.request_key_state(TENANT, "k") == state
+    assert service.request_key_state(uuid4(), "k") == "none"  # another business's key
+    assert service.request_key_state(TENANT, "never-queued") == "none"
 
 
 def test_release_leaves_a_template_reply_key_alone(outbox: MemoryOutboxRepository) -> None:

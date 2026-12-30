@@ -62,3 +62,27 @@ def test_forgetting_a_key_or_a_chat_leaves_the_rest() -> None:
     assert set(doubts_of.forget_chat(kept, CHAT)) == {OTHER}
     assert doubts_of.forget(kept, CHAT, "nope") == kept
     assert set(kept[CHAT]) == {"a", "b"}  # nothing is mutated
+
+
+def _in_flight() -> dict:
+    return doubts_of.remember({}, CHAT, "a", request_key="k1", source="menu", now=NOW, doubt=False)
+
+
+def test_a_send_in_flight_keeps_its_key_and_says_nothing() -> None:
+    kept = _in_flight()
+    assert doubts_of.key_for(kept, CHAT, "a", now=NOW) == "k1"
+    assert not doubts_of.is_doubted(kept, CHAT, "a", now=NOW)
+    assert not doubts_of.has_source(kept, CHAT, ("menu",), now=NOW)
+
+    unsure = doubts_of.remember(kept, CHAT, "a", request_key="k1", source="menu", now=NOW)
+    assert doubts_of.is_doubted(unsure, CHAT, "a", now=NOW)
+    again = doubts_of.remember(
+        unsure, CHAT, "a", request_key="k1", source="menu", now=NOW, doubt=False
+    )
+    assert again == unsure  # a later try never takes the doubt back
+
+
+def test_releasing_a_refused_try_leaves_a_doubt_on_its_key() -> None:
+    assert doubts_of.release(_in_flight(), CHAT, "k1") == {}
+    assert doubts_of.release(_one(), CHAT, "k1") == _one()
+    assert doubts_of.release(_in_flight(), CHAT, "k2") == _in_flight()

@@ -1909,6 +1909,11 @@ SEND_PHOTO_FAILED = "No pudimos enviar la foto. Revisa tu conexión y vuelve a i
 SEND_MENU_FAILED = "No pudimos enviar el menú. Revisa tu conexión y vuelve a intentarlo."
 SEND_TEXT_FAILED = "No pudimos enviar el mensaje. Revisa tu conexión y vuelve a intentarlo."
 PICK_WINDOW_CLOSED = "No se entregó: pasaron más de 24 horas desde su último mensaje."
+#: m-25453522: the send left unconfirmed had been queued after all; this tap sent nothing.
+ALREADY_QUEUED_NOTICE = (
+    "Ese envío ya estaba en camino, así que no lo repetimos. "
+    "Míralo en el chat; si quieres mandarlo otra vez, toca «Enviar»."
+)
 #: The backend's own `REFUSAL_TEXT["too_large"]`, verbatim.
 PHOTO_TOO_LARGE = "La foto es demasiado grande. Elige una de menos de 15 MB."
 PHOTO_WRONG_TYPE = "Esa foto no se puede enviar. Elige una en JPG, PNG o WEBP."

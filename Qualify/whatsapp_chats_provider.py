@@ -87,6 +87,7 @@ from qualify_api.whatsapp.attachments import (
 from qualify_api.whatsapp.chats import (
     ButtonsSend,
     ChatService,
+    KeyState,
     MediaLocator,
     MediaUnavailable,
     MessageRecord,
@@ -909,9 +910,9 @@ class ChatsGateway:
             request_key=request_key,
         )
 
-    def is_unsent(self, tenant_id: UUID, request_key: str) -> bool:
-        """m-25453522: asked before a drawer send reuses the key of an unconfirmed one."""
-        return self.service.is_unsent(tenant_id, request_key)
+    def request_key_state(self, tenant_id: UUID, request_key: str) -> KeyState:
+        """m-25453522: asked before a drawer send repeats the key of an earlier try."""
+        return self.service.request_key_state(tenant_id, request_key)
 
     # --- actions -----------------------------------------------------------------------
 

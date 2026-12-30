@@ -11,9 +11,11 @@ type/size refusals. Nothing reaches Meta, R2 or Postgres: the service rules are 
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import io
 import json
+import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -33,6 +35,7 @@ from .reply_box_vm import UNCONFIRMED_NOTICE
 from .whatsapp_chats_provider import PickerScope
 from .whatsapp_chats_state import PickSend, WhatsAppChatsState, pick_send_error
 from .whatsapp_chats_vm import (
+    ALREADY_QUEUED_NOTICE,
     CAPTION_TOO_LONG,
     EMPTY_THREAD,
     MAX_CAPTION_CHARS,
@@ -149,6 +152,9 @@ class FakeGateway:
     def menu_preview(self, tenant_id: UUID, connection_id: UUID) -> MenuPreview:
         assert self.menu is not None
         return self.menu
+
+    def request_key_state(self, tenant_id: UUID, request_key: str) -> str:
+        return "none"  # a send this fake raises on queued nothing
 
     def _send(self, kind: str, **kwargs: Any) -> UUID:
         self.calls.append((kind, kwargs))
@@ -713,6 +719,7 @@ class QueueingGateway(FakeGateway):
     )
     lose: bool = False
     meanwhile: Any = None
+    card: str = "Puedes pagar aquí."
 
     def _send(self, kind: str, **kwargs: Any) -> UUID:
         super()._send(kind, **kwargs)  # recorded; raises `fail_with` before queuing
@@ -739,10 +746,10 @@ class QueueingGateway(FakeGateway):
         return self._send("payment", method_id=method_id, key=request_key)
 
     def payment_card_preview(self, tenant, connection, thread, method_id) -> str:
-        return "Puedes pagar aquí."
+        return self.card
 
-    def is_unsent(self, tenant_id: UUID, request_key: str) -> bool:
-        return self.outbox.is_unsent(tenant_id=tenant_id, request_key=request_key)
+    def request_key_state(self, tenant_id: UUID, request_key: str) -> str:
+        return self.outbox.request_key_state(tenant_id=tenant_id, request_key=request_key)
 
 
 @pytest.fixture
@@ -840,15 +847,16 @@ async def test_a_lost_answer_never_queues_the_same_thing_twice(
     state.close_picker()
     await _PICKS[pick](state, queue)
     assert state.pick_send_error == UNCONFIRMED_NOTICE  # the reopened panel says so
-    await _drain(state)
-    assert len(queue.outbox.rows) == 1
-    assert not state.pick_open and state.pick_send_error == ""
+    assert not state.pick_send_failed  # «Enviar», not «Reintentar»
+    events = await _drain(state)  # it had been queued: nothing goes, and no success is said
+    assert len(queue.outbox.rows) == 1 and len(queue.calls) == 1
+    assert state.pick_send_error == ALREADY_QUEUED_NOTICE and not state.pick_send_failed
+    assert state.pick_open and state.pick_step == state.pick_total
+    assert WhatsAppChatsState.refresh in events and state._send_doubts == {}
 
-    # Confirmed: the same again, on purpose, is a new message.
-    await _PICKS[pick](state, queue)
-    assert state.pick_send_error == ""
-    await _drain(state)
+    await _drain(state)  # «Enviar» again: on purpose, a new message
     assert len(queue.outbox.rows) == 2
+    assert not state.pick_open and state.pick_send_error == ""
 
 
 async def _lose(state: WhatsAppChatsState, queue: QueueingGateway, pick: str = "menu") -> None:
@@ -863,7 +871,11 @@ async def test_a_row_that_will_never_go_is_not_reused(
     queue: QueueingGateway, status: str, close: bool
 ) -> None:
     state = _state()
-    await _lose(state, queue)
+    await _PICKS["menu"](state, queue)
+    queue.lose = True
+    events = await _drain(state)
+    assert WhatsAppChatsState.refresh in events  # unknown: it may be in the chat already
+    assert state.pick_send_failed  # «Reintentar», right after the failure
     [first] = queue.outbox.rows.values()
     first.status = status
     if close:
@@ -874,17 +886,154 @@ async def test_a_row_that_will_never_go_is_not_reused(
     assert not state.pick_open and state._send_doubts == {}
 
 
-async def test_when_the_row_cannot_be_read_the_key_is_kept(
+async def test_when_the_row_cannot_be_read_nothing_goes_and_the_key_is_kept(
     queue: QueueingGateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def down(tenant_id: UUID, request_key: str) -> bool:
+    def down(tenant_id: UUID, request_key: str) -> str:
         raise RuntimeError("db down")
 
     state = _state()
     await _lose(state, queue)
     state.close_picker()
-    monkeypatch.setattr(queue, "is_unsent", down)
+    read = queue.request_key_state
+    monkeypatch.setattr(queue, "request_key_state", down)
     await _menu(state, queue)
+    await _drain(state)
+    assert len(queue.outbox.rows) == 1 and len(queue.calls) == 1
+    assert state.pick_open and state.pick_send_failed
+    assert state.pick_send_error not in ("", ALREADY_QUEUED_NOTICE)
+
+    monkeypatch.setattr(queue, "request_key_state", read)
+    await _drain(state)  # readable again: it had been queued
+    assert len(queue.outbox.rows) == 1
+    assert state.pick_send_error == ALREADY_QUEUED_NOTICE
+
+
+async def test_a_send_that_was_never_queued_goes_with_the_same_key(
+    queue: QueueingGateway,
+) -> None:
+    state = _state()
+    queue.fail_with = [RuntimeError("down before queuing")]
+    await _menu(state, queue)
+    await _drain(state)
+    state.close_picker()
+    await _menu(state, queue)
+    await _drain(state)
+    [row] = queue.outbox.rows.values()
+    keys = [kwargs["key"] for _kind, kwargs in queue.calls]
+    assert keys == [row.request_key, row.request_key]
+    assert not state.pick_open and state._send_doubts == {}
+
+
+async def test_a_changed_total_is_never_reported_as_sent(queue: QueueingGateway) -> None:
+    queue.card = "Total: $50.000"
+    state = _state()
+    await _lose(state, queue, "payment with QR")
+    state.close_picker()
+    queue.card = "Total: $80.000"
+    await _PICKS["payment with QR"](state, queue)
+    events = await _drain(state)
+    assert len(queue.outbox.rows) == 1 and state.pick_open
+    assert state.pick_send_error == ALREADY_QUEUED_NOTICE
+    assert not any("success" in str(event) for event in events)
+    await _drain(state)
+    assert len(queue.outbox.rows) == 2
+
+
+async def test_directions_that_turned_into_a_map_are_never_reported_as_sent(
+    queue: QueueingGateway,
+) -> None:
+    state = _state()
+    await _lose(state, queue, "location as text")
+    state.close_picker()
+    await _PICKS["location as map"](state, queue)
+    await _drain(state)
+    assert len(queue.outbox.rows) == 1
+    assert state.pick_send_error == ALREADY_QUEUED_NOTICE
+    await _drain(state)
+    assert len(queue.outbox.rows) == 2
+
+
+@pytest.mark.parametrize("pick", ["menu", "sticker"])
+async def test_a_row_sent_hours_ago_takes_a_second_tap_to_go_again(
+    queue: QueueingGateway, monkeypatch: pytest.MonkeyPatch, pick: str
+) -> None:
+    at = [datetime(2026, 12, 30, 9, 0, tzinfo=UTC)]
+    monkeypatch.setattr(WhatsAppChatsState, "_now", lambda self: at[0])
+    state = _state()
+    await _lose(state, queue, pick)
+    state.close_picker()
+    [first] = queue.outbox.rows.values()
+    first.status = "sent"
+    at[0] += timedelta(hours=8)
+    await _PICKS[pick](state, queue)
+    await _drain(state)
+    assert len(queue.outbox.rows) == 1 and state.pick_send_error == ALREADY_QUEUED_NOTICE
+    await _drain(state)
+    assert [row.status for row in queue.outbox.rows.values()] == ["sent", "pending"]
+
+
+@pytest.mark.parametrize("lost", [True, False])
+@pytest.mark.parametrize("queued_first", [True, False])
+async def test_reopening_while_the_first_send_is_in_flight_queues_once(
+    queue: QueueingGateway,
+    monkeypatch: pytest.MonkeyPatch,
+    queued_first: bool,
+    lost: bool,
+) -> None:
+    entered, gate = threading.Event(), threading.Event()
+    send, calls = queue.send_menu_list, []
+
+    def held(*args: Any, **kwargs: Any) -> UUID:
+        calls.append(args)
+        if len(calls) > 1:
+            return send(*args, **kwargs)
+        item = send(*args, **kwargs) if queued_first else None
+        entered.set()
+        assert gate.wait(5)
+        item = item or send(*args, **kwargs)
+        if lost:
+            raise RuntimeError("the answer was lost")
+        return item
+
+    monkeypatch.setattr(queue, "send_menu_list", held)
+    state = _state()
+    await _menu(state, queue)
+    first = asyncio.create_task(_drain(state))
+    assert await asyncio.to_thread(entered.wait, 5)
+    state.close_picker()
+    await _menu(state, queue)
+    assert state.pick_send_error == ""  # still in flight: nothing unconfirmed to say
+    await _drain(state)
+    assert len(queue.outbox.rows) == 1
+    assert state.pick_send_error == (ALREADY_QUEUED_NOTICE if queued_first else "")
+    gate.set()
+    events = await first
+    assert len(queue.outbox.rows) == 1
+    assert not any("No pudimos confirmar" in str(event) for event in events)
+    assert state._send_doubts == {} and state.banner == ""
+
+    # The next one, on purpose, is a new message.
+    if not state.pick_open:
+        await _menu(state, queue)
+    await _drain(state)
+    assert len(queue.outbox.rows) == 2
+
+
+@pytest.mark.parametrize("queued", [True, False])
+async def test_an_unknown_outcome_keeps_the_key_noted_at_the_start(
+    queue: QueueingGateway, queued: bool
+) -> None:
+    state = _state()
+    await _menu(state, queue)
+    if queued:
+        queue.lose, queue.meanwhile = True, state.close_picker
+    else:
+        queue.fail_with = [RuntimeError("x")]
+    await _drain(state)
+    state.close_picker()
+    await _menu(state, queue)
+    assert state.pick_send_error == UNCONFIRMED_NOTICE
     await _drain(state)
     assert len(queue.outbox.rows) == 1
 
@@ -915,6 +1064,7 @@ async def test_the_answer_lost_after_the_panel_closed_still_counts(
     assert state.pick_send_error == UNCONFIRMED_NOTICE
     await _drain(state)
     assert len(queue.outbox.rows) == 1
+    assert state.pick_send_error == ALREADY_QUEUED_NOTICE
 
 
 async def test_only_the_doubted_thing_is_held_back(queue: QueueingGateway) -> None:
@@ -927,6 +1077,7 @@ async def test_only_the_doubted_thing_is_held_back(queue: QueueingGateway) -> No
     state.choose_product(LIMONADA)
     assert state.pick_send_error == ""
     state.pick_back()
+    assert state.pick_send_error == UNCONFIRMED_NOTICE  # back on the list, said again
     state.choose_product(SHAWARMA)
     assert state.pick_send_error == UNCONFIRMED_NOTICE
     state.pick_back()

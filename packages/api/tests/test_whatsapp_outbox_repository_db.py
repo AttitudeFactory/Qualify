@@ -561,16 +561,22 @@ def _set_status(item_id: UUID, status: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("status", "unsent"),
-    [("pending", False), ("sending", False), ("sent", False), ("failed", True), ("dead", True)],
+    ("status", "state"),
+    [
+        ("pending", "queued"),
+        ("sending", "queued"),
+        ("sent", "queued"),
+        ("failed", "unsent"),
+        ("dead", "unsent"),
+    ],
 )
-def test_only_a_failed_or_dead_row_is_unsent(seeded, status: str, unsent: bool) -> None:
+def test_what_became_of_a_request_key(seeded, status: str, state: str) -> None:
     repo = PostgresOutboxRepository()
     key = f"tap-{uuid4()}"
     _set_status(_keyed_reply(repo, seeded, key), status)
-    assert repo.is_unsent(tenant_id=TENANT, request_key=key) is unsent
-    assert repo.is_unsent(tenant_id=uuid4(), request_key=key) is False  # RLS
-    assert repo.is_unsent(tenant_id=TENANT, request_key=f"tap-{uuid4()}") is False
+    assert repo.request_key_state(tenant_id=TENANT, request_key=key) == state
+    assert repo.request_key_state(tenant_id=uuid4(), request_key=key) == "none"  # RLS
+    assert repo.request_key_state(tenant_id=TENANT, request_key=f"tap-{uuid4()}") == "none"
 
 
 @pytest.mark.parametrize("status", ["failed", "dead"])
