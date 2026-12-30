@@ -220,7 +220,7 @@ def test_connecting_moves_no_step_and_changes_no_height(action: Any) -> None:
         return {s["id"]: (s["x"], s["y"], s["h"], s["lane"]) for s in of["steps"]}
 
     assert boxes(held) == boxes(picture)
-    assert held["lanes"] == picture["lanes"]
+    assert [(x["y"], x["h"]) for x in held["lanes"]] == [(x["y"], x["h"]) for x in picture["lanes"]]
     places = [sorted((e["x"], e["y"]) for e in of["entries"]) for of in (held, picture)]
     assert places[0] == places[1]
     assert {(e["source"], e["row"], e["target"]) for e in held["edges"]} == {

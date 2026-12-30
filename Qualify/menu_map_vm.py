@@ -65,7 +65,6 @@ from .whatsapp_menu_vm import (
     KIND_TEXT,
     NONE_VALUE,
     PAUSED_HELP,
-    SAVE_NEEDS_FIX,
     MenuForm,
     NodeForm,
     _node_payload,
@@ -90,6 +89,9 @@ LINE_OLDER_LIVE: Final = (
 )
 LINE_NOTHING_LIVE: Final = "Tus clientes todavía no ven este menú."
 LINE_SEEN: Final = "Esto es lo que ven tus clientes."
+SAVE_FIX: Final = "Para guardar, completa {what}."
+SAVE_ENTRY: Final = "lo marcado en rojo en «Entrada»"
+SAVE_ENTRY_BELOW: Final = ", debajo del mapa"
 
 OPTIONS_SHOWN: Final = 3
 TEXT_SHOWN: Final = 90  # what fits in the two lines of the card
@@ -103,6 +105,8 @@ LANES: Final = (
     ("Tu equipo", "Atiende el chat"),
 )
 LOOSE_LANE: Final = ("Pasos sueltos", LOOSE_SHORT)
+#: The same one while it holds a step that is already connected, which stays where it was.
+UNORDERED_LANE: Final = ("Por acomodar", "Ordena el mapa")
 LANE_OF: Final[dict[str, int]] = {
     KIND_COLLECT: 0,
     KIND_FLOW: 0,
@@ -123,11 +127,28 @@ def menu_map_mode() -> str:
     return value if value in ("view", "edit") else "off"
 
 
-def live_line(*, errors: bool, paused: bool, live_number: str, seen: bool) -> tuple[str, str]:
-    """(text, tone): whether customers see what is on screen. `live_number` is the version of
-    this menu they get ("" = none); `seen`, that it is the one on screen, unchanged."""
-    if errors:
-        return SAVE_NEEDS_FIX, "error"
+def save_line(form: MenuForm, *, below: bool = True) -> str:
+    """What to complete before saving an annotated form, or "". `below`: «Entrada» is under the
+    map."""
+    steps = [n.label for n in form.nodes if n.has_issue]
+    parts = [f"«{steps[0]}»"] if steps else []
+    if (more := len(steps) - 1) > 0:
+        parts.append("1 paso más" if more == 1 else f"{more} pasos más")
+    ways = [*form.keywords, *form.ice_breakers, *form.commands]
+    if form.entry_errors or any(way.errors for way in ways):
+        parts.append(SAVE_ENTRY + (SAVE_ENTRY_BELOW if below else ""))
+    if not parts:
+        return ""
+    *others, last = parts
+    return SAVE_FIX.format(what=f"{', '.join(others)} y {last}" if others else last)
+
+
+def live_line(*, fix: str, paused: bool, live_number: str, seen: bool) -> tuple[str, str]:
+    """(text, tone): whether customers see what is on screen. `fix`: what stops saving
+    (`save_line`); `live_number` is the version of this menu they get ("" = none); `seen`, that
+    it is the one on screen, unchanged."""
+    if fix:
+        return fix, "error"
     if paused:
         return PAUSED_HELP, "warn"
     if not live_number:
@@ -392,13 +413,13 @@ def held_picture(
     # The ways in to a step that was removed become one.
     if left and old.keys() <= {s.id for s in shape.steps}:
         return None
-    lanes, height = picture["lanes"], picture["height"]
+    lanes, height = list(picture["lanes"]), picture["height"]
     if len(lanes) == len(LANES) and any(
         added[s.id]["lane"] == len(LANES) for s in shape.steps if s.id not in old
     ):
         label, hint = LOOSE_LANE
         h = _LANE_TOP + _LANE_MIN + _LANE_BOTTOM  # the browser makes it as tall as its steps
-        lanes = [*lanes, {"label": label, "hint": hint, "y": height + _LANE_GAP, "h": h}]
+        lanes.append({"label": label, "hint": hint, "y": height + _LANE_GAP, "h": h})
         height += _LANE_GAP + h
     at = {s["id"]: s for s in picture["steps"]}
     for s in shape.steps:
@@ -406,6 +427,9 @@ def held_picture(
             lane, y = added[s.id]["lane"], added[s.id]["y"]
             place = {"x": added[s.id]["x"], "y": lanes[lane]["y"] + y, "lane": lane}
             at[s.id] = {"id": s.id, **place, "added": True}
+    if any(at[s.id]["lane"] == len(LANES) and not s.loose for s in shape.steps):
+        label, hint = UNORDERED_LANE  # each card says whether nobody leads to it
+        lanes[len(LANES)] = {**lanes[len(LANES)], "label": label, "hint": hint}
     ways = {e["id"]: e for e in picture["edges"]}
 
     def edge(source: str, row: int, target: str) -> dict[str, Any]:

@@ -74,6 +74,27 @@ def _new(page: Page, before: dict[str, object]) -> str:
     return new
 
 
+def _twice(page: Page, button: Locator, pause: int) -> str:
+    """A double click with time in between for the answer to the first. What was then under it."""
+    box = button.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down(click_count=1)
+    page.mouse.up(click_count=1)
+    page.wait_for_timeout(pause)
+    under = page.evaluate(
+        "([x, y]) => document.elementFromPoint(x, y)?.closest('button, .qm')?.innerText",
+        [x, y],
+    )
+    page.mouse.down(click_count=2)
+    page.mouse.up(click_count=2)
+    return under
+
+
+def _notice(page: Page, text: str) -> None:
+    expect(page.get_by_text(text, exact=True).first).to_be_visible()
+
+
 def _real(errors: list[str]) -> list[str]:
     return [e for e in errors if "SideEffect(NullComponent)" not in e]
 
@@ -239,8 +260,9 @@ def test_removing_with_the_button_and_the_keyboard(chats_page: Page) -> None:
     to_it = sum(line.endswith(":horario") for line in lines)
     left = "1 opción quedó" if to_it == 1 else f"{to_it} opciones quedaron"
 
-    # The button: never published, so nothing is asked.
-    _strip(page, "Quitar este paso").click()
+    # The button: never published, so nothing is asked. A double click removes one step, and does
+    # not undo it.
+    print("under the second click:", repr(_twice(page, _strip(page, "Quitar este paso"), 450)))
     expect(_step(page, "horario")).to_have_count(0)
     expect(_said(page)).to_contain_text(f"Quitaste «Horario». {left} sin destino.")
     assert page.evaluate("document.activeElement.classList.contains('react-flow__node')")
@@ -273,6 +295,12 @@ def test_removing_with_the_button_and_the_keyboard(chats_page: Page) -> None:
     page.keyboard.press("Delete")
     expect(_said(page)).to_have_text(OLD_BUTTONS)
     expect(_strip(page, "No quitar")).to_be_focused()
+    _strip(page, "No quitar").click()
+    under = _twice(page, _strip(page, "Quitar este paso"), 450)
+    print("under the second click, asked:", repr(under))
+    page.wait_for_timeout(500)
+    expect(_said(page)).to_have_text(OLD_BUTTONS)  # still a question
+    expect(_strip(page, "No quitar")).to_be_focused()
     _shot(page, "quitar-aviso")
     page.set_viewport_size({"width": 1440, "height": 900})
     _strip(page, "No quitar").focus()  # the pictures took it
@@ -281,15 +309,17 @@ def test_removing_with_the_button_and_the_keyboard(chats_page: Page) -> None:
     expect(_step(page, "horario")).to_be_focused()
     assert page.evaluate(_LINES) == lines
     page.keyboard.press("Delete")
-    _strip(page, "Quitar").click()
+    _twice(page, _strip(page, "Quitar"), 0)
     expect(_step(page, "horario")).to_have_count(0)
     expect(_said(page)).to_contain_text("Quitaste «Horario».")
+    page.wait_for_timeout(500)
+    assert len(_places(page)) == len(before) - 1
 
     # The start step says so.
     _go(page, "Saludo")
     _strip(page, "Quitar este paso").click()
     _strip(page, "Quitar").click()
-    expect(_said(page)).to_contain_text("el inicio de tu menú")
+    expect(_said(page)).to_contain_text("el paso inicial")
     assert not _real(errors), errors
 
 
@@ -330,6 +360,12 @@ def test_the_messages_are_whole_at_1280(chats_page: Page, steps: int) -> None:
     _step(page, "inicio").locator(".qm-exit").first.click()
     whole("connecting")
     page.keyboard.press("Escape")
+    page.keyboard.press("Enter")
+    expect(_said(page)).to_contain_text("Ve a un paso con las flechas y presiona Entrar.")
+    whole("connecting, with the keyboard")
+    _shot(page, f"teclado-{steps}")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    _strip(page, "Cancelar").click()
     _add_here(page, "inicio", 0, "Pasar a una persona")
     whole("asked")
     _strip(page, "No agregar").click()
@@ -346,8 +382,88 @@ def test_the_messages_are_whole_at_1280(chats_page: Page, steps: int) -> None:
     whole("removed")
     _go(page, "Bienvenida")
     _strip(page, "Quitar este paso").click()
-    expect(_said(page)).to_contain_text("el inicio de tu menú")
+    expect(_said(page)).to_contain_text("el paso inicial")
     page.wait_for_timeout(700)
     assert page.evaluate(_FOCUS_SEEN)
     whole("start removed")
     _shot(page, f"quitado-inicio-{steps}")
+
+
+def test_the_loose_lane_and_what_is_missing(chats_page: Page) -> None:
+    """The names of the lane of the loose steps, the line above the map, and the way back to the
+    chosen step after «Ordenar automáticamente»."""
+    page = chats_page
+    tenant = page._qualify_e2e_tenant_id
+    _seed(tenant, two_buttons=False)
+    menu = _menu(12)
+    # As many ways in to one step as the message names, and their longest names.
+    words = ("horarios de atención del local", "a qué hora abren los domingos", "días feriados")
+    entry = menu["entry"]
+    entry["keywords"] = {**(entry.get("keywords") or {}), **dict.fromkeys(words, "horario")}
+    _save(tenant, menu)
+    errors = _errors(page)
+    _open(page, width=1280, height=800)
+    rail = page.locator(".qm-rail")
+    before = _places(page)
+    for kind in ("Texto", "Botones"):
+        page.get_by_role("button", name="Agregar paso").click()
+        page.get_by_role("menuitem", name=kind, exact=True).click()
+        expect(_said(page)).to_have_text(COMPLETE)
+        if kind == "Texto":
+            text = _new(page, before)
+            _notice(page, "Para guardar, completa «Texto».")
+    _notice(page, "Para guardar, completa «Texto» y 1 paso más.")
+    expect(rail).to_contain_text("Pasos sueltos")
+    [buttons] = set(_places(page)) - set(before) - {text}
+
+    _go(page, "Saludo")
+    _step(page, "inicio").locator(".qm-exit").first.click()
+    _go(page, "Texto")
+    placed = _places(page)
+    _step(page, text).click()
+    expect(_said(page)).to_contain_text("lleva a «Texto»")
+    assert _places(page) == placed
+    expect(rail).to_contain_text("Por acomodar")
+    expect(rail).to_contain_text("Ordena el mapa")
+    expect(rail).not_to_contain_text("Nadie llega aquí")
+    expect(_step(page, buttons)).to_contain_text("Nadie llega aquí")
+    expect(_step(page, text)).not_to_contain_text("Nadie llega aquí")
+    _go(page, "Texto")
+    _shot(page, "por-acomodar")
+    page.set_viewport_size({"width": 1280, "height": 800})
+
+    # Ordered, the chosen step goes to another lane, and the map with it.
+    page.get_by_role("button", name="Ordenar automáticamente").click()
+    expect(rail).to_contain_text("Pasos sueltos")
+    expect(rail).not_to_contain_text("Por acomodar")
+    page.wait_for_timeout(700)
+    assert _places(page)[text] != placed[text]
+    inside = """id => {
+      const f = document.querySelector('.qm .react-flow__renderer').getBoundingClientRect();
+      const r = document.querySelector(`.qm .react-flow__node[data-id="${id}"]`)
+        .getBoundingClientRect();
+      return r.left >= f.left - 1 && r.right <= f.right + 1
+        && r.top >= f.top && r.bottom <= f.bottom + 1;
+    }"""
+    assert page.evaluate(inside, text)
+    _shot(page, "ordenado")
+    page.set_viewport_size({"width": 1280, "height": 800})
+
+    # Several ways in left without a step: the message is whole, and the line above says where.
+    _go(page, "Horario")
+    page.mouse.wheel(0, 600)
+    page.wait_for_timeout(500)
+    _step(page, "horario").focus()
+    page.keyboard.press("Delete")
+    expect(_said(page)).to_contain_text("También quedaron sin destino las palabras clave «")
+    page.wait_for_timeout(700)
+    print(_said(page).inner_text(), page.evaluate(_MESSAGE_CUT), page.evaluate(_ROOM))
+    assert page.evaluate(_MESSAGE_CUT) <= 0
+    expect(page.locator(".qm-strip")).to_be_in_viewport(ratio=1)
+    where = "lo marcado en rojo en «Entrada», debajo del mapa."
+    line = page.get_by_role("status").filter(has_text=where).first
+    expect(line).to_be_visible()
+    print(line.inner_text())
+    _shot(page, "falta-entrada-y-pasos")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    assert not _real(errors), errors

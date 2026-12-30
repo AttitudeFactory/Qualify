@@ -7,7 +7,7 @@ back, or the new step: nothing the owner typed takes the trip."""
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from typing import Any, Final
 
@@ -32,11 +32,8 @@ from qualify_api.whatsapp.menus.schema import (
 )
 
 from .whatsapp_menu_route import (
-    COMMAND_LABEL,
     EXIT_AFTER,
     EXIT_PRODUCT_PICKED,
-    ICE_BREAKER_LABEL,
-    KEYWORD_LABEL,
 )
 from .whatsapp_menu_vm import (
     KIND_BUTTONS,
@@ -70,12 +67,38 @@ CUTS: Final = "Este paso termina la conversación: «{step}» puede quedar sin c
 REMOVED: Final = "Quitaste «{step}»."
 LOST_ONE: Final = " 1 opción quedó sin destino."
 LOST_MANY: Final = " {n} opciones quedaron sin destino."
-#: What else led to it: `{also}` is «También» after the options.
+#: What else led to it, with the names of «Entrada»: `{also}` is «También» after the options.
 LOST_ENTRY: Final = " {also}quedó sin destino {names}."
 LOST_ENTRIES: Final = " {also}quedaron sin destino {names}."
-LOST_START: Final = "el inicio de tu menú"
-LOST_FALLBACK: Final = "la respuesta cuando no entendemos"
+LOST_START: Final = "el paso inicial"
+LOST_FALLBACK: Final = " Falta elegir qué pasa si seguimos sin entender."
+#: Over so many names, how many of each: the message has to fit beside the map.
 _LOST_SHOWN, _LOST_CHARS = 3, 28
+#: Field of `Pointing`: how each name is written, then one, one without a name, several by name
+#: and how many.
+_WAYS: Final = {
+    "keywords": (
+        "«{}»",
+        "la palabra clave {}",
+        "una palabra clave sin texto",
+        "las palabras clave {}",
+        "{} palabras clave",
+    ),
+    "ice_breakers": (
+        "«{}»",
+        "la pregunta inicial {}",
+        "una pregunta inicial sin texto",
+        "las preguntas iniciales {}",
+        "{} preguntas iniciales",
+    ),
+    "commands": (
+        "«/{}»",
+        "el comando {}",
+        "un comando sin nombre",
+        "los comandos {}",
+        "{} comandos",
+    ),
+}
 
 _GONE: Final = "Ese paso o esa opción ya no está en tu menú. No cambiamos nada: elige de nuevo."
 REFUSED: Final[dict[Refusal, str]] = {
@@ -207,25 +230,38 @@ def _removed(form: MenuForm, step_id: str, name: str) -> str:
     lost = pointing_at(form_to_payload(form), step_id)
     if n := len(lost.exits):
         said += LOST_ONE if n == 1 else LOST_MANY.format(n=n)
-    names = [
-        *([LOST_START] if lost.start else []),
-        *("la " + KEYWORD_LABEL.format(word=excerpt(w, _LOST_CHARS)) for w in lost.keywords),
-        *(
-            "la " + ICE_BREAKER_LABEL.format(text=excerpt(t, _LOST_CHARS))
-            for t in lost.ice_breakers
-        ),
-        *("el " + COMMAND_LABEL.format(name=excerpt(c, _LOST_CHARS)) for c in lost.commands),
-        *([LOST_FALLBACK] if lost.fallback else []),
-    ]
-    if not names:
-        return said
-    if len(names) > _LOST_SHOWN:
-        names = [*names[: _LOST_SHOWN - 1], f"{len(names) - _LOST_SHOWN + 1} más"]
-    *others, last = names
-    listed = f"{', '.join(others)} y {last}" if others else last
-    sentence = LOST_ENTRIES if others else LOST_ENTRY
-    rest = sentence.format(also="También " if lost.exits else "", names=listed)
-    return said + (rest if lost.exits else " " + rest[1].upper() + rest[2:])
+    names = {way: getattr(lost, way) for way in _WAYS}
+    n = sum(map(len, names.values()))
+    ways = [_ways(way, its, n <= _LOST_SHOWN) for way, its in names.items() if its]
+    if lost.start:
+        ways.insert(0, LOST_START)
+    if ways:
+        sentence = LOST_ENTRIES if n + lost.start > 1 else LOST_ENTRY
+        rest = sentence.format(also="También " if lost.exits else "", names=_listed(ways))
+        said += rest if lost.exits else " " + rest[1].upper() + rest[2:]
+    return said + (LOST_FALLBACK if lost.fallback else "")
+
+
+def _ways(way: str, names: Sequence[str], by_name: bool) -> str:
+    """The ways in of one type, by name or how many."""
+    quote, one, unnamed, several, count = _WAYS[way]
+    if len(names) == 1 and not names[0].strip():
+        return unnamed
+    said = [quote.format(excerpt(name.strip(), _LOST_CHARS)) for name in names if name.strip()]
+    if len(names) == 1:
+        return one.format(said[0])
+    return (
+        several.format(_listed(said))
+        if by_name and len(said) == len(names)
+        else count.format(len(names))
+    )
+
+
+def _listed(items: Sequence[str]) -> str:
+    """«a, b y c», with a comma before the last «y» when one of the others has its own."""
+    *others, last = items
+    comma = "," if any(" y «" in item for item in others) else ""
+    return f"{', '.join(others)}{comma} y {last}" if others else last
 
 
 def edit_said(form: MenuForm, action: Action) -> str:

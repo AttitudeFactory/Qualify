@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from dataclasses import replace
 from typing import Any, Final
 from uuid import UUID
 
@@ -34,6 +35,7 @@ from .menu_map_vm import (
     map_draft,
     map_picture,
     menu_map_mode,
+    save_line,
     taller_steps,
 )
 from .nav_url import close_flow_script, uuid_param
@@ -63,6 +65,7 @@ from .whatsapp_menu_route import LOOSE_PUBLISHED, MenuRoute
 from .whatsapp_menu_vm import (
     GUIDED_STEPS,
     KIND_LABELS,
+    SAVE_NEEDS_FIX,
     UNDO_LABEL,
     UNDONE,
     UNDONE_HINT,
@@ -129,6 +132,11 @@ FOCUS_STEP_TEXT: Final = _after_paint(
     "el?.focus({preventScroll:true});}));};go();"
 )
 
+#: After removing a step, for the same reason.
+SHOW_MAP: Final = _after_paint(
+    "document.querySelector('.q-map-box')?.scrollIntoView({block:'nearest',behavior:'instant'});"
+)
+
 #: Back to its one tab stop. `data-back` tells the drawing not to move the view to it, and
 #: `preventScroll` keeps the browser from scrolling its clipped boxes.
 FOCUS_MAP = _after_paint(
@@ -193,9 +201,11 @@ class MenuMapView(rx.State, mixin=True):
         """[text, tone] of the fixed line above the map."""
         live = next((v.label.split()[-1] for v in self.versions if v.is_live), "")
         seen = any(v.is_live and v.version_id == self.editing_version_id for v in self.versions)
+        form = replace(self._form(), entry_errors=self.entry_errors)
+        fix = save_line(form, below=not (self.map_phone or self.map_broken))
         return list(
             live_line(
-                errors=self.error_count > 0,
+                fix=fix or (SAVE_NEEDS_FIX if self.error_count > 0 else ""),
                 paused=self.menu.is_paused,
                 live_number=live if self.menu.is_published else "",
                 seen=seen and not self.dirty,
@@ -405,6 +415,15 @@ class MenuMapView(rx.State, mixin=True):
         turn = self.map_said.get("turn", 0) + 1
         told = {"text": text, "serial": self._newest_change(), "undo": undo, "turn": turn, **told}
         self.map_said = told
+
+    def _said_yes(self, asked: dict[str, str]) -> bool:
+        """Whether a yes answers the question on screen, which it uses up. A second click, or one
+        that arrives when the menu is no longer the one of the question, changes nothing: any edit
+        and any other version take the question away."""
+        if any(self.map_said.get(key) != value for key, value in asked.items()):
+            return False
+        self.map_said = {}
+        return True
 
     def _ids_used(self) -> set[str]:
         """The ids a new step may not have: of every version read, whose messages are still in
@@ -624,27 +643,33 @@ class MenuMapView(rx.State, mixin=True):
     def map_add(
         self, kind: str, step_id: str, exit_id: str, warned: bool = False
     ) -> rx.event.EventSpec | None:
-        """«Agregar un paso aquí», from an exit. `warned`: the owner read what it cuts."""
+        """«Agregar un paso aquí», from an exit. `warned`: a yes to what it cuts."""
         after = (str(step_id), str(exit_id))
         action = AddStep(str(kind), "", after)
-        if warned is not True and self._takes_edits():
-            if warning := edit_warned(self._form(), action):
-                self._say(warning, ask="add", kind=action.kind, step=after[0], exit=after[1])
+        asked = {"ask": "add", "kind": action.kind, "step": after[0], "exit": after[1]}
+        if warned is True:
+            if not self._said_yes(asked):
                 return None
+        elif self._takes_edits() and (warning := edit_warned(self._form(), action)):
+            self._say(warning, **asked)
+            return None
         return self._add_on_map(action.kind, after)
 
     @rx.event
-    async def map_remove(self, step_id: str, warned: bool = False) -> None:
-        """«Quitar este paso», or Delete on it. `warned`: the owner read what stops working."""
+    async def map_remove(self, step_id: str, warned: bool = False) -> rx.event.EventSpec | None:
+        """«Quitar este paso», or Delete on it. `warned`: a yes to what stops working."""
         step_id = str(step_id)
         exists = self._step_index(step_id) >= 0
         if not self._takes_edits() or (not exists and self.map_said.get("removed") == step_id):
-            return  # the second one is a key pressed twice
-        if warned is not True and exists and len(self.nodes) > 1:
-            if await self._was_published(step_id):
-                self._say(LOOSE_PUBLISHED, ask="remove", step=step_id, exit="")
-                return
-        self._edit_from_map("remove", RemoveStep(step_id))
+            return None  # the second one is a key pressed twice
+        asked = {"ask": "remove", "step": step_id, "exit": ""}
+        if warned is True:
+            if not self._said_yes(asked):
+                return None
+        elif exists and len(self.nodes) > 1 and await self._was_published(step_id):
+            self._say(LOOSE_PUBLISHED, **asked)
+            return None
+        return SHOW_MAP if self._edit_from_map("remove", RemoveStep(step_id)) else None
 
     @rx.event
     def map_undo(self, serial: int) -> None:
