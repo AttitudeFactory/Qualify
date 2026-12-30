@@ -278,7 +278,7 @@ _GLASSY = ":where(.rt-variant-soft, .rt-variant-ghost, .rt-variant-outline, .rt-
 def test_a_hovered_link_takes_its_ink_and_sets_no_custom_property() -> None:
     """Reflex's own `rx.link` hover is step 8, under 4.5:1."""
     assert "var(--accent-8)" in str(rx.link("a", href="/")), "Reflex changed its link hover"
-    assert _value(_body(_HOVER + _PLAIN), "color") == "var(--accent-11)"
+    assert _value(_body(_HOVER + _PLAIN), "color") == "var(--accent-a11)"
     assert _value(_body(f"{_HOVER}.rt-high-contrast{_PLAIN}"), "color") == "var(--accent-12)"
     assert _value(_body(f"{_HOVER}.q-link-inherit:hover"), "color") == "inherit"
     leaking = [
