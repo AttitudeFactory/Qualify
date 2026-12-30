@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from .chat_fixtures import seed_more_whatsapp_chats
 from .conftest import _open_business, expect
 
 pytestmark = pytest.mark.e2e
@@ -95,7 +96,8 @@ _ROOM = """
   };
 }
 """
-WIDE = [(1280, 800), (1512, 664), (1024, 768)]
+#: 1280×860 is just over the height where the page header gives up its subtitle (850 px).
+WIDE = [(1280, 800), (1280, 860), (1512, 664), (1024, 768)]
 
 
 def _origin(page) -> str:  # noqa: ANN001
@@ -209,7 +211,8 @@ def test_the_wide_open_chat_gives_the_messages_the_room(chats_page) -> None:  # 
                 assert room["header"] <= 7.5 * 16, (width, height, name, room)
             assert room["messages"] >= 14 * 16 - 2, (width, height, name, room)
             # where the page does not scroll, the box is in the window; the window is tall
-            # enough for that at 1280×800 (1512×664 and 1024×768 scroll the page)
+            # enough for that at 1280×800 and 1280×860. 1512×664 and 1024×768 still scroll
+            # with either chat: the messages are at their 14rem floor
             if not room["pageScrolls"] or height >= 800:
                 assert room["boxVisible"] and not room["pageScrolls"], (width, height, name, room)
             print("ROOM", width, height, name, room)
@@ -241,6 +244,40 @@ def test_the_wide_open_chat_gives_the_messages_the_room(chats_page) -> None:  # 
     close.click()
     expect(page.locator(".q-chat-thread")).to_have_count(0)
     expect(page.get_by_text("Quién te espera")).to_be_visible()
+
+
+#: The list beside the open chat: its rows' box, how much they hold, and the chat's foot.
+_LONG_LIST = """
+() => {
+  const rows = document.querySelector('.q-wa-scroll--list');
+  const panel = document.querySelector('main.q-panel');
+  const foot = (el) => el.getBoundingClientRect().bottom;
+  return {
+    hidden: rows.scrollHeight - rows.clientHeight,
+    gap: Math.round(foot(document.querySelector('.q-chat-thread')) - foot(rows)),
+    pageScroll: panel.scrollHeight - panel.clientHeight,
+  };
+}
+"""
+
+
+def test_a_long_list_scrolls_inside_beside_the_open_chat(chats_page) -> None:  # noqa: ANN001
+    """m-25453527: the rows scroll in their own box, which reaches the chat's foot on a
+    tall window too, and the page does not scroll."""
+    page = chats_page
+    seed_more_whatsapp_chats(
+        page._qualify_e2e_tenant_id, page._qualify_e2e_chats["whatsapp_connection"], 20
+    )
+    # 1600 px tall: past the height where the phone's `max-height: 70vh` cut the rows short
+    for width, height in ((1280, 800), (1600, 1600)):
+        page.set_viewport_size({"width": width, "height": height})
+        _list(page, "&filtro=todos")
+        _row(page, "Laura Gómez").click()
+        _thread_ready(page)
+        seen = page.evaluate(_LONG_LIST)
+        assert seen["hidden"] > 100, (width, height, seen)
+        assert 0 <= seen["gap"] <= 16, (width, height, seen)
+        assert seen["pageScroll"] <= 2, (width, height, seen)
 
 
 def test_a_whatsapp_row_opens_beside_the_list(chats_page) -> None:  # noqa: ANN001

@@ -768,47 +768,49 @@ textarea.q-reply-field::placeholder,
    the channel word, the state pills and the window line on the line under the name.
    Its «‹ Por responder» row hides: the list is right beside the chat (keyboard: the
    list's rows and its chips come before the chat). Same rules for both channels — the
-   header is the shared `chat_thread.thread_header`. Nothing here applies on a phone. */
+   header is the shared `chat_thread.thread_header`. The loading card between two chats
+   (`.q-chat-opening`) keeps the layout: the list and the page header do not jump.
+   Nothing here applies on a phone. */
 @media (min-width: 1024px) {
-  .q-page-body:has(.q-wa-chats--open .q-chat-thread) {
+  .q-page-body:has(.q-wa-chats--open :is(.q-chat-thread, .q-chat-opening)) {
     padding-block: 0.75rem;
   }
   /* The boxes from the page body to the chat's card. They grow and never shrink: when
      the window is too short for header + 14rem of messages + reply box the chat grows and
      the page scrolls — nothing is squeezed or spills out of the card. */
-  .q-page-body :has(.q-wa-chats--open .q-chat-thread),
-  .q-wa-chats--open > .q-wa-chats__conv:has(.q-chat-thread),
-  .q-wa-chats--open > .q-wa-chats__conv :has(.q-chat-thread),
-  .q-wa-chats--open .q-chat-thread {
+  .q-page-body :has(.q-wa-chats--open :is(.q-chat-thread, .q-chat-opening)),
+  .q-wa-chats--open > .q-wa-chats__conv:has(:is(.q-chat-thread, .q-chat-opening)),
+  .q-wa-chats--open :is(.q-chat-thread, .q-chat-opening) {
     display: flex;
     flex-direction: column;
     flex: 1 0 auto;
   }
-  .q-page-body .q-wa-chats--open:has(.q-chat-thread) {
+  .q-page-body .q-wa-chats--open:has(:is(.q-chat-thread, .q-chat-opening)) {
     flex: 1 0 auto;
   }
-  .q-wa-chats--open > .q-wa-chats__conv:has(.q-chat-thread) {
+  .q-wa-chats--open > .q-wa-chats__conv:has(:is(.q-chat-thread, .q-chat-opening)) {
     align-self: stretch;
   }
   /* The list never sets the chat's height: it takes the chat's, and its rows scroll. */
-  .q-wa-chats--open:has(.q-chat-thread) > .q-wa-chats__list {
+  .q-wa-chats--open:has(:is(.q-chat-thread, .q-chat-opening)) > .q-wa-chats__list {
     height: 0;
     min-height: 100%;
     display: flex;
     flex-direction: column;
   }
-  .q-wa-chats--open:has(.q-chat-thread) > .q-wa-chats__list :has(.q-wa-scroll--list) {
+  .q-wa-chats--open:has(:is(.q-chat-thread, .q-chat-opening)) > .q-wa-chats__list :has(.q-wa-scroll--list) {
     display: flex;
     flex-direction: column;
     flex: 0 1 auto;
     min-height: 0;
   }
-  .q-wa-chats--open:has(.q-chat-thread) > .q-wa-chats__list :has(> .q-wa-scroll--list) > * {
+  .q-wa-chats--open:has(:is(.q-chat-thread, .q-chat-opening)) > .q-wa-chats__list :has(> .q-wa-scroll--list) > * {
     flex-shrink: 0;
   }
-  .q-wa-chats--open:has(.q-chat-thread) > .q-wa-chats__list .q-wa-scroll--list {
+  .q-wa-chats--open:has(:is(.q-chat-thread, .q-chat-opening)) > .q-wa-chats__list .q-wa-scroll--list {
     flex: 0 1 auto;
     min-height: 0;
+    max-height: none;
   }
   .q-wa-chats--open .q-chat-thread > .rx-Stack {
     flex: 1 1 auto;
@@ -896,7 +898,7 @@ textarea.q-reply-field::placeholder,
    with a chat open the page header also gives up its subtitle, as it does on a phone. The
    h1 keeps naming it (`aria-describedby` reads hidden text). */
 @media (min-width: 1024px) and (max-height: 850px) {
-  .q-panel:has(.q-wa-chats--open .q-chat-thread) .q-page-head-desc {
+  .q-panel:has(.q-wa-chats--open :is(.q-chat-thread, .q-chat-opening)) .q-page-head-desc {
     display: none;
   }
 }

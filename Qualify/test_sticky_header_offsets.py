@@ -134,7 +134,8 @@ def test_the_wide_open_chat_fills_the_pane_instead_of_pinning() -> None:
     ]
     assert "@media (min-width: 1024px)" in wide
     # the height comes down from the page body, never from a measured header (it drifted)
-    assert re.search(r"\.q-page-body :has\(\.q-wa-chats--open \.q-chat-thread\)", wide)
+    chat = r":is\(\.q-chat-thread, \.q-chat-opening\)"  # the open chat, or the next one loading
+    assert re.search(rf"\.q-page-body :has\(\.q-wa-chats--open {chat}\)", wide)
     assert "--q-chat-pane-top" not in css and "100dvh" not in wide
     # a long list takes the chat's height; it never pushes the reply box off the window
     assert re.search(r"> \.q-wa-chats__list \{\s+height: 0;\s+min-height: 100%;", wide)
@@ -142,3 +143,10 @@ def test_the_wide_open_chat_fills_the_pane_instead_of_pinning() -> None:
     assert ".q-chat-head__back {\n    display: none;" in wide
     assert "position: sticky" not in wide  # no pin under the page header any more
     assert "42.5rem" not in css and "5.875rem" not in css and "8.85rem" not in css
+    # a short window: the page header gives up its subtitle too
+    short = wide[wide.index("@media (min-width: 1024px) and (max-height: 850px) {") :]
+    assert re.match(
+        rf"[^{{]+\{{\s+\.q-panel:has\(\.q-wa-chats--open {chat}\) \.q-page-head-desc \{{"
+        r"\s+display: none;\s+\}\s+\}",
+        short,
+    )

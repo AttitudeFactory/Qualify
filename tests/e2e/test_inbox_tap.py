@@ -206,6 +206,38 @@ def test_the_tapped_chat_shows_it_is_coming_before_the_server_answers(chats_page
     expect(_current(page)).to_contain_text("Camila Ríos")
 
 
+#: What must not move from one open chat to the next: the list, the page's header.
+_FRAME = """
+() => ['.q-wa-chats__list', '.q-page-header'].map((selector) => {
+  const box = document.querySelector(selector).getBoundingClientRect();
+  return [selector, Math.round(box.top), Math.round(box.height)];
+})
+"""
+
+
+@pytest.mark.parametrize(
+    "size", [{"width": 1280, "height": 800}, WIDE], ids=["short-window", "desk"]
+)
+def test_from_one_chat_to_the_next_nothing_around_it_jumps(chats_page, size) -> None:  # noqa: ANN001
+    """m-25453527: while the next chat loads, the list keeps its place and height and the
+    page header its own (on a short window, without its subtitle)."""
+    page = chats_page
+    link = _Link(page)
+    page.set_viewport_size(size)
+    _list(page, "&filtro=todos")
+    _row(page, "Laura Gómez").click()
+    _thread_ready(page)
+    before = page.evaluate(_FRAME)
+    link.hold()
+    _row(page, "Camila Ríos").click()
+    expect(_pane_loading(page).first).to_be_visible(timeout=1_000)
+    page.wait_for_timeout(300)
+    assert page.evaluate(_FRAME) == before
+    link.let_go()
+    _thread_ready(page)
+    _settled(page)
+
+
 def test_the_open_whatsapp_chat_tapped_again_keeps_the_reply(chats_page) -> None:  # noqa: ANN001
     """m-25407369: the reply half written stays, and the chat is not loaded again."""
     page = chats_page

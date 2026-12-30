@@ -96,7 +96,8 @@ def thread_body(
 def chat_opening() -> rx.Component:
     """The right pane from the tap on a row until its chat is on screen (desktop): the
     shape that is coming — the header, then `thread_body`'s own loading rows. Of no
-    channel yet, so without `thread_frame`'s colour."""
+    channel yet, so without `thread_frame`'s colour. `.q-chat-opening`: from one chat to
+    another, a wide screen keeps the open chat's layout (`qualify-inbox.css`)."""
     return card(
         rx.vstack(
             skeleton_rows(1, width="60%"),
@@ -105,6 +106,7 @@ def chat_opening() -> rx.Component:
             width="100%",
         ),
         padding="1rem",
+        class_name="q-card q-chat-opening",
         width="100%",
     )
 
