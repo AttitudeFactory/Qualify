@@ -400,6 +400,60 @@ def test_a_late_pass_does_not_close_the_step_opened_right_after_the_map(
     assert state.map_shown and not state.map_editing
 
 
+@pytest.mark.parametrize("passes", [1, 2])
+@pytest.mark.parametrize("over", ["", "formulario"], ids=["plain", "order-form"])
+def test_a_late_pass_does_not_reopen_the_step_just_closed(
+    state: WhatsAppMenuState,
+    address: dict[str, Any],
+    visit: Callable[..., None],
+    over: str,
+    passes: int,
+) -> None:
+    state.open_map(ORIGIN_LIST, True)
+    ids = _ids(state)
+    _go(address, MAP)
+    state.map_edit(ids[1])
+    _go(address, EDITOR)
+    if over:  # the order form, over the editor, then closed: its «atrás» comes back here
+        _go(address, {"flujo": over})
+        state.restore_flow()
+        _go(address, EDITOR)
+    state.map_close_step()
+    for _ in range(passes):
+        state.flow_ready = False
+        visit()
+        state.restore_flow()
+        assert state.map_shown and not state.map_editing and state.flow_ready
+    # «adelante», once the «atrás» has landed, reopens it.
+    _go(address, MAP)
+    visit(state.flow_move)
+    state.restore_flow()
+    _go(address, EDITOR)
+    visit()
+    state.restore_flow()
+    assert state.map_editing == ids[1]
+
+
+def test_another_step_opened_right_after_closing_one_stays(
+    state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None]
+) -> None:
+    state.open_map(ORIGIN_LIST, True)
+    ids = _ids(state)
+    _go(address, MAP)
+    visit(state.flow_move)
+    state.restore_flow()
+    state.map_edit(ids[1])
+    _go(address, EDITOR)
+    state.map_close_step()
+    state.map_edit(ids[2])  # before the «atrás» of the close has landed
+    for params in (MAP, EDITOR):
+        _go(address, params)
+        state.flow_ready = False
+        visit()
+        state.restore_flow()
+        assert state.map_editing == ids[2] and state.flow_ready
+
+
 @pytest.mark.parametrize("phone", [True, False, None])
 def test_more_options_on_a_narrow_window_shows_the_list(
     state: WhatsAppMenuState, phone: bool | None

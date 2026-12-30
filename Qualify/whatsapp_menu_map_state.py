@@ -113,6 +113,9 @@ class MenuMapView(rx.State, mixin=True):
     #: of the «atrás» before it, not one that undoes it.
     _just_moved: bool = False
     _moved_from: dict[str, Any] = {}
+    #: «‹ Mapa» was tapped and no address of the map has arrived since: a late restore of the
+    #: editor's does not reopen it.
+    _step_closed: bool = False
     _map_leaving_to: str = ""  # an origin, from «‹ Pasos» to the «atrás» it causes
     _map_remembered: bool = False  # the last view of «Pasos» in this session
     _map_used: bool = False
@@ -175,7 +178,7 @@ class MenuMapView(rx.State, mixin=True):
         self.map_open = self.advanced_open = self._map_used = True
         self.map_origin = origin
         self._map_leaving_to = ""
-        self.map_broken = False
+        self.map_broken = self._step_closed = False
         self.map_editing, self.map_panel = "", PANEL_PREVIEW
         self._refresh_map(self._route(self._form()))
         return self.map_open
@@ -184,7 +187,7 @@ class MenuMapView(rx.State, mixin=True):
         index = self._step_index(self.map_selected)
         if index >= 0:
             self.selected_node = index  # the list opens on the step chosen in the map
-        self.map_open = self._just_moved = False
+        self.map_open = self._just_moved = self._step_closed = False
         self.map_editing = ""
         self._drop_map_data()
 
@@ -280,6 +283,7 @@ class MenuMapView(rx.State, mixin=True):
         self.selected_node = self._step_index(step_id)
         self.map_selected = self.map_editing = step_id
         self.map_panel = PANEL_STEP
+        self._step_closed = False
 
     def _restore_map(self, step: int) -> None:
         """The address of the map, on a reload or with the browser's arrows."""
@@ -288,6 +292,9 @@ class MenuMapView(rx.State, mixin=True):
             return
         if step == 1:
             self.map_editing, self.map_panel = "", PANEL_PREVIEW
+            self._step_closed = False
+        elif self._step_closed:
+            return
         elif not self.map_editing and self._step_index(self.map_selected) >= 0:
             self._edit_on_map(self.map_selected)
 
@@ -400,6 +407,7 @@ class MenuMapView(rx.State, mixin=True):
         if not self.map_editing:
             return None
         self.map_editing, self.map_panel = "", PANEL_PREVIEW
+        self._step_closed = True
         return FOCUS_MAP
 
     # The three below hold the state while they write, unlike the slow events of this screen: two

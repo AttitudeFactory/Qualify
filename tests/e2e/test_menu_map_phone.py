@@ -115,6 +115,22 @@ def _inside(page: Page, what: Locator) -> bool:
     )
 
 
+def _back_stays(page: Page) -> None:
+    """«‹ Mapa» is there to be tapped with the editor scrolled to its end."""
+    scrolled = "document.querySelector('.q-map-step').scrollTop"
+    before = page.evaluate(scrolled)
+    _panel(page).locator("input:visible, textarea:visible").last.scroll_into_view_if_needed()
+    assert page.evaluate(scrolled) > before
+    back = page.get_by_role("button", name="Volver al mapa")
+    expect(back).to_be_in_viewport(ratio=1)
+    assert back.bounding_box()["y"] < 60
+    assert back.evaluate(
+        """e => { const r = e.getBoundingClientRect();
+          return e.contains(document.elementFromPoint(
+            r.left + r.width / 2, r.top + r.height / 2)); }"""
+    )
+
+
 def _go_to(page: Page, name: str) -> None:
     page.get_by_role("combobox", name="Ir a un paso").click()
     # After the name, what the step still needs: «Horario · Falta completar».
@@ -123,6 +139,8 @@ def _go_to(page: Page, name: str) -> None:
 
 
 def test_the_map_on_a_phone(chats_page: Page) -> None:
+    from Qualify.whatsapp_menu_map_state import TOOLBAR_ELEMENT_ID
+
     page = chats_page
     tenant = page._qualify_e2e_tenant_id
     _seed(tenant, two_buttons=False)
@@ -215,6 +233,8 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
         expect(page.locator(TITLE)).to_be_focused()
         assert page.locator(".q-map-step").bounding_box() == {"x": 0, "y": 0, **PHONE}
         expect(page.get_by_role("combobox", name="Ir a un paso")).to_have_count(0)
+        if n == 0:
+            _back_stays(page)
         field = _panel(page).locator("textarea").first
         field.click()
         page.keyboard.press("Control+A")
@@ -266,6 +286,7 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     _canvas(page)
     page.get_by_role("button", name="Listo, ir a publicar").click()
     expect(page.locator(".qm-canvas")).to_have_count(0)
+    expect(page.locator(f"#{TOOLBAR_ELEMENT_ID}")).to_be_focused()
     expect(page.get_by_role("navigation").first).to_be_visible()
 
     assert _versions(tenant) == versions, "looking at the map saved something"

@@ -748,16 +748,20 @@ function MenuMapView({
     else return;
     event.preventDefault();
   };
-  const reveal = (place, duration) => {
+  // With `partly`, a step stays where it is while any of it is inside the frame.
+  const reveal = (place, duration, partly) => {
     const { x, y, zoom } = flow.getViewport();
     const { clientWidth, clientHeight } = frame();
     const left = place.x * zoom + x;
     const top = place.y * zoom + y;
-    const seen =
-      left >= 0 &&
-      top >= (down ? FINGER : EDIT_H) && // «Editar» too
-      left + STEP_W * zoom <= clientWidth &&
-      top + (place.h + ROW_H) * zoom <= clientHeight;
+    const right = left + STEP_W * zoom;
+    const bottom = top + (place.h + ROW_H) * zoom;
+    const seen = partly
+      ? right > 0 && bottom > 0 && left < clientWidth && top < clientHeight
+      : left >= 0 &&
+        top >= (down ? FINGER : EDIT_H) && // «Editar» too
+        right <= clientWidth &&
+        bottom <= clientHeight;
     if (!seen) center(place, zoom, duration);
   };
   // A phone that is turned: the chosen step stays in sight. Only the width says it: the browser's
@@ -780,8 +784,9 @@ function MenuMapView({
     setStop(id);
     if (!node.matches(":focus-visible")) return; // a click: it is already in sight
     point.current("keyboard", id);
-    // Back from the editor (`FOCUS_MAP`): the map stays where the person left it.
-    if (node.dataset.back === undefined) reveal(places.get(id));
+    // Back from the editor (`FOCUS_MAP`): the map stays where the person left it, unless the
+    // step is out of view altogether.
+    reveal(places.get(id), undefined, node.dataset.back !== undefined);
   };
 
   const nodes = useMemo(() => {
