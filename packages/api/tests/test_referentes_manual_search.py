@@ -262,7 +262,8 @@ def _spend(
             usd_estimate=Decimal("0"),
             pricing_table_version=usage.PRICING_TABLE_VERSION,
             request_key=f"seed:{uuid4()}",
-            created_at=at or datetime.now(UTC) - timedelta(minutes=1),
+            # not «a minute ago»: right after local midnight that is yesterday, outside the cap
+            created_at=at or datetime.now(UTC),
         )
     )
 
