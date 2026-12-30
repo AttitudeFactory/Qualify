@@ -1,6 +1,7 @@
 // The part of the menu map that travels with the page (m-25434828): it downloads the drawing
-// on mount and shows the same notice for both failures, the download and the drawing. Under
-// `lg` the map is not offered yet: it says so once and downloads nothing.
+// on mount and shows the same notice for both failures, the download and the drawing. Only the
+// browser knows its width: it asks for the picture of a phone under `lg` (m-25434831), and draws
+// when that picture is here.
 import { createElement as h, useEffect, useRef, useState } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 
@@ -33,26 +34,27 @@ function Drawn({ failed, onReady, children }) {
   return h("div", { ref: box, tabIndex: -1, style: { height: "100%", outline: "none" } }, children);
 }
 
-export function MenuMap({ onFail, onReady, onNarrow, ...props }) {
+export function MenuMap({ onFail, onReady, onWidth, ...props }) {
   const [Canvas, setCanvas] = useState(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [wide, setWide] = useState(true);
+  const [phone, setPhone] = useState(null); // not measured yet
   const hadFailed = useRef(false);
 
   useEffect(() => {
     const media = window.matchMedia(WIDE);
-    const check = () => {
-      setWide(media.matches);
-      if (!media.matches) onNarrow?.();
-    };
+    const check = () => setPhone(!media.matches);
     check();
     media.addEventListener("change", check);
     return () => media.removeEventListener("change", check);
   }, []);
 
+  const drawn = props.picture?.direction === "TB";
   useEffect(() => {
-    if (!window.matchMedia(WIDE).matches) return undefined;
+    if (phone !== null && phone !== drawn) onWidth?.(phone);
+  }, [phone, drawn]);
+
+  useEffect(() => {
     let alive = true;
     (async () => {
       try {
@@ -68,21 +70,20 @@ export function MenuMap({ onFail, onReady, onNarrow, ...props }) {
     return () => {
       alive = false;
     };
-  }, [attempt, wide]);
+  }, [attempt]);
 
   const fail = () => {
     hadFailed.current = true;
     onFail?.();
   };
-  if (!wide) return null;
   if (failed) return h(Notice, { onFail: fail, onRetry: () => setAttempt((n) => n + 1) });
-  if (!Canvas) return h("p", { role: "status" }, "Abriendo tu mapa…");
+  if (!Canvas || phone !== drawn) return h("p", { role: "status" }, "Abriendo tu mapa…");
   return h(
     ErrorBoundary,
     {
       fallbackRender: ({ resetErrorBoundary }) =>
         h(Notice, { onFail: fail, onRetry: resetErrorBoundary }),
     },
-    h(Drawn, { failed: hadFailed, onReady }, h(Canvas, props)),
+    h(Drawn, { failed: hadFailed, onReady }, h(Canvas, { key: String(phone), ...props })),
   );
 }

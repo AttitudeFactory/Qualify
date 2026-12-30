@@ -735,7 +735,7 @@ def _confirm_order_block() -> rx.Component:
 
 def _order_card() -> rx.Component:
     """m-25027371 (UX §4 point 9): the order folds into a strip «Pedido · 3 productos ·
-    COP 45.000 · Pago por revisar»; one tap opens today's card inside, unchanged."""
+    $45.000 COP · Pago por revisar»; one tap opens today's card inside, unchanged."""
     return rx.cond(
         S.order.present,
         order_strip(S.order_strip_label, _order_card_body()),
@@ -772,7 +772,13 @@ def _order_card_body() -> rx.Component:
                     order.total_label != "",
                     rx.hstack(
                         rx.text(order.total_caption, size="2", weight="bold", flex="1"),
-                        rx.text(order.total_label, size="3", weight="bold", class_name="q-nums"),
+                        rx.text(
+                            order.total_label,
+                            size="3",
+                            weight="bold",
+                            class_name="q-nums",
+                            text_align="right",
+                        ),
                         width="100%",
                         align="baseline",
                     ),

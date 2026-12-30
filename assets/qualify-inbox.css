@@ -634,6 +634,10 @@
 .q-chat-order .AccordionTrigger {
   min-height: 44px;
 }
+/* A long order label must not squeeze the chevron. */
+.q-chat-order .AccordionChevron {
+  flex-shrink: 0;
+}
 .q-chat-order .AccordionContent > * {
   margin-top: 0.25rem;
 }

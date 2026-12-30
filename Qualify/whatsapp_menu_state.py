@@ -108,6 +108,7 @@ from .ui.steps import step_settle_script
 from .ui.steps_vm import DIR_NEXT, guard_step, step_direction
 from .upload_names import safe_upload_name
 from .whatsapp_form_provider import order_form_facts
+from .whatsapp_menu_edit_vm import EXIT_FIELDS, Connect, Disconnect, SetStart
 from .whatsapp_menu_map_state import FOCUS_MAP, MAP_FLOW, ORIGIN_LIST, MenuMapView
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_state import MenuProposing
@@ -335,8 +336,6 @@ _ANSWERS_UNDO_MS = 6000
 #: «Ajustes de chats › Formas de pago» (m-24955648; its own page since m-25027373).
 PAYMENTS_HREF = SETTINGS_PAYMENTS_ROUTE
 
-#: «Tu menú de bienvenida» (m-25142807): the preview's «Listo, ir a publicar» scrolls there.
-TOOLBAR_ELEMENT_ID = "whatsapp-menu-toolbar"
 
 #: `card_busy_action` while the card's version is being published (m-24955645): the only
 #: card action whose button shows its own spinner.
@@ -1221,6 +1220,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         if edited:
             self.dirty = True
             self.just_published = False
+            if self.map_said:
+                self.map_said = {}  # it spoke of the menu before this change
 
     def _note_orders(self, form: MenuForm, route: MenuRoute) -> None:
         notes = order_notes(
@@ -1373,6 +1374,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         self.selected_node = 0
         self.map_selected = self.map_editing = ""
         self.map_key += 1
+        # Another menu, or version: its own order, even with the same shape, and no old message.
+        self._map_shape, self._map_auto = None, ()
+        self.map_said = {}
         self._apply(form, edited=False)
         self._clear_undo()
         self.dirty = False
@@ -1852,7 +1856,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
 
     @rx.event
     def set_start_node(self, value: str) -> None:
-        self._apply(replace(self._form(), start_node=value))
+        on_map = self.map_shown and self.map_edits
+        if not on_map or self._edit_draft(SetStart(value)):
+            self._apply(replace(self._form(), start_node=value))
 
     @rx.event
     def set_fallback_node(self, value: str) -> None:
@@ -1926,12 +1932,27 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         self._apply(replace(self._form(), nodes=nodes))
         return self._undo_toast(STEP_REMOVED.format(name=name), removed_step=True)
 
+    def _lead(self, node_id: str, exit_id: str, value: str) -> bool:
+        """«Lleva a» and «Después» beside a map that connects steps: the same action, with its
+        message. False in the list by itself, or when the ids do not name them (a step or an
+        option with a repeated id): the caller, which knows the row, writes the field."""
+        if not (self.map_shown and self.map_edits):
+            return False
+        step_id = node_id.strip()
+        if [n.node_id.strip() for n in self.nodes].count(step_id) != 1:
+            return False
+        done = value in ("", NONE_VALUE)
+        action = Disconnect(step_id, exit_id) if done else Connect(step_id, exit_id, value.strip())
+        return self._edit_draft(action) is None
+
     @rx.event
     def set_node_field(self, field: str, value: str) -> None:
         index = self.selected_node
         if field not in _NODE_FIELDS or not isinstance(value, str):
             return
         if not 0 <= index < len(self.nodes):
+            return
+        if field in EXIT_FIELDS and self._lead(self.nodes[index].node_id, field, value):
             return
         form = self._form()
         nodes = list(form.nodes)
@@ -1993,6 +2014,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             return
         options = list(self.nodes[index].options)
         if not 0 <= option < len(options):
+            return
+        if field == "next" and self._lead(
+            self.nodes[index].node_id, options[option].option_id.strip(), value
+        ):
             return
         options[option] = replace(options[option], **{field: value})
         self._replace_options(options)
@@ -2162,8 +2187,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         return rx.redirect(CHAT_SETTINGS_ROUTE)
 
     @rx.event
-    def set_advanced(self, value: bool) -> rx.event.EventSpec | None:
-        """«Más opciones (avanzado)» ↔ «Volver a los 4 pasos»: same form, other view."""
+    def set_advanced(self, value: bool, phone: bool | None = None) -> rx.event.EventSpec | None:
+        """«Más opciones (avanzado)» ↔ «Volver a los 4 pasos»: same form, other view. The button
+        that opens it says the width: a phone starts in the list, not in a remembered map."""
         self._map_leaving_to = ""
         if not value:
             self._leave_advanced()
@@ -2172,8 +2198,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             if self._just_moved or self._flow_params().get("flujo"):  # else nothing undoes it
                 self._moved()
             self._log_map("advanced_open")
+            if phone is True:
+                self._map_remembered = False
             if self._map_remembered:
-                return self.open_map(ORIGIN_LIST)
+                return self.open_map(ORIGIN_LIST, phone)
         return None
 
     @rx.event

@@ -92,7 +92,7 @@ def test_an_unpriced_flow_order_has_no_total_in_its_summary_and_a_plain_ready_hi
     assert build_order_card(flow, now=NOW, zone=ZONE).ready_hint == READY_HINT_UNPRICED
     priced = read_order(_record({}))
     assert priced is not None
-    assert order_summary_label(priced) == "1 producto · USD 7"
+    assert order_summary_label(priced) == "1 producto · $7\u00a0USD"
     assert build_order_card(priced, now=NOW, zone=ZONE).ready_hint == READY_HINT_PRICED
 
 

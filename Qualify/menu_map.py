@@ -1,4 +1,5 @@
-"""The menu map, our only wrapper of React Flow (m-25434828, m-25434829, m-25434838).
+"""The menu map, our only wrapper of React Flow (m-25434828, m-25434829, m-25434838,
+m-25434835).
 
 The small `menu_map.jsx` travels with the page; `menu_map_canvas.jsx` (React Flow and the
 styles) is downloaded when the component is first mounted. The npm pin is in `rxconfig.py`,
@@ -31,6 +32,9 @@ class MenuMap(rx.Component):
     editing: rx.Var[str]  # the step open in the editor, or ""
     moves: rx.Var[dict[str, Any]]  # `map_moves`: where the steps were left, and the last answer
 
+    edits: rx.Var[bool]  # whether steps are connected here: `texts` made with `edits`
+    said: rx.Var[dict[str, Any]]  # `map_said`: what the last connection did
+
     # One message per finished action. Moving around, zooming and hovering send none.
     on_select: rx.EventHandler[passthrough_event_spec(str)]  # a step id
     on_edit: rx.EventHandler[passthrough_event_spec(str)]  # a step id, which is selected too
@@ -39,6 +43,12 @@ class MenuMap(rx.Component):
     on_move: rx.EventHandler[passthrough_event_spec(dict[str, Any], int, str)]
     #: «Ordenar automáticamente»: its number, counted with those of `on_move`, and `moves.menu`.
     on_tidy: rx.EventHandler[passthrough_event_spec(int, str)]
+    #: With `edits` (m-25434835), all ids: step, exit and the step it leads to; step and exit.
+    on_connect: rx.EventHandler[passthrough_event_spec(str, str, str)]
+    on_disconnect: rx.EventHandler[passthrough_event_spec(str, str)]
+    on_start: rx.EventHandler[passthrough_event_spec(str)]
+    on_undo: rx.EventHandler[passthrough_event_spec(int)]  # `said.serial`
     on_fail: rx.EventHandler[rx.event.no_args_event_spec]  # its notice is on screen
     on_ready: rx.EventHandler[rx.event.no_args_event_spec]  # drawn after a failure
-    on_narrow: rx.EventHandler[rx.event.no_args_event_spec]  # under `lg`: it is not drawn
+    #: Whether it is under `lg`, when `picture` is not the one of that width: it waits for it.
+    on_width: rx.EventHandler[passthrough_event_spec(bool)]
