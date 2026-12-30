@@ -30,6 +30,7 @@ from .test_menu_map_connect import (  # noqa: F401 — fixtures
     edit,
 )
 from .test_menu_map_moves import _overlaps, _run
+from .test_whatsapp_menu_editor import _demo_form
 from .test_whatsapp_menu_map import (  # noqa: F401 — fixtures
     _move,
     _seen,
@@ -374,6 +375,45 @@ def test_the_line_of_the_open_map_follows_the_draft(edit: WhatsAppMenuState) -> 
     assert edit.map_line[0].endswith("y lo marcado en rojo en «Entrada», debajo del mapa.")
     edit.map_width(True)  # a phone's map takes the whole screen
     assert edit.map_line[0].endswith("en «Entrada».")
+
+
+TWO_SUMMARIES = "Solo puede haber un paso «Resumen del pedido» por menú."
+
+
+def _two_summaries() -> MenuForm:
+    form = _demo_form()
+    summary = next(n for n in form.nodes if n.kind == KIND_ORDER_SUMMARY)
+    return replace(form, nodes=[*form.nodes, replace(summary, node_id="resumen_2")])
+
+
+def test_the_line_above_says_the_menu_error_when_nothing_is_marked() -> None:
+    checked = validate_form(_two_summaries()).form
+    assert checked.menu_errors == [TWO_SUMMARIES] and not checked.entry_errors
+    assert not any(n.has_issue for n in checked.nodes)
+    assert vm.save_line(checked) == TWO_SUMMARIES
+    assert vm.save_line(checked, below=False) == TWO_SUMMARIES
+    several = replace(checked, menu_errors=[TWO_SUMMARIES, "Otra cosa."])
+    assert vm.save_line(several) == f"{TWO_SUMMARIES} Otra cosa."
+
+
+def test_a_marked_step_or_entry_goes_before_the_menu_error() -> None:
+    # Set by hand: an unfinished step stops the schema before its menu rules.
+    form = _two_summaries()
+    one, _ = edit_form(form, AddStep(KIND_BUTTONS, "Botones"))
+    step = replace(validate_form(one).form, menu_errors=[TWO_SUMMARIES])
+    assert vm.save_line(step) == "Para guardar, completa «Botones»."
+    entry = validate_form(replace(form, start_node="no")).form
+    assert entry.entry_errors
+    assert vm.save_line(replace(entry, menu_errors=[TWO_SUMMARIES]), below=False) == (
+        "Para guardar, completa lo marcado en rojo en «Entrada»."
+    )
+
+
+def test_the_map_says_the_menu_error_and_the_list_stays(edit: WhatsAppMenuState) -> None:  # noqa: F811
+    edit._apply(_two_summaries())
+    assert edit.map_line == [TWO_SUMMARIES, "error"]
+    assert edit.menu_errors == [TWO_SUMMARIES]
+    assert edit.issues_text == "Hay 1 cosa por corregir antes de publicar."
 
 
 # -- the events ------------------------------------------------------------------------
