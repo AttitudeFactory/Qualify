@@ -583,6 +583,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25434909 | success | model=sonnet; design=none; escalated=no; the piece page no longer draws another piece or stays on its skeleton |
 | 2026-12-28 | programador | qualify-reflex | m-25026640 | partial | model=sonnet; design=none; escalated=no; «Probar esta parte» screen; tests written, not yet run |
 | 2026-12-28 | programador | qualify-dev-env | m-25419927 | success | model=sonnet; design=none; escalated=no; night pass holds one piece at a time, tests strengthened after review |
+| 2026-12-28 | programador | qualify-reflex, qualify-dev-env | m-25389196 | success | model=sonnet; design=none; escalated=no; read side of editing a made Clip: recipe to blocks and back; tests written, not run |
 | 2026-12-28 | programador | qualify-dev-env, qualify-copy-es | m-25389196 | partial | model=sonnet; design=none; escalated=no; rearrange ready for a screen; tests written, not run yet |
 | 2026-12-28 | programador | qualify-dev-env | m-25389196 | partial | model=sonnet; design=none; escalated=no; a part taken out by saving is neither charged nor finished; DB tests written, not run |
 | 2026-12-28 | lector | — | m-25435800 | success | model=haiku; design=none; escalated=no; map of every screen handler that reaches a guarded service, with its error path |
