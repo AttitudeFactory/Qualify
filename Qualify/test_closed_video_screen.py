@@ -19,6 +19,7 @@ from Qualify import creative_pages, planner_provider
 from Qualify import creative_provider as provider
 from Qualify import creative_vm as vm
 from Qualify.creative_state import CreativeState
+from Qualify.discard_dialog import DISCARD_FAILED_FINAL_TEXT, discard_done_text
 from Qualify.final_review_panel import choose_time_shown
 from Qualify.final_review_state import FinalReviewState
 from Qualify.final_review_vm import FinalPanelVM
@@ -223,3 +224,16 @@ def test_a_removed_part_leaves_no_gap_in_what_the_card_numbers() -> None:
     assert facts.approved_parts == (1,)
     assert facts.creating_parts == (2,)
     assert facts.unmade_parts == (3,)
+
+
+@pytest.mark.parametrize(
+    ("seconds", "said"),
+    [
+        (0, "Publicación descartada."),
+        (1, "Publicación descartada. Te devolvimos 1 segundo."),
+        (15, "Publicación descartada. Te devolvimos 15 segundos."),
+    ],
+)
+def test_after_a_discard_it_says_the_seconds_the_ledger_gave_back(seconds: int, said: str) -> None:
+    assert discard_done_text(seconds) == said
+    assert "segundos" not in DISCARD_FAILED_FINAL_TEXT  # it promises nothing either way

@@ -184,6 +184,7 @@ Sin migración: el estado vive en `creative_pipeline_steps.request['recovery']`.
 - **Mientras se pueda reintentar o recuperar,** solo vuelve lo de la parte que falló. Un video con todas sus partes hechas no se cierra.
 - **Una parte en camino con el proveedor** devuelve la suya al terminar, bien o mal. Una parte que el dueño quitó del video no cuenta, y lo cobrado por una parte o un avatar quitado en una versión anterior no se devuelve (`docs/contrato-editor-unico.md`).
 - **El gasto real** (`creative_usage_events`) no se toca: lo asume Qualify.
+- **Descartar un video cuyo final falló** devuelve lo mismo, aunque todavía se pudiera reintentar, en Clip y en video por partes, una sola vez y en la misma transacción del descarte; el orden entre el descarte y el cierre no cambia el saldo. No se puede descartar mientras haya un final en camino, así que no queda nada por devolver después. Un video cuyo final no falló se descarta como siempre. Si el descartado se restaura y se aprueba, se cobra entero otra vez, una sola vez.
 - **Sin esperas:** primero se evalúa sin candados y solo el que ya no puede completarse se bloquea; uno que otra transacción está escribiendo se salta y se retoma en la siguiente vuelta (la excepción es saldar una vista previa vencida, que sí espera). Cada vuelta mira hasta 20 videos por negocio, por turnos, y uno sin nada pendiente no se vuelve a mirar mientras no cambie.
 
 ### 3.6 Aviso por correo a la mañana

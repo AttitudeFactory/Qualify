@@ -96,12 +96,13 @@ async def _confirm(
     async def tenant(_self: object) -> UUID:
         return TENANT_ID
 
-    def new_path(**_kw: object) -> None:
+    def new_path(**_kw: object) -> int:
         calls.append("failed_final")
         if error == "changed":
             raise gallery_state.FailedFinalNotDiscardable(POST_ID)
         if error:
             raise RuntimeError(error)
+        return 15
 
     def reject(*_a: object, **_kw: object) -> None:
         calls.append("reject")
@@ -140,7 +141,10 @@ async def test_confirming_takes_the_path_of_the_card(
 ) -> None:
     calls, events = await _confirm(monkeypatch, failed_final=failed_final)
     assert calls == [path]
-    assert any("Publicación descartada." in e for e in events)
+    said = "Publicación descartada."
+    if failed_final:  # the seconds the discard answered with
+        said += " Te devolvimos 15 segundos."
+    assert any(said in e for e in events)
 
 
 async def test_a_refusal_says_it_changed_and_reads_the_gallery_again(

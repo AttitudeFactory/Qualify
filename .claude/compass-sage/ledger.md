@@ -650,3 +650,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | revisor | review-agent | m-25434836 | success | model=opus; design=none; escalated=no; three rounds: a yes counted twice or late, a notice pointing at nothing; the last one clean |
 | 2026-12-30 | ux-designer | qualify-ux | m-25434836 | success | model=opus; design=none; escalated=no; seven suggestions, six applied, one left to the owner |
 | 2026-12-30 | programador | — | m-25434836 | success | model=sonnet; design=none; escalated=no; the menu's own error on the map notice, three tests |
+| 2026-12-30 | programador | - | m-25434896 discarding a failed video gives back all its seconds | success | model=sonnet; design=none; escalated=no; a restored video by parts was never joined into a preview again, fixed here |

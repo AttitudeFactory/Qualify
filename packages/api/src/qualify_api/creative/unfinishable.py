@@ -242,7 +242,10 @@ def give_back_discarded(service: Any, tenant_id: UUID, record: Any) -> int:
     what the video shows, by this discard or before it (0 = none on record)."""
     if service._creations is None:
         return 0
-    if service.repository.parts_of(tenant_id=tenant_id, parent_id=record.id):
+    parts = service.repository.parts_of(tenant_id=tenant_id, parent_id=record.id)
+    if not any(service._video_charges(tenant_id, d.id) for d in (record, *parts)):
+        return 0  # nothing was ever charged for it
+    if parts:
         _give_back(service, tenant_id, charged_videos(service, tenant_id, record))
     return _seconds_back(tenant_id, charged_videos(service, tenant_id, record))
 
