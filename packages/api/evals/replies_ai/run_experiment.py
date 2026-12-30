@@ -32,8 +32,9 @@ SENTIMENT mode (m-24854495) — Haiku on the sentiment golden set
 
 Haiku's prompt is `--prompt-version` (default `atender4a.1-conf`, with confidence). The report
 (per-class P/R/F1, macro-F1, confusion, slices, calibration, cost, p50/p95 per batch of
-25, cache reads) goes to `--out-dir`, OUTSIDE the repo by default: it lists texts.
-The robertuito arm was removed with the local models (m-24854498).
+25, cache reads, 95 % intervals) goes to `--out-dir`, OUTSIDE the repo by default: it lists texts.
+The default set is labelled by CLAUDE, not by people: its scores measure agreement with a
+stronger Claude. The robertuito arm was removed with the local models (m-24854498).
 """
 
 from __future__ import annotations
@@ -301,14 +302,22 @@ def _score_review(sheet: Path, results_file: Path, golden: list[Any]) -> dict[st
     return evaluate_drafts(results).to_json()
 
 
+PUBLIC_CLAUDE_GOLDEN = HERE.parents[1] / "eval_data" / "sentiment_golden_v1.public.claude.jsonl"
 SENTIMENT_DIR = Path.home() / "qualify-eval-data" / "sentiment"
 #: A realistic client (docs/respuestas-comentarios-medicion.md §6): comments per month.
 COMMENTS_PER_MONTH = 300
 
 
 def _haiku_sentiment(
-    texts: list[str], api_key: str, prompt_version: str, batch_size: int = 25
+    texts: list[str],
+    api_key: str,
+    prompt_version: str,
+    batch_size: int = 25,
+    cap_usd: float = 0.25,
 ) -> dict[str, Any]:
+    """One call per batch, so a failed batch loses its own comments (counted, scored as
+    unanswered) and not the whole run: `test` is only run once per prompt version. No batch
+    starts once `cap_usd` is spent."""
     from qualify_api.evals.comment_sentiment import (  # noqa: PLC0415
         cache_report,
         latency_report,
@@ -320,8 +329,24 @@ def _haiku_sentiment(
     )
     from qualify_api.claude_tools import Attribution  # noqa: PLC0415
 
-    predictions = triager.triage(texts, attribution=Attribution.no_business("eval-triaje"))
-    stats = triager.last_stats
+    predictions: list[Any] = []
+    stats: list[Any] = []
+    latencies: list[float] = []
+    failed: list[dict[str, Any]] = []
+    for start in range(0, len(texts), batch_size):
+        batch = texts[start : start + batch_size]
+        if sum(s.cost_usd for s in stats) >= cap_usd:
+            failed.append({"from": start, "items": len(batch), "error": "cap"})
+            predictions.extend([None] * len(batch))
+            continue
+        try:
+            found = triager.triage(batch, attribution=Attribution.no_business("eval-triaje"))
+        except Exception as exc:  # noqa: BLE001 — recorded in the report by class name
+            failed.append({"from": start, "items": len(batch), "error": type(exc).__name__})
+            found = [None] * len(batch)
+        predictions.extend(found)
+        stats.extend(triager.last_stats)
+        latencies.extend(triager.last_latencies_s)
     cost = sum(s.cost_usd for s in stats)
     per_comment = cost / len(texts) if texts else 0.0
     return {
@@ -334,6 +359,13 @@ def _haiku_sentiment(
         },
         "labels": [p.sentiment.value if p else None for p in predictions],
         "confidence": [p.confidence if p else None for p in predictions],
+        "missing": {
+            "failed_batches": failed,
+            "items_without_answer": sum(1 for p in predictions if p is None),
+            "answers_without_confidence": sum(
+                1 for p in predictions if p is not None and p.confidence is None
+            ),
+        },
         "cost": {
             "usd": round(cost, 6),
             "usd_per_comment": round(per_comment, 8),
@@ -342,7 +374,7 @@ def _haiku_sentiment(
             "input_tokens": sum(s.input_tokens for s in stats),
             "output_tokens": sum(s.output_tokens for s in stats),
         },
-        "latency": latency_report(triager.last_latencies_s, triager.batch_size),
+        "latency": latency_report(latencies, triager.batch_size),
         "cache": cache_report(
             [s.cache_read_tokens for s in stats], [s.cache_creation_tokens for s in stats]
         ),
@@ -352,7 +384,9 @@ def _haiku_sentiment(
 def _sentiment_main(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     from qualify_api.evals.comment_sentiment import (  # noqa: PLC0415
         calibration,
+        confidence_cuts,
         decision,
+        intervals,
         parse_sentiment_golden,
         score,
         sliced_scores,
@@ -382,7 +416,11 @@ def _sentiment_main(args: argparse.Namespace, parser: argparse.ArgumentParser) -
     api_key = os.environ.get("QUALIFY_ANTHROPIC_API_KEY", "").strip()
     if not api_key:
         parser.error("QUALIFY_ANTHROPIC_API_KEY is not set (looked in --env-file too)")
-    runs = {"haiku": _haiku_sentiment(texts, api_key, args.prompt_version, args.batch_size)}
+    runs = {
+        "haiku": _haiku_sentiment(
+            texts, api_key, args.prompt_version, args.batch_size, args.cap_usd
+        )
+    }
 
     scored = [i for i, it in enumerate(chosen) if it.sentiment]
     gold = [chosen[i].sentiment or "" for i in scored]
@@ -396,6 +434,8 @@ def _sentiment_main(args: argparse.Namespace, parser: argparse.ArgumentParser) -
             entry["scores"] = score(gold, predicted).to_json()
             entry["slices"] = sliced_scores(sub_items, predicted)
             entry["calibration"] = calibration(gold, predicted, conf)
+            entry["confidence_cuts"] = confidence_cuts(gold, predicted, conf)
+            entry["intervals_95"] = intervals(gold, predicted)
         results[name] = entry
     payload["runs"] = results
     if scored:
@@ -437,12 +477,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--results", type=Path, help="the run JSON the sheet belongs to")
     sentiment = parser.add_argument_group("sentiment (m-24854495)")
     sentiment.add_argument("--sentiment", action="store_true", help="Haiku on the golden set")
-    sentiment.add_argument(
-        "--golden-sentiment", type=Path, default=SENTIMENT_DIR / "kit" / "golden.jsonl"
-    )
+    sentiment.add_argument("--golden-sentiment", type=Path, default=PUBLIC_CLAUDE_GOLDEN)
     sentiment.add_argument("--prompt-version", default="atender4a.1-conf")
     sentiment.add_argument("--smoke", type=int, default=0, help="first N items, any labels")
     sentiment.add_argument("--batch-size", type=int, default=25)
+    sentiment.add_argument("--cap-usd", type=float, default=0.25)
     sentiment.add_argument("--out-dir", type=Path, default=SENTIMENT_DIR / "results")
     args = parser.parse_args(argv)
 

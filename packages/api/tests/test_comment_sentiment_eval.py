@@ -1,4 +1,4 @@
-"""m-24854495: the sentiment golden set, its blind labelling kit and the Haiku-vs-robertuito
+"""m-24854495: the sentiment golden set, its blind labelling kit and the Haiku
 scorer — and the `atender4a.1-conf` triage prompt with confidence. Offline, no network."""
 
 from __future__ import annotations
@@ -237,7 +237,10 @@ def test_decision_needs_every_class_and_the_baseline() -> None:
     worse = cs.score(gold, ["neu"] * 30)
     assert cs.decision(perfect, worse)["switch"] is True
     assert cs.decision(worse, perfect)["switch"] is False
-    assert cs.decision(perfect, None)["switch"] is False  # no baseline, no switch
+    # robertuito is retired: without a baseline only the per-class bars decide.
+    alone = cs.decision(perfect, None)
+    assert alone["switch"] is True and alone["macro_f1_at_least_baseline"] is None
+    assert cs.decision(worse, None)["switch"] is False
 
 
 def test_slices_cover_sarcasm_emoji_country_and_origin() -> None:
@@ -288,16 +291,16 @@ def _items(n: int) -> list[cs.SentimentItem]:
 
 def test_plan_kit_overlap_is_shared_and_the_rest_is_split() -> None:
     items = _items(200)  # 300 items
-    plan = cs.plan_kit(items, ("raul", "yesika"), overlap=100, seed=1)
-    raul, yesika = (set(plan.assignments[n]) for n in ("raul", "yesika"))
-    assert len(plan.overlap) == 100 and set(plan.overlap) <= raul & yesika
-    assert raul & yesika == set(plan.overlap)
-    assert raul | yesika == {it.id for it in items}
-    assert len(raul) == len(yesika) == 200
+    plan = cs.plan_kit(items, ("etq_a", "etq_b"), overlap=100, seed=1)
+    etq_a, etq_b = (set(plan.assignments[n]) for n in ("etq_a", "etq_b"))
+    assert len(plan.overlap) == 100 and set(plan.overlap) <= etq_a & etq_b
+    assert etq_a & etq_b == set(plan.overlap)
+    assert etq_a | etq_b == {it.id for it in items}
+    assert len(etq_a) == len(etq_b) == 200
     # the overlap is not only public, easy items
     assert any(i.startswith("real-") for i in plan.overlap)
     with pytest.raises(ValueError, match="overlap must be"):
-        cs.plan_kit(items, ("raul", "yesika"), overlap=10, seed=1)
+        cs.plan_kit(items, ("etq_a", "etq_b"), overlap=10, seed=1)
 
 
 def test_sheet_is_blind_and_round_trips(tmp_path: Path) -> None:
@@ -331,10 +334,10 @@ def _row(ident: str, label: str, *, sarcasm: bool = False) -> cs.SheetRow:
 
 def test_merge_agreement_disagreement_and_adjudication() -> None:
     master = [_item(f"i{n}") for n in range(60)]
-    raul = {f"i{n}": _row(f"i{n}", ["pos", "neg", "neu"][n % 3]) for n in range(60)}
-    yesika = dict(raul)
-    yesika["i0"] = _row("i0", "neu", sarcasm=True)
-    result = cs.merge_labels(master, {"raul": raul, "yesika": yesika})
+    etq_a = {f"i{n}": _row(f"i{n}", ["pos", "neg", "neu"][n % 3]) for n in range(60)}
+    etq_b = dict(etq_a)
+    etq_b["i0"] = _row("i0", "neu", sarcasm=True)
+    result = cs.merge_labels(master, {"etq_a": etq_a, "etq_b": etq_b})
     by_id = {it.id: it for it in result.items}
     assert by_id["i0"].sentiment is None and by_id["i0"].sarcasm  # disagreement: empty
     assert by_id["i1"].sentiment == "neg"
@@ -342,7 +345,7 @@ def test_merge_agreement_disagreement_and_adjudication() -> None:
     assert len(result.disagreements) == 1
     support = result.to_json()["support_by_split"]
     assert support["test"]["neg"] == 20 and support["dev"]["neg"] == 0
-    decided = cs.merge_labels(master, {"raul": raul, "yesika": yesika}, {"i0": "POS"})
+    decided = cs.merge_labels(master, {"etq_a": etq_a, "etq_b": etq_b}, {"i0": "POS"})
     assert {it.id: it for it in decided.items}["i0"].sentiment == "pos"
 
 
@@ -391,12 +394,13 @@ def test_kit_refuses_to_write_real_comments_inside_the_repo() -> None:
 def test_kit_build_and_merge_end_to_end(tmp_path: Path) -> None:
     kit = _module("sentiment_kit")
     out = tmp_path / "kit"
-    assert kit.main(["build", "--public-only", "--dir", str(out)]) == 0
+    build = ["build", "--public-only", "--labelers", "etq_a,etq_b", "--dir", str(out)]
+    assert kit.main(build) == 0
     manifest = json.loads((out / "manifest.json").read_text())
     assert manifest["items"] == 408 and manifest["overlap"] == 100
-    assert manifest["sheets"]["raul"]["items"] == 100 + 154
+    assert manifest["sheets"]["etq_a"]["items"] == 100 + 154
     assert (out / "guia-etiquetado-sentimiento.md").exists()
-    for name in ("raul", "yesika"):
+    for name in ("etq_a", "etq_b"):
         sheet = out / f"etiquetado_{name}.csv"
         with sheet.open(encoding="utf-8-sig", newline="") as fh:
             rows = list(csv.reader(fh))
@@ -410,9 +414,9 @@ def test_kit_build_and_merge_end_to_end(tmp_path: Path) -> None:
             "--dir",
             str(out),
             "--sheet",
-            f"raul={out / 'etiquetado_raul.csv'}",
+            f"etq_a={out / 'etiquetado_etq_a.csv'}",
             "--sheet",
-            f"yesika={out / 'etiquetado_yesika.csv'}",
+            f"etq_b={out / 'etiquetado_etq_b.csv'}",
         ]
     )
     report = json.loads((out / "acuerdo.json").read_text())
@@ -471,3 +475,96 @@ def test_runner_sentiment_mode_scores_the_run_offline(
     assert report["decision"]["all_classes_reliable"] is True
     assert report["runs"]["haiku"]["scores"]["macro_f1"] == 1.0
     assert report["runs"]["haiku"]["slices"]["country:CO"]["n"] == 30
+
+
+# --- Claude annotators (founder decision 2026-12-29) -----------------------------------
+
+
+def test_adjudicator_is_named_and_does_not_touch_kappa() -> None:
+    master = [_item(f"i{n}") for n in range(60)]
+    a = {f"i{n}": _row(f"i{n}", ["pos", "neg", "neu"][n % 3]) for n in range(60)}
+    b = {**a, "i0": _row("i0", "neu")}
+    sheets = {"claude-a": a, "claude-b": b}
+    before = cs.merge_labels(master, sheets)
+    after = cs.merge_labels(master, sheets, {"i0": "NEU"}, adjudicator="claude-c")
+    by_id = {it.id: it for it in after.items}
+    assert by_id["i0"].labelers == {"claude-a": "pos", "claude-b": "neu", "claude-c": "neu"}
+    assert "claude-c" not in by_id["i1"].labelers
+    assert after.kappa == before.kappa
+
+
+def _publishable(kit: ModuleType, folder: Path, names: tuple[str, str]) -> list[str]:
+    public = cs.parse_sentiment_golden(kit.PUBLIC_SET.read_text().splitlines())
+    folder.mkdir()
+    rows = [
+        {**it.to_json(), "sentiment": "neu", "labelers": dict.fromkeys(names, "neu")}
+        for it in public
+    ]
+    (folder / "golden.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    (folder / "acuerdo.json").write_text(
+        json.dumps(
+            {"status": "passed", "kappa_sentiment": 0.9, "double_labeled": 408, "disagreements": 1}
+        )
+    )
+    return ["publish", "--dir", str(folder), "--out", str(folder / "out.jsonl")]
+
+
+def test_publish_writes_claude_labels_with_their_provenance(tmp_path: Path) -> None:
+    kit = _module("sentiment_kit")
+    args = _publishable(kit, tmp_path / "k", ("claude-a", "claude-b"))
+    assert kit.main([*args, "--note", "Hoy."]) == 0
+    text = (tmp_path / "k" / "out.jsonl").read_text()
+    assert "label_source: claude. NOT human" in text and "Hoy." in text
+    assert len(cs.parse_sentiment_golden(text.splitlines())) == 408
+
+
+def test_publish_refuses_people_and_foreign_comments(tmp_path: Path) -> None:
+    kit = _module("sentiment_kit")
+    with pytest.raises(SystemExit, match="must be Claude"):
+        kit.main(_publishable(kit, tmp_path / "people", ("claude-a", "ana")))
+    args = _publishable(kit, tmp_path / "real", ("claude-a", "claude-b"))
+    golden = tmp_path / "real" / "golden.jsonl"
+    extra = {"id": "real-1", "text": "x", "split": "dev", "sentiment": "neu"}
+    golden.write_text(golden.read_text() + json.dumps(extra) + "\n")
+    with pytest.raises(SystemExit, match="not exactly the public set"):
+        kit.main(args)
+
+
+def test_committed_claude_golden_is_the_public_set_fully_labelled() -> None:
+    kit = _module("sentiment_kit")
+    text = kit.CLAUDE_PUBLIC_SET.read_text()
+    labelled = cs.parse_sentiment_golden(text.splitlines())
+    public = cs.parse_sentiment_golden(kit.PUBLIC_SET.read_text().splitlines())
+    assert "label_source: claude" in text
+    assert [(i.id, i.text, i.split) for i in labelled] == [(i.id, i.text, i.split) for i in public]
+    assert all(i.sentiment and all(n.startswith("claude-") for n in i.labelers) for i in labelled)
+
+
+def test_wilson_and_intervals() -> None:
+    assert cs.wilson(0, 0) is None
+    low, high = cs.wilson(9, 10) or (0, 0)
+    assert low == pytest.approx(0.5958, abs=1e-3) and high == pytest.approx(0.9821, abs=1e-3)
+    gold = ["pos"] * 10 + ["neg"] * 10 + ["neu"] * 10
+    report = cs.intervals(gold, gold, draws=50)
+    assert report["macro_f1"] == [1.0, 1.0]
+    assert report["per_class"]["neg"]["recall"][1] == 1.0
+
+
+def test_confidence_cuts_show_the_complaints_a_minimum_would_hide() -> None:
+    rows = cs.confidence_cuts(["neg", "neg", "pos"], ["neg", "neg", "neu"], [0.9, 0.4, 0.5])
+    half = next(r for r in rows if r["min_confidence"] == 0.6)
+    assert half["kept"] == 1 and half["neg_found"] == 1 and half["neg_hidden"] == 1
+
+
+def test_a_failed_batch_is_counted_and_the_run_goes_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _module("run_experiment")
+    row = {"id": 1, "sentiment": "neg", "kind": "complaint", "needs_reply": True}
+    client = _Scripted(_response([], 0), _response([{**row, "confidence": 0.9}], 1500))
+    client.responses[0].content = []  # the model answered without calling the tool
+    monkeypatch.setattr("qualify_api.replies.triage.default_client", lambda _: client)
+    run = runner._haiku_sentiment(["a", "b"], "sk-test", "atender4a.1-conf", 1)
+    assert run["labels"] == [None, "neg"]
+    assert run["missing"]["items_without_answer"] == 1
+    assert run["missing"]["failed_batches"][0]["error"] == "ClaudeToolError"
+    capped = runner._haiku_sentiment(["a"], "sk-test", "atender4a.1-conf", 1, 0.0)
+    assert capped["missing"]["failed_batches"][0]["error"] == "cap"
