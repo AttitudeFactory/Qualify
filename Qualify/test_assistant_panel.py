@@ -276,10 +276,14 @@ def test_an_idle_page_starts_closed_unless_the_owner_opened_it() -> None:
 def test_revisar_publicacion_has_the_panel_only_while_editing_a_generated_piece() -> None:
     """§11.12-h: «Etiquetas para tu texto» beside the work, never elsewhere."""
     from Qualify import creative_pages as cp
+    from Qualify.clip_made_editor_view import editor_open
 
     shown = str(cp._assist_shown())
     for needle in ("edit_mode", "detail_loading", "is_own_media", "kind"):
         assert needle in shown
+    # m-25389196: never over «Editar video», which opens in this same page
+    closed = f"() => ({str(~editor_open())})"
+    assert shown.count(closed) == 1 and "pyOr(" not in shown.split(closed)[0]
     source = Path(cp.__file__).read_text(encoding="utf-8")
     assert "assistant=rx.cond(_assist_shown(), draft_assistant())" in source
     assert 'rx.cond(_assist_shown(), assistant_toggle(count="1"))' in source

@@ -28,10 +28,11 @@ from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on
 
 @dataclass(frozen=True)
 class MadeClipFacts:
-    """A draft as «Editar video» needs it. `revision` and `brief` come from the same read
-    of the draft. `video_params`: the asset params of its active version. `has_ai_parts`
-    counts the removed parts too. `parts`: by stretch key, `(part id, its kept video)` of
-    the files that are an AI part's; `sources`: the other files the generator made."""
+    """A draft as «Editar video» needs it. `brief` is the one the read of the draft that gave
+    `revision` named, fetched afterwards on its own. `video_params`: the asset params of its
+    active version. `has_ai_parts` counts the removed parts too. `parts`: by stretch key,
+    `(part id, its kept video)` of the files that are an AI part's; `sources`: the other
+    files the generator made."""
 
     status: str
     revision: int

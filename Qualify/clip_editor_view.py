@@ -427,22 +427,25 @@ def _text_tab() -> rx.Component:
     )
 
 
-def _brand_font() -> rx.Component:
+def _brand_font(path: rx.Var | None = None, css_url: rx.Var | None = None) -> rx.Component:
     """ED-13 B: the brand's typography for the preview's texts — its uploaded file as
     `@font-face` (built by Var concatenation: the CSS braces would read as Var
-    placeholders), else its family's Google Fonts stylesheet; nothing without one."""
+    placeholders), else its family's Google Fonts stylesheet; nothing without one.
+    `path` / `css_url`: another screen's; by default the editor's own."""
+    path = S.clip_brand_font_path if path is None else path
+    css_url = S.clip_text_font_css_url if css_url is None else css_url
     head = rx.Var.create(
         f'@font-face {{ font-family: "{clip_texts_vm.BRAND_FONT_FAMILY}"; src: url("'
     ).to(str)
     tail = rx.Var.create('"); font-display: swap; }').to(str)
     return rx.fragment(
         rx.cond(
-            S.clip_brand_font_path != "",
-            rx.el.style(head + BACKEND_BASE + S.clip_brand_font_path + tail),
+            path != "",
+            rx.el.style(head + BACKEND_BASE + path + tail),
         ),
         rx.cond(
-            S.clip_text_font_css_url != "",
-            rx.el.link(rel="stylesheet", href=S.clip_text_font_css_url),
+            css_url != "",
+            rx.el.link(rel="stylesheet", href=css_url),
         ),
     )
 
@@ -2142,7 +2145,7 @@ def _ai_trim(
             (ai_vm.MORE_LABEL, "end_more", trim["end_more_off"]),
             on_nudge,
         ),
-        rx.text(trim["free"], size="1", color=T.TEXT_MUTED),
+        rx.cond(trim["free"].bool(), rx.text(trim["free"], size="1", color=T.TEXT_MUTED)),
         rx.cond(trim["says"].bool(), callout(trim["says"], "warn")),
         spacing="2",
         width="100%",
