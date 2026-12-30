@@ -20,11 +20,14 @@ from . import whatsapp_menu_provider as provider
 from .menu_map_vm import LINE_NOTHING_LIVE, MENU_MAP_SWITCH
 from .test_whatsapp_menu_guided import MENU_ID, V1, V2, _detail, _state, _version
 from .whatsapp_menu_map_state import (
+    FOCUS_MAP,
     MAP_FAILED,
     ORDER_FAILED,
     ORIGIN_GUIDED,
     ORIGIN_LIST,
+    STEP_TITLE_ID,
     TIDIED,
+    TOOLBAR_ELEMENT_ID,
     UNTIDIED,
     UNTIDY_FAILED,
     UNTIDY_GONE,
@@ -127,7 +130,8 @@ def test_choosing_another_step_does_not_change_the_one_being_edited(
 def test_an_invented_id_does_nothing(state: WhatsAppMenuState, sent: Any) -> None:
     state.open_map(ORIGIN_LIST)
     before = state.map_selected, state.map_editing, state.selected_node
-    state.map_select(sent)
+    if sent != "":  # the background of the map: no step
+        state.map_select(sent)
     assert state.map_edit(sent) is None
     assert state.map_entry(sent) is None
     assert (state.map_selected, state.map_editing, state.selected_node) == before
@@ -158,7 +162,7 @@ def test_closed_it_computes_nothing_and_open_it_sends_only_what_changed(
     assert state.map_picture == {} and state.map_texts == {} and state.map_patch == {}
 
     monkeypatch.setattr(map_module, "map_draft", draft)
-    monkeypatch.setattr(map_module, "map_picture", lambda s: drawn.append(1) or picture(s))
+    monkeypatch.setattr(map_module, "map_picture", lambda *a: drawn.append(1) or picture(*a))
     state.open_map(ORIGIN_LIST)
     step = _ids(state)[0]
     state.map_edit(step)
@@ -362,6 +366,108 @@ def test_a_late_pass_does_not_undo_what_a_button_did(
         assert _at(state) == (2, False, False)
 
 
+@pytest.mark.parametrize("known", [MAP, EDITOR], ids=["landed", "not-landed"])
+def test_a_late_pass_does_not_close_the_step_opened_right_after_the_map(
+    state: WhatsAppMenuState,
+    address: dict[str, Any],
+    visit: Callable[..., None],
+    known: dict[str, Any],
+) -> None:
+    _go(address, STEP_4)
+    state.open_map(ORIGIN_LIST, True)
+    ids = _ids(state)
+    _go(address, MAP)
+    visit(state.flow_move)
+    state.restore_flow()
+    state.map_edit(ids[1])
+    _go(address, EDITOR)
+    state.map_close_step()  # «‹ Mapa»: the page goes back by itself
+    left = state.flow_move
+    _go(address, MAP)
+    visit(left)
+    state.restore_flow()  # that «atrás», its first pass
+    _go(address, known)  # tapped with the address at the map, or before the server knew
+    state.map_edit(ids[2])
+    _go(address, MAP)
+    for opening in (left, ""):
+        state.flow_ready = False
+        visit(opening)
+        state.restore_flow()
+        assert state.map_editing == ids[2] and state.flow_ready
+    # A real «atrás» from the new editor still closes it.
+    visit(state.flow_move)
+    state.restore_flow()
+    assert state.map_shown and not state.map_editing
+
+
+@pytest.mark.parametrize("passes", [1, 2])
+@pytest.mark.parametrize("over", ["", "formulario"], ids=["plain", "order-form"])
+def test_a_late_pass_does_not_reopen_the_step_just_closed(
+    state: WhatsAppMenuState,
+    address: dict[str, Any],
+    visit: Callable[..., None],
+    over: str,
+    passes: int,
+) -> None:
+    state.open_map(ORIGIN_LIST, True)
+    ids = _ids(state)
+    _go(address, MAP)
+    state.map_edit(ids[1])
+    _go(address, EDITOR)
+    if over:  # the order form, over the editor, then closed: its «atrás» comes back here
+        _go(address, {"flujo": over})
+        state.restore_flow()
+        _go(address, EDITOR)
+    state.map_close_step()
+    for _ in range(passes):
+        state.flow_ready = False
+        visit()
+        state.restore_flow()
+        assert state.map_shown and not state.map_editing and state.flow_ready
+    # «adelante», once the «atrás» has landed, reopens it.
+    _go(address, MAP)
+    visit(state.flow_move)
+    state.restore_flow()
+    _go(address, EDITOR)
+    visit()
+    state.restore_flow()
+    assert state.map_editing == ids[1]
+
+
+def test_another_step_opened_right_after_closing_one_stays(
+    state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None]
+) -> None:
+    state.open_map(ORIGIN_LIST, True)
+    ids = _ids(state)
+    _go(address, MAP)
+    visit(state.flow_move)
+    state.restore_flow()
+    state.map_edit(ids[1])
+    _go(address, EDITOR)
+    state.map_close_step()
+    state.map_edit(ids[2])  # before the «atrás» of the close has landed
+    for params in (MAP, EDITOR):
+        _go(address, params)
+        state.flow_ready = False
+        visit()
+        state.restore_flow()
+        assert state.map_editing == ids[2] and state.flow_ready
+
+
+@pytest.mark.parametrize("phone", [True, False, None])
+def test_more_options_on_a_narrow_window_shows_the_list(
+    state: WhatsAppMenuState, phone: bool | None
+) -> None:
+    state.open_map(ORIGIN_LIST, False)
+    state._leave_page()
+    state.set_advanced(False)
+    state.set_advanced(True, phone)
+    assert state.map_shown is (phone is not True)
+    state.set_advanced(False)
+    state.set_advanced(True)
+    assert state.map_shown is (phone is not True)  # forgotten, not only skipped
+
+
 def test_advanced_opened_before_the_map_has_gone_back_stays(
     state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None]
 ) -> None:
@@ -517,6 +623,72 @@ def test_the_logs_carry_the_business_and_no_words(
         "whatsapp_menu_map_step_open tenant=t-1",
     ]
     assert state._map_used
+
+
+# -- on a phone (m-25434831) -------------------------------------------------------------
+
+
+def _seen_step(state: WhatsAppMenuState) -> tuple[str, str, str]:
+    return state.map_selected, state.map_editing, state.map_panel
+
+
+def test_a_phone_opens_in_one_column_and_does_not_remember_the_map(
+    state: WhatsAppMenuState, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO, logger=map_module.__name__):
+        state.show_steps_as("map", True)
+    assert state.map_shown and state.map_picture["direction"] == "TB"
+    assert caplog.records[0].getMessage().endswith("origin=list device=phone")
+    state.leave_map(True)
+    state.set_advanced(False)
+    state.set_advanced(True)
+    assert not state.map_shown
+
+
+def test_turning_the_phone_keeps_the_draft_the_step_and_the_address(
+    state: WhatsAppMenuState,
+) -> None:
+    state.open_map(ORIGIN_LIST, False)
+    ids = _ids(state)
+    state.map_edit(ids[1])
+    state.set_map_panel("preview")
+    state.set_node_field("body", "Sin guardar")
+    form, opening = state._form(), state.flow_move
+    for phone in (True, False, True):
+        state.map_width(phone)
+        assert state.map_picture["direction"] == ("TB" if phone else "LR")
+        assert _seen_step(state) == (ids[1], ids[1], "step")
+        assert (state._form(), state.flow_move, state.dirty) == (form, opening, True)
+    assert state.map_texts[ids[1]]["text"] == "Sin guardar" and state.map_patch == {}
+    for sent in (None, "1", 1):
+        state.map_width(sent)
+    assert state.map_picture["direction"] == "TB"
+
+
+def test_the_background_takes_the_choice_off_and_back_to_the_map_keeps_it(
+    state: WhatsAppMenuState,
+) -> None:
+    state.open_map(ORIGIN_LIST, True)
+    ids = _ids(state)
+    state.map_select(ids[2])
+    state.map_select("")
+    assert state.map_selected == ""
+    opened = state.map_edit(ids[2])
+    assert STEP_TITLE_ID in str(opened)
+    assert state.map_step_name and _seen_step(state) == (ids[2], ids[2], "step")
+    assert state.map_close_step() is FOCUS_MAP
+    assert _seen_step(state) == (ids[2], "", "preview") and state.map_shown
+    assert state.map_close_step() is None and state.map_step_name == ""
+
+
+def test_on_a_phone_the_entries_and_publish_leave_the_map(state: WhatsAppMenuState) -> None:
+    state.open_map(ORIGIN_LIST, False)
+    entry = next(k for k in state.map_texts if k.startswith("entry:"))
+    assert not isinstance(state.map_entry(entry), list) and state.map_shown
+    state.map_width(True)
+    assert len(state.map_entry(entry)) == 2 and not state.map_shown and state.advanced_open
+    state.open_map(ORIGIN_LIST, True)
+    assert TOOLBAR_ELEMENT_ID in str(state.publish_from_map()[-1]) and not state.map_shown
 
 
 def test_without_a_menu_there_is_no_map(state: WhatsAppMenuState) -> None:

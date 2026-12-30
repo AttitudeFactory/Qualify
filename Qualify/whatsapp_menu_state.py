@@ -335,8 +335,6 @@ _ANSWERS_UNDO_MS = 6000
 #: «Ajustes de chats › Formas de pago» (m-24955648; its own page since m-25027373).
 PAYMENTS_HREF = SETTINGS_PAYMENTS_ROUTE
 
-#: «Tu menú de bienvenida» (m-25142807): the preview's «Listo, ir a publicar» scrolls there.
-TOOLBAR_ELEMENT_ID = "whatsapp-menu-toolbar"
 
 #: `card_busy_action` while the card's version is being published (m-24955645): the only
 #: card action whose button shows its own spinner.
@@ -2162,8 +2160,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         return rx.redirect(CHAT_SETTINGS_ROUTE)
 
     @rx.event
-    def set_advanced(self, value: bool) -> rx.event.EventSpec | None:
-        """«Más opciones (avanzado)» ↔ «Volver a los 4 pasos»: same form, other view."""
+    def set_advanced(self, value: bool, phone: bool | None = None) -> rx.event.EventSpec | None:
+        """«Más opciones (avanzado)» ↔ «Volver a los 4 pasos»: same form, other view. The button
+        that opens it says the width: a phone starts in the list, not in a remembered map."""
         self._map_leaving_to = ""
         if not value:
             self._leave_advanced()
@@ -2172,8 +2171,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             if self._just_moved or self._flow_params().get("flujo"):  # else nothing undoes it
                 self._moved()
             self._log_map("advanced_open")
+            if phone is True:
+                self._map_remembered = False
             if self._map_remembered:
-                return self.open_map(ORIGIN_LIST)
+                return self.open_map(ORIGIN_LIST, phone)
         return None
 
     @rx.event

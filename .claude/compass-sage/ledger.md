@@ -635,3 +635,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | revisor | review-agent | m-25418785 | success | model=opus; design=none; escalated=no; the widened price regex leaked the second of two prices; fixed and re-checked on a million strings |
 | 2026-12-30 | ux-designer | qualify-ux | m-25418785 | success | model=opus; design=none; escalated=no; amount and code split across lines at 360 px; used another session's test app by mistake for 2-3 minutes |
 | 2026-12-30 | reflex-ui-engineer | qualify-reflex, qualify-ux, qualify-copy-es | m-25389196 (PR 3) | success | model=opus; design=new screen; escalated=no; «Editar video» screen of a made Clip, button off; not seen in a browser yet |
+| 2026-12-30 | programador | qualify-reflex, qualify-dev-env | m-25434831 | partial | model=sonnet; design=none; escalated=no; merge, review fixes and UX changes; one caller of a changed handler was missed and the page did not build, because the page tests were not in the selection |
+| 2026-12-30 | revisor | review-agent | m-25434831 | success | model=opus; design=none; escalated=no; three rounds; found two races between «atrás» and a tap, but missed that the page did not build |
+| 2026-12-30 | ux-designer | qualify-ux | m-25434831 | success | model=opus; design=none; escalated=no; seven suggestions on the phone map, six applied |
