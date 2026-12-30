@@ -285,8 +285,9 @@ class HttpMediaClient:
         """The texts of the latest publications the account signs ALONE, newest first: one
         `GET /media`, one page, never a second call (m-25446178). `/media` holds only what
         the account itself published; one with an invited collaborator, accepted or not, is
-        left out. Meta omits an empty edge, so no `collaborators` means nobody was invited;
-        an edge in any other shape is not read as "alone"."""
+        left out. Meta omits an empty edge, so no `collaborators` is read as "alone", although
+        it lists only the collaborators who enabled tagging; an edge in any other shape is
+        not. Raises `MediaReadError` when Meta refuses the field: never asked without it."""
         payload = await self._get(
             f"/{ig_user_id}/media",
             {

@@ -15,6 +15,7 @@ from qualify_api.creative.tone_proposal import (
     NO_ANSWER,
     NOT_ENOUGH_TEXTS,
     OWNER_TEXT,
+    READ_FAILED,
     UNAVAILABLE,
     ToneAxisProposal,
     ToneProposal,
@@ -105,6 +106,7 @@ def test_discarding_moves_nothing(page: Any) -> None:
     [
         (ToneRefused(NOT_ENOUGH_TEXTS), OWNER_TEXT[NOT_ENOUGH_TEXTS], "info"),
         (ToneRefused(NO_ANSWER), OWNER_TEXT[NO_ANSWER], "info"),
+        (ToneRefused(READ_FAILED), OWNER_TEXT[READ_FAILED], "error"),
         (ToneRefused(UNAVAILABLE), OWNER_TEXT[UNAVAILABLE], "error"),
         (RuntimeError("database down"), OWNER_TEXT[UNAVAILABLE], "error"),
     ],

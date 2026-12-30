@@ -164,6 +164,8 @@ BUSY: Final = "busy"
 NO_ANSWER: Final = "no_answer"
 NO_ANSWER_LAST: Final = "no_answer_last"
 ACCOUNTS_CHANGED: Final = "accounts_changed"
+#: The live read of the account failed (`tone_texts`) and the stored texts are not enough.
+READ_FAILED: Final = "read_failed"
 UNAVAILABLE: Final = "unavailable"
 
 #: The proposals a business may ask for per day of the business (`tenants.timezone`). The
@@ -208,6 +210,10 @@ OWNER_TEXT: Final[Mapping[str, str]] = {
     ),
     ACCOUNTS_CHANGED: (
         "Tus cuentas cambiaron mientras leíamos. No cambiamos nada: pide la propuesta otra vez."
+    ),
+    READ_FAILED: (
+        "No pudimos leer tus publicaciones ahora. Tus controles siguen igual: inténtalo más "
+        "tarde o muévelos a tu gusto."
     ),
     UNAVAILABLE: (
         "No pudimos leer tus publicaciones ahora. Tus controles siguen igual: inténtalo de "
@@ -313,7 +319,7 @@ _LINK = re.compile(
     r"(?i:https?:|www\.)"
     r"|(?<!\w)[\w-]*[^\W_](?:"
     r"\.(?i:com|net|org|co|shop|store|ee|ly|io)(?!\w)"
-    r"|\.(?![A-Z][a-z])(?i:app|info|online|site|link|page|tienda|bio)(?!\w)"
+    r"|\.(?![A-Z][a-z])(?i:app|info|online|site|link|page|tienda|bio|uy)(?!\w)"
     r"|\.(?i:[a-z]{2,6})/\w"
     r")"
     r"|\b(?i:wa\.me|t\.me|m\.me)\b"
@@ -417,7 +423,8 @@ def usage_event_id(tenant_id: UUID, brand_id: UUID, ordinal: int) -> UUID:
 
 
 class ToneTexts(Protocol):
-    """Where the brand's own publications come from (`tone_texts.PostgresToneTexts`)."""
+    """Where the brand's own publications come from (`tone_texts.PostgresToneTexts`).
+    `captions` raises `ToneRefused` when it could not read them."""
 
     def accounts(self, tenant_id: UUID, brand_id: UUID) -> tuple[str, ...]: ...
 

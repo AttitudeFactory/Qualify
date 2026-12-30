@@ -1,23 +1,27 @@
 """The brand's OWN publications, for the tone proposal (`tone_proposal`, m-25446178).
 
-Only sources that can tell who signs a publication: a collaboration is never read, because
-two sign it and it does not say how this business writes. All in the business's own session
-(RLS) and narrowed to this brand's accounts, in this order (`usable_texts` keeps the first
-`MAX_TEXTS`):
+A collaboration is left out wherever the source marks it: two sign it, so it does not say how
+this business writes. Two exceptions, where one can still be read: a stored TikTok snapshot
+always says `isCollab: false` (its source does not tell), and Meta lists only the
+collaborators who enabled tagging. All in the business's own session (RLS) and narrowed to
+this brand's accounts, in this order (`usable_texts` keeps the first `MAX_TEXTS`):
 
 1. the last snapshot (`creator_profile_cache`) of the accounts connected now, only its own
    posts (`isOwner`, not `isCollab`);
 2. when that is not enough, the latest publications of each active Instagram connection,
    read live: one `GET /media` of Meta, one page, free, inside the hourly call budget the
-   inbox uses, without the ones that have a collaborator. The paid ScrapeCreators read is
-   NEVER made here;
+   inbox uses, without the ones Meta says have a collaborator. If Meta refuses that field
+   there is no second try without it. The paid ScrapeCreators read is NEVER made here;
 3. the snapshot of the other accounts the brand registered;
 4. what was published through Qualify (`publish_attempts`), which never sends Meta a
    collaborator. Last: Qualify may have drafted those texts, so they tell less.
 
 `monitored_media` (what Interacciones follows) is NOT read: it does not store whether a
 publication has a collaborator. An account that was disconnected keeps its claim and its
-snapshot until the purge, 29 days later: neither is read.
+snapshot until the purge, 29 days later: neither is read (unless it had changed its handle).
+
+A live read that failed, or had no calls left this hour, is not "too few posts": when the
+rest does not reach `MIN_TEXTS` either, `captions` raises `ToneRefused(READ_FAILED)`.
 
 `creator_profile_cache` serves nothing past its 7 days elsewhere because its week metrics
 would describe a week that is gone; what a business wrote does not expire like that, so the
@@ -40,7 +44,13 @@ from sqlalchemy import select
 from qualify_api.connections.fsm import ConnectionStatus
 from qualify_api.connections.models import SocialConnection
 from qualify_api.creative.models import SocialAccountClaim
-from qualify_api.creative.tone_proposal import MAX_TEXTS, MIN_TEXTS, usable_texts
+from qualify_api.creative.tone_proposal import (
+    MAX_TEXTS,
+    MIN_TEXTS,
+    READ_FAILED,
+    ToneRefused,
+    usable_texts,
+)
 from qualify_api.publishing.models import PublishAttempt
 from qualify_api.referentes.models import CreatorProfileCache
 
@@ -57,6 +67,10 @@ _ROWS: Final = MAX_TEXTS * 3
 
 #: (tenant, connection, ig user id, now) → captions, newest first.
 LiveReader = Callable[[UUID, UUID, str, datetime], Sequence[str]]
+
+
+class LiveBudgetExhausted(RuntimeError):  # noqa: N818 — an expected outcome, not a fault
+    """The connection has no calls left this hour for this read."""
 
 
 @dataclass(frozen=True)
@@ -82,7 +96,7 @@ def read_live(
             budget = LedgerBudget(reserve=LIVE_RESERVE)
             ids = {"tenant_id": tenant_id, "connection_id": connection_id, "now": now}
             if budget.remaining(**ids) <= 0:
-                return []
+                raise LiveBudgetExhausted
             client = await production_reader(tenant_id, connection_id)
             budget.spend(**ids)  # one page is one call
         return await client.latest_solo_captions(
@@ -119,23 +133,34 @@ class PostgresToneTexts:
                 session, tenant_id, [c for c in claims if c not in active], now
             )
             published = self._published(session, tenant_id, linked)
+        failed = False
         if len(usable_texts(found)) < MIN_TEXTS:
             for account in linked:
                 if account.active:
-                    found += self._live(tenant_id, account, now)
-        return [*found, *others, *published]
+                    read = self._live(tenant_id, account, now)
+                    failed = failed or read is None
+                    found += read or ()
+        captions = [*found, *others, *published]
+        if failed and len(usable_texts(captions)) < MIN_TEXTS:
+            raise ToneRefused(READ_FAILED, "the live read failed and the rest is not enough")
+        return captions
 
-    def _live(self, tenant_id: UUID, account: _Account, now: datetime) -> Sequence[str]:
+    def _live(self, tenant_id: UUID, account: _Account, now: datetime) -> Sequence[str] | None:
+        """None when the read failed: the account may well have publications."""
         try:
             return self.live(tenant_id, account.id, account.external_id, now)
-        except Exception as exc:  # noqa: BLE001 — a source that fails is an empty one
+        except Exception as exc:  # noqa: BLE001 — the other sources may be enough
+            # the status and Meta's code only: never the message, the body or the token
             logger.warning(
-                "tone texts: live read failed tenant=%s connection=%s: %s",
+                "tone texts: live read failed tenant=%s connection=%s: %s http_status=%s "
+                "platform_code=%s",
                 tenant_id,
                 account.id,
                 type(exc).__name__,
+                getattr(exc, "http_status", None),
+                getattr(exc, "platform_code", None),
             )
-            return []
+            return None
 
     @staticmethod
     def _claims(session: Any, tenant_id: UUID, brand_id: UUID) -> list[tuple[str, str]]:

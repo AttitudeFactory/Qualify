@@ -19,6 +19,7 @@ import reflex as rx
 from qualify_api.creative.tone_proposal import (
     DAILY_PROPOSALS,
     OWNER_TEXT,
+    READ_FAILED,
     UNAVAILABLE,
     ToneProposal,
     ToneProposalService,
@@ -47,7 +48,7 @@ ASK_HELP = (
     f"{DAILY_PROPOSALS} veces al día."
 )
 WORKING_TEXT = (
-    "Leyendo tus publicaciones. Puede tardar hasta un minuto. Deja esta sección abierta para "
+    "Leyendo tus publicaciones. Suele tardar unos segundos. Deja esta sección abierta para "
     "ver la propuesta."
 )
 READY_TEXT = "Lista la propuesta. Léela y decide si la usas."
@@ -131,7 +132,7 @@ class ToneProposalState(rx.State):
         except ToneRefused as refused:
             logger.info("tone proposal refused: code=%s %s", refused.code, refused)
             note = refused.owner_message
-            tone = "error" if refused.code == UNAVAILABLE else "info"
+            tone = "error" if refused.code in (UNAVAILABLE, READ_FAILED) else "info"
         except Exception:  # noqa: BLE001 — the controls stay as they are, and the owner knows
             logger.exception("tone proposal failed")
             note, tone = OWNER_TEXT[UNAVAILABLE], "error"

@@ -178,6 +178,8 @@ def test_an_axis_without_valid_evidence_is_left_out_and_the_others_stay(broken: 
         "todo está en tienda.minegocio.shop",
         "entra a minegocio.la/menu ya",
         "minegocio.online te espera",
+        "reserva en minegocio.uy hoy",
+        "todo en minegocio.com.uy ya",
         "nos vemos en la carrera séptima",
         "Avenida Las Delicias, frente al parque",
     ],
@@ -198,6 +200,7 @@ def test_a_fragment_with_a_price_an_address_or_a_link_is_not_shown(fragment: str
         "Abrimos temprano.Ven por la tuya",
         "Está rico.la mesa te espera",
         "Todo listo.Online también atendemos",
+        "Qué frío hace.Uy, un café",
         "• Café recién colado y pan",
     ],
 )

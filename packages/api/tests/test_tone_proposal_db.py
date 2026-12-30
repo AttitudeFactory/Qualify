@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
@@ -20,10 +21,13 @@ from qualify_api.creative import tone_proposal as tp
 from qualify_api.creative.models import SocialAccountClaim
 from qualify_api.creative.tone_texts import SNAPSHOT_MAX_AGE, PostgresToneTexts
 from qualify_api.inbox.models import MonitoredMedia
+from qualify_api.inbox.repository import PostgresInboxRepository
+from qualify_api.planner import permalinks
 from qualify_api.publishing.models import PublishAttempt
 from qualify_api.referentes.models import CreatorProfileCache
 from qualify_api.tenancy.models import Brand, Tenant, User
 
+from .test_inbox_media_client import TOKEN, _client
 from .test_tone_proposal import _Claude, _Texts
 
 pytestmark = pytest.mark.db
@@ -188,13 +192,68 @@ def test_few_stored_texts_are_completed_live_only_from_an_active_connection() ->
     _publish(tenant, _connection(tenant, brand, user), OWN[0])
     live = _Live(*OWN)
     assert len(tp.usable_texts(_read(tenant, brand, live))) == 3 and live.asked == 1
-    assert _read(tenant, brand, _Live(fails=True)) == [OWN[0]]  # a source down is an empty one
+    with pytest.raises(tp.ToneRefused) as refused:  # a source down is not "too few posts"
+        _read(tenant, brand, _Live(fails=True))
+    assert refused.value.code == tp.READ_FAILED
+    _snapshot(tenant, brand, *OWN, fetched_at=datetime.now(UTC))  # the rest is enough
+    assert len(tp.usable_texts(_read(tenant, brand, _Live(fails=True)))) == 3
 
     for status in ("degraded", "revoked"):
         tenant, brand, user = _business()
         _connection(tenant, brand, user, status=status)
         live = _Live(*OWN)
         assert _read(tenant, brand, live) == [] and live.asked == 0
+
+
+def _entries(*captions: str) -> dict[str, Any]:
+    at = "2026-12-01T12:00:00+0000"
+    return {"data": [{"id": str(n), "timestamp": at, "caption": c} for n, c in enumerate(captions)]}
+
+
+REFUSED = {"error": {"message": f"leaking {TOKEN}", "code": 100}}
+
+
+@pytest.mark.parametrize(
+    ("answer", "used", "code", "asked", "logged"),
+    [
+        ((400, REFUSED), 0, tp.READ_FAILED, 1, "MediaReadError http_status=400 platform_code=100"),
+        ((200, _entries(*OWN)), 100, tp.READ_FAILED, 0, "LiveBudgetExhausted"),
+        ((200, _entries(OWN[0])), 0, tp.NOT_ENOUGH_TEXTS, 1, ""),
+    ],
+    ids=["meta refuses the field", "no calls left this hour", "too few posts"],
+)
+def test_a_failed_read_is_not_too_few_posts(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    answer: tuple[int, dict[str, Any]],
+    used: int,
+    code: str,
+    asked: int,
+    logged: str,
+) -> None:
+    calls: list[str] = []
+
+    def meta(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.params["fields"])
+        return httpx.Response(answer[0], json=answer[1])
+
+    async def reader(*_ids: UUID) -> Any:
+        return _client(meta)
+
+    monkeypatch.setattr(permalinks, "production_reader", reader)
+    tenant, brand, user = _business()
+    connection = _connection(tenant, brand, user)
+    for _ in range(used):
+        PostgresInboxRepository().record_call(
+            tenant_id=tenant, connection_id=connection, called_at=datetime.now(UTC)
+        )
+    claude = _Claude()
+    service = _service(claude, PostgresToneTexts())
+    assert _code(service, tenant, brand) == code
+    # one try, always with the field, and nothing paid
+    assert len(calls) == asked and all("collaborators" in fields for fields in calls)
+    assert claude.calls == []
+    assert TOKEN not in caplog.text and (logged in caplog.text if logged else not caplog.text)
 
 
 def test_what_cannot_tell_a_collaboration_is_not_read() -> None:
@@ -261,9 +320,9 @@ def test_a_new_connection_changes_the_accounts() -> None:
     assert PostgresToneTexts().accounts(tenant, brand) != before == ()
 
 
-def _service(claude: _Claude) -> tp.ToneProposalService:
+def _service(claude: _Claude, texts: tp.ToneTexts | None = None) -> tp.ToneProposalService:
     return tp.ToneProposalService(
-        texts=_Texts(),
+        texts=texts or _Texts(),
         runs=tp.PostgresToneRuns(),
         ledger=tp.postgres_ledger(),
         client_factory=lambda _key: claude,
