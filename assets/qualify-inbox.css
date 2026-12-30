@@ -194,13 +194,30 @@
   0%, 100% { box-shadow: inset 0 0 0 1px var(--q-control-edge); }
   50% { box-shadow: inset 0 0 0 2px var(--accent-8), 0 0 0 6px var(--accent-a4); }
 }
-/* Day separators between messages (both channels). */
+/* Day separators between messages (both channels). The date stays at the top of the messages
+   while its day is read (`chat_thread.thread_entry` makes each separator a child of the
+   thread's column; the negative margin keeps its first message as close as inside an entry).
+   The row is as wide as the thread: a tap goes through it to the bubble under it. */
+.q-chat-scroll .q-chat-day {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-bottom: calc(-1 * var(--space-1));
+  pointer-events: none;
+}
+/* A later day lands on the earlier one, still stuck under it: every pill is as wide as the
+   longest date («28 may 2025») and solid, so nothing of the other shows. The shadow sets it
+   apart from a message bubble. */
 .q-conv-day {
+  min-width: 6.5rem;
   padding: 0.15rem 0.6rem;
   border-radius: 9999px;
+  text-align: center;
   color: var(--gray-11);
-  background: var(--q-control-fill);
-  box-shadow: inset 0 0 0 1px var(--q-control-edge);
+  background:
+    linear-gradient(var(--q-control-fill), var(--q-control-fill)),
+    var(--color-panel-solid);
+  box-shadow: inset 0 0 0 1px var(--q-control-edge), var(--q-elev-island);
   font-variant-numeric: tabular-nums;
 }
 .q-conv-seen {
