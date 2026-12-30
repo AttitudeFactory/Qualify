@@ -1,0 +1,563 @@
+"""m-25434965: «¿Qué quieres cambiar?» by the map, without a browser and with a made-up answer of
+the AI: when it is sent, what reaches the draft, one «Deshacer», and who wrote each version."""
+
+# ruff: noqa: F811 — the fixtures are imported by name
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from qualify_api.claude_tools import Attribution
+from qualify_api.menu_proposals import (
+    MENU_MAP_AI_SWITCH,
+    EditLimitReached,
+    MenuAiOff,
+)
+from qualify_api.whatsapp.menus import MemoryMenuRepository
+from qualify_api.whatsapp.menus.edit import AiSource, Refusal
+from qualify_api.whatsapp.menus.edit_ai import PROMPT_VERSION, TOOL_NAME, MenuEdit, Why, edit_menu
+from qualify_api.whatsapp.menus.import_ai import ImportUnavailable
+from qualify_api.whatsapp.menus.schema import MenuDefinition
+
+from . import whatsapp_menu_ask_state as ask_state
+from . import whatsapp_menu_ask_vm as vm
+from . import whatsapp_menu_provider as provider
+from .menu_map_vm import MENU_MAP_SWITCH
+from .test_menu_map_connect import _every_kind
+from .test_whatsapp_menu_editor import _demo_form
+from .test_whatsapp_menu_guided import _Proxy
+from .test_whatsapp_menu_map import (  # noqa: F401 — fixtures
+    _seen,
+    address,
+    state,
+    store,
+)
+from .whatsapp_menu_edit_vm import REFUSED
+from .whatsapp_menu_map_state import ORIGIN_LIST
+from .whatsapp_menu_route import LOOSE_PUBLISHED
+from .whatsapp_menu_state import WhatsAppMenuState
+from .whatsapp_menu_vm import MenuForm, form_to_payload
+
+MODEL = "claude-sonnet-5-6"
+SOURCE = AiSource(MODEL, PROMPT_VERSION)
+WORDS = "Agrega Domicilios a las opciones del horario"
+FIELDS = ("step", "exit", "to", "kind", "name", "text")
+
+
+def _do(do: str, **fields: str) -> dict[str, str]:
+    return {"do": do, **dict.fromkeys(FIELDS, ""), **fields}
+
+
+DELIVERY = (
+    _do("add_step", step="nuevo_1", kind="text", name="Domicilios", text="Vale [precio]."),
+    _do("connect", step="info", exit="ubicacion", to="nuevo_1"),
+)
+DROP = (_do("remove_step", step="ubicacion"),)
+TEXT = (_do("set_text", step="horario", text="Abrimos de martes a domingo."),)
+
+
+def _answer(*actions: dict[str, str], outcome: str = "done") -> dict[str, Any]:
+    return {"outcome": outcome, "actions": list(actions), "summary": "Cambié el menú."}
+
+
+def _edited(words: str, draft: Any, answer: dict[str, Any], taken: Any = ()) -> MenuEdit:
+    use = SimpleNamespace(type="tool_use", name=TOOL_NAME, input=answer)
+    usage = SimpleNamespace(input_tokens=3_000, output_tokens=300, cache_read_input_tokens=0)
+    said = SimpleNamespace(model=MODEL, stop_reason="tool_use", usage=usage, content=[use])
+    client = SimpleNamespace(messages=SimpleNamespace(create=lambda **_: said))
+    who = Attribution.no_business("test")
+    return edit_menu(words, draft, attribution=who, taken=taken, client_factory=lambda _key: client)
+
+
+class Ai:
+    """`edit_menu_today`: `answer` is the next one, or what it raises."""
+
+    def __init__(self) -> None:
+        self.answer: Any = _answer(*DELIVERY)
+        self.calls: list[dict[str, Any]] = []
+        self.meanwhile: Callable[[], object] = lambda: None
+
+    def __call__(self, request: str, **kw: Any) -> MenuEdit:
+        self.calls.append({"request": request, **kw})
+        self.meanwhile()
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return _edited(request, kw["draft"], self.answer, kw["taken"])
+
+
+@pytest.fixture(autouse=True)
+def ai(monkeypatch: pytest.MonkeyPatch) -> Ai:
+    monkeypatch.setenv(MENU_MAP_SWITCH, "edit")
+    monkeypatch.setenv(MENU_MAP_AI_SWITCH, "on")
+    monkeypatch.setenv("QUALIFY_ANTHROPIC_API_KEY", "test-key")
+    fake = Ai()
+    monkeypatch.setattr(provider, "edit_menu_today", fake)
+    return fake
+
+
+@pytest.fixture
+def open_map(
+    state: WhatsAppMenuState,
+    store: MemoryMenuRepository,
+    monkeypatch: pytest.MonkeyPatch,
+) -> WhatsAppMenuState:
+    monkeypatch.setenv(MENU_MAP_SWITCH, "edit")  # `address` set it to view
+    state._refresh_map(state._route(state._form()))
+    return state
+
+
+def _ask(state: WhatsAppMenuState, words: str = WORDS) -> list[Any]:
+    state.set_ask_text(words)
+
+    async def run() -> list[Any]:
+        return [e async for e in WhatsAppMenuState.ask_change.fn(_Proxy(state))]
+
+    return asyncio.run(run())
+
+
+def _reply(state: WhatsAppMenuState, yes: Any, turn: int | None = None) -> Any:
+    turn = state.ask_answer.turn if turn is None else turn
+    return asyncio.run(WhatsAppMenuState.answer_ask.fn(state, turn, yes))
+
+
+def _marks(state: WhatsAppMenuState) -> dict[str, str]:
+    return {k: text["mark"] for k, text in _seen(state).items() if text.get("mark")}
+
+
+def _publish(store: MemoryMenuRepository, state: WhatsAppMenuState) -> None:
+    tenant, menu = UUID(state._scope["tenant_id"]), UUID(state.menu.menu_id)
+    version = store.save_version(
+        tenant_id=tenant,
+        menu_id=menu,
+        definition=MenuDefinition.model_validate(state._valid_payload),
+        expected_latest=None,
+    )
+    store.publish_version(tenant_id=tenant, menu_id=menu, version_id=version.id, user_id=None)
+
+
+# -- the form ------------------------------------------------------------------------------
+
+EDITS = [
+    DELIVERY,
+    DROP,
+    TEXT,
+    (_do("set_welcome", text="Hola, vecino."), _do("start", step="info")),
+    (_do("set_label", step="inicio", exit="info", text="Dónde estamos"),),
+    (_do("remove_option", step="info", exit="volver"),),
+    (_do("remove_option", step="info", exit="volver"), _do("remove_step", step="horario")),
+    (
+        _do("add_step", step="n1", kind="list", name="Zonas", text="Elige tu zona."),
+        _do("add_step", step="n2", kind="handoff", name="Persona", text="Ya te escribimos."),
+        _do("add_option", step="n1", to="n2", text="Laureles"),
+        _do("connect", step="info", exit="ubicacion", to="n1"),
+    ),
+]
+
+
+@pytest.mark.parametrize("actions", EDITS)
+def test_the_form_holds_exactly_the_draft_and_the_rest_is_untouched(actions: Any) -> None:
+    form = _demo_form()
+    edit = _edited("cambia", form_to_payload(form), _answer(*actions))
+    assert edit.ok, edit.why
+    after = vm.asked_form(form, edit)
+    assert after is not None and vm._bare(form_to_payload(after)) == vm._bare(edit.draft)
+    kept = {id(n) for n in after.nodes}
+    touched = {*edit.changed, *edit.removed}
+    assert all(id(n) in kept for n in form.nodes if n.node_id not in touched)
+    assert after.keywords is form.keywords
+    assert all(r.word and r.text for r in vm.rows(form, after, edit))
+
+
+def test_what_is_typed_and_not_valid_stays_as_it_was() -> None:
+    form = _every_kind()
+    nodes = [replace(n, body="") if n.node_id == "q" else n for n in form.nodes]
+    form = replace(form, nodes=[*nodes, form.nodes[0]])  # an empty text and a repeated step
+    edit = _edited("x", form_to_payload(form), _answer(_do("set_text", step="b", text="Hoy.")))
+    if edit.ok:
+        after = vm.asked_form(form, edit)
+        assert after and len(after.nodes) == len(form.nodes) and after.nodes[-1] is form.nodes[0]
+    else:
+        assert edit.why is Why.BREAKS_MENU
+
+
+def test_a_draft_that_the_form_cannot_hold_changes_nothing() -> None:
+    form = _demo_form()
+    edit = _edited("x", form_to_payload(form), _answer(*TEXT))
+    assert vm.asked_form(form, replace(edit, changed=())) is None
+
+
+def test_every_answer_has_words() -> None:
+    assert set(REFUSED) >= set(Refusal) and set(vm.WHY) == set(Why)
+    for why in Why:
+        for refusal in (None, *Refusal) if why is Why.NOT_APPLIED else (None,):
+            text = vm.why_text(MenuEdit({}, why, refusal))
+            assert text.endswith(".") and "IA" not in text
+
+
+# -- asking --------------------------------------------------------------------------------
+
+
+def test_the_change_is_one_change_of_undo_with_its_marks_and_list(
+    open_map: WhatsAppMenuState, ai: Ai, caplog: pytest.LogCaptureFixture
+) -> None:
+    state = open_map
+    before = state._form()
+    caplog.set_level(logging.INFO)
+    _ask(state)
+    (call,) = ai.calls
+    assert call["request"] == WORDS and set(call["taken"]) >= {n.node_id for n in before.nodes}
+    new = state.nodes[-1].node_id
+    assert _marks(state) == {"info": vm.CHANGED, new: vm.NEW}
+    answer = state.ask_answer
+    assert (answer.state, answer.text, answer.summary) == ("done", vm.DONE, "Cambié el menú.")
+    assert [(r.word, r.text) for r in answer.rows] == [
+        (vm.CHANGED, "«Horario y ubicación»"),
+        (vm.NEW, "«Domicilios»"),
+        ("Falta un dato", "[precio], en «Domicilios»"),
+    ]
+    assert state.dirty and state.can_undo_ask and state.ask_text == "" and not state.ask_busy
+    assert len(state._undo_stack) == 1 and state._ai_source == SOURCE
+    assert state.map_selected == new
+    state.undo_ask()
+    assert state._form() == before and not state._undo_stack
+    assert state._ai_source is None and not _marks(state)
+    assert state.ask_answer == vm.said(vm.UNDONE, "undone") and state.ask_text == WORDS
+    lines = [r.getMessage() for r in caplog.records if "menu_map_ai_edit" in r.getMessage()]
+    assert [line.split(" ", 2)[2] for line in lines] == [
+        "actions=2 undone=false",
+        "actions=2 undone=true",
+    ]
+    assert WORDS not in caplog.text and "Domicilios" not in caplog.text
+
+
+def test_the_other_undo_returns_the_same_and_keeps_what_is_written_since(
+    open_map: WhatsAppMenuState,
+) -> None:
+    state = open_map
+    _ask(state)
+    state.set_ask_text("Otra cosa")
+    state.undo_change()
+    assert state._ai_source is None and state.ask_text == "Otra cosa"
+    assert state.ask_answer == vm.NO_ANSWER and not _marks(state)
+
+
+def test_who_wrote_it_follows_each_draft_of_the_history(
+    open_map: WhatsAppMenuState, ai: Ai, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = open_map
+    first = AiSource("model-1", "v1")
+    monkeypatch.setattr(MenuEdit, "source", property(lambda e: first))
+    _ask(state)
+    state.set_welcome("A mano")
+    ai.answer = _answer(*TEXT)
+    second = AiSource("model-2", "v2")
+    monkeypatch.setattr(MenuEdit, "source", property(lambda e: second))
+    _ask(state)
+    assert state._ai_source == second
+    state.undo_change()
+    assert state._ai_source == first
+    state.undo_change()  # the one made by hand
+    assert state._ai_source == first
+    state.undo_change()
+    assert state._ai_source is None
+
+
+def test_a_change_by_hand_keeps_the_list_and_takes_off_what_is_done(
+    open_map: WhatsAppMenuState,
+) -> None:
+    state = open_map
+    _ask(state)
+    state.selected_node = len(state.nodes) - 1
+    state.set_node_field("body", "Vale $5.000.")
+    assert "Falta un dato" not in [r.word for r in state.ask_answer.rows]
+    assert vm.NEW in [r.word for r in state.ask_answer.rows]
+    assert not state.can_undo_ask and _marks(state)
+    state.undo_change()
+    assert state.can_undo_ask
+
+
+def _save(state: WhatsAppMenuState) -> None:
+    async def run() -> None:
+        proxy = _Proxy(state)
+        await WhatsAppMenuState._save_now(proxy)
+
+    asyncio.run(run())
+
+
+def _stored(store: MemoryMenuRepository, state: WhatsAppMenuState) -> list[AiSource | None]:
+    found = store.list_versions(
+        tenant_id=UUID(state._scope["tenant_id"]), menu_id=UUID(state.menu.menu_id)
+    )
+    return [v.ai for v in sorted(found, key=lambda v: v.version)]
+
+
+def test_the_version_says_who_wrote_it_and_nothing_when_it_was_undone(
+    open_map: WhatsAppMenuState,
+    store: MemoryMenuRepository,
+    ai: Ai,
+) -> None:
+    state = open_map
+    state.seen_version = 0
+    ai.answer = _answer(*TEXT)
+    _ask(state)
+    assert _stored(store, state) == [], "asking never saves"
+    state.undo_ask()
+    state.set_welcome("A mano")
+    _save(state)
+    assert _stored(store, state) == [None]
+    _ask(state)
+    _save(state)
+    assert _stored(store, state) == [None, SOURCE]
+    assert not state.dirty and state.ask_answer == vm.NO_ANSWER and not _marks(state)
+    state.undo_change()  # back to the version before the change, and saved again
+    _save(state)
+    assert _stored(store, state) == [None, SOURCE, None]
+
+
+# -- nothing changes -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        (_answer(outcome="not_understood"), vm.WHY[Why.NOT_UNDERSTOOD]),
+        (_answer(outcome="off_topic"), vm.WHY[Why.OFF_TOPIC]),
+        (_answer(*TEXT, _do("remove_step", step="nadie")), vm.WHY[Why.NOT_APPLIED]),
+        (ImportUnavailable("x"), vm.FAILED),
+        (RuntimeError("secreto del dueño"), vm.FAILED),
+        (provider.MenuNotFound("x"), vm.GONE),
+    ],
+)
+def test_what_cannot_be_done_is_said_and_nothing_else(
+    open_map: WhatsAppMenuState, ai: Ai, answer: Any, said: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    state, ai.answer = open_map, answer
+    before = state._form()
+    _ask(state)
+    assert state.ask_answer == vm.said(said) and state.ask_text == WORDS
+    assert state._form() == before and not state.dirty and not state._undo_stack
+    assert not state.ask_busy and state._ai_source is None and "secreto" not in caplog.text
+
+
+@pytest.mark.parametrize("error", [EditLimitReached, MenuAiOff])
+def test_the_limits_speak_in_their_own_words(
+    open_map: WhatsAppMenuState, ai: Ai, error: type[Exception]
+) -> None:
+    ai.answer = error()
+    _ask(open_map)
+    assert open_map.ask_answer == vm.said(str(error())) and str(error())
+
+
+@pytest.mark.parametrize("words", ["", "   ", "a" * 1001])
+def test_nothing_is_sent_without_something_to_ask(
+    open_map: WhatsAppMenuState, ai: Ai, words: str
+) -> None:
+    _ask(open_map, words)
+    assert ai.calls == [] and open_map.ask_answer.state == "no" and open_map.ask_text == words
+
+
+@pytest.mark.parametrize(("switch", "value"), [(MENU_MAP_SWITCH, "view"), (MENU_MAP_AI_SWITCH, "")])
+def test_both_switches_are_read_again(
+    open_map: WhatsAppMenuState,
+    ai: Ai,
+    monkeypatch: pytest.MonkeyPatch,
+    switch: str,
+    value: str,
+) -> None:
+    state = open_map
+    assert state.map_ai_on
+    before = state._form()
+    ai.meanwhile = lambda: monkeypatch.setenv(switch, value)
+    _ask(state)
+    assert state._form() == before and state.ask_answer == vm.said(vm.LEFT) and not state.map_ai_on
+    _ask(state)
+    assert len(ai.calls) == 1
+
+
+def test_a_phone_may_ask_with_a_map_that_is_not_changed_by_hand(
+    open_map: WhatsAppMenuState, ai: Ai
+) -> None:
+    state = open_map
+    state.leave_map(True)
+    state.show_steps_as("map", True)
+    assert state.map_ai_on and not state.map_edits
+    _ask(state)
+    assert state.ask_answer.state == "done" and len(_marks(state)) == 2
+
+
+def test_a_second_click_sends_nothing(open_map: WhatsAppMenuState, ai: Ai) -> None:
+    state = open_map
+
+    async def run() -> None:
+        async def click() -> None:
+            async for _ in WhatsAppMenuState.ask_change.fn(_Proxy(state)):
+                pass
+
+        await asyncio.gather(click(), click())
+
+    state.set_ask_text(WORDS)
+    asyncio.run(run())
+    assert len(ai.calls) == 1 and len(state._undo_stack) == 1
+
+
+# -- another menu on screen ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("how", ["edit", "undo", "version", "menu", "map"])
+def test_a_draft_that_changed_is_not_written_over(
+    open_map: WhatsAppMenuState, ai: Ai, how: str
+) -> None:
+    state = open_map
+    state.set_welcome("Antes")
+    other = replace(_demo_form(), welcome="Otra versión")
+    todo: dict[str, Callable[[], object]] = {
+        "edit": lambda: state.set_welcome("A mano"),
+        "undo": state.undo_change,
+        "version": lambda: state._load_definition(
+            MenuDefinition.model_validate(form_to_payload(other)), "v9"
+        ),
+        "menu": state._clear_open_menu,
+        "map": lambda: state.leave_map(True),
+    }
+    seen: list[MenuForm] = []
+
+    def meanwhile() -> None:
+        todo[how]()
+        seen.append(state._form())
+
+    ai.meanwhile = meanwhile
+    _ask(state)
+    assert state._form() == seen[0] and not state.ask_busy
+    assert state.ask_answer == vm.said(vm.LEFT if how == "map" else vm.STALE)
+    assert state.ask_text == WORDS and state._ai_source is None
+
+
+def test_another_number_forgets_what_was_written(open_map: WhatsAppMenuState) -> None:
+    _ask(open_map)
+    open_map.set_ask_text("algo")
+    open_map._reset_number_scoped()
+    assert open_map.ask_text == "" and open_map.ask_answer == vm.NO_ANSWER
+    assert open_map._ai_source is None
+
+
+def test_cancelling_drops_the_answer(open_map: WhatsAppMenuState, ai: Ai) -> None:
+    state = open_map
+    before, ai.meanwhile = state._form(), lambda: state.cancel_ask()
+    _ask(state)
+    assert state._form() == before and state.ask_answer == vm.said(vm.CANCELLED)
+    assert state.ask_text == WORDS and not state.ask_busy
+    ai.meanwhile = lambda: None
+    _ask(state)
+    assert state.ask_answer.state == "done"
+
+
+# -- a step that was published --------------------------------------------------------------
+
+
+def test_a_published_step_asks_first_and_no_applies_nothing(
+    open_map: WhatsAppMenuState,
+    store: MemoryMenuRepository,
+    ai: Ai,
+) -> None:
+    state, ai.answer = open_map, _answer(*DROP)
+    _publish(store, state)
+    before = state._form()
+    _ask(state)
+    answer = state.ask_answer
+    assert answer.state == "ask" and "«Ubicación»" in answer.text
+    assert answer.text.endswith(LOOSE_PUBLISHED)
+    assert state._form() == before and not state.dirty
+    _reply(state, True, answer.turn + 1)  # of another question
+    assert state._form() == before and state.ask_answer == answer
+    _reply(state, "yes")
+    assert state._form() == before and state.ask_answer == vm.said(vm.KEPT)
+    assert state.ask_text == WORDS
+    _reply(state, True, answer.turn)
+    assert state._form() == before
+
+
+def test_a_yes_applies_it_once(
+    open_map: WhatsAppMenuState,
+    store: MemoryMenuRepository,
+    ai: Ai,
+) -> None:
+    state, ai.answer = open_map, _answer(*DROP)
+    _publish(store, state)
+    _ask(state)
+    turn = state.ask_answer.turn
+    _reply(state, True)
+    assert "ubicacion" not in [n.node_id for n in state.nodes]
+    words = [(r.word, r.text) for r in state.ask_answer.rows]
+    assert ("Quitado", "«Ubicación»") in words
+    assert ("Sin destino", "«Ubicación», en «Horario y ubicación»") in words
+    state.undo_change()
+    _reply(state, True, turn)
+    assert "ubicacion" in [n.node_id for n in state.nodes]
+
+
+@pytest.mark.parametrize("how", ["edit", "version", "off"])
+def test_a_late_yes_applies_nothing(
+    open_map: WhatsAppMenuState,
+    store: MemoryMenuRepository,
+    ai: Ai,
+    how: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state, ai.answer = open_map, _answer(*DROP)
+    _publish(store, state)
+    _ask(state)
+    turn = state.ask_answer.turn
+    if how == "edit":
+        state.set_welcome("A mano")
+    elif how == "version":
+        state._load_definition(MenuDefinition.model_validate(state._valid_payload), "v9")
+    else:
+        monkeypatch.setenv(MENU_MAP_AI_SWITCH, "off")
+    _reply(state, True, turn)
+    assert "ubicacion" in [n.node_id for n in state.nodes]
+    assert state.ask_answer == vm.said(vm.LEFT if how == "off" else vm.STALE)
+
+
+def test_what_cannot_be_known_counts_as_published(
+    open_map: WhatsAppMenuState, ai: Ai, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: Any, **__: Any) -> bool:
+        raise ValueError("no")
+
+    monkeypatch.setattr(provider, "step_was_published", broken)
+    ai.answer = _answer(*DROP)
+    _ask(open_map)
+    assert open_map.ask_answer.state == "ask"
+
+
+def test_only_the_menu_of_this_number(open_map: WhatsAppMenuState, ai: Ai) -> None:
+    open_map._scope = {**open_map._scope, "phone_row_id": str(uuid4())}
+    _ask(open_map)
+    assert ai.calls == [] and open_map.ask_answer == vm.said(vm.GONE)
+
+
+def test_with_the_switch_off_the_map_is_the_same(
+    state: WhatsAppMenuState,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(MENU_MAP_SWITCH, "edit")
+    monkeypatch.setenv(MENU_MAP_AI_SWITCH, "off")
+    state.open_map(ORIGIN_LIST)
+    assert not state.map_ai_on and state.map_edits
+    assert not any("mark" in text for text in _seen(state).values())
+
+
+def test_slow_is_said(open_map: WhatsAppMenuState, ai: Ai, monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+
+    monkeypatch.setattr(ask_state, "SLOW_AFTER", 0.01)
+    seen: list[bool] = []
+    ai.meanwhile = lambda: (time.sleep(0.2), seen.append(open_map.ask_slow))
+    _ask(open_map)
+    assert seen == [True] and not open_map.ask_slow and open_map.ask_answer.state == "done"

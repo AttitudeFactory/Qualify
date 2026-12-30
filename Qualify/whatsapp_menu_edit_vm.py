@@ -113,6 +113,19 @@ REFUSED: Final[dict[Refusal, str]] = {
     Refusal.LAST_STEP: (
         "Tu menú necesita al menos un paso. Para quitar este, primero agrega otro."
     ),
+    Refusal.REF_REPEATED: "Dos pasos nuevos se confunden entre sí. Agrégalos de a uno.",
+    Refusal.TEXT_EMPTY: "Falta el texto del paso o de la opción. Escribe qué debe decir.",
+    Refusal.TEXT_TOO_LONG: (
+        "Un texto quedó más largo de lo que permite WhatsApp. Usa uno más corto."
+    ),
+    Refusal.TOTAL_NEEDED: "El resumen del pedido debe mostrar el total. Deja {total} en el texto.",
+    Refusal.NO_OPTIONS: (
+        "Ese paso no tiene opciones que se puedan agregar o quitar."
+        " Elige uno con botones o con lista."
+    ),
+    Refusal.OPTIONS_FULL: "En ese paso no cabe otra opción. Quita una antes de agregar otra.",
+    Refusal.LAST_OPTION: "Ese paso necesita al menos una opción. Agrega otra antes de quitar esta.",
+    Refusal.LABEL_REPEATED: "Ese paso ya tiene una opción con ese nombre. Usa uno distinto.",
 }
 
 #: The three buttons of the order summary: `RouteExit.key` → the field with the destination.

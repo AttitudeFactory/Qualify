@@ -74,6 +74,7 @@ from qualify_api.whatsapp.menus import (
     MenuVersionConflict,
     MenuVersionNotFound,
 )
+from qualify_api.whatsapp.menus.edit import AiSource
 from qualify_api.whatsapp.menus.engine import CatalogItem, Inbound, ThreadMenuState
 from qualify_api.whatsapp.menus.order_form_upgrade import find_doors
 from qualify_api.whatsapp.menus.schema import MAX_COMMANDS, MAX_ICE_BREAKERS, MenuDefinition
@@ -109,6 +110,7 @@ from .ui.steps import step_settle_script
 from .ui.steps_vm import DIR_NEXT, guard_step, step_direction
 from .upload_names import safe_upload_name
 from .whatsapp_form_provider import order_form_facts
+from .whatsapp_menu_ask_state import MenuMapAsking
 from .whatsapp_menu_edit_vm import EXIT_FIELDS, Connect, Disconnect, SetStart
 from .whatsapp_menu_map_state import FOCUS_MAP, MAP_FLOW, ORIGIN_LIST, MenuMapView
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
@@ -594,7 +596,7 @@ def _focus_conflict() -> rx.event.EventSpec:
     )
 
 
-class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
+class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapView, rx.State):
     """State for the Menú tab of `/whatsapp`."""
 
     # -- menus of the number -------------------------------------------------------------
@@ -1223,6 +1225,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             self.just_published = False
             if self.map_said:
                 self.map_said = {}  # it spoke of the menu before this change
+            self._ask_draft_edited()
 
     def _note_orders(self, form: MenuForm, route: MenuRoute) -> None:
         notes = order_notes(
@@ -1311,6 +1314,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         self.answer_open = -1
         self.answer_confirm_remove = self.strip_confirm_open = False
         self.answers_announce = ""
+        self._ask_change_undone(undone)
         self._apply(unpack(before), record=False)
         nodes = [n.node_id for n in self.nodes]
         if selected in nodes:
@@ -1378,6 +1382,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         # Another menu, or version: its own order, even with the same shape, and no old message.
         self._map_shape, self._map_auto = None, ()
         self.map_said = {}
+        self._ask_menu_replaced()
         self._apply(form, edited=False)
         self._clear_undo()
         self.dirty = False
@@ -1481,6 +1486,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
     def _reset_number_scoped(self) -> None:
         self._editor_mark = fresh_mark()
         self.review_answers = {}
+        self._forget_ask()
         self.propose_text = ""
         self._form_proposal = {}
         self.flow_ready = False
@@ -1638,6 +1644,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
                 target = requested_menu if requested_menu != self.menu.menu_id else ""
             if not keep:
                 self._editor_mark = fresh_mark()
+                self._ask_menu_replaced()
                 self.menu = EMPTY_MENU
                 self.conflict_latest = self.seen_version = 0
         if target:
@@ -3272,13 +3279,15 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         *,
         expected: int,
         editor: dict[str, Any] | None = None,
+        ai: AiSource | None = None,
     ) -> MenuDetail | MenuVersionConflict | None:
         """Write `payload` as the menu's next version (outside the state lock). On success
         the new version is on screen; on failure the banner says so and None comes back.
         `saving` is cleared either way. The editor is clean only if it still holds `editor`
         (default `payload`): an edit made meanwhile is not in the version. With the editor's
         content replaced since `mark`, only the menu's card and history learn of it.
-        A version newer than `expected` comes back as the conflict, with nothing written."""
+        A version newer than `expected` comes back as the conflict, with nothing written.
+        `ai`: who wrote the AI change `payload` holds, `_ai_source` when it was taken."""
         try:
             detail = await asyncio.to_thread(
                 save_version,
@@ -3287,6 +3296,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
                 UUID(menu_id),
                 payload,
                 expected_latest=expected,
+                ai=ai,
             )
         except MenuVersionConflict as exc:
             async with self:
@@ -3320,6 +3330,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
                 if editor is None:  # else the screen still shows the form before `payload`
                     self._stored = (detail.saved_id, self._undo_last)
             self._forget_answer_moves()  # the database has this order now
+            if not self.dirty:
+                self._ask_change_saved()
             self._show_detail(detail, load_form=False)
             self.editing_version_id = detail.saved_id
             self.seen_version = detail.saved_version
@@ -3504,7 +3516,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             self.saving = True
             self.banner = ""
             self.just_published = False
-            payload = dict(self._valid_payload)
+            payload, ai = dict(self._valid_payload), self._ai_source
             menu_id = self.menu.menu_id
             mark = self._editor_mark
             expected = self.seen_version
@@ -3515,7 +3527,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
                 self.banner, self.banner_tone = _NO_SESSION, "error"
             return False
         detail = await self._save_outside_lock(
-            tenant_id, scope, mark, menu_id, payload, expected=expected
+            tenant_id, scope, mark, menu_id, payload, expected=expected, ai=ai
         )
         if isinstance(detail, MenuVersionConflict):
             async with self:
@@ -3547,7 +3559,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             self.publishing = True
             self.banner = ""
             self.just_published = False
-            payload = dict(self._valid_payload)
+            payload, ai = dict(self._valid_payload), self._ai_source
             menu_id, name = self.menu.menu_id, self.menu.name
             mark = self._editor_mark
             version_id = self.editing_version_id
@@ -3562,7 +3574,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             return
         if must_save:
             detail = await self._save_outside_lock(
-                tenant_id, scope, mark, menu_id, payload, expected=expected
+                tenant_id, scope, mark, menu_id, payload, expected=expected, ai=ai
             )
             if not isinstance(detail, MenuDetail):
                 focus = None
@@ -4113,6 +4125,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         """The editor without a menu (`has_menu` False): what the tab shows after the open
         menu is deleted, until the next one opens (or for good, with none left)."""
         self._editor_mark = fresh_mark()
+        self._ask_menu_replaced()
         self.menu = EMPTY_MENU
         self.versions = []
         self._payloads = {}

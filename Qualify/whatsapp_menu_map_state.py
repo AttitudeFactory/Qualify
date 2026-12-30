@@ -313,6 +313,7 @@ class MenuMapView(rx.State, mixin=True):
         of more than 100 steps appear."""
         mode = menu_map_mode()
         on, edits = mode != "off", mode == "edit" and not self.map_phone
+        self._offer_ask(mode)
         if on != self.map_on:
             self.map_on = on
         if edits != self.map_edits:
@@ -337,6 +338,7 @@ class MenuMapView(rx.State, mixin=True):
                     form_status=self.order_form_status,
                     edits=edits,
                     plain=plain,
+                    marks=self._ai_marks,
                 )
 
             draft = drawn()

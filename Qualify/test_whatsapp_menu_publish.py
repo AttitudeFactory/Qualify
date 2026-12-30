@@ -492,7 +492,13 @@ def test_the_paused_box_and_its_resume_button_render() -> None:
 
 def _conflicting_save(expected_seen: list[int], *, latest: int = 2) -> object:
     def save(
-        tenant_id: UUID, scope: object, menu_id: UUID, payload: dict, *, expected_latest: int
+        tenant_id: UUID,
+        scope: object,
+        menu_id: UUID,
+        payload: dict,
+        *,
+        expected_latest: int,
+        ai: object = None,
     ) -> MenuDetail:
         expected_seen.append(expected_latest)
         if expected_latest < latest:
