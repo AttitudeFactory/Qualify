@@ -61,12 +61,25 @@ _OPERATION_TEXTS: Final[Mapping[str, str]] = {
     "join_beside_avatar": clip_joins_vm.WITH_AVATAR,
 }
 
+#: Approved by the product owner on 2026-12-30.
+DECIDED: Final = "Ya aprobaste o descartaste este video, así que no se puede editar."
+QUEUE_OFF: Final = "Por ahora no se puede editar tu video. Vuelve a intentarlo más tarde."
+LENGTHEN: Final = "Alarga un bloque para guardar tus cambios."
+JOIN_GONE: Final = "Quitamos la unión del primer bloque, porque no tiene nada antes."
+REFUSED: Final = (
+    "No pudimos guardar tu video con estos cambios. Prueba con otros, o sal sin guardar para "
+    "dejarlo como estaba."
+)
+
 #: Why the editor does not open (`MadeClipRead.reason`); any other: `CANNOT_EDIT_TEXT`.
 _CLOSED_TEXTS: Final[Mapping[str, str]] = {
+    "approved": DECIDED,
+    "discarded": DECIDED,
+    "has_final": DECIDED,
     "not_made": CLIP_BUSY_TEXT,
     "purged": ALL_FILES_MISSING_TEXT,
     "ai_parts_off": SWITCHED_OFF_TEXT,
-    "queue_off": _first_sentence(clip_editor_vm.LOCAL_UNAVAILABLE),
+    "queue_off": QUEUE_OFF,
 }
 #: The kinds of video that are never editable: the button says so instead of leading here.
 NEVER_EDITABLE: Final = frozenset({"not_a_clip", "not_local_recipe", "character_scenes"})
@@ -372,9 +385,19 @@ def item_names(clip: vm.MadeClip, ids: Collection[str]) -> list[str]:
     return [*texts, *effects]
 
 
+def shorter_line(names: Sequence[str]) -> str:
+    """«Hola» ahora dura menos. / «Hola» y Vapor ahora duran menos. ("" = none)."""
+    if not names:
+        return ""
+    if len(names) == 1:
+        return f"{names[0]} ahora dura menos."
+    return f"{', '.join(names[:-1])} y {names[-1]} ahora duran menos."
+
+
 def after_line(before: vm.MadeClip, edit: vm.Edit) -> str:
-    """What a change did to the texts and effects ("" = nothing to say): the ones that left
-    with a block, and the ones cut to the video's new end."""
+    """What a change did besides what he asked for ("" = nothing to say): the texts and
+    effects that left with a block, the ones cut to the video's new end or elsewhere, and
+    the join of a block that became the first one."""
     gone = clip_editor_vm.effects_gone_line(
         item_names(before, {*edit.dropped_texts, *edit.dropped_effects})
     )
@@ -386,7 +409,9 @@ def after_line(before: vm.MadeClip, edit: vm.Edit) -> str:
         if item.id in cut and (item.value.end_s is None or item.value.end_s >= total - 0.05)
     }
     fitted = clip_editor_vm.fitted_line(item_names(edit.clip, at_end))
-    return " ".join(line for line in (gone, fitted) if line)
+    shorter = shorter_line(item_names(edit.clip, cut - at_end))
+    join = JOIN_GONE if edit.dropped_join else ""
+    return " ".join(line for line in (gone, fitted, shorter, join) if line)
 
 
 def removed_line(items: Media, block_id: str) -> str:
@@ -419,8 +444,10 @@ def codes_text(codes: Sequence[str], clip: vm.MadeClip) -> str:
     if "local_length_out_of_range" in codes:
         seconds = vm.total_seconds(clip)
         line = clip_editor_vm.length_out_of_range_line(seconds)
-        # under 3 s, the way out it offers is not on this screen
-        return _first_sentence(line) if seconds < clip_editor_vm.LOCAL_MIN_SECONDS else line
+        if seconds < clip_editor_vm.LOCAL_MIN_SECONDS:
+            # the way out it offers is not on this screen
+            return f"{_first_sentence(line)} {LENGTHEN}"
+        return line
     if "segment_source_too_long" in codes:
         return SOURCE_TOO_LONG
     if AVATAR_EFFECT_CODE in codes:
@@ -434,4 +461,5 @@ def codes_text(codes: Sequence[str], clip: vm.MadeClip) -> str:
         found = clashes(clip)
         if found:
             return clip_texts_vm.clash_line(found[0][2])
-    return clip_editor_vm.refusal_line(codes)
+    said = clip_editor_vm.refusal_line(codes)
+    return REFUSED if said == clip_editor_vm.RECIPE_REFUSED else said

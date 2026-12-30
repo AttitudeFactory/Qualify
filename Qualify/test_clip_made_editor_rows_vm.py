@@ -160,6 +160,51 @@ def test_every_closed_reason_has_words(reason: str, failed: bool, said: str) -> 
     assert rows_vm.closed_text(reason, failed=failed).startswith(said)
 
 
+@pytest.mark.parametrize("reason", ["approved", "discarded", "has_final"])
+def test_a_decided_video_says_so(reason: str) -> None:
+    assert rows_vm.closed_text(reason) == (
+        "Ya aprobaste o descartaste este video, así que no se puede editar."
+    )
+
+
+def test_with_the_queue_off_it_says_to_try_later() -> None:
+    assert rows_vm.closed_text("queue_off") == (
+        "Por ahora no se puede editar tu video. Vuelve a intentarlo más tarde."
+    )
+
+
+@pytest.mark.parametrize(
+    ("names", "said"),
+    [
+        ([], ""),
+        (["«Hola»"], "«Hola» ahora dura menos."),
+        (["«Hola»", "Vapor"], "«Hola» y Vapor ahora duran menos."),
+        (["«Hola»", "«Ya»", "Vapor"], "«Hola», «Ya» y Vapor ahora duran menos."),
+    ],
+)
+def test_what_lasts_less_is_named_in_singular_and_plural(names: list[str], said: str) -> None:
+    assert rows_vm.shorter_line(names) == said
+
+
+def test_a_text_cut_before_the_end_and_a_lost_join_are_said() -> None:
+    clip = _two_texts((2, 3.8), (4, 5))
+    edit = vm.trim_block(clip, "block-1", 0, 4.5)
+    assert rows_vm.after_line(clip, edit) == "«a» ahora dura menos."
+
+    full = _full()
+    first = vm.move_block(full, "block-3", 0)
+    assert rows_vm.after_line(full, first).endswith(
+        "Quitamos la unión del primer bloque, porque no tiene nada antes."
+    )
+
+
+def test_a_recipe_refused_offers_a_way_out_of_this_screen() -> None:
+    assert rows_vm.codes_text(["unknown_version"], _full()) == (
+        "No pudimos guardar tu video con estos cambios. Prueba con otros, o sal sin guardar "
+        "para dejarlo como estaba."
+    )
+
+
 def test_a_clip_that_failed_does_not_say_it_is_being_made() -> None:
     assert rows_vm.closed_text("not_made", failed=True) != rows_vm.closed_text("not_made")
 
@@ -189,5 +234,7 @@ def test_a_video_too_short_does_not_offer_to_add() -> None:
 
     said = rows_vm.codes_text(vm.problems(clip, TENANT), clip)
 
-    assert "3 s" in said and "Agrega" not in said
+    assert said == (
+        "Tu video dura 2 s y necesita al menos 3 s. Alarga un bloque para guardar tus cambios."
+    )
     assert rows_vm.codes_text((), clip) == ""
