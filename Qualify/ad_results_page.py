@@ -101,6 +101,7 @@ def _ad(row: rx.Var[AdResultVM]) -> rx.Component:
                 href="/promotions/" + row.id,
                 underline="none",
                 color="inherit",
+                _hover={"color": "inherit"},
                 display="block",
                 min_height="44px",
                 width="100%",

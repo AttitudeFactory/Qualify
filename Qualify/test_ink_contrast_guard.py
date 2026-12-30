@@ -1,5 +1,6 @@
-"""Text reaches 4.5:1 (m-25418609, m-25434917, design-system §10.20-6): the light inks,
-placeholders, the soft red ground and the «Por probar» / «Ya probada» gradients.
+"""Text reaches 4.5:1 (m-25418609, m-25434917, m-25453296, design-system §10.20-6): the light
+inks, placeholders, the soft red ground, the «Por probar» / «Ya probada» gradients, the pinned
+header's glass, the chosen card, hovered links and big figures.
 
 Pure text and arithmetic, like `test_fill_contrast_guard`, whose CSS reader it reuses. Only
 Radix's own light colours are written here (@radix-ui/themes 3.3.0 `tokens/colors/`, sRGB).
@@ -7,6 +8,7 @@ Radix's own light colours are written here (@radix-ui/themes 3.3.0 `tokens/color
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -69,6 +71,13 @@ def _contrast(one: str, two: str) -> float:
 
     low, high = sorted((luminance(one), luminance(two)))
     return (high + 0.05) / (low + 0.05)
+
+
+def _paint(rgba: str, ground: str) -> str:
+    """A CSS `rgba()` painted on the opaque `ground`, as RRGGBB."""
+    red, green, blue, alpha = (float(n) for n in re.findall(r"[\d.]+", rgba))
+    top = "".join(f"{int(c):02x}" for c in (red, green, blue))
+    return _over(f"{top}{round(alpha * 255):02x}", ground)
 
 
 def _body(selector: str) -> str:
@@ -178,6 +187,8 @@ def test_nothing_else_redefines_the_text_step_of_a_component() -> None:
 def test_python_text_tones_and_figures_use_the_ink() -> None:
     for tone, scale in (("ok", "grass"), ("warn", "amber"), ("info", "blue")):
         assert str(T.tone_color(tone, 11)) == str(rx.Var.create(f"var(--{scale}-ink)")), tone
+    for tone, scale in (("error", "tomato"), ("info", "blue")):
+        assert str(T.figure_color(tone)) == str(rx.color(scale, 11)), tone
     for tone, scale in (("accent", "accent"), ("ok", "grass"), ("warn", "amber")):
         expected = rx.Var.create(f"var(--q-figure-{scale}, var(--{scale}-10))")
         assert str(T.figure_color(tone)) == str(expected), tone
@@ -188,12 +199,115 @@ def test_python_text_tones_and_figures_use_the_ink() -> None:
         assert "stat_card(" in (_APP_ROOT / name).read_text(encoding="utf-8"), name
 
 
-def test_figures_are_step_12_in_light_and_step_10_in_dark() -> None:
+def test_figures_are_step_12_in_light_and_steps_10_or_11_in_dark() -> None:
     light, dark = _ink_blocks()
     for scale in ("accent", "grass", "amber"):
         assert f"--q-figure-{scale}: var(--{scale}-12);" in light, scale
-        # unset, so `T.figure_color` falls back to its step 10
-        assert f"--q-figure-{scale}: initial;" in dark, scale
+    # unset, so `T.figure_color` falls back to its step 10
+    assert "--q-figure-amber: initial;" in dark
+    assert _value(dark, "--q-figure-accent") == "var(--accent-11)"
+    assert _value(dark, "--q-figure-grass") == "var(--grass-11)"
+
+
+@pytest.mark.parametrize(
+    ("theme", "figure", "colour"),
+    [
+        ("light", "tomato-11", "d13415"),
+        ("light", "blue-11", "0d74ce"),
+        ("dark", "tomato-11", "ff977d"),
+        ("dark", "blue-11", "70b8ff"),
+        ("dark", "teal-11", "0bd8b6"),
+        ("dark", "grass-11", "71d083"),
+        ("dark", "amber-10", "ffd60a"),
+    ],
+)
+def test_figures_read_on_the_card_and_the_tinted_glass(
+    theme: str, figure: str, colour: str
+) -> None:
+    grounds = {"light": ("fefefe",), "dark": ("27282a", "373839")}[theme]
+    for ground in grounds:
+        assert _contrast(colour, ground) >= 4.5, f"{theme} {figure} on {ground}"
+
+
+#: theme: the worst thing that scrolls under the pinned header (a dark video, a white photo),
+#: then slate 11, and the gray soft badge's ground (a3) and ink (a11).
+_UNDER_HEADER = {
+    "light": ("002234", "60646c", "0000330f", "0007149f"),
+    "dark": ("ffffff", "b0b4ba", "ddeaf814", "f1f7feb5"),
+}
+
+
+@pytest.mark.parametrize("theme", ("light", "dark"))
+def test_the_header_glass_keeps_its_text_over_anything(theme: str) -> None:
+    fills = [
+        (selector, _value(body, "--q-header-fill"))
+        for path in sorted(_ASSETS.glob("*.css"))
+        for selector, body in _rules(path.name)
+        if "--q-header-fill:" in body
+    ]
+    assert [value for _, value in fills] == ["var(--q-dialog-fill)"] * 2, fills
+    dialog = next(
+        _value(body, "--q-dialog-fill")
+        for selector, body in _rules("qualify.css")
+        if "--q-dialog-fill:" in body and (".dark" in selector) == (theme == "dark")
+    )
+    under, muted, badge, badge_ink = _UNDER_HEADER[theme]
+    glass = _paint(dialog, under)
+    assert _contrast(muted, glass) >= 4.5, f"{theme} subtitle on {glass}"
+    ground = _over(badge, glass)
+    assert _contrast(_over(badge_ink, ground), ground) >= 4.5, f"{theme} badge on {ground}"
+
+
+def test_the_chosen_card_writes_its_muted_text_in_step_12_in_dark() -> None:
+    body = _body(f"{_DARK} .q-choice-card--on")
+    assert _value(body, "--gray-11") == "var(--gray-12)"
+    assert _value(body, "--gray-a11") == "var(--gray-a12)"
+    # the washes measured under the card's text
+    for ground in ("3a5957", "304f4e", "2e4c4b"):
+        assert _contrast("edeef0", ground) >= 4.5, ground
+
+
+def test_a_hovered_link_reads_in_both_themes() -> None:
+    """Reflex's own `rx.link` hover is step 8, under 4.5:1: the step is pointed at the ink."""
+    assert "var(--accent-8)" in str(rx.link("a", href="/")), "Reflex changed its link hover"
+    hover = ".radix-themes .rt-Link:hover:not(.rt-BaseButton)"
+    assert _value(_body(hover), "--accent-8") == "var(--accent-11)"
+    loud = ".radix-themes .rt-Link.rt-high-contrast:hover:not(.rt-BaseButton)"
+    assert _value(_body(loud), "--accent-8") == "var(--accent-12)"
+    # no colour of our own: it would beat a link that inherits its colour
+    painted = [
+        selector
+        for selector, body in _rules("qualify.css")
+        if ".rt-Link" in selector and ":hover" in selector and re.search(r"(?<![-\w])color:", body)
+    ]
+    assert not painted, painted
+    for ink, ground in (("0d3d38", "ffffff"), ("0bd8b6", "373839")):
+        assert _contrast(ink, ground) >= 4.5, f"{ink} on {ground}"
+
+
+def _call(node: ast.AST, name: str) -> bool:
+    return isinstance(node, ast.Call) and ast.unparse(node.func) == name
+
+
+def test_a_link_that_inherits_its_colour_keeps_it_on_hover() -> None:
+    offenders = []
+    for path in sorted(_APP_ROOT.rglob("*.py")):
+        if path.name.startswith("test_"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        # links drawn as buttons are not text links
+        drawn = {
+            id(child) for node in ast.walk(tree) if _call(node, "rx.button") for child in node.args
+        }
+        for node in ast.walk(tree):
+            if not _call(node, "rx.link") or id(node) in drawn:
+                continue
+            kwargs = {k.arg: ast.unparse(k.value) for k in node.keywords}
+            if kwargs.get("color") == "'inherit'" and kwargs.get("_hover") != (
+                "{'color': 'inherit'}"
+            ):
+                offenders.append(f"{path.name}:{node.lineno}")
+    assert not offenders, 'Add _hover={"color": "inherit"}: ' + ", ".join(offenders)
 
 
 def test_an_element_with_its_own_colour_drops_the_inherited_icon_mark() -> None:
@@ -213,16 +327,6 @@ def test_text_links_are_underlined_in_light_only() -> None:
     assert ":not(:has(> :not(.rt-Text)), :focus-visible)" in selector
     assert ".q-underline-light" in selector
     assert ":not(:where(:is(.dark, .dark-theme)" in selector
-
-
-def test_a_hovered_text_link_keeps_the_ink_in_light() -> None:
-    """Reflex's own `rx.link` hover is step 8, under 2:1 on white."""
-    hovered = [
-        body
-        for selector, body in _rules("qualify.css")
-        if selector.startswith(".radix-themes .rt-Link.rt-underline-auto:hover:not(")
-    ]
-    assert hovered and _value(hovered[0], "color") == "var(--accent-11)"
 
 
 def test_placeholders_take_the_alpha_step_11() -> None:

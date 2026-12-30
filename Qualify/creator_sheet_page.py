@@ -152,6 +152,7 @@ def _reel_row(r: rx.Var[ReelVM]) -> rx.Component:
         aria_label=r.label,
         underline="none",
         color="inherit",
+        _hover={"color": "inherit"},
         width="100%",
     )
 

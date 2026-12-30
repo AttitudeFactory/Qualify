@@ -242,6 +242,7 @@ def _ready_card(c: rx.Var[CreatorCardVM]) -> rx.Component:
             width="100%",
             display="block",
             color="inherit",
+            _hover={"color": "inherit"},
         ),
     )
 

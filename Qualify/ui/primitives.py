@@ -182,6 +182,7 @@ def stat_card(
             height="100%",
             display="block",
             color="inherit",
+            _hover={"color": "inherit"},
         )
     if on_click is None:
         return card(*children, **surface)

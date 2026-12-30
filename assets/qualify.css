@@ -1498,6 +1498,12 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   background: linear-gradient(var(--accent-a3), var(--accent-a3)), var(--q-card-fill);
   box-shadow: inset 0 0 0 2px var(--accent-9), inset 0 1px 0 var(--q-card-hi), 0 0 0 4px var(--accent-a3), var(--q-elev-island);
 }
+/* Muted ink on the dark accent wash stays under 4.5:1 at step 11: the chosen card takes 12
+   (m-25453296). */
+:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme), .radix-themes:is(.dark, .dark-theme)) .q-choice-card--on {
+  --gray-11: var(--gray-12);
+  --gray-a11: var(--gray-a12);
+}
 .q-choice-card--off {
   cursor: not-allowed;
   opacity: 0.6;
@@ -2273,7 +2279,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-field-fill-focus: rgba(255, 255, 255, 0.92);
   --q-overlay-fill: rgba(255, 255, 255, 0.82);
   --q-dialog-fill: rgba(255, 255, 255, 0.88);
-  --q-header-fill: rgba(255, 255, 255, 0.62);
+  /* Pinned over whatever scrolls (photos, video): the dialog's material, or its gray text
+     drops under 4.5:1 (m-25453296). */
+  --q-header-fill: var(--q-dialog-fill);
   --q-tooltip-fill: rgba(8, 11, 22, 0.92); /* the kit's tooltip is dark in both themes */
   --q-tooltip-edge: rgba(255, 255, 255, 0.14);
 }
@@ -2297,7 +2305,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-field-fill-focus: rgba(2, 5, 14, 0.42);
   --q-overlay-fill: rgba(12, 17, 31, 0.78);
   --q-dialog-fill: rgba(10, 14, 27, 0.84);
-  --q-header-fill: rgba(12, 17, 31, 0.55);
+  --q-header-fill: var(--q-dialog-fill);
 }
 
 /* ══ Liquid Glass: Radix skin ═════════════════════════════════════════════════
@@ -2404,7 +2412,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   /* identity only (`--kind-ink`, `--tint-ink`): no component takes these as its accent */
   --cyan-ink: var(--cyan-12);
   --orange-ink: var(--orange-12);
-  /* A big figure wears step 10 in dark (`T.figure_color`). */
+  /* A big figure: step 12 here; `T.figure_color` falls back to step 10 where unset. */
   --q-figure-accent: var(--accent-12);
   --q-figure-grass: var(--grass-12);
   --q-figure-amber: var(--amber-12);
@@ -2422,8 +2430,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --blue-ink-a: var(--blue-a11);
   --cyan-ink: var(--cyan-11);
   --orange-ink: var(--orange-11);
-  --q-figure-accent: initial;
-  --q-figure-grass: initial;
+  /* teal step 10 reads 4.45:1 on the tinted glass (m-25453296) */
+  --q-figure-accent: var(--accent-11);
+  --q-figure-grass: var(--grass-11); /* step 10: 4.48:1 there */
   --q-figure-amber: initial;
 }
 :where([data-accent-color]:not([data-accent-color=""])) { --q-mark: initial; }
@@ -2485,10 +2494,11 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   ):not(:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) *, .radix-themes:is(.dark, .dark-theme) *)) {
   text-decoration-line: underline;
 }
-/* Reflex paints every `rx.link` in step 8 on hover, which light text cannot be read in. */
-.radix-themes .rt-Link.rt-underline-auto:hover:not(:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) *, .radix-themes:is(.dark, .dark-theme) *)) {
-  color: var(--accent-11);
-}
+/* Reflex paints every `rx.link` in `--accent-8` on hover, under 4.5:1 in both themes: a
+   hovered link points that step at its ink (m-25453296). A link that inherits its colour says
+   so with its own `_hover`. Links drawn as buttons are left as they are. */
+.radix-themes .rt-Link:hover:not(.rt-BaseButton) { --accent-8: var(--accent-11); }
+.radix-themes .rt-Link.rt-high-contrast:hover:not(.rt-BaseButton) { --accent-8: var(--accent-12); }
 .radix-themes .q-underline-light {
   text-decoration-color: color-mix(in oklab, var(--accent-a5), var(--gray-a6));
   text-underline-offset: calc(0.025em + 2px);
