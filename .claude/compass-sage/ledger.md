@@ -655,3 +655,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-30 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434965 | success | model=opus; design=open; escalated=no; the field by the map and the list of changes; two rounds of review fixes |
 | 2026-12-30 | revisor | review-agent | m-25434965 | success | model=opus; design=none; escalated=no; backend two rounds, screen three: provenance lost on reopening, a list that stopped matching the draft |
 | 2026-12-30 | ux-designer | qualify-ux | m-25434965 | success | model=opus; design=none; escalated=no; eight suggestions, all applied |
+| 2026-12-30 | ux-designer | qualify-ux | m-25418600 close check | success | model=opus; design=none; escalated=no; 465 screen/state combinations, found four kinds of text under 4.5:1 that the earlier audit had not opened |
+| 2026-12-30 | revisor | review-agent | m-25418600 close check | success | model=opus; design=none; escalated=no; repeated-pieces audit, criterion 2 not met |
+| 2026-12-30 | programador | qualify-reflex | m-25453296 | partial | model=sonnet; design=none; escalated=no; first pass remapped a custom property on hover and it leaked into a chip (4.89 to 1.82); second pass gated the rule by hover media; both corrected |
+| 2026-12-30 | revisor | review-agent | m-25453296 | success | model=opus; design=none; escalated=no; three rounds; found the touch-device gap; missed the chip regression, which only the screen showed |
+| 2026-12-30 | ux-designer | qualify-ux | m-25453296 | success | model=opus; design=none; escalated=no; caught the chip regression, the link-buttons and one last link at 4.45 |
