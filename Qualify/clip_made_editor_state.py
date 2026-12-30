@@ -12,12 +12,13 @@ import asyncio
 import json
 import logging
 import os
+import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any, Final
 from uuid import UUID
 
 import reflex as rx
-from qualify_api.creative.clip_ai_part_actions import SAVE_FAILED_TEXT
+from qualify_api.creative.clip_ai_part_actions import SAVE_FAILED_TEXT, SAVE_MOVED_TEXT
 from qualify_api.creative.local_cap import local_daily_cap
 
 from . import ai_block_vm, clip_editor_vm, clip_joins_vm, clip_photos_vm, clip_texts_vm
@@ -71,6 +72,11 @@ OLD_VERSION: Final = (
 LEAVE_UNSAVED: Final = "Tienes cambios en tu video que todavía no guardaste."
 BACK_TO_PIECE: Final = "Volver a la publicación"
 
+#: A save that takes longer than this was lost with the server (a restart).
+SAVE_HOLD_S: Final = 180.0
+#: How often «Guardando…» checks it.
+SAVE_CHECK_MS: Final = 15_000
+
 TITLE_ID: Final = "q-clip-editor-title"
 ERROR_ID: Final = "q-clip-editor-error"
 
@@ -96,6 +102,11 @@ def _number(value: object) -> float | None:
 
 def _picked(value: str | list[str]) -> str:
     return (value[0] if value else "") if isinstance(value, list) else value
+
+
+def _plain(value: Any) -> Any:
+    """What a state variable holds, without Reflex's proxy."""
+    return getattr(value, "__wrapped__", value)
 
 
 class ClipMadeEditorState(rx.State):
@@ -163,20 +174,26 @@ class ClipMadeEditorState(rx.State):
     _opened_in_app: bool = False
     #: New each time the editor starts over: an answer from before never lands on it.
     _generation: int = mark_field()
-    #: The pieces with a save in flight (kept when the editor starts over).
-    _in_flight: list[str] = []
+    #: The pieces with a save in flight and when it began (kept when the editor starts over).
+    _in_flight: dict[str, float] = {}
+    #: Changes whose save was refused with the editor closed or on another piece: by piece,
+    #: `(clip, outcome)`. They come back when that piece is opened again.
+    _kept: dict[str, Any] = {}
+    #: The page of the editor is on screen.
+    _on_page: bool = False
+    _saved_seen: bool = False
+    _entry_mark: int = 0
 
     # -- reading and drawing ---------------------------------------------------------------
 
     def _made(self) -> vm.MadeClip | None:
-        clip = self._clip
-        return getattr(clip, "__wrapped__", clip)
+        return _plain(self._clip)
 
     def _reset(self, piece: str = "") -> None:
         self._generation = fresh_mark()
         self.piece_id = piece
         self.loading = self.ready = self.changed = self.moved = False
-        self.saving = bool(piece) and piece in self._in_flight
+        self.saving = bool(piece) and self._saving_now(piece)
         self.leave_open = self.closed_retry = False
         self.closed = self.problem = self.error = self.notice = self.block_problem = ""
         self.selected = self.join_open = ""
@@ -286,7 +303,7 @@ class ClipMadeEditorState(rx.State):
     def reason(self) -> str:
         """The line over «Guardar cambios»: why it is off, or that saving is free. Nothing
         when the last save's refusal, on screen, already says it."""
-        if self.moved or (self.error and self.error == self.problem):
+        if self.moved or (self.error and self.problem in ("", self.error)):
             return ""
         return self.problem or (SAVE_NOTE if self.changed else NO_CHANGES)
 
@@ -311,6 +328,7 @@ class ClipMadeEditorState(rx.State):
                 spent=False,
                 says="",
             )
+            self.trim["free"] = ""  # here the day's change is spent by saving, once
 
     def _ai_room(self, length: float) -> float:
         """The most an AI part that plays `length` s may play: the video's 60 s."""
@@ -334,9 +352,16 @@ class ClipMadeEditorState(rx.State):
         leads. Without `?editar=video` an open editor closes or, with changes, asks first and
         puts the address back."""
         piece, wanted = self._address()
+        self._on_page = wanted
         if self.piece_id and self.piece_id == piece:
+            if self.saving and not self._saving_now(piece):
+                self._drop_lost_save()
             if wanted:
-                return []  # a reload or a second read of the page keeps his changes
+                if self.changed or self.saving:
+                    return []  # a reload keeps his changes
+                self._reset(piece)
+                self.loading = True
+                return [ClipMadeEditorState.read]
             if self.changed or self.saving:
                 self.leave_open = self.changed and not self.saving
                 self._opened_in_app = True
@@ -368,10 +393,12 @@ class ClipMadeEditorState(rx.State):
             tenant_id = await self._tenant()
             draft = (await self.get_state(CreativeState)).draft
             failed = bool(draft and draft.draft_id == piece and draft.is_failed)
+            kept = self._kept.get(piece)
         clip_id = tenant_uuid(piece)
         if clip_id is None:
             return
         read: MadeClipRead | None = None
+        clip: vm.MadeClip | None = None
         words, again = "", False
         paths: dict[str, str] = {}
         strips: dict[str, Any] = {}
@@ -387,13 +414,14 @@ class ClipMadeEditorState(rx.State):
                     words = rows_vm.closed_text(read.reason, failed=failed)
                     again = read.reason in ("not_made", "queue_off")
                 else:
+                    clip = read.clip if kept is None else _plain(kept[0])
                     files = [
                         (b.segment.key, "image" if b.kind == "photo" else "video")
-                        for b in read.clip.blocks
+                        for b in clip.blocks
                     ]
-                    own = [{"key": b.segment.key} for b in read.clip.blocks if b.kind == "video"]
+                    own = [{"key": b.segment.key} for b in clip.blocks if b.kind == "video"]
                     paths = await asyncio.to_thread(file_paths, tenant_id, files)
-                    look = await asyncio.to_thread(preview_look, tenant_id, read.clip)
+                    look = await asyncio.to_thread(preview_look, tenant_id, clip)
                     strips = (
                         await asyncio.to_thread(read_strips, tenant_id, strip_video_keys(own))
                     ).strips
@@ -404,10 +432,10 @@ class ClipMadeEditorState(rx.State):
             if self._generation != mark or self.piece_id != piece:
                 return
             self.loading = False
-            if words or read is None:
+            if words or read is None or read.clip is None:
                 self.closed, self.closed_retry = words, again
             else:
-                self._clip = read.clip
+                self._clip = clip
                 self._revision = read.revision
                 self._paths, self._strips = paths, strips
                 self._palette = list(look.palette)
@@ -418,7 +446,20 @@ class ClipMadeEditorState(rx.State):
                 self.font_css_url = "" if look.font_path else google_fonts_url(look.font_name)
                 self._draw()
                 self.ready = True
+                if kept is not None:
+                    self._bring_back(_plain(kept[1]), read)
         yield rx.call_script(focus_script(TITLE_ID))
+
+    def _bring_back(self, outcome: SaveOutcome, read: MadeClipRead) -> None:
+        """His refused changes, shown again with why: over the version just read when its
+        recipe is the one he changed, else over a newer one, which is never written over."""
+        self._kept = {p: v for p, v in self._kept.items() if p != self.piece_id}
+        clip = self._made()
+        if clip is not None and read.clip is not None:
+            if read.clip.brief.media != clip.brief.media:
+                self._refused(SaveOutcome(SAVE_MOVED_TEXT, MOVED), None)
+            elif outcome.code != MOVED:
+                self._refused(outcome, None)
 
     def _leave(self) -> list[rx.event.EventSpec]:
         """Close and take the editor off the address."""
@@ -462,6 +503,11 @@ class ClipMadeEditorState(rx.State):
         """Another page took over: «atrás» no longer leads to this piece's detail. His
         changes stay, for when he comes back to this address."""
         self._opened_in_app = False
+        self._on_page = False
+
+    @rx.event
+    def page_shown(self) -> None:
+        self._on_page = True
 
     # -- choosing --------------------------------------------------------------------------
 
@@ -841,18 +887,19 @@ class ClipMadeEditorState(rx.State):
         async with self:
             piece = self.piece_id
             clip = self._made()
-            busy = self._busy() or piece in self._in_flight or self.leave_open
+            busy = self._busy() or self._saving_now(piece) or self.leave_open
             if busy or self.save_off or clip is None or not editor_reachable():
                 return
             clip_id = tenant_uuid(piece)
             tenant_id = await self._tenant()
             mark, revision = self._generation, self._revision
+            began = time.time()
             if tenant_id is None or clip_id is None:
                 self.error = NO_SESSION_TEXT
             else:
                 self.saving = True
                 self.error = ""
-                self._in_flight = [*self._in_flight, piece]
+                self._in_flight = {**self._in_flight, piece: began}
         if tenant_id is None or clip_id is None:
             yield rx.call_script(focus_script(ERROR_ID))
             return
@@ -874,34 +921,84 @@ class ClipMadeEditorState(rx.State):
                 except Exception as exc:  # noqa: BLE001 — the next save still says it moved
                     logger.warning("made clip not read again (%s)", type(exc).__name__)
             async with self:
-                here = self.piece_id == piece and self._generation == mark
+                here = self.piece_id == piece
+                same = here and self._generation == mark
                 if not outcome.text:
-                    self.saved_piece = piece
-                    if here:
+                    self.saved_piece, self._saved_seen = piece, False
+                    if here and self.changed and self._made() != clip:
+                        # he went on after this save was given up for lost
+                        self.error, self.moved = SAVE_MOVED_TEXT, True
+                    elif here:
                         events = self._leave()
-                elif here:
-                    self.error = outcome.text
-                    self.moved = outcome.code == MOVED
-                    if outcome.code == FILES_MISSING:
-                        self._missing = list(outcome.missing)
-                        self._draw()
-                    # only the same recipe: another one is a newer version, never written over
-                    if again is not None and again.clip is not None:
-                        if again.clip.brief.media == clip.brief.media:
-                            self._revision = again.revision
+                elif same:
+                    self._refused(outcome, again)
+                    events = [rx.call_script(focus_script(ERROR_ID))]
+                else:
+                    self._kept = {**self._kept, piece: (clip, outcome)}
+                    if here and not self.changed:  # he came back meanwhile: they come back too
+                        self._reset(piece)
+                        self.loading = True
+                        events = [ClipMadeEditorState.read]
+                if outcome.text and not (same and self._on_page):
+                    events.append(rx.toast.warning(outcome.text))
         finally:
             async with self:
-                self._in_flight = [p for p in self._in_flight if p != piece]
-                if self.piece_id == piece:
-                    self.saving = False
-        if outcome.text:
-            if here:
-                yield rx.call_script(focus_script(ERROR_ID))
-            return
+                if self._in_flight.get(piece) == began:
+                    self._in_flight = {p: at for p, at in self._in_flight.items() if p != piece}
+                    if self.piece_id == piece:
+                        self.saving = False
         for event in events:
             yield event
-        yield CreativeState.load_draft(piece)  # «armando», and the poll starts
-        yield PendingState.refresh_now
+        if not outcome.text:
+            yield CreativeState.load_draft(piece)  # «armando», and the poll starts
+            yield PendingState.refresh_now
+
+    def _refused(self, outcome: SaveOutcome, again: MadeClipRead | None) -> None:
+        """Why the save on screen was refused; a missing file's block stays chosen."""
+        clip = self._made()
+        self.moved = outcome.code == MOVED
+        if outcome.code == FILES_MISSING:
+            self._missing = list(outcome.missing)
+            self._draw()
+            if self._missing:
+                self._choose(self._missing[0])
+        self.error = outcome.text
+        # only the same recipe: another one is a newer version, never written over
+        if again is not None and again.clip is not None and clip is not None:
+            if again.clip.brief.media == clip.brief.media:
+                self._revision = again.revision
+
+    def _saving_now(self, piece: str) -> bool:
+        """A save of `piece` is on its way: one older than `SAVE_HOLD_S` was lost with the
+        server (a restart), and holds nothing back."""
+        began = self._in_flight.get(piece)
+        return began is not None and 0 <= time.time() - began < SAVE_HOLD_S
+
+    @rx.event
+    def check_saving(self, _tick: Any = None) -> rx.event.EventSpec | None:
+        """The heartbeat of «Guardando…»: a lost save gives the screen back."""
+        if not self.saving or self._saving_now(self.piece_id):
+            return None
+        self._drop_lost_save()
+        return rx.call_script(focus_script(ERROR_ID))
+
+    def _drop_lost_save(self) -> None:
+        self.saving = False
+        self._in_flight = {p: at for p, at in self._in_flight.items() if p != self.piece_id}
+        if self.changed:
+            self.error = SAVE_FAILED_TEXT
+
+    @rx.event
+    def saved_making(self) -> None:
+        """The wait of the video saved from here is on screen."""
+        self._saved_seen = True
+
+    @rx.event
+    def forget_saved(self) -> None:
+        """The piece is no longer being made: its next wait is another one's. Right after
+        saving, the detail still shows the piece as it was: that one does not count."""
+        if self._saved_seen:
+            self.saved_piece, self._saved_seen = "", False
 
     # -- the detail's button (`BUTTON_ON`) -------------------------------------------------
 
@@ -910,6 +1007,7 @@ class ClipMadeEditorState(rx.State):
         """Whether this piece offers «Editar video»: nothing is read with it off."""
         async with self:
             self.entry_piece = self.entry_note = ""
+            self._entry_mark = mark = fresh_mark()
             tenant_id = await self._tenant()
         clip_id = tenant_uuid(piece_id)
         if not BUTTON_ON or not editor_reachable() or tenant_id is None or clip_id is None:
@@ -922,5 +1020,7 @@ class ClipMadeEditorState(rx.State):
         if read is None or (read.reason and read.reason not in rows_vm.NEVER_EDITABLE):
             return
         async with self:
+            if self._entry_mark != mark:
+                return  # another piece is on screen by now
             self.entry_piece = piece_id
             self.entry_note = rows_vm.closed_text(read.reason) if read.reason else ""

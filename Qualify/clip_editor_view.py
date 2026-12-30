@@ -2145,7 +2145,7 @@ def _ai_trim(
             (ai_vm.MORE_LABEL, "end_more", trim["end_more_off"]),
             on_nudge,
         ),
-        rx.text(trim["free"], size="1", color=T.TEXT_MUTED),
+        rx.cond(trim["free"].bool(), rx.text(trim["free"], size="1", color=T.TEXT_MUTED)),
         rx.cond(trim["says"].bool(), callout(trim["says"], "warn")),
         spacing="2",
         width="100%",

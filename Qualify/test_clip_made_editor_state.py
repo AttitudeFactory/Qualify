@@ -7,17 +7,20 @@ import asyncio
 import dataclasses
 import pickle
 import re
+import time
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
 import pytest
+import reflex as rx
 from qualify_api.creative.clip_ai_parts import AiPartVideo
 
 from . import clip_editor_vm, clip_joins_vm
 from . import clip_made_editor_state as editor
 from . import clip_made_editor_view as view
 from . import clip_made_editor_vm as vm
+from .clip_joins_vm import FIND_HINT
 from .clip_made_editor_provider import MadeClipRead
 from .clip_made_editor_save import FILES_MISSING, MOVED, OTHER, SaveOutcome
 from .clip_made_editor_state import ClipMadeEditorState
@@ -241,7 +244,7 @@ def test_an_own_video_and_a_photo_are_trimmed(world: _World) -> None:
 def test_an_ai_part_is_trimmed_with_its_buttons_and_escape_gives_it_back(world: _World) -> None:
     state = _open(world)
     S.select.fn(state, "block-3")
-    assert state.trim["label"]
+    assert state.trim["label"] and state.trim["free"] == ""  # saving says what it costs
     S.drop_block.fn(state, "block-3", "trim-end", 4.5)
     segment = vm.save_args(state._made())["segments"][2]
     assert segment.end_s - segment.start_s == 4.5
@@ -326,7 +329,7 @@ def test_it_saves_once_over_the_version_read_and_goes_back_to_the_piece(world: _
     assert world.saves == [(_TENANT, _USER, UUID(_CLIP), kept, 3)]
     said = " ".join(sum(twice, []))
     assert "load_draft" in said and "refresh_now" in said
-    assert state.piece_id == "" and state.saved_piece == _CLIP and state._in_flight == []
+    assert state.piece_id == "" and state.saved_piece == _CLIP and state._in_flight == {}
 
 
 def test_nothing_changed_is_not_saved(world: _World) -> None:
@@ -381,10 +384,134 @@ def test_a_missing_file_marks_its_block_until_it_is_removed(world: _World) -> No
     warned = [row["id"] for row in state.media_rows if row["warn"]]
     assert warned == ["block-1"] and state.save_off
 
-    S.select.fn(state, "block-1")
     S.bar_action.fn(state, clip_editor_vm.REMOVE)
     assert not any(row["warn"] for row in state.media_rows)
     assert not state.save_off and state.error == ""
+
+
+def test_a_missing_file_leaves_its_block_chosen_and_says_it_in_its_name(world: _World) -> None:
+    state = _changed(world)
+    world.outcome = SaveOutcome("Ya no encontramos Foto 2.", FILES_MISSING, ("block-1",))
+    said = _save(state)
+
+    assert state.selected == "block-1" and editor.ERROR_ID in " ".join(said)
+    assert state.chosen["name"].endswith("Ya no encontramos Foto 2.")
+
+
+def test_a_refusal_is_not_followed_by_the_free_line(world: _World) -> None:
+    state = _changed(world)
+    assert state.reason == editor.SAVE_NOTE
+    world.outcome = SaveOutcome("No pudimos guardar tus cambios.", OTHER)
+    _save(state)
+    assert state.reason == "" and not state.save_off
+
+
+def _goes_to(world: _World, state: ClipMadeEditorState, piece: str) -> None:
+    """The owner opens another piece's editor while the save is on its way."""
+    world.path = f"/drafts/{piece}"
+    S.sync_url.fn(state)
+
+
+def test_a_save_refused_with_another_piece_open_keeps_his_changes(world: _World) -> None:
+    state = _changed(world)
+    order = _order(state)
+    world.outcome = SaveOutcome("No pudimos guardar tus cambios.", OTHER)
+    world.on_save = lambda: _goes_to(world, state, _OTHER)
+    said = " ".join(_save(state))
+
+    assert world.outcome.text in said  # the toast
+    assert state.piece_id == _OTHER and state.error == "" and not state.changed
+
+    world.read = MadeClipRead("", 5, world.clip)
+    _goes_to(world, state, _CLIP)
+    asyncio.run(_all(S.read.fn(state)))
+    assert _order(state) == order and state.changed and state._revision == 5
+    assert state.error == world.outcome.text and state._kept == {}
+
+
+def test_refused_changes_never_come_back_over_a_newer_recipe(world: _World) -> None:
+    state = _changed(world)
+    world.outcome = SaveOutcome("No pudimos guardar tus cambios.", OTHER)
+    world.on_save = lambda: _goes_to(world, state, _OTHER)
+    _save(state)
+    world.read = MadeClipRead("", 5, _two_texts((0, 1), (2, 3)))
+    _goes_to(world, state, _CLIP)
+    asyncio.run(_all(S.read.fn(state)))
+
+    assert state.changed and state.moved and state.save_off
+
+
+def test_a_save_accepted_with_another_piece_open_leaves_that_one_alone(world: _World) -> None:
+    state = _changed(world)
+    world.on_save = lambda: _goes_to(world, state, _OTHER)
+    said = " ".join(_save(state))
+
+    assert state.piece_id == _OTHER and state.saved_piece == _CLIP
+    assert "history.back" not in said and state._kept == {} and state._in_flight == {}
+
+
+def test_a_save_refused_on_another_page_says_so_and_keeps_the_editor(world: _World) -> None:
+    state = _changed(world)
+    world.outcome = SaveOutcome("No pudimos guardar tus cambios.", OTHER)
+    world.on_save = lambda: S.page_left.fn(state)
+    said = " ".join(_save(state))
+
+    assert "toast" in said and world.outcome.text in said
+    assert state.changed and state.error == world.outcome.text
+
+
+def test_coming_back_with_the_save_on_its_way_waits_and_gets_his_changes(world: _World) -> None:
+    state = _changed(world)
+    order = _order(state)
+    world.outcome = SaveOutcome("No pudimos guardar tus cambios.", OTHER)
+
+    def out_and_back() -> None:
+        _goes_to(world, state, _OTHER)
+        _goes_to(world, state, _CLIP)
+        assert state.saving
+
+    world.on_save = out_and_back
+    _save(state)
+    assert not state.saving and state.loading
+    asyncio.run(_all(S.read.fn(state)))
+    assert _order(state) == order and state.changed
+
+
+def test_the_browsers_back_waits_for_a_save_on_its_way(world: _World) -> None:
+    state = _changed(world)
+    state.saving, state._in_flight = True, {_CLIP: time.time()}
+    world.query = {}
+    (event,) = S.sync_url.fn(state)
+    assert "editar=video" in str(event) and state.saving and not state.leave_open
+
+
+def test_a_save_lost_in_a_restart_does_not_lock_him_in(world: _World) -> None:
+    state = _changed(world)
+    state.saving = True
+    state._in_flight = {_CLIP: time.time() - editor.SAVE_HOLD_S - 1}
+    assert S.check_saving.fn(state) is not None
+    assert not state.saving and state._in_flight == {} and state.error and not state.save_off
+
+    state = _open(world)
+    state.saving = True  # and one with nothing in flight at all
+    world.query = {}
+    assert S.sync_url.fn(state) == [] and state.piece_id == ""
+
+
+def test_the_heartbeat_leaves_a_live_save_alone(world: _World) -> None:
+    state = _changed(world)
+    state.saving, state._in_flight = True, {_CLIP: time.time()}
+    assert S.check_saving.fn(state) is None and state.saving
+
+
+def test_the_saved_wait_is_forgotten_once_the_piece_is_made(world: _World) -> None:
+    state = _changed(world)
+    _save(state)
+    S.forget_saved.fn(state)  # the detail still shows the piece as it was
+    assert state.saved_piece == _CLIP
+    S.saved_making.fn(state)
+    S.forget_saved.fn(state)
+    assert state.saved_piece == ""
 
 
 # -- leaving -------------------------------------------------------------------------------
@@ -407,6 +534,14 @@ def test_the_browsers_back_with_changes_asks_and_keeps_the_address(world: _World
     assert state.leave_open and "editar=video" in str(event)
     world.query = {"editar": "video"}
     assert S.sync_url.fn(state) == [] and state.changed  # and a reload keeps his changes
+
+
+def test_a_reload_without_changes_reads_the_clip_again(world: _World) -> None:
+    state = _open(world)
+    world.read = MadeClipRead("", 8, world.clip)
+    assert len(S.sync_url.fn(state)) == 1 and state.loading
+    asyncio.run(_all(S.read.fn(state)))
+    assert state._revision == 8 and len(world.reads) == 2
 
 
 def test_back_without_changes_closes_and_another_piece_never_inherits(world: _World) -> None:
@@ -442,6 +577,20 @@ def test_a_video_that_does_not_load_gets_a_new_address_once(world: _World) -> No
     assert S.report_media.fn(state, "de-otro", 5) is None
 
 
+def test_a_late_new_address_is_not_for_the_next_piece(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _open(world)
+
+    def late(*_a: Any, **_k: Any) -> dict[str, str]:
+        state._reset(_OTHER)
+        return {OWN: "/tarde"}
+
+    monkeypatch.setattr(editor, "file_paths", late)
+    asyncio.run(S.renew_path.fn(state, OWN))
+    assert state._paths == {}
+
+
 def test_a_measured_video_can_be_made_longer_than_its_cut(world: _World) -> None:
     state = _open(world)
     S.report_media.fn(state, OWN, 20.0)
@@ -475,6 +624,31 @@ def test_once_on_the_button_shows_only_where_it_leads_somewhere_or_says_why(
     assert (state.entry_piece == _CLIP, bool(state.entry_note)) == (offered, off)
 
 
+def test_a_late_entry_is_not_offered_on_the_next_piece(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(editor, "BUTTON_ON", True)
+    state = S()
+    asked: list[UUID] = []
+
+    async def both() -> None:
+        def slow(_tenant: UUID, clip: UUID) -> MadeClipRead:
+            asked.append(clip)
+            if str(clip) == _CLIP:  # its answer lands after the next piece asked
+                time.sleep(0.2)
+                return MadeClipRead("character_scenes", 3)
+            return MadeClipRead("", 3)
+
+        monkeypatch.setattr(editor, "read_made_clip", slow)
+        first = asyncio.create_task(S.load_entry.fn(state, _CLIP))
+        await asyncio.sleep(0.05)
+        await S.load_entry.fn(state, _OTHER)
+        await first
+
+    asyncio.run(both())
+    assert len(asked) == 2 and (state.entry_piece, state.entry_note) == (_OTHER, "")
+
+
 def _said(component: Any) -> str:
     """The compiled words, accents included."""
     return re.sub(r"\\u([0-9a-f]{4})", lambda m: chr(int(m[1], 16)), str(component))
@@ -483,8 +657,11 @@ def _said(component: Any) -> str:
 def test_the_screen_carries_the_approved_words() -> None:
     page = _said(view.editor_page())
     entry = _said(view.edit_video_entry(True))
+    # he may leave once the save was accepted, not while it is on its way
+    assert editor.WAIT_NOTE not in page
+    assert editor.WAIT_NOTE in _said(view.saved_wait(rx.fragment()))
 
-    for text in (editor.EDIT_VIDEO, editor.OTHER_FILES, editor.LEAVE_UNSAVED, editor.WAIT_NOTE):
+    for text in (editor.EDIT_VIDEO, editor.OTHER_FILES, editor.LEAVE_UNSAVED, FIND_HINT):
         assert text in page
     assert editor.BACK_TO_PIECE in page and editor.OPEN_NEW_VERSION in page
     assert editor.EDIT_NOTE in entry and editor.OLD_VERSION in entry

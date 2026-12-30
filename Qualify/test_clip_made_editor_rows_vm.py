@@ -55,6 +55,21 @@ def test_a_part_that_cannot_be_trimmed_has_no_bars() -> None:
     assert rows[2]["ai_state_word"].startswith("Parte con IA 1")
 
 
+def test_a_photo_at_its_shortest_says_so() -> None:
+    clip = vm.trim_block(_full(), "block-1", 0, 1).clip
+    rows, _frames = rows_vm.media_rows(clip, rows_vm.media(clip))
+    assert rows[0]["limit"].startswith("La foto ya está en 1 segundo")
+
+
+def test_a_long_text_is_named_by_its_first_words() -> None:
+    clip = _full()
+    long = clip.texts[2].value.model_copy(update={"text": "Hoy dos por uno en todos\nlos sabores"})
+    clip = dataclasses.replace(
+        clip, texts=(*clip.texts[:2], dataclasses.replace(clip.texts[2], value=long))
+    )
+    assert rows_vm.item_names(clip, ["text-3"]) == ["«Hoy dos por uno en todo…»"]
+
+
 def test_a_missing_file_marks_its_block_and_names_it() -> None:
     clip = _full()
     items = rows_vm.media(clip)

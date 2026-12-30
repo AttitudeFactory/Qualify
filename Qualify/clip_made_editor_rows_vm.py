@@ -35,6 +35,7 @@ from .edit_sequence import PreviewSequence, from_timeline
 from .ui import timeline_vm
 
 Media = list[dict[str, Any]]
+_NAME_CHARS: Final = 24
 
 
 def _first_sentence(text: str) -> str:
@@ -193,6 +194,8 @@ def media_rows(
             row.update(clip_photos_vm.photo_row_fields(item["dur"]))
             if item["dur"] >= timeline_vm.PHOTO_MAX_S:
                 row["limit"] = _PHOTO_AT_MAX
+            elif item["dur"] <= timeline_vm.PHOTO_MIN_S:
+                row["limit"] = clip_photos_vm.AT_MIN
         elif item["kind"] == "video":
             piece = (item["src_start"], item["src_end"], item["speed"])
             row.update(clip_editor_vm.handle_fields(piece, item["src_len"]))
@@ -217,6 +220,9 @@ def media_rows(
                         free_frames=clip_joins_vm.min_free_frames(),
                     )
                 )
+        if row["warn"]:  # said, not only coloured
+            said = FILE_MISSING_TEXT.format(name=row["label"]).partition(". ")[0]
+            row["name"] = f"{row['name']}. {said}."
     return rows, frames
 
 
@@ -353,9 +359,15 @@ def preview(
 # -- what is said --------------------------------------------------------------------------
 
 
+def _short(words: str) -> str:
+    """A text as a notice names it: its first words, on one line."""
+    line = " ".join(words.split())
+    return line if len(line) <= _NAME_CHARS else line[: _NAME_CHARS - 1].rstrip() + "…"
+
+
 def item_names(clip: vm.MadeClip, ids: Collection[str]) -> list[str]:
-    """The texts («…») and effects of `ids`, as the timeline names them."""
-    texts = [f"«{t.value.text.strip()}»" for t in clip.texts if t.id in ids]
+    """The texts («…», cut short) and effects of `ids`, as the timeline names them."""
+    texts = [f"«{_short(t.value.text)}»" for t in clip.texts if t.id in ids]
     effects = [clip_editor_vm.effect_label(e.value.effect_id) for e in clip.effects if e.id in ids]
     return [*texts, *effects]
 

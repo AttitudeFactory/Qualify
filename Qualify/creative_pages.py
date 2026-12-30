@@ -4221,7 +4221,7 @@ def _single_piece_detail() -> rx.Component:
         made_trim_section,
         redo_open,
     )
-    from .clip_made_editor_view import edit_video_entry  # noqa: PLC0415
+    from .clip_made_editor_view import edit_video_entry, saved_wait_over  # noqa: PLC0415
     from .offer_mark_ui import offer_mark_control  # noqa: PLC0415
     from .queue_notice import queue_notice  # noqa: PLC0415
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
@@ -4229,6 +4229,7 @@ def _single_piece_detail() -> rx.Component:
     return rx.vstack(
         # m-25367033: a video just made from an approved one's trim
         made_copy_notice(),
+        saved_wait_over(),
         # m-25398007: once approved, the old-data warning is the first thing seen
         approved_notice(),
         _retention_notice(),

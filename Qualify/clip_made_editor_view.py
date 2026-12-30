@@ -116,6 +116,7 @@ def _block_panel() -> rx.Component:
         on_done=S.done,
         nudges=False,
         extra=rx.vstack(
+            rx.cond(S.block_problem != "", callout(S.block_problem, "warn")),
             rx.match(
                 S.chosen_kind,
                 ("video", _note(clip_editor_vm.TRIM_HINT)),
@@ -124,7 +125,6 @@ def _block_panel() -> rx.Component:
             ),
             rx.cond(limit, _note(S.chosen["limit"], id=clip_photos_vm.LIMIT_ID)),
             rx.cond(S.trim["label"].bool(), _ai_trim(S.trim, S.nudge_trim)),
-            rx.cond(S.block_problem != "", callout(S.block_problem, "warn")),
             spacing="2",
             width="100%",
             align_items="start",
@@ -192,6 +192,7 @@ def _editor() -> rx.Component:
                     _tracks(),
                     rx.cond(S.sum_line != "", _note(S.sum_line, class_name="q-nums")),
                     _note(S.hint),
+                    rx.cond(S.joins.length() > 0, _note(clip_joins_vm.FIND_HINT)),
                     class_name="q-tl-stack__track",
                 ),
                 class_name="q-tl-stack q-tl-stack--bar-below",
@@ -299,17 +300,21 @@ def editor_page() -> rx.Component:
     return rx.fragment(
         page_header(
             state.EDIT_VIDEO,
-            kicker=back_link(
-                "Revisar publicación", on_click=S.request_close, aria_label=state.BACK_TO_PIECE
-            ),
+            # nothing to go back to until the save says how it ended
+            kicker=rx.cond(~S.saving, back_link("Revisar publicación", on_click=S.request_close)),
             title_id=state.TITLE_ID,
         ),
         page_body(
             close_guard(S.changed & ~S.saving, CLIP_GUARD),
-            rx.box(display="none", on_unmount=S.page_left),
+            rx.box(display="none", on_mount=S.page_shown, on_unmount=S.page_left),
             rx.cond(
                 S.saving,
-                progress_panel(SAVING_TITLE, state.WAIT_NOTE),
+                rx.fragment(
+                    progress_panel(SAVING_TITLE),
+                    rx.moment(
+                        interval=state.SAVE_CHECK_MS, on_change=S.check_saving, display="none"
+                    ),
+                ),
                 rx.cond(
                     S.closed != "",
                     _closed(),
@@ -335,8 +340,21 @@ def saved_wait(otherwise: rx.Component) -> rx.Component:
     """The wait of a video saved from the editor; any other piece's is `otherwise`."""
     return rx.cond(
         S.saved_piece == CreativeState.draft.draft_id,
-        card(progress_panel(ASSEMBLING, state.WAIT_NOTE), padding="1.25rem 1.5rem"),
+        rx.box(
+            card(progress_panel(ASSEMBLING, state.WAIT_NOTE), padding="1.25rem 1.5rem"),
+            on_mount=S.saved_making,
+            width="100%",
+        ),
         otherwise,
+    )
+
+
+def saved_wait_over() -> rx.Component:
+    """On the detail: once the piece saved from the editor is made, its wait is forgotten."""
+    draft = CreativeState.draft
+    return rx.cond(
+        draft & ~draft.is_drafting & (S.saved_piece == draft.draft_id),
+        rx.box(display="none", on_mount=S.forget_saved),
     )
 
 
