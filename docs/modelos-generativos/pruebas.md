@@ -3847,7 +3847,7 @@ Cristóbal»: la dirección leída ya traía la ciudad y la plantilla la agrega 
 | Fecha | Preparación 2026-10-25; medición 2026-12-29 |
 | Quién | Agente data-scientist-fde (Claude Code). Ticket [m-24854495](https://project.larksuite.com/5h2wsx/issue/detail/24854495) |
 | Candidato | `claude-haiku-5-5` (la API devuelve el mismo alias, sin revisión fija), esfuerzo `low`, herramienta estricta `registrar_comentarios`, `tool_choice: auto`, lotes de 25 |
-| Prompts | `atender4a.1-conf` (en `replies/triage.py`) y `atender4a.3-conf`, el final: el mismo texto más un bloque con dos fuentes: las reglas S1, S3, S5, S6 y S7 de la guía, y aclaraciones sacadas de los errores de la primera corrida en `dev` (pedir que le escriban, aclarar un dato o preguntar cómo se consigue algo, sin molestia, es `neu`; el espacio cuenta como queja concreta). sha256 del texto de `atender4a.3-conf`: `e63be8fda27046eadf53a3fcdff3c5e0cb837002cd28982f3f6ae53d7986fc57`. Está en [`candidate_prompts.py`](../../packages/api/evals/replies_ai/candidate_prompts.py), **no en producción**. No se llama `atender4a.2-conf` porque `atender4a.2` es el prompt de borradores |
+| Prompts | `atender4a.1-conf` (en `replies/triage.py`) y `atender4a.3-conf`, el final: el mismo texto más un bloque con dos fuentes: las reglas S1, S3, S5, S6 y S7 de la guía, y aclaraciones sacadas de los errores de la primera corrida en `dev` (pedir que le escriban, aclarar un dato o preguntar cómo se consigue algo, sin molestia, es `neu`; el espacio cuenta como queja concreta). sha256 del texto de `atender4a.3-conf`: `e63be8fda27046eadf53a3fcdff3c5e0cb837002cd28982f3f6ae53d7986fc57`. Está en [`candidate_prompts.py`](../../packages/api/evals/replies_ai/candidate_prompts.py) y, desde m-24854496, con el mismo texto en `replies/triage.py`, para producción. No se llama `atender4a.2-conf` porque `atender4a.2` es el prompt de borradores |
 | Conjunto | Los 408 comentarios públicos anonimizados, división `dev`/`test` de siempre (203/205). Etiquetado: [`sentiment_golden_v1.public.claude.jsonl`](../../packages/api/eval_data/sentiment_golden_v1.public.claude.jsonl), sha256 medido `c4a3384f79f1fe4dabfc1a4d72e0d5e8dd39eef647a6dd5dae4990ba1cc1f05c`, sha256 actual `7afcee5a2b5a9ee43db59e011aabb765ce00184bf14ad661940a9e4cf2041cca` (ver «Teléfonos tapados») |
 | Herramientas | `just sentiment-kit build, merge, publish`; `just eval-replies --sentiment --split dev`; métricas en `qualify_api/evals/comment_sentiment.py` |
 | Informes | `~/qualify-eval-data/sentiment/results-claude-20261229/` (fuera del repositorio) |
@@ -3930,7 +3930,7 @@ Dice que Haiku entiende quejas claras con palabras de los tres países, incluida
 
 **Qué se propone.**
 
-1. Si se enciende, usar `atender4a.3-conf`, el único medido en `test`, y llevarlo palabra por palabra a `TRIAGE_PROMPTS`.
+1. Si se enciende, usar `atender4a.3-conf`, el único medido en `test`, y llevarlo palabra por palabra a `TRIAGE_PROMPTS`. **Hecho en m-24854496**, junto con los puntos 2 y 3.
 2. Mostrar `neg` como «no fiable»: ni «no hay quejas» ni un conteo de quejas pueden descansar en este dato. No poner un mínimo de confianza a `neg`.
 3. Mostrar `pos` y `neu` con menos de 0,7 como «sin certeza».
 4. No ajustar más el prompt contra este `test`, que ya se vio. Para volver a medir `neg` hacen falta quejas nuevas: al menos 30 en `test`.

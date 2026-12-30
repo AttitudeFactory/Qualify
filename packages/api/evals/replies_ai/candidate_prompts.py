@@ -1,11 +1,13 @@
-"""Triage prompts under test — NOT in production (m-24854495, SENT-HAIKU-001).
+"""Triage prompts written to be measured (m-24854495, SENT-HAIKU-001).
 
 A candidate lives here while it is measured; the one that wins moves, word for word, to
-`qualify_api.replies.triage.TRIAGE_PROMPTS` together with its version name. The extra
-block has two sources:
+`qualify_api.replies.triage.TRIAGE_PROMPTS` together with its version name.
+`atender4a.3-conf` did (m-24854496): it runs in production for the sentiment of comments and
+mentions. This copy stays as the text that was measured, and a test keeps both equal. The
+extra block has two sources:
 
-- rules of `docs/guia-etiquetado-sentimiento.md` (S1, S3, S5, S6, S7) that the production
-  prompt leaves out;
+- rules of `docs/guia-etiquetado-sentimiento.md` (S1, S3, S5, S6, S7) that
+  `atender4a.1-conf` leaves out;
 - clarifications drawn from the errors of the first run on `dev`, which the guide does not
   say: asking to be written to, clarifying a fact or asking how to get something is `neu`
   when there is no annoyance, and lack of space is a concrete complaint.
