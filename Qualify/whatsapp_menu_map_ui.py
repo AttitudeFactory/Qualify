@@ -182,6 +182,7 @@ def menu_map() -> rx.Component:
                 moves=S.map_moves,
                 edits=S.map_edits,
                 said=S.map_said,
+                place=S.map_place,
                 kinds=[[kind, kind_label(kind, label)] for kind, label in NODE_KINDS],
                 on_select=S.map_select,
                 on_edit=S.map_edit,

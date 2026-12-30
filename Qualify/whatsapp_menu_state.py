@@ -113,6 +113,7 @@ from .whatsapp_form_provider import order_form_facts
 from .whatsapp_menu_ask_state import MenuMapAsking
 from .whatsapp_menu_edit_vm import EXIT_FIELDS, Connect, Disconnect, SetStart
 from .whatsapp_menu_map_state import FOCUS_MAP, MAP_FLOW, ORIGIN_LIST, MenuMapView
+from .whatsapp_menu_place_state import SHOW_PREVIEW, MenuMapPlace
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_state import MenuProposing
 from .whatsapp_menu_propose_vm import CHECKED, LIST, PRODUCTS
@@ -596,7 +597,9 @@ def _focus_conflict() -> rx.event.EventSpec:
     )
 
 
-class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapView, rx.State):
+class WhatsAppMenuState(
+    OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapPlace, MenuMapView, rx.State
+):
     """State for the Menú tab of `/whatsapp`."""
 
     # -- menus of the number -------------------------------------------------------------
@@ -1222,6 +1225,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
             and self._preview_payload != self._valid_payload
             and (bool(self._valid_payload) or bool(self.preview_messages))
         )
+        if self.preview_stale and self.preview_said:
+            self.preview_said = ""  # it named a step of the menu before this change
         if not 0 <= self.selected_node < len(self.nodes):
             self.selected_node = max(0, len(self.nodes) - 1)
         if edited:
@@ -2125,7 +2130,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
             if wanted != self.menu.menu_id:
                 return WhatsAppMenuState.open_menu(wanted)
         old, editing = self.guided_step, self.map_editing
+        from_preview = self.map_shown and self.back_is_preview
         self._restore_flow_step()
+        if from_preview and not self.map_shown:
+            return SHOW_PREVIEW
         if editing and self.map_shown and not self.map_editing:
             return FOCUS_MAP  # the editor that had the focus is gone
         return self._guided_settle() if self.guided_step != old else None
@@ -4168,6 +4176,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
         self.preview_paused = False
         self.preview_stale = False
         self.preview_text = ""
+        self._forget_place()
 
     @rx.event
     def restart_preview(self) -> None:
@@ -4196,6 +4205,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
             shown_text=shown,
             start_index=len(self.preview_messages),
             payment_methods=tuple(self._payment_options),
+            previous=self._place_before(),
         )
         self._preview_thread = {
             "node_id": result.state.node_id,
@@ -4206,6 +4216,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
         self.preview_messages = [*self.preview_messages, *result.messages]
         self.preview_order = order_lines(result.state)
         self.preview_paused = result.state.paused
+        self._placed(result.place, answered=len(result.messages) > 1)
 
     def _send_typed(self) -> None:
         text = self.preview_text.strip()

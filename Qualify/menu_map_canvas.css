@@ -54,6 +54,10 @@
 .qm-made{display:inline-flex;flex:none;align-items:center;gap:4px;padding:0 6px;border-radius:4px;background:var(--teal-3);color:var(--teal-ink);font-weight:600}
 .qm-kind .qm-made{margin-left:-2px}
 .qm-far-start .qm-made svg{width:1em;height:1em}
+/* Where the test conversation is: filled, unlike the tinted marks and the ring of the chosen step. */
+.qm-made.is-here{background:var(--gray-12);color:var(--gray-1)}
+.qm-far-start .is-here{padding:0 .4em;gap:.25em;white-space:nowrap}
+.qm-row.is-here{color:var(--gray-12);font-weight:500;outline:max(2px,calc(2px/var(--q-map-z))) solid var(--gray-12);outline-offset:-2px}
 .qm-text{height:36px;margin:0 12px 10px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 .qm-row{height:30px;position:relative;display:flex;align-items:center;gap:6px;padding:0 12px;border-top:1px solid var(--gray-5)}
 .qm-row svg{width:14px;height:14px}
@@ -140,6 +144,8 @@
 .qm-group:focus-visible{outline:2px solid var(--gray-12);outline-offset:-4px}
 .qm-group b,.qm-group span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qm-group b{font-weight:600}
+.qm-group strong{font-weight:600;color:var(--gray-12)}
+.qm-group strong svg{width:12px;height:12px;vertical-align:-1px}
 .qm-group span{font-size:12px;color:var(--gray-11)}
 @container (min-height:46px){.qm-group span{white-space:normal}}
 

@@ -41,6 +41,7 @@ from qualify_api.whatsapp.menus.engine import (
     CatalogItem,
     Handoff,
     Inbound,
+    MenuPlace,
     OutboundAction,
     SendButtons,
     SendFlow,
@@ -49,7 +50,7 @@ from qualify_api.whatsapp.menus.engine import (
     SendText,
     ThreadMenuState,
     order_total_label,
-    step,
+    step_with_place,
 )
 from qualify_api.whatsapp.menus.ids import new_node_id, new_option_id
 from qualify_api.whatsapp.menus.import_ai import MAX_UPLOAD_BYTES, REASON_TOO_BIG, fact_kind
@@ -3059,6 +3060,14 @@ class PreviewTurn:
     messages: list[PreviewMessageVM]  # the customer's bubble + the menu's answer
     state: ThreadMenuState
     handed_off: bool
+    place: MenuPlace | None = None  # where it leaves the conversation on the menu
+
+
+#: The menu stopped in the preview: a person answers now.
+PREVIEW_PAUSED: Final = (
+    "El menú quedó en pausa en este chat: ahora responde una persona. "
+    "Reinicia para volver a probar."
+)
 
 
 def preview_turn(
@@ -3070,14 +3079,22 @@ def preview_turn(
     shown_text: str,
     start_index: int,
     payment_methods: Sequence[Any] = (),
+    previous: MenuPlace | None = None,
 ) -> PreviewTurn:
     """One customer move in the preview: what they «sent» (`shown_text` — the typed text
     or the tapped option's title) and the engine's real answer for it — with the methods
     the business offers (m-24955648: the payment step and the live «Formas de pago»)."""
-    result = step(definition, state, inbound, catalog=catalog, payment_methods=payment_methods)
+    result, place = step_with_place(
+        definition,
+        state,
+        inbound,
+        previous=previous,
+        catalog=catalog,
+        payment_methods=payment_methods,
+    )
     sent = PreviewMessageVM(key=f"m{start_index}", direction="in", text=shown_text)
     answer = actions_to_messages(result.actions, start_index + 1)
-    return PreviewTurn([sent, *answer], result.state, result.handed_off)
+    return PreviewTurn([sent, *answer], result.state, result.handed_off, place)
 
 
 def order_lines(state: ThreadMenuState) -> list[str]:
@@ -4737,6 +4754,7 @@ __all__ = [
     "node_label",
     "node_labels",
     "order_lines",
+    "PREVIEW_PAUSED",
     "preview_turn",
     "publish_confirm_lines",
     "publish_notice",
