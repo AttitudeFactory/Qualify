@@ -120,7 +120,7 @@ def _menu(steps: int) -> dict[str, Any]:
     return data
 
 
-def _save(tenant: uuid.UUID, steps: int) -> None:
+def _save(tenant: uuid.UUID, menu: dict[str, Any]) -> None:
     from qualify_api.whatsapp.menus import PostgresMenuRepository
     from qualify_api.whatsapp.menus.schema import MenuDefinition
     from qualify_api.whatsapp.models import WhatsAppPhoneNumber
@@ -134,7 +134,7 @@ def _save(tenant: uuid.UUID, steps: int) -> None:
     repo.save_version(
         tenant_id=tenant,
         menu_id=menu.id,
-        definition=MenuDefinition.model_validate(_menu(steps)),
+        definition=MenuDefinition.model_validate(menu),
         expected_latest=None,
     )
 
@@ -324,7 +324,7 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     expect(horario).to_be_focused()
     page.keyboard.press("Enter")
     expect(page).to_have_url(re.compile("flujo=mapa&paso=2"))
-    expect(_panel(page)).to_be_focused()
+    expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
     expect(horario).to_contain_text("Editando ahora")
     body = _panel(page).locator("textarea").first
     was = body.input_value()
@@ -378,7 +378,8 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     page.get_by_role("option", name="Horario").click()
     expect(horario).to_be_focused()
     page.locator(".qm-edit").click()
-    expect(_panel(page)).to_be_focused()  # opening moves the focus: a key before that is lost
+    # Opening moves the focus: a key before that is lost.
+    expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
     body.fill("")
     expect(page.get_by_text("Para guardar, completa lo marcado en rojo.").first).to_be_visible()
     expect(horario).to_contain_text("Revisar")
@@ -416,7 +417,7 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     # Bigger menus: what opening a step weighs, and how they look from far.
     weights: dict[int, tuple[int, int]] = {}
     for steps in (12, 20, 60):
-        _save(tenant, steps)
+        _save(tenant, _menu(steps))
         page.evaluate("sessionStorage.clear()")  # a new session: this one keeps its draft
         page.goto(f"{base}/chats/ajustes/whatsapp")
         _log_in(page)
@@ -510,11 +511,10 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     print("opening a step (sent, received):", json.dumps(weights))
     assert abs(weights[12][0] - weights[60][0]) < 40
 
-    # Under `lg` it is not offered, and an open one goes back to the list.
+    # Under `lg` it is the map of a phone (`test_menu_map_phone.py`).
     page.set_viewport_size({"width": 1100, "height": 800})
-    expect(page.locator(".qm")).to_have_count(0)
-    expect(page.get_by_role("button", name="Quitar paso").first).to_be_visible()
-    expect(as_map).to_be_hidden()
+    expect(page.locator(".qm.is-down")).to_have_count(1)
+    expect(as_map).to_be_checked()
     # `react-helmet`, which Reflex brings, says this of itself on every page.
     errors = [e for e in errors if "SideEffect(NullComponent)" not in e]
     assert not errors, errors

@@ -2328,6 +2328,48 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-map-error-ink: var(--tomato-11);
 }
 
+/* The map on a phone (m-25434831): it takes the whole view and the editor goes over it, both in
+   their place in the page, so the map keeps its place and zoom behind the editor. The rest is
+   hidden, for the eye, the keyboard and the reader; the drawers and lists that open are outside
+   the root theme. `lg` is 80em. */
+@media not all and (min-width: 80em) {
+  .radix-themes[data-is-root-theme="true"]:has(.q-map-view) { visibility: hidden; }
+  .radix-themes :is(.q-map-view, .q-map-step, [data-sonner-toaster]) { visibility: visible; }
+  /* `!important`: React Flow writes the visibility of each step on it. */
+  .radix-themes:has(.q-map-step) :is(.q-map-view, .q-map-view *) { visibility: hidden !important; }
+  .q-map-view.q-map-view, .q-map-step.q-map-step {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--color-background);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: max(0.5rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right))
+      max(0.5rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+  }
+  .q-map-step.q-map-step { z-index: 61; }
+  .q-map-view { display: flex; }
+  .q-map-view > .rt-Flex { gap: 0.5rem; }
+  .q-map-view .rt-Flex:has(> .q-map-box) { flex: 1; min-height: 0; gap: 0.5rem; }
+  .q-map-view.q-map-view .q-map-box { flex: 1; height: auto; min-height: 11rem; }
+  .q-map-view .q-map-skip:not(:focus-visible) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  /* An ancestor that is entering would be what `fixed` is measured from. */
+  .q-settle > :has(.q-map-view) { animation: none; }
+}
+
 /* ── Text inks in light (m-25418609, m-25434917, design-system §10.20-6) ────────
    Step 11 of these scales stays under 4.5:1 on any tinted or gray ground, so in light the
    text takes step 12; dark keeps step 11. `--<scale>-ink` is that text colour, declared per
