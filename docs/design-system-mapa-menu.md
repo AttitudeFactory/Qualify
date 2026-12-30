@@ -284,7 +284,7 @@ Dos variables (m-25434833), que el servidor lee en cada pedido:
 
 | Variable | Valores | Si falta o no se entiende |
 | --- | --- | --- |
-| `QUALIFY_MENU_MAP` | `off`, `view` (solo ver) o `edit` (también cambiar) | `off` |
+| `QUALIFY_MENU_MAP` | `off`, `view` (ver el mapa y editar los textos de un paso) o `edit` (en el computador, también conectar, agregar y quitar pasos) | `off` |
 | `QUALIFY_MENU_MAP_TENANTS` | UUID de negocios separados por comas, o `all` | Ningún negocio. Una sola entrada inválida apaga todas, y queda un aviso en el registro sin el valor |
 
 Un negocio ve el mapa solo si el modo es `view` o `edit` **y** está en la lista. Los demás no ven el botón
@@ -293,7 +293,9 @@ ni pueden abrirlo por su dirección. «Pídele un cambio a la IA» pide además 
 
 En producción las variables se cambian con `just env-push`, sin construir una imagen nueva (README,
 «Cambiar un secreto»): copia del `.env` local solo las claves nombradas y recrea los servicios que las
-leen, en unos segundos. Primero con `--dry-run`. Una clave que producción todavía no tiene necesita el sí
+leen: la app se corta cerca de un minuto para todos los negocios y, si un servicio está terminando un
+trabajo, el cambio puede tardar unos 5 minutos más (`docs/despliegue-hetzner.md` §7.5). Mejor hacerlo sin
+trabajos en curso. Primero con `--dry-run`. Una clave que producción todavía no tiene necesita el sí
 del fundador (`qualify-prod-ops`). El código que las lee ya tiene que estar desplegado.
 
 ```bash
@@ -304,7 +306,8 @@ just env-push qualify-prod QUALIFY_MENU_MAP QUALIFY_MENU_MAP_TENANTS
 - **Solo los negocios internos:** `QUALIFY_MENU_MAP=view` o `edit`, y en `QUALIFY_MENU_MAP_TENANTS` sus
   UUID. No los escribas en el repositorio.
 - **Todos:** `QUALIFY_MENU_MAP_TENANTS=all`.
-- **Volver a apagado:** `QUALIFY_MENU_MAP=off` y `env-push` de esa clave. `env-push` no acepta un valor
+- **Volver a apagado:** poner `QUALIFY_MENU_MAP=off` en el `.env` local y hacer `env-push` de esa clave. El
+  mapa sigue a la vista hasta que la app se reinicia. `env-push` no acepta un valor
   vacío, así que no se apaga borrando la lista. No se pierde ningún menú: el mapa es otra vista del mismo
   borrador y de las mismas versiones, y el lugar de cada paso queda guardado para cuando se vuelva a
   encender.
