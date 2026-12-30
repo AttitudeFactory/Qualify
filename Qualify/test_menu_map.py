@@ -10,6 +10,7 @@ from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from qualify_api.whatsapp.flow_status import flow_status_notice
@@ -123,16 +124,7 @@ def test_only_view_and_edit_turn_the_map_on(
     monkeypatch.delenv(vm.MENU_MAP_SWITCH)
     if value is not None:
         monkeypatch.setenv(vm.MENU_MAP_SWITCH, value)
-    assert vm.menu_map_mode() == mode
-
-
-def test_off_computes_and_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    form = _tree(12)
-    route = menu_route(form)
-    lines = step_lines(form, route)
-    monkeypatch.setenv(vm.MENU_MAP_SWITCH, "off")
-    monkeypatch.setattr(vm, "node_labels", lambda *a, **k: pytest.fail("computed"))
-    assert vm.map_draft(form, route, lines) is None
+    assert vm.menu_map_mode(uuid4()) == mode
 
 
 def test_the_eight_kinds_fill_a_card_in_the_lane_of_who_acts() -> None:

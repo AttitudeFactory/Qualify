@@ -115,7 +115,12 @@ def _state(monkeypatch: pytest.MonkeyPatch) -> WhatsAppMenuState:
     monkeypatch.setattr(WhatsAppMenuState, "_login", login)
     monkeypatch.setattr(module, "user_id_for", lambda *a: None)
     state = WhatsAppMenuState()
-    state._scope = {"phone_row_id": str(uuid4()), "brand_id": "", "brand_name": "Bianki"}
+    state._scope = {
+        "phone_row_id": str(uuid4()),
+        "brand_id": "",
+        "brand_name": "Bianki",
+        "tenant_id": str(TENANT),
+    }
     state.menus = [_summary(published=False)]
     state._show_detail(_detail([_version(V1, 1)], published=False), load_form=True)
     return state

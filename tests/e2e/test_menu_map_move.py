@@ -26,6 +26,7 @@ from .test_menu_map import (  # noqa: E402
 from .test_menu_order_form_upgrade import _seed  # noqa: E402
 
 FAKE_ENV["QUALIFY_MENU_MAP"] = "view"
+FAKE_ENV["QUALIFY_MENU_MAP_TENANTS"] = "all"
 
 pytestmark = pytest.mark.e2e
 

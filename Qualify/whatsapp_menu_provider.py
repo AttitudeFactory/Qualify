@@ -443,7 +443,7 @@ class MenuDetail:
 
 def _positions(repo: MenuRepository, tenant_id: UUID, menu_id: UUID) -> StepPositions:
     """Without them the map opens in its automatic order: never a reason not to open the menu."""
-    if menu_map_mode() == "off":
+    if menu_map_mode(tenant_id) == "off":
         return {}
     try:
         return repo.step_positions(tenant_id=tenant_id, menu_id=menu_id)

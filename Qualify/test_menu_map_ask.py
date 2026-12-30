@@ -29,7 +29,7 @@ from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
 from . import whatsapp_menu_ask_state as ask_state
 from . import whatsapp_menu_ask_vm as vm
 from . import whatsapp_menu_provider as provider
-from .menu_map_vm import MENU_MAP_SWITCH
+from .menu_map_vm import MENU_MAP_SWITCH, MENU_MAP_TENANTS
 from .test_menu_map_connect import _every_kind
 from .test_whatsapp_menu_editor import _demo_form
 from .test_whatsapp_menu_guided import _Proxy
@@ -637,8 +637,11 @@ def test_nothing_is_sent_without_something_to_ask(
     assert ai.calls == [] and open_map.ask_answer.state == "no" and open_map.ask_text == words
 
 
-@pytest.mark.parametrize(("switch", "value"), [(MENU_MAP_SWITCH, "view"), (MENU_MAP_AI_SWITCH, "")])
-def test_both_switches_are_read_again(
+@pytest.mark.parametrize(
+    ("switch", "value"),
+    [(MENU_MAP_SWITCH, "view"), (MENU_MAP_AI_SWITCH, ""), (MENU_MAP_TENANTS, "")],
+)
+def test_every_switch_is_read_again(
     open_map: WhatsAppMenuState,
     ai: Ai,
     monkeypatch: pytest.MonkeyPatch,

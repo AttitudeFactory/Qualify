@@ -17,10 +17,11 @@ pytest.importorskip("playwright")
 
 from playwright.sync_api import Locator, Page  # noqa: E402
 
-from .conftest import FAKE_ENV, expect  # noqa: E402
+from .conftest import FAKE_ENV, SWITCHES_DIR, expect  # noqa: E402
 from .test_menu_order_form_upgrade import _seed  # noqa: E402
 
 FAKE_ENV["QUALIFY_MENU_MAP"] = "view"
+FAKE_ENV["QUALIFY_MENU_MAP_TENANTS"] = "all"
 
 pytestmark = pytest.mark.e2e
 
@@ -542,3 +543,39 @@ def test_a_failed_download_shows_the_list_and_recovers(chats_page: Page) -> None
     _canvas(page)
     expect(page.get_by_role("button", name="Quitar paso")).to_have_count(0)
     assert page.evaluate("document.activeElement !== document.body"), "the focus was lost"
+
+
+def test_only_a_listed_business_has_the_map(chats_page: Page) -> None:
+    """m-25434833: `QUALIFY_MENU_MAP_TENANTS`."""
+    page = chats_page
+    tenant = page._qualify_e2e_tenant_id
+    menu_id = _seed(tenant, two_buttons=False)
+    base = re.match(r"https?://[^/]+", page.url)[0]
+    listed = SWITCHES_DIR / "menu-map-tenants"
+    page.set_viewport_size({"width": 1440, "height": 900})
+
+    button = page.get_by_role("button", name="Más opciones (avanzado)")
+    steps = page.locator("#whatsapp-menu-steps")
+
+    def open_menu() -> None:
+        page.goto(f"{base}/chats/ajustes/whatsapp")
+        expect(button.or_(steps).first).to_be_visible(timeout=60_000)
+        if button.is_visible():  # else the page is still on «Más opciones»
+            button.click()
+        expect(steps).to_be_visible()
+
+    try:
+        listed.write_text(str(uuid.uuid4()), encoding="utf-8")  # another business
+        open_menu()
+        expect(page.get_by_role("radio", name="Mapa", exact=True)).to_have_count(0)
+        page.goto(f"{base}/chats/ajustes/whatsapp?flujo=mapa&paso=1&objeto={menu_id}")
+        expect(button.or_(steps).first).to_be_visible(timeout=60_000)
+        page.wait_for_timeout(2_000)
+        expect(page.locator(".qm-canvas")).to_have_count(0)
+
+        listed.write_text(str(tenant), encoding="utf-8")
+        open_menu()
+        page.get_by_role("radio", name="Mapa", exact=True).click()
+        _canvas(page)
+    finally:
+        listed.unlink(missing_ok=True)

@@ -18,7 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from . import whatsapp_menu_map_state as map_module
 from . import whatsapp_menu_provider as provider
 from .menu_map_vm import LINE_NOTHING_LIVE, MENU_MAP_SWITCH
-from .test_whatsapp_menu_guided import MENU_ID, V1, V2, _detail, _state, _version
+from .test_whatsapp_menu_guided import MENU_ID, TENANT, V1, V2, _detail, _state, _version
 from .whatsapp_menu_map_state import (
     FOCUS_MAP,
     MAP_FAILED,
@@ -58,7 +58,6 @@ def address(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 @pytest.fixture
 def state(address: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> WhatsAppMenuState:
     state = _state(monkeypatch)
-    state._scope = {**state._scope, "tenant_id": "t-1"}
     state.advanced_open = True
     return state
 
@@ -548,7 +547,7 @@ def test_a_failure_shows_the_list_with_the_draft_and_says_so(
     assert state.advanced_open and not state.map_open
     assert state.nodes[0].body == "Texto privado" and state.dirty
     assert state.banner == MAP_FAILED
-    assert "whatsapp_menu_map_failed tenant=t-1 where=server" in caplog.text
+    assert f"whatsapp_menu_map_failed tenant={TENANT} where=server" in caplog.text
     assert "Texto privado" not in caplog.text
 
 
@@ -618,9 +617,9 @@ def test_the_logs_carry_the_business_and_no_words(
         state.open_map(ORIGIN_LIST)
         state.map_edit(_ids(state)[1])
     assert [r.getMessage() for r in caplog.records] == [
-        "whatsapp_menu_advanced_open tenant=t-1",
-        "whatsapp_menu_map_open tenant=t-1 origin=list device=computer",
-        "whatsapp_menu_map_step_open tenant=t-1",
+        f"whatsapp_menu_advanced_open tenant={TENANT}",
+        f"whatsapp_menu_map_open tenant={TENANT} origin=list device=computer",
+        f"whatsapp_menu_map_step_open tenant={TENANT}",
     ]
     assert state._map_used
 

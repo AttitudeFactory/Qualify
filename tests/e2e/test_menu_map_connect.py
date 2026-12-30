@@ -116,6 +116,8 @@ def _open(page: Page, *, width: int = 1760, height: int = 1000) -> Locator:
 
 
 def _go(page: Page, name: str) -> None:
+    # The whole map in sight: under the page's fixed header the click would scroll the page away.
+    page.locator(".qm").first.evaluate("e => e.scrollIntoView({block: 'center'})")
     page.get_by_role("combobox", name="Ir a un paso").click()
     page.get_by_role("option", name=re.compile(f"^{name}")).first.click()
     page.wait_for_timeout(700)

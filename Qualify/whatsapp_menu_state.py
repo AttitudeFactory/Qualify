@@ -103,7 +103,6 @@ from .catalog_order_vm import order_href
 from .catalog_provider import business_currency, uncategorized_notice
 from .catalog_state import CatalogState
 from .fresh_mark import fresh_mark, mark_field
-from .menu_map_vm import menu_map_mode
 from .nav_url import flow_param, uuid_param, with_query
 from .tenant import tenant_uuid
 from .ui.steps import step_settle_script
@@ -1505,6 +1504,7 @@ class WhatsAppMenuState(
         self.resume_pending = False
         self.publish_confirm_open = False
         self.map_open = self._just_moved = False
+        self.map_on = self.map_edits = self.map_ai_on = False  # another business may not have it
         self.map_selected = self.map_editing = self._map_leaving_to = ""
         self._map_places, self._map_tidied = {}, ()
         self._drop_map_data()
@@ -1939,7 +1939,7 @@ class WhatsAppMenuState(
         if self.map_shown and not self.map_broken:  # broken, it is the list that shows
             if self._takes_edits():
                 return self._add_on_map(kind, None)
-            if self.map_phone and menu_map_mode() == "edit":
+            if self.map_phone and self._map_mode() == "edit":
                 return None
         form = self._form()
         title = KIND_LABELS[kind]
