@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 import pytest
 from qualify_api.auth import start_brand_kit_draft
 from qualify_api.creative.clip_avatar import AvatarBlockRequest, block_brief
+from qualify_api.creative.queue_dispatch import SWITCH
 from qualify_api.creative.service import PostgresContentRepository
 from qualify_creative.enums import ContentFormat, ContentKind
 from qualify_creative.schemas import ContentBrief, MediaInputs, PartRef, SourceSegment
@@ -22,6 +23,12 @@ from . import creative_provider as provider
 from .connections_provider import acting_user_id
 
 pytestmark = pytest.mark.db
+
+
+@pytest.fixture(autouse=True)
+def _queue_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A made Clip only opens with the generation queue on, as saving needs it."""
+    monkeypatch.setenv(SWITCH, "queue")
 
 
 def _business() -> tuple[UUID, UUID, UUID]:

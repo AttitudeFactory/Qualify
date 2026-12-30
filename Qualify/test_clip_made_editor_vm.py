@@ -459,6 +459,7 @@ def test_a_join_too_long_for_its_block(monkeypatch: pytest.MonkeyPatch) -> None:
         ({"has_final": True}, "has_final"),
         ({"purged": True}, "purged"),
         ({"has_ai_parts": True, "ai_parts_on": False}, "ai_parts_off"),
+        ({"queue_on": False}, "queue_off"),
     ],
 )
 def test_what_can_be_opened(kwargs: dict[str, Any], code: str) -> None:

@@ -11,6 +11,7 @@ from qualify_api.creative import models as orm
 from qualify_api.creative.clip_ai_parts import PostgresAiPartsStore
 from qualify_api.creative.clip_avatar import db_generated_sources, is_generated_file
 from qualify_api.creative.parts import PartChangeRefused, refuse_if_parent_purged
+from qualify_api.creative.queue_dispatch import queue_on_or_off
 from qualify_api.creative.service import PostgresContentRepository
 from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on
 from qualify_shared.db.session import tenant_session
@@ -78,6 +79,7 @@ def read_made_clip(tenant_id: UUID, clip_id: UUID) -> MadeClipRead | None:
         # every part, the removed ones too: what `rearrange` needs the switch on for
         has_ai_parts=bool(store.parts_of(tenant_id=tenant_id, clip_id=clip_id)),
         ai_parts_on=clip_ai_parts_on(),
+        queue_on=queue_on_or_off(),  # as `rearrange` reads it
     )
     if reason:
         return MadeClipRead(reason, revision)

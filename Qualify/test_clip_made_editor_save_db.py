@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions
 from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused
+from qualify_api.creative.queue_dispatch import SWITCH
 from qualify_api.creative.video_pipeline.recipe import RecipeRefused
 from qualify_creative.schemas import EffectUse, VideoTextLayer
 from qualify_shared.db.session import tenant_session
@@ -168,3 +169,16 @@ def test_both_refuse_to_trim_a_part_of_unknown_length(monkeypatch: pytest.Monkey
     with pytest.raises(ClipAiPartsRefused) as refused:
         _save(world, segments, expected_revision=read.revision)
     assert refused.value.code == "trim_unknown_length"
+
+
+def test_both_refuse_with_the_queue_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = _clip_made(monkeypatch)
+    read = _read(world)
+    monkeypatch.setenv(SWITCH, "inline")
+
+    closed = provider.read_made_clip(world["tenant"], world["made"].clip_id)
+    with pytest.raises(ClipAiPartsRefused) as refused:
+        _save(world, vm.save_args(read.clip)["segments"], expected_revision=read.revision)
+
+    assert closed is not None and (closed.reason, closed.clip) == ("queue_off", None)
+    assert refused.value.code == "queue_off"

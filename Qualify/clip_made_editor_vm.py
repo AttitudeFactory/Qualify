@@ -86,10 +86,12 @@ def open_reason(
     purged: bool = False,
     has_ai_parts: bool = False,
     ai_parts_on: bool = True,
+    queue_on: bool = True,
 ) -> str:
     """Why this Clip cannot be opened in the editor, as a code ("" = it can):
     `not_a_clip`, `not_local_recipe`, `character_scenes`, `approved`, `discarded`,
-    `not_made`, `has_final`, `purged`, `ai_parts_off`. Only what «Por aprobar» shows as
+    `not_made`, `has_final`, `purged`, `ai_parts_off`, `queue_off` (the generation queue
+    is off: saving would be refused). Only what «Por aprobar» shows as
     waiting for the owner (`generated`) opens. `made`: it has a done version."""
     if child or brief.media.part is not None:
         return "not_a_clip"
@@ -112,6 +114,8 @@ def open_reason(
         return "purged"
     if has_ai_parts and not ai_parts_on:
         return "ai_parts_off"
+    if not queue_on:
+        return "queue_off"
     return ""
 
 
