@@ -242,7 +242,7 @@ class ClipMadeEditorState(rx.State):
         total = clip_editor_vm.media_total(items)
         self._missing = [m for m in self._missing if any(i["id"] == m for i in items)]
         self.media_rows, self.frames = rows_vm.media_rows(
-            clip, items, missing=self._missing, strips=self._strips
+            clip, items, missing=self._missing, strips=self._strips, paths=self._paths
         )
         layers = rows_vm.overlays(clip, total)
         self.text_rows, self.effect_lanes, self.effect_names = rows_vm.overlay_rows(
@@ -514,8 +514,11 @@ class ClipMadeEditorState(rx.State):
         self._on_page = False
 
     @rx.event
-    def page_shown(self) -> None:
+    def page_shown(self) -> rx.event.EventSpec | None:
+        """The page is drawn. Read before that (a slow first load), the title was not there
+        yet to take the focus."""
         self._on_page = True
+        return rx.call_script(focus_script(TITLE_ID)) if self.ready or self.closed else None
 
     # -- choosing --------------------------------------------------------------------------
 
@@ -536,10 +539,14 @@ class ClipMadeEditorState(rx.State):
         return self.saving or not self.ready
 
     @rx.event
-    def select(self, block_id: str) -> None:
-        """A block tapped: its panel shows; tapped again, it lets go."""
-        if not self._busy():
-            self._choose("" if self.selected == block_id else block_id)
+    def select(self, block_id: str) -> rx.event.EventSpec | None:
+        """A block tapped: its panel shows and comes into view; tapped again, it lets go."""
+        if self._busy():
+            return None
+        self._choose("" if self.selected == block_id else block_id)
+        if not self.selected:
+            return None
+        return rx.call_script(f"window.__qTimeline?.reveal({json.dumps(block_id)})")
 
     @rx.event
     def done(self) -> rx.event.EventSpec | None:

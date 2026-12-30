@@ -193,10 +193,12 @@ def media_rows(
     *,
     missing: Collection[str] = (),
     strips: Mapping[str, Mapping[str, Any]] | None = None,
+    paths: Mapping[str, str] | None = None,
 ) -> tuple[list[dict[str, str]], dict[str, list[dict[str, str]]]]:
     """`(rows, frames)` of «Fotos y videos»: each row with its bars (none on an avatar, nor on
     a part that cannot be trimmed), and each own video's frame strip by block. `missing`: the
-    blocks whose file is gone, in the warning tone."""
+    blocks whose file is gone, in the warning tone. `paths`: where each file loads from, for
+    a photo's picture."""
     rows = timeline_vm.media_blocks(items)
     frames: dict[str, list[dict[str, str]]] = {}
     total = clip_editor_vm.media_total(items)
@@ -205,6 +207,8 @@ def media_rows(
         row["handles"] = row["limit"] = ""
         if item["kind"] == "photo":
             row.update(clip_photos_vm.photo_row_fields(item["dur"]))
+            if not row["warn"]:
+                row["thumb"] = (paths or {}).get(item["key"], "")
             if item["dur"] >= timeline_vm.PHOTO_MAX_S:
                 row["limit"] = _PHOTO_AT_MAX
             elif item["dur"] <= timeline_vm.PHOTO_MIN_S:

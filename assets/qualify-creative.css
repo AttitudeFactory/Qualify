@@ -2530,6 +2530,11 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 }
 /* A chosen block's panel scrolled into view clears a phone's fixed foot. */
 .q-edit--timeline .q-tl-panel { scroll-margin-bottom: calc(var(--q-bottom-bar-h, 0px) + 2 * var(--q-gap)); }
+/* m-25389196: on a computer the decision foot of «Editar video» (its reason and one row of
+   buttons) stays over the page too. */
+@media (min-width: 641px) {
+  .q-ground:has(.q-step-slot > .q-decision-foot) .q-edit--timeline .q-tl-panel { scroll-margin-bottom: 7rem; }
+}
 
 /* The bar under the tracks at every size (`timeline_layout(bar_below=True)`). */
 .q-tl-stack--bar-below .q-tl-stack__track { order: 1; }

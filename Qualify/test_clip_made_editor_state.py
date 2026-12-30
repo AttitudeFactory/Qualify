@@ -224,12 +224,33 @@ def test_removing_leaves_the_focus_beside_and_never_an_empty_video(world: _World
     assert "sin nada que mostrar" in state.block_problem
 
 
+def test_a_chosen_block_brings_its_panel_into_view(world: _World) -> None:
+    state = _open(world)
+    assert "reveal" in str(S.select.fn(state, "block-1")) and state.selected == "block-1"
+    assert S.select.fn(state, "block-1") is None and state.selected == ""
+
+
+def test_a_page_drawn_after_the_read_takes_the_focus(world: _World) -> None:
+    state = S()
+    S.sync_url.fn(state)
+    assert S.page_shown.fn(state) is None  # still reading: the read focuses it
+    asyncio.run(_all(S.read.fn(state)))
+    assert editor.TITLE_ID in str(S.page_shown.fn(state))
+
+
 def test_an_avatar_is_never_trimmed(world: _World) -> None:
     state = _open(world)
     for edge in ("start", "end"):
         S.drop_block.fn(state, "block-4", edge, 1.0)
         S.block_key.fn(state, "block-4", edge, "ArrowLeft")
     assert not state.changed
+
+
+def test_a_photo_shows_its_picture(world: _World) -> None:
+    state = _open(world)
+    shown = {row["kind"]: row["thumb"] for row in state.media_rows}
+    photo = next(b for b in state._made().blocks if b.kind == "photo")
+    assert shown["photo"] == f"/m/{photo.segment.key}" and shown["video"] == ""
 
 
 def test_an_own_video_and_a_photo_are_trimmed(world: _World) -> None:
