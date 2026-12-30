@@ -56,6 +56,7 @@ from qualify_shared.objects.gate import ObjectGate, describe_failure
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
+from qualify_api.catalog import removed_media
 from qualify_api.catalog.business_media_models import (
     ACTIVE_STATUSES,
     CUT_PIPELINE_VERSION,
@@ -795,6 +796,7 @@ class BusinessMediaService:
                         video=row.media_type == MEDIA_TYPE_VIDEO,
                     )
                 row.deleted_at = self._clock()
+        removed_media.forget(tenant_id, media_id)  # committed: stop serving it now
         try:
             self._gate.delete_gallery_media(tenant_id, media_id)
         except Exception as exc:  # noqa: BLE001 — the tombstone stays; the reconciler ends it

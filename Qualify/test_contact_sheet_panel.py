@@ -89,7 +89,7 @@ class Tokens:
     def __init__(self) -> None:
         self.issued: list[tuple[UUID, str, str]] = []
 
-    def issue(self, *, tenant_id: UUID, object_key: str, content_type: str) -> str:
+    def issue(self, *, tenant_id: UUID, object_key: str, content_type: str, **_kw: object) -> str:
         self.issued.append((tenant_id, object_key, content_type))
         return f"tok{len(self.issued)}"
 

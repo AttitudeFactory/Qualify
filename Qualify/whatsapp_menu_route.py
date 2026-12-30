@@ -83,6 +83,8 @@ ENTRY_COMMAND: Final = "command"
 ENTRY_FALLBACK: Final = "fallback"
 
 START_LABEL: Final = "Cuando te escriben"
+#: The step it leads to, in the list and on the map.
+START_STEP: Final = "Inicio"
 KEYWORD_LABEL: Final = "palabra clave «{word}»"
 ICE_BREAKER_LABEL: Final = "pregunta inicial «{text}»"
 ICE_BREAKER_EMPTY: Final = "pregunta inicial sin texto"

@@ -23,7 +23,7 @@ from qualify_creative.schemas import ContentKind
 
 from .create_gallery_vm import DEFAULT_TOPIC, ChosenVM, chosen_tiles, kind_label
 from .creative_provider import build_brief
-from .r2_media import issue_view_path
+from .r2_media import issue_thumb_path, issue_view_path
 
 logger = logging.getLogger(__name__)
 
@@ -54,9 +54,20 @@ def _view_path(tenant_id: UUID):
     return mint
 
 
+def _grid_path(tenant_id: UUID):
+    def mint(key: str) -> str | None:
+        try:
+            return issue_thumb_path(tenant_id, key)
+        except Exception as exc:  # noqa: BLE001 — the original still shows
+            logger.warning("create gallery small picture not issued: %s", type(exc).__name__)
+            return None
+
+    return mint
+
+
 def _choice(selection: GallerySelection, tenant_id: UUID) -> GalleryChoice:
     return GalleryChoice(
-        tiles=tuple(chosen_tiles(selection.media, _view_path(tenant_id))),
+        tiles=tuple(chosen_tiles(selection.media, _view_path(tenant_id), _grid_path(tenant_id))),
         kind=kind_label(selection.media) if selection.media else "",
         dropped=selection.dropped,
         offers_sound=selection.offers_sound,

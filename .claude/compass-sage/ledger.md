@@ -599,6 +599,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-29 | revisor | review-agent | m-25434927 | success | model=opus; design=none; escalated=no; read the 20 switches one by one; found a missed «Agregar producto» |
 | 2026-12-29 | ux-designer | qualify-ux | m-25434927 | success | model=opus; design=none; escalated=no; measured the controls the author had not; words beside three switches did nothing |
 | 2026-12-29 | general-purpose | qualify-dev-env | m-25422579 browser tests of «Por responder» after bringing in main | success | model=sonnet; design=none; escalated=no; 114 passed, 5 failed: 4 fail the same on main, 1 passed when run alone |
+| 2026-12-29 | programador | qualify-reflex | m-25438038 close the approved-message panel and stop it offering a sent message again | success | model=sonnet; design=none; escalated=no; 56 browser cases and the offline `Qualify/` suite pass; first blamed machine load for a panel that closed by itself, then corrected it |
+| 2026-12-29 | revisor | review-agent | m-25438038 final merge diff, four rounds | success | model=opus; design=none; escalated=no; found duplicate-send paths and the double history entry behind the self-closing panel; last round has two nits, no should-fix |
+| 2026-12-29 | ux-designer | qualify-ux | m-25438038 review of the panel, code only | success | model=opus; design=none; escalated=no; four suggestions, one applied through PR 1241, three pending in the PR |
 | 2026-12-29 | reflex-ui-engineer | qualify-reflex | m-25434920 | success | model=opus; design=open; escalated=no; three rounds; one head script returns the focus for every window opened by state |
 | 2026-12-29 | revisor | review-agent | m-25434920 | success | model=opus; design=none; escalated=no; found the focus moving to another item's button and the page jumping back after a scroll |
 | 2026-12-29 | ux-designer | qualify-ux | m-25434920 | success | model=opus; design=none; escalated=no; found the chat title behind the header and fields too dark in light |
@@ -612,3 +615,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-29 | programador | qualify-reflex, qualify-dev-env, qualify-copy-es | m-25419940 review fixes | success | model=sonnet; design=none; escalated=no; the notice is only said while a screen keeps reading, and never while the owner has to act |
 | 2026-12-29 | general-purpose | review-agent | m-25419940 screen, three review rounds | success | model=opus; design=none; escalated=no; first round found six defects, second and third cleared the branch with main merged |
 | 2026-12-28 | ux-designer | qualify-ux, qualify-copy-es | m-25419940 screen, UX review | success | model=opus; design=none; escalated=no; eight suggestions, six applied, the rest pending or in m-25437694 |
+| 2026-12-29 | reflex-ui-engineer | qualify-reflex | m-25434919 | success | model=opus; design=open; escalated=no; Tu semana opens in the business's own zone, stored instants unchanged |
+| 2026-12-29 | revisor | review-agent | m-25434919 | success | model=opus; design=none; escalated=no; found a tab open across the deploy could still move a publication by an hour |
+| 2026-12-29 | ux-designer | qualify-ux | m-25434919 | success | model=opus; design=none; escalated=no; a technical zone name, a bare city and a repeated row in the picker |
+| 2026-12-29 | programador | qualify-reflex | m-25434919 review fixes | success | model=sonnet; design=none; escalated=no; five decided fixes, the two stale-tab paths reproduced first |

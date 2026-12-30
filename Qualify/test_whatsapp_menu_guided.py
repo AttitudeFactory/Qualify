@@ -450,7 +450,7 @@ async def test_publishing_from_the_steps_logs_how_long_it_took(
     assert state.just_published
     assert any(
         "whatsapp_menu_guided_publish seconds=" in r.getMessage()
-        and "advanced=False" in r.getMessage()
+        and "advanced=False map=false" in r.getMessage()
         for r in caplog.records
     )
 

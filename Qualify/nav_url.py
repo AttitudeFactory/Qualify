@@ -240,6 +240,20 @@ def close_flow_script(flow: str) -> str:
     )
 
 
+def hand_over_flow_script(flow: str, to: str) -> str:
+    """`flow`'s drawer gives its history steps to `to`'s first one: the address is renamed
+    in place, so nothing pops (one pop enters the page twice) and closing `to` still goes
+    back to the place that opened `flow`."""
+    return (
+        "(() => { const u = new URL(window.location.href);"
+        f" if (u.searchParams.get('flujo') !== {json.dumps(flow)}) return;"
+        f" u.searchParams.set('flujo', {json.dumps(to)}); u.searchParams.set('paso', '1');"
+        " u.searchParams.delete('objeto');"
+        " window.history.replaceState({ ...window.history.state, qFlowPrevStep: null }, '',"
+        " u.pathname + u.search + u.hash); })();"
+    )
+
+
 def close_flow_then_go_script(flow: str, href: str) -> str:
     """`close_flow_script`, then open `href` — only once the history has settled.
     `history.go(-n)` is asynchronous: a redirect sent alongside it is undone by the late

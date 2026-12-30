@@ -516,7 +516,8 @@ async def test_leaving_without_saving_drops_them_only_when_asked(editor: Editor)
     editor.state.is_open = False  # the page went away: the edits wait
     await editor.run(WhatsAppFormState.open_editor)
     assert editor.state.steps[0].title == "Uno" and editor.backend.calls == ["load"]
-    await editor.state.leave_without_saving()
+    events = await editor.state.leave_without_saving()
+    assert "refresh_order_form" in str(events)  # the menu reads the form again
     assert not editor.state.is_open and not editor.state.dirty
     assert editor.backend.calls == ["load"]
 
@@ -1169,7 +1170,9 @@ async def test_leaving_the_page_closes_the_switch_dialog(monkeypatch: pytest.Mon
     states: dict[type, SimpleNamespace] = {}
 
     async def get_state(_self: object, cls: type) -> SimpleNamespace:
-        return states.setdefault(cls, SimpleNamespace(switching=True, is_open=True))
+        return states.setdefault(
+            cls, SimpleNamespace(switching=True, is_open=True, _leave_page=lambda: None)
+        )
 
     monkeypatch.setattr(WhatsAppState, "get_state", get_state)
     await WhatsAppState.leave_page_flows.fn(WhatsAppState())  # type: ignore[attr-defined]

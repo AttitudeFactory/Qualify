@@ -83,7 +83,6 @@ from .creative_vm import (
 )
 from .planner_vm import (
     AUTO_PUBLISH_UNAVAILABLE,
-    CALENDAR_DEFAULT_TZ,
     DESTINATION_LABELS,
     SEE_PIECE,
     SERIES_MESSAGES,
@@ -118,11 +117,12 @@ from .planner_vm import (
     repeat_note,
     status_label,
     time_label_12h,
+    tz_option,
     week_label,
 )
 from .promotion_unpublished_provider import story_ad_offers
 from .publish_wizard_vm import account_handle
-from .r2_media import is_r2_key, issue_view_path
+from .r2_media import is_r2_key, issue_thumb_path, issue_view_path
 from .story_mark_vm import next_live_event, scheduled_event_href
 
 logger = logging.getLogger(__name__)
@@ -293,6 +293,28 @@ def _thumbnail_url(tenant_id: UUID, url: str | None) -> str | None:
         return None
 
 
+def _grid_url(tenant_id: UUID, key: str | None, original: str | None) -> str:
+    """The picture of a grid card: the small copy of `key`, else `original` (what
+    `_thumbnail_url` gave, which stays the one enlarged, shared and published)."""
+    if key and is_r2_key(key):
+        try:
+            if small := issue_thumb_path(tenant_id, key):
+                return small
+        except Exception as exc:  # noqa: BLE001 — the original still shows
+            logger.warning("planner small picture not issued: %s", type(exc).__name__)
+    return original or ""
+
+
+def _grid_urls(
+    tenant_id: UUID, posts: Iterable[PostSummary], originals: dict[str, str | None]
+) -> dict[str, str]:
+    """`_grid_url` of each POST, by its id."""
+    return {
+        str(p.post_id): _grid_url(tenant_id, p.thumbnail_url, originals.get(str(p.post_id)))
+        for p in posts
+    }
+
+
 def _post_option(
     post: PostSummary,
     occupied: dict[str | None, EventRecord] | None = None,
@@ -300,6 +322,7 @@ def _post_option(
     zone: ZoneInfo | None = None,
     connections: dict[str, tuple[str, str]] | None = None,
     thumbnails: dict[str, str | None] | None = None,
+    grid_url: str = "",
     video_url: str = "",
     final_rendering: bool = False,
     video: VideoDraftVM | None = None,
@@ -371,6 +394,7 @@ def _post_option(
         occasion_label=occasion_label,
         can_discard_failed=can_discard_failed,
     )
+    vm = replace(vm, grid_url=grid_url or vm.thumbnail_url)
     if (
         video is not None
         and video.state in {"final_ready", "failed", "final_scheduled", "rendering"}
@@ -512,6 +536,8 @@ def load_gallery(tenant_id: UUID) -> GalleryData:
     }
     states = {p.post_id: _video_state(tenant_id, p) for p in posts}
     occasions = _occasion_labels(tenant_id, [p.post_id for p in posts])
+    thumbnails = {str(p.post_id): _thumbnail_url(tenant_id, p.thumbnail_url) for p in posts}
+    grid_urls = _grid_urls(tenant_id, posts, thumbnails)
     discardable = _failed_discardable(tenant_id, posts)
     options = [
         _post_option(
@@ -519,7 +545,8 @@ def load_gallery(tenant_id: UUID) -> GalleryData:
             occupied.get(p.post_id),
             zone=zone,
             connections=index,
-            thumbnails={str(p.post_id): _thumbnail_url(tenant_id, p.thumbnail_url)},
+            thumbnails=thumbnails,
+            grid_url=grid_urls[str(p.post_id)],
             video_url=videos.get(str(p.post_id), ""),
             final_rendering=(video := states[p.post_id]) is not None and video.rendering,
             video=video,
@@ -580,17 +607,39 @@ def _tag_vm(tag) -> TagVM:
     return TagVM(id=str(tag.id), name=tag.name, color=tag.color)
 
 
+def _is_zone(name: str) -> bool:
+    try:
+        resolve_zone(name)
+    except (InvalidSchedule, OSError):  # OSError: «America» is a folder of the tz database
+        return False
+    return True
+
+
+def own_zone(tenant_id: UUID) -> str:
+    """The business's own zone, the one Tu semana opens in (founder, 2026-12-29). An old
+    signup could type any text as its zone: one that names none reads as UTC, like
+    `business_time`, instead of breaking the page."""
+    name = tenant_timezone(tenant_id)
+    if _is_zone(name):
+        return name
+    logger.warning("planner: the stored zone of tenant %s is not a zone; using UTC", tenant_id)
+    return "UTC"
+
+
 def view_zone(tenant_id: UUID, tz_override: str) -> str:
-    """The zone the calendar shows and plans in: the operator's pick for this session if
-    valid, else `CALENDAR_DEFAULT_TZ` — not the tenant's zone. Never written back to the
-    tenant."""
-    if tz_override:
-        try:
-            resolve_zone(tz_override)
-            return tz_override
-        except InvalidSchedule:
-            pass
-    return CALENDAR_DEFAULT_TZ
+    """The zone the calendar SHOWS: the person's pick for this session if valid, else the
+    business's own. Never written back to the tenant."""
+    return tz_override if tz_override and _is_zone(tz_override) else own_zone(tenant_id)
+
+
+def _write_zone(tenant_id: UUID, tz_name: str) -> str:
+    """The zone a day and hour are SAVED in: the one the form showed. A name that is no
+    zone is refused — reading the hour in another zone would move the publication."""
+    if not tz_name:
+        return own_zone(tenant_id)
+    if not _is_zone(tz_name):
+        raise InvalidSchedule(f"unknown timezone {tz_name!r}")
+    return tz_name
 
 
 def _campaign_fields(post: PostSummary | None) -> dict[str, str]:
@@ -608,6 +657,7 @@ def _card_input(
     thumbnails: dict[str, str | None] | None = None,
     video_states: dict[str, VideoDraftVM | None] | None = None,
     permalinks: dict[UUID, str] | None = None,
+    grid_urls: dict[str, str] | None = None,
 ) -> CardInput:
     event, post = planned.event, planned.post
     video = (video_states or {}).get(str(event.post_id))
@@ -641,6 +691,7 @@ def _card_input(
             if post is not None
             else None
         ),
+        grid_url=(grid_urls or {}).get(str(post.post_id), "") if post is not None else "",
         category=post.category if post is not None else None,
         item_count=post.asset_count if post is not None else 0,
         content_type=_about(post) if post is not None else None,
@@ -703,8 +754,8 @@ def load_week(
     Blocking (DB) — run off the event loop.
     """
     brand_id = _require_brand(tenant_id)
-    tenant_tz = tenant_timezone(tenant_id)
-    tz_name = view_zone(tenant_id, tz_override)
+    tenant_tz = own_zone(tenant_id)
+    tz_name = tz_override if tz_override and _is_zone(tz_override) else tenant_tz
     zone = ZoneInfo(tz_name)
     now_local = datetime.now(UTC).astimezone(zone)
     today = now_local.date()
@@ -747,6 +798,7 @@ def load_week(
         )
     }
     thumbnails = {pid: _thumbnail_url(tenant_id, p.thumbnail_url) for pid, p in posts.items()}
+    grid_urls = _grid_urls(tenant_id, posts.values(), thumbnails)
     # The drawer previews the chosen POST: one short-lived URL per schedulable R2 video.
     option_videos = {
         str(p.post_id): url
@@ -761,7 +813,10 @@ def load_week(
         monday=monday,
         today=today,
         zone=zone,
-        items=[_card_input(p, video_urls, thumbnails, video_states, permalinks) for p in planned],
+        items=[
+            _card_input(p, video_urls, thumbnails, video_states, permalinks, grid_urls)
+            for p in planned
+        ],
         connections=index,
     )
     return WeekData(
@@ -782,6 +837,7 @@ def load_week(
                     zone=zone,
                     connections=index,
                     thumbnails=thumbnails,
+                    grid_url=grid_urls.get(str(p.post_id), ""),
                     video_url=option_videos.get(str(p.post_id), ""),
                     video=video_states.get(str(p.post_id)),
                 )
@@ -797,6 +853,7 @@ def load_week(
                     zone=zone,
                     connections=index,
                     thumbnails=thumbnails,
+                    grid_url=grid_urls.get(str(p.post_id), ""),
                     video_url=option_videos.get(str(p.post_id), ""),
                     video=video_states.get(str(p.post_id)),
                 )
@@ -903,7 +960,7 @@ def schedule_post(
     - `tag_ids` are attached to every event created.
     """
     brand_id = _require_brand(tenant_id)
-    tz_name = view_zone(tenant_id, tz_override)
+    tz_name = _write_zone(tenant_id, tz_override)
     user_id = acting_user_id(tenant_id)
     if user_id is None:
         raise NoBrand(str(tenant_id))
@@ -963,12 +1020,19 @@ def reschedule_event(
     tz_override: str = "",
     tag_ids: tuple[str, ...] = (),
 ) -> None:
-    tz_name = view_zone(tenant_id, tz_override)
+    """Move one event to `day` and `at` in `tz_override` (the zone the form showed). A day
+    and hour left as they were keep the stored instant exactly: read back from the form it
+    would lose its seconds, and the second pass of an hour a clock change repeats."""
+    tz_name = _write_zone(tenant_id, tz_override)
     service = production_planner_service()
+    target = _uuid(event_id, UnknownEvent)
+    stored = service.get(tenant_id=tenant_id, event_id=target).event.scheduled_at
+    shown = stored.astimezone(ZoneInfo(tz_name))
+    unedited = (day, at) == (shown.date().isoformat(), shown.strftime("%H:%M"))
     event = service.reschedule(
         tenant_id=tenant_id,
-        event_id=_uuid(event_id, UnknownEvent),
-        scheduled_at=_parse_instant(day, at, tz_name),
+        event_id=target,
+        scheduled_at=stored if unedited else _parse_instant(day, at, tz_name),
         scheduled_tz=tz_name,
         connection_id=_uuid(connection_id, InactiveConnection) if connection_id else None,
     )
@@ -1207,7 +1271,10 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
         approved=post is not None and post.approval.value == "approved",
         status_label=s_label,
         status_tone=s_tone,
-        when_label=f"{date_label(local.date())} · {time_label_12h(local)} ({tz_name})",
+        when_label=(
+            f"{date_label(local.date())} · {time_label_12h(local)}"
+            f" · Hora de {tz_option(tz_name, event.scheduled_at).city}"
+        ),
         platform=platform,
         account_label=account,
         revision=event.revision,
@@ -1220,6 +1287,7 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
         video_url=_video_url(tenant_id, post.video_object_key if post is not None else None),
         local_date=local.date().isoformat(),
         local_time=local.strftime("%H:%M"),
+        tz_name=tz_name,
         connection_id=str(event.connection_id),
         tags=[_tag_vm(t) for t in planned.tags],
         tag_ids=[str(t.id) for t in planned.tags],

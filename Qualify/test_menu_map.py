@@ -1,22 +1,63 @@
-"""The menu map's switch, layout and data (m-25434828). No browser, database or network."""
+"""The menu map's switch, layout and data (m-25434828, m-25434829). No browser or database."""
 
 from __future__ import annotations
 
 import json
+import random
 import re
+import time
 from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
+from typing import Any
 
 import pytest
+from qualify_api.whatsapp.flow_status import flow_status_notice
+from qualify_api.whatsapp.menus.starter import PAYMENT_ANSWER_NODE_ID
 
 from . import menu_map_vm as vm
-from .menu_map_layout import StepSize, layout
+from . import whatsapp_order_form_vm as order_vm
+from .menu_map_layout import (
+    CARD_H,
+    NOTE_LINE_H,
+    NOTE_PAD,
+    NOTICE_H,
+    PORT_IN,
+    PORT_OUT,
+    ROW_H,
+    STEP_W,
+    Direction,
+    EntryBox,
+    Link,
+    MapShape,
+    StepBox,
+    layout,
+)
+from .whatsapp_menu_route import (
+    BROKEN_TARGET,
+    END_HERE,
+    END_PERSON,
+    FALLBACK_UNSET,
+    LOOSE_FORM,
+    LOOSE_STEP,
+    START_LABEL,
+    START_STEP,
+    menu_route,
+    step_lines,
+)
 from .whatsapp_menu_vm import (
     KIND_BUTTONS,
+    KIND_COLLECT,
+    KIND_FLOW,
     KIND_HANDOFF,
+    KIND_LABELS,
+    KIND_LIST,
+    KIND_ORDER_SUMMARY,
+    KIND_PRODUCTS,
     KIND_TEXT,
     NONE_VALUE,
+    IceBreakerForm,
+    KeywordForm,
     MenuForm,
     NodeForm,
     OptionForm,
@@ -53,8 +94,17 @@ def _tree(count: int) -> MenuForm:
     nodes = []
     for i in range(used):
         children = [f"s{c}" for c in (2 * i + 1, 2 * i + 2) if c < used]
-        nodes.append(_buttons(f"s{i}", *children, *(["s0"] if i else [])))
+        back = ["s0"] if i else []
+        nodes.append(_buttons(f"s{i}", *children, *back, title=f"Paso número {i}"))
     return _form(*nodes, *([_node(KIND_HANDOFF, "loose")] if loose else []))
+
+
+def _draft(form: MenuForm, *, payments_offered: bool = False, **more: Any) -> vm.MapDraft:
+    route = menu_route(form, payments_offered=payments_offered)
+    lines = step_lines(form, route)
+    drawn = vm.map_draft(form, route, lines, payments_offered=payments_offered, **more)
+    assert drawn
+    return drawn
 
 
 @pytest.fixture(autouse=True)
@@ -76,63 +126,136 @@ def test_only_view_and_edit_turn_the_map_on(
 
 
 def test_off_computes_and_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    form = _tree(12)
+    route = menu_route(form)
+    lines = step_lines(form, route)
     monkeypatch.setenv(vm.MENU_MAP_SWITCH, "off")
-    monkeypatch.setattr(vm, "menu_route", lambda *a, **k: pytest.fail("computed"))
-    assert vm.menu_map(_tree(12)) is None
+    monkeypatch.setattr(vm, "node_labels", lambda *a, **k: pytest.fail("computed"))
+    assert vm.map_draft(form, route, lines) is None
 
 
-def test_no_screen_imports_the_map_yet() -> None:
-    """While no screen imports it, nothing of the map runs, travels or downloads.
-    m-25434828 leaves it unmounted; the story that shows it replaces this test."""
-    imports = re.compile(r"^\s*(from|import)\b.*\bmenu_map", re.MULTILINE)
-    found = [
-        path.name
-        for path in Path(__file__).parent.rglob("*.py")
-        if not path.name.startswith(("test_", "menu_map", "tmp_"))
-        and imports.search(path.read_text(encoding="utf-8"))
-    ]
-    assert found == []
-
-
-@pytest.mark.parametrize("direction", ["LR", "TB"])
-@pytest.mark.parametrize("count", [1, 12, 25, 60])
-def test_layout_is_deterministic_without_overlaps(count: int, direction: str) -> None:
-    size = StepSize(width=200, height=90, rank_gap=40, sibling_gap=10)
-    drawn = vm.menu_map(_tree(count), direction, size)
-    assert drawn == vm.menu_map(_tree(count), direction, size)
-    nodes = drawn["nodes"]
-    assert len(nodes) == count
-    for a, b in combinations(nodes, 2):
-        assert abs(a["x"] - b["x"]) >= size.width or abs(a["y"] - b["y"]) >= size.height
-    main = "x" if direction == "LR" else "y"
-    at = {n["id"]: n[main] for n in nodes}
-    assert all(at[e["source"]] < at[e["target"]] for e in drawn["edges"])
-    if count > 1:  # loose steps apart, after everything else
-        assert at["loose"] > max(v for i, v in at.items() if i != "loose")
-
-
-def test_a_custom_gap_and_a_loop_left_in_the_links() -> None:
-    size = StepSize(width=10, height=10, rank_gap=5, sibling_gap=1)
-    assert layout(["a", "b"], [("a", "b")], size=size) == {"a": (0, 0), "b": (15, 0)}
-    assert len(layout(["a", "b"], [("a", "b"), ("b", "a")], size=size)) == 2
-
-
-def test_returns_are_flagged_instead_of_drawn() -> None:
-    drawn = vm.menu_map(
+def test_the_eight_kinds_fill_a_card_in_the_lane_of_who_acts() -> None:
+    drawn = _draft(
         _form(
-            _buttons("a", "b", title="Saludo"),
-            _node(KIND_TEXT, "b", title="<b>Hola</b>", next="a"),
+            _buttons("a", *(kind for kind in KIND_LABELS if kind != KIND_BUTTONS)),
+            *(_node(kind, kind) for kind in KIND_LABELS if kind != KIND_BUTTONS),
         )
     )
-    assert drawn["edges"] == [{"id": "a:o0", "source": "a", "target": "b"}]
-    start, text = drawn["nodes"]
-    assert "returns" not in start
-    assert text["title"] == "<b>Hola</b>"
-    assert text["returns"] == [{"id": "b:next", "label": "Vuelve a Saludo"}]
+    lane = {s.id: s.lane for s in drawn.shape.steps}
+    assert lane == {
+        KIND_COLLECT: 0,
+        KIND_FLOW: 0,
+        "a": 1,
+        KIND_TEXT: 1,
+        KIND_LIST: 1,
+        KIND_PRODUCTS: 1,
+        KIND_ORDER_SUMMARY: 1,
+        KIND_HANDOFF: 2,
+    }
+    for step_id in lane:
+        text = drawn.texts[step_id]
+        assert text["title"]
+        assert text["kindLabel"] == KIND_LABELS[text["kind"]]
+    assert drawn.texts[KIND_HANDOFF]["ending"] == END_PERSON
+    assert drawn.texts[KIND_TEXT]["ending"] == END_HERE
+    assert "{total}" not in drawn.texts[KIND_ORDER_SUMMARY]["text"]
 
 
-def test_a_loose_step_draws_no_line_back_into_the_menu() -> None:
-    drawn = vm.menu_map(
+def test_words_and_notes_are_the_ones_of_the_list() -> None:
+    form = _form(
+        _buttons("a", "b", "c", title="Saludo"),
+        _node(KIND_COLLECT, "b", title="Dato", next="a", validation="yes_no"),
+        _node(KIND_PRODUCTS, "c", title="Carta", next_after_pick="b"),
+        _node(KIND_HANDOFF, "x"),
+    )
+    drawn = _draft(form)
+    for node, line in zip(form.nodes, step_lines(form, menu_route(form))):
+        text = drawn.texts[node.node_id]
+        assert text["ending"] == line.ending
+        assert [n for n in text["notes"] if n != LOOSE_STEP] == line.notes
+        assert text["returns"].replace("«", "").replace("»", "") == line.returns
+        assert text["start"] == (START_STEP if node.node_id == "a" else "")
+    assert drawn.texts["b"]["returns"] == "Vuelve a «Saludo»"
+    assert drawn.texts["b"]["options"] == [
+        {"label": "Después", "to": "Vuelve a «Saludo»", "line": False}
+    ]
+    assert drawn.texts["x"]["notes"][0] == LOOSE_STEP
+
+
+def test_a_text_that_only_goes_back_says_it_once() -> None:
+    drawn = _draft(_form(_buttons("a", "b", title="Saludo"), _node(KIND_TEXT, "b", next="a")))
+    assert drawn.texts["b"]["options"] == []
+    assert drawn.texts["b"]["returns"] == "Vuelve a «Saludo»"
+    assert [(e.source, e.target) for e in drawn.shape.links] == [("a", "b")]
+
+
+def test_one_notice_per_step_and_an_error_goes_first() -> None:
+    gap = "Abrimos a las [hora de abrir]"
+    form = _form(
+        _buttons("a", "b", "c", "d"),
+        _node(KIND_TEXT, "b", body=gap),
+        _node(KIND_TEXT, "c", body=gap, errors={"body": "mal"}, has_issue=True),
+        _node(KIND_TEXT, "d", body="Hola", title="[sin dato]"),  # the title is not sent
+    )
+    texts = _draft(form).texts
+    assert texts["b"]["notice"] == {"tone": "warn", "text": "Falta completar"}
+    assert texts["c"]["notice"] == {"tone": "error", "text": "Revisar"}
+    assert texts["d"]["notice"] is None
+
+
+def test_the_payment_answer_is_not_pending_while_methods_are_offered() -> None:
+    form = _form(_node(KIND_TEXT, PAYMENT_ANSWER_NODE_ID, body="[formas de pago]"))
+    assert _draft(form).texts[PAYMENT_ANSWER_NODE_ID]["notice"]
+    offered = _draft(form, payments_offered=True)
+    assert offered.texts[PAYMENT_ANSWER_NODE_ID]["notice"] is None
+
+
+def test_each_line_leaves_from_its_option_and_the_hidden_ones_from_y_n_mas() -> None:
+    drawn = _draft(
+        _form(
+            _buttons("a", "b", "c", "a", "b", "b", "c", title="Saludo"),
+            _node(KIND_HANDOFF, "b", title="Persona"),
+            _node(KIND_HANDOFF, "c", title="Otra"),
+        )
+    )
+    links = [(e.source, e.row, e.target) for e in drawn.shape.links]
+    assert links == [("a", 0, "b"), ("a", 1, "c"), ("a", 3, "b"), ("a", 3, "c")]
+    assert drawn.texts["a"]["options"] == [
+        {"label": "Opción 0", "to": "Lleva a «Persona»", "line": True},
+        {"label": "Opción 1", "to": "Lleva a «Otra»", "line": True},
+        {"label": "Opción 2", "to": "Vuelve a «Saludo»", "line": False},
+        {"label": "y 3 más", "to": "Lleva a «Persona», «Otra»", "line": True},
+    ]
+    picture = vm.map_picture(drawn.shape)
+    assert len({e["id"] for e in picture["edges"]}) == len(picture["edges"])
+
+
+def test_the_entries_are_drawn_with_the_words_of_the_list() -> None:
+    form = replace(
+        _form(_buttons("a", "b"), _node(KIND_HANDOFF, "b")),
+        keywords=[KeywordForm("menu", "a"), KeywordForm("hola", "a"), KeywordForm("ya", "b")],
+        ice_breakers=[IceBreakerForm("¿Abren hoy?", "gone"), IceBreakerForm("¿Precio?", "b")],
+    )
+    drawn = _draft(form)
+    said = {e.id: (drawn.texts[e.id]["title"], e.target) for e in drawn.shape.entries}
+    assert said == {
+        "entry:start:a": (START_LABEL, "a"),
+        "entry:keyword:a": ("Palabras clave «menu», «hola»", "a"),
+        "entry:keyword:b": ("Palabra clave «ya»", "b"),
+        "entry:ice_breaker:b": ("Pregunta inicial «¿Precio?»", "b"),
+        "entry:ice_breaker:": ("Pregunta inicial «¿Abren hoy?»", None),
+        "entry:fallback:": (FALLBACK_UNSET, None),
+    }
+    assert drawn.texts["entry:ice_breaker:"]["broken"] == BROKEN_TARGET
+    assert drawn.texts["entry:fallback:"]["broken"] == ""
+    picture = vm.map_picture(drawn.shape)
+    first_step = min(s["x"] for s in picture["steps"])
+    assert all(e["x"] + STEP_W < first_step for e in picture["entries"])
+    assert picture["start"] == "a"
+
+
+def test_loose_steps_go_below_and_draw_no_line_into_the_menu() -> None:
+    drawn = _draft(
         _form(
             _buttons("a", "b", title="Saludo"),
             _buttons("b", "c"),
@@ -141,11 +264,203 @@ def test_a_loose_step_draws_no_line_back_into_the_menu() -> None:
             _node(KIND_HANDOFF, "y"),
         )
     )
-    links = [(e["source"], e["target"]) for e in drawn["edges"]]
+    links = [(e.source, e.target) for e in drawn.shape.links]
     assert links == [("a", "b"), ("b", "c"), ("x", "y")]
-    at = {n["id"]: n for n in drawn["nodes"]}
-    assert [r["label"] for r in at["x"]["returns"]] == ["Lleva a Saludo", "Lleva a Persona"]
-    assert all(at[source]["x"] < at[target]["x"] for source, target in links)
+    options = [(o["to"], o["line"]) for o in drawn.texts["x"]["options"]]
+    assert options[:2] == [("Lleva a «Saludo»", False), ("Lleva a «Persona»", False)]
+    assert options[2][1]
+    assert drawn.texts["x"]["loose"] == vm.LOOSE_SHORT
+    picture = vm.map_picture(drawn.shape)
+    assert [lane["label"] for lane in picture["lanes"]][-1] == "Pasos sueltos"
+    at = {s["id"]: s for s in picture["steps"]}
+    assert {i for i, s in at.items() if s["lane"] == 3} == {"x", "y"}
+    assert min(at[i]["y"] for i in "xy") > max(at[i]["y"] + at[i]["h"] for i in "abc")
+    without = vm.map_picture(_draft(_form(_node(KIND_HANDOFF, "a"))).shape)
+    assert [lane["label"] for lane in without["lanes"]] == ["Tu cliente", "Qualify", "Tu equipo"]
+
+
+def test_without_a_start_step_nothing_is_called_loose() -> None:
+    drawn = _draft(replace(_tree(3), start_node="gone"))
+    assert not any(s.loose for s in drawn.shape.steps)
+    assert vm.map_picture(drawn.shape)["start"] == "s0"  # where it opens, not «Inicio»
+    assert not any(text.get("start") for text in drawn.texts.values())
+
+
+def _random_shape(count: int, seed: int) -> MapShape:
+    """Any shape, loops included: the layout must not trust its input."""
+    rand = random.Random(seed)
+    steps = tuple(
+        StepBox(
+            f"s{i}",
+            rand.choice([0, 1, 1, 1, 2]),
+            rand.randint(0, 6),
+            rand.random() < 0.1,
+            rand.choice([0, 0, 30, 94, 200]),
+        )
+        for i in range(count)
+    )
+    loose = {s.id: s.loose for s in steps}
+    links = dict.fromkeys(
+        Link(s.id, min(row, 3), target)
+        for s in steps
+        for row in range(s.rows)
+        if loose[target := f"s{rand.randrange(count)}"] == s.loose
+    )
+    ways = (EntryBox("e0", 52, "s0"), EntryBox("e1", 68, None), EntryBox("e2", 52, "s0"))
+    return MapShape(steps, tuple(links), ways)
+
+
+def _check_picture(shape: MapShape, direction: Direction) -> None:
+    drawn = layout(shape, direction)
+    assert drawn == layout(shape, direction)
+    height = {s.id: s.height + NOTICE_H for s in shape.steps}
+    height |= {e.id: e.height for e in shape.entries}
+    assert set(drawn.at) == set(height)
+    for (a, (ax, ay)), (b, (bx, by)) in combinations(drawn.at.items(), 2):
+        apart = abs(ax - bx) >= STEP_W or ay + height[a] <= by or by + height[b] <= ay
+        assert apart, (a, b)
+    for i, (x, y) in drawn.at.items():
+        assert x >= 0 and x + STEP_W <= drawn.width
+        assert y >= 0 and y + height[i] <= drawn.height
+    if direction == "LR":
+        for step in shape.steps:
+            top, tall = drawn.lanes[shape.lanes if step.loose else step.lane]
+            assert top < drawn.at[step.id][1]
+            assert drawn.at[step.id][1] + height[step.id] < top + tall
+
+
+@pytest.mark.parametrize("direction", ["LR", "TB"])
+@pytest.mark.parametrize("count", [1, 12, 25, 60])
+def test_layout_is_deterministic_without_overlaps(count: int, direction: Direction) -> None:
+    shape = _draft(_tree(count)).shape
+    assert len(shape.steps) == count
+    _check_picture(shape, direction)
+    for seed in range(3):
+        _check_picture(_random_shape(count, seed), direction)
+    at = layout(shape, direction).at
+    main = 0 if direction == "LR" else 1
+    assert all(at[e.source][main] < at[e.target][main] for e in shape.links)
+
+
+def test_a_line_starts_at_its_option_and_ends_at_its_step() -> None:
+    shape = _draft(_tree(25)).shape
+    drawn = layout(shape)
+    assert set(drawn.paths) == {
+        *((e.source, e.row, e.target) for e in shape.links),
+        *((e.id, 0, e.target) for e in shape.entries if e.target),
+    }
+    for link in shape.links:
+        path = drawn.paths[link.source, link.row, link.target]
+        source, target = drawn.at[link.source], drawn.at[link.target]
+        assert path[0] == (source[0] + STEP_W + 5, source[1] + PORT_OUT + ROW_H * link.row)
+        assert path[-1] == (target[0] - 7, target[1] + PORT_IN)
+        # Orthogonal, so the browser only rounds the corners.
+        assert all(a[0] == b[0] or a[1] == b[1] for a, b in zip(path, path[1:]))
+
+
+def test_a_loop_left_in_the_links_still_ends() -> None:
+    shape = MapShape(
+        (StepBox("a", 1, 1), StepBox("b", 1, 1)), (Link("a", 0, "b"), Link("b", 0, "a")), ()
+    )
+    for direction in ("LR", "TB"):
+        assert set(layout(shape, direction).at) == {"a", "b"}
+
+
+def test_typing_moves_nothing_and_sends_one_step() -> None:
+    form = _tree(12)
+    before = _draft(form)
+    long = "Una respuesta mucho más larga, con [un dato pendiente] y varias líneas.\n" * 20
+    nodes = list(form.nodes)
+    # The name comes from its title, so no other step repeats what is typed.
+    nodes[4] = replace(nodes[4], body=long, errors={"body": "mal"}, has_issue=True)
+    after = _draft(replace(form, nodes=nodes))
+    assert after.shape == before.shape
+    assert hash(after.shape) == hash(before.shape)
+    patch = vm.changed_texts(before.texts, after.texts)
+    assert list(patch) == ["s4"]
+    assert before.texts | patch == after.texts
+    assert vm.changed_texts(after.texts, after.texts) == {}
+
+
+def test_the_notes_of_the_order_have_their_height_and_one_warning_shows() -> None:
+    status = order_vm.OrderFormStatus(order_vm.FORM_UNPUBLISHED, warns=True)
+    form = _form(_buttons("a", "f", "p"), _node(KIND_FLOW, "f"), _node(KIND_HANDOFF, "p"))
+    orders = [
+        order_vm.OrderNotes(),
+        order_vm.OrderNotes(intro="Escribe.", then=["Llega.", "Paga."], payment="Acuerdas."),
+        order_vm.OrderNotes(person_note=order_vm.PAYMENT_REPLACES_MESSAGE),
+    ]
+    drawn = _draft(form, orders=orders, form_status=status)
+    height = {s.id: s.height for s in drawn.shape.steps}
+    plain = {s.id: s.height for s in _draft(form).shape.steps}
+    assert {n["text"] for n in drawn.texts["p"]["said"]} == {order_vm.PAYMENT_REPLACES_MESSAGE}
+    for step_id, text in drawn.texts.items():
+        if step_id in height:
+            assert height[step_id] - plain[step_id] == sum(n["h"] for n in text["said"])
+    assert drawn.texts["f"]["said"][0]["tone"] == "warn" and height["f"] > plain["f"]
+    assert drawn.texts["f"]["notes"] == ["Escribe.", "Acuerdas."]  # the steps, in its editor
+    _check_picture(drawn.shape, "LR")
+
+    nodes = [form.nodes[0], replace(form.nodes[1], has_issue=True), form.nodes[2]]
+    typed = _draft(replace(form, nodes=nodes), orders=orders, form_status=status)
+    assert typed.shape == drawn.shape  # typing still moves nothing
+    assert typed.texts["f"]["notice"] and typed.texts["f"]["said"][0]["tone"] == ""
+
+
+def test_what_whatsapp_says_of_the_form_fits_in_its_card() -> None:
+    for status, ready in (("BLOCKED", False), ("THROTTLED", True)):
+        told = order_vm.order_form_status(
+            ready=ready, notice=flow_status_notice(status, "Pedido"), facts={}
+        )
+        text = _draft(_form(_node(KIND_FLOW, "f")), form_status=told).texts["f"]
+        assert told.warns and [n["cut"] for n in text["said"]] == [False]
+
+
+def test_a_loose_form_is_told_once_on_the_map() -> None:
+    form = _form(_buttons("a", "b"), _node(KIND_TEXT, "b"), _node(KIND_FLOW, "f"))
+    ready = order_vm.OrderFormStatus(order_vm.FORM_NOT_CONNECTED_HERE, says_loose=True)
+    assert _draft(form, form_status=ready).texts["f"]["notes"] == []
+    missing = order_vm.OrderFormStatus(order_vm.FORM_UNPUBLISHED, warns=True)
+    assert LOOSE_FORM in _draft(form, form_status=missing).texts["f"]["notes"]
+
+
+def test_a_long_notice_is_cut_on_the_card_and_whole_under_the_map() -> None:
+    long = "WhatsApp limitó tu formulario de pedido. " * 8
+    status = order_vm.OrderFormStatus(long, warns=True)
+    text = _draft(_form(_node(KIND_FLOW, "f")), form_status=status).texts["f"]
+    assert text["said"][0]["h"] == NOTE_PAD + NOTE_LINE_H * vm.NOTE_LINES
+    assert text["notes"][0] == long
+
+
+def test_a_new_option_does_change_the_shape() -> None:
+    assert _draft(_form(_buttons("a", "a"))).shape != _draft(_form(_buttons("a", "a", "a"))).shape
+
+
+def test_step_texts_travel_as_typed_and_the_browser_never_parses_them() -> None:
+    drawn = _draft(_form(_node(KIND_TEXT, "a", title="<b>Hola</b>", body="<img src=x>")))
+    assert drawn.texts["a"]["title"] == "<b>Hola</b>"
+    assert drawn.texts["a"]["text"] == "<img src=x>"
+    canvas = (Path(__file__).parent / "menu_map_canvas.jsx").read_text(encoding="utf-8")
+    assert "dangerouslySetInnerHTML" not in canvas
+    assert "innerHTML" not in canvas
+
+
+def test_the_canvas_draws_with_the_measures_of_the_layout() -> None:
+    """The card is CSS and its place is Python: a difference would cut or detach the lines."""
+    folder = Path(__file__).parent
+    css = (folder / "menu_map_canvas.css").read_text(encoding="utf-8")
+    canvas = (folder / "menu_map_canvas.jsx").read_text(encoding="utf-8")
+    head, text, gap = 52, 36, 10
+    assert head + text + gap + 2 == CARD_H
+    assert f".qm-head{{height:{head}px" in css
+    assert f"height:{text}px;margin:0 12px {gap}px" in css
+    assert f".qm-row{{height:{ROW_H}px" in css
+    assert NOTE_PAD + NOTE_LINE_H == ROW_H
+    assert f"padding:6px 12px 7px;line-height:{NOTE_LINE_H}px" in css  # and its 1px border
+    assert f"-webkit-line-clamp:{vm.NOTE_LINES};white-space:normal" in css
+    for name, value in (("STEP_W", STEP_W), ("PORT_IN", PORT_IN), ("PORT_OUT", PORT_OUT)):
+        assert f"const {name} = {value};" in canvas
+    assert f"const ROW_H = {ROW_H};" in canvas
 
 
 def test_the_pinned_react_flow_is_the_locked_one() -> None:
@@ -160,7 +475,7 @@ def test_the_pinned_react_flow_is_the_locked_one() -> None:
 def test_a_broken_draft_still_draws() -> None:
     first = _buttons("a", "b", "b", "a", "gone", "")
     same_ids = [replace(o, option_id="x") for o in first.options]
-    drawn = vm.menu_map(
+    drawn = _draft(
         _form(
             replace(first, options=same_ids),
             _node(KIND_HANDOFF, "b"),
@@ -169,11 +484,69 @@ def test_a_broken_draft_still_draws() -> None:
             _node(KIND_TEXT, "  "),
         )
     )
-    assert [n["id"] for n in drawn["nodes"]] == ["a", "b"]
-    assert [e["id"] for e in drawn["edges"]] == ["a:x", "a:x#2"]
-    assert [r["id"] for r in drawn["nodes"][0]["returns"]] == ["a:x#3"]
+    assert [s.id for s in drawn.shape.steps] == ["a", "b"]
+    assert [(e.row, e.target) for e in drawn.shape.links] == [(0, "b"), (1, "b")]
+    assert drawn.texts["a"]["options"][3] == {
+        "label": "y 2 más",
+        "to": BROKEN_TARGET,
+        "line": False,
+    }
+    vm.map_picture(drawn.shape)
+    empty = _draft(replace(_form(_node(KIND_TEXT, "a")), nodes=[]))
+    assert vm.map_picture(empty.shape)["steps"] == []
 
 
-def test_the_payload_stays_small() -> None:
-    drawn = vm.menu_map(_tree(60))
-    assert len(json.dumps(drawn, ensure_ascii=False).encode()) < 20_000
+@pytest.mark.parametrize(("count", "limit"), [(12, 12_000), (60, 60_000)])
+def test_the_payload_stays_small(count: int, limit: int) -> None:
+    drawn = _draft(_tree(count))
+    whole = {"picture": vm.map_picture(drawn.shape), "texts": drawn.texts}
+    size = len(json.dumps(whole, ensure_ascii=False).encode())
+    assert size < limit, size
+
+
+def _lists(count: int, options: int) -> MenuForm:
+    """`count` lists of `options` options that lead anywhere: the cost follows the lines."""
+    rand = random.Random(0)
+    return _form(
+        *(
+            _node(
+                KIND_LIST,
+                f"s{i}",
+                options=[
+                    OptionForm(f"o{n}", f"Opción {n}", "", f"s{rand.randrange(count)}", "")
+                    for n in range(options)
+                ],
+            )
+            for i in range(count)
+        )
+    )
+
+
+@pytest.mark.parametrize("form", [_tree(60), _lists(14, 10), _lists(25, 10), _lists(60, 10)])
+def test_the_picture_does_not_hold_the_event_loop(form: MenuForm) -> None:
+    """Without its bound, 25 lists took 0.5 s and 60 took 5 s. Processor time and the best of
+    three, so a busy machine does not fail it."""
+    shape = _draft(form).shape
+    _check_picture(shape, "LR")
+    took = []
+    for _ in range(3):
+        started = time.process_time()
+        vm.map_picture(shape)
+        took.append(time.process_time() - started)
+    assert min(took) < 0.4, took
+
+
+@pytest.mark.parametrize(
+    ("errors", "paused", "live", "seen", "said"),
+    [
+        (True, True, "3", True, (vm.SAVE_NEEDS_FIX, "error")),
+        (False, True, "3", True, (vm.PAUSED_HELP, "warn")),
+        (False, False, "", False, (vm.LINE_NOTHING_LIVE, "info")),
+        (False, False, "3", False, (vm.LINE_OLDER_LIVE.format(n="3"), "info")),
+        (False, False, "3", True, (vm.LINE_SEEN, "ok")),
+    ],
+)
+def test_the_fixed_line_says_the_first_that_holds(
+    errors: bool, paused: bool, live: str, seen: bool, said: tuple[str, str]
+) -> None:
+    assert vm.live_line(errors=errors, paused=paused, live_number=live, seen=seen) == said

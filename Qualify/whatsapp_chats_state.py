@@ -124,6 +124,7 @@ from .fresh_mark import fresh_mark, mark_field
 from .nav_url import (
     close_flow_script,
     flow_param,
+    hand_over_flow_script,
     inbox_back_script,
     inbox_chat_href,
     list_view,
@@ -745,6 +746,9 @@ class WhatsAppChatsState(rx.State):
     _tpl_options: list[TemplateOption] = []
     _tpl_values: dict[str, str] = {}
     _tpl_request_key: str = ""
+    #: Chats whose approved message went: until it is asked for again with its button, an
+    #: address (the browser's «adelante», a reload) never reopens the panel on them.
+    _tpl_sent_threads: set[str] = set()
     # The picker's generation (bumped on every open and close), the chat it opened on,
     # the «Enviar» intent's key, and what the number's business is (read once per number).
     _pick_session: int = mark_field()
@@ -771,6 +775,8 @@ class WhatsAppChatsState(rx.State):
     #: send proves anything. True once the chat warns about it (off screen); False while
     #: only its drawer said it.
     _drawer_doubts: dict[str, dict[str, bool]] = {}
+    #: The approved message behind each request key in doubt there.
+    _doubt_templates: dict[str, str] = {}
     #: m-25422579: what the chat's «no se envió» banner from a drawer is about, and its
     #: text: it goes once every one of them has gone ("" is one that cannot be told apart).
     _refused: tuple[frozenset[str], str] = (frozenset(), "")
@@ -1017,6 +1023,7 @@ class WhatsAppChatsState(rx.State):
         self.tpl_has_followups = options.has_followups
         self.tpl_no_permission = options.permission.value == "none"
         if self._tpl_option(self.tpl_selected) is None:
+            self._keep_template_doubt(self.draft_chat)
             self._clear_template_choice()
         else:
             self._render_template_choice()
@@ -1106,6 +1113,7 @@ class WhatsAppChatsState(rx.State):
         box is saved under the chat it was typed in BEFORE the ids move, and the new
         chat gets its own back."""
         old = chat_key(self._connection_id, self.open_thread_id)
+        self._keep_template_doubt(old)
         self._drafts = with_draft(
             self._drafts,
             old,
@@ -1128,6 +1136,16 @@ class WhatsAppChatsState(rx.State):
         self._drafts = without_draft(self._drafts, key)
         self.draft_text = saved.text
         self._send_key, self._send_content = saved.send_key, saved.send_content
+
+    def _keep_template_doubt(self, key: str) -> None:
+        """The choice of an unconfirmed approved message is about to be dropped, and its
+        request key with it: if only its panel has said so, the chat warns on return
+        (m-25422579)."""
+        doubts = self._drawer_doubts.get(key, {})
+        if doubts.get(self._tpl_request_key) is False:
+            doubts = {**doubts, self._tpl_request_key: True}
+            self._drawer_doubts = {**self._drawer_doubts, key: doubts}
+            self._unconfirmed_drawers = self._unconfirmed_drawers | {key}
 
     def _forget_chat(self, key: str) -> None:
         """A chat that no longer exists (m-25419953): its text goes with it."""
@@ -1265,6 +1283,11 @@ class WhatsAppChatsState(rx.State):
             self.flow_ready = False
         else:
             self._unhide()
+        if not flow_param(params, "mensaje-chat", 2):
+            # Here, with the history ack: left to `restore_flow`, chained after it, the
+            # panel's step marker wrote its address back and «atrás» took two presses.
+            self.tpl_open = False
+            self.flow_ready = False
 
     def leave_screen(self) -> None:
         """The page was left: the open chat is hidden and a tap still being checked is
@@ -1997,7 +2020,7 @@ class WhatsAppChatsState(rx.State):
     def _apply_flow_step(self) -> None:
         params = self.router.url.query_parameters
         requested = flow_param(params, "mensaje-chat", 2)
-        if not requested:
+        if not requested or self.open_thread_id in self._tpl_sent_threads:
             return
         chosen = uuid_param(params, "objeto")
         if chosen and self._tpl_option(chosen) is not None:
@@ -2015,6 +2038,10 @@ class WhatsAppChatsState(rx.State):
             return None
         if not self.open_thread_id:
             return None
+        if self.open_thread_id in self._tpl_sent_threads:
+            self.tpl_open = False
+            self.flow_ready = False
+            return rx.call_script(close_flow_script("mensaje-chat"))
         if not self._tpl_options:
             self.tpl_open = True
             return WhatsAppChatsState.load_templates
@@ -2027,6 +2054,7 @@ class WhatsAppChatsState(rx.State):
         may receive. Nothing is sent here."""
         if not self.show_send_approved or not self.open_thread.account_ok:
             return None
+        self._tpl_sent_threads = self._tpl_sent_threads - {self.open_thread_id}
         self.tpl_open = True
         self.flow_ready = True
         return WhatsAppChatsState.load_templates
@@ -2089,16 +2117,25 @@ class WhatsAppChatsState(rx.State):
         if template_id and template_id == self.tpl_selected:
             # The same message again (after «Atrás»): back to step 2, values intact.
             self.tpl_reviewing = True
+            self._say_template_doubt(template_id)
             return
         option = self._tpl_option(template_id)
         if option is None:
             return
+        self._keep_template_doubt(self.draft_chat)  # before its key goes
         self.tpl_selected = template_id
         self.tpl_reviewing = True
         self.tpl_error = ""
+        self._say_template_doubt(template_id)
         self._tpl_values = dict(option.prefill)
         self._tpl_request_key = str(uuid4())
         self._render_template_choice()
+
+    def _say_template_doubt(self, template_id: str) -> None:
+        """This message may already have gone to this chat: its panel says so."""
+        doubts = self._drawer_doubts.get(self.draft_chat, {})
+        if any(self._doubt_templates.get(key) == template_id for key in doubts):
+            self.tpl_error = UNCONFIRMED_NOTICE
 
     @rx.event
     def choose_template(self, template_id: str) -> None:
@@ -2328,6 +2365,8 @@ class WhatsAppChatsState(rx.State):
                     thread_id, connection_id, request_key, ours=ours
                 )
                 lost = drawer_lost_toast(chat_title, "el mensaje aprobado", error, unknown=unknown)
+                if unknown:
+                    self._doubt_templates = {**self._doubt_templates, request_key: str(template_id)}
                 toast = self._drawer_refused(
                     thread_id,
                     connection_id,
@@ -2339,13 +2378,28 @@ class WhatsAppChatsState(rx.State):
                 )
                 if ours:
                     self.tpl_error = UNCONFIRMED_NOTICE if toast and unknown else error
+                elif unknown and same_chat and self.tpl_selected == str(template_id):
+                    # Closed or chosen again meanwhile, still this message: never silently.
+                    self.tpl_error = UNCONFIRMED_NOTICE
             else:
-                if ours:
+                # Only a send known to be queued: a doubt leaves the panel reachable. Not
+                # while it is open on another message: its «atrás» still needs step 1.
+                picked = same_chat and self.tpl_selected == str(template_id)
+                # Chosen again meanwhile with nothing new typed: the message that just went.
+                again = (
+                    not same_intent
+                    and picked
+                    and self._tpl_values in (values, dict(option.prefill))
+                )
+                closing = ours or (again and self.tpl_open)
+                loading = not self.tpl_selected and self.tpl_loading
+                if closing or not (same_chat and self.tpl_open and not loading):
+                    self._tpl_sent_threads = self._tpl_sent_threads | {thread_id}
+                if closing:
                     self.tpl_open = False
                     self.flow_ready = False
+                if same_intent or again:  # it went: never left chosen, its panel open or not
                     self._clear_template_choice()
-                elif same_intent:
-                    self._tpl_request_key = ""  # it went: the next «Enviar» is a new one
                 self._drawer_settled(thread_id, connection_id, request_key)
                 self._drawer_went(thread_id, about)
                 self._mark_paused(thread_id, True)
@@ -2357,6 +2411,9 @@ class WhatsAppChatsState(rx.State):
                 # The list on screen was stale: re-read it, keeping the reason visible.
                 await self._read_templates(keep_error=True)
             return
+        if closing:
+            # Left in the address, a reload reopened the panel ready to send it again.
+            yield rx.call_script(close_flow_script("mensaje-chat"))
         yield rx.toast.success(_QUEUED, duration=_TOAST_MS)
         yield WhatsAppChatsState.refresh
         yield _inbox_list_refresh()
@@ -2975,7 +3032,8 @@ class WhatsAppChatsState(rx.State):
         thread_id = self._pick_thread
         self._reset_picker()
         self._mark_window_closed(thread_id)
-        return [rx.call_script(close_flow_script(PICK_FLOW)), WhatsAppChatsState.open_templates]
+        handed = hand_over_flow_script(PICK_FLOW, "mensaje-chat")
+        return [rx.call_script(handed), WhatsAppChatsState.open_templates]
 
     def _mark_window_closed(self, thread_id: str) -> None:
         self._change_row(
