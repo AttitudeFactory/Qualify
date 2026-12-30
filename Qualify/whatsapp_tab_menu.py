@@ -4297,7 +4297,9 @@ def _import_link() -> rx.Component:
 def back_to_guided() -> rx.Component:
     """Mounted in the module's existing sticky header while the long editor is open."""
     return back_link(
-        "Los 4 pasos", on_click=S.set_advanced(False), aria_label="Volver a los 4 pasos"
+        "Los 4 pasos",
+        on_click=S.set_advanced(False, UNDER_LG_NOW),
+        aria_label="Volver a los 4 pasos",
     )
 
 
