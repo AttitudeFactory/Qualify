@@ -85,12 +85,14 @@ def final_state(
     expired: bool = False,
     hour: str = "",
     lost: bool = False,
+    to_approve: bool = False,
 ) -> tuple[str, str, str]:
     """The badge, its tone and the words. Past its time (`overdue`: within the 24 h in which
     it can still go out; `expired`: after them) they depend on the video (m-25419928)."""
     preparing = state in ("rendering", "final_scheduled")
-    # m-25434911: without the final there is nothing to confirm
-    if (lost and (overdue or expired)) or (overdue and state == "failed"):
+    # m-25434911: without the final an approved video has nothing to confirm (a piece still
+    # `to_approve` says so instead, m-25418467)
+    if (lost and (overdue or expired)) or (overdue and state == "failed" and not to_approve):
         return (
             "Falta el video final",
             "error",
