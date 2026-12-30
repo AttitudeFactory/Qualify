@@ -6,7 +6,10 @@ version, no «Deshacer» of the draft.
 The map is a view of «Más opciones» with its own address (`flujo=mapa`): `paso=1` the map,
 `paso=2` with a step open in the editor. `map_selected` is the step marked on the map;
 `map_editing`, the one in the editor, changes only with «Editar». Both are step ids, looked up
-in the draft every time. While the map is closed nothing is computed or sent."""
+in the draft every time. While the map is closed nothing is computed or sent.
+
+Under `lg` (m-25434831) the map takes the whole view, in one column, and the editor replaces it:
+`map_phone` says so, and only the browser knows it."""
 
 from __future__ import annotations
 
@@ -29,7 +32,7 @@ from .whatsapp_menu_provider import (
     save_step_positions,
 )
 from .whatsapp_menu_route import MenuRoute
-from .whatsapp_menu_vm import GUIDED_STEPS, UNDO_LABEL
+from .whatsapp_menu_vm import GUIDED_STEPS, UNDO_LABEL, node_labels
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +45,9 @@ PANEL_PREVIEW: Final = "preview"
 STEPS_CARD_ID: Final = "whatsapp-menu-steps"
 ENTRY_CARD_ID: Final = "whatsapp-menu-entry"
 STEP_PANEL_ID: Final = "whatsapp-menu-step-panel"
+STEP_TITLE_ID: Final = "whatsapp-menu-step-title"
+#: «Tu menú de bienvenida» (m-25142807): «Listo, ir a publicar» scrolls there.
+TOOLBAR_ELEMENT_ID: Final = "whatsapp-menu-toolbar"
 
 MAP_FAILED: Final = (
     "No pudimos mostrar el mapa. Tus cambios siguen aquí: puedes continuar en la lista."
@@ -71,9 +77,11 @@ def _go_to(element_id: str, block: str) -> rx.event.EventSpec:
     )
 
 
-#: Its one tab stop.
+#: Back to its one tab stop. `data-back` tells the drawing not to move the view to it, and
+#: `preventScroll` keeps the browser from scrolling its clipped boxes.
 FOCUS_MAP = _after_paint(
-    "document.querySelector('.qm .react-flow__node[tabindex=\"0\"]')?.focus();"
+    "const el=document.querySelector('.qm .react-flow__node[tabindex=\"0\"]');"
+    "if(el){el.dataset.back='';el.focus({preventScroll:true});delete el.dataset.back;}"
 )
 
 
@@ -81,6 +89,7 @@ class MenuMapView(rx.State, mixin=True):
     map_on: bool = False  # whether the screen offers it; every handler reads the switch again
     map_open: bool = False
     map_origin: str = ORIGIN_LIST
+    map_phone: bool = False  # under `lg`, as the browser last said
     map_selected: str = ""
     map_editing: str = ""  # "" = the editor is closed
     map_panel: str = PANEL_PREVIEW
@@ -104,6 +113,9 @@ class MenuMapView(rx.State, mixin=True):
     #: of the «atrás» before it, not one that undoes it.
     _just_moved: bool = False
     _moved_from: dict[str, Any] = {}
+    #: «‹ Mapa» was tapped and no address of the map has arrived since: a late restore of the
+    #: editor's does not reopen it.
+    _step_closed: bool = False
     _map_leaving_to: str = ""  # an origin, from «‹ Pasos» to the «atrás» it causes
     _map_remembered: bool = False  # the last view of «Pasos» in this session
     _map_used: bool = False
@@ -126,6 +138,12 @@ class MenuMapView(rx.State, mixin=True):
             )
         )
 
+    @rx.var
+    def map_step_name(self) -> str:
+        """The title of the editor opened from the map."""
+        index = self._step_index(self.map_editing)
+        return node_labels(self.nodes)[index] if index >= 0 else ""
+
     # -- inside -------------------------------------------------------------------------
 
     def _visit_began(self, opening: str, reloaded: bool) -> None:
@@ -133,12 +151,15 @@ class MenuMapView(rx.State, mixin=True):
         if reloaded or opening == str(self.flow_move):
             self._just_moved = False
 
-    def _moved(self) -> None:
-        """A button changed the view. Of several in a row, a late pass brings the first address;
-        the map's own is one that an «atrás» still on its way is leaving."""
+    def _moved(self, left: dict[str, Any] | None = None) -> None:
+        """A button changed the view. Of several in a row, a late pass brings the first address:
+        `left`, or the one on screen; the map's own is one that an «atrás» still on its way is
+        leaving."""
         if not self._just_moved:
-            params = self._flow_params()
-            self._moved_from = dict(self._map_from if params.get("flujo") == MAP_FLOW else params)
+            if left is None:
+                params = self._flow_params()
+                left = self._map_from if params.get("flujo") == MAP_FLOW else params
+            self._moved_from = dict(left)
         self._just_moved = True
         self.flow_move += 1
 
@@ -157,7 +178,7 @@ class MenuMapView(rx.State, mixin=True):
         self.map_open = self.advanced_open = self._map_used = True
         self.map_origin = origin
         self._map_leaving_to = ""
-        self.map_broken = False
+        self.map_broken = self._step_closed = False
         self.map_editing, self.map_panel = "", PANEL_PREVIEW
         self._refresh_map(self._route(self._form()))
         return self.map_open
@@ -166,7 +187,7 @@ class MenuMapView(rx.State, mixin=True):
         index = self._step_index(self.map_selected)
         if index >= 0:
             self.selected_node = index  # the list opens on the step chosen in the map
-        self.map_open = self._just_moved = False
+        self.map_open = self._just_moved = self._step_closed = False
         self.map_editing = ""
         self._drop_map_data()
 
@@ -239,8 +260,12 @@ class MenuMapView(rx.State, mixin=True):
                 self._close_map()
                 return
             self._send_places()
-            if draft.shape != self._map_shape:
-                self.map_picture = map_picture(draft.shape)
+            direction = "TB" if self.map_phone else "LR"
+            if (draft.shape, direction) != (
+                self._map_shape,
+                self.map_picture.get("direction"),
+            ):
+                self.map_picture = map_picture(draft.shape, direction)
                 self.map_texts, self.map_patch = draft.texts, {}
                 self._map_shape = draft.shape
                 return
@@ -258,6 +283,7 @@ class MenuMapView(rx.State, mixin=True):
         self.selected_node = self._step_index(step_id)
         self.map_selected = self.map_editing = step_id
         self.map_panel = PANEL_STEP
+        self._step_closed = False
 
     def _restore_map(self, step: int) -> None:
         """The address of the map, on a reload or with the browser's arrows."""
@@ -266,6 +292,9 @@ class MenuMapView(rx.State, mixin=True):
             return
         if step == 1:
             self.map_editing, self.map_panel = "", PANEL_PREVIEW
+            self._step_closed = False
+        elif self._step_closed:
+            return
         elif not self.map_editing and self._step_index(self.map_selected) >= 0:
             self._edit_on_map(self.map_selected)
 
@@ -287,10 +316,14 @@ class MenuMapView(rx.State, mixin=True):
     # -- events -------------------------------------------------------------------------
 
     @rx.event
-    def open_map(self, origin: str = ORIGIN_LIST) -> rx.event.EventSpec | None:
-        """«Mapa» in «Pasos», and «Ver mi menú como mapa»."""
+    def open_map(
+        self, origin: str = ORIGIN_LIST, phone: bool | None = None
+    ) -> rx.event.EventSpec | None:
+        """«Mapa» in «Pasos», and «Ver mi menú como mapa». The button says the width."""
         if origin not in (ORIGIN_LIST, ORIGIN_GUIDED) or self.map_shown:
             return None
+        if isinstance(phone, bool):
+            self.map_phone = phone
         params = self._flow_params()
         if params.get("flujo") != MAP_FLOW:
             self._map_from = dict(params)
@@ -301,12 +334,12 @@ class MenuMapView(rx.State, mixin=True):
         if not self._show_map(origin):
             return None
         if origin == ORIGIN_LIST:
-            self._map_remembered = True
+            self._map_remembered = not self.map_phone  # a phone always starts in the list
         if moved:
             self._moved()
         self.flow_ready = True
-        # Under `lg` the map is not offered, so today it is always a computer.
-        self._log_map("map_open", f" origin={origin} device=computer")
+        device = "phone" if self.map_phone else "computer"
+        self._log_map("map_open", f" origin={origin} device={device}")
         return _go_to(STEPS_CARD_ID, "start")
 
     @rx.event
@@ -333,14 +366,49 @@ class MenuMapView(rx.State, mixin=True):
         return rx.call_script(close_flow_script(MAP_FLOW))
 
     @rx.event
-    def show_steps_as(self, view: str | list[str]) -> rx.event.EventSpec | None:
+    def show_steps_as(
+        self, view: str | list[str], phone: bool | None = None
+    ) -> rx.event.EventSpec | None:
         """«Lista | Mapa»."""
-        return self.open_map(ORIGIN_LIST) if view == "map" else self.leave_map(True)
+        return self.open_map(ORIGIN_LIST, phone) if view == "map" else self.leave_map(True)
+
+    @rx.event
+    def publish_from_map(self) -> list[Any]:
+        """«Listo, ir a publicar» on a phone, where the page is not behind the map: step 4, or
+        «Publicar» over the list."""
+        if self.map_origin == ORIGIN_GUIDED:
+            return [self.leave_map(False)]
+        return [self.leave_map(True), _go_to(TOOLBAR_ELEMENT_ID, "start")]
+
+    @rx.event
+    def map_width(self, phone: bool) -> None:
+        """The width is not the one of the picture: a reload, or the phone was turned. The
+        draft, the chosen step and the address stay."""
+        if not isinstance(phone, bool) or menu_map_mode() == "off" or not self.map_shown:
+            return
+        self.map_phone = phone
+        if phone:
+            self._map_remembered = False
+            if self.map_editing:  # it was beside «Vista previa», which a phone does not show
+                self.map_panel = PANEL_STEP
+        self._refresh_map(self._route(self._form()))
 
     @rx.event
     def map_select(self, step_id: str) -> None:
-        if menu_map_mode() != "off" and self.map_shown and self._step_index(step_id) >= 0:
+        """A step was touched, or the background of a phone's map («»: none)."""
+        if menu_map_mode() == "off" or not self.map_shown:
+            return
+        if step_id == "" or self._step_index(step_id) >= 0:
             self.map_selected = step_id
+
+    @rx.event
+    def map_close_step(self) -> rx.event.EventSpec | None:
+        """«‹ Mapa», over the editor on a phone. The page goes back in the history by itself."""
+        if not self.map_editing:
+            return None
+        self.map_editing, self.map_panel = "", PANEL_PREVIEW
+        self._step_closed = True
+        return FOCUS_MAP
 
     # The three below hold the state while they write, unlike the slow events of this screen: two
     # moves of one step are then stored in the order they were made.
@@ -423,18 +491,26 @@ class MenuMapView(rx.State, mixin=True):
         """«Editar», or Enter on a step: the only way to change the step being edited."""
         if menu_map_mode() == "off" or not self.map_shown or self._step_index(step_id) < 0:
             return None
+        opening = not self.map_editing
         self._edit_on_map(step_id)
+        if opening:
+            # The late pass of the last «atrás» brings the map's address; the one known here
+            # may still be the editor's, when that «atrás» has not landed.
+            at_map = {"flujo": MAP_FLOW, "paso": "1", "objeto": self.menu.menu_id}
+            self._moved({**self._flow_params(), **at_map})
+            self.flow_ready = True
         self._log_map("map_step_open")
-        return _go_to(STEP_PANEL_ID, "nearest")
+        return _go_to(STEP_TITLE_ID, "nearest")
 
     @rx.event
-    def map_entry(self, key: str) -> rx.event.EventSpec | None:
+    def map_entry(self, key: str) -> Any:
         """A way in was tapped: they are edited in the «Entrada» card."""
         if menu_map_mode() == "off" or not self.map_shown:
             return None
         if not isinstance(key, str) or not key.startswith("entry:") or key not in self.map_texts:
             return None
-        return _go_to(ENTRY_CARD_ID, "start")
+        go = _go_to(ENTRY_CARD_ID, "start")
+        return [self.leave_map(True), go] if self.map_phone else go  # there, under the map
 
     @rx.event
     def set_map_panel(self, value: str | list[str]) -> rx.event.EventSpec | None:
@@ -465,11 +541,6 @@ class MenuMapView(rx.State, mixin=True):
             if self.map_shown and 0 <= self.selected_node < len(self.nodes):
                 self.map_selected = self.nodes[self.selected_node].node_id.strip()
 
-    @rx.event
-    def map_too_narrow(self) -> rx.event.EventSpec | None:
-        """Its address opened, or the window shrunk, under `lg`, where it is not offered."""
-        return self.leave_map()
-
 
 __all__ = [
     "FOCUS_MAP",
@@ -481,5 +552,7 @@ __all__ = [
     "PANEL_STEP",
     "STEPS_CARD_ID",
     "STEP_PANEL_ID",
+    "STEP_TITLE_ID",
+    "TOOLBAR_ELEMENT_ID",
     "MenuMapView",
 ]
