@@ -120,6 +120,7 @@ def _row(row: rx.Var[vm.Row]) -> rx.Component:
         aria_label=row.name,
         underline="none",
         color="inherit",
+        class_name="q-link-inherit",
         display="block",
         width="100%",
     )

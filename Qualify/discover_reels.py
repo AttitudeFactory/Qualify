@@ -2462,7 +2462,14 @@ def _button_link(
     parts: list[Any] = [rx.icon(icon, size=T.ICON_SM, aria_hidden="true")] if icon else []
     width: dict[str, Any] = {"width": "100%"} if full else {}
     return rx.button(
-        rx.link(*parts, label, href=href, color="inherit", underline="none"),
+        rx.link(
+            *parts,
+            label,
+            href=href,
+            color="inherit",
+            underline="none",
+            class_name="q-link-inherit",
+        ),
         as_child=True,
         variant="soft",
         size=size,

@@ -651,3 +651,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | ux-designer | qualify-ux | m-25434836 | success | model=opus; design=none; escalated=no; seven suggestions, six applied, one left to the owner |
 | 2026-12-30 | programador | — | m-25434836 | success | model=sonnet; design=none; escalated=no; the menu's own error on the map notice, three tests |
 | 2026-12-30 | programador | - | m-25434896 discarding a failed video gives back all its seconds | success | model=sonnet; design=none; escalated=no; a restored video by parts was never joined into a preview again, fixed here |
+| 2026-12-30 | ux-designer | qualify-ux | m-25418600 close check | success | model=opus; design=none; escalated=no; 465 screen/state combinations, found four kinds of text under 4.5:1 that the earlier audit had not opened |
+| 2026-12-30 | revisor | review-agent | m-25418600 close check | success | model=opus; design=none; escalated=no; repeated-pieces audit, criterion 2 not met |
+| 2026-12-30 | programador | qualify-reflex | m-25453296 | partial | model=sonnet; design=none; escalated=no; first pass remapped a custom property on hover and it leaked into a chip (4.89 to 1.82); second pass gated the rule by hover media; both corrected |
+| 2026-12-30 | revisor | review-agent | m-25453296 | success | model=opus; design=none; escalated=no; three rounds; found the touch-device gap; missed the chip regression, which only the screen showed |
+| 2026-12-30 | ux-designer | qualify-ux | m-25453296 | success | model=opus; design=none; escalated=no; caught the chip regression, the link-buttons and one last link at 4.45 |
