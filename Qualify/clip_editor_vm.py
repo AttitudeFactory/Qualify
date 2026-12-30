@@ -470,6 +470,19 @@ def trim_value(value: float, bounds: tuple[float, float]) -> float:
     return round(min(max(float(value), low), high), 2)
 
 
+def handle_fields(piece: tuple[float, float, float], length: float) -> dict[str, str]:
+    """The trim handles of a piece (`start`, `end`, `speed`) of a video `length` s long:
+    their ARIA range in seconds of the video (`trim_bounds`) and their exact values."""
+    start, end, speed = float(piece[0]), float(piece[1]), float(piece[2])
+    fields = {"handles": "1"}
+    for edge, now in (("start", start), ("end", end)):
+        low, high = trim_bounds(edge=edge, start=start, end=end, length=length, speed=speed)
+        fields[f"{edge}_now"] = f"{round(now, 2):g}"
+        fields[f"{edge}_min"] = f"{low:g}"
+        fields[f"{edge}_max"] = f"{high:g}"
+    return fields
+
+
 def too_short_text(speed: float) -> str:
     """Why a handle stops before the piece gets too short: «El bloque tiene que durar al
     menos 1 segundo.», or — sped up — «…al menos ½ s.» (of the final video)."""

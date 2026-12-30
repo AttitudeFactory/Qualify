@@ -82,7 +82,7 @@ def store() -> usage.InMemoryUsageStore:
 def _spend(
     store: usage.InMemoryUsageStore, tenant: UUID, credits: int, at: datetime | None = None
 ) -> None:
-    """Credits already booked for `tenant` (default: a minute ago)."""
+    """Credits already booked for `tenant` (default: now)."""
     store.events.append(
         usage.UsageEvent(
             tenant_id=tenant,
@@ -93,7 +93,8 @@ def _spend(
             usd_estimate=Decimal("0"),
             pricing_table_version=usage.PRICING_TABLE_VERSION,
             request_key=f"seed:{uuid4()}",
-            created_at=at or datetime.now(UTC) - timedelta(minutes=1),
+            # not «a minute ago»: right after local midnight that is yesterday, outside the cap
+            created_at=at or datetime.now(UTC),
         )
     )
 

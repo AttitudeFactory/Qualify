@@ -7,16 +7,23 @@
     #    -> anonymized again, deduplicated, sampled, split (OUTSIDE the repo)
     just sentiment-kit anonymize --raw ~/qualify-eval-data/sentiment/raw/comments-YYYYMMDD.csv
 
-    # 3. the kit: master set + one blind sheet per person + the guide (OUTSIDE the repo)
-    just sentiment-kit build
+    # 3. the kit: master set + one blind sheet per annotator + rules S1-S8 (OUTSIDE the repo)
+    just sentiment-kit build --public-only --overlap 408
 
-    # 4. after both sheets come back: κ, disagreements for a third person, the golden set
-    just sentiment-kit merge --sheet raul=<path>.csv --sheet yesika=<path>.csv
-    just sentiment-kit merge ... --adjudicated <dir>/desacuerdos.csv   # once decided
+    # 4. with both sheets filled: κ, disagreements for a third blind pass, the golden set
+    just sentiment-kit merge --sheet claude-opus-5-6=<path>.csv --sheet claude-sonnet-5-6=<path>.csv
+    just sentiment-kit merge ... --adjudicated <dir>/desacuerdos.csv --adjudicator <name>
+
+    # 5. ONLY public comments labelled by Claude: the frozen golden set, into the repo
+    just sentiment-kit publish --dir <dir> --note "<who labelled, when>"
+
+Annotators are Claude models since 2026-12-29 (founder decision). An annotator is named by
+its model id: a label is never filed under a person's name unless that person wrote it.
 
 Real comments never go inside the repository: every command that writes them refuses a
 path inside the git checkout. The sheets carry only `id` + text, in a different random
-order per person, with no model output and no split/source/country.
+order per annotator, with no model output and no split/source/country. The rules file has
+S1-S8 only: the guide also tells past results, which an annotator must not see.
 """
 
 from __future__ import annotations
@@ -26,7 +33,6 @@ import csv
 import hashlib
 import json
 import random
-import shutil
 import sys
 from collections.abc import Sequence
 from datetime import date
@@ -38,9 +44,12 @@ REPO = HERE.parents[3]
 INTENT_GOLDEN = REPO / "packages/api/eval_data/intent_golden_v1.jsonl"
 PUBLIC_SET = REPO / "packages/api/eval_data/sentiment_golden_v1.public.jsonl"
 GUIDE = REPO / "docs/guia-etiquetado-sentimiento.md"
+RULES_HEADING = "## Las reglas"
+RULES_FILE = "reglas-S1-S8.md"
 DEFAULT_DIR = Path.home() / "qualify-eval-data" / "sentiment"
 SEED = 24854495
-LABELERS = ("raul", "yesika")
+LABELERS = ("claude-opus-5-6", "claude-sonnet-5-6")
+CLAUDE_PUBLIC_SET = REPO / "packages/api/eval_data/sentiment_golden_v1.public.claude.jsonl"
 
 
 def _outside_repo(path: Path) -> Path:
@@ -52,6 +61,18 @@ def _outside_repo(path: Path) -> Path:
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def rules_only(guide: str) -> str:
+    """Rules S1-S8 of the guide and nothing else (no results, no known gaps)."""
+    _, found, rest = guide.partition(f"\n{RULES_HEADING}\n")
+    if not found:
+        raise SystemExit(f"the guide has no «{RULES_HEADING}» section")
+    rules = rest.partition("\n## ")[0].strip()
+    missing = [f"S{n}" for n in range(1, 9) if f"**S{n}." not in rules]
+    if missing:
+        raise SystemExit(f"the rules section of the guide lacks {', '.join(missing)}")
+    return f"# Reglas para etiquetar\n\n{rules}\n"
 
 
 def _write_jsonl(path: Path, header: Sequence[str], items: Sequence[Any]) -> None:
@@ -100,8 +121,8 @@ def cmd_public(args: argparse.Namespace) -> int:
         "Qualify sentiment golden set v1 — PUBLIC part (m-24854495). Schema in",
         "packages/api/src/qualify_api/evals/comment_sentiment.py.",
         f"Built from intent_golden_v1.jsonl (sha256 {_sha256(args.intent)}), same texts and",
-        "the same dev/test split; ids are positional. `sentiment` is EMPTY until two people",
-        "label it blind (docs/guia-etiquetado-sentimiento.md). Country is unknown for these.",
+        "the same dev/test split; ids are positional. `sentiment` stays EMPTY here: this is the",
+        "input of the labelling kit. Labels: sentiment_golden_v1.public.claude.jsonl.",
     ]
     _write_jsonl(args.out, header, items)
     splits = {s: sum(1 for it in items if it.split == s) for s in ("dev", "test")}
@@ -219,8 +240,8 @@ def cmd_build(args: argparse.Namespace) -> int:
         sheet = out / f"etiquetado_{name}.csv"
         write_sheet(sheet, [by_id[i] for i in plan.assignments[name]], seed=args.seed + k + 1)
         sheets[name] = {"file": sheet.name, "items": len(plan.assignments[name])}
-    if GUIDE.exists():
-        shutil.copy(GUIDE, out / GUIDE.name)
+    rules = rules_only(GUIDE.read_text(encoding="utf-8"))
+    (out / RULES_FILE).write_text(rules, encoding="utf-8")
     manifest = {
         "ticket": "m-24854495",
         "built": date.today().isoformat(),
@@ -266,16 +287,18 @@ def cmd_merge(args: argparse.Namespace) -> int:
         if not sep:
             raise SystemExit(f"--sheet needs name=path, got {spec!r}")
         sheets[name.strip()] = read_sheet(Path(path).expanduser())
-    result = merge_labels(master, sheets, _adjudicated(args.adjudicated))
+    result = merge_labels(
+        master, sheets, _adjudicated(args.adjudicated), adjudicator=args.adjudicator
+    )
     golden = out / "golden.jsonl"
     _write_jsonl(
         golden,
         [
-            "Sentiment golden set v1 — merged labels (m-24854495). Contains REAL comments: "
-            "never commit.",
+            "Sentiment golden set v1 — merged labels (m-24854495). Working file, never commit: "
+            "`publish` writes the public one.",
             f"Merged {date.today().isoformat()}; κ={result.kappa} on "
             f"{result.double_labeled} double-labelled; status {result.status}.",
-            "An empty sentiment = the two people disagreed and no third person decided yet.",
+            "An empty sentiment = the two annotators disagreed and no third pass decided yet.",
         ],
         result.items,
     )
@@ -291,6 +314,44 @@ def cmd_merge(args: argparse.Namespace) -> int:
     )
     sys.stdout.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     return 0 if result.status != "failed" else 2
+
+
+# --- publish ------------------------------------------------------------------------
+
+
+def cmd_publish(args: argparse.Namespace) -> int:
+    """The merged labels into the repository. Refuses anything that is not one of the
+    committed PUBLIC comments, an incomplete set, and any label not signed by a Claude
+    model (a person's labels would need their own file and their own provenance). A set
+    that is already there is frozen: replacing it takes `--overwrite`."""
+    if args.out.exists() and not args.overwrite:
+        raise SystemExit(f"refusing to publish: {args.out} exists (frozen); use --overwrite")
+    folder = args.dir.expanduser()
+    items = _load(folder / "golden.jsonl")
+    agreement = json.loads((folder / "acuerdo.json").read_text(encoding="utf-8"))
+    public = [(it.id, it.text, it.split) for it in _load(args.public)]
+    if [(it.id, it.text, it.split) for it in items] != public:
+        raise SystemExit("refusing to publish: the items are not exactly the public set")
+    if any(it.sentiment is None for it in items):
+        raise SystemExit("refusing to publish: some comments have no label yet")
+    if agreement["status"] != "passed":
+        raise SystemExit(f"refusing to publish: agreement is {agreement['status']}")
+    names = {name for it in items for name in it.labelers}
+    if not names or any(not name.startswith("claude-") for name in names):
+        raise SystemExit(f"refusing to publish: label sources must be Claude models: {names}")
+    header = [
+        "Qualify sentiment golden set v1 — PUBLIC comments labelled by CLAUDE (m-24854495).",
+        "label_source: claude. NOT human labels: scores on this file measure agreement with a",
+        "stronger Claude, not truth. Frozen before any Haiku run on it.",
+        f"Annotators: {', '.join(sorted(names))}. {args.note}".strip(),
+        f"Cohen's κ {agreement['kappa_sentiment']:.4f} on {agreement['double_labeled']} "
+        f"double-labelled, {agreement['disagreements']} disagreements (third blind pass).",
+        f"Texts and split: {args.public.name} (sha256 {_sha256(args.public)}).",
+        "Rules S1-S8: docs/guia-etiquetado-sentimiento.md.",
+    ]
+    _write_jsonl(args.out, header, items)
+    sys.stdout.write(f"{args.out}: {len(items)} labels, sha256 {_sha256(args.out)}\n")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -310,7 +371,7 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--seed", type=int, default=SEED)
     a.set_defaults(func=cmd_anonymize)
 
-    b = sub.add_parser("build", help="master set + blind sheets + guide (outside the repo)")
+    b = sub.add_parser("build", help="master set + blind sheets + rules (outside the repo)")
     b.add_argument("--public", type=Path, default=PUBLIC_SET)
     b.add_argument("--real", type=Path, default=None)
     b.add_argument("--public-only", action="store_true")
@@ -325,7 +386,16 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--master", type=Path, default=None)
     m.add_argument("--sheet", action="append", required=True, help="name=path.csv")
     m.add_argument("--adjudicated", type=Path, default=None)
+    m.add_argument("--adjudicator", default="", help="name of the third blind pass")
     m.set_defaults(func=cmd_merge)
+
+    u = sub.add_parser("publish", help="Claude labels on the public 408 -> repo (frozen)")
+    u.add_argument("--dir", type=Path, required=True)
+    u.add_argument("--public", type=Path, default=PUBLIC_SET)
+    u.add_argument("--out", type=Path, default=CLAUDE_PUBLIC_SET)
+    u.add_argument("--note", default="")
+    u.add_argument("--overwrite", action="store_true", help="replace a frozen golden set")
+    u.set_defaults(func=cmd_publish)
 
     args = parser.parse_args(argv)
     return int(args.func(args))
