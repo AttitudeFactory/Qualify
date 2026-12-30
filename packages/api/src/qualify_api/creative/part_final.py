@@ -45,6 +45,7 @@ import json
 import logging
 import os
 import tempfile
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -145,6 +146,9 @@ PART_EXPIRED_TEXT = (
 #: How many times a final join's child may die (killed, OOM, timed out) before the join
 #: row fails — the owner's «Reintentar» starts the count again.
 CHILD_LOSSES_MAX = 3
+#: m-25434896: a part's file is lost for good only when the store says it is not there
+#: twice, this far apart (the join's own retries): one answer is not proof.
+RAW_GONE_AFTER_S = 300.0
 
 # what `approval_problem` answers
 NOT_READY = "not_ready"
@@ -159,6 +163,16 @@ class VideoScheduled(InvalidTransition):
 
     def __init__(self) -> None:
         super().__init__(SCHEDULED_RETRY_TEXT)
+
+
+class PartCannotBeAsked(InvalidTransition):
+    """Approving refused: a part's final may have been sent or was cancelled, so it can
+    never be asked for again (m-25434896). `number` is the one the owner sees. Nothing
+    charged; changing that part is the way on."""
+
+    def __init__(self, number: int, reason: str) -> None:
+        super().__init__(reason)
+        self.number = number
 
 
 class ApproveWholeVideo(Exception):
@@ -231,8 +245,18 @@ class PartFinalStore(Protocol):
     def save_final(self, *, tenant_id: UUID, parent_id: UUID, write: MediaWrite) -> bool: ...
 
     def fail_final(
-        self, *, tenant_id: UUID, parent_id: UUID, error: str, parts_changed: bool = False
+        self,
+        *,
+        tenant_id: UUID,
+        parent_id: UUID,
+        error: str,
+        parts_changed: bool = False,
+        parts_gone: bool = False,
     ) -> bool: ...
+
+    def mark_raw_missing(
+        self, *, tenant_id: UUID, parent_id: UUID, key: str | None, at: float | None
+    ) -> None: ...
 
 
 # ---------------------------------------------------------------------------
@@ -533,6 +557,10 @@ def _provenance(
 class PartsGone(Exception):
     """A part's raw final is no longer in the store: final, like undecodable parts."""
 
+    def __init__(self, message: str, key: str = "") -> None:
+        super().__init__(message)
+        self.key = key
+
 
 def segment_fingerprint(
     part: PartPreview,
@@ -636,13 +664,21 @@ def _keep_lease() -> None:
         raise CheckpointError("preparation lease lost between the parts of a final join")
 
 
+def _surely_missing(store: Any, tenant_id: UUID, key: str) -> bool:
+    """The store's own `surely_missing`; a store without it never says so."""
+    ask = getattr(store, "surely_missing", None)
+    return bool(ask(tenant_id, key)) if callable(ask) else False
+
+
 def _fetch_raw(store: Any, tenant_id: UUID, part: PartPreview, path: Path) -> None:
     try:
         _fetch(store, tenant_id, str(raw_key(part)), path)
     except Exception as exc:
-        if not _missing(exc):
-            raise  # transport / IO: the next pass retries
-        raise PartsGone(f"part {part.part_index}: its raw final {raw_key(part)} is gone") from exc
+        if not _missing(exc) or not _surely_missing(store, tenant_id, str(raw_key(part))):
+            raise  # transport / IO, or nobody can tell: the next pass retries
+        raise PartsGone(
+            f"part {part.part_index}: its raw final {raw_key(part)} is gone", str(raw_key(part))
+        ) from exc
 
 
 def _whole_join(
@@ -863,8 +899,10 @@ def join_final(
         # not approved through approve_parts, or the final is made already
         return JoinResult(JoinOutcome.MOVED_ON)
 
-    def failed(error: str, *, parts_changed: bool = False) -> JoinResult:
+    def failed(error: str, *, parts_changed: bool = False, gone: bool = False) -> JoinResult:
         changed: dict[str, Any] = {"parts_changed": True} if parts_changed else {}
+        if gone:
+            changed["parts_gone"] = True
         marked = joins.fail_final(tenant_id=tenant_id, parent_id=parent_id, error=error, **changed)
         if marked or block.get("status") == DRAFT_FAILED:
             return JoinResult(JoinOutcome.FAILED)
@@ -878,6 +916,12 @@ def join_final(
             return failed(JOIN_FINAL_FAILED_TEXT)
         logger.info("parent %s: not every part's final is kept yet; nothing joined", parent_id)
         return JoinResult(JoinOutcome.WAITING)
+    seen = block.get("raw_missing_key")
+    if seen and not _surely_missing(store, tenant_id, str(seen)):
+        # it came back: a later loss is counted from zero
+        joins.mark_raw_missing(tenant_id=tenant_id, parent_id=parent_id, key=None, at=None)
+        block.pop("raw_missing_key", None)
+        block.pop("raw_missing_since", None)
     spans = [part_span(p.params) for p in parts]
     transitions = join_transitions(snapshot, parts)
     from_approved = False
@@ -937,8 +981,20 @@ def join_final(
                         transitioner=transitioner,
                     )
             except PartsGone as gone:
+                since = block.get("raw_missing_since")
+                counting = isinstance(since, int | float) and block.get("raw_missing_key") == (
+                    gone.key
+                )
+                if not counting or time.time() - since < RAW_GONE_AFTER_S:
+                    logger.warning("parent %s: %s; asked again later", parent_id, gone)
+                    if not counting:  # first time for THIS file
+                        joins.mark_raw_missing(
+                            tenant_id=tenant_id, parent_id=parent_id, key=gone.key, at=time.time()
+                        )
+                    raise
                 logger.error("parent %s: %s", parent_id, gone)
-                return failed(JOIN_FINAL_FAILED_TEXT)
+                # m-25434896: no retry can bring it: the video is closed (`unfinishable`)
+                return failed(JOIN_FINAL_FAILED_TEXT, gone=True)
             except JoinError as exc:
                 if isinstance(exc, JoinChildLost) and _child_lost(joins, tenant_id, parent_id):
                     # the same part killed its child CHILD_LOSSES_MAX times: not a loop
@@ -982,7 +1038,13 @@ def join_final(
         **({"spans_from": "approved_preview"} if from_approved else {}),
         "cost_usd": "0",
     }
-    for stale in ("join_parts_changed", "join_reopens"):
+    for stale in (
+        "join_parts_changed",
+        "join_parts_gone",
+        "raw_missing_key",
+        "raw_missing_since",
+        "join_reopens",
+    ):
         block.pop(stale, None)
     write = MediaWrite(
         position=0,
@@ -1154,23 +1216,63 @@ def child_lost(*, tenant_id: UUID, parent_id: UUID) -> int:
     return int(count or 0)
 
 
+def mark_raw_missing(
+    *, tenant_id: UUID, parent_id: UUID, key: str | None, at: float | None
+) -> None:
+    """Keep on the parent's join row which part's file was not there and since when
+    (`raw_missing_key`, `raw_missing_since`), fenced by the lease; (None, None) forgets
+    it. The last one written stands."""
+    with tenant_unit_of_work(tenant_id) as session:
+        run = current_preparation()
+        if run is not None:
+            PipelineStore().fence(session, run)
+        session.execute(
+            text("""
+            UPDATE image_assets a SET params = jsonb_set(jsonb_set(a.params,
+                    '{draft,raw_missing_key}',
+                    COALESCE(to_jsonb(CAST(:key AS text)), 'null'::jsonb)),
+                    '{draft,raw_missing_since}',
+                    COALESCE(to_jsonb(CAST(:at AS double precision)), 'null'::jsonb)),
+                updated_at = now()
+            FROM content_drafts p
+            WHERE a.draft_id = p.id AND p.id = :p AND p.status = :approved
+              AND a.version_id IS NOT DISTINCT FROM p.active_version_id
+              AND a.params->'draft'->>'finish' = :finish
+        """),
+            {
+                "p": parent_id,
+                "key": key,
+                "at": at,
+                "approved": APPROVED,
+                "finish": FINISH_JOIN,
+            },
+        )
+
+
 def fail_final(
-    *, tenant_id: UUID, parent_id: UUID, error: str, parts_changed: bool = False
+    *,
+    tenant_id: UUID,
+    parent_id: UUID,
+    error: str,
+    parts_changed: bool = False,
+    parts_gone: bool = False,
 ) -> bool:
     """Mark the parent's pending final join `failed` with why (fenced by the lease):
     «Reintentar» opens the run again (`ContentService.retry_final`). The raw finals and
     their charges are untouched: a retry pays nothing to the vendor. `parts_changed`
-    (`join_parts_changed`): joining again is no way out — the video goes back to review."""
+    (`join_parts_changed`): joining again is no way out — the video goes back to review.
+    `parts_gone` (`join_parts_gone`, m-25434896): a part's file is lost, no way out."""
     with tenant_unit_of_work(tenant_id) as session:
         run = current_preparation()
         if run is not None:
             PipelineStore().fence(session, run)
         changed = session.execute(
             text("""
-            UPDATE image_assets a SET params = jsonb_set(jsonb_set(
+            UPDATE image_assets a SET params = jsonb_set(jsonb_set(jsonb_set(
                     jsonb_set(a.params, '{draft,status}', to_jsonb(CAST(:failed AS text))),
                     '{draft,error}', to_jsonb(CAST(:error AS text))),
                     '{draft,join_parts_changed}', to_jsonb(CAST(:changed AS boolean))),
+                    '{draft,join_parts_gone}', to_jsonb(CAST(:gone AS boolean))),
                 updated_at = now()
             FROM content_drafts p
             WHERE a.draft_id = p.id AND p.id = :p AND p.status = :approved
@@ -1184,6 +1286,7 @@ def fail_final(
                 "failed": DRAFT_FAILED,
                 "error": error,
                 "changed": parts_changed,
+                "gone": parts_gone,
                 "approved": APPROVED,
                 "finish": FINISH_JOIN,
                 "pending": JOIN_FINAL_PENDING,

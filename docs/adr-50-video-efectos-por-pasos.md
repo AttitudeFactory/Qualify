@@ -677,6 +677,8 @@ Se construye **una sola vez** para todos los hijos de IA del Clip (escenas del �
 3. **Los finales a 1080p:** después de cobrar se pide el final de cada hijo (`part_final` para las partes; el final del §12.4 para las escenas), y el Clip se vuelve a armar con ellos. Si falla un final, vuelven sus segundos, sale el correo de falla y el Clip queda aprobado esperando ese final, con «Intentar de nuevo» (D9 de `docs/diseno-video-por-planos.md`).
 4. **El Clip queda «listo»** con los finales y el dueño lo ve antes de programarlo. Nada se publica solo.
 
+**Si el Clip ya no se puede completar** (m-25434896, 2026-12-28), el paso 3 deja de esperar: vuelven los segundos de todos sus hijos y de sus avatares, sin «Intentar de nuevo» (`docs/adr-41-cola-generacion-concurrencia.md` §3.5).
+
 > **`[PROPUESTO]` · m-25205601 «Probar esta parte» (hasta que firme Deivid):** una prueba se adopta solo si tiene menos de 5 días (dos de margen bajo los 7 del borrador del proveedor, para que llegue a 1080p; Deivid, 2026-12-19); la vista previa de una prueba adoptada ya está pagada; vuelve con el Clip si este falla o vence, y «Crear» no la cobra otra vez.
 
 - **Bloques propios:** US$0 (armado local, §1.5).

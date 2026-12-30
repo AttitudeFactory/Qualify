@@ -204,7 +204,7 @@ def load_final_panel(
         overdue=overdue,
         expired=expired,
         hour=hour,
-        lost=clip is not None and clip.lost,
+        lost=clip is not None and clip.no_final,
     )
     clip_note = ""
     if clip is not None:

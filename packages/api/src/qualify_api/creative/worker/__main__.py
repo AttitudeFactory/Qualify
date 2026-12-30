@@ -157,6 +157,7 @@ def _night_preparation(
     from qualify_api.creative.final_review import nightly_maintenance
     from qualify_api.creative.idle_joins import reopen_idle_joins
     from qualify_api.creative.preview_recovery import recover_previews
+    from qualify_api.creative.unfinishable import settle_unfinished
 
     next_night_maintenance = 0.0
 
@@ -184,6 +185,11 @@ def _night_preparation(
                     recover_finals(night_tenants)
                 except Exception:
                     logger.exception("creative.worker.final_recovery_failed")
+                # m-25434896: apart too; a video to close may have no job waiting
+                try:
+                    settle_unfinished(tenant_ids if tenant_ids is not None else _job_tenants())
+                except Exception:
+                    logger.exception("creative.worker.unfinishable_failed")
                 nightly_maintenance(night_tenants)
             except Exception:
                 logger.exception("creative.worker.nightly_maintenance_failed")

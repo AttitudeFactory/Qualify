@@ -39,7 +39,12 @@ from qualify_api.creative.final_video import (
     VideoUse,
 )
 from qualify_api.creative.fsm import InvalidTransition
-from qualify_api.creative.part_final import PartFailed, PartsNotReady, StaleJoinedPreview
+from qualify_api.creative.part_final import (
+    PartCannotBeAsked,
+    PartFailed,
+    PartsNotReady,
+    StaleJoinedPreview,
+)
 from qualify_api.creative.parts import PART_SCHEDULED_TEXT, PartChangeRefused
 from qualify_api.creative.service import ApprovalBlocked, DraftExpired, UnknownDraft
 
@@ -333,6 +338,25 @@ async def test_approve_without_enough_seconds_says_so(backend: Backend) -> None:
     assert state.announce == state.error
 
 
+@pytest.mark.parametrize(
+    ("refusal", "said"),
+    [
+        (PartCannotBeAsked(2, "x"), module.PART_CANNOT_BE_ASKED_TEXT.format(n=2)),
+        (InvalidTransition("approved -> approve"), module.CHANGED_TEXT),
+    ],
+)
+async def test_a_refused_approval_says_why_and_reads_the_video_again(
+    backend: Backend, refusal: Exception, said: str
+) -> None:
+    """m-25434896: the screen is read again, so what it shows is true."""
+    backend.fail["approve"] = refusal
+    state = await _loaded()
+    backend.final = _final(JoinState.JOINING)  # what is true by now
+    await _drain(FinalVideoState.approve.fn(state))
+    assert state.error == state.announce == said
+    assert state.join_state == "joining" and not state.approved_here and state.busy == ""
+
+
 async def test_approve_without_access_approves_nothing_and_says_so(backend: Backend) -> None:
     backend.login = ""
     state = await _loaded()
@@ -365,6 +389,9 @@ async def test_an_unknown_failure_never_leaks(backend: Backend) -> None:
         (PartChangeRefused(PART_SCHEDULED_TEXT), module.CHANGE, PART_SCHEDULED_TEXT),
         (PartChangeRefused("internal: lock held"), module.CHANGE, None),
         (InvalidTransition("drafting -> reject"), module.CHANGE, module.PART_BUSY_TEXT),
+        # m-25434896: approving a video that changed underneath is not «ya está programado»
+        (InvalidTransition("approved -> approve"), module.APPROVE, module.CHANGED_TEXT),
+        (PartCannotBeAsked(2, "x"), module.APPROVE, module.PART_CANNOT_BE_ASKED_TEXT.format(n=2)),
         (KeyError("parent"), module.REJOIN, module.FAILED_TEXT[module.REJOIN]),
     ],
 )

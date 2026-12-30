@@ -72,6 +72,7 @@ from qualify_api.creative.draft_mode import (
     draft_rendering,
     draft_state,
     draft_summary,
+    says_closed,
     says_lost,
 )
 from qualify_api.creative.final_recovery import FILE_LIVES
@@ -2366,7 +2367,7 @@ def closed_final_video(
         can_retry=False,
         clip_final=True,
         final_expired=True,
-        lost=says_lost(words),
+        no_final=says_lost(words) or says_closed(words),
     )
 
 
@@ -2413,6 +2414,8 @@ def clip_final_video(
     video = None if view is None else clip_final_video_vm(view)
     if video is None:
         return None
+    if says_closed(view.owner_text):  # m-25434896: closed, it will never come
+        video = dataclasses.replace(video, no_final=True)
     try:
         children = _clip_child_params(tenant_id, draft_id)
     except Exception as exc:  # noqa: BLE001 — the server's own state still shows

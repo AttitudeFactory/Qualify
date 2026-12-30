@@ -412,7 +412,7 @@ def _post_option(
             card_action_label="Revisar video" if ready else "Ver video",
             detail_href=review_href(str(post.post_id)),
             readiness_note=video.note,
-            final_lost=video.lost,
+            final_lost=video.no_final,
         )
     return vm
 
@@ -675,7 +675,7 @@ def _card_input(
         final_badge=video.badge if own_words else "",
         final_tone=video.tone if own_words else "",
         final_note=video.note if own_words else "",
-        final_lost=video is not None and video.lost,
+        final_lost=video is not None and video.no_final,
         overdue=planned.overdue_unapproved
         or (
             bool(final_status)
@@ -1317,7 +1317,7 @@ def _video_note(
     if post is None or planned.event.status != "scheduled":
         return ""
     video = _video_state(tenant_id, post)
-    if video is None or not (video.lost or video.state in ("rendering", "final_scheduled")):
+    if video is None or not (video.no_final or video.state in ("rendering", "final_scheduled")):
         return ""
     card = _card_input(planned, video_states={str(planned.event.post_id): video})
     return build_card(card, zone=zone, connections={}).readiness_note

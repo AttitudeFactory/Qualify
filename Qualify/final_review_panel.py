@@ -25,6 +25,12 @@ from .ui import (
 from .ui import tokens as T
 
 
+def choose_time_shown(p: rx.Var) -> rx.Var[bool]:
+    """«Elegir día y hora» / «Elegir otra hora»: not for a video that will never come, which
+    offers «Crear otra publicación» instead (m-25434896)."""
+    return (p.piece_id != "") & (p.state != "other_version") & ~p.create_another
+
+
 def _next_button(label: rx.Var) -> rx.Component:
     return rx.button(
         label,
@@ -132,7 +138,7 @@ def final_review_panel() -> rx.Component:
             ),
         ),
         rx.cond(
-            (p.piece_id != "") & (p.state != "other_version"),
+            choose_time_shown(p),
             rx.button(
                 rx.cond(p.event_id != "", "Elegir otra hora", "Elegir día y hora"),
                 variant="soft",

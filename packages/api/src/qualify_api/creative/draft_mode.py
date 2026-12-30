@@ -108,6 +108,47 @@ def lost_part_text(*, given_back: bool) -> str:
     )
 
 
+#: m-25434896: what ended a video that can no longer be completed, as `closed_video_text`
+#: says it. `stopped`: used up, blocked or in doubt.
+_CLOSED_WORDS: dict[str, tuple[str, str]] = {
+    "lost": (
+        f"{_UNRECOVERED}una parte de tu video final, así que no podemos completarlo.",
+        "Para tenerlo, crea la publicación otra vez.",
+    ),
+    "stopped": (
+        "No pudimos preparar una parte de tu video final, así que no podemos completarlo.",
+        "Crea otra publicación para tenerlo.",
+    ),
+    "expired": (
+        "Pasó mucho tiempo y ya no podemos preparar una parte de tu video final.",
+        "Crea otra publicación para tenerlo.",
+    ),
+    "cancelled": (
+        "Se canceló una parte de tu video final, así que no podemos completarlo.",
+        "Crea otra publicación para tenerlo.",
+    ),
+}
+
+
+def closed_video_text(cause: str, *, seconds: int, pending: int = 0) -> str:
+    """What the owner reads of a closed video (m-25434896): why, the seconds the ledger
+    gave back (`seconds`), those of the parts still on their way (`pending`) and what to
+    do. Pure."""
+    what, todo = _CLOSED_WORDS[cause]
+    back = "Te devolvimos 1 segundo." if seconds == 1 else f"Te devolvimos los {seconds} segundos."
+    if pending == 1:
+        back += " El otro segundo vuelve cuando termine la parte que sigue en proceso."
+    elif pending > 1:
+        back += f" Los otros {pending} vuelven cuando termine la parte que sigue en proceso."
+    return f"{what} {back} {todo}"
+
+
+def says_closed(words: str) -> bool:
+    """Whether `words` (the server's) are a closed video's (`closed_video_text`): it will
+    never have its final and its seconds are back."""
+    return any(words.startswith(f"{what} Te devolvimos ") for what, _ in _CLOSED_WORDS.values())
+
+
 def says_lost(words: str) -> bool:
     """Whether `words` (the server's) say a paid final was lost."""
     return words.startswith(_UNRECOVERED)

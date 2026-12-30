@@ -676,11 +676,19 @@ class PipelineExecutor:
             )
         return self.service._media_usage((usage,))
 
-    def _close_lost(self, job: JobContext, row: Any, vendor_task_id: str, status: str) -> str:
+    def _close_lost(
+        self,
+        job: JobContext,
+        row: Any,
+        vendor_task_id: str,
+        status: str,
+        *,
+        only_if_failed: bool = False,
+    ) -> str:
         asset_id = _final_asset(row["phase"])
         if asset_id is None or job.draft_id is None:
             raise ValueError("not a final's job")
-        final_recovery.close_lost_final(
+        closed = final_recovery.close_lost_final(
             tenant_id=job.tenant_id,
             draft_id=job.draft_id,
             job_id=job.job_id,
@@ -688,7 +696,10 @@ class PipelineExecutor:
             asset_id=asset_id,
             brand_id=row["brand_id"],
             usage=self._lost_usage(job, row, vendor_task_id, status),
+            only_if_failed=only_if_failed,
         )
+        if not closed:
+            raise TaskNotFound(vendor_task_id)  # the video waits for this job again
         return FINAL_LOST
 
     def finish(self, job: JobContext, vendor_task_id: str | None, status: str) -> str | None:
@@ -710,7 +721,14 @@ class PipelineExecutor:
                     # ends this try, not the final: the next one asks again after its wait
                     raise TaskNotFound(vendor_task_id)
                 if over or status in (_UNKNOWN, QUALIFY_TIMEOUT):
-                    return self._close_lost(job, row, vendor_task_id, status)
+                    return self._close_lost(
+                        job,
+                        row,
+                        vendor_task_id,
+                        status,
+                        # m-25434896: closed only for reading `failed`: asked again, locked
+                        only_if_failed=recovery.settled and not recovery.closing,
+                    )
         preview = job.kind != q.KIND_FINAL
         if preview and vendor_task_id and row["error"] in (None, "submitting"):
             ended = self._close_preview_if_lost(job, row, vendor_task_id, status)
