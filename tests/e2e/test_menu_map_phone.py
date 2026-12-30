@@ -210,6 +210,12 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     expect(far).to_have_attribute("aria-current", "true")
     assert _inside(page, far)
     expect(edit).to_be_in_viewport(ratio=1)
+    edit.click()
+    expect(page.locator(TITLE)).to_be_focused()
+    _back_stays(page)  # here: the editor of this step is taller than the phone
+    page.get_by_role("button", name="Volver al mapa").click()
+    expect(page).to_have_url(re.compile("flujo=mapa&paso=1"))
+    expect(_panel(page)).to_have_count(0)
     _go_to(page, "Horario")
     horario = page.locator(_CARD.format("horario"))
     expect(edit).to_have_count(1)
@@ -233,8 +239,6 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
         expect(page.locator(TITLE)).to_be_focused()
         assert page.locator(".q-map-step").bounding_box() == {"x": 0, "y": 0, **PHONE}
         expect(page.get_by_role("combobox", name="Ir a un paso")).to_have_count(0)
-        if n == 0:
-            _back_stays(page)
         field = _panel(page).locator("textarea").first
         field.click()
         page.keyboard.press("Control+A")
