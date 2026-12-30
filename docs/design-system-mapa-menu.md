@@ -118,7 +118,8 @@ del dueño en cambios del borrador, apagado con `QUALIFY_MENU_MAP_AI=off`, que n
 `QUALIFY_MENU_MAP`. La pantalla llama a `menu_proposals.edit_menu_today`; no guarda ni publica.
 
 - **`MenuEdit`** trae el borrador nuevo, el resumen, los pasos cambiados, agregados y quitados, lo que
-  quedó sin destino (`loose`) y los huecos `[…]` por completar (`gaps`). Si no hubo cambio, `why` dice
+  quedó sin destino (`loose`), los pasos a los que ya nadie puede llegar (`unreached`: hay que
+  decírselo al dueño) y los huecos `[…]` por completar (`gaps`). Si no hubo cambio, `why` dice
   el motivo con un código; las palabras las pone la pantalla.
 - **Procedencia:** guarda `MenuEdit.source` junto al borrador, también en el historial de «Deshacer», y
   pásalo a `save_version(ai=…)`. Al deshacer vuelve el borrador anterior con el suyo, y la versión no
