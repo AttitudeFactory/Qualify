@@ -18,7 +18,7 @@ import json
 import re
 import shutil
 import subprocess
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -274,6 +274,28 @@ def test_the_parents_notice_goes_from_the_wait_to_ready_and_gone_once_confirmed(
         )
     ]
     assert shown == [True, True, False]
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("status", "state", "shown"),
+    [
+        # a part changed before confirming: back to review, the join still `final_ready`
+        ("generated", "final_ready", False),
+        ("generated", "rendering", False),
+        ("approved", "final_ready", True),
+        ("approved", "rendering", True),
+        ("approved", "failed", True),
+        ("approved", "final", False),
+    ],
+)
+def test_the_parents_notice_needs_an_approved_video(status: str, state: str, shown: bool) -> None:
+    video = video_draft_vm(state, None, approved=status == "approved")
+    creative = {
+        "draft": {"status": status, "video_draft": asdict(video)},
+        "lost_final_note": "",
+    }
+    assert _evaluate(cp._parts_notice_due(), creative) is shown
 
 
 def test_the_parent_offers_the_retry_above_its_card() -> None:
