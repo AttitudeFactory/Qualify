@@ -19,6 +19,7 @@ from qualify_api import claude_tools
 from qualify_api.comment_analysis.runner import lock_key
 from qualify_api.consumption.daily_cap import RESERVED_USD, DailySpend
 from qualify_api.consumption.models import ConsumptionLedger
+from qualify_api.mentions import composition as mentions_composition
 from qualify_api.mentions.models import MentionSentimentResult
 from qualify_api.mentions.repository import (
     SENTIMENT_ERROR,
@@ -45,6 +46,7 @@ from qualify_api.sentiment.versions import (
 from .test_comment_sentiment_haiku import (
     ANSWERED_BY,
     Clock,
+    Down,
     FakeClaude,
     Poison,
     api_error,
@@ -393,7 +395,7 @@ def test_a_poison_mention_ends_as_failed_and_an_edited_one_starts_again() -> Non
         service.analyze_pending_mentions(tenant_id=tenant_id)
         clock.next_sweep()
 
-    assert len(claude.requests) == 6
+    assert len(claude.requests) == 12  # each one with the fixed text after it
     page = repo.list_mentions_page(
         tenant_id=tenant_id, version=version, query=MentionQuery(), page=1
     )
@@ -405,7 +407,51 @@ def test_a_poison_mention_ends_as_failed_and_an_edited_one_starts_again() -> Non
             {"id": mention_id},
         )
     service.analyze_pending_mentions(tenant_id=tenant_id)
-    assert len(claude.requests) == 7
+    assert len(claude.requests) == 14
+
+
+def test_mentions_survive_an_outage_with_no_try_lost() -> None:
+    tenant_id, connection_id = _fresh_tenant_with_connection()
+    repo = PostgresMentionsRepository()
+    _add(repo, tenant_id, connection_id, "rico")
+    claude, clock = Down(timeout), Clock()
+    provider = _provider(claude, cap="5")  # type: ignore[arg-type]
+    provider.pause = clock.pause
+    service = MentionSentimentService(
+        repository=repo, version=current_version("mentions-text-1.0.0"), provider=provider
+    )
+    for _ in range(9):
+        assert service.analyze_pending_mentions(tenant_id=tenant_id).failed == 0
+        clock.next_sweep()
+    claude.error, claude.answers = None, []
+    assert service.analyze_pending_mentions(tenant_id=tenant_id).new_results == 1
+
+
+def test_the_manual_pass_over_mentions_and_the_sweep_share_a_lock_and_a_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tenant_id, connection_id = _fresh_tenant_with_connection()
+    repo = PostgresMentionsRepository()
+    for n in range(3):
+        _add(repo, tenant_id, connection_id, f"rico {n}")
+    monkeypatch.setattr(mentions_composition, "SENTIMENT_SWEEP_BATCH", 2)
+    monkeypatch.setattr(mentions_composition, "instagram_tenant_ids", lambda: (tenant_id,))
+    claude = FakeClaude()
+    before = seam._source
+    seam.configure_sentiment_provider(lambda: _provider(claude))
+    try:
+        key = mentions_composition.mention_analysis_lock_key(tenant_id)
+        with PostgresAdvisoryLock().hold(tenant_id=tenant_id, key=key) as held:
+            assert held
+            with pytest.raises(sentiment_composition.AnalysisBusy):
+                mentions_composition.analyze_pending_mentions(tenant_id=tenant_id)
+            swept = mentions_composition.sweep_pending_mention_sentiment()
+            assert (swept.new_results, swept.tenants_errored) == (0, 0)
+        assert claude.requests == []
+        assert mentions_composition.analyze_pending_mentions(tenant_id=tenant_id).new_results == 2
+        assert mentions_composition.sweep_pending_mention_sentiment().new_results == 1
+    finally:
+        seam.configure_sentiment_provider(before)
 
 
 def test_the_manual_pass_takes_the_automatic_ones_lock_and_bound(

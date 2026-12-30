@@ -1027,7 +1027,11 @@ def _thread_comments_empty_state() -> rx.Component:
         "message-circle",
         rx.cond(
             InboxState.sentiment_filter == "NEG",
-            "La IA no marcó ninguno como negativo",
+            rx.cond(
+                InboxState.only_tone_filter,
+                "La IA no marcó ninguno como negativo",
+                "Ninguno marcado como negativo con estos filtros",
+            ),
             "Sin comentarios para este filtro",
         ),
         rx.cond(

@@ -46,6 +46,8 @@ class AnalyzeResponse(BaseModel):
     comments_checked: int
     new_results: int
     skipped_empty: int
+    #: Comments Claude answered without a usable label.
+    failed: int
 
 
 @router.post("/sentiment/analyze", response_model=AnalyzeResponse)
@@ -68,4 +70,5 @@ def analyze_sentiment(
         comments_checked=summary.comments_checked,
         new_results=summary.new_results,
         skipped_empty=summary.skipped_empty,
+        failed=summary.failed,
     )

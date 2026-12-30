@@ -40,12 +40,17 @@ def test_analysis_runs_for_the_principals_tenant(monkeypatch: pytest.MonkeyPatch
 
     def fn(*, tenant_id: UUID, connection_id: UUID) -> AnalysisSummary:
         calls.append((tenant_id, connection_id))
-        return AnalysisSummary(comments_checked=2, new_results=1, skipped_empty=1)
+        return AnalysisSummary(comments_checked=2, new_results=1, skipped_empty=1, failed=3)
 
     response = _post(_client(monkeypatch, fn))
 
     assert response.status_code == 200, response.text
-    assert response.json() == {"comments_checked": 2, "new_results": 1, "skipped_empty": 1}
+    assert response.json() == {
+        "comments_checked": 2,
+        "new_results": 1,
+        "skipped_empty": 1,
+        "failed": 3,
+    }
     assert calls == [(TENANT, CONNECTION)]
 
 

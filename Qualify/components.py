@@ -870,7 +870,11 @@ def _no_results_state() -> rx.Component:
         "search-x",
         rx.cond(
             DashboardState.sentiment_filter == "Negativa",
-            "La IA no marcó ninguna como negativa",
+            rx.cond(
+                DashboardState.only_tone_filter,
+                "La IA no marcó ninguna como negativa",
+                "Ninguna marcada como negativa con estos filtros",
+            ),
             "Ninguna mención coincide con estos filtros",
         ),
         rx.cond(

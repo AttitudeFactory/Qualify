@@ -11,6 +11,8 @@ there, not here.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Final
 from uuid import UUID
 
@@ -97,20 +99,26 @@ def analyze_pending_comments(
 
 
 class AnalysisBusy(Exception):
-    """Another pass holds the connection and is already analyzing the same comments."""
+    """Another pass is already analyzing the same comments, or the same mentions."""
+
+
+@contextmanager
+def analysis_lock(*, tenant_id: UUID, key: str) -> Iterator[None]:
+    """Hold `key` for the block, or raise `AnalysisBusy` at once. The lock of
+    `planner.locks.PostgresAdvisoryLock`, which the automatic pass over comments holds:
+    importing it here would close an import cycle."""
+    with tenant_session(tenant_id) as session:
+        if not session.scalar(
+            text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
+        ):
+            raise AnalysisBusy(key)
+        yield
 
 
 def analyze_connection_now(*, tenant_id: UUID, connection_id: UUID) -> AnalysisSummary:
     """`POST /api/sentiment/analyze`: one pass under the same lock and bound as the automatic
     one. Raises `AnalysisBusy`, or what `analyze_pending_comments` raises."""
-    with tenant_session(tenant_id) as session:
-        # `planner.locks.PostgresAdvisoryLock`, which the automatic pass holds: importing it
-        # here would close an import cycle.
-        if not session.scalar(
-            text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
-            {"key": analysis_lock_key(connection_id)},
-        ):
-            raise AnalysisBusy(str(connection_id))
+    with analysis_lock(tenant_id=tenant_id, key=analysis_lock_key(connection_id)):
         return analyze_pending_comments(
             tenant_id=tenant_id, connection_id=connection_id, limit=ANALYSIS_BATCH
         )

@@ -32,7 +32,8 @@ RESERVED_USD: Final = "reserved_usd"
 NOT_BILLED: Final = "not_billed"
 #: `metadata` of an answered call: the references of the items it gave no usable answer for.
 UNUSABLE: Final = "unusable"
-#: `metadata` of a call that got no answer because of its own items (refused, or timed out).
+#: `metadata` of a call that got no answer because of its own items (refused, or timed out
+#: while Claude answered another call).
 UNANSWERED: Final = "unanswered"
 
 

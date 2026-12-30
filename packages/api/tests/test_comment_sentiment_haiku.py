@@ -136,6 +136,11 @@ def api_error(
     return anthropic.Anthropic(api_key="x")._make_status_error_from_response(response)
 
 
+def _texts(request: dict[str, Any]) -> list[str]:
+    """The comments of one request, without their number."""
+    return [line.split(". ", 1)[-1] for line in request["messages"][0]["content"].splitlines()[1:]]
+
+
 def timeout() -> anthropic.APITimeoutError:
     return anthropic.APITimeoutError(request=_REQUEST)
 
@@ -382,7 +387,9 @@ def test_an_outage_or_no_credit_pauses_every_business_and_costs_no_text_a_try(
 
 
 @pytest.mark.parametrize("error", [api_error(400), api_error(413), api_error(422), timeout()])
-def test_a_call_that_fails_by_itself_stops_its_business_and_no_other(error: Exception) -> None:
+def test_a_call_that_fails_while_claude_answers_stops_its_business_and_no_other(
+    error: Exception,
+) -> None:
     claude = FakeClaude(error)
     p, spend = provider(claude)
     for _ in range(2):  # the second one finds the business waiting
@@ -390,30 +397,29 @@ def test_a_call_that_fails_by_itself_stops_its_business_and_no_other(error: Exce
             classify(p, ["a", "b"])
 
     assert p.classify_batch(["c"], tenant_id=OTHER, refs=["comment:c"]) != [None]
-    assert len(claude.requests) == 2
+    # The batch, the fixed text that shows Claude answers, and the other business.
+    assert [_texts(r) for r in claude.requests] == [["a", "b"], [haiku._PROBE], ["c"]]
     assert spend.unanswered == [(TENANT, ("comment:a", "comment:b"))]
     assert p.failed_attempts(tenant_id=TENANT) == {"comment:a": 0.5, "comment:b": 0.5}
     # A timeout may have been billed: its reservation is not given back.
     assert len(spend.given_back) == (0 if isinstance(error, anthropic.APITimeoutError) else 1)
+    assert [tenant for tenant, _ in spend.taken] == [TENANT, TENANT, OTHER]
 
 
-def test_two_businesses_timing_out_in_a_row_is_an_outage_and_one_is_not() -> None:
-    p, _ = provider(FakeClaude(timeout(), timeout()))
-    p.pause = Clock().pause
-    for tenant in (TENANT, OTHER):
-        assert not p.pause.active(tenant)
-        with pytest.raises(SentimentPaused):
-            p.classify_batch(["a"], tenant_id=tenant, refs=["comment:a"])
-    assert p.pause.active()
-
-    p, _ = provider(FakeClaude(timeout(), [entry(1)], timeout()))
+def test_an_answer_to_the_fixed_text_counts_whatever_it_says() -> None:
+    p, spend = provider(FakeClaude(api_error(400), None))
     with pytest.raises(SentimentPaused):
         classify(p, ["a"])
-    third = uuid4()
-    assert p.classify_batch(["b"], tenant_id=OTHER, refs=["comment:b"]) != [None]
+    assert len(spend.unanswered) == 1 and spend.unusable == []
+
+
+def test_without_room_to_ask_nothing_is_known_and_no_try_is_lost() -> None:
+    claude = FakeClaude(timeout())
+    p, spend = provider(claude, calls=1)
     with pytest.raises(SentimentPaused):
-        p.classify_batch(["c"], tenant_id=third, refs=["comment:c"])
-    assert not p.pause.active()
+        classify(p, ["a"])
+    assert len(claude.requests) == 1 and spend.unanswered == []
+    assert p.pause.active(TENANT) and not p.pause.active(OTHER)
 
 
 def test_a_ledger_that_fails_stops_its_business_and_pays_nothing() -> None:
@@ -561,6 +567,68 @@ class Poison(FakeClaude):
         if "VENENO" in kwargs["messages"][0]["content"]:
             self.answers.insert(0, self.error())
         return super().create(**kwargs)
+
+
+class Down(FakeClaude):
+    """Fails every call while it is down, and answers once it is back."""
+
+    def __init__(self, error: Any) -> None:
+        super().__init__()
+        self.error: Any = error
+
+    def create(self, **kwargs: Any) -> Any:
+        if self.error is not None:
+            self.answers = [self.error()]
+        return super().create(**kwargs)
+
+
+def _disabled() -> Exception:
+    """It reaches everyone, and nothing in it says so."""
+    return api_error(400, "This organization has been disabled.")
+
+
+@pytest.mark.parametrize("error", [_disabled, timeout], ids=["400", "timeout"])
+@pytest.mark.parametrize("businesses", [1, 3])
+def test_no_text_is_lost_to_an_outage_however_long(error: Any, businesses: int) -> None:
+    claude, clock = Down(error), Clock()
+    p, spend = provider(claude, calls=1_000)
+    p.pause = clock.pause
+    repo = MemorySentimentRepository()
+    service = SentimentService(repository=repo, version=current_analysis_version(), provider=p)
+    targets = [(uuid4(), uuid4()) for _ in range(businesses)]
+    for _, connection in targets:
+        repo.seed_message(message_id=uuid4(), connection_id=connection, source_id="c", text="rico")
+
+    def sweep() -> list[int]:
+        done = [
+            service.analyze_pending_comments(tenant_id=t, connection_id=c).new_results
+            for t, c in targets
+        ]
+        clock.next_sweep()
+        return done
+
+    for _ in range(20):
+        assert sum(sweep()) == 0
+    # One batch and the fixed text per sweep: the first business stops all the others.
+    assert len(claude.requests) == 40
+    assert spend.unanswered == spend.unusable == []
+    claude.error, claude.answers = None, []
+    assert sweep() == [1] * businesses
+
+
+@pytest.mark.parametrize("error", [lambda: api_error(400), timeout], ids=["400", "timeout"])
+def test_the_only_text_of_the_only_business_may_be_the_poison(error: Any) -> None:
+    claude, clock = Poison(error), Clock()
+    service, repo, spend = _service(claude, 0)
+    service._provider.pause = clock.pause
+    repo.seed_message(message_id=uuid4(), connection_id=CONNECTION, source_id="malo", text="VENENO")
+    for _ in range(20):
+        service.analyze_pending_comments(tenant_id=TENANT, connection_id=CONNECTION)
+        clock.next_sweep()
+
+    # Six calls, each with the fixed text after it, and never again.
+    assert [_texts(r) for r in claude.requests] == [["VENENO"], [haiku._PROBE]] * 6
+    assert len(spend.unanswered) == 6
 
 
 @pytest.mark.parametrize("error", [lambda: api_error(400), timeout], ids=["400", "timeout"])

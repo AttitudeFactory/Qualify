@@ -111,6 +111,8 @@ PURGE_EVERY = timedelta(hours=24)
 PREFILL_EVERY = timedelta(seconds=30)
 # QUA-152: how often the loop analyzes the mentions and comments still pending.
 SENTIMENT_SWEEP_EVERY = timedelta(minutes=10)
+#: Housekeeping running longer than this is worth a line in the log: nothing else would say it.
+CHORES_LATE = timedelta(minutes=15)
 
 
 def _load_dotenv() -> None:
@@ -334,12 +336,20 @@ async def run_loop(
     beside it. Its jobs only share Postgres with the batches, as two workers already do."""
     passes = 0
     chores: asyncio.Task[None] | None = None
+    chores_since, chores_late = 0.0, False
     try:
         while max_passes is None or passes < max_passes:
             started = monotonic()
             await _process_batch(processor, limit=limit)
             if chores is None or chores.done():
                 chores = asyncio.create_task(_run_chores(housekeeping))
+                chores_since, chores_late = started, False
+            elif not chores_late and started - chores_since > CHORES_LATE.total_seconds():
+                chores_late = True  # once per run, not once per tick
+                logger.warning(
+                    "webhooks.housekeeping still running after %.0f min",
+                    (started - chores_since) / 60,
+                )
             passes += 1
             await sleep(max(0.0, interval - (monotonic() - started)))
         if chores is not None:

@@ -19,6 +19,7 @@ from . import part_progress_vm as pp_vm
 from . import reel_parts_vm as rp_vm
 from .ask_more_vm import ASK_MORE_BUTTON
 from .ui import (
+    NEGATIVE_LABEL,
     NEGATIVE_TOTAL_HINT,
     UNRELIABLE,
     DragCard,
@@ -1173,7 +1174,7 @@ def _stats() -> rx.Component:
         stat_card("Total menciones", "1.204", "accent", hint="últimos 14 días"),
         stat_card("Positivas", "812", "ok"),
         stat_card("Neutras", "354", "neutral"),
-        stat_card("Negativas", "38", "error", hint="3 sin responder"),
+        stat_card("Negativas", "38", "error", hint=NEGATIVE_TOTAL_HINT),
         columns=rx.breakpoints(initial="2", md="4"),
         spacing="3",
         width="100%",
@@ -1287,7 +1288,7 @@ def _table() -> rx.Component:
                     "instagram",
                     "@juanp",
                     "Nunca más, 40 min esperando",
-                    "Negativa",
+                    NEGATIVE_LABEL,
                     "error",
                     "388",
                 ),

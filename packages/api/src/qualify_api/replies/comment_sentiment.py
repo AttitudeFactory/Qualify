@@ -10,18 +10,22 @@ What each outcome does to the pass:
 - The day's cap has no room: the business waits (`SentimentPaused`), no text loses a try.
 - Claude is out for everyone (`_is_outage`: no connection, 401/403/429/5xx, no credit): no
   call leaves this process for `_PAUSE_SECONDS`, and no text loses a try.
-- The call got no answer because of what it carried (400/413/422), or timed out: only this
-  business waits, and its texts lose HALF a try, written on the call's ledger row. Fewer
-  texts go together each time (25, 5, 1), so the one that breaks the call ends up alone,
-  behind the rest, and is not sent again after `2 * MAX_ATTEMPTS` calls. Two businesses in a
-  row timing out, with no answer in between, is an outage.
+- The call was refused with a 400/413/422, or timed out: its texts may be to blame, or every
+  call may be failing. A fixed harmless text (`_PROBE`) is asked at once, under the same cap:
+  - Claude does not answer it either: an outage, as above.
+  - Claude answers it: the texts are to blame. Only this business waits, and they lose HALF a
+    try, written on the call's ledger row. Fewer go together each time (25, 5, 1), so the one
+    that breaks the call ends up alone, behind the rest, and is not sent again after
+    `2 * MAX_ATTEMPTS` calls, even when it is the only text of the only business.
+  - The cap has no room for it: nothing is known. Only this business waits, no try is lost.
 - The ledger cannot be read or written: nothing is paid, and only this business waits.
 - Claude answered, and the answer is no use for some texts (refused, cut, malformed, without
   confidence): the call was paid, so those texts lose a whole try.
   `sentiment.provider.MAX_ATTEMPTS` tries and they are not sent again under this prompt.
 
-A timeout keeps its worst cost reserved, so the daily cap also bounds those repeats. Not
-covered: a text that made Claude answer 5xx every time would read as an outage.
+So a text loses a try only when Claude has just answered another call, and nothing about it
+lives in this process. A timeout keeps its worst cost reserved, so the daily cap also bounds
+those repeats. Not covered: a text that made Claude answer 5xx every time would read as an outage.
 """
 
 from __future__ import annotations
@@ -75,6 +79,8 @@ _TIMEOUT_SECONDS: Final = 45.0
 _PAUSE_SECONDS: Final = 300.0
 #: Calls without an answer that cost a text one try.
 _LOST_PER_TRY: Final = 2
+#: Asked after a call that failed, to tell a bad text from a Claude that answers nobody.
+_PROBE: Final = "Gracias"
 _LABELS: Final = {Sentiment.POS: "POS", Sentiment.NEU: "NEU", Sentiment.NEG: "NEG"}
 
 
@@ -86,22 +92,11 @@ class _Pause:
         self._monotonic = monotonic
         #: business, or `None` for all -> when it may call again.
         self._until: dict[UUID | None, float] = {}
-        self._timed_out: UUID | None = None
         self._lock = threading.Lock()
 
     def start(self, tenant_id: UUID | None = None) -> None:
         with self._lock:
             self._until[tenant_id] = self._monotonic() + _PAUSE_SECONDS
-
-    def timed_out(self, tenant_id: UUID) -> bool:
-        """Whether another business was the last to time out, with no answer since."""
-        with self._lock:
-            before, self._timed_out = self._timed_out, tenant_id
-            return before not in (None, tenant_id)
-
-    def answered(self) -> None:
-        with self._lock:
-            self._timed_out = None
 
     def active(self, tenant_id: UUID | None = None) -> bool:
         with self._lock:
@@ -122,10 +117,10 @@ def _is_timeout(exc: Exception) -> bool:
 
 
 def _is_outage(exc: Exception) -> bool:
-    """Any other call would fail the same way. False: this call's own content is to blame."""
+    """Surely any other call would fail the same way. False: it may be this one's content."""
     import anthropic  # noqa: PLC0415
 
-    if not isinstance(exc, anthropic.AnthropicError):
+    if not isinstance(exc, anthropic.AnthropicError) or _is_timeout(exc):
         return False
     if getattr(exc, "status_code", None) not in (400, 413, 422):
         return True
@@ -153,25 +148,7 @@ class HaikuCommentSentiment:
     ) -> list[SentimentLabel | None]:
         if self.pause.active(tenant_id):
             raise SentimentPaused("a call got no answer a moment ago")
-        key = f"{SENTIMENT_FEATURE}:{uuid4()}"
-        attribution = Attribution(
-            tenant_id=tenant_id,
-            feature=SENTIMENT_FEATURE,
-            prompt_version=HAIKU_PROMPT_VERSION,
-            reserved_key=key,
-        )
-        messages = CappedMessages(
-            self.client_factory(self.api_key).messages,
-            spend=self.spend,
-            attribution=attribution,
-            cap_usd=self.cap_usd,
-        )
-        triager = ClaudeCommentTriager(
-            self.api_key,
-            client_factory=lambda _key: SimpleNamespace(messages=messages),
-            batch_size=len(texts),
-            prompt_version=HAIKU_PROMPT_VERSION,
-        )
+        key, attribution, messages, triager = self._call(tenant_id, len(texts))
         try:
             found: list[Triage | None] = triager.triage(texts, attribution=attribution)
         except DailyCapReached as exc:
@@ -191,7 +168,6 @@ class HaikuCommentSentiment:
                 type(exc).__name__,
             )
             found = [None] * len(texts)
-        self.pause.answered()
         revision = triager.last_stats[0].model_revision if triager.last_stats else None
         labels = [
             SentimentLabel(_LABELS[t.sentiment], t.confidence, revision)
@@ -204,6 +180,42 @@ class HaikuCommentSentiment:
             self._mark(tenant_id, key, unusable, answered=True)
         return labels
 
+    def _call(
+        self, tenant_id: UUID, size: int
+    ) -> tuple[str, Attribution, CappedMessages, ClaudeCommentTriager]:
+        """One request for `size` texts, with its own row under the business's cap."""
+        key = f"{SENTIMENT_FEATURE}:{uuid4()}"
+        attribution = Attribution(
+            tenant_id=tenant_id,
+            feature=SENTIMENT_FEATURE,
+            prompt_version=HAIKU_PROMPT_VERSION,
+            reserved_key=key,
+        )
+        messages = CappedMessages(
+            self.client_factory(self.api_key).messages,
+            spend=self.spend,
+            attribution=attribution,
+            cap_usd=self.cap_usd,
+        )
+        triager = ClaudeCommentTriager(
+            self.api_key,
+            client_factory=lambda _key: SimpleNamespace(messages=messages),
+            batch_size=size,
+            prompt_version=HAIKU_PROMPT_VERSION,
+        )
+        return key, attribution, messages, triager
+
+    def _claude_answers(self, tenant_id: UUID) -> bool | None:
+        """Whether Claude answers `_PROBE` now, whatever it says; `None` when it was not
+        asked (no room in the day's cap, or the ledger failed)."""
+        _key, attribution, messages, triager = self._call(tenant_id, 1)
+        try:
+            triager.triage([_PROBE], attribution=attribution)
+        except Exception:  # noqa: BLE001 — only whether there was an answer matters
+            if not messages.reserved:
+                return None
+        return messages.answered
+
     def failed_attempts(self, *, tenant_id: UUID) -> Mapping[str, float]:
         counts = self.spend.failed_counts(tenant_id=tenant_id, prompt_version=HAIKU_PROMPT_VERSION)
         return {ref: answered + lost / _LOST_PER_TRY for ref, (answered, lost) in counts.items()}
@@ -211,13 +223,14 @@ class HaikuCommentSentiment:
     def _no_answer(
         self, tenant_id: UUID, key: str, refs: Sequence[str], exc: Exception, *, reserved: bool
     ) -> None:
-        """Make whoever is affected wait; what the call carried loses part of a try when it
-        may be to blame."""
-        timeout = _is_timeout(exc)
-        outage = not timeout and _is_outage(exc)
-        if reserved and not outage:
-            self._mark(tenant_id, key, refs, answered=False)
-        everyone = outage or (timeout and self.pause.timed_out(tenant_id))
+        """Make whoever is affected wait; what the call carried loses part of a try only when
+        Claude answers another call."""
+        everyone = _is_outage(exc)
+        if reserved and not everyone:
+            answers = self._claude_answers(tenant_id)
+            everyone = answers is False
+            if answers:
+                self._mark(tenant_id, key, refs, answered=False)
         self.pause.start(None if everyone else tenant_id)
         logger.warning(
             "comment sentiment: %s paused %.0f s, %d texts (%s, status %s)",

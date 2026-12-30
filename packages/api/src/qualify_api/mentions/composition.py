@@ -71,6 +71,7 @@ from qualify_api.mentions.sentiment import (
     MentionSentimentService,
 )
 from qualify_api.sentiment import provider as sentiment_provider
+from qualify_api.sentiment.composition import AnalysisBusy, analysis_lock
 from qualify_api.sentiment.repository import AnalysisVersion
 from qualify_api.sentiment.service import SentimentDisabled
 from qualify_api.sentiment.versions import current_version
@@ -1048,14 +1049,27 @@ def _production_mention_sentiment_service() -> MentionSentimentService:
 
 
 def analyze_pending_mentions(*, tenant_id: UUID) -> MentionAnalysisSummary:
-    """The published seam for the manual sentiment trigger — mirrors
-    `sentiment.composition.analyze_pending_comments`'s role for its own module."""
+    """The published seam for the manual sentiment trigger: one pass under the lock and the
+    bound of the sweep, as `sentiment.composition.analyze_connection_now` does for comments.
+    Raises `AnalysisBusy` when another pass of this business is running."""
     if sentiment_provider.configured_sentiment_provider() is None:
         raise SentimentDisabled("no sentiment provider is configured")
-    return _production_mention_sentiment_service().analyze_pending_mentions(tenant_id=tenant_id)
+    return _locked_mention_pass(_production_mention_sentiment_service(), tenant_id)
 
 
-# At most this many mentions per tenant per sweep. A model/pipeline version bump makes
+def mention_analysis_lock_key(tenant_id: UUID) -> str:
+    """One pass per business at a time: two would pay for the same mentions."""
+    return f"m-24854496:mention-analysis:{tenant_id}"
+
+
+def _locked_mention_pass(
+    service: MentionSentimentService, tenant_id: UUID
+) -> MentionAnalysisSummary:
+    with analysis_lock(tenant_id=tenant_id, key=mention_analysis_lock_key(tenant_id)):
+        return service.analyze_pending_mentions(tenant_id=tenant_id, limit=SENTIMENT_SWEEP_BATCH)
+
+
+# At most this many mentions per tenant per pass. A model/pipeline version bump makes
 # every stored mention pending at once; a bounded pass keeps the webhook worker claiming
 # intake events between sweeps instead of analyzing everything in one go.
 SENTIMENT_SWEEP_BATCH = 50
@@ -1092,9 +1106,9 @@ def sweep_pending_mention_sentiment() -> SentimentSweepReport:
     new_results = failed = errored = 0
     for tenant_id in tenant_ids:
         try:
-            summary = service.analyze_pending_mentions(
-                tenant_id=tenant_id, limit=SENTIMENT_SWEEP_BATCH
-            )
+            summary = _locked_mention_pass(service, tenant_id)
+        except AnalysisBusy:
+            continue  # the manual pass is on it
         except Exception as exc:  # noqa: BLE001 — next tenant
             errored += 1
             _LOGGER.warning(

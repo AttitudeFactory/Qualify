@@ -8,6 +8,7 @@ import re
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -15,7 +16,9 @@ import reflex as rx
 from qualify_api.sentiment.repository import AnalyzedComment
 
 from Qualify import components, inbox_page, inbox_provider
+from Qualify.inbox_state import InboxState
 from Qualify.replies_vm import build_draft_vm
+from Qualify.state import DashboardState
 from Qualify.test_replies_vm import _record as _draft_record
 from Qualify.ui import NEGATIVE_TOTAL_HINT, TONE_NOTICE, sentiment_badge
 
@@ -100,9 +103,37 @@ def test_an_empty_list_of_negatives_sends_the_person_to_read_the_rest() -> None:
     assert "Puede haber quejas que no vio. Lee los demás para estar seguro." in comments
     assert "La IA no marcó ninguna como negativa" in mentions
     assert "Puede haber quejas que no vio. Lee las demás para estar seguro." in mentions
+    # With other filters on, only the ones on screen are known to be free of negatives.
+    assert "Ninguno marcado como negativo con estos filtros" in comments
+    assert "Ninguna marcada como negativa con estos filtros" in mentions
     # Any other filter keeps its own words.
     assert "Sin comentarios para este filtro" in comments
     assert "Ninguna mención coincide con estos filtros" in mentions
+
+
+def test_the_plain_empty_text_needs_the_tone_to_be_the_only_filter() -> None:
+    comments: Any = InboxState(_reflex_internal_init=True)
+    assert not comments.only_tone_filter
+    comments.sentiment_filter = "NEG"
+    assert comments.only_tone_filter
+    comments.search_query = "  "
+    assert comments.only_tone_filter
+    comments.search_query = "frío"
+    assert not comments.only_tone_filter
+    comments.search_query, comments.intent_filter = "", "buy"
+    assert not comments.only_tone_filter
+
+    for name, value in (
+        ("account_filter", "@a"),
+        ("origin_filter", "Comentario"),
+        ("search_query", "frío"),
+    ):
+        mentions: Any = DashboardState(_reflex_internal_init=True)
+        assert not mentions.has_filters
+        mentions.sentiment_filter = "Negativa"
+        assert mentions.only_tone_filter and mentions.has_filters
+        setattr(mentions, name, value)
+        assert not mentions.only_tone_filter and mentions.has_filters
 
 
 def test_the_tone_menus_have_targets_a_thumb_can_hit() -> None:

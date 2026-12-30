@@ -225,6 +225,33 @@ async def test_a_message_waits_one_tick_at_most_while_a_sweep_runs() -> None:
     assert slept == [5, 5, 5]
 
 
+async def test_a_sweep_that_runs_over_fifteen_minutes_is_logged_once(caplog) -> None:
+    held, now = _Held(), [0.0]
+
+    async def tick(_seconds: float) -> None:
+        now[0] += 5
+        if now[0] <= 900:
+            assert "still running" not in caplog.text
+        await asyncio.sleep(0)
+        if now[0] == 2_000:
+            held.go.set()
+
+    with caplog.at_level("WARNING"):
+        await worker.run_loop(
+            _Batches([]),
+            held,  # type: ignore[arg-type]
+            interval=5,
+            limit=10,
+            sleep=tick,
+            monotonic=lambda: now[0],
+            max_passes=400,
+        )
+    assert held.runs == 1
+    assert [r.getMessage() for r in caplog.records] == [
+        "webhooks.housekeeping still running after 15 min"
+    ]
+
+
 async def test_housekeeping_that_raises_does_not_stop_the_messages(caplog) -> None:
     log: list[str] = []
 

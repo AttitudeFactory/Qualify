@@ -207,10 +207,17 @@ class DashboardState(rx.State):
 
     @rx.var
     def has_filters(self) -> bool:
+        return self.sentiment_filter != ALL_SENTIMENTS or self._has_other_filters()
+
+    @rx.var
+    def only_tone_filter(self) -> bool:
+        """The period is the scope, not a filter (see `clear_filters`)."""
+        return self.sentiment_filter != ALL_SENTIMENTS and not self._has_other_filters()
+
+    def _has_other_filters(self) -> bool:
         return (
             self.account_filter != ALL_ACCOUNTS
             or self.origin_filter != ALL_ORIGINS
-            or self.sentiment_filter != ALL_SENTIMENTS
             or bool(self.search_query.strip())
         )
 

@@ -39,7 +39,7 @@ class SentimentLabel:
 
 class SentimentPaused(Exception):
     """The model cannot be used right now (the day's cap is spent, it does not answer,
-    or this business must wait after a call without an answer. The pass ends, keeps what it
+    or this business must wait after a call without an answer). The pass ends, keeps what it
     recorded and charges no try to the texts it did not reach."""
 
 
