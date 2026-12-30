@@ -2263,6 +2263,7 @@ def suggestion_card(
     fills: str | None = None,
     disabled: Any = False,
     loading: Any = False,
+    title_id: str | None = None,
 ) -> rx.Component:
     """One suggestion of the panel: its label (with ✦ and the iris of «hecho con IA»
     when ``ai``), the suggested text, «Usar …» (`soft`, accent) and «Otra sugerencia»
@@ -2274,7 +2275,9 @@ def suggestion_card(
     ``fills`` is the ``id`` of the field «Usar…» fills (§11.4): after ``on_use`` the
     phone's sheet folds and the focus moves to that field, so the owner sees what
     changed and keeps editing. ``disabled`` / ``loading`` (Vars welcome) lock «Usar…», so
-    the ``fills`` chain never runs while the handler would ignore the press."""
+    the ``fills`` chain never runs while the handler would ignore the press. ``title_id``
+    lets a script send the focus to the label, for a card that takes the place of the
+    control that asked for it."""
     tag = (
         rx.badge(
             rx.icon("sparkles", size=T.ICON_SM),
@@ -2321,7 +2324,7 @@ def suggestion_card(
         )
     return card(
         rx.vstack(
-            rx.box(tag),
+            rx.box(tag, **({"id": title_id, "tab_index": -1} if title_id else {})),
             rx.box(*body, font_size=T.TEXT_READ, width="100%"),
             *([rx.flex(*buttons, gap="2", wrap="wrap", width="100%")] if buttons else []),
             spacing="3",

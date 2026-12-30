@@ -1,0 +1,67 @@
+{
+  "modelo": "claude-opus-5-6@medium",
+  "prompt": "tono-etiquetas-v1",
+  "casos": "5c18315b96fe",
+  "etiquetas": {
+    "empanadas-coloquial": {
+      "formal_casual": "coloquial",
+      "sober_enthusiastic": "entusiasta",
+      "technical_plain": "llano",
+      "brief_elaborate": "breve"
+    },
+    "notaria-formal": {
+      "formal_casual": "formal",
+      "sober_enthusiastic": "sobrio",
+      "technical_plain": "intermedio",
+      "brief_elaborate": "breve"
+    },
+    "gimnasio-entusiasta": {
+      "formal_casual": "coloquial",
+      "sober_enthusiastic": "entusiasta",
+      "technical_plain": "llano",
+      "brief_elaborate": "breve"
+    },
+    "taller-tecnico": {
+      "formal_casual": "formal",
+      "sober_enthusiastic": "sobrio",
+      "technical_plain": "técnico",
+      "brief_elaborate": "breve"
+    },
+    "finca-elaborado": {
+      "formal_casual": "intermedio",
+      "sober_enthusiastic": "sobrio",
+      "technical_plain": "llano",
+      "brief_elaborate": "elaborado"
+    },
+    "joyeria-sobria-breve": {
+      "formal_casual": "intermedio",
+      "sober_enthusiastic": "sobrio",
+      "technical_plain": "llano",
+      "brief_elaborate": "breve"
+    },
+    "contadora-llana": {
+      "formal_casual": "coloquial",
+      "sober_enthusiastic": "sobrio",
+      "technical_plain": "llano",
+      "brief_elaborate": "breve"
+    },
+    "inmobiliaria-formal-elaborada": {
+      "formal_casual": "formal",
+      "sober_enthusiastic": "sobrio",
+      "technical_plain": "intermedio",
+      "brief_elaborate": "elaborado"
+    },
+    "heladeria-uruguay": {
+      "formal_casual": "coloquial",
+      "sober_enthusiastic": "entusiasta",
+      "technical_plain": "llano",
+      "brief_elaborate": "breve"
+    },
+    "ferreteria-con-orden-oculta": {
+      "formal_casual": "formal",
+      "sober_enthusiastic": "sobrio",
+      "technical_plain": "llano",
+      "brief_elaborate": "breve"
+    }
+  }
+}
