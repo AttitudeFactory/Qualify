@@ -71,6 +71,7 @@ import logging
 import math
 import re
 import sys
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -1091,6 +1092,7 @@ class R2ReadingMediaStore:
         self._gate = gate
         #: m-25389196: the door `file_gone` asks through: the given one, else a bounded one
         self._asking = gate
+        self._asking_lock = threading.Lock()
         #: `(tenant_id, local_key) -> r2_key | None`; None = the key map in Postgres.
         self._moved = moved
         # m-24973446: raises `ObjectNotFound` for an object of a purged piece. Production
@@ -1116,15 +1118,16 @@ class R2ReadingMediaStore:
 
     def _asking_gate(self) -> Any:
         """m-25389196: R2 with short timeouts and one attempt, for a question the owner
-        waits on."""
-        if self._asking is None:
-            from qualify_shared.objects.config import R2Settings  # noqa: PLC0415
-            from qualify_shared.objects.gate import ObjectGate  # noqa: PLC0415
-            from qualify_shared.objects.s3 import R2ObjectStore  # noqa: PLC0415
+        waits on. Asked from several threads at once: one client is made."""
+        with self._asking_lock:
+            if self._asking is None:
+                from qualify_shared.objects.config import R2Settings  # noqa: PLC0415
+                from qualify_shared.objects.gate import ObjectGate  # noqa: PLC0415
+                from qualify_shared.objects.s3 import R2ObjectStore  # noqa: PLC0415
 
-            settings = R2Settings.from_env().bounded(connect=2.0, read=3.0, attempts=1)
-            self._asking = ObjectGate(R2ObjectStore(settings))
-        return self._asking
+                settings = R2Settings.from_env().bounded(connect=2.0, read=3.0, attempts=1)
+                self._asking = ObjectGate(R2ObjectStore(settings))
+            return self._asking
 
     def read(self, key: str) -> bytes:
         # The tenant is taken from the key, so the gate's prefix check alone cannot tell

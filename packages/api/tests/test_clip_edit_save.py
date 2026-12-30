@@ -12,9 +12,13 @@ from __future__ import annotations
 import math
 import random
 import threading
+import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from threading import Barrier
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -26,6 +30,7 @@ from qualify_shared.objects.memory import MemoryObjectStore
 from qualify_api.creative import clip_ai_part_actions as act
 from qualify_api.creative import clip_ai_parts as cap
 from qualify_api.creative import clip_avatar as ca
+from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused
 from qualify_api.creative.clip_final import ChildFinal, final_brief
 from qualify_api.creative.fsm import DRAFTING, GENERATED
 from qualify_api.creative.media import LocalMediaStore, R2ReadingMediaStore
@@ -438,16 +443,12 @@ def _moved(segments: list[SourceSegment]) -> list[SourceSegment]:
     return [s.model_copy(update={"transition_in": None}) for s in (*rest, avatar)]
 
 
-def _trimmed(segments: list[SourceSegment]) -> list[SourceSegment]:
-    return _cut(segments, 0, end_s=3.0)
-
-
 def _removed(segments: list[SourceSegment]) -> list[SourceSegment]:
     return [s.model_copy(update={"transition_in": None}) for s in segments[1:]]
 
 
-@pytest.mark.parametrize("change", [_moved, _trimmed, _removed])
-def test_an_avatar_moved_trimmed_or_removed_is_not_made_again(
+@pytest.mark.parametrize("change", [_moved, _removed])
+def test_an_avatar_moved_or_removed_is_not_made_again(
     change: Callable[[list[SourceSegment]], list[SourceSegment]],
 ) -> None:
     m = Mixed()
@@ -470,6 +471,59 @@ def test_an_avatar_moved_trimmed_or_removed_is_not_made_again(
     assert [(c.draft_id, c.seconds) for c in charges] == [
         (block, math.ceil(s.output_seconds - 1e-9)) for s in played
     ]
+
+
+def _split(segments: list[SourceSegment]) -> list[SourceSegment]:
+    avatar, *rest = segments
+    first = avatar.model_copy(update={"end_s": 2.0})
+    second = avatar.model_copy(update={"start_s": 2.0, "transition_in": None})
+    return [first, second, *rest]
+
+
+def _twice(segments: list[SourceSegment]) -> list[SourceSegment]:
+    return [segments[0], segments[0].model_copy(update={"transition_in": None}), *segments[1:]]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda segments: _cut(segments, 0, end_s=1.0),
+        lambda segments: _cut(segments, 0, start_s=1.0),
+        lambda segments: _cut(segments, 0, end_s=segments[0].end_s + 1.0),
+        _split,
+        _twice,
+    ],
+    ids=["shorter", "later start", "longer", "split", "twice"],
+)
+def test_a_cut_or_repeated_avatar_is_refused(
+    change: Callable[[list[SourceSegment]], list[SourceSegment]],
+) -> None:
+    m = Mixed()
+    _done(m)
+    brief, calls = m.brief(), len(m.world.dispatcher.calls)
+    with pytest.raises(ClipAiPartsRefused) as refused:
+        _mixed_actions(m).rearrange(
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            clip_id=m.made.clip_id,
+            segments=tuple(change(list(brief.media.segments))),
+        )
+    assert refused.value.code == "avatar_trim"
+    assert m.brief() == brief and len(m.world.dispatcher.calls) == calls
+
+
+def test_a_clip_with_its_avatar_already_cut_can_move_other_things() -> None:
+    m = Mixed()
+    _done(m)
+    cut = tuple(_cut(list(m.brief().media.segments), 0, end_s=2.0))
+    _replace_clip_media(m.world, m.made.clip_id, segments=cut)
+    _mixed_actions(m).rearrange(
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        clip_id=m.made.clip_id,
+        segments=tuple(_moved(list(cut))),
+    )
+    assert m.brief().media.segments[-1].end_s == 2.0
 
 
 def test_a_sped_up_avatar_is_refused() -> None:
@@ -648,3 +702,32 @@ def test_an_effect_moved_over_an_avatar_is_refused() -> None:
         )
     assert refused.value.code == ca.AVATAR_EFFECT_CODE
     assert snap.same(m.world)
+
+
+def test_threads_asking_at_once_make_one_client_of_the_store(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from qualify_shared.objects import s3
+    from qualify_shared.objects.config import R2Settings
+
+    made: list[object] = []
+
+    class _Store:
+        def __init__(self, settings: object) -> None:
+            time.sleep(0.05)  # long enough for every thread to find none made
+            made.append(self)
+
+    monkeypatch.setattr(s3, "R2ObjectStore", _Store)
+    monkeypatch.setattr(
+        R2Settings, "from_env", classmethod(lambda cls: SimpleNamespace(bounded=lambda **_: None))
+    )
+    store = R2ReadingMediaStore(LocalMediaStore(tmp_path))
+    gate = Barrier(8)
+
+    def ask(_: int) -> object:
+        gate.wait(timeout=10)
+        return store._asking_gate()  # noqa: SLF001
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        gates = list(pool.map(ask, range(8)))
+    assert len(made) == 1 and len({id(g) for g in gates}) == 1

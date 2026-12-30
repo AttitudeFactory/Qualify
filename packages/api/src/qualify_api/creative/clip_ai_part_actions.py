@@ -70,6 +70,7 @@ from __future__ import annotations
 
 import logging
 import math
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
@@ -666,6 +667,15 @@ def plan_trims(
     return TrimPlan(derived, tuple(writes), tuple(before_trims))
 
 
+def _generated_stretches(tenant_id: UUID, brief: ContentBrief) -> Counter[tuple[str, float, float]]:
+    """How many times `brief` plays each stretch of a generated video."""
+    return Counter(
+        (s.key, s.start_s, s.end_s)
+        for s in brief.media.segments
+        if s.kind == "video" and is_generated_file(tenant_id, s.key)
+    )
+
+
 class ClipAiPartActions(ClipAiPartsService):
     """The owner's actions on a Clip's AI parts (module docstring), over the
     `ContentService` that owns drafts and quota, with the Clip service's lock, insert and
@@ -1060,8 +1070,8 @@ class ClipAiPartActions(ClipAiPartsService):
         it would be a paid generation); a new AI block is asked for (`ai_part_added`); a
         generated file that is not one of this Clip's (`stretch_not_of_clip`); the recipe
         breaks a rule (`RecipeRefused`); an AI part is cut outside what was made
-        (`trim_*`); an avatar is not at ×1 (`avatar_block_speed`); an effect crosses an
-        avatar (`avatar_block_effect`); a file is gone
+        (`trim_*`); an avatar is cut or repeated (`avatar_trim`) or is not at ×1
+        (`avatar_block_speed`); an effect crosses an avatar (`avatar_block_effect`); a file is gone
         (`ClipFilesMissing`) or cannot be asked for now (`files_unchecked`); today's
         local cap is spent (`LocalDailyCapReached`) or the Clip moved meanwhile
         (`clip_moved`)."""
@@ -1167,7 +1177,21 @@ class ClipAiPartActions(ClipAiPartsService):
         «Recortar parte» (`trim_problem`; a part split into several different stretches is
         `trim_part_split`); one sent as it is stays as it is. The cut lives in the recipe:
         a new version of the part (`refresh`) and the 1080p (`final_brief`) keep it, so
-        nothing is written on the part's file."""
+        nothing is written on the part's file.
+
+        An avatar is only moved or taken out: approving charges the seconds its stretch
+        plays, once, so one cut or played more times than the recipe plays it is
+        `avatar_trim`. A recipe that already cuts it may keep that cut."""
+        extra = _generated_stretches(tenant_id, fresh) - _generated_stretches(tenant_id, current)
+        if extra:
+            keys = list({key for key, _, _ in extra})
+            parts = self._parts.played(tenant_id=tenant_id, clip_id=clip_id, keys=keys)
+            others = [key for key in keys if key not in parts]
+            sources = (
+                self._store.generated_sources(tenant_id=tenant_id, keys=others) if others else {}
+            )
+            if any(source.block for source in sources.values()):
+                raise ClipAiPartsRefused("avatar_trim", TRIM_REPEATED_TEXT)
         as_it_was = {(s.key, s.start_s, s.end_s) for s in current.media.segments}
         changed = [
             s
@@ -1181,7 +1205,7 @@ class ClipAiPartActions(ClipAiPartsService):
         keys = [s.key for s in changed]
         played = self._parts.played(tenant_id=tenant_id, clip_id=clip_id, keys=keys)
         if not played:
-            return  # an avatar: it plays any stretch of its video
+            return  # not a part: an avatar is checked above
         params = self._parts.file_params(tenant_id=tenant_id, clip_id=clip_id, keys=list(played))
         for segment in changed:
             if segment.key not in played:

@@ -1,7 +1,7 @@
 """m-25389196 against Postgres: saving «Editar video» (`ClipAiPartActions.rearrange`).
 
 Another business cannot save; saving over an old version or twice writes one version; an
-approved Clip with its finals on the way is left alone; and an avatar moved, trimmed or
+approved Clip with its finals on the way is left alone; and an avatar moved or
 removed is not made again and its seconds are charged once, also when the Clip had been
 approved before — with no 1080p ordered twice. No vendor, no render, no R2."""
 
@@ -182,7 +182,7 @@ def _plain(segments: list[SourceSegment]) -> list[SourceSegment]:
 
 
 @pytest.mark.parametrize("approved_before", [False, True])
-@pytest.mark.parametrize("change", ["move", "trim", "remove"])
+@pytest.mark.parametrize("change", ["move", "remove"])
 def test_an_avatar_edited_is_charged_once_and_no_final_is_ordered_twice(
     monkeypatch: pytest.MonkeyPatch, change: str, approved_before: bool
 ) -> None:
@@ -201,7 +201,6 @@ def test_an_avatar_edited_is_charged_once_and_no_final_is_ordered_twice(
     own, avatar, first, second = _brief(world).media.segments
     segments = {
         "move": [own, first, second, avatar],
-        "trim": [own, avatar.model_copy(update={"end_s": 3.0}), first, second],
         "remove": [own, first, second],
     }[change]
     _save(world, _plain(segments), expected_revision=_revision(world, made.clip_id))
@@ -215,6 +214,6 @@ def test_an_avatar_edited_is_charged_once_and_no_final_is_ordered_twice(
         assert {d: _rows_of(tenant, d) for d in children} == charged
         return
     row = _rows_of(tenant, block)
-    expected = {"move": (1, 5), "trim": (1, 3), "remove": (0, 0)}[change]
+    expected = {"move": (1, 5), "remove": (0, 0)}[change]
     assert (row.videos, row.video_seconds) == expected
     assert all(_rows_of(tenant, part).videos == 1 for part in made.part_ids)

@@ -17,21 +17,34 @@ from qualify_creative.schemas import SourceSegment, VideoPartPlan
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 
 from qualify_api.creative import clip_avatar as ca
 from qualify_api.creative import clip_final as cf
+from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions
+from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused
 from qualify_api.creative.clip_approved_edit import ClipApprovedEdit
 from qualify_api.creative.clip_copy import _refuse_unsupported
 from qualify_api.creative.creations import NotEnoughCreations, paid_video_row_sql
 from qualify_api.creative.failed_final_discard import failed_final_discardable
 from qualify_api.creative.final_orders import _release_expired
+from qualify_api.creative.final_recovery import recover_finals
 from qualify_api.creative.final_retries import retry_final_asset
+from qualify_api.creative.job_queue import FINISH_FAILED
 from qualify_api.creative.media import MediaOutcome
 from qualify_api.creative.pieces import PARTS_WITH_A_FAILED_FINAL, final_failed_piece
+from qualify_api.creative.preview_recovery import recover_previews
 from qualify_api.creative.video_pipeline.recipe import CLIP_BLOCK_TRANSITIONS_SWITCH
 
 from .test_clip_ai_parts_db import _avatar, _clip, _world
-from .test_clip_edit_save_db import _approve, _brief, _laid, _new_version_made, _save
+from .test_clip_edit_save_db import (
+    _approve,
+    _brief,
+    _laid,
+    _new_version_made,
+    _revision,
+    _save,
+)
 from .test_clip_mixed_db import (
     _assembled,
     _avatar_made,
@@ -877,3 +890,139 @@ def test_the_seconds_held_are_the_same_read_at_once(
     _approve(world)  # nothing pending: no file nor stretch is read
     assert _statements_of(world) == ((0, 0), [])
     assert _held_as_before(world) == (0, 0)
+
+
+def _racing(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, *taps: Any) -> list[Any]:
+    """Each tap in its own thread, a save held until the others are ready too, past what it
+    reads before writing. What each one raised (None: it went through)."""
+    gate = Barrier(len(taps))
+    real = ClipAiPartActions._refuse_missing_files  # noqa: SLF001
+
+    def ready(self: ClipAiPartActions, *args: Any) -> None:
+        real(self, *args)
+        gate.wait(timeout=20)
+
+    monkeypatch.setattr(ClipAiPartActions, "_refuse_missing_files", ready)
+
+    def run(tap: Any) -> Any:
+        try:
+            tap(gate)
+        except Exception as exc:  # what it raised is what is checked
+            return exc
+        return None
+
+    with ThreadPoolExecutor(max_workers=len(taps)) as pool:
+        return [done.result(timeout=90) for done in [pool.submit(run, tap) for tap in taps]]
+
+
+def _briefs(world: dict[str, Any]) -> int:
+    with tenant_session(world["tenant"]) as session:
+        return int(session.scalar(text("SELECT count(*) FROM content_briefs")))
+
+
+def test_two_saves_at_once_write_one_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = _made_three(monkeypatch)
+    made = world["made"]
+    segments = _brief(world).media.segments
+    revision, briefs = _revision(world, made.clip_id), _briefs(world)
+
+    def tap(_gate: Barrier) -> None:
+        _save(world, segments, expected_revision=revision)
+
+    raised = _racing(world, monkeypatch, tap, tap)
+    (refused,) = [exc for exc in raised if exc is not None]
+    assert isinstance(refused, ClipAiPartsRefused), repr(refused)
+    assert refused.code in ("clip_busy", "clip_moved")
+    assert _revision(world, made.clip_id) == revision + 1
+    assert _briefs(world) == briefs + 1
+
+
+@pytest.mark.parametrize("run", range(3))
+def test_saving_against_approving_only_one_goes_through(
+    monkeypatch: pytest.MonkeyPatch, run: int
+) -> None:
+    world = _made_three(monkeypatch)
+    tenant, made = world["tenant"], world["made"]
+    segments = _brief(world).media.segments
+    revision, briefs = _revision(world, made.clip_id), _briefs(world)
+
+    def save(_gate: Barrier) -> None:
+        _save(world, segments, expected_revision=revision)
+
+    def approve(gate: Barrier) -> None:
+        gate.wait(timeout=20)
+        _approve(world)
+
+    saved, approved = _racing(world, monkeypatch, save, approve)
+    assert (saved is None) != (approved is None), (repr(saved), repr(approved))
+    status = world["repo"].get_draft(tenant_id=tenant, draft_id=made.clip_id).status
+    if approved is None:
+        assert isinstance(saved, ClipAiPartsRefused), repr(saved)
+        assert status == "approved"
+        assert _revision(world, made.clip_id) == revision and _briefs(world) == briefs
+        assert set(_charged(world).values()) == {1}
+    else:
+        assert not isinstance(approved, OperationalError), repr(approved)
+        assert status == "drafting"
+        assert _revision(world, made.clip_id) == revision + 1
+        assert set(_charged(world).values()) == {0}
+        assert _final_jobs(tenant, made) == {}
+
+
+def _jobs_and_charges(world: dict[str, Any]) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]]]:
+    with tenant_session(world["tenant"]) as session:
+        jobs = session.execute(
+            text("SELECT id, draft_id, kind, vendor_task_id FROM creative_jobs ORDER BY id")
+        ).all()
+        charges = session.execute(
+            text(
+                "SELECT draft_id, revision, status, previews, videos, video_seconds "
+                "FROM creation_charges ORDER BY draft_id, revision"
+            )
+        ).all()
+    return [tuple(j) for j in jobs], [tuple(c) for c in charges]
+
+
+@pytest.mark.parametrize("ordered_before", [False, True])
+def test_the_recoveries_neither_ask_again_nor_charge_a_part_taken_out(
+    monkeypatch: pytest.MonkeyPatch, ordered_before: bool
+) -> None:
+    world = _made_three(monkeypatch)
+    tenant, made, content = world["tenant"], world["made"], world["content"]
+    third = made.part_ids[2]
+    if ordered_before:
+        _approve(world)
+        content.reject(
+            tenant_id=tenant, draft_id=made.clip_id, reason="otra", user_id=world["user"]
+        )
+    _without(world, third)
+    _approve(world)
+    if ordered_before:
+        # its 1080p was asked for and the worker gave it up with the vendor's task in hand
+        _fail_final(world, third)
+        _sql(
+            tenant,
+            "UPDATE creative_jobs SET vendor_task_id = 'paid-' || CAST(id AS text), "
+            "submitted_at = now(), finished_at = now() - interval '1 day', last_error = :e "
+            "WHERE draft_id = :d AND kind = 'final'",
+            d=third,
+            e=FINISH_FAILED,
+        )
+    before = _jobs_and_charges(world)
+    recover_finals((tenant,))
+    recover_previews((tenant,))
+    # at most the same job goes back to fetch its own task: none new, nothing charged
+    assert _jobs_and_charges(world) == before
+    if not ordered_before:
+        assert third not in _final_jobs(tenant, made)
+
+
+def test_two_businesses_read_their_own_taken_out_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    quiet = _waiting_on_finals(monkeypatch, taken_out=True, failed=True)
+    warned = _waiting_on_finals(monkeypatch, taken_out=True, failed=True)
+    # the second also lost a part its video does play
+    first = warned["made"].part_ids[0]
+    _sql(warned["tenant"], "UPDATE content_drafts SET status = 'approved' WHERE id = :d", d=first)
+    _fail_final(warned, first)
+    assert _warned(quiet) == (0, [])
+    assert _warned(warned) == (1, [warned["made"].clip_id])
