@@ -20,6 +20,7 @@ from .whatsapp_menu_map_state import (
     TOOLBAR_ELEMENT_ID,
 )
 from .whatsapp_menu_state import WhatsAppMenuState as S
+from .whatsapp_menu_vm import KIND_FLOW, NODE_KINDS
 
 MAP_TITLE = "El mapa de tu menú"
 MAP_HELP = (
@@ -32,6 +33,9 @@ GO_PUBLISH = "Listo, ir a publicar"
 TO_LIST = "Ir a la lista"
 BACK_TO_MAP = "Mapa"
 
+#: m-25362556: the order-form option of «Agregar paso» says when the business has no form yet.
+ORDER_FORM_MISSING_SUFFIX = " (todavía no lo tienes)"
+
 MAP_VIEW_CLASS = "q-map-view"
 STEP_VIEW_CLASS = "q-map-step"
 
@@ -43,6 +47,12 @@ _NEUTRAL = {"min_height": T.TAP, **T.tone_scheme("neutral")}
 UNDER_LG_NOW = rx.Var("!window.matchMedia('(min-width: 80em)').matches", _var_type=bool)
 
 _UNDER_LG = rx.breakpoints(initial="flex", lg="none")
+
+
+def kind_label(kind: str, label: str) -> rx.Var | str:
+    if kind != KIND_FLOW:
+        return label
+    return rx.cond(S.order_form_ready, label, label + ORDER_FORM_MISSING_SUFFIX)
 
 
 def _segments(label: str, value: rx.Var, on_change: object, *items: tuple[str, str]):  # noqa: ANN202
@@ -170,6 +180,7 @@ def menu_map() -> rx.Component:
                 moves=S.map_moves,
                 edits=S.map_edits,
                 said=S.map_said,
+                kinds=[[kind, kind_label(kind, label)] for kind, label in NODE_KINDS],
                 on_select=S.map_select,
                 on_edit=S.map_edit,
                 on_entry=S.map_entry,
@@ -178,6 +189,8 @@ def menu_map() -> rx.Component:
                 on_connect=S.map_connect,
                 on_disconnect=S.map_disconnect,
                 on_start=S.map_start,
+                on_add=S.map_add,
+                on_remove=S.map_remove,
                 on_undo=S.map_undo,
                 on_fail=S.map_failed,
                 on_ready=S.map_ready,
@@ -189,6 +202,7 @@ def menu_map() -> rx.Component:
             ),
             width="100%",
             class_name="q-map-box",
+            scroll_margin_top=T.SCROLL_MARGIN_TOP,
         ),
         rx.cond(
             S.map_broken,
