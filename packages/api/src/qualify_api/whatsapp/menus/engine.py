@@ -1202,6 +1202,8 @@ def render_node(
     current = node_id
     while True:
         node: Node = definition.node(current)
+        if (rendered := _RENDERED.get()) is not None:
+            rendered.append(current)
         if isinstance(node, TextNode):
             body = node.body
             offered: Sequence[PaymentOption] = ()
@@ -1340,6 +1342,8 @@ def render_node(
 _OFFERED: ContextVar[Sequence[PaymentOption]] = ContextVar("wa_payment_offered", default=())
 #: `step`'s `live_catalog`, for `_reopen`, the same way.
 _LIVE: ContextVar[bool] = ContextVar("wa_live_catalog", default=False)
+#: The steps rendered during one `step_with_place` call, in order. `None` in a real chat.
+_RENDERED: ContextVar[list[str] | None] = ContextVar("wa_rendered_steps", default=None)
 
 PAYMENT_NODE_ID: Final = "__payment__"
 PAYMENT_ROW_PREFIX: Final = "pay:"
@@ -2340,6 +2344,59 @@ def step(
         _LIVE.reset(live_token)
 
 
+@dataclass(frozen=True)
+class MenuPlace:
+    """Where a conversation is, for whoever draws the menu: always a step of it."""
+
+    step_id: str
+    #: How to pay is being asked, after `step_id` and before its handoff.
+    asks_payment: bool = False
+
+
+def step_with_place(
+    definition: MenuDefinition,
+    state: ThreadMenuState,
+    inbound: Inbound,
+    *,
+    previous: MenuPlace | None = None,
+    catalog: Sequence[CatalogItem] = (),
+    payment_methods: Sequence[PaymentOption] = (),
+) -> tuple[StepResult, MenuPlace | None]:
+    """`step`, unchanged, and where it leaves the conversation (m-25434837). The thread's state
+    does not always say it: a final step leaves no `node_id`, and the payment question is not a
+    step. `previous` is the place of the answer before: one that shows no step (a built-in
+    handoff, the payment data) stays there."""
+    rendered: list[str] = []
+    token = _RENDERED.set(rendered)
+    try:
+        result = step(definition, state, inbound, catalog=catalog, payment_methods=payment_methods)
+    finally:
+        _RENDERED.reset(token)
+    return result, _place(definition, state, result.state, rendered, previous)
+
+
+def _place(
+    definition: MenuDefinition,
+    before: ThreadMenuState,
+    after: ThreadMenuState,
+    rendered: Sequence[str],
+    previous: MenuPlace | None,
+) -> MenuPlace | None:
+    if after.node_id == PAYMENT_NODE_ID:
+        if before.node_id == PAYMENT_NODE_ID and previous is not None:
+            return replace(previous, asks_payment=True)  # asked again
+        # The handoff was rendered and held back: the question comes after the step before it.
+        held = after.context.get(CTX_PAYMENT_HANDOFF)
+        steps = [i for i in (before.node_id, *rendered) if i in definition.nodes and i != held]
+        at = steps[-1] if steps else held
+        return MenuPlace(at, asks_payment=True) if isinstance(at, str) else previous
+    if after.node_id in definition.nodes:
+        return MenuPlace(after.node_id)
+    if rendered:
+        return MenuPlace(rendered[-1])
+    return replace(previous, asks_payment=False) if previous is not None else None
+
+
 def _confirming(definition: MenuDefinition, state: ThreadMenuState, inbound: Inbound) -> bool:
     """The cart is frozen once «Confirmar» is pressed — and from the very tap that
     presses it: what the customer saw and confirmed is what is recorded and charged."""
@@ -2547,6 +2604,7 @@ __all__ = [
     "Handoff",
     "Inbound",
     "InboundKind",
+    "MenuPlace",
     "ListRowOut",
     "ListSectionOut",
     "OutboundAction",
@@ -2563,4 +2621,5 @@ __all__ = [
     "products_list",
     "render_node",
     "step",
+    "step_with_place",
 ]
