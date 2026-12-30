@@ -30,6 +30,7 @@ izquierda a derecha.
 | Qualify | Texto, Botones, Lista de opciones, Productos del catálogo, Resumen del pedido |
 | Tu equipo | Pasar a una persona |
 | Pasos sueltos | Los pasos a los que no se llega desde ninguna entrada. Abajo, y solo si hay |
+| Por acomodar | El mismo carril de los sueltos, mientras tiene un paso que ya se conectó y sigue ahí. Debajo dice «Ordena el mapa» |
 
 **Paso.** Una sola tarjeta para los 8 tipos, de 240 px de ancho. De arriba abajo:
 
@@ -51,7 +52,7 @@ El color del ícono agrupa por familia y nunca es la única pista: el tipo siemp
 muestra el primero de cada lista:
 
 - **Línea del tipo:** «Aquí no cabe», «Moviendo», «No se puede» (en las entradas), «Suelta aquí» al
-  arrastrar, «Llevar aquí» al elegir con clic o teclado, «Ya lleva aquí», «Editando ahora», «Nadie llega aquí».
+  arrastrar, «Llevar aquí» al elegir con clic o teclado, «Ya lleva aquí», «Nadie llega aquí», «Editando ahora».
   El paso por donde empieza el menú agrega «· Inicio» («Botones · Inicio»), la palabra de la lista;
   también en la tarjeta simple.
 - **Aviso de abajo:** «Revisar» y después «Falta completar».
@@ -75,7 +76,8 @@ el resto.
 - **Tres maneras:** arrastrar el punto; tocar el punto (o el renglón del paso elegido) y después el
   paso; o «Lleva a» en el editor. Soltar en el fondo, o Escape, no cambia nada.
 - **Con teclado:** Espacio elige el paso y entra a sus opciones, ↑ y ↓ pasan de una a otra, Entrar toma
-  una, las flechas van al paso y Entrar conecta. El foco vuelve a la opción, y el mapa se corre para
+  una, las flechas van al paso y Entrar conecta; Escape la deja como estaba, y eso lo dice solo la
+  descripción accesible. El foco vuelve a la opción, y el mapa se corre para
   que la opción enfocada siempre se vea. Las opciones no son otra parada del tabulador. Mientras se
   elige, el nombre accesible de cada paso dice «Llevar aquí», «Ya lleva aquí» o «No se puede».
 - **Para un paso lejos:** «Ir a un paso» lo busca sin soltar la opción. Al arrastrar, el mapa se corre
@@ -90,9 +92,38 @@ el resto.
   ayuda, la franja dice en una línea cómo se usa, y Mayús con las flechas queda en la descripción
   accesible. Los botones del mapa son de tamaño 2 (32 px) y no pasan a otra fila: «Ordenar
   automáticamente» va sin borde, y con menos de 680 px de ancho «Alejar» y «Acercar» son íconos.
-- **El orden automático no se calcula de nuevo al conectar**, ni si un paso queda sin llegada. Se
-  calcula al agregar o quitar pasos, opciones o entradas, al abrir otra vez el mapa, o con «Ordenar
-  automáticamente», que por eso aparece después de conectar.
+- **El orden automático no se calcula de nuevo al conectar, agregar o quitar pasos**, ni si un paso
+  queda sin llegada. Se calcula al cambiar las opciones o las entradas, al abrir otra vez el mapa, o
+  con «Ordenar automáticamente», que por eso aparece después de esos cambios. Al ordenar, el paso
+  elegido queda a la vista.
+- **Un paso suelto que se conecta no cambia de lugar:** su carril pasa a llamarse «Por acomodar», y los
+  que siguen sin llegada lo dicen en su tarjeta.
+- **El aviso de arriba del mapa nombra lo que falta para guardar:** «Para guardar, completa «Botones» y 1
+  paso más.» Si falta algo en las entradas: «Para guardar, completa lo marcado en rojo en «Entrada»,
+  debajo del mapa.» Si no hay ningún paso ni entrada marcados, el aviso dice el error del menú (por
+  ejemplo, dos pasos «Resumen del pedido»). La lista conserva su aviso.
+
+**Agregar y quitar pasos** (m-25434836; solo en el computador y con `QUALIFY_MENU_MAP=edit`).
+
+- **«Agregar paso»** ofrece los mismos 8 tipos que la lista y deja el paso suelto. **«Agregar un paso
+  aquí»** sale en la franja al tocar el punto de una opción, y conecta esa opción con el paso nuevo.
+- **En medio de una conexión**, la primera salida del paso nuevo sigue al destino que había; las demás
+  quedan por elegir. Si el paso nuevo termina la conversación, la franja lo avisa antes y pregunta
+  «Agregar» o «No agregar».
+- **El paso nuevo** queda elegido, a la vista, con el foco en su texto y con «Falta completar». Se
+  dibuja cerca de donde se agregó, sin tapar a otros y sin mover ninguno.
+- **«Quitar este paso»** está en la franja; Suprimir o Retroceso hacen lo mismo solo con el foco en el
+  paso, nunca en una opción ni al escribir. El último paso no se quita.
+- **Si el paso estuvo en alguna versión publicada**, primero se avisa que los botones de mensajes viejos
+  dejan de funcionar. Si no se puede saber, también se avisa. El foco empieza en «No quitar».
+- **El mensaje dice qué quedó sin destino,** con los nombres de «Entrada»: cuántas opciones, el paso
+  inicial, las palabras clave, las preguntas iniciales y los comandos. Con más de 3 nombres dice cuántos
+  hay de cada uno. El foco pasa a un paso cercano y el mapa queda a la vista.
+- **Un «sí» vale una vez** y solo para la pregunta que está en la franja: si el menú cambió o se abrió
+  otra versión, no hace nada. El segundo clic de un doble clic en la franja tampoco.
+- **Cada acción es un solo «Deshacer»**, con sus conexiones; el paso quitado vuelve a su lugar.
+- **Con menos de 680 px de ancho**, «Empezar por este paso» es siempre un ícono; con un mensaje y menos
+  de 900 px, también «Quitar este paso». Conservan su nombre accesible.
 
 **Al alejar.** Por debajo de un acercamiento de 0.78 la tarjeta completa se cambia por una simple:
 ícono, nombre legible y marca de aviso. Por debajo de 0.3 se ven grupos: un nombre y cuántos pasos
@@ -155,7 +186,7 @@ Portarlo a Python **no se ha probado**.
 
 ## 4. Reglas que no se rompen
 
-1. **Conectar no mueve ningún paso.** Solo el botón de ordenar los cambia de lugar.
+1. **Conectar, agregar o quitar no mueve ningún paso.** Solo el botón de ordenar los cambia de lugar.
 2. **Arrastrar y acercar no mandan nada al servidor.** Soltar, conectar, ordenar o deshacer manda un
    mensaje.
 3. **Todo cambio dice qué pasó** y qué pasa con los clientes, junto al mapa y con «Deshacer».
@@ -183,7 +214,7 @@ Portarlo a Python **no se ha probado**.
 | m-25434831 · Celular, teclado y lector | Lista en el orden de la conversación, con el carril de cada paso, hoja «Editar», foco por fuera del anillo, «Lleva a» con búsqueda (`elegir.jsx`) | La maqueta mueve el mapa con dos dedos; el ticket pide el mapa a pantalla completa con un dedo y de arriba abajo: **manda el ticket**. De arriba abajo va en una columna, sin carriles |
 | m-25434832 · Formulario y pago | Aviso y final del paso | Las notas del pago dentro del paso no están diseñadas; usa el renglón de final y no agregues pasos |
 | m-25434835 · Conectar | Punto de salida por opción, línea cortada, «Suelta aquí», motivo cuando no se puede, mensaje con «Deshacer» | Los textos finales son los del ticket. La acción es `qualify_api.whatsapp.menus.edit`: la pantalla solo la llama |
-| m-25434836 · Agregar y quitar | Paso nuevo con «Falta completar»; pasos sueltos abajo | El paso nuevo no mueve los que ya estaban |
+| m-25434836 · Agregar y quitar | Paso nuevo con «Falta completar»; pasos sueltos abajo; aviso antes de cortar una conexión o de quitar un paso publicado | Las acciones son `AddStep` y `RemoveStep` de `qualify_api.whatsapp.menus.edit` |
 | m-25434833 · Encender para todos | Esta guía, para revisar claro, oscuro y 360 px | Los pendientes de la sección 7 |
 | m-25434965 · Cambios con la IA | El mismo mensaje con «Deshacer» | La marca de «cambiado por la IA» no está diseñada |
 | m-25434837 · Conversación de prueba | La línea del tipo, para «Vas por aquí» | Ese estado no está diseñado; no uses el anillo de elegido |

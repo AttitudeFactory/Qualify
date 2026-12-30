@@ -1,4 +1,5 @@
-"""m-25434835: connecting steps of a draft by id. The draft may be half written."""
+"""m-25434835, m-25434836: connecting, adding and removing steps of a draft by id. The draft may
+be half written."""
 
 from __future__ import annotations
 
@@ -8,13 +9,20 @@ from typing import Any
 import pytest
 
 from qualify_api.whatsapp.menus.edit import (
+    FINAL,
+    KINDS,
     Action,
+    AddStep,
     Connect,
     Disconnect,
+    Pointing,
     Refusal,
+    RemoveStep,
     SetStart,
     apply_actions,
+    cuts,
     exit_slots,
+    pointing_at,
 )
 from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
 from qualify_api.whatsapp.menus.schema import MenuDefinition
@@ -181,3 +189,161 @@ def test_a_draft_without_steps_has_none(draft: dict[str, Any]) -> None:
 def test_a_step_that_is_null_leads_nowhere() -> None:
     draft = {"nodes": {"a": None, "b": {"kind": "text", "next": None}}}
     assert apply_actions(draft, [Connect("b", "next", "a")]).refusal == Refusal.TARGET_GONE
+
+
+# -- adding and removing (m-25434836) ---------------------------------------------------
+
+
+def _exits(step: dict[str, Any]) -> list[Any]:
+    return [holder[key] for _id, holder, key in exit_slots(step)]
+
+
+def test_the_kinds_are_the_ones_of_the_menu() -> None:
+    from typing import get_args
+
+    from qualify_api.whatsapp.menus import schema
+
+    union = get_args(get_args(schema.Node)[0])
+    assert KINDS == {get_args(node.model_fields["kind"].annotation)[0] for node in union}
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+def test_a_step_added_by_itself_leads_nowhere_and_touches_nothing(kind: str) -> None:
+    draft = _draft()
+    edited = apply_actions(draft, [AddStep(kind, "Mi paso")])
+    [new] = edited.added
+    assert edited.ok and new.startswith("mi-paso-") and draft == _draft()
+    step = edited.draft["nodes"].pop(new)
+    assert edited.draft == draft
+    assert (step["kind"], step["title"]) == (kind, "Mi paso")
+    assert not any(_exits(step))
+
+
+@pytest.mark.parametrize(
+    ("kind", "leads"),
+    [
+        ("text", ["persona"]),
+        ("collect", ["persona"]),
+        ("products", ["persona"]),
+        ("buttons", ["persona"]),
+        ("list", ["persona"]),
+        ("order_summary", ["persona", "", ""]),  # the first one keeps it, the rest to choose
+        ("handoff", []),
+        ("flow", []),
+    ],
+)
+def test_a_step_on_a_connection_goes_on_to_where_it_led(kind: str, leads: list[str]) -> None:
+    draft = _draft()
+    action = AddStep(kind, "Nuevo", ("resumen", "confirm_next"))
+    edited = apply_actions(draft, [action])
+    [new] = edited.added
+    assert _exits(edited.draft["nodes"][new]) == leads
+    before, after = _destinations(draft), _destinations(edited.draft)
+    assert after["resumen", "confirm_next"] == new
+    assert {k for k in before if after[k] != before[k]} == {("resumen", "confirm_next")}
+    assert all(e for e, _, _ in exit_slots(edited.draft["nodes"][new]))
+    assert cuts(draft, action) == ("persona" if kind in FINAL else "")
+
+
+@pytest.mark.parametrize("after", [("hola", "ver"), ("hola", "hora"), ("texto", "next")])
+def test_from_an_exit_that_led_nowhere_there_is_nothing_to_keep(after: tuple[str, str]) -> None:
+    """Empty, to a step that is gone, or the end of a text."""
+    for kind in KINDS:
+        action = AddStep(kind, "Nuevo", after)
+        edited = apply_actions(_draft(), [action])
+        [new] = edited.added
+        assert _destinations(edited.draft)[after] == new
+        assert not any(_exits(edited.draft["nodes"][new]))
+        assert cuts(_draft(), action) == ""
+
+
+def test_a_new_id_is_none_that_the_menu_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nor one of a step that is gone and something still names: it would lead to the new one."""
+    from qualify_api.whatsapp.menus import ids
+
+    monkeypatch.setattr(ids.new_node_id, "__kwdefaults__", {"token": lambda: "00"})
+    draft = _draft()
+    draft["nodes"]["nuevo-00"] = {"kind": "text", "next": "nuevo-002"}
+    draft["entry"] = {"keywords": {"menu": "nuevo-003"}, "commands": [None, {"node": "nuevo-004"}]}
+    edited = apply_actions(draft, [AddStep("text", "Nuevo")] * 2, taken=["nuevo-005"])
+    assert edited.added == ("nuevo-006", "nuevo-007")
+
+
+def test_an_action_after_it_can_name_the_new_step() -> None:
+    one = apply_actions(_draft(), [AddStep("text", "Nuevo", ("hola", "ver"))])
+    two = apply_actions(one.draft, [Connect(one.added[0], "next", "lista"), SetStart(*one.added)])
+    assert two.ok and two.draft["nodes"][one.added[0]]["next"] == "lista"
+
+
+@pytest.mark.parametrize(
+    ("action", "refusal"),
+    [
+        (AddStep("otro"), Refusal.KIND_UNKNOWN),
+        (AddStep("text", "", ("no", "ver")), Refusal.STEP_GONE),
+        (AddStep("text", "", ("hola", "no")), Refusal.EXIT_GONE),
+        (AddStep("text", "", ("persona", "next")), Refusal.EXIT_GONE),
+        (AddStep("text", "", ("doble", "x")), Refusal.EXIT_REPEATED),
+        (RemoveStep("no"), Refusal.STEP_GONE),
+    ],
+)
+def test_what_cannot_be_added_or_removed(action: Action, refusal: Refusal) -> None:
+    draft = _draft()
+    edited = apply_actions(draft, [AddStep("text"), action])
+    assert (edited.refusal, edited.refused_at, edited.added) == (refusal, 1, ())
+    assert edited.draft == draft == _draft()
+
+
+def test_a_removed_step_leaves_what_led_to_it_asking_for_another() -> None:
+    draft = _draft()
+    draft["entry"] = {
+        "keywords": {"menu": "hola", "hora": "texto"},
+        "ice_breakers": [{"text": "¿Qué venden?", "node": "hola"}, None],
+        "commands": [{"name": "inicio", "node": "hola"}, {"name": "x", "node": "texto"}],
+        "fallback_node": "hola",
+    }
+    draft["nodes"]["hola"]["options"][0]["next"] = "hola"  # its own goes with it
+    lost = pointing_at(draft, "hola")
+    assert lost == Pointing(
+        exits=(
+            ("lista", "uno"),
+            ("lista", "dos"),
+            ("pregunta", "next"),
+            ("resumen", "cancel_next"),
+        ),
+        start=True,
+        keywords=("menu",),
+        ice_breakers=("¿Qué venden?",),
+        commands=("inicio",),
+        fallback=True,
+    )
+    edited = apply_actions(draft, [RemoveStep("hola")])
+    assert edited.ok and "hola" not in edited.draft["nodes"]
+    left = deepcopy(draft)
+    del left["nodes"]["hola"]
+    assert edited.draft == left
+    assert pointing_at(draft, "formulario") == Pointing()
+
+
+def test_the_last_step_stays() -> None:
+    draft = {"nodes": {"a": {"kind": "text"}, "b": None}}
+    assert apply_actions(draft, [RemoveStep("a")]).refusal == Refusal.LAST_STEP
+    both = {"nodes": {"a": {"kind": "text"}, "b": {"kind": "text"}}}
+    edited = apply_actions(both, [RemoveStep("a"), RemoveStep("b")])
+    assert (edited.refusal, edited.refused_at) == (Refusal.LAST_STEP, 1)
+
+
+@pytest.mark.parametrize("draft", [{}, {"nodes": None}, {"nodes": {"a": None}, "entry": None}])
+def test_a_step_is_added_to_a_draft_without_any(draft: dict[str, Any]) -> None:
+    edited = apply_actions(draft, [AddStep("text", "Hola")])
+    assert edited.ok and edited.draft["nodes"][edited.added[0]]["kind"] == "text"
+    assert pointing_at(draft, "a") == Pointing()
+    assert cuts(draft, AddStep("flow", "", ("a", "next"))) == ""
+
+
+def test_half_written_tables_are_read() -> None:
+    draft = {
+        "nodes": {"a": {"kind": None}, "b": {"kind": "buttons", "options": [None]}},
+        "entry": {"keywords": None, "ice_breakers": [None], "commands": [{"node": "a"}]},
+    }
+    assert pointing_at(draft, "a").commands == ("",)
+    assert apply_actions(draft, [AddStep("list", "", None)]).ok

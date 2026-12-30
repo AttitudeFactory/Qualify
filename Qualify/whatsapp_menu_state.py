@@ -102,6 +102,7 @@ from .catalog_order_vm import order_href
 from .catalog_provider import business_currency, uncategorized_notice
 from .catalog_state import CatalogState
 from .fresh_mark import fresh_mark, mark_field
+from .menu_map_vm import menu_map_mode
 from .nav_url import flow_param, uuid_param, with_query
 from .tenant import tenant_uuid
 from .ui.steps import step_settle_script
@@ -1910,16 +1911,22 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
             self.selected_node = index
 
     @rx.event
-    def add_node(self, kind: str) -> None:
+    def add_node(self, kind: str) -> rx.event.EventSpec | None:
         if kind not in KIND_KEYS:
-            return
+            return None
+        if self.map_shown and not self.map_broken:  # broken, it is the list that shows
+            if self._takes_edits():
+                return self._add_on_map(kind, None)
+            if self.map_phone and menu_map_mode() == "edit":
+                return None
         form = self._form()
         title = KIND_LABELS[kind]
         node = new_node(kind, fresh_node_id(form, title), title)
         self._apply(replace(form, nodes=[*form.nodes, node]))
         self.selected_node = len(self.nodes) - 1
-        if self.map_shown and not self.map_broken:  # broken, it is the list that shows
+        if self.map_shown and not self.map_broken:
             self._edit_on_map(node.node_id)
+        return None
 
     @rx.event
     def remove_node(self, index: int) -> rx.event.EventSpec | None:

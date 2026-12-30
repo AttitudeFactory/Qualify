@@ -112,6 +112,8 @@
 .is-edit .qm-notes{height:36px}
 @container (max-width:680px){.is-edit .qm-wide{display:none}}
 @container (max-width:900px){.qm-strip.is-saying .qm-start span{display:none}}
+@container (max-width:680px){.qm-strip .qm-first span{display:none}}
+.qm-strip .qm-start{flex:none}
 
 /* From far: the same box with another drawing. The name grows as the map shrinks: 12 px or more. */
 .qm-simple{display:none;position:absolute;inset:0;padding:max(4px,calc(4px/var(--q-map-z))) max(6px,calc(6px/var(--q-map-z)))}
