@@ -61,7 +61,7 @@ DONE_CHECK: Final = _UNSAVED + _CHECK
 TO_DO: Final = "Te falta completar:"
 #: The rest of the menu, which the change did not touch; the second one when it is the only row.
 ALSO: Final = "En tu menú también falta completar"
-ONLY: Final = "En tu menú falta completar"
+ONLY: Final = "En tu menú"
 _SHORTCUTS: Final = "las preguntas iniciales y los comandos"
 #: Said by the reader after each change by hand; the list is on screen.
 LEFT_NONE: Final = "Ya no falta nada por completar."

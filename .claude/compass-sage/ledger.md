@@ -650,3 +650,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | revisor | review-agent | m-25434836 | success | model=opus; design=none; escalated=no; three rounds: a yes counted twice or late, a notice pointing at nothing; the last one clean |
 | 2026-12-30 | ux-designer | qualify-ux | m-25434836 | success | model=opus; design=none; escalated=no; seven suggestions, six applied, one left to the owner |
 | 2026-12-30 | programador | — | m-25434836 | success | model=sonnet; design=none; escalated=no; the menu's own error on the map notice, three tests |
+| 2026-12-30 | lector | — | m-25434965 | success | model=haiku; design=none; escalated=no; read the existing menu proposal flow before designing |
+| 2026-12-30 | backend-engineer | qualify-measure, qualify-migration | m-25434965 | success | model=opus; design=open; escalated=no; asked-for menu changes, daily places, provenance and the eval; the real model never called, no key here |
+| 2026-12-30 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434965 | success | model=opus; design=open; escalated=no; the field by the map and the list of changes; two rounds of review fixes |
+| 2026-12-30 | revisor | review-agent | m-25434965 | success | model=opus; design=none; escalated=no; backend two rounds, screen three: provenance lost on reopening, a list that stopped matching the draft |
+| 2026-12-30 | ux-designer | qualify-ux | m-25434965 | success | model=opus; design=none; escalated=no; eight suggestions, all applied |

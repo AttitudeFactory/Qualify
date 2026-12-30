@@ -388,7 +388,7 @@ def test_what_was_left_before_the_change_is_told(
     _ask(state)
     assert state.ask_answer.text == said and state.ask_answer.left == 1
     assert _pending(state) == [(vm.ONLY, "«Horario y ubicación»")]
-    assert "En tu menú falta completar: «Horario y ubicación»." in state.ask_spoken
+    assert "En tu menú: «Horario y ubicación»." in state.ask_spoken
     _write(state, "info", "Abrimos todos los días.")
     assert _pending(state) == [] and state.ask_answer.text == vm.DONE
     assert state.ask_spoken == vm.LEFT_NONE and state.can_publish
