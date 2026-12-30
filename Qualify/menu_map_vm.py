@@ -129,13 +129,17 @@ def menu_map_mode() -> str:
     return value if value in ("view", "edit") else "off"
 
 
+def steps_named(names: Sequence[str], shown: int) -> list[str]:
+    """The first `shown`, and how many more."""
+    more = len(names) - shown
+    rest = ["1 paso más" if more == 1 else f"{more} pasos más"] if more > 0 else []
+    return [*names[:shown], *rest]
+
+
 def save_line(form: MenuForm, *, below: bool = True) -> str:
     """What to complete before saving an annotated form, or "". With no step or entry marked, the
     menu's own errors say it. `below`: «Entrada» is under the map."""
-    steps = [n.label for n in form.nodes if n.has_issue]
-    parts = [f"«{steps[0]}»"] if steps else []
-    if (more := len(steps) - 1) > 0:
-        parts.append("1 paso más" if more == 1 else f"{more} pasos más")
+    parts = steps_named([f"«{n.label}»" for n in form.nodes if n.has_issue], 1)
     ways = [*form.keywords, *form.ice_breakers, *form.commands]
     if form.entry_errors or any(way.errors for way in ways):
         parts.append(SAVE_ENTRY + (SAVE_ENTRY_BELOW if below else ""))

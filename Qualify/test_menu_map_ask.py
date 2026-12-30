@@ -24,6 +24,7 @@ from qualify_api.whatsapp.menus.edit import AiSource, Refusal
 from qualify_api.whatsapp.menus.edit_ai import PROMPT_VERSION, TOOL_NAME, MenuEdit, Why, edit_menu
 from qualify_api.whatsapp.menus.import_ai import ImportUnavailable
 from qualify_api.whatsapp.menus.schema import MenuDefinition
+from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
 
 from . import whatsapp_menu_ask_state as ask_state
 from . import whatsapp_menu_ask_vm as vm
@@ -41,7 +42,18 @@ from .test_whatsapp_menu_map import (  # noqa: F401 — fixtures
 from .whatsapp_menu_edit_vm import REFUSED
 from .whatsapp_menu_map_state import ORIGIN_GUIDED, ORIGIN_LIST
 from .whatsapp_menu_state import WhatsAppMenuState
-from .whatsapp_menu_vm import MenuForm, form_to_payload
+from .whatsapp_menu_vm import (
+    KIND_FLOW,
+    KIND_ORDER_SUMMARY,
+    KIND_TEXT,
+    MenuForm,
+    answer_set_label,
+    definition_to_form,
+    form_to_payload,
+    new_node,
+    validate_form,
+)
+from .whatsapp_tab_menu import PREVIEW_STALE, _preview_notice
 
 MODEL = "claude-sonnet-5-6"
 SOURCE = AiSource(MODEL, PROMPT_VERSION)
@@ -183,7 +195,9 @@ def test_the_form_holds_exactly_the_draft_and_the_rest_is_untouched(actions: Any
     touched = {*edit.changed, *edit.removed}
     assert all(id(n) in kept for n in form.nodes if n.node_id not in touched)
     assert after.keywords is form.keywords
-    listed = vm.done(vm.change_of(form, edit), after, edit.unreached, blocked=False, gaps=False)
+    listed = vm.done(
+        vm.change_of(form, edit), after, edit.unreached, blocked=False, gaps={}, held=False
+    )
     assert listed.rows and all(r.word and r.text for r in (*listed.pending, *listed.rows))
     assert (listed.left > 0) == bool(listed.pending)
 
@@ -347,11 +361,162 @@ def test_a_step_taken_out_by_hand_leaves_the_list(open_map: WhatsAppMenuState) -
     new = state.nodes[-1].node_id
     asyncio.run(WhatsAppMenuState.map_remove.fn(state, new))
     assert vm.NEW not in dict(_rows(state)) and "«Domicilios»" not in dict(_pending(state))
+    assert state.error_count and state.ask_answer.text == vm.DONE_BLOCKED
+    assert _pending(state) == [(vm.ONLY, "«Horario y ubicación»")]
+    told = (state.map_said.get("left"), state.ask_spoken)
+    assert "Queda 1 cosa por completar." in told and vm.LEFT_NONE not in told
     asyncio.run(WhatsAppMenuState.map_remove.fn(state, "info"))
     assert _rows(state) == []
     state.undo_change()
     state.undo_change()
     assert _rows(state) == [(vm.CHANGED, "«Horario y ubicación»"), (vm.NEW, "«Domicilios»")]
+
+
+def _body(state: WhatsAppMenuState, steps: dict[str, str]) -> None:
+    """Texts that were there before anything was asked for."""
+    form = state._form()
+    nodes = [replace(n, body=steps.get(n.node_id, n.body)) for n in form.nodes]
+    state._apply(replace(form, nodes=nodes))
+
+
+@pytest.mark.parametrize(("text", "said"), [("", vm.DONE_BLOCKED), ("De [hora].", vm.DONE_GAPS)])
+def test_what_was_left_before_the_change_is_told(
+    open_map: WhatsAppMenuState, ai: Ai, text: str, said: str
+) -> None:
+    state, ai.answer = open_map, _answer(_do("set_welcome", text="Hola, vecino."))
+    _body(state, {"info": text})
+    _ask(state)
+    assert state.ask_answer.text == said and state.ask_answer.left == 1
+    assert _pending(state) == [(vm.ONLY, "«Horario y ubicación»")]
+    assert "En tu menú falta completar: «Horario y ubicación»." in state.ask_spoken
+    _write(state, "info", "Abrimos todos los días.")
+    assert _pending(state) == [] and state.ask_answer.text == vm.DONE
+    assert state.ask_spoken == vm.LEFT_NONE and state.can_publish
+
+
+def test_the_rest_of_the_menu_goes_last_and_is_not_told_twice(
+    open_map: WhatsAppMenuState, ai: Ai
+) -> None:
+    state = open_map
+    _body(state, {"info": "De [hora]."})
+    _ask(state)
+    assert _pending(state) == [
+        ("«Domicilios»", "[precio]"),
+        ("En tu menú también falta completar", "«Horario y ubicación»"),
+    ]
+    _write(state, state.nodes[-1].node_id, "Vale [precio] y [algo más].")
+    assert _pending(state)[-1] == (vm.ALSO, "«Horario y ubicación» y «Domicilios»")
+    assert state.ask_answer.left == 3
+    state.set_welcome("Hola de [nombre].")
+    assert _pending(state)[-1][1].endswith("«Domicilios» y la bienvenida")
+    assert state.ask_spoken == "Quedan 4 cosas por completar."
+
+
+def test_one_thing_done_and_another_left_is_said_with_the_same_count(
+    open_map: WhatsAppMenuState,
+) -> None:
+    state = open_map
+    _ask(state)
+    form = state._form()
+    new = form.nodes[-1].node_id
+    nodes = [
+        replace(n, body={"info": "De [hora].", new: "Vale $1."}.get(n.node_id, n.body))
+        for n in form.nodes
+    ]
+    state._apply(replace(form, nodes=nodes))
+    assert _pending(state) == [(vm.ONLY, "«Horario y ubicación»")]
+    assert state.ask_spoken == "Queda 1 cosa por completar."
+
+
+def _listed_after(form: MenuForm, **changes: Any) -> vm.AskAnswerVM:
+    edit = _edited("x", form_to_payload(form), _answer(_do("set_welcome", text="Hola.")))
+    after = validate_form(replace(vm.asked_form(form, edit), **changes))
+    known: dict[str, Any] = {"blocked": after.error_count > 0, "gaps": {}, "held": False}
+    return vm.done(vm.change_of(form, edit), after.form, (), **known)
+
+
+def test_many_steps_the_entry_and_the_errors_of_the_menu() -> None:
+    form = _demo_form()
+    nodes = [replace(n, body="") if n.kind == KIND_TEXT else n for n in form.nodes]
+    nodes += [new_node(KIND_TEXT, f"n{i}", f"Paso {i}") for i in range(5)]
+    listed = _listed_after(form, nodes=nodes, start_node="no")
+    (row,) = listed.pending
+    marked = "lo marcado en rojo en «Entrada», debajo del mapa"
+    empty = len([n for n in nodes if n.kind == KIND_TEXT])
+    assert row.word == vm.ONLY and listed.left == empty + 1
+    assert row.text.endswith(f", {empty - 3} pasos más y {marked}") and row.text.count("«") == 4
+    only = _listed_after(form, start_node="no")
+    assert only.pending == [vm.AskRowVM(vm.ROW_PENDING, vm.ONLY, marked)]
+    summary = next(n for n in form.nodes if n.kind == KIND_ORDER_SUMMARY)
+    two = _listed_after(form, nodes=[*form.nodes, replace(summary, node_id="resumen_2")])
+    text = "Solo puede haber un paso «Resumen del pedido» por menú."
+    assert two.pending == [vm.AskRowVM(vm.ROW_PENDING, "", text)] and two.left == 1
+    assert vm.spoken(two).count(f"Te falta completar: {text} Cambiado") == 1
+
+
+def test_a_step_with_a_loose_exit_and_another_error_is_told_for_both(
+    open_map: WhatsAppMenuState, ai: Ai
+) -> None:
+    state, ai.answer = open_map, _answer(*DROP)
+    _ask(state)
+    assert not any(word == vm.ALSO for word, _ in _pending(state)), "what it left loose is there"
+    _write(state, "info", "")
+    assert _pending(state)[-1] == (vm.ALSO, "«Horario y ubicación»")
+
+
+def test_publishing_blocked_for_what_the_list_cannot_name(
+    open_map: WhatsAppMenuState, ai: Ai
+) -> None:
+    state, ai.answer = open_map, _answer(_do("set_welcome", text="Hola, vecino."))
+    form = definition_to_form(build_starter_menu(StarterFacts(business_name="La Esquina")))
+    nodes = [replace(n, body=n.body.replace("[", "").replace("]", "")) for n in form.nodes]
+    form = replace(form, nodes=nodes)
+    state._apply(answer_set_label(form, 2, "Horario"))
+    assert not state.error_count and not state.gap_count and not state.can_publish
+    _ask(state)
+    assert _pending(state) == [] and state.ask_answer.text == (
+        "Hicimos el cambio, pero todavía no está guardado. Revisa lo que falta antes de publicar."
+    )
+    _write(state, "horario", "De [hora].")
+    assert state.ask_answer.text == vm.DONE_CHECK, "completing it is not enough"
+    _write(state, "horario", "Todos los días.")
+    assert state.ask_spoken == "Revisa lo que falta antes de publicar."
+    state._apply(answer_set_label(state._form(), 2, "Domicilios"))
+    assert state.ask_answer.text == vm.DONE and state.ask_spoken == vm.LEFT_NONE
+    assert state.can_publish
+
+
+def test_the_order_form_and_a_newer_version_also_hold_it(
+    open_map: WhatsAppMenuState, ai: Ai
+) -> None:
+    state, ai.answer = open_map, _answer(_do("set_welcome", text="Hola, vecino."))
+    form = state._form()
+    flow = replace(new_node(KIND_FLOW, "pedido_form", "Pedido"), body="Llena tu pedido.")
+    state._apply(replace(form, nodes=[*form.nodes, flow]))
+    assert not state.error_count, [n.errors for n in state.nodes if n.has_issue]
+    _ask(state)
+    assert state.needs_order_form and state.ask_answer.text == vm.DONE_CHECK
+    state._show_order_form((True, True, "", {}))
+    state._list_again()
+    assert state.ask_answer.text == vm.DONE and state.can_publish
+    state.conflict_latest = 3
+    state._list_again()
+    assert state.ask_answer.text == vm.DONE_CHECK and not state.can_publish
+
+
+def test_the_card_tells_the_change_only_where_it_is_on_screen(open_map: WhatsAppMenuState) -> None:
+    state = open_map
+    assert not state.ask_heard
+    _ask(state)
+    assert state.ask_heard
+    state.leave_map(True)
+    assert state.ask_answer.state == "done" and not state.ask_heard, "the list has no card"
+    state.show_steps_as("map", False)
+    assert state.ask_heard
+    state.map_phone = state.map_broken = True
+    assert not state.ask_heard
+    notice = str(_preview_notice(PREVIEW_STALE, "info"))
+    assert "ask_heard" in notice and "ask_answer" not in notice
 
 
 def _save(state: WhatsAppMenuState) -> None:

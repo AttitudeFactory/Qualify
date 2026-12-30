@@ -48,7 +48,7 @@ def _row(row: rx.Var) -> rx.Component:
             padding_top="0.125rem",
         ),
         rx.text(
-            rx.text.strong(row.word, ": "),
+            rx.cond(row.word != "", rx.text.strong(row.word, ": "), None),
             row.text,
             size="2",
             overflow_wrap="anywhere",

@@ -101,6 +101,12 @@ class MenuMapAsking(rx.State, mixin=True):
         newest = self._undo_stack[-1][0] if self._undo_stack else 0
         return self.ask_answer.state == "done" and newest in self._ai_changes and self.can_undo
 
+    @rx.var
+    def ask_heard(self) -> bool:
+        """The card is on screen with an answer: it is the one that tells the change."""
+        card = self.map_shown and self.map_ai_on and not (self.map_phone and self.map_broken)
+        return card and self.ask_answer.state != ""
+
     # -- inside -------------------------------------------------------------------------
 
     def _offer_ask(self, mode: str) -> None:
@@ -127,8 +133,26 @@ class MenuMapAsking(rx.State, mixin=True):
         unreached = {
             n.node_id.strip() for n, at in zip(self.nodes, self.step_lines) if at.is_unused
         }
-        blocked, gaps = self.error_count > 0, self.gap_count > 0
-        return vm.done(change, self._form(), unreached, blocked=blocked, gaps=gaps)
+        return vm.done(
+            change,
+            replace(self._form(), entry_errors=self.entry_errors, menu_errors=self.menu_errors),
+            unreached,
+            blocked=self.error_count > 0,
+            gaps=self._gap_places,
+            held=self.publish_held,
+            below=not (self.map_phone or self.map_broken),
+        )
+
+    def _list_again(self) -> None:
+        """The draft, or what lets it be published, is another."""
+        if self._ask_done:
+            before, now = self.ask_answer, self._listed_now(self._ask_done)
+            if now != before:
+                self.ask_answer = now
+            left = vm.left_text(now)
+            self._ask_left_new = now.pending != before.pending or left != vm.left_text(before)
+            if self._ask_left_new:
+                self.ask_spoken = left
 
     def _take_left(self) -> str:
         """What is left to do, when this change is the one that changed it, for whoever tells the
@@ -169,13 +193,8 @@ class MenuMapAsking(rx.State, mixin=True):
         if self._ask_pending:
             self._ask_pending = {}
             self._answer(vm.said(vm.STALE))
-        elif self._ask_done:
-            before, now = self.ask_answer, self._listed_now(self._ask_done)
-            if now != before:
-                self.ask_answer = now
-            self._ask_left_new = now.left != before.left
-            if self._ask_left_new:
-                self.ask_spoken = vm.left_text(now.left)
+        else:
+            self._list_again()
 
     def _ask_change_undone(self, serial: int) -> None:
         """Called by `undo_change`, whichever its button, before the draft goes back."""

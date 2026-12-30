@@ -9,9 +9,9 @@ from typing import Any, Final
 
 from qualify_api.whatsapp.menus.edit import Pointing, Refusal, RemoveStep, pointing_at
 from qualify_api.whatsapp.menus.edit_ai import MAX_REQUEST_CHARS, MenuEdit, Why
-from qualify_api.whatsapp.menus.starter import _texts, find_gaps
+from qualify_api.whatsapp.menus.starter import ENTRY_SHORTCUTS, _texts, find_gaps
 
-from .menu_map_vm import GO_PUBLISH, LOOSE_SHORT
+from .menu_map_vm import GO_PUBLISH, LOOSE_SHORT, SAVE_ENTRY, SAVE_ENTRY_BELOW, steps_named
 from .whatsapp_menu_edit_vm import (
     LOST_START,
     NOW_STARTS,
@@ -24,6 +24,7 @@ from .whatsapp_menu_vm import (
     KIND_BUTTONS,
     KIND_TEXT,
     NONE_VALUE,
+    SAVE_NEEDS_FIX,
     MenuForm,
     NodeForm,
     OptionForm,
@@ -50,11 +51,18 @@ WORKING_SLOW: Final = (
     "Está tardando más de lo normal. Puedes esperar o cancelar; lo que escribiste sigue aquí."
 )
 _UNSAVED: Final = "Hicimos el cambio, pero todavía no está guardado. "
-#: Nothing left; something in `[ ]`, which is saved but not published; an error, which is not saved.
+#: Nothing left; something in `[ ]`, which is saved but not published; an error, which is not saved;
+#: and what stops publishing without a place in the list (the order form, two equal names).
 DONE: Final = _UNSAVED + f"Revísalo y toca «{GO_PUBLISH}»."
 DONE_GAPS: Final = _UNSAVED + "Completa lo que está entre [ ] para poder publicar."
 DONE_BLOCKED: Final = _UNSAVED + "Para guardarlo, completa lo que falta."
+_CHECK: Final = "Revisa lo que falta antes de publicar."
+DONE_CHECK: Final = _UNSAVED + _CHECK
 TO_DO: Final = "Te falta completar:"
+#: The rest of the menu, which the change did not touch; the second one when it is the only row.
+ALSO: Final = "En tu menú también falta completar"
+ONLY: Final = "En tu menú falta completar"
+_SHORTCUTS: Final = "las preguntas iniciales y los comandos"
 #: Said by the reader after each change by hand; the list is on screen.
 LEFT_NONE: Final = "Ya no falta nada por completar."
 LEFT_ONE: Final = "Queda 1 cosa por completar."
@@ -147,6 +155,7 @@ _LEAD: Final = "Falta elegir a dónde llevan"
 _CHOOSE: Final = "Falta elegir"
 _FALLBACK: Final = "qué pasa si seguimos sin entender"
 _EXITS_SHOWN: Final = 3
+_STEPS_SHOWN: Final = 3
 
 
 @dataclass(frozen=True)
@@ -350,24 +359,84 @@ def _loose(lost: Pointing, form: MenuForm, names: Mapping[str, str]) -> tuple[li
     return rows, count
 
 
+#: What says where something leads, in a step, an option, a way in or the entry.
+_LEADS_ON: Final = frozenset(
+    {
+        *("next", "node", "next_after_pick", "confirm_next", "add_more_next", "cancel_next"),
+        *("start_node", "fallback_node"),
+    }
+)
+#: The schema says again, of the whole step or entry, that one of its exits leads nowhere.
+_AGAIN: Final = frozenset({"_node", "_entry"})
+
+
+def _wrong(errors: Collection[str], item: Any, gone: Collection[str]) -> bool:
+    """Whether something else is wrong in `item` (a step, an option, a way in) than leading to one
+    of the steps in `gone`."""
+    return any(key not in _LEADS_ON or getattr(item, key) not in gone for key in errors)
+
+
+def _others(
+    change: AskChange,
+    form: MenuForm,
+    gaps: Mapping[str, Sequence[str]],
+    told: Mapping[str, Collection[str]],
+    *,
+    below: bool,
+) -> tuple[str, int]:
+    """What else of the menu stops saving or publishing, and how many things that is. `told`: the
+    names in `[ ]` that the list already has, by step; what leads to a step that the change removed
+    is there too."""
+
+    def pending(step: str) -> bool:
+        return not set(gaps.get(step, ())) <= set(told.get(step, ()))
+
+    def wrong(errors: Mapping[str, str], item: Any, inside: Sequence[Any]) -> bool:
+        own = errors.keys() - _AGAIN
+        its = [i for i in inside if i.errors]
+        if errors and not own and not its:
+            return True  # said only of the whole
+        return _wrong(own, item, change.loose) or any(
+            _wrong(i.errors, i, change.loose) for i in its
+        )
+
+    steps = [
+        f"«{name}»"
+        for node, name in zip(form.nodes, node_labels(form.nodes), strict=True)
+        if wrong(node.errors, node, node.options) or pending(node.node_id.strip())
+    ]
+    parts = [_WELCOME] if pending("") else []
+    parts += [_SHORTCUTS] if pending(ENTRY_SHORTCUTS) else []
+    if wrong(form.entry_errors, form, (*form.keywords, *form.ice_breakers, *form.commands)):
+        parts.append(SAVE_ENTRY + (SAVE_ENTRY_BELOW if below else ""))
+    said = [*steps_named(steps, _STEPS_SHOWN), *parts]
+    return _listed(said) if said else "", len(steps) + len(parts)
+
+
 def done(
     change: AskChange,
     form: MenuForm,
     unreached: Collection[str],
     *,
     blocked: bool,
-    gaps: bool,
+    gaps: Mapping[str, Sequence[str]],
+    held: bool,
+    below: bool = True,
 ) -> AskAnswerVM:
-    """The list, for the draft on screen: first what is left to do, one line per step, and then
-    what changed, one line per kind. A step that is gone is not listed. `blocked`: the draft has
-    errors, so it cannot be saved; `gaps`: something in `[ ]`, so it cannot be published."""
+    """The list, for the annotated draft on screen: first what is left to do, one line per step and
+    one for the rest of the menu, and then what changed, one line per kind. A step that is gone is
+    not listed. What stops each thing is what the buttons themselves look at. `blocked`: the draft
+    has errors, so it cannot be saved; `gaps`: what is in `[ ]`, by step ("" for the welcome), so it
+    cannot be published; `held`: nor for another reason. `below`: «Entrada» is under the map."""
     names, draft = _names(form), form_to_payload(form)
     pending: list[AskRowVM] = []
     left = 0
+    told: dict[str, list[str]] = {}
     for step, found in change.gaps:
         shown = draft["nodes"].get(step) if step else form.welcome
         still = {name for text in _texts(shown) for name in find_gaps(text)}
-        if missing := [f"[{name}]" for name in found if name in still]:
+        told[step] = [name for name in found if name in still]
+        if missing := [f"[{name}]" for name in told[step]]:
             place = names[step] if step else _WELCOME.capitalize()
             pending.append(AskRowVM(ROW_PENDING, place, _listed(missing)))
             left += len(missing)
@@ -378,6 +447,13 @@ def done(
     if alone := [names[i] for i in change.unreached if i in names and i in unreached]:
         pending.append(AskRowVM(ROW_PENDING, LOOSE_SHORT, _listed(alone)))
         left += len(alone)
+    others, count = _others(change, form, gaps, told, below=below)
+    if others:
+        pending.append(AskRowVM(ROW_PENDING, ALSO if pending else ONLY, others))
+    elif blocked and not pending:  # of no step nor way in
+        pending.append(AskRowVM(ROW_PENDING, "", " ".join(form.menu_errors) or SAVE_NEEDS_FIX))
+        count = 1
+    left += count
 
     changed = [_WELCOME] if change.welcome else []
     changed += [names[i] for i in change.changed if i in names]
@@ -389,7 +465,7 @@ def done(
     rows = [AskRowVM(kind, word, _listed(found)) for kind, word, found in kinds if found]
     if change.start and change.start in names and form.start_node.strip() == change.start:
         rows.append(AskRowVM(ROW_START, _START, NOW_STARTS.format(step=names[change.start][1:-1])))
-    text = DONE_BLOCKED if blocked else DONE_GAPS if gaps else DONE
+    text = DONE_BLOCKED if blocked else DONE_CHECK if held else DONE_GAPS if gaps else DONE
     return AskAnswerVM("done", text, change.summary, pending, rows, left)
 
 
@@ -397,14 +473,18 @@ def spoken(answer: AskAnswerVM) -> str:
     """All of it, for the reader: once, when it arrives."""
 
     def lines(rows: Sequence[AskRowVM]) -> list[str]:
-        return [f"{row.word}: {row.text}".removesuffix(".") + "." for row in rows]
+        said = [f"{row.word}: {row.text}" if row.word else row.text for row in rows]
+        return [line.removesuffix(".") + "." for line in said]
 
     pending = [TO_DO, *lines(answer.pending)] if answer.pending else []
     return " ".join(filter(None, [answer.text, answer.summary, *pending, *lines(answer.rows)]))
 
 
-def left_text(left: int) -> str:
-    return LEFT_MANY.format(n=left) if left > 1 else LEFT_ONE if left else LEFT_NONE
+def left_text(answer: AskAnswerVM) -> str:
+    """How much is left; that nothing is, only when the menu can be published."""
+    if answer.left:
+        return LEFT_MANY.format(n=answer.left) if answer.left > 1 else LEFT_ONE
+    return LEFT_NONE if answer.text == DONE else _CHECK
 
 
 __all__ = [

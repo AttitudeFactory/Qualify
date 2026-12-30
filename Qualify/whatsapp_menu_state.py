@@ -714,6 +714,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
     _answer_dragging: str = ""
     add_open: bool = False  # «Agregar otra respuesta» shows its suggestions
     gap_count: int = 0  # places a customer could read a «[…]» gap in
+    _gap_places: dict[str, list[str]] = {}  # those places ("" = the welcome) and their gaps
     publish_gaps: PublishGapsVM = NO_PUBLISH_GAPS
     strip_confirm_open: bool = False  # «Se quitan Horario y Reservas. ¿Publicar sin ellas?»
 
@@ -1053,6 +1054,11 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
         )
 
     @rx.var
+    def publish_held(self) -> bool:
+        """What stops publishing besides an error or a gap (`publish_block_reason` says it)."""
+        return bool(self.conflict_latest) or self.answers.blocking or self.needs_order_form
+
+    @rx.var
     def can_publish(self) -> bool:
         # A gap («[hora de abrir]») or an answer named twice never reaches a customer.
         return (
@@ -1065,10 +1071,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
                 # this menu's form under the other menu's name.
                 busy=self.saving or self.publishing or bool(self.card_busy) or self.opening,
             )
-            and not self.conflict_latest
             and self.gap_count == 0
-            and not self.answers.blocking
-            and not self.needs_order_form
+            and not self.publish_held
         )
 
     @rx.var
@@ -1366,6 +1370,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
             definition_gaps(definition, payments_offered=offered) if definition is not None else []
         )
         self.gap_count = len(gaps)
+        self._gap_places = {gap.node_id or "": list(gap.names) for gap in gaps}
         leaves = True
         if gaps:
             stripped = validate_form(answers_without_gaps(annotated, keep=composed)).definition
@@ -1540,6 +1545,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
         self._valid_payload = {}
         self.answers = EMPTY_ANSWERS
         self.gap_count = 0
+        self._gap_places = {}
         self.publish_gaps = NO_PUBLISH_GAPS
         self.answer_open = -1
         self.answer_lifted = ""
@@ -1694,11 +1700,13 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
                 self._payment_options = list(options)
                 if self.nodes:
                     self._apply(self._form(), edited=False)
+                    self._list_again()
                     return
             form = self._form()
             route = self._route(form)
             self._note_orders(form, route)
             self._refresh_map(route)
+            self._list_again()
 
     def _after_menu_change(self) -> list[rx.event.EventSpec]:
         """Whether the menu that answers has the form may have changed; without a form that
@@ -3362,6 +3370,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
                 self.banner, self.banner_tone = SAVE_NEEDS_FIX, "warn"
             else:
                 self.seen_version, self.conflict_latest = self.conflict_latest, 0
+                self._list_again()
         if invalid:
             yield _focus_outcome()
             return
@@ -3536,6 +3545,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
                 if mark != self._editor_mark:
                     return False
                 self.conflict_latest = detail.latest
+                self._list_again()
                 return self._show_conflict()
         if detail is None:
             return False
@@ -3584,6 +3594,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
                     self.publishing = False
                     if isinstance(detail, MenuVersionConflict) and mark == self._editor_mark:
                         self.conflict_latest = detail.latest
+                        self._list_again()
                         focus = self._show_conflict()
                     left = self._left_editor(mark)
                 if focus:

@@ -2374,7 +2374,7 @@ def _preview_start() -> rx.Component:
 def _preview_notice(text: str, tone: str) -> rx.Component:
     """One voice at a time: «¿Qué quieres cambiar?» tells its own change."""
     quiet = callout(text, tone, live=False)
-    return rx.cond(S.ask_answer.state == "", callout(text, tone), quiet)
+    return rx.cond(S.ask_heard, quiet, callout(text, tone))
 
 
 def _preview_card() -> rx.Component:

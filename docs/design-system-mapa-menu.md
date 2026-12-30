@@ -140,16 +140,23 @@ el resto.
 - **El resultado queda sin guardar**, como un solo «Deshacer» que devuelve el borrador exacto. El
   «Deshacer» de la tarjeta sale mientras ese cambio sea el último; el de arriba del mapa sirve igual.
 - **El mensaje dice siempre que no está guardado** y qué sigue: tocar «Listo, ir a publicar», completar lo
-  que está entre `[ ]`, o completar lo que falta para poder guardar. Ese botón está arriba del mapa en el
+  que está entre `[ ]`, o completar lo que falta para poder guardar. Si publicar está detenido por algo que
+  la lista no nombra (formulario de pedido, nombres repetidos, otra versión más nueva), dice «Revisa lo que
+  falta antes de publicar.» Sale de lo mismo que miran los botones: `error_count`, `_gap_places` y
+  `publish_held`, que también usa `can_publish`. «Listo, ir a publicar» está arriba del mapa en el
   computador y al final del mapa en el celular, que se corre para que el mensaje y el botón se vean.
 - **La lista empieza por «Te falta completar:»**, con un renglón por paso para los `[…]`, uno por opción
-  sin destino con las palabras del mapa («Falta elegir a dónde lleva») y «Nadie llega aquí». Debajo, un
+  sin destino con las palabras del mapa («Falta elegir a dónde lleva») y «Nadie llega aquí». El último
+  nombra lo demás del menú que no deja guardar o publicar, aunque no sea del cambio: «En tu menú también
+  falta completar: «Saludo» y «Horario»» (sin «también» si es el único; hasta tres pasos por nombre). Un
+  error que no es de un paso se dice como en `save_line`. Debajo, un
   renglón por tipo de cambio: Cambiado, Nuevo, Quitado e Inicio. Se calcula otra vez con cada cambio del
   borrador (`vm.done`): lo que el dueño arregla sale, y si lo deshace vuelve.
 - **Una sola voz.** El lector de pantalla oye el mensaje y la lista completos una vez (`ask_spoken`);
-  después, solo cuánto queda («Quedan 3 cosas por completar.»). Si el cambio se hizo en el mapa, lo dice la
+  después, solo cuánto queda («Quedan 3 cosas por completar.»); «Ya no falta nada por completar.» solo si
+  ya se puede publicar. Si el cambio se hizo en el mapa, lo dice la
   franja junto con su mensaje. Con una respuesta en pantalla, la línea fija y los avisos de la vista
-  previa no se anuncian.
+  previa no se anuncian; en la lista, donde la tarjeta no está, sí (`ask_heard`).
 - **La columna derecha tiene un solo desplazamiento** y su final se desvanece mientras haya más. Al abrir
   un paso, su título queda arriba y su texto a la vista. No le pongas alto propio al paso ni a la lista.
 - **En el celular**, «Cancelar» y las preguntas se corren hasta quedar a la vista, y «Deshacer» está junto

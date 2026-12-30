@@ -296,6 +296,13 @@ def test_a_published_step_asks_before(chats_page: Page) -> None:
     assert len(_voices(page)) == 1, _voices(page)
     expect(_step(page, "horario")).to_have_count(0)
     _shot(page, "ia-quitado")
+    # In the list there is no card: the notice of the preview is heard again.
+    notice = page.get_by_role("status").filter(has_text="Corrige lo marcado en el editor")
+    expect(notice).to_have_count(0)
+    page.get_by_role("radio", name="Lista", exact=True).click()
+    expect(notice).to_have_count(1)
+    page.get_by_role("radio", name="Mapa", exact=True).click()
+    expect(notice).to_have_count(0)
     _button(page, "Deshacer").click()
     expect(_step(page, "horario")).to_have_count(1)
 
@@ -367,6 +374,21 @@ def test_the_step_is_seen_under_the_answer(chats_page: Page) -> None:
     page.locator(".q-map-view").get_by_role("button", name="Deshacer").first.click()
     expect(_said(page)).to_contain_text("[zonas] y [precio del envío]")
     expect(_button(page, "Deshacer")).to_be_visible()
+
+
+def test_the_new_step_taken_out_by_hand_leaves_something_to_do(chats_page: Page) -> None:
+    page = chats_page
+    _tenant, exits = _start(page)
+    _open(page, width=1280, height=800)
+    _answers(*_delivery(exits[0], "Entregamos en todo el barrio."))
+    _ask(page)
+    expect(_said(page)).to_contain_text("Revísalo y toca «Listo, ir a publicar».")
+    page.get_by_role("button", name="Quitar este paso", exact=True).click()
+    expect(_said(page)).to_contain_text("En tu menú falta completar: «Saludo»")
+    expect(_said(page)).to_contain_text("Para guardarlo, completa lo que falta.")
+    assert "Queda 1 cosa por completar." in " ".join(_voices(page)), _voices(page)
+    expect(page.get_by_text("Ya no falta nada por completar.")).to_have_count(0)
+    _both_themes(page, "columna-a-mano-1280")
 
 
 def test_a_long_answer_starts_with_what_is_left(chats_page: Page) -> None:
