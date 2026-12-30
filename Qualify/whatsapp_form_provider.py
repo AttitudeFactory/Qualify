@@ -49,6 +49,23 @@ def load_form(tenant_id: UUID, connection_id: UUID) -> OrderForm:
     return _service().load(tenant_id, phone)
 
 
+def order_form_facts(tenant_id: UUID, phone_row_id: UUID) -> dict[str, Any]:
+    """What the menu editor says about the number's form (`order_form_status`), from the
+    service. {} when it could not be read: a notice, never worth breaking the menu."""
+    try:
+        service = _service()
+        form = service.load(tenant_id, phone_row_id)
+        return {
+            "revision": form.revision,
+            "published_status": form.published_status,
+            "same_as_published": form.same_as_published,
+            "menu_use": service.menu_use(tenant_id, phone_row_id),
+        }
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("order form status read failed: %s", type(exc).__name__)
+        return {}
+
+
 def save_form(
     tenant_id: UUID, connection_id: UUID, draft: dict[str, Any], *, revision: int, email: str
 ) -> OrderForm:

@@ -88,6 +88,7 @@ from qualify_api.whatsapp.flows import (
     PostgresFlowRepository,
     list_order_flows,
 )
+from qualify_api.whatsapp.menus.order_form_upgrade import find_doors
 from qualify_api.whatsapp.menus.repository import PostgresMenuRepository
 from qualify_api.whatsapp.models import (
     WhatsAppFlow,
@@ -534,13 +535,13 @@ class OrderFormService:
         return PublishResult("published")
 
     def menu_use(self, tenant_id: UUID, phone_row_id: UUID) -> Literal["live", "paused", "none"]:
-        """Does the number's published menu have the «Formulario de pedido» step? `live`: it
-        is answering, so a published form is already in customers' hands."""
+        """Do customers reach a «Formulario de pedido» step in the number's published menu?
+        `live`: it is answering, so a published form is already in their hands."""
         menus = PostgresMenuRepository()
         use: Literal["paused", "none"] = "none"
         for menu in menus.list_menus(tenant_id=tenant_id, phone_number_row_id=phone_row_id):
             definition = menus.get_published(tenant_id=tenant_id, menu_id=menu.id)
-            if definition is not None and definition.uses_order_flow():
+            if definition is not None and find_doors(definition).uses_form:
                 if menu.is_answering:
                     return "live"
                 use = "paused"

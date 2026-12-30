@@ -28,7 +28,7 @@ from .create_gallery_vm import (
 )
 from .creative_state import CreativeState
 from .creative_vm import not_enough_creations_text
-from .post_card import viewable_src
+from .post_card import grid_src, viewable_src
 from .ui import (
     back_link,
     button_link,
@@ -53,7 +53,7 @@ _CHOSEN = "Lo que elegiste"
 
 def _picture(t: rx.Var[ChosenVM]) -> rx.Component:
     return media_tile(
-        t.thumb,
+        grid_src(t.grid_url, t.thumb),
         t.video,
         height=_THUMB_H,
         icon=rx.cond(t.media_type == "video", "film", "image"),

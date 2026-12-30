@@ -623,3 +623,20 @@ def test_menu_use(world: World) -> None:
     assert world.service.menu_use(world.tenant, world.phone) == "live"
     menus.set_paused(tenant_id=world.tenant, menu_id=menu.id, paused=True)
     assert world.service.menu_use(world.tenant, world.phone) == "paused"
+    menus.set_paused(tenant_id=world.tenant, menu_id=menu.id, paused=False)
+    loose = menus.save_version(
+        tenant_id=world.tenant,
+        menu_id=menu.id,
+        definition={
+            "nodes": {
+                "inicio": {"kind": "text", "body": "Hola."},
+                "pedido": {"kind": "flow", "body": "Llena.", "cta": "Hacer pedido"},
+            },
+            "start_node": "inicio",
+        },
+        expected_latest=version.version,
+    )
+    menus.publish_version(
+        tenant_id=world.tenant, menu_id=menu.id, version_id=loose.id, user_id=None
+    )
+    assert world.service.menu_use(world.tenant, world.phone) == "none"  # nobody gets to it

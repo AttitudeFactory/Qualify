@@ -1,68 +1,516 @@
-"""Where each step of the menu map goes (m-25434828). Pure and deterministic.
+"""Where each step, entry and line of the menu map goes (m-25434828, m-25434829).
 
-One rank per level of the conversation: left to right (`LR`, computer) or top to bottom (`TB`,
-phone). Every step has the same size, so no two can overlap.
+Pure and deterministic; it never reads a text. `LR` (computer) puts one lane per actor and
+one column per level of the conversation: the mockup's order (`docs/maquetas/mapa-menu-whatsapp/
+react-flow-src/src/calculo.js`), without its search over every lane for the long lines, which
+Python cannot afford on each change. `TB` (phone) has no lanes yet, only levels.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from math import ceil, isqrt, sqrt
 from typing import Final, Literal
 
 Direction = Literal["LR", "TB"]
+Point = tuple[int, int]
+
+#: The card, in px. `menu_map_canvas.jsx` draws with the same numbers (a test compares them).
+STEP_W: Final = 240
+CARD_H: Final = 100  # icon, name, kind and the two lines of text, always reserved
+ROW_H: Final = 30  # an option, «y {n} más», the returns or the ending
+PORT_IN: Final = 26  # where a line arrives, from the top of a step or entry
+PORT_OUT: Final = 115  # where the line of the first option leaves
+
+GAP: Final = 40  # between two steps of a column: «Editar» shows there
+#: Kept free under every step: its notice hangs there, so that typing moves nothing.
+NOTICE_H: Final = ROW_H
+RANK_GAP: Final = 80
+#: A note that wraps: this air and one line of text per `NOTE_LINE_H`; one line is a `ROW_H`.
+NOTE_PAD: Final = 14
+NOTE_LINE_H: Final = 16
+
+_LANE_TOP, _LANE_BOTTOM, _LANE_GAP, _LANE_MIN = 42, 22, 14, 60
+_SIDE = 28  # air at both ends of the lanes
+_TRACK_START, _TRACK, _TRACK_END = 24, 11, 32  # the corridor between two columns
+_LOOPS = 6  # bound of every «until nothing improves»
+#: Pieces of line over which the crossings are no longer searched for: that search grows with
+#: their square, and it runs on the event loop (5 s with 60 lists of 10 options).
+_DENSE = 300
 
 
 @dataclass(frozen=True)
-class StepSize:
-    """The design system sets these; the defaults only fit the placeholder step."""
+class StepBox:
+    id: str
+    lane: int
+    rows: int  # under the text, without the notice
+    loose: bool = False
+    notes_h: int = 0  # px of the notes that wrap, under the rows
 
-    width: int = 220
-    height: int = 72
-    rank_gap: int = 80  # between a step and the ones it leads to
-    sibling_gap: int = 24
+    @property
+    def height(self) -> int:
+        return CARD_H + ROW_H * self.rows + self.notes_h
 
 
-DEFAULT_SIZE: Final = StepSize()
+@dataclass(frozen=True)
+class EntryBox:
+    id: str
+    height: int
+    target: str | None
 
 
-def layout(
-    ids: Sequence[str],
-    links: Sequence[tuple[str, str]],
-    loose: Collection[str] = (),
-    direction: Direction = "LR",
-    size: StepSize = DEFAULT_SIZE,
-) -> dict[str, tuple[int, int]]:
-    """(x, y) of each step. `ids` come in conversation order, which breaks ties; `links` are
-    the arrows that go forward (no returns). `loose` steps go apart, after the last rank."""
-    along, across = (size.width, size.height) if direction == "LR" else (size.height, size.width)
-    pitch = across + size.sibling_gap
-    out: dict[str, tuple[int, int]] = {}
-    first_rank = 0
-    for group in ([i for i in ids if i not in loose], [i for i in ids if i in loose]):
-        if not group:
-            continue
-        parents: dict[str, list[str]] = {i: [] for i in group}
+@dataclass(frozen=True)
+class Link:
+    source: str
+    row: int  # the option it leaves from
+    target: str
+
+
+@dataclass(frozen=True)
+class MapShape:
+    """All the layout depends on. Two equal shapes have the same positions."""
+
+    steps: tuple[StepBox, ...]  # in conversation order, which breaks ties
+    links: tuple[Link, ...]
+    entries: tuple[EntryBox, ...]
+    lanes: int = 3
+
+
+@dataclass
+class MapLayout:
+    at: dict[str, Point]  # steps and entries
+    paths: dict[tuple[str, int, str], list[Point]]  # (source, row, target); entries have row 0
+    lanes: list[tuple[int, int]]  # (y, height); the loose steps' lane is one more, at the end
+    width: int
+    height: int
+
+
+@dataclass
+class _Item:
+    """A card, or the place where a long line crosses a column."""
+
+    column: int
+    lane: int
+    height: int = 0
+    card: bool = False
+
+
+@dataclass
+class _Segment:
+    """The part of a line between two neighbour columns."""
+
+    source: str  # of the whole line
+    target: str
+    left: str
+    right: str
+    out: int  # from the top of `left`
+    into: int  # from the top of `right`
+    net: str  # lines of one net share their way
+
+
+@dataclass
+class _Graph:
+    items: dict[str, _Item]
+    gaps: list[list[_Segment]]  # by the column on their left
+    chains: dict[tuple[str, int, str], list[_Segment]]
+    lanes: int
+    before: dict[str, list[_Segment]] = field(default_factory=lambda: defaultdict(list))
+    after: dict[str, list[_Segment]] = field(default_factory=lambda: defaultdict(list))
+
+    @property
+    def dense(self) -> bool:
+        return sum(map(len, self.gaps)) > _DENSE
+
+
+_Order = list[list[list[str]]]  # [column][lane] → items from top to bottom
+
+
+def layout(shape: MapShape, direction: Direction = "LR") -> MapLayout:
+    if direction == "TB":
+        return _levels(shape)
+    main = [s for s in shape.steps if not s.loose]
+    loose = [s for s in shape.steps if s.loose]
+    cap = isqrt(len(shape.steps))
+    tries = []
+    for n in range(3):
+        graph = _graph(main, shape.links, shape.entries, shape.lanes, cap + n)
+        if graph.dense and tries:  # its crossings are not counted: it would always win
+            break
+        tries.append(_place(graph, _sort(graph)))
+        if graph.dense:
+            break
+    _, drawn = min(tries, key=lambda t: (t[0], t[1].width * t[1].height))
+    if not loose:
+        return drawn
+    alone = [replace(s, lane=0) for s in loose]
+    graph = _graph(alone, shape.links, (), 1, ceil(sqrt(len(loose)) / 1.5))
+    _, below = _place(graph, _sort(graph))
+    down = drawn.height + _LANE_GAP
+    drawn.at.update({i: (x, y + down) for i, (x, y) in below.at.items()})
+    drawn.paths.update({k: [(x, y + down) for x, y in p] for k, p in below.paths.items()})
+    drawn.lanes += [(y + down, h) for y, h in below.lanes]
+    drawn.width = max(drawn.width, below.width)
+    drawn.height = down + below.height
+    return drawn
+
+
+def _depths(ids: Sequence[str], links: Sequence[tuple[str, str]]) -> dict[str, int]:
+    """The longest way to each id; bounded, so a loop cannot hang it."""
+    depth = dict.fromkeys(ids, 0)
+    known = [(a, b) for a, b in links if a in depth and b in depth and a != b]
+    for _ in ids:
+        moved = False
+        for a, b in known:
+            if depth[b] <= depth[a] and depth[a] + 1 < len(depth):
+                depth[b] = depth[a] + 1
+                moved = True
+        if not moved:
+            break
+    return depth
+
+
+def _columns(
+    steps: Sequence[StepBox], links: Sequence[Link], first: int, cap: int
+) -> dict[str, int]:
+    """After every step that leads to it, and at most `cap` steps per column and lane."""
+    depth = _depths([s.id for s in steps], [(e.source, e.target) for e in links])
+    parents: dict[str, list[str]] = defaultdict(list)
+    for e in links:
+        parents[e.target].append(e.source)
+    column: dict[str, int] = {}
+    used: dict[tuple[int, int], int] = defaultdict(int)
+    for step in sorted(steps, key=lambda s: depth[s.id]):
+        c = max((column[p] + 1 for p in parents[step.id] if p in column), default=first)
+        while used[c, step.lane] >= cap:
+            c += 1
+        used[c, step.lane] += 1
+        column[step.id] = c
+    return column
+
+
+def _graph(
+    steps: Sequence[StepBox],
+    links: Sequence[Link],
+    entries: Sequence[EntryBox],
+    lanes: int,
+    cap: int,
+) -> _Graph:
+    column = _columns(steps, links, 1 if entries else 0, cap)
+    items = {e.id: _Item(0, 0, e.height, True) for e in entries}
+    items |= {s.id: _Item(column[s.id], s.lane, s.height + NOTICE_H, True) for s in steps}
+    lines = [(e.id, 0, e.target, PORT_IN) for e in entries if e.target]
+    lines += [(e.source, e.row, e.target, PORT_OUT + ROW_H * e.row) for e in links]
+    # One that does not advance (a loop left in the links) gets no way of its own.
+    lines = [
+        line
+        for line in lines
+        if line[0] in items and line[2] in items and items[line[0]].column < items[line[2]].column
+    ]
+    shared: dict[tuple[str, int], int] = defaultdict(int)
+    for source, row, _, _ in lines:
+        shared[source, row] += 1
+    count = max((i.column for i in items.values()), default=0) + 1
+    graph = _Graph(items, [[] for _ in range(count)], {}, lanes)
+    for source, row, target, out in lines:
+        # «y {n} más» opens in several lines; the rest join those that reach the same step.
+        fan = shared[source, row] > 1
+        net = f"S {source} {row}" if fan else f"T {target}"
+        way = [source]
+        for c in range(items[source].column + 1, items[target].column):
+            bend = f"{net} @{c}"
+            items.setdefault(bend, _Item(c, items[source if fan else target].lane))
+            way.append(bend)
+        way.append(target)
+        chain = [
+            _Segment(
+                source,
+                target,
+                left,
+                right,
+                out if left == source else 0,
+                PORT_IN if right == target else 0,
+                net,
+            )
+            for left, right in zip(way, way[1:])
+        ]
+        graph.chains[source, row, target] = chain
+        for segment in chain:
+            graph.gaps[items[segment.left].column].append(segment)
+            graph.after[segment.left].append(segment)
+            graph.before[segment.right].append(segment)
+    return graph
+
+
+def _sort(graph: _Graph) -> _Order:
+    """The order inside each column and lane with the fewest crossings found. A dense graph
+    only gets each item near the ones it is joined to."""
+    dense = graph.dense
+    items, columns = graph.items, len(graph.gaps)
+    place: dict[str, float] = {}
+
+    def settle(column: list[list[str]]) -> None:
+        for lane, ids in enumerate(column):
+            for n, i in enumerate(ids):
+                place[i] = lane * 1000 + n
+
+    def crossed(first: str, second: str) -> float:
+        """The crossings between the lines of two neighbours, `first` above `second`."""
+        total = 0.0
+        for a in graph.before[first]:
+            for b in graph.before[second]:
+                if place[a.left] + a.out / 1e4 > place[b.left] + b.out / 1e4:
+                    total += 0.5 if a.source == b.source else 1
+        for a in graph.after[first]:
+            for b in graph.after[second]:
+                if place[a.right] > place[b.right]:
+                    total += 1
+        return total
+
+    def crossings() -> float:
+        total = 0.0
+        for gap in graph.gaps:
+            ends = [(place[s.left] + s.out / 1e4, place[s.right], s.source) for s in gap]
+            for n, (a_left, a_right, a_source) in enumerate(ends):
+                for b_left, b_right, b_source in ends[n + 1 :]:
+                    if (a_left - b_left) * (a_right - b_right) < 0:
+                        total += 0.5 if a_source == b_source else 1
+        return total
+
+    best: _Order = []
+    fewest = float("inf")
+    for backwards in (False,) if dense else (False, True):
+        order: _Order = [[[] for _ in range(graph.lanes)] for _ in range(columns)]
+        for i, item in items.items():
+            order[item.column][item.lane].append(i)
+        for column in order:
+            if backwards:
+                for ids in column:
+                    ids.reverse()
+            settle(column)
+        for sweep in range(5):
+            if sweep:
+                right = sweep % 2 == 1
+                for c in range(columns) if right else range(columns - 1, -1, -1):
+                    if (c == 0) if right else (c == columns - 1):
+                        continue
+                    wish = {}
+                    for i in (i for ids in order[c] for i in ids):
+                        if right:
+                            near = [place[s.left] + s.out / 1e4 for s in graph.before[i]]
+                        else:
+                            near = [place[s.right] for s in graph.after[i]]
+                        wish[i] = sum(near) / len(near) if near else place[i]
+                    for ids in order[c]:
+                        ids.sort(key=wish.__getitem__)
+                    settle(order[c])
+                for _ in range(0 if dense else _LOOPS):
+                    moved = False
+                    for column in order:
+                        for ids in column:
+                            for n in range(len(ids) - 1):
+                                a, b = ids[n], ids[n + 1]
+                                if crossed(b, a) < crossed(a, b):
+                                    ids[n], ids[n + 1] = b, a
+                                    place[a], place[b] = place[b], place[a]
+                                    moved = True
+                    if not moved:
+                        break
+            if dense:
+                best = order
+                continue
+            total = crossings()
+            if total < fewest:
+                fewest = total
+                best = [[list(ids) for ids in column] for column in order]
+    return best
+
+
+def _between(above: _Item, below: _Item) -> int:
+    if above.card and below.card:
+        return GAP
+    return 24 if above.card or below.card else 14
+
+
+def _place(graph: _Graph, order: _Order) -> tuple[float, MapLayout]:
+    items = graph.items
+
+    def pitch(above: str, below: str) -> int:
+        return items[above].height + _between(items[above], items[below])
+
+    lanes: list[tuple[int, int]] = []
+    y: dict[str, float] = {}
+    top = 0
+    for lane in range(graph.lanes):
+        tall = _LANE_MIN
+        for column in order:
+            ids = column[lane]
+            at = top + _LANE_TOP
+            for n, i in enumerate(ids):
+                at += pitch(ids[n - 1], i) if n else 0
+                y[i] = at
+            if ids:
+                tall = max(tall, at + items[ids[-1]].height - top - _LANE_TOP)
+        lanes.append((top, tall + _LANE_TOP + _LANE_BOTTOM))
+        top += lanes[-1][1] + _LANE_GAP
+
+    # Pull each item level with the ones it is joined to, without leaving its lane.
+    for sweep in range(7):
+        right = sweep % 2 == 0
+        for c in range(len(order)) if right else range(len(order) - 1, -1, -1):
+            for lane, ids in enumerate(order[c]):
+                if not ids:
+                    continue
+                wish = []
+                for i in ids:
+                    if right:
+                        near = sorted(y[s.left] + s.out - s.into for s in graph.before[i])
+                    else:
+                        near = sorted(y[s.right] + s.into - s.out for s in graph.after[i])
+                    wish.append(near[len(near) // 2] if near else y[i])
+                low = lanes[lane][0] + _LANE_TOP
+                high = lanes[lane][0] + lanes[lane][1] - _LANE_BOTTOM
+                for n, i in enumerate(ids):
+                    wish[n] = max(wish[n], wish[n - 1] + pitch(ids[n - 1], i) if n else low)
+                for n in range(len(ids) - 1, -1, -1):
+                    last = n == len(ids) - 1
+                    limit = (
+                        high - items[ids[n]].height
+                        if last
+                        else wish[n + 1] - pitch(ids[n], ids[n + 1])
+                    )
+                    wish[n] = min(wish[n], limit)
+                y.update(zip(ids, wish))
+
+    x = [_SIDE]
+    tracks: list[dict[str, int]] = []
+    cost = 0.0
+    for gap in graph.gaps:
+        track, crossed = _corridor(gap, y, graph.dense)
+        cost += crossed
+        start = x[-1] + STEP_W + _TRACK_START
+        tracks.append({net: start + n * _TRACK for net, n in track.items()})
+        x.append(start + max(track.values(), default=0) * _TRACK + _TRACK_END)
+
+    paths: dict[tuple[str, int, str], list[Point]] = {}
+    for key, chain in graph.chains.items():
+        first = chain[0]
+        points = [(x[items[first.left].column] + STEP_W + 5, int(y[first.left] + first.out))]
+        for s in chain:
+            c = items[s.left].column
+            a, b = int(y[s.left] + s.out), int(y[s.right] + s.into)
+            if a != b:
+                points += [(tracks[c][s.net], a), (tracks[c][s.net], b)]
+        last = chain[-1]
+        points.append((x[items[last.right].column] - 7, int(y[last.right] + last.into)))
+        paths[key] = points
+    at = {i: (x[item.column], int(y[i])) for i, item in items.items() if item.card}
+    width = x[len(order) - 1] + STEP_W + _SIDE
+    return cost, MapLayout(at, paths, lanes, width, top - _LANE_GAP)
+
+
+def _corridor(
+    gap: Sequence[_Segment], y: dict[str, float], dense: bool
+) -> tuple[dict[str, int], float]:
+    """A vertical track for each net between two columns, and the crossings that remain (not
+    counted in a dense graph, where each net takes the first track that is free)."""
+    nets: dict[str, list[tuple[float, float, _Segment]]] = defaultdict(list)
+    for s in gap:
+        nets[s.net].append((y[s.left] + s.out, y[s.right] + s.into, s))
+    span = {
+        net: (min(min(a, b) for a, b, _ in parts), max(max(a, b) for a, b, _ in parts))
+        for net, parts in nets.items()
+    }
+
+    if dense:
+        ends: list[float] = []  # of the last net in each track
+        track = {}
+        for net in sorted(nets, key=lambda k: (span[k][0], k)):
+            top, bottom = span[net]
+            n = next((n for n, end in enumerate(ends) if end + 20 <= top), len(ends))
+            ends[n : n + 1] = [bottom]
+            track[net] = n
+        return track, 0.0
+
+    def crossed(first: str, second: str) -> float:
+        """With `first` on the left."""
+        total = 0.0
+        for a, b, p in nets[first]:
+            for c, d, q in nets[second]:
+                price = 0.6 if p.source == q.source or p.target == q.target else 1
+                if min(c, d) < b < max(c, d):
+                    total += price
+                if min(a, b) < c < max(a, b):
+                    total += price
+                if abs(b - c) < 7 and p.target != q.target:
+                    total += 40  # one on top of the other
+        return total
+
+    price = {(p, q): crossed(p, q) for p in nets for q in nets if p != q}
+    row: list[str] = []
+
+    def insert(net: str) -> int:
+        """Put `net` where it crosses the least; its index."""
+        total = sum(price[net, q] for q in row)
+        where, least = 0, total
+        for n, q in enumerate(row, 1):
+            total += price[q, net] - price[net, q]
+            if total < least - 1e-9:
+                where, least = n, total
+        row.insert(where, net)
+        return where
+
+    for net in sorted(nets, key=lambda k: (span[k][0], k)):
+        insert(net)
+    for _ in range(_LOOPS):
+        before = list(row)
+        for net in before:
+            row.remove(net)
+            insert(net)
+        if row == before:
+            break
+    track = {}
+    cost = 0.0
+    for n, net in enumerate(row):
+        free = 0
+        for q in row[:n]:
+            cost += price[q, net]
+            if span[net][0] - 10 < span[q][1] + 10 and span[q][0] - 10 < span[net][1] + 10:
+                free = max(free, track[q] + 1)
+        track[net] = free
+    return track, cost
+
+
+def _levels(shape: MapShape) -> MapLayout:
+    """Top to bottom: the entries, then one level per step ahead, the loose steps last."""
+    height = {e.id: e.height for e in shape.entries}
+    height |= {s.id: s.height + NOTICE_H for s in shape.steps}
+    links = [(e.id, e.target) for e in shape.entries if e.target]
+    links += [(e.source, e.target) for e in shape.links]
+    main = [*(e.id for e in shape.entries), *(s.id for s in shape.steps if not s.loose)]
+    pitch = STEP_W + GAP
+    at: dict[str, Point] = {}
+    top = 0
+    for group in (main, [s.id for s in shape.steps if s.loose]):
+        depth = _depths(group, links)
+        if shape.entries and group is main:  # a step no entry points to still goes below them
+            entries = {e.id for e in shape.entries}
+            depth = {i: d if i in entries else max(1, d) for i, d in depth.items()}
+        parents: dict[str, list[str]] = defaultdict(list)
         for source, target in links:
-            if source in parents and target in parents and source != target:
-                parents[target].append(source)
-        rank = dict.fromkeys(group, 0)
-        for _ in group:  # longest path; bounded, so a loop cannot hang it
-            for i in group:
-                rank[i] = max((rank[p] + 1 for p in parents[i]), default=0)
-        cross: dict[str, int] = {}
-        for level in sorted(set(rank.values())):
-            column = [i for i in group if rank[i] == level]
-            wish = {}  # level with the steps that lead here
-            for i in column:
-                placed = [cross[p] for p in parents[i] if p in cross]
-                wish[i] = sum(placed) / len(placed) if placed else 0.0
-            column.sort(key=wish.__getitem__)
-            middle = sum(wish.values()) / len(column)
-            start = round(middle - (len(column) - 1) * pitch / 2)
-            for n, i in enumerate(column):
-                cross[i] = start + n * pitch
-                main = (first_rank + level) * (along + size.rank_gap)
-                out[i] = (main, cross[i]) if direction == "LR" else (cross[i], main)
-        first_rank += max(rank.values()) + 2  # one empty rank before the loose steps
-    return out
+            parents[target].append(source)
+        for level in sorted(set(depth.values())):
+            row = [i for i in group if depth[i] == level]
+            wish = {}  # under the steps that lead here
+            for i in row:
+                near = [at[p][0] for p in parents[i] if p in at]
+                wish[i] = sum(near) / len(near) if near else 0.0
+            row.sort(key=wish.__getitem__)
+            left = round(sum(wish.values()) / len(row) - (len(row) - 1) * pitch / 2)
+            at |= {i: (left + n * pitch, top) for n, i in enumerate(row)}
+            top += max(height[i] for i in row) + RANK_GAP
+    edge = min((x for x, _ in at.values()), default=0) - _SIDE
+    at = {i: (x - edge, y) for i, (x, y) in at.items()}
+    width = max((x for x, _ in at.values()), default=0) + STEP_W + _SIDE
+    return MapLayout(at, {}, [], width, max(0, top - RANK_GAP))

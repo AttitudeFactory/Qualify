@@ -4,8 +4,9 @@
 - `session-ended`: the states that parse the session's business id read it as gone, so
   what is on screen stays and the next read says the session ended.
 - `whatsapp-graph`: without a credential and without a call to Meta, the number's profile
-  reads as empty and «Publicar en mi WhatsApp» succeeds, so both screens can be seen.
-  Every other Graph call still fails: flip it only around those two.
+  reads as empty, and «Publicar en mi WhatsApp» and «Publicar mi formulario» (m-25434832)
+  succeed, so those screens can be seen. Every other Graph call still fails: flip it only
+  around those.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import os
 import sys
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 
 def _on(name: str, tenant_id: object) -> bool:
@@ -24,10 +25,22 @@ def _on(name: str, tenant_id: object) -> bool:
 class _NoMeta:
     """Stands for an authenticated Graph client: it can do nothing."""
 
+    async def aclose(self) -> None:
+        return None
+
+
+#: Publishing an order form: Meta has none yet, takes the new one and finds nothing wrong.
+_FLOWS = {
+    "list_flows": lambda *_: [],
+    "get_flow_status": lambda *_: "DRAFT",
+    "upload_flow_json": lambda *_: [],
+    "publish_flow": lambda *_: None,
+}
+
 
 def install() -> None:
     from qualify_api.connections.resolver import InjectingCredentialResolver
-    from qualify_api.whatsapp.client import BusinessProfile, HttpWhatsAppClient
+    from qualify_api.whatsapp.client import BusinessProfile, FlowCreateResult, HttpWhatsAppClient
 
     client_for = InjectingCredentialResolver.client_for
     set_automation = HttpWhatsAppClient.set_conversational_automation
@@ -47,6 +60,19 @@ def install() -> None:
             return await get_profile(self)
         return BusinessProfile(None, None, None, None, None, (), None)
 
+    def _without_meta(name: str, answer: Any) -> None:
+        real = getattr(HttpWhatsAppClient, name)
+
+        async def call(self: Any, *args: Any, **kwargs: Any) -> Any:
+            if isinstance(self._graph, _NoMeta):
+                return answer(*args)
+            return await real(self, *args, **kwargs)
+
+        setattr(HttpWhatsAppClient, name, call)
+
+    _without_meta("create_flow", lambda *_: FlowCreateResult(f"e2e-{uuid4().hex}"))
+    for name, answer in _FLOWS.items():
+        _without_meta(name, answer)
     InjectingCredentialResolver.client_for = _client_for
     HttpWhatsAppClient.get_business_profile = _get_profile
     HttpWhatsAppClient.set_conversational_automation = _set_automation

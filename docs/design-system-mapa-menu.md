@@ -51,6 +51,8 @@ El color del ícono agrupa por familia y nunca es la única pista: el tipo siemp
 muestra el primero de cada lista:
 
 - **Línea del tipo:** «Aquí no cabe», «Moviendo», «No se puede», «Suelta aquí», «Editando ahora», «Nadie llega aquí».
+  El paso por donde empieza el menú agrega «· Inicio» («Botones · Inicio»), la palabra de la lista;
+  también en la tarjeta simple.
 - **Aviso de abajo:** «Revisar» y después «Falta completar».
 - **Elegido** es un anillo. El **foco del teclado** se dibuja por fuera del anillo y se suma siempre.
 
@@ -64,6 +66,9 @@ el resto.
 **Al alejar.** Por debajo de un acercamiento de 0.78 la tarjeta completa se cambia por una simple:
 ícono, nombre legible y marca de aviso. Por debajo de 0.3 se ven grupos: un nombre y cuántos pasos
 tiene, y al tocarlo el mapa se acerca. En esa vista no se dibujan las líneas. Nada cambia de lugar.
+El mapa abre en 0.95, para que un solo «Alejar» no quite los textos ni «Editar»; tocar una tarjeta
+simple la elige y se acerca a ella. El grupo cuenta los pasos «por revisar» o, si no hay, los que están
+«por completar»; los sueltos no cuentan.
 
 **Tokens.** Son las variables `--q-map-*` de `react-flow-src/src/tokens.css`. Copia esas y **no** la
 lista de colores en hexadecimal del mismo archivo: Qualify ya carga esos colores (Radix). Dos cuidados:

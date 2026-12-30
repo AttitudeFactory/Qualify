@@ -1,9 +1,13 @@
 // The part of the menu map that travels with the page (m-25434828): it downloads the drawing
-// on mount and shows the same notice for both failures, the download and the drawing.
-import { createElement as h, useEffect, useState } from "react";
+// on mount and shows the same notice for both failures, the download and the drawing. Under
+// `lg` the map is not offered yet: it says so once and downloads nothing.
+import { createElement as h, useEffect, useRef, useState } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 
-function Notice({ onRetry }) {
+const WIDE = "(min-width: 80em)"; // the `lg` of Reflex
+
+function Notice({ onFail, onRetry }) {
+  useEffect(() => onFail?.(), []);
   return h(
     "div",
     { role: "alert" },
@@ -17,33 +21,68 @@ function Notice({ onRetry }) {
   );
 }
 
-export function MenuMap(props) {
+// Mounted with the drawing: tells of a recovery, and takes the focus the button had.
+function Drawn({ failed, onReady, children }) {
+  const box = useRef(null);
+  useEffect(() => {
+    if (!failed.current) return;
+    failed.current = false;
+    if (document.activeElement === document.body) box.current?.focus({ preventScroll: true });
+    onReady?.();
+  }, []);
+  return h("div", { ref: box, tabIndex: -1, style: { height: "100%", outline: "none" } }, children);
+}
+
+export function MenuMap({ onFail, onReady, onNarrow, ...props }) {
   const [Canvas, setCanvas] = useState(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [wide, setWide] = useState(true);
+  const hadFailed = useRef(false);
 
   useEffect(() => {
+    const media = window.matchMedia(WIDE);
+    const check = () => {
+      setWide(media.matches);
+      if (!media.matches) onNarrow?.();
+    };
+    check();
+    media.addEventListener("change", check);
+    return () => media.removeEventListener("change", check);
+  }, []);
+
+  useEffect(() => {
+    if (!window.matchMedia(WIDE).matches) return undefined;
     let alive = true;
-    setFailed(false);
     (async () => {
       try {
         const mod = await import("./menu_map_canvas.jsx");
-        if (alive) setCanvas(() => mod.MenuCanvas);
+        if (!alive) return;
+        setCanvas(() => mod.MenuCanvas);
+        setFailed(false);
       } catch (error) {
         console.error("menu map: download", error);
-        if (alive) setFailed(true);
+        if (alive) setFailed(true); // the notice stays, with the focus, while it tries again
       }
     })();
     return () => {
       alive = false;
     };
-  }, [attempt]);
+  }, [attempt, wide]);
 
-  if (failed) return h(Notice, { onRetry: () => setAttempt((n) => n + 1) });
+  const fail = () => {
+    hadFailed.current = true;
+    onFail?.();
+  };
+  if (!wide) return null;
+  if (failed) return h(Notice, { onFail: fail, onRetry: () => setAttempt((n) => n + 1) });
   if (!Canvas) return h("p", { role: "status" }, "Abriendo tu mapa…");
   return h(
     ErrorBoundary,
-    { fallbackRender: ({ resetErrorBoundary }) => h(Notice, { onRetry: resetErrorBoundary }) },
-    h(Canvas, props),
+    {
+      fallbackRender: ({ resetErrorBoundary }) =>
+        h(Notice, { onFail: fail, onRetry: resetErrorBoundary }),
+    },
+    h(Drawn, { failed: hadFailed, onReady }, h(Canvas, props)),
   );
 }

@@ -1,0 +1,119 @@
+/* The drawing of the menu map (m-25434829), over docs/design-system-mapa-menu.md. The heights are
+   the ones of menu_map_layout.py. React Flow's own styles live in `@layer xyflow`, so these win.
+   No shadows, filters or animated lines: with 60 steps they show. */
+.qm{container-type:inline-size;display:flex;flex-direction:column;gap:8px;height:100%;color:var(--gray-12);--q-map-z:1}
+.qm *,.qm ::before,.qm ::after{box-sizing:border-box}
+.qm svg{flex:none}
+.qm-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.qm .qm-tap{min-height:var(--q-tap)}
+.qm .qm-tap svg{width:16px;height:16px}
+.qm-notes{flex:1 1 240px;height:54px;overflow:auto;font-size:13px;line-height:18px;color:var(--gray-11)}
+.qm-notes p{margin:0}
+/* Always drawn, also where the system hides them: the only sign that there is more to read. */
+.qm-notes::-webkit-scrollbar{width:8px}
+.qm-notes::-webkit-scrollbar-thumb{border-radius:4px;background:var(--gray-9)}
+/* Too narrow for the notes to go beside the buttons: in their own row, they take less from the map. */
+@container (max-width:680px){.qm-notes{height:36px}}
+.qm-body{flex:1;min-height:0;display:flex;overflow:hidden;border:1px solid var(--q-map-lane-line);border-radius:16px;background:var(--gray-2)}
+.qm-canvas{position:relative;flex:1;min-width:0;overflow:hidden}
+
+.qm .react-flow{--xy-background-color:transparent;user-select:none}
+/* The strip under the drawing is for the «React Flow» mark: it never covers a card. */
+.qm .react-flow__renderer{height:calc(100% - 24px)!important;overflow:hidden}
+.qm .react-flow__attribution{padding:3px 8px;background:none;font-size:12px;line-height:18px}
+.qm .react-flow__attribution a{color:var(--gray-11)}
+.qm .react-flow__node{cursor:pointer}
+.qm .react-flow__node:hover{z-index:5!important}
+.qm .react-flow__node:focus-visible{outline:none}
+
+/* The card */
+.qm-step{position:relative;min-height:100%;border:1px solid var(--q-map-node-line);border-radius:12px;background:var(--q-map-node-bg);text-align:left;font-size:13px;line-height:18px}
+.react-flow__node:hover .qm-step{border-color:var(--slate-11)}
+/* The border grows as much as the map shrinks, so it is still there from far. */
+.qm-step::before,.qm-entry::before{content:"";position:absolute;inset:-1px;border:max(1px,calc(1px/var(--q-map-z))) solid;border-color:inherit;border-radius:inherit;pointer-events:none}
+/* Selected: a ring. The keyboard's focus goes outside it, with air, so both are seen at once. */
+.qm-step.is-selected::after{content:"";position:absolute;inset:calc(-1px - max(2px,calc(2px/var(--q-map-z))));border:max(2px,calc(2px/var(--q-map-z))) solid var(--q-map-edge-on);border-radius:14px;pointer-events:none}
+.react-flow__node:focus-visible :is(.qm-step,.qm-entry){outline:max(2px,calc(2px/var(--q-map-z))) solid var(--gray-12);outline-offset:max(5px,calc(5px/var(--q-map-z)))}
+.qm-head{height:52px;display:flex;align-items:center;gap:10px;padding:0 12px}
+.qm-tile{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:8px}
+.qm-tile svg{width:18px;height:18px}
+.qm-tile.answers{background:var(--slate-4);color:var(--slate-11)}
+.qm-tile.sells{background:var(--violet-4);color:var(--violet-11)}
+.qm-tile.asks{background:var(--blue-4);color:var(--blue-11)}
+.qm-tile.person{background:var(--pink-4);color:var(--pink-11)}
+.qm-names{flex:1;min-width:0}
+.qm-name,.qm-kind span,.qm-row span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qm-name{font-size:14px;font-weight:600}
+.qm-kind{display:flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--gray-11)}
+.qm-kind svg{width:12px;height:12px}
+.qm-kind>svg{margin-left:auto}
+.qm-kind .qm-loose{display:flex;align-items:center;gap:4px;margin-left:-2px;padding:0 6px;border-radius:4px;background:var(--amber-3);color:var(--amber-ink);font-weight:500}
+.qm-kind .qm-editing{display:flex;align-items:center;gap:4px;color:var(--teal-ink);font-weight:500}
+.qm-text{height:36px;margin:0 12px 10px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+.qm-row{height:30px;position:relative;display:flex;align-items:center;gap:6px;padding:0 12px;border-top:1px solid var(--gray-5)}
+.qm-row svg{width:14px;height:14px}
+.qm-row .qm-option{flex:0 1 auto}
+.qm-row .qm-to{flex:0 1 auto;max-width:62%;margin-left:auto;font-size:12px;color:var(--gray-11)}
+.qm-tag{font-size:12px;color:var(--gray-11)}
+.qm-said{align-items:flex-start;padding:6px 12px 7px;line-height:16px}
+.qm-said svg{margin-top:1px}
+.qm-row.qm-said span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:8;white-space:normal;overflow-wrap:anywhere}
+.qm-tag.error{background:var(--tomato-3);color:var(--q-map-error-ink)}
+.qm-tag.warn{background:var(--amber-3);color:var(--amber-ink)}
+.qm-tag:nth-last-child(2){border-radius:0 0 11px 11px}
+.qm .qm-port{width:var(--q-map-port);height:var(--q-map-port);min-width:0;min-height:0;border:2px solid var(--q-map-edge);border-radius:50%;background:var(--q-map-node-bg)}
+.qm .qm-port.react-flow__handle-left{left:-6px;top:21px;transform:none}
+.qm .qm-port.react-flow__handle-right{right:-6px;top:10px;transform:none}
+.qm .qm-port.is-off{opacity:0}
+/* Top to bottom, every option leaves from the foot of the card. */
+.qm-row:has(.react-flow__handle-bottom){position:static}
+
+.qm-entry{position:relative;height:100%;display:flex;align-items:center;gap:8px;padding:0 14px;border:1px solid var(--q-map-node-line);border-radius:26px;background:var(--q-map-node-bg);font-size:13px;line-height:16px}
+.qm-entry svg{width:16px;height:16px}
+.qm-entry span{min-width:0;max-height:48px;overflow:hidden;overflow-wrap:anywhere}
+.qm-entry em{display:block;font-style:normal;font-weight:500;color:var(--q-map-error-ink)}
+
+/* From far: the same box with another drawing. The name grows as the map shrinks: 12 px or more. */
+.qm-simple{display:none;position:absolute;inset:0;padding:max(4px,calc(4px/var(--q-map-z))) max(6px,calc(6px/var(--q-map-z)))}
+.qm-simple{flex-direction:column}
+.qm-far-start{flex:none;font-size:max(13px,calc(12.1px/var(--q-map-z)));line-height:1.18;color:var(--gray-11)}
+.qm-far-name{min-height:0;overflow:hidden;overflow-wrap:break-word;font-size:max(20px,calc(12.1px/var(--q-map-z)));font-weight:600;line-height:1.18}
+.qm-far-name svg{display:inline-block;width:1em;height:1em;vertical-align:-.12em;color:var(--gray-11)}
+.qm-mark{position:absolute;right:calc(-10px/var(--q-map-z));top:calc(-12px/var(--q-map-z));display:grid;padding:calc(3px/var(--q-map-z));border:calc(1px/var(--q-map-z)) solid;border-radius:50%;background:var(--amber-3);color:var(--amber-ink)}
+.qm-mark.error{background:var(--tomato-3);color:var(--q-map-error-ink)}
+.qm-mark svg{width:calc(13px/var(--q-map-z));height:calc(13px/var(--q-map-z))}
+[data-far=simple] .qm-simple{display:flex}
+[data-far=simple] .qm-step>:not(.qm-simple,.qm-port){visibility:hidden}
+[data-far=simple] .qm-step .qm-port:not(.is-off){visibility:visible}
+[data-far=simple] .qm-entry{padding:0 12px}
+[data-far=simple] .qm-entry svg{display:none}
+[data-far=simple] .qm-entry span{white-space:nowrap;text-overflow:ellipsis;font-size:max(13px,calc(12.1px/var(--q-map-z)));line-height:1.18}
+[data-far=simple] .qm-entry em{display:none}
+[data-far=groups] :is(.react-flow__node,.react-flow__edges){visibility:hidden!important}
+.qm-group{position:absolute;z-index:6;display:flex;flex-direction:column;justify-content:center;padding:0 8px;overflow:hidden;pointer-events:all;cursor:pointer;text-align:left;font-size:13px;line-height:15px;color:var(--gray-12);background:var(--q-map-node-bg);border:1px solid var(--q-map-node-line);border-radius:8px;transform:scale(calc(1/var(--q-map-z)));transform-origin:0 0;container-type:size}
+.qm-group:hover{background:var(--gray-3);border-color:var(--slate-11)}
+.qm-group:focus-visible{outline:2px solid var(--gray-12);outline-offset:-4px}
+.qm-group b,.qm-group span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qm-group b{font-weight:600}
+.qm-group span{font-size:12px;color:var(--gray-11)}
+@container (min-height:46px){.qm-group span{white-space:normal}}
+
+/* Lines: on the screen, never thinner than their token. */
+.qm-line{--w:var(--q-map-edge-w);fill:none;stroke:var(--q-map-edge);stroke-width:max(var(--w),calc(var(--w)/var(--q-map-z)))}
+.qm-line.on{--w:var(--q-map-edge-w-on);stroke:var(--q-map-edge-on)}
+.qm-line.dim{stroke:var(--q-map-edge-dim)}
+/* So thin a line loses contrast when the screen smooths it: from far it takes the darker tone. */
+[data-far=simple] .qm-line.dim{stroke:var(--q-map-edge)}
+.qm-arrows{position:absolute;width:0;height:0}
+.qm-arrows path{fill:var(--q-map-edge)}
+.qm-arrows .on{fill:var(--q-map-edge-on)}
+.qm-arrows .dim{fill:var(--q-map-edge-dim)}
+
+.qm-lane{position:absolute;z-index:-1;border:1px solid var(--q-map-lane-line);border-radius:12px;background:var(--q-map-lane)}
+.qm-rail{position:relative;flex:none;width:124px;overflow:hidden;border-right:1px solid var(--q-map-lane-line)}
+.qm-rail-lane{position:absolute;left:0;right:0;border:solid var(--q-map-lane-line);border-width:1px 0;background:var(--q-map-lane)}
+.qm-rail p{position:absolute;left:12px;right:6px;margin:0;font-size:14px;line-height:18px;font-weight:600}
+.qm-rail small{display:block;font-size:12px;line-height:16px;font-weight:400;color:var(--gray-11)}
+
+.qm-edit{position:absolute;z-index:6;display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;transform:translateX(-100%);white-space:nowrap;cursor:pointer;font-size:13px;font-weight:500;color:var(--teal-ink);background:var(--teal-4);border:1px solid var(--teal-8);border-radius:10px}
+.qm-edit svg{width:14px;height:14px}

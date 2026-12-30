@@ -81,7 +81,7 @@ from .whatsapp_payments_vm import TITLE as PAYMENTS_TITLE
 from .whatsapp_state import _NO_SESSION, WhatsAppState
 from .whatsapp_tab_campaigns import campaigns_tab, send_promotion_button
 from .whatsapp_tab_contacts import add_contact_button, contacts_tab
-from .whatsapp_tab_menu import back_to_guided, menu_step_frame, menu_tab
+from .whatsapp_tab_menu import back_from_map, back_to_guided, menu_step_frame, menu_tab
 from .whatsapp_tab_payments import payments_tab
 from .whatsapp_tab_templates import create_message_button, templates_tab
 from .whatsapp_vm import (
@@ -575,7 +575,7 @@ def whatsapp_settings_index() -> rx.Component:
                     number_selector(),
                     kicker=rx.cond(
                         WhatsAppMenuState.advanced_open,
-                        back_to_guided(),
+                        rx.cond(WhatsAppMenuState.map_shown, back_from_map(), back_to_guided()),
                         back_to_chat_settings(),
                     ),
                 ),

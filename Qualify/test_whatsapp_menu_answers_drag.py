@@ -158,20 +158,13 @@ def test_drag_out_and_back_to_the_same_place_says_nothing() -> None:
     assert "Listo:" not in json.dumps(str(events), ensure_ascii=False)
 
 
-def test_deshacer_restores_the_order_and_the_drafts_state() -> None:
+def test_deshacer_restores_the_order_and_what_is_saved_is_not_pending() -> None:
     state = _state()
     start = _order(state)
     state.move_answer_to(_id(state, start[4]), 0)
-    assert state.dirty
-    state.undo_answers_move()
+    state.undo_change(0)
     assert _order(state) == start and not state.dirty
-    assert state.answers_announce == "Listo: volvió el orden que tenías."
-    # something else changed after the move: the order comes back, the draft stays dirty
-    state.move_answer_to(_id(state, start[4]), 0)
-    state.set_guided_question("¿Qué necesitas?")
-    state.undo_answers_move()
-    assert _order(state) == start and state.dirty
-    state.undo_answers_move()  # one level only: nothing more to undo
+    state.undo_change(0)  # one move: nothing more to undo
     assert _order(state) == start
 
 
@@ -212,16 +205,6 @@ def test_escape_puts_only_the_order_back() -> None:
     assert _order(state) == start and not state.dirty
 
 
-def test_deshacer_after_an_edit_keeps_the_edit() -> None:
-    state = _state()
-    start = _order(state)
-    state.move_answer_to(_id(state, start[4]), 0)
-    state.set_guided_question("¿Qué necesitas hoy?")
-    state.undo_answers_move()
-    assert _order(state) == start and state.guided.question == "¿Qué necesitas hoy?"
-    assert state.dirty
-
-
 # --- «Deshacer» / Escape and saving (re-review of cc2b4b0e) --------------------------
 
 
@@ -252,17 +235,6 @@ async def _save(state) -> None:  # type: ignore[no-untyped-def]
     await _run_plain(WhatsAppMenuState.save_current_version, state)
 
 
-async def test_deshacer_after_a_save_does_nothing(monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    state = _savable(monkeypatch)
-    start = _order(state)
-    assert state.move_answer_to(_id(state, start[4]), 0) is not None  # a toast
-    moved = _order(state)
-    await _save(state)
-    assert not state.dirty
-    state.undo_answers_move()  # within the 6 s: a silent no-op now
-    assert _order(state) == moved and not state.dirty
-
-
 async def test_escape_after_a_save_leaves_the_order_as_saved(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     state = _savable(monkeypatch)
     oid = _id(state, _order(state)[4])
@@ -273,25 +245,3 @@ async def test_escape_after_a_save_leaves_the_order_as_saved(monkeypatch) -> Non
     assert state.answer_lifted == ""
     state.answer_key(oid, "Escape")
     assert _order(state) == moved and not state.dirty
-
-
-def test_deshacer_while_saving_is_ignored() -> None:
-    state = _state()
-    start = _order(state)
-    state.move_answer_to(_id(state, start[4]), 0)
-    moved = _order(state)
-    state.saving = True
-    state.undo_answers_move()
-    assert _order(state) == moved
-    state.saving = False
-    state.undo_answers_move()  # the undo is still there once the save is over
-    assert _order(state) == start
-
-
-def test_undo_with_other_unsaved_edits_keeps_the_draft_unsaved() -> None:
-    state = _state()
-    state.set_guided_question("¿Qué necesitas hoy?")  # unsaved before the move
-    start = _order(state)
-    state.move_answer_to(_id(state, start[4]), 0)
-    state.undo_answers_move()
-    assert _order(state) == start and state.dirty
