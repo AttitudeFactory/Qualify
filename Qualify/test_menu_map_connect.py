@@ -228,15 +228,14 @@ def test_connecting_moves_no_step_and_changes_no_height(action: Any) -> None:
     }
 
 
-def test_a_change_of_the_steps_is_ordered_again() -> None:
+def test_a_change_inside_a_step_is_ordered_again() -> None:
     form = _every_kind()
     before = _draft(form, edits=True).shape
     picture = vm.map_picture(before)
-    fewer = replace(form, nodes=form.nodes[:-2])
     kind = replace(form, nodes=[*form.nodes[:-1], _node(KIND_COLLECT, "fin")])
     option = replace(form, nodes=[_buttons("a", "b", "", "b"), *form.nodes[1:]])
     keyword = replace(form, keywords=[KeywordForm("hora", "b")])
-    for changed in (fewer, kind, option, keyword):
+    for changed in (kind, option, keyword):
         assert vm.held_picture(before, picture, _draft(changed, edits=True).shape) is None
 
 

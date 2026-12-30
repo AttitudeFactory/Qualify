@@ -11,15 +11,23 @@ import os
 import re
 import textwrap
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
 from qualify_api.whatsapp.menus.starter import _texts, find_gaps, is_payment_answer
 
 from .menu_map_layout import (
+    _LANE_BOTTOM,
+    _LANE_GAP,
+    _LANE_MIN,
+    _LANE_TOP,
+    _TRACK,
+    _TRACK_END,
+    _TRACK_START,
     NOTE_LINE_H,
     NOTE_PAD,
+    STEP_W,
     Direction,
     EntryBox,
     Link,
@@ -55,6 +63,7 @@ from .whatsapp_menu_vm import (
     KIND_ORDER_SUMMARY,
     KIND_PRODUCTS,
     KIND_TEXT,
+    NONE_VALUE,
     PAUSED_HELP,
     SAVE_NEEDS_FIX,
     MenuForm,
@@ -219,6 +228,8 @@ def map_draft(
                 }
             )
         notice = _notice(step_id, node, payments_offered)
+        if edits and node.has_issue and _unfinished(node, steps):
+            notice = {"tone": "warn", "text": NOTICE_PENDING}
         order = ordering.get(step_id, OrderNotes())
         status = form_status if node.kind == KIND_FLOW else None
         said = [_card_note(t) for t in (order.exit_note, order.person_note) if t]
@@ -321,30 +332,80 @@ def taller_steps(before: MapShape, now: MapShape) -> frozenset[str]:
     return frozenset(s.id for s in now.steps if s.notes_h > had.get(s.id, s.notes_h))
 
 
+def beside(
+    picture: dict[str, Any],
+    places: Mapping[str, tuple[int, int]],
+    source: str,
+    kind: str,
+    loose: bool,
+) -> dict[str, int]:
+    """Where a new step goes (m-25434836): at the right of `source`, the step it was added from,
+    or under it in another lane. {"x", "y" from the top of the lane, "lane", "own"}; the browser
+    lowers it until it fits. `places`: the steps a person moved; `loose`: nothing leads to it."""
+    own = LANE_OF[kind]
+    at = next((s for s in picture["steps"] if s["id"] == source), None)
+    beside_loose = at is not None and at["lane"] == len(LANES)
+    lane = len(LANES) if loose or beside_loose else own
+    if at is None:
+        x, y = max((s["x"] for s in picture["steps"]), default=0), _LANE_TOP
+    else:
+        x, y = places.get(source) or (at["x"], at["y"] - picture["lanes"][at["lane"]]["y"])
+    if at is None or at["lane"] == lane or not loose:
+        x += STEP_W + _TRACK_START + _TRACK + _TRACK_END
+    return {"x": x, "y": y if at and at["lane"] == lane else _LANE_TOP, "lane": lane, "own": own}
+
+
 def held_picture(
-    before: MapShape, picture: dict[str, Any], shape: MapShape
+    before: MapShape,
+    picture: dict[str, Any],
+    shape: MapShape,
+    added: Mapping[str, dict[str, int]] | None = None,
 ) -> dict[str, Any] | None:
-    """`shape` drawn over the places of `picture`, the automatic one of `before`: connecting
-    moves no step (m-25434835), also when it leaves one loose or changes the start. A new line has
-    no way of its own: the browser draws it. `None` when more than the connections changed: a
-    step more or less, another kind or number of options, or an entry."""
-
-    def fixed(of: MapShape) -> dict[str, tuple[int, int]]:
-        return {s.id: (s.lane, s.rows) for s in of.steps}
-
-    old, new = before.entries, shape.entries
-    # An entry's id ends in the step it leads to: the one that changed step keeps its place.
-    left = [e.id for e in old if e.id not in {n.id for n in new}]
-    came = [e.id for e in new if e.id not in {o.id for o in old}]
+    """`shape` drawn over the places of `picture`, the automatic one of `before`: neither
+    connecting (m-25434835) nor adding or removing a step (m-25434836) moves the others, also when
+    it leaves one loose or changes the start. A new line has no way of its own: the browser draws
+    it. `added`: the place (`beside`) of the steps made since. `None` when more than that
+    changed: another kind or number of options in the steps of `before`, or an entry."""
+    added = added or {}
+    old = {s.id: s for s in before.steps}
+    for s in shape.steps:
+        had = old.get(s.id)
+        if had and (had.lane, had.rows) != (s.lane, s.rows):
+            return None
+        if not had and (s.id not in added or added[s.id]["own"] != s.lane):
+            return None
 
     def way(entry: str) -> str:
         return entry.split(":")[1]
 
-    if fixed(before) != fixed(shape) or [way(e) for e in left] != [way(e) for e in came]:
-        return None
-    at = {s["id"]: s for s in picture["steps"]}
+    # An entry's id ends in the step it leads to: the one that changed step keeps its place.
+    ids = {e.id for e in shape.entries}
+    left = [e.id for e in before.entries if e.id not in ids]
     pills = {e["id"]: e for e in picture["entries"]}
-    pills |= {new_id: pills[old_id] for old_id, new_id in zip(left, came)}
+    for entry in shape.entries:
+        if entry.id not in pills:
+            was = next((e for e in left if way(e) == way(entry.id)), None)
+            if was is None:
+                return None
+            left.remove(was)
+            pills[entry.id] = pills[was]
+    # The ways in to a step that was removed become one.
+    if left and old.keys() <= {s.id for s in shape.steps}:
+        return None
+    lanes, height = picture["lanes"], picture["height"]
+    if len(lanes) == len(LANES) and any(
+        added[s.id]["lane"] == len(LANES) for s in shape.steps if s.id not in old
+    ):
+        label, hint = LOOSE_LANE
+        h = _LANE_TOP + _LANE_MIN + _LANE_BOTTOM  # the browser makes it as tall as its steps
+        lanes = [*lanes, {"label": label, "hint": hint, "y": height + _LANE_GAP, "h": h}]
+        height += _LANE_GAP + h
+    at = {s["id"]: s for s in picture["steps"]}
+    for s in shape.steps:
+        if s.id not in old:
+            lane, y = added[s.id]["lane"], added[s.id]["y"]
+            place = {"x": added[s.id]["x"], "y": lanes[lane]["y"] + y, "lane": lane}
+            at[s.id] = {"id": s.id, **place, "added": True}
     ways = {e["id"]: e for e in picture["edges"]}
 
     def edge(source: str, row: int, target: str) -> dict[str, Any]:
@@ -352,14 +413,19 @@ def held_picture(
         made = {"id": key, "source": source, "row": row, "target": target, "points": []}
         return ways.get(key, made)
 
+    steps = [{**at[s.id], "h": s.height} for s in shape.steps]
+    now = [s["id"] for s in steps]
+    starts = [shape.entries[0].target if shape.entries else None, picture["start"]]
     return {
         **picture,
         "held": True,
-        "start": (new[0].target if new else None) or picture["start"],
-        "entries": [{**pills[e.id], "id": e.id, "h": e.height} for e in new],
-        "steps": [{**at[s.id], "h": s.height} for s in shape.steps],
+        "height": height,
+        "lanes": lanes,
+        "start": next((i for i in [*starts, *now] if i in now), ""),
+        "entries": [{**pills[e.id], "id": e.id, "h": e.height} for e in shape.entries],
+        "steps": steps,
         "edges": [
-            *(edge(e.id, 0, e.target) for e in new if e.target),
+            *(edge(e.id, 0, e.target) for e in shape.entries if e.target),
             *(edge(link.source, link.row, link.target) for link in shape.links),
         ],
     }
@@ -437,6 +503,24 @@ def _notice(step_id: str, node: NodeForm, payments_offered: bool) -> dict[str, s
     if any(find_gaps(text) for text in _texts(payload)):
         return {"tone": "warn", "text": NOTICE_PENDING}
     return None
+
+
+def _unfinished(node: NodeForm, steps: Collection[str]) -> bool:
+    """Its error is that something is still to be written or chosen, and not what it says: a
+    step just added is not a mistake."""
+    has_options = node.kind in (KIND_BUTTONS, KIND_LIST)
+    leads = {
+        KIND_TEXT: [node.next],
+        KIND_COLLECT: [node.next],
+        KIND_PRODUCTS: [node.next_after_pick],
+        KIND_ORDER_SUMMARY: [node.confirm_next, node.add_more_next, node.cancel_next],
+    }.get(node.kind, [o.next for o in node.options] if has_options else [])
+    chosen = [to.strip() for to in leads if to.strip() not in ("", NONE_VALUE)]
+    if any(to not in steps for to in chosen):
+        return False  # it led to a step that is gone
+    waits = node.kind != KIND_TEXT and len(chosen) < len(leads)
+    unnamed = has_options and not all(o.label.strip() for o in node.options)
+    return waits or unnamed or not node.body.strip() or (has_options and not node.options)
 
 
 def _entry_pills(route: MenuRoute) -> list[tuple[str, str, RouteEntry]]:

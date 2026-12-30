@@ -498,6 +498,24 @@ def restore_step_positions(
     return repo.restore_step_positions(tenant_id=tenant_id, menu_id=menu_id, positions=positions)
 
 
+def step_was_published(
+    tenant_id: UUID,
+    scope: NumberScope,
+    menu_id: UUID,
+    step_id: str,
+    *,
+    repo: MenuRepository | None = None,
+) -> bool:
+    """Whether a version of the menu that was ever published has this step: the messages it sent
+    still have its buttons."""
+    repo = repo or default_repository()
+    _owned_menu(repo, tenant_id, scope, menu_id)
+    return any(
+        v.published_at is not None and step_id in v.definition.nodes
+        for v in repo.list_versions(tenant_id=tenant_id, menu_id=menu_id)
+    )
+
+
 def clear_step_positions(
     tenant_id: UUID, scope: NumberScope, menu_id: UUID, *, repo: MenuRepository | None = None
 ) -> StepPositions:
