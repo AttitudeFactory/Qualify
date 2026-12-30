@@ -52,7 +52,7 @@ def test_it_saves_the_whole_clip_over_the_version_that_was_read(
 @pytest.mark.parametrize(
     ("failure", "code", "said"),
     [
-        (LocalDailyCapReached(used=10, cap=10), save.OTHER, "Ya usaste los 10 cambios de hoy"),
+        (LocalDailyCapReached(used=10, cap=10), save.DAY_SPENT, "Ya usaste los 10 cambios de hoy"),
         (ClipAiPartsRefused("clip_moved", "Cambió."), save.MOVED, "Cambió."),
         (ClipAiPartsRefused("clip_busy", "Espera."), save.OTHER, "Espera."),
         (
@@ -114,6 +114,25 @@ def test_a_part_out_of_the_video_is_not_a_child_of_the_clip(
     assert asked == [
         {"tenant_id": _TENANT, "clip_id": _CLIP, "brief_id": brief, "version_id": None}
     ]
+
+
+@pytest.mark.parametrize(
+    ("used", "said"),
+    [(9, ""), (10, "Hoy ya no quedan cambios. Mañana podrás editar este video."), (None, "")],
+)
+def test_the_day_is_told_by_the_count_saving_goes_by(
+    monkeypatch: pytest.MonkeyPatch, used: int | None, said: str
+) -> None:
+    monkeypatch.delenv("QUALIFY_LOCAL_DAILY_CAP", raising=False)
+
+    def count(**_k: Any) -> int:
+        if used is None:
+            raise RuntimeError("sin base")  # not known: he edits, and saving decides
+        return used
+
+    repo = SimpleNamespace(local_builds_today=count)
+    monkeypatch.setattr(creative_provider, "_plain_repository", lambda: repo)
+    assert save.day_spent_text(_TENANT) == said
 
 
 def test_not_knowing_what_is_unplayed_leaves_no_part_out(monkeypatch: pytest.MonkeyPatch) -> None:

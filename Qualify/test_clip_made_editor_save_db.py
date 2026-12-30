@@ -19,8 +19,11 @@ from sqlalchemy import text
 from packages.api.tests.test_clip_edit_save_db import _brief, _laid, _new_version_made, _save
 from packages.api.tests.test_clip_mixed_db import _assembled, _made
 
+from . import clip_editor_vm as cevm
 from . import clip_made_editor_provider as provider
+from . import clip_made_editor_rows_vm as rows_vm
 from . import clip_made_editor_vm as vm
+from . import clip_texts_vm as ctv
 
 pytestmark = pytest.mark.db
 
@@ -101,6 +104,45 @@ def _join_longer_than_its_block(clip: vm.MadeClip) -> vm.Edit:
     return vm.set_join(clip, "block-3", long)
 
 
+def _moved_text(clip: vm.MadeClip) -> vm.Edit:
+    """As the panel and the track do it: placed, earlier, with other words."""
+    item, total = clip.texts[0], vm.total_seconds(clip)
+    was = rows_vm.text_use(item)
+    uses = ctv.set_place([was], item.id, "top")
+    uses = ctv.shift_text(uses, rows_vm.media(clip), item.id, -1.5)
+    uses = ctv.set_layout(uses, item.id, "band")
+    value = rows_vm.text_value(item.value, was, uses[0], total)
+    return vm.type_text(vm.change_text(clip, item.id, value).clip, item.id, "Ven hoy ", value)
+
+
+def _new_text(clip: vm.MadeClip) -> vm.Edit:
+    items = rows_vm.media(clip)
+    uses, _uid, why = ctv.text_from_playhead(
+        [rows_vm.text_use(t) for t in clip.texts], items, playhead=2.0
+    )
+    assert why == ""
+    value = rows_vm.new_text(uses[-1], vm.total_seconds(clip))
+    clip = vm.add_text(clip, value, blank=True).clip
+    return vm.type_text(clip, clip.texts[-1].id, "Hola", clip.texts[-1].value)
+
+
+def _new_effects(clip: vm.MadeClip) -> vm.Edit:
+    """Embers on every part but the avatar: right up to it, on both sides."""
+    total = vm.total_seconds(clip)
+    parts = rows_vm.effect_part_ids(clip)
+    for group in cevm.part_groups(rows_vm.media(clip), parts):
+        bounds = rows_vm.effect_bounds(*rows_vm.group_seconds(clip, group), total)
+        clip = vm.add_effect(clip, EffectUse(effect_id="brasas_capa", version=1, **bounds)).clip
+    return vm.Edit(clip)
+
+
+def _moved_effect(clip: vm.MadeClip) -> vm.Edit:
+    """Smoke taken as far as it goes towards the avatar."""
+    start, end, _why = rows_vm.effect_time(clip, "effect-1", 1.0, 30.0)
+    bounds = rows_vm.effect_bounds(start, end, vm.total_seconds(clip))
+    return vm.change_effect(clip, "effect-1", clip.effects[0].value.model_copy(update=bounds))
+
+
 CASES: dict[str, tuple[bool, Callable[[vm.MadeClip], vm.Edit], bool]] = {
     # name: (dressed, edit, can be saved)
     "unchanged": (False, lambda c: vm.Edit(c), True),
@@ -111,6 +153,12 @@ CASES: dict[str, tuple[bool, Callable[[vm.MadeClip], vm.Edit], bool]] = {
     "last_text_moved": (True, lambda c: vm.move_block(c, "block-4", 0), True),
     "avatar_moved": (True, lambda c: vm.move_block(c, "block-2", 3), True),
     "avatar_removed": (True, lambda c: vm.remove_block(c, "block-2"), True),
+    "text_changed": (True, _moved_text, True),
+    "text_added": (True, _new_text, True),
+    "text_removed": (True, lambda c: vm.remove_text(c, "text-1"), True),
+    "effects_added": (True, _new_effects, True),
+    "effect_moved": (True, _moved_effect, True),
+    "effect_removed": (True, lambda c: vm.remove_effect(c, "effect-1"), True),
     "effect_over_avatar": (False, _over_the_avatar, False),
     "too_short": (False, _only_a_second, False),
     "texts_on_top": (False, _texts_on_top, False),
@@ -154,6 +202,14 @@ def test_the_editor_and_the_server_agree_on_what_is_saved(
         return
     if name == "last_text_moved":  # no end before: now it ends with its block, moved first
         assert (sent["text_layers"][0].start_s, sent["text_layers"][0].end_s) == (1.0, 5.0)
+    stored = vm.save_args(read.clip)
+    if name.startswith("text"):  # what was not touched goes back as it was
+        assert (sent["segments"], sent["effects"]) == (stored["segments"], stored["effects"])
+    if name.startswith("effect"):
+        assert sent["segments"] == stored["segments"]
+        assert sent["text_layers"] == stored["text_layers"]
+    if name == "effects_added":
+        assert sent["effects"][0] == stored["effects"][0]
     _new_version_made(world)
     again = vm.save_args(_read(world).clip)
     assert again == sent
