@@ -41,6 +41,7 @@ Un único interceptor, en el único punto por donde pasa toda llamada pagada a C
 | `wa-suggest` | Sugerir texto del menú de WhatsApp |
 | `wa-import` | Leer el menú desde foto, PDF o página |
 | `wa-propose` | Proponer el menú de WhatsApp completo y su formulario. Máximo 5 por negocio y día (`menu_proposals.MAX_PROPOSALS_PER_DAY`): cada propuesta reserva su fila antes de pagar, así que una cancelada o sin respuesta a tiempo también cuenta. No cuenta la que nunca se envió ni la que Claude rechazó sin cobrar (sin conexión, clave, 429 o 5xx): su fila queda en US$0 con `not_billed` |
+| `wa-edit` | Cambiar el menú de WhatsApp con un pedido del dueño (apagado con `QUALIFY_MENU_MAP_AI=off`). Máximo 5 por negocio y día, provisional (`menu_proposals.MAX_EDITS_PER_DAY`), con las mismas reglas que `wa-propose`: también cuentan los pedidos que la IA respondió que no se pueden hacer |
 | `potenciar-contexto` | «Potenciar con IA» en Crear pieza |
 | `angulos` | Proponer ángulos visuales |
 | `alta-prefill` | Prellenado del Kit de marca en un Alta (rubro + etiquetas) |

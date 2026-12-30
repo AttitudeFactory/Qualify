@@ -113,6 +113,20 @@ el resto.
 - **Con menos de 680 px de ancho**, «Empezar por este paso» es siempre un ícono; con un mensaje y menos
   de 900 px, también «Quitar este paso». Conservan su nombre accesible.
 
+**Cambios con IA** (m-25434965; **la pantalla no existe todavía**). El servidor ya convierte un pedido
+del dueño en cambios del borrador, apagado con `QUALIFY_MENU_MAP_AI=off`, que no depende de
+`QUALIFY_MENU_MAP`. La pantalla llama a `menu_proposals.edit_menu_today`; no guarda ni publica.
+
+- **`MenuEdit`** trae el borrador nuevo, el resumen, los pasos cambiados, agregados y quitados, lo que
+  quedó sin destino (`loose`) y los huecos `[…]` por completar (`gaps`). Si no hubo cambio, `why` dice
+  el motivo con un código; las palabras las pone la pantalla.
+- **Procedencia:** guarda `MenuEdit.source` junto al borrador, también en el historial de «Deshacer», y
+  pásalo a `save_version(ai=…)`. Al deshacer vuelve el borrador anterior con el suyo, y la versión no
+  queda marcada. Si hubo varios cambios con IA, se guarda el último que siga en el borrador.
+- **Registro:** `log_map_ai_edit(tenant_id, actions=…, undone=…)`, al recibir el cambio y al deshacerlo.
+  No lleva el pedido ni los textos.
+- Método y mínimos: `docs/modelos-generativos/cambios-menu-whatsapp-con-ia.md`.
+
 **Al alejar.** Por debajo de un acercamiento de 0.78 la tarjeta completa se cambia por una simple:
 ícono, nombre legible y marca de aviso. Por debajo de 0.3 se ven grupos: un nombre y cuántos pasos
 tiene, y al tocarlo el mapa se acerca. En esa vista no se dibujan las líneas. Nada cambia de lugar.
