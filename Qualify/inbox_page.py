@@ -100,6 +100,7 @@ from .replies_vm import (
     SourceProductVM,
 )
 from .ui import (
+    UNRELIABLE,
     app_shell,
     back_link,
     button_link,
@@ -118,6 +119,7 @@ from .ui import (
     skeleton_rows,
     stat_card,
     tone_badge,
+    tone_notice,
 )
 from .ui import tokens as T
 from .ui.window_focus import chat_heading, opens_chat
@@ -578,7 +580,7 @@ def _comment_card(comment: CommentVM) -> rx.Component:
                 ),
                 rx.spacer(),
                 # m-24842988: the model's score is an internal number — not shown.
-                sentiment_badge(comment.sentiment_label),
+                sentiment_badge(comment.sentiment_label, comment.sentiment_uncertain),
                 align="center",
                 spacing="2",
                 width="100%",
@@ -638,7 +640,12 @@ def _global_summary_stats() -> rx.Component:
             stat_card("Total", InboxState.global_summary.total, "accent"),
             stat_card("Positivos", InboxState.global_summary.positive, "ok"),
             stat_card("Neutros", InboxState.global_summary.neutral, "neutral"),
-            stat_card("Negativos", InboxState.global_summary.negative, "error"),
+            stat_card(
+                "Negativos",
+                InboxState.global_summary.negative,
+                "error",
+                hint=UNRELIABLE.capitalize(),
+            ),
             stat_card("Sin analizar", InboxState.global_summary.not_analyzed, "neutral"),
             columns=rx.breakpoints(initial="2", md="5"),
             spacing="3",
@@ -690,6 +697,7 @@ def _global_summary_widget() -> rx.Component:
                 _global_summary_stats(),
             ),
         ),
+        rx.cond(InboxState.global_summary, tone_notice(), rx.fragment()),
         spacing="3",
         width="100%",
     )
@@ -743,7 +751,7 @@ def _reel_sentiment_chips(reel: ReelSummaryVM) -> rx.Component:
     return rx.hstack(
         tone_badge("Positivos " + reel.positive.to_string(), "ok"),
         tone_badge("Neutros " + reel.neutral.to_string(), "neutral"),
-        tone_badge("Negativos " + reel.negative.to_string(), "error"),
+        tone_badge("Negativos " + reel.negative.to_string() + f" · {UNRELIABLE}", "error"),
         tone_badge("Sin analizar " + reel.not_analyzed.to_string(), "neutral"),
         spacing="2",
         wrap="wrap",
@@ -944,7 +952,7 @@ _SENTIMENT_FILTER_OPTIONS = [
     (FILTER_ALL, "Todos los tonos"),
     ("POS", "Positivos"),
     ("NEU", "Neutros"),
-    ("NEG", "Negativos"),
+    ("NEG", f"Negativos · {UNRELIABLE}"),
     ("PENDING", "Sin analizar"),
 ]
 
@@ -957,7 +965,7 @@ def _sentiment_filter_select() -> rx.Component:
     return rx.select.root(
         rx.select.trigger(
             width="100%",
-            max_width="180px",
+            max_width="220px",
             class_name="q-inbox-tap",
             aria_label="Filtrar por tono",
         ),
@@ -1083,6 +1091,7 @@ def _reel_detail_view() -> rx.Component:
             width="100%",
             wrap="wrap",
         ),
+        rx.cond(InboxState.sentiment_filter == "NEG", tone_notice(), rx.fragment()),
         _thread_comments_list(),
         spacing="3",
         width="100%",
@@ -1712,7 +1721,7 @@ def _draft_kind_badges(draft: DraftVM) -> rx.Component:
             rx.cond(
                 draft.is_commercial,
                 tone_badge(COMMERCIAL_BADGE, "info", icon="shopping-bag"),
-                sentiment_badge(draft.sentiment_label),
+                sentiment_badge(draft.sentiment_label, draft.sentiment_uncertain),
             ),
         ),
         rx.cond(

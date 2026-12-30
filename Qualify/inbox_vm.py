@@ -185,6 +185,9 @@ class CommentVM:
     # commercial (what Qualify drafts with the setting off). N3: no button that only
     # answers «no».
     can_reply_here: bool = False
+    # m-24854496: a POS/NEU the model gave with little confidence → «sin certeza». Never set
+    # on a NEG, which is always «no fiable».
+    sentiment_uncertain: bool = False
 
 
 @dataclass(frozen=True)

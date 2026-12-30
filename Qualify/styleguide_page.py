@@ -93,6 +93,7 @@ from .ui import (
     tab_strip,
     tag,
     tone_badge,
+    tone_notice,
 )
 from .ui import timeline_vm as tl_vm
 from .ui import tokens as T
@@ -1427,13 +1428,20 @@ def _states() -> rx.Component:
 
 
 def _sentiment_badges() -> rx.Component:
+    return rx.vstack(_sentiment_states(), tone_notice(), spacing="2")
+
+
+def _sentiment_states() -> rx.Component:
     """QUA-92: the four states `sentiment_badge` renders for the pipeline vocabulary
-    (`POS`/`NEG`/`NEU`/`""`) — `""` is «Sin analizar», never NEU."""
+    (`POS`/`NEG`/`NEU`/`""`) — `""` is «Sin analizar», never NEU. Then the two a model
+    was not sure of (m-24854496)."""
     return rx.hstack(
         sentiment_badge(rx.Var.create("POS")),
         sentiment_badge(rx.Var.create("NEG")),
         sentiment_badge(rx.Var.create("NEU")),
         sentiment_badge(rx.Var.create("")),
+        sentiment_badge(rx.Var.create("POS"), True),
+        sentiment_badge(rx.Var.create("NEU"), True),
         spacing="2",
         wrap="wrap",
     )

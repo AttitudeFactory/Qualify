@@ -49,7 +49,7 @@ from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import Text, and_, column, false, or_, select, table, update
+from sqlalchemy import Text, and_, column, false, func, or_, select, table, update
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
@@ -59,7 +59,8 @@ from qualify_api.intent.models import CommentIntentResult
 from qualify_api.replies.failures import TRANSIENT_PREFIX
 from qualify_api.replies.models import DEAD_STATUSES, CommentReplyDraft
 from qualify_api.sentiment.models import CommentSentimentResult
-from qualify_api.sentiment.repository import AnalysisVersion, version_clause
+from qualify_api.sentiment.repository import AnalysisVersion, uncertain_clause, version_clause
+from qualify_api.sentiment.versions import COMMENTS_PIPELINE_VERSION, current_version
 
 _COMMENT_CHANNEL = "comment"
 _INBOUND = "inbound"
@@ -178,6 +179,9 @@ class DraftRecord:
     media_caption: str = ""
     media_thumbnail_key: str = ""
     media_thumbnail_content_type: str = ""
+    # m-24854496: the comment's POS/NEU was given with little confidence. Read-time, like
+    # the context above.
+    sentiment_uncertain: bool = False
 
     @property
     def is_settled(self) -> bool:
@@ -333,6 +337,7 @@ def _row_to_record(
     media_caption: str = "",
     media_thumbnail_key: str = "",
     media_thumbnail_content_type: str = "",
+    sentiment_uncertain: bool = False,
 ) -> DraftRecord:
     """The read-time context (`comment_text`, author, media) defaults to `""` — see
     `DraftRecord`'s field comments for which callers bother to join for it."""
@@ -371,6 +376,7 @@ def _row_to_record(
         media_caption=media_caption,
         media_thumbnail_key=media_thumbnail_key,
         media_thumbnail_content_type=media_thumbnail_content_type,
+        sentiment_uncertain=sentiment_uncertain,
     )
 
 
@@ -549,7 +555,9 @@ def _retry_row(old: CommentReplyDraft, *, decided_by_user_id: UUID) -> CommentRe
 
 def _with_context_select() -> Any:
     """A draft with what its card shows: the comment (text, author), the publication's
-    media id (the comment thread's `external_thread_id`) and, outer, its caption."""
+    media id (the comment thread's `external_thread_id`) and, outer, its caption and
+    whether its tone was unsure."""
+    sentiment = current_version(COMMENTS_PIPELINE_VERSION)
     return (
         select(
             CommentReplyDraft,
@@ -558,6 +566,7 @@ def _with_context_select() -> Any:
             MonitoredMedia.caption,
             MonitoredMedia.thumbnail_key,
             MonitoredMedia.thumbnail_content_type,
+            func.coalesce(uncertain_clause(CommentSentimentResult, sentiment), false()),
         )
         .join(Message, Message.id == CommentReplyDraft.message_id)
         .join(Thread, Thread.id == Message.thread_id)
@@ -565,6 +574,10 @@ def _with_context_select() -> Any:
             MonitoredMedia,
             (MonitoredMedia.connection_id == Thread.connection_id)
             & (MonitoredMedia.external_media_id == Thread.external_thread_id),
+        )
+        .outerjoin(
+            CommentSentimentResult,
+            CommentSentimentResult.id == CommentReplyDraft.sentiment_result_id,
         )
     )
 
@@ -579,8 +592,9 @@ def _records_with_context(rows: Any) -> tuple[DraftRecord, ...]:
             media_caption=caption or "",
             media_thumbnail_key=thumb_key or "",
             media_thumbnail_content_type=thumb_type or "",
+            sentiment_uncertain=uncertain,
         )
-        for draft, message, media_id, caption, thumb_key, thumb_type in rows
+        for draft, message, media_id, caption, thumb_key, thumb_type, uncertain in rows
     )
 
 

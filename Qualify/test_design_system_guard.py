@@ -157,6 +157,9 @@ def test_guard_sees_the_app() -> None:
 # `styleguide_page.py`; a new component without a sample fails the test below.
 _NO_SAMPLE_NEEDED: dict[str, str] = {
     "LANDING_URL": "constant (a URL), not a component",
+    "NEGATIVE_LABEL": "constant: the text of `sentiment_badge`'s negative",
+    "TONE_NOTICE": "constant: the text of `tone_notice`",
+    "UNRELIABLE": "constant: the words «no fiable»",
     "NAV_BUSINESS": "constant: the business zone's menu data",
     "NAV_ITEMS": "constant: the menu's rows, rendered by `sidebar` on every page",
     "NAV_ZONES": "constant: the menu's zones, rendered by `sidebar` on every page",

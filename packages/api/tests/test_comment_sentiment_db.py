@@ -299,3 +299,39 @@ def test_mentions_store_the_same_provenance_and_show_doubt() -> None:
         "NEG": False,
     }
     assert _results(other, MentionSentimentResult) == []
+
+
+@pytest.mark.parametrize(("label", "score", "unsure"), [("POS", 0.6, True), ("POS", 0.9, False)])
+def test_the_reply_queue_says_whether_the_tone_was_sure(
+    label: str, score: float, unsure: bool
+) -> None:
+    tenant_id, connection_id = _fresh_tenant_with_connection()
+    (message_id,) = _seed_comments(tenant_id, connection_id, ["qué rico"])
+    version = current_analysis_version()
+    assert PostgresSentimentRepository().record_sentiment_result(
+        tenant_id=tenant_id,
+        connection_id=connection_id,
+        message_id=message_id,
+        source_id="c",
+        version=version,
+        label=label,
+        score=score,
+        model_revision=ANSWERED_BY,
+    )
+    replies = PostgresReplyRepository()
+    (candidate,) = replies.list_reply_candidates(
+        tenant_id=tenant_id,
+        connection_id=connection_id,
+        sentiment_version=version,
+        intent_version=None,
+    )
+    replies.create_draft(
+        tenant_id=tenant_id,
+        connection_id=connection_id,
+        candidate=candidate,
+        gate_reason="ok",
+        generator_version="test",
+        generated_text="¡Gracias!",
+    )
+    (draft,) = replies.list_pending_drafts(tenant_id=tenant_id, connection_id=connection_id)
+    assert draft.sentiment_uncertain is unsure
