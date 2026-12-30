@@ -222,12 +222,12 @@ class FinalVideo:
     @property
     def creating_parts(self) -> tuple[int, ...]:
         """The parts being made (`drafting`): no vista previa yet."""
-        return tuple(p.index for p in self.parts if p.creating)
+        return tuple(p.shown for p in self.parts if p.creating)
 
     @property
     def unmade_parts(self) -> tuple[int, ...]:
         """The parts of the plan never created: «Crear la parte 6» makes them."""
-        return tuple(p.index for p in self.parts if p.unmade)
+        return tuple(p.shown for p in self.parts if p.unmade)
 
     @property
     def changeable_parts(self) -> tuple[PartCondition, ...]:
@@ -240,7 +240,7 @@ class FinalVideo:
     @property
     def approved_parts(self) -> tuple[int, ...]:
         """The parts approved before, whose seconds approving does not charge again."""
-        return tuple(p.index for p in self.parts if p.approved)
+        return tuple(p.shown for p in self.parts if p.approved)
 
 
 # ---------------------------------------------------------------------------

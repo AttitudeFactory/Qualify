@@ -194,3 +194,32 @@ def test_the_card_back_at_review_does_not_call_free_what_it_charges_again(owed: 
         if owed
         else "Las partes 1 y 2 ya están aprobadas y no gastan tus segundos otra vez."
     )
+
+
+def test_a_removed_part_leaves_no_gap_in_what_the_card_numbers() -> None:
+    """Plan part 1 removed: the plan's parts 2, 3 and 4 are read as 1, 2 and 3."""
+    tenant, parent = uuid4(), uuid4()
+    parts = tuple(
+        PartPreview(
+            draft_id=uuid4(),
+            part_index=index,
+            status=status,
+            revision=1,
+            version_id=uuid4(),
+            object_key=f"t/{tenant}/generated/{uuid4()}/r1/clip.mp4",
+            params={},
+        )
+        for index, status in ((2, "approved"), (3, "drafting"))
+    )
+    snapshot = PartsToJoin(
+        parent_id=parent,
+        revision=1,
+        planned=4,
+        parts=parts,
+        status="generated",
+        removed=frozenset({1}),
+    )
+    facts = final_video_from(snapshot, tenant, now=0.0, run=None)
+    assert facts.approved_parts == (1,)
+    assert facts.creating_parts == (2,)
+    assert facts.unmade_parts == (3,)
