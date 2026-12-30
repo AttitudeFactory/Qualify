@@ -1,0 +1,379 @@
+"""m-25389196: «Editar video» of a made Clip, over its detail (`/drafts/<id>?editar=video`):
+the preview, the timeline and the chosen block's panel of «Arma tu video», with «Guardar
+cambios» and «Cancelar» at the foot. And, for the detail, the button that leads here and the
+wait after saving."""
+
+from __future__ import annotations
+
+import reflex as rx
+
+from . import clip_editor_vm, clip_joins_vm, clip_photos_vm, clip_texts_vm
+from . import clip_made_editor_state as state
+from .catalog_cut_page import _question
+from .catalog_cut_vm import LEAVE_DISCARD
+from .clip_editor_view import MUTE_LABEL, ROOM_SCRIPT, _ai_trim, _brand_font
+from .clip_made_edit_state import CANCEL_LABEL, SAVE_LABEL
+from .clip_made_editor_state import ClipMadeEditorState
+from .clip_parts_wait_vm import ASSEMBLING
+from .close_guard import CLIP_GUARD, close_guard
+from .creative_state import CreativeState
+from .r2_media import BACKEND_BASE
+from .ui import tokens as T
+from .ui.clip_player import SOUND_LABEL
+from .ui.edit_preview import edit_sequence_preview, edit_sequence_script
+from .ui.layout import page_body, page_header
+from .ui.primitives import asset_script, back_link, callout, card, progress_panel, skeleton_rows
+from .ui.steps import REASON_ID_PAGE, decision_foot
+from .ui.timeline import (
+    timeline,
+    timeline_actions,
+    timeline_join_panel,
+    timeline_panel,
+    timeline_script,
+)
+
+S = ClipMadeEditorState
+
+#: What the bar offers here: a block's order, cuts and joins change on the track itself.
+_REMOVE = ((clip_editor_vm.REMOVE, "trash-2"),)
+_ACTIONS = {kind: _REMOVE for kind in ("video", "photo", "ai", "avatar")} | {
+    "text": (),
+    "effect": (),
+}
+#: Existing words of the waits.
+SAVING_TITLE = "Guardando tu video…"
+_ENTRY_NOTE_ID = "q-clip-editor-entry-note"
+
+
+def editor_open() -> rx.Var:
+    """The editor is open on the piece this page shows."""
+    return S.piece_id != ""
+
+
+def _preview() -> rx.Component:
+    return rx.box(
+        edit_sequence_preview(
+            sequence=S.seq_json.replace(clip_editor_vm.SEQ_BASE, BACKEND_BASE),
+            texts=S.seq_texts,
+            effects=S.seq_effects,
+            effect_url_base=(clip_editor_vm.SEQ_BASE, BACKEND_BASE),
+            slower=S.seq_slower,
+            on_duration=S.report_media,
+            on_time=lambda _t, _reason: rx.noop(),
+            note_text="",
+            broken_text=clip_editor_vm.PREVIEW_UNAVAILABLE,
+            slower_text=clip_editor_vm.PREVIEW_SLOWER,
+            play_label=clip_editor_vm.PREVIEW_PLAY,
+            pause_label=clip_editor_vm.PREVIEW_PAUSE,
+            sound_label=SOUND_LABEL,
+            mute_label=MUTE_LABEL,
+            region_label=clip_editor_vm.PREVIEW_REGION,
+            clock=False,
+        ),
+        _brand_font(S.font_path, S.font_css_url),
+        class_name="q-edit__preview",
+        style={
+            clip_texts_vm.FONT_VAR: rx.cond(
+                S.font_family != "", S.font_family, "var(--heading-font-family, inherit)"
+            )
+        },
+    )
+
+
+def _tracks() -> rx.Component:
+    return timeline(
+        media=S.media_rows,
+        texts=S.text_rows,
+        effects=S.effect_lanes[0],
+        ticks=S.ticks,
+        total=S.total,
+        selected=S.selected,
+        on_select=S.select,
+        status=S.notice,
+        on_key=S.block_key,
+        on_drag=S.drop_block,
+        effect_lanes=S.effect_lanes,
+        effect_lane_names=S.effect_names,
+        thumb_base=BACKEND_BASE,
+        frames=S.frames,
+        joins=S.joins,
+        on_join=S.open_join,
+        ai_on=S.has_ai,
+    )
+
+
+def _note(text: rx.Var | str, **props: object) -> rx.Component:
+    return rx.text(text, size="1", color=T.TEXT_MUTED, **props)
+
+
+def _block_panel() -> rx.Component:
+    """The chosen block: its times (changed with its bars), why it stops there, and an AI
+    part's buttons, the only way to trim it with a finger."""
+    limit = S.chosen["limit"].bool()
+    return timeline_panel(
+        S.chosen,
+        on_nudge=lambda _id, _edge, _delta: rx.noop(),
+        on_done=S.done,
+        nudges=False,
+        extra=rx.vstack(
+            rx.match(
+                S.chosen_kind,
+                ("video", _note(clip_editor_vm.TRIM_HINT)),
+                ("photo", _note(clip_photos_vm.DRAG_HINT)),
+                rx.fragment(),
+            ),
+            rx.cond(limit, _note(S.chosen["limit"], id=clip_photos_vm.LIMIT_ID)),
+            rx.cond(S.trim["label"].bool(), _ai_trim(S.trim, S.nudge_trim)),
+            rx.cond(S.block_problem != "", callout(S.block_problem, "warn")),
+            spacing="2",
+            width="100%",
+            align_items="start",
+        ),
+    )
+
+
+def _join_panel() -> rx.Component:
+    return timeline_join_panel(
+        S.join_chosen,
+        S.join_choices,
+        on_change=S.set_join,
+        on_done=S.close_join,
+        help_text=clip_joins_vm.HELP,
+        seconds=S.join_seconds,
+        seconds_min=S.join_seconds_min,
+        seconds_max=S.join_seconds_max,
+        seconds_step=clip_joins_vm.STEP_S,
+        on_seconds=S.set_join_seconds,
+        directions=S.join_directions,
+        on_direction=S.set_join_direction,
+    )
+
+
+def _refusal() -> rx.Component:
+    """Why the last save was refused, where the focus goes."""
+    return rx.box(
+        rx.cond(S.error != "", callout(S.error, "warn", live=False)),
+        rx.cond(
+            S.moved,
+            rx.button(
+                rx.icon("refresh-cw", size=T.ICON_SM),
+                state.OPEN_NEW_VERSION,
+                type="button",
+                variant="soft",
+                size="3",
+                min_height=T.TAP,
+                margin_top="0.75rem",
+                on_click=S.retry,
+            ),
+        ),
+        role="alert",
+        width="100%",
+        id=state.ERROR_ID,
+        tab_index=-1,
+    )
+
+
+def _editor() -> rx.Component:
+    chosen = S.selected != ""
+    media_chosen = (
+        (S.chosen_kind == "video")
+        | (S.chosen_kind == "photo")
+        | (S.chosen_kind == "ai")
+        | (S.chosen_kind == "avatar")
+    )
+    edit = rx.box(
+        edit_sequence_script(),
+        timeline_script(),
+        rx.box(display="none", on_mount=rx.call_script(asset_script(ROOM_SCRIPT))),
+        _preview(),
+        rx.box(
+            rx.el.div(
+                rx.el.div(
+                    _tracks(),
+                    rx.cond(S.sum_line != "", _note(S.sum_line, class_name="q-nums")),
+                    _note(S.hint),
+                    class_name="q-tl-stack__track",
+                ),
+                class_name="q-tl-stack q-tl-stack--bar-below",
+            ),
+            class_name="q-edit__timeline",
+        ),
+        rx.el.div(
+            rx.el.div(
+                rx.cond(
+                    media_chosen,
+                    timeline_actions(
+                        S.chosen_kind,
+                        on_add=lambda _key: rx.noop(),
+                        on_action=S.bar_action,
+                        label=S.chosen_label,
+                        actions=_ACTIONS,
+                    ),
+                    # where «Agregar» sits in «Crear»
+                    _note(state.OTHER_FILES),
+                ),
+                class_name="q-tl-stack__actions",
+            ),
+            class_name="q-tl-stack q-tl-stack--bar-below q-edit__bar",
+        ),
+        rx.box(
+            _refusal(),
+            rx.cond(chosen, _block_panel()),
+            rx.cond(S.join_open != "", _join_panel()),
+            class_name="q-edit__main",
+        ),
+        class_name="q-edit q-edit--timeline",
+        custom_attrs={
+            "data-edit-sync": "",
+            "data-chosen": rx.cond(chosen, "true", "false"),
+        },
+    )
+    return rx.box(edit, class_name="q-edit-host")
+
+
+def _closed() -> rx.Component:
+    """It cannot be edited: why, and the way back."""
+    return rx.vstack(
+        callout(S.closed, "info"),
+        rx.flex(
+            rx.button(
+                rx.icon("arrow-left", size=T.ICON_SM),
+                state.BACK_TO_PIECE,
+                type="button",
+                size="3",
+                min_height=T.TAP,
+                on_click=S.request_close,
+            ),
+            rx.cond(
+                S.closed_retry,
+                rx.button(
+                    rx.icon("refresh-cw", size=T.ICON_SM),
+                    "Reintentar",
+                    type="button",
+                    variant="soft",
+                    size="3",
+                    min_height=T.TAP,
+                    on_click=S.retry,
+                ),
+            ),
+            gap="0.75rem",
+            wrap="wrap",
+        ),
+        spacing="4",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _foot() -> rx.Component:
+    return rx.cond(
+        S.ready & ~S.saving,
+        decision_foot(
+            rx.button(
+                rx.icon("save", size=T.ICON_SM),
+                SAVE_LABEL,
+                type="button",
+                size="3",
+                class_name=rx.cond(S.save_off, "q-step-primary q-button-off", "q-step-primary"),
+                aria_disabled=rx.cond(S.save_off, "true", "false"),
+                aria_describedby=rx.cond(S.reason != "", REASON_ID_PAGE, state.ERROR_ID),
+                on_click=S.save,
+            ),
+            rx.button(
+                rx.icon("x", size=T.ICON_SM),
+                CANCEL_LABEL,
+                type="button",
+                variant="soft",
+                color_scheme=T.tone_scale("neutral"),
+                size="3",
+                min_height=T.TAP,
+                on_click=S.request_close,
+            ),
+            reason=S.reason,
+        ),
+    )
+
+
+def editor_page() -> rx.Component:
+    """The whole screen, inside the detail's `app_shell`."""
+    return rx.fragment(
+        page_header(
+            state.EDIT_VIDEO,
+            kicker=back_link(
+                "Revisar publicación", on_click=S.request_close, aria_label=state.BACK_TO_PIECE
+            ),
+            title_id=state.TITLE_ID,
+        ),
+        page_body(
+            close_guard(S.changed, CLIP_GUARD),
+            rx.box(display="none", on_unmount=S.page_left),
+            rx.cond(
+                S.saving,
+                progress_panel(SAVING_TITLE, state.WAIT_NOTE),
+                rx.cond(
+                    S.closed != "",
+                    _closed(),
+                    rx.cond(
+                        S.ready, _editor(), skeleton_rows(1, height="18rem", radius=T.RADIUS_CARD)
+                    ),
+                ),
+            ),
+        ),
+        _foot(),
+        _question(
+            "¿Salir sin guardar?",
+            state.LEAVE_UNSAVED,
+            open_=S.leave_open,
+            on_open_change=S.set_leave_open,
+            stay=S.stay,
+            go_label=LEAVE_DISCARD,
+            go=S.discard,
+            tone="error",
+        ),
+    )
+
+
+def saved_wait(otherwise: rx.Component) -> rx.Component:
+    """The wait of a video saved from the editor; any other piece's is `otherwise`."""
+    return rx.cond(
+        S.saved_piece == CreativeState.draft.draft_id,
+        card(progress_panel(ASSEMBLING, state.WAIT_NOTE), padding="1.25rem 1.5rem"),
+        otherwise,
+    )
+
+
+def edit_video_entry(on: bool | None = None) -> rx.Component:
+    """«Editar video» under the video of a Clip waiting for approval; nothing at all while it
+    is off (`BUTTON_ON`)."""
+    if not (state.BUTTON_ON if on is None else on):
+        return rx.fragment()
+    draft = CreativeState.draft
+    why = rx.cond(draft.viewing_previous_version, state.OLD_VERSION, S.entry_note)
+    off = why != ""
+    button = rx.vstack(
+        rx.button(
+            rx.icon("scissors", size=T.ICON_SM),
+            state.EDIT_VIDEO,
+            type="button",
+            variant="soft",
+            size="3",
+            min_height=T.TAP,
+            class_name=rx.cond(off, "q-button-off", ""),
+            aria_disabled=rx.cond(off, "true", "false"),
+            aria_describedby=_ENTRY_NOTE_ID,
+            on_click=rx.cond(off, rx.noop(), S.open_editor(draft.draft_id)),
+        ),
+        _note(rx.cond(off, why, state.EDIT_NOTE), id=_ENTRY_NOTE_ID),
+        spacing="2",
+        align_items="start",
+        width="100%",
+    )
+    return rx.cond(
+        (draft.kind == "clip") & (draft.status == "generated"),
+        rx.box(
+            rx.cond(S.entry_piece == draft.draft_id, button),
+            key=draft.draft_id,
+            on_mount=S.load_entry(draft.draft_id),
+            width="100%",
+        ),
+    )

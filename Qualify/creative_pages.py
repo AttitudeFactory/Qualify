@@ -4061,8 +4061,9 @@ def draft_detail_index() -> rx.Component:
     by parts' parent (m-25016656) — its parts and «Tu video completo», as right after
     creating it."""
     from .clip_made_edit_state import DETAIL_TITLE_ID  # noqa: PLC0415
+    from .clip_made_editor_view import editor_open, editor_page  # noqa: PLC0415
 
-    return app_shell(
+    detail = rx.fragment(
         page_header(
             "Revisar publicación",
             "Tú decides qué sale con el nombre de tu marca.",
@@ -4135,7 +4136,11 @@ def draft_detail_index() -> rx.Component:
         ),
         # after the body, so on a desktop it sticks to the panel's bottom edge
         _decision_foot(),
-        assistant=rx.cond(_assist_shown(), draft_assistant()),
+    )
+    return app_shell(
+        # m-25389196: «Editar video» takes the whole panel while it is open
+        rx.cond(editor_open(), editor_page(), detail),
+        assistant=rx.cond(_assist_shown() & ~editor_open(), draft_assistant()),
     )
 
 
@@ -4167,14 +4172,17 @@ def _clip_being_made() -> rx.Component:
     """A Clip being made: its AI parts' list (m-25026640); without parts listed, its
     avatars' box if it has them (m-25112921), else the usual wait. While an avatar is
     awaited its box also goes over the parts' list."""
+    from .clip_made_editor_view import saved_wait  # noqa: PLC0415
     from .clip_parts_wait_view import clip_parts_wait_section  # noqa: PLC0415
 
     return clip_parts_wait_section(
-        clip_wait_or(
-            CreativeState.draft.draft_id,
-            CreativeState.draft.clip_mixed,
-            _drafting_panel(),
-            _card,
+        saved_wait(
+            clip_wait_or(
+                CreativeState.draft.draft_id,
+                CreativeState.draft.clip_mixed,
+                _drafting_panel(),
+                _card,
+            )
         ),
         above=rx.cond(
             avatar_waiting(CreativeState.draft.draft_id),
@@ -4191,6 +4199,7 @@ def _single_piece_detail() -> rx.Component:
         made_trim_section,
         redo_open,
     )
+    from .clip_made_editor_view import edit_video_entry  # noqa: PLC0415
     from .offer_mark_ui import offer_mark_control  # noqa: PLC0415
     from .queue_notice import queue_notice  # noqa: PLC0415
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
@@ -4259,6 +4268,7 @@ def _single_piece_detail() -> rx.Component:
                         callout(CreativeState.draft.failure_detail, "warn"),
                     ),
                     _review_panel(),
+                    edit_video_entry(),
                     # EF-18 (m-25026598): the video's frames with its texts and
                     # effects, right before the decision; informative, never blocking
                     _contact_sheet(),
