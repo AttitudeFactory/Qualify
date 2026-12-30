@@ -81,8 +81,11 @@ MAX_REQUEST_CHARS: Final = 1_000
 MAX_MENU_BYTES: Final = 24_000
 MAX_ACTIONS: Final = 20
 MAX_SUMMARY_CHARS: Final = 240
-#: Two worst turns of the largest request and menu (pinned by a test). PROVISIONAL: to be decided
-#: with the measured cost (docs/modelos-generativos/cambios-menu-whatsapp-con-ia.md).
+#: What one request may cost, never more: each turn is priced at its worst before it is sent. It
+#: pays the first turn whole, also the dearest one (pinned by a test). If that one failed, the retry
+#: gets what is left: fewer output tokens than `MAX_TOKENS`, or it is not made, and both can end in
+#: `ImportUnavailable`. PROVISIONAL: to be decided with the measured cost
+#: (docs/modelos-generativos/cambios-menu-whatsapp-con-ia.md).
 EDIT_BUDGET_USD: Final = Decimal("0.29")
 
 #: The steps the AI may add. The rest need what a sentence does not give: the catalog, the order

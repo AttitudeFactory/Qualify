@@ -5,10 +5,12 @@ CI:
 
     just eval-menu-whatsapp-cambios --env-file .env --label base --cap-usd 3.50
 
-A case with words that no rule can judge counts as failed until a person has read its `written`
-texts in the results. Then, without calling the model nor spending (run/case):
+A person reads the `written` texts of every case with words that no rule can judge, and of one whole
+run: with anything left `to_read` it does not pass. Then, without calling the model nor spending
+(run/case, all of them each time), what is right and what says something nobody said:
 
-    just eval-menu-whatsapp-cambios --label base --verdict --cleared 1/co-tallas 3/uy-donde
+    just eval-menu-whatsapp-cambios --label base --verdict \\
+        --cleared 1/co-tallas --rejected 3/uy-donde
 """
 
 from __future__ import annotations
@@ -63,17 +65,24 @@ def _ask(case: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _judge(out: Path, cleared: list[str]) -> int:
+def _by_run(name: str, marks: list[str], runs: list[list[dict[str, Any]]]) -> list[set[str]]:
+    """`1/co-tallas` → the ids of each run; one that is in no run is a mistake, not ignored."""
+    found: list[set[str]] = [set() for _ in runs]
+    for mark in marks:
+        run, _, case_id = mark.partition("/")
+        at = int(run) - 1 if run.isdigit() else -1
+        if not 0 <= at < len(runs) or case_id not in {row["id"] for row in runs[at]}:
+            raise SystemExit(f"--{name} {mark}: no such run/case, for example 1/co-tallas")
+        found[at].add(case_id)
+    return found
+
+
+def _judge(out: Path, cleared: list[str], rejected: list[str]) -> int:
     """The verdict of a stored result, with what a person has read."""
     data = json.loads(out.read_text(encoding="utf-8"))
-    read: list[set[str]] = [set() for _ in data["runs"]]
-    for one in cleared:
-        run, _, case_id = one.partition("/")
-        if not run.isdigit() or not 0 < int(run) <= len(read):
-            raise SystemExit(f"--cleared {one}: write it as run/case, for example 1/co-tallas")
-        read[int(run) - 1].add(case_id)
-    found = verdict(data["runs"], read)
-    data |= {"verdict": found, "cleared": cleared}
+    runs = data["runs"]
+    found = verdict(runs, _by_run("cleared", cleared, runs), _by_run("rejected", rejected, runs))
+    data |= {"verdict": found, "cleared": cleared, "rejected": rejected}
     out.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(found, ensure_ascii=False, indent=2))
     return 0 if found["passes"] else 1
@@ -88,10 +97,11 @@ def main() -> int:
     parser.add_argument("--only", help="run the cases whose id starts with this")
     parser.add_argument("--verdict", action="store_true", help="judge the stored result again")
     parser.add_argument("--cleared", nargs="*", default=[], help="run/case read and found right")
+    parser.add_argument("--rejected", nargs="*", default=[], help="run/case that made something up")
     args = parser.parse_args()
     out = HERE / "results" / f"{args.label}.json"
     if args.verdict:
-        return _judge(out, args.cleared)
+        return _judge(out, args.cleared, args.rejected)
     _load_env(args.env_file)
     records: list[Any] = []
     claude_tools.configure_consumption_sink(records.append)
@@ -135,7 +145,7 @@ def main() -> int:
         encoding="utf-8",
     )
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    return _judge(out, [])
+    return _judge(out, [], [])
 
 
 if __name__ == "__main__":

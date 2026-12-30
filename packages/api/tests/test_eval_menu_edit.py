@@ -252,9 +252,27 @@ def test_what_a_person_has_to_read() -> None:
     found = verdict(runs)
     assert not found["passes"] and found["to_read"] == ["1/co-tallas", "1/uy-precios"]
     assert verdict(runs, [{"co-tallas", "uy-precios"}])["passes"]
+    # What was read in one run is not read in another, and one left is enough not to pass.
+    assert not verdict(runs, [{"co-tallas"}])["passes"]
+    assert not verdict([*runs[:2], _run(co_tallas=words)], [{"co-tallas", "uy-precios"}])["passes"]
     # Reading does not clear a fault.
     wrong = [_run(co_tallas=words | {"invented": ["7"]}), _run(), _run()]
     assert not verdict(wrong, [{"co-tallas"}])["passes"]
+
+
+def test_what_a_person_rejects_is_invented() -> None:
+    runs = [_run(co_tallas={"to_read": ["parqueadero"]}), _run(), _run()]
+    # Also a case no rule marked, and rejected wins over cleared.
+    for run, case_id in ((0, "co-tallas"), (1, "uy-gel")):
+        rejected = [{case_id} if i == run else set() for i in range(3)]
+        found = verdict(runs, [{"co-tallas"}], rejected)
+        assert not found["passes"] and found["to_read"] == []
+        assert found["runs"][run]["invented"] == {"value": 1, "ok": False}
+        assert found["runs"][run]["ok"]["value"] == 41
+
+
+def test_the_totals_keep_the_test_set_apart() -> None:
+    assert totals(_run(co_carne={"error": "x"}))["by_set"] == {"dev": "34/34", "test": "7/8"}
 
 
 def test_the_totals() -> None:

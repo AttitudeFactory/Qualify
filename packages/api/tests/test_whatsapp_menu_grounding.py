@@ -105,6 +105,13 @@ def test_what_nobody_said_becomes_a_gap(text: str, expected: str) -> None:
         ("Hola", "Mil gracias. En un momento te atiende un asesor cerca de ti."),
         ("Hola", "Te esperamos.Gracias por escribir."),
         ("De 9 de la mañana a 6 de la tarde", "De 9 am a 6 pm."),
+        ("Llega en 5 minutos", "Tarda cerca de cinco minutos."),
+        ("Hola", "Frente a cualquier duda, escríbenos."),
+        ("Hola", "Detrás de cada prenda hay una persona."),
+        ("Hola", "Estamos cerca de vos."),
+        ("Hola", "Elige un día para tu cita."),
+        ("Hola", "Dinos una hora que te sirva."),
+        ("Hola", "Buscamos un día que te quede bien."),
     ],
 )
 def test_the_same_fact_in_other_words_is_no_gap(said: str, text: str) -> None:
@@ -122,6 +129,16 @@ def test_the_same_fact_in_other_words_is_no_gap(said: str, text: str) -> None:
         ("El mar está lindo", "Abrimos el martes.", "Abrimos el [qué días]."),
         ("Mira trapos.shop.co", "Mira trapos.shop", "Mira [enlace]"),
         ("Estamos cerca del parque", "Estamos cerca del metro.", "Estamos [dirección]."),
+        ("Hola", "Tarda cerca de cinco minutos.", "Tarda cerca de [número] minutos."),
+        ("Hola", "Estamos cerca de un parque.", "Estamos [dirección] parque."),
+        ("Hola", "Estamos al lado del parque cada mes.", "Estamos [dirección] cada mes."),
+        ("Hola", "Estamos frente a dos parques.", "Estamos [dirección] parques."),
+        (
+            "Hola",
+            "Queda listo en una hora para recoger.",
+            "Queda listo en [número] hora para recoger.",
+        ),
+        ("Hola", "Llega un día después.", "Llega [número] día después."),
         ("Damos crédito", "Paga con tarjeta de crédito.", "Paga con [dato]."),
     ],
 )

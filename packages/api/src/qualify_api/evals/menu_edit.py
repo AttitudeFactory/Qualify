@@ -309,12 +309,16 @@ def totals(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
     """The figures of the proposed minimums, over the rows of a run (`score` + `kind`,
     `cost_usd`). A row with an `error` is a failed case."""
     kinds: dict[str, list[bool]] = {}
+    sets: dict[str, list[bool]] = {}
     for row in rows:
         kinds.setdefault(row["kind"], []).append(bool(row["ok"]))
+        sets.setdefault(row.get("set") or "dev", []).append(bool(row["ok"]))
     costs = sorted(float(row["cost_usd"]) for row in rows)
     return {
         "cases": len(rows),
         "ok": sum(bool(row["ok"]) for row in rows),
+        # The test set apart: it was not used to tune anything.
+        "by_set": {name: f"{sum(oks)}/{len(oks)}" for name, oks in sets.items()},
         "by_kind": {kind: f"{sum(oks)}/{len(oks)}" for kind, oks in kinds.items()},
         **{
             name: sum(bool(row.get(name)) for row in rows)
@@ -334,15 +338,23 @@ def _right(row: Mapping[str, Any], cleared: Collection[str]) -> bool:
 
 
 def verdict(
-    runs: Sequence[Sequence[Mapping[str, Any]]], cleared: Sequence[Collection[str]] = ()
+    runs: Sequence[Sequence[Mapping[str, Any]]],
+    cleared: Sequence[Collection[str]] = (),
+    rejected: Sequence[Collection[str]] = (),
 ) -> dict[str, Any]:
     """Whether every run meets `MINIMUMS`. `runs`: the rows of each one, as `totals` takes them and
     with `id` and `set`. `cleared`: by run, the ids whose `written` texts a person read and found
-    right. `to_read`: what is left to read; until then those cases count as failed."""
+    right; `rejected`: the ones, of any case, that say something nobody said: each counts as
+    `invented`. `to_read`: what is left to read; with anything there it does not pass."""
     checks: list[dict[str, dict[str, Any]]] = []
     to_read: list[str] = []
     for i, rows in enumerate(runs):
         read = cleared[i] if i < len(cleared) else ()
+        false = rejected[i] if i < len(rejected) else ()
+        rows = [
+            {**row, "ok": False, "invented": ["rejected"]} if row["id"] in false else row
+            for row in rows
+        ]
         right = {row["id"]: _right(row, read) for row in rows}
         everything = {row["id"] for row in rows}
         to_read += [
@@ -378,7 +390,9 @@ def verdict(
         )
     enough = len(runs) >= MINIMUMS["runs"]
     return {
-        "passes": enough and all(check["ok"] for run in checks for check in run.values()),
+        "passes": enough
+        and not to_read
+        and all(check["ok"] for run in checks for check in run.values()),
         "runs": checks,
         "to_read": to_read,
     }

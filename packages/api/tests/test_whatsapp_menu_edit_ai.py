@@ -11,7 +11,12 @@ from typing import Any
 
 import pytest
 
-from qualify_api.claude_tools import Attribution, turn_input_ceiling, worst_turn_usd
+from qualify_api.claude_tools import (
+    Attribution,
+    BudgetExhausted,
+    DollarMeter,
+    turn_input_ceiling,
+)
 from qualify_api.whatsapp.menus import edit_ai, grounding, import_ai
 from qualify_api.whatsapp.menus.edit import (
     AddOption,
@@ -319,13 +324,29 @@ def test_the_request_and_the_menu_travel_as_data() -> None:
     assert tool["name"] == TOOL_NAME and tool["strict"] is True
 
 
-def test_the_budget_pays_two_worst_turns_of_the_largest_request() -> None:
-    text = edit_ai._request("<" * MAX_REQUEST_CHARS, "ñ" * (MAX_MENU_BYTES // 2))
+@pytest.mark.parametrize(
+    ("char", "sent", "retried"),
+    [
+        ("ñ", "ñ", True),
+        ('"', '\\"', False),  # the dearest: escaped in the menu's JSON and again in the request's
+    ],
+)
+def test_the_budget_pays_the_dearest_turn_and_what_is_left_the_retry(
+    char: str, sent: str, retried: bool
+) -> None:
+    text = edit_ai._request(char * MAX_REQUEST_CHARS, sent * (MAX_MENU_BYTES // 2))
     ceiling, _ = turn_input_ceiling(
         SYSTEM_PROMPT, import_ai._messages(None, None, text), [edit_ai._tool()]
     )
-    worst = worst_turn_usd("claude-sonnet-5-6", ceiling, MAX_TOKENS)
-    assert worst is not None and 2 * worst <= EDIT_BUDGET_USD, worst
+    budget = DollarMeter(EDIT_BUDGET_USD)
+    allowed, worst = budget.fit_turn("claude-sonnet-5-6", ceiling, MAX_TOKENS)
+    assert allowed == MAX_TOKENS and worst <= EDIT_BUDGET_USD
+    budget.settle_turn("claude-sonnet-5-6", worst, None)  # booked whole
+    if retried:
+        assert budget.fit_turn("claude-sonnet-5-6", ceiling, MAX_TOKENS)[0] > 0
+    else:
+        with pytest.raises(BudgetExhausted):
+            budget.fit_turn("claude-sonnet-5-6", ceiling, MAX_TOKENS)
 
 
 def test_it_cannot_save_nor_publish() -> None:

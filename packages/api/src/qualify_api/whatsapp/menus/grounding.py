@@ -89,6 +89,12 @@ _TO_HOUR_RE = re.compile(
 #: gracias» nothing: no fact of the business.
 _COUNTED_RE = re.compile(r"\s+(?:opcion|boton|paso|forma)")
 _THESE_RE = re.compile(r"\best[ao]s\s+$")
+#: «Elige un día», «una hora que te sirva»: the customer's, not a time the business takes.
+_CHOOSE_RE = re.compile(r"\b(?:elig\w+|eleg\w+|escog\w+|escoj\w+|dinos|propon\w*)\s+$")
+_TIME_RE = re.compile(r"\s+(?:dia|hora|semana|mes)\b")
+_SUITS_RE = re.compile(
+    rf"{_TIME_RE.pattern} que (?:te|le|les) (?:sirv|qued|conven|convien|gust|acomod)"
+)
 _THANKS_RE = re.compile(r"\s+(?:gracias|disculpas|perdones)\b")
 _THOUSANDS_RE = re.compile(r"^\d{1,3}(?:[.,'’]\d{3})+$")
 _ITEM_RE = re.compile(r"(?:^|\n)\s*$")  # «1. », at the start of a line
@@ -138,6 +144,10 @@ def _figures(text: str) -> Iterator[tuple[int, int, str, str]]:
             if re.match(r"[.)]\s", rest) and _ITEM_RE.search(text[:start]):
                 continue
         elif _COUNTED_RE.match(rest) or _THESE_RE.search(text[:start]):
+            continue
+        elif match["words"] in ("un", "una") and (
+            _SUITS_RE.match(rest) or (_TIME_RE.match(rest) and _CHOOSE_RE.search(text[:start]))
+        ):
             continue
         elif match["words"] == "mil" and _THANKS_RE.match(rest):
             continue
@@ -224,7 +234,11 @@ _CLAIMS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
         ADDRESS,
         re.compile(
             r"\b(?:(?:frente|al lado|diagonal|cerca|detras) (?:al?|del?)"
-            r"(?! (?:ti|tu|tus|usted|ustedes|su|sus|nosotros)\b)(?: (?:la|las|el|los))? \w+"
+            r"(?! (?:ti|tu|tus|vos|usted|ustedes|su|sus|nosotros|cualquier|cada)\b)"
+            # «cerca de cinco minutos» measures; the figure is looked at on its own
+            rf"(?! (?:(?:{_WORD}|una?|medi[oa]|y|\d+) )+"
+            r"(?:minuto|hora|dia|semana|mes|peso|dolar|bolivar))"
+            r"(?: (?:la|las|el|los))? \w+"
             r"|cuadra|esquina|centro comercial|en el centro|calle|carrera|avenida)\b"
         ),
     ),

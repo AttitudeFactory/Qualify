@@ -19,8 +19,12 @@ el menú ni la referencia (`to_read`) no cuenta como bueno hasta que alguien lee
 en `results/base.json`). Después, sin llamar al modelo ni gastar, con corrida/caso:
 
 ```bash
-just eval-menu-whatsapp-cambios --label base --verdict --cleared 1/co-tallas 3/uy-donde
+just eval-menu-whatsapp-cambios --label base --verdict --cleared 1/co-tallas --rejected 3/uy-donde
 ```
+
+`--cleared` es «leído y correcto»; `--rejected`, «dice algo que nadie dijo», de cualquier caso, y cuenta
+como dato inventado. Se escriben todos cada vez. Con un caso sin leer, el veredicto no pasa. Además hay
+que leer completa una de las corridas: una negación perdida sale como correcta.
 
 El veredicto compara las tres corridas con los mínimos propuestos y termina con error si no los cumplen.
 

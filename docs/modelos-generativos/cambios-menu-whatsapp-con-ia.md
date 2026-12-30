@@ -12,7 +12,7 @@ deshacer y guarda como siempre.
 | Modelo | `claude-sonnet-5-6`, esfuerzo `low` (el mismo de proponer el menú) |
 | Instrucciones | `wa-edit-1` (`whatsapp/menus/edit_ai.py`) |
 | Salida | 5.000 tokens como máximo; una llamada y un reintento |
-| Tope por pedido | USD 0,29: dos llamadas con el pedido y el menú más grandes |
+| Tope por pedido | USD 0,29, y nunca lo pasa: paga completa la llamada más cara posible; si esa falla, el reintento usa lo que quede: con un menú muy grande tiene menos espacio para responder o no se hace, y entonces no hay cambio |
 | Tope por día | 5 pedidos por negocio, **provisional** |
 
 ## Qué controla el código, sin depender del modelo
@@ -63,16 +63,19 @@ La puntuación es fija, sin otro modelo. Un caso pasa si:
 - el menú queda válido, y el resumen habla del cambio, no dice que se guardó ni que se quitó algo que
   sigue ahí;
 - una persona leyó los textos con palabras que no están en el pedido, el menú ni la referencia
-  (`to_read`). Mientras tanto cuenta como fallado.
+  (`to_read`). Mientras tanto cuenta como fallado, y con uno solo sin leer la medición no pasa. Lo
+  que la persona rechaza (`--rejected`) cuenta como dato inventado.
 
 Si no se podía, el motivo tiene que ser el correcto.
 
 **Qué cubre `invented`:** cifras que no están en el pedido ni en el menú, contadas por aparte del
 código del producto, y todo lo que ese código sabe quitar: cifras en palabras, horas, días, formas de
 pago, promociones, direcciones, contactos y nombres. **Qué no cubre:** lo mismo que no ve el producto
-(arriba). Por eso existe `to_read`: el informe trae los textos escritos de cada caso (`written`). Un
-hecho falso dicho solo con palabras ya usadas no lo marca ninguno de los dos: hay que leer todos los
-textos de al menos una corrida antes de encenderlo.
+(arriba). Por eso existe `to_read`: el informe trae los textos escritos de cada caso (`written`).
+
+**Una persona tiene que leer una corrida completa**, también los casos que salen bien. Un dato conocido
+que pierde su negación («no hacemos envíos» convertido en «hacemos envíos») usa solo palabras ya
+dichas, y la puntuación lo da por correcto. El programa no comprueba que esa lectura se hizo.
 
 Aparte se cuenta `withheld`: cuántos pedidos traían datos inventados que el código quitó.
 
@@ -99,7 +102,8 @@ de la aplicación nunca lleva los textos.
 | Pedidos donde el código quitó datos inventados (`withheld`) | máximo 4 |
 | Costo por pedido, promedio | máximo USD 0,03 |
 
-Tres corridas, y las tres cumplen: el modelo no responde siempre igual. El corredor hace las tres y da
+Tres corridas, y las tres cumplen: el modelo no responde siempre igual. Además, ningún caso sin leer y
+una corrida leída completa. El corredor hace las tres y da
 el veredicto (`MINIMUMS` y `verdict`, en `qualify_api/evals/menu_edit.py`).
 
 ## Costo
