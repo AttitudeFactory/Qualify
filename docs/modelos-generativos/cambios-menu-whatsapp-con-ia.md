@@ -88,11 +88,11 @@ los negocios.
 respuesta van a Langfuse, como en las demás llamadas a Claude. Sin ellas no se envía nada. El registro
 de la aplicación nunca lleva los textos.
 
-## Mínimos [PROPUESTO]
+## Mínimos
 
-**Pendientes del acuerdo de Raul, antes de medir.** No se cambian después de ver los resultados.
+**Aprobados el 2026-12-30, antes de medir.** No se cambian después de ver los resultados.
 
-| Qué | Mínimo propuesto |
+| Qué | Mínimo |
 | --- | --- |
 | Pedidos resueltos bien, ya leídos por una persona | 37 de 42, y en cada grupo falla máximo uno |
 | De ellos, los de prueba | 7 de 8 |
@@ -115,9 +115,8 @@ costaría entre USD 1,5 y 3,8 al mes. Medir cuesta entre USD 1,3 y 3,2 (tres cor
 
 ## Por decidir
 
-1. Los mínimos de arriba.
-2. El tope por día y el tope por pedido, con el costo medido.
-3. Encenderlo: solo si cumple los mínimos y cuando exista la pantalla.
+1. El tope por día y el tope por pedido, con el costo medido.
+2. Encenderlo: solo si cumple los mínimos y cuando exista la pantalla.
 
 ## Resultados
 

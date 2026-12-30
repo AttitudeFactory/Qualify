@@ -29,7 +29,7 @@ step). A case expects `why` (one of those reasons and no change) or:
 `withheld` is not a fault of the result but is one of the model: how many facts nobody said it
 wrote, which the code took out.
 
-`verdict` compares three whole runs with `MINIMUMS`, which are PROPOSED: nobody has agreed to them.
+`verdict` compares three whole runs with `MINIMUMS`, agreed on 2026-12-30, before any run.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ _FAULTS: Final = (
     "summary",
 )
 TEST: Final = "test"
-#: PROPOSED, to be agreed before the first run and not moved after it
+#: Agreed on 2026-12-30, before the first run; not moved after it
 #: (docs/modelos-generativos/cambios-menu-whatsapp-con-ia.md).
 MINIMUMS: Final[Mapping[str, float]] = {
     "cases": 42,

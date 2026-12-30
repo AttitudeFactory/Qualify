@@ -26,9 +26,9 @@ just eval-menu-whatsapp-cambios --label base --verdict --cleared 1/co-tallas --r
 como dato inventado. Se escriben todos cada vez. Con un caso sin leer, el veredicto no pasa. Además hay
 que leer completa una de las corridas: una negación perdida sale como correcta.
 
-El veredicto compara las tres corridas con los mínimos propuestos y termina con error si no los cumplen.
+El veredicto compara las tres corridas con los mínimos y termina con error si no los cumplen.
 
 Gasta dinero real: se estiman USD 0,42–1,05 por corrida (42 llamadas) y USD 1,3–3,2 las tres. Antes de cada caso para si
 lo gastado más el presupuesto de un pedido (USD 0,29) pasa el tope, y termina con error.
-**No medido todavía.** Resultados en `results/`; método, mínimos propuestos y análisis en
+**No medido todavía.** Resultados en `results/`; método, mínimos y análisis en
 `docs/modelos-generativos/cambios-menu-whatsapp-con-ia.md`.
