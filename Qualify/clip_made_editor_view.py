@@ -313,9 +313,7 @@ def editor_page() -> rx.Component:
                 rx.cond(
                     S.closed != "",
                     _closed(),
-                    rx.cond(
-                        S.ready, _editor(), skeleton_rows(1, height="18rem", radius=T.RADIUS_CARD)
-                    ),
+                    rx.cond(S.ready, _editor(), skeleton_rows(4)),
                 ),
             ),
         ),
