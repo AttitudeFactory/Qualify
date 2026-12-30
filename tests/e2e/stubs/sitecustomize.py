@@ -57,6 +57,16 @@ if os.environ.get("QUALIFY_E2E_FAKE_PROPOSE_MENU"):  # m-25414545: see `propose_
 
         traceback.print_exc()
 
+if os.environ.get("QUALIFY_E2E_FAKE_TONE"):  # m-25446178: see `tone_proposal_fake`
+    try:
+        import tone_proposal_fake
+
+        tone_proposal_fake.install()
+    except Exception:  # noqa: BLE001 — said, but it must never stop the interpreter
+        import traceback
+
+        traceback.print_exc()
+
 if os.environ.get("QUALIFY_E2E_FAKE_EDIT_MENU"):  # m-25434965: see `edit_menu_fake`
     try:
         import edit_menu_fake
