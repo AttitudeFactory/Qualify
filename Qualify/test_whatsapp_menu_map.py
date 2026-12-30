@@ -3,18 +3,41 @@ changed by the list's own handlers, and every id that arrives is looked up in it
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Callable
+from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from qualify_api.whatsapp.menus import MemoryMenuRepository
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import whatsapp_menu_map_state as map_module
+from . import whatsapp_menu_provider as provider
 from .menu_map_vm import LINE_NOTHING_LIVE, MENU_MAP_SWITCH
 from .test_whatsapp_menu_guided import MENU_ID, V1, V2, _detail, _state, _version
-from .whatsapp_menu_map_state import MAP_FAILED, ORIGIN_GUIDED, ORIGIN_LIST
+from .whatsapp_menu_map_state import (
+    MAP_FAILED,
+    ORDER_FAILED,
+    ORIGIN_GUIDED,
+    ORIGIN_LIST,
+    TIDIED,
+    UNTIDIED,
+    UNTIDY_FAILED,
+    UNTIDY_GONE,
+)
 from .whatsapp_menu_state import WhatsAppMenuState
-from .whatsapp_menu_vm import EMPTY_MENU, KIND_TEXT
+from .whatsapp_menu_vm import (
+    EMPTY_MENU,
+    KIND_TEXT,
+    UNDO_LABEL,
+    UNDONE,
+    UNDONE_ON_MAP,
+)
+from .whatsapp_state import WhatsAppState
 
 STEP_4 = {"flujo": "menu", "paso": "4", "objeto": MENU_ID}
 MAP = {"flujo": "mapa", "paso": "1", "objeto": MENU_ID}
@@ -35,6 +58,27 @@ def state(address: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> WhatsAppM
     state._scope = {**state._scope, "tenant_id": "t-1"}
     state.advanced_open = True
     return state
+
+
+@pytest.fixture
+def visit(state: WhatsAppMenuState, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """The page's own `enter_history`, with what was on screen when the visit began."""
+
+    async def get_state(self: WhatsAppState, cls: type) -> object:
+        if cls is WhatsAppMenuState:
+            return state
+        return SimpleNamespace(session_tenant_id="t-1", follow_address=lambda *_: None)
+
+    monkeypatch.setattr(WhatsAppState, "get_state", get_state)
+    page = WhatsAppState()
+    page.history_ack, page.active_tab = "doc:1", "menu"
+
+    def enter(opening: int | str = "", document: str = "doc") -> None:
+        lease = {"visit": f"{document}:2", "href": "", "opening": str(opening)}
+        asyncio.run(WhatsAppState.enter_history.fn(page, lease))  # type: ignore[attr-defined]
+        assert not state.flow_ready
+
+    return enter
 
 
 def _go(address: dict[str, Any], params: dict[str, Any]) -> None:
@@ -168,7 +212,7 @@ def test_back_goes_from_the_editor_to_the_map_and_to_step_4(
 
 
 def test_back_to_the_list_keeps_the_unsaved_change(
-    state: WhatsAppMenuState, address: dict[str, Any]
+    state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None]
 ) -> None:
     origin = {**STEP_4, "paso": "2"}
     _go(address, origin)
@@ -177,13 +221,192 @@ def test_back_to_the_list_keeps_the_unsaved_change(
     state.map_edit(_ids(state)[1])
     state.set_node_field("body", "Sin guardar")
     _go(address, origin)
-    state.flow_ready = False
+    visit(state.flow_move)
     state.restore_flow()
     assert state.advanced_open and not state.map_open
     assert state.dirty and state.nodes[1].body == "Sin guardar"
     state.open_map(ORIGIN_LIST)
     state.restore_flow()  # the second one of the same «atrás», late
     assert state.map_shown
+
+
+@pytest.mark.parametrize("origin", [ORIGIN_LIST, ORIGIN_GUIDED])
+def test_a_late_pass_of_an_atras_does_not_close_the_map_just_opened(
+    state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None], origin: str
+) -> None:
+    _go(address, STEP_4)
+    state.open_map(origin)
+    left = state.flow_move
+    visit(left)
+    state.restore_flow()  # the «atrás», its first pass
+    assert not state.map_open
+    state.open_map(origin)
+    for opening in (left, ""):  # its late pass began with the map it left, or none, on screen
+        visit(opening)
+        state.restore_flow()
+        assert state.map_shown and state.flow_ready  # ready: its address gets written
+    # A real «atrás» right after: nothing told the server that the map's address was reached.
+    # The page's own load may restore first; the visit still closes it.
+    state.flow_ready = False
+    state.restore_flow()
+    visit(state.flow_move)
+    state.restore_flow()
+    assert not state.map_open
+
+
+@pytest.mark.parametrize("landed", [True, False])
+def test_the_map_opened_again_right_after_the_list_stays(
+    state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None], landed: bool
+) -> None:
+    _go(address, STEP_4)
+    state.open_map(ORIGIN_LIST)
+    _go(address, MAP)
+    left = state.flow_move
+    state.leave_map(True)  # «Lista»: its script goes back in the history
+    if landed:
+        _go(address, STEP_4)
+    state.open_map(ORIGIN_LIST)  # «Mapa», before any pass of that «atrás»
+    _go(address, STEP_4)
+    for opening in ("", left):
+        visit(opening)
+        state.restore_flow()
+        assert state.map_shown and state.flow_ready
+    _go(address, MAP)
+    state.leave_map(True)  # and «Lista» still leaves it
+    _go(address, STEP_4)
+    visit()
+    state.restore_flow()
+    assert not state.map_open and state.advanced_open
+
+
+@pytest.mark.parametrize("params", [{}, {**STEP_4, "paso": "1"}, {"flujo": "formulario"}])
+def test_another_address_is_not_a_late_pass(
+    state: WhatsAppMenuState, address: dict[str, Any], params: dict[str, Any]
+) -> None:
+    _go(address, STEP_4)
+    state.open_map(ORIGIN_LIST)
+    state._map_remembered = False
+    _go(address, params)
+    state.flow_ready = False
+    state.restore_flow()
+    assert state.map_open == (params.get("flujo") == "formulario")  # it waits behind the form
+    assert not (state.map_open and state.flow_ready)
+
+
+def test_a_reload_at_the_address_before_the_map_closes_it(
+    state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None]
+) -> None:
+    _go(address, STEP_4)
+    state.open_map(ORIGIN_LIST)
+    visit(document="other")
+    state.restore_flow()
+    assert not state.map_open
+
+
+Move = Callable[[WhatsAppMenuState], Any]
+ADVANCED: Move = lambda s: s.set_advanced(True)  # noqa: E731
+NEXT: Move = lambda s: s.guided_next()  # noqa: E731
+BACK: Move = lambda s: s.guided_back()  # noqa: E731
+LINK: Move = lambda s: s.guided_go(1)  # noqa: E731
+
+
+def _at(state: WhatsAppMenuState) -> tuple[int, bool, bool]:
+    return state.guided_step, state.advanced_open, state.map_shown
+
+
+@pytest.mark.parametrize("lowered", [True, False])
+@pytest.mark.parametrize(
+    ("landing", "moves"),
+    [
+        ("4", [ADVANCED]),
+        ("4", [ADVANCED, lambda s: s.set_advanced(False)]),
+        ("4", [BACK]),
+        ("4", [LINK]),
+        ("2", [NEXT]),
+        ("2", [NEXT, NEXT, ADVANCED]),
+        ("", [NEXT]),
+        ("", [ADVANCED]),
+    ],
+)
+def test_a_late_pass_does_not_undo_what_a_button_did(
+    state: WhatsAppMenuState,
+    address: dict[str, Any],
+    visit: Callable[..., None],
+    landing: str,
+    moves: list[Move],
+    lowered: bool,
+) -> None:
+    lands = {**STEP_4, "paso": landing} if landing else {}
+    state.advanced_open = False
+    _go(address, lands)
+    left = state.flow_move
+    visit(left)
+    state.restore_flow()  # the «atrás», its first pass
+    state.set_guided_greeting("Sin guardar")
+    for count, move in enumerate(moves):
+        if count:  # the address follows the buttons, the late pass does not
+            _go(address, {**STEP_4, "paso": str(state.guided_step)})
+        move(state)
+    there, ready = _at(state), state.flow_ready
+    _go(address, lands)
+    for opening in (left, ""):
+        if lowered:
+            visit(opening)
+        state.restore_flow()
+        assert (_at(state), state.flow_ready) == (there, ready)
+    assert state.dirty and state.guided.greeting == "Sin guardar"
+    # A real «atrás» right after, to where the buttons were pressed.
+    if state.guided_step != 1 and landing == "2":
+        visit(state.flow_move)
+        state.restore_flow()
+        assert _at(state) == (2, False, False)
+
+
+def test_advanced_opened_before_the_map_has_gone_back_stays(
+    state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None]
+) -> None:
+    state.advanced_open = False
+    _go(address, STEP_4)
+    state.guided_step = 4
+    state.open_map(ORIGIN_GUIDED)
+    _go(address, MAP)
+    left = state.flow_move
+    state.leave_map()  # «Listo, ir a publicar»: its «atrás» has not landed yet
+    state.set_advanced(True)
+    _go(address, STEP_4)
+    for opening in ("", left):
+        visit(opening)
+        state.restore_flow()
+        assert _at(state) == (4, True, False) and state.flow_ready
+
+
+@pytest.mark.parametrize("how", ["reload", "forward", "page", "menu", "number"])
+def test_what_a_button_did_does_not_outlive_it(
+    state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None], how: str
+) -> None:
+    state.advanced_open, state.guided_step = False, 4
+    _go(address, STEP_4)
+    state.set_advanced(True)
+    if how == "forward":
+        _go(address, MAP)
+        visit()
+        state.restore_flow()
+        assert state.map_shown
+        _go(address, STEP_4)
+    elif how == "page":
+        state._leave_page()
+    elif how == "number":
+        state._reset_number_scoped()
+    elif how == "menu":
+        state.menu = replace(state.menu, menu_id=str(uuid4()))
+        state._load_definition(None)
+    visit(document="other" if how == "reload" else "doc")
+    event = state.restore_flow()
+    if how == "menu":
+        assert event is not None and "open_menu" in str(event)
+    elif how != "number":
+        assert _at(state) == (4, False, False)
+    assert not state._just_moved
 
 
 def test_the_last_view_of_the_steps_is_remembered(
@@ -301,3 +524,287 @@ def test_without_a_menu_there_is_no_map(state: WhatsAppMenuState) -> None:
     state.menu = EMPTY_MENU
     assert state.open_map(ORIGIN_LIST) is None and not state.map_open
     assert state.open_map(str(uuid4())) is None
+
+
+# -- where each step was put (m-25434838) ------------------------------------------------
+
+
+@pytest.fixture
+def store(state: WhatsAppMenuState, monkeypatch: pytest.MonkeyPatch) -> MemoryMenuRepository:
+    """The open menu, in a repository of its own, and a session to write it with."""
+    repo, tenant, phone = MemoryMenuRepository(), uuid4(), uuid4()
+    menu = repo.create_menu(tenant_id=tenant, phone_number_row_id=phone, name="Menú", brand_id=None)
+    state.menu = replace(state.menu, menu_id=str(menu.id))
+    state._scope = {"tenant_id": str(tenant), "phone_row_id": str(phone)}
+
+    async def session(self: WhatsAppMenuState) -> tuple[str, UUID, str]:
+        return str(tenant), tenant, "duena@example.com"
+
+    monkeypatch.setattr(WhatsAppMenuState, "_session", session)
+    monkeypatch.setattr(provider, "default_repository", lambda: repo)
+    repo.stored = lambda: repo.step_positions(tenant_id=tenant, menu_id=menu.id)
+    state.open_map(ORIGIN_LIST)
+    return repo
+
+
+def _move(state: WhatsAppMenuState, moves: Any, turn: Any = 1, menu: str | None = None) -> Any:
+    menu = state.menu.menu_id if menu is None else menu
+    return asyncio.run(WhatsAppMenuState.map_move.fn(state, moves, turn, menu))
+
+
+def _tidy(state: WhatsAppMenuState, turn: Any = 1, menu: str | None = None) -> Any:
+    menu = state.menu.menu_id if menu is None else menu
+    return asyncio.run(WhatsAppMenuState.map_tidy.fn(state, turn, menu))
+
+
+def _untidy(state: WhatsAppMenuState, serial: int) -> Any:
+    return asyncio.run(WhatsAppMenuState.map_untidy.fn(state, serial))
+
+
+def test_moving_steps_never_touches_the_menu(
+    state: WhatsAppMenuState, store: MemoryMenuRepository
+) -> None:
+    before = state._form(), list(state.versions), state.menu, dict(state._valid_payload)
+    drawn, texts = state.map_picture, state.map_texts
+    first, second, *_ = _ids(state)
+    assert _move(state, {first: [300, 60], second: [600, 90], "ya-no-existe": [1, 1]}) is None
+    assert store.stored() == {first: (300, 60), second: (600, 90)}  # one send, both steps
+    assert state.map_moves == {
+        "at": {first: [300, 60], second: [600, 90]},
+        "answered": 1,
+        "menu": state.menu.menu_id,
+    }
+    _move(state, {first: [320, 60]}, 2)
+    assert store.stored() == {first: (320, 60), second: (600, 90)}
+    assert _tidy(state) is not None and UNTIDIED in str(_untidy(state, 1))
+    assert (state._form(), list(state.versions), state.menu, dict(state._valid_payload)) == before
+    assert not state.dirty and not state.can_undo
+    assert (state.map_picture, state.map_texts) == (drawn, texts)  # the layout did not run again
+
+
+@pytest.mark.parametrize(
+    "moves",
+    [
+        {"first": [1.5, 2]},
+        {"first": [True, 2]},
+        {"first": [1]},
+        {"first": [200_000, 1]},
+        ["a"],
+        None,
+    ],
+)
+def test_a_refused_move_goes_back_and_says_so(
+    state: WhatsAppMenuState, store: MemoryMenuRepository, moves: Any
+) -> None:
+    first = _ids(state)[0]
+    _move(state, {first: [300, 60]})
+    sent = {first: moves["first"]} if isinstance(moves, dict) else moves
+    assert ORDER_FAILED in str(_move(state, sent, 2))
+    assert state.map_moves["at"] == {first: [300, 60]} and state.map_moves["answered"] == 2
+    assert store.stored() == {first: (300, 60)}
+
+
+def test_a_move_is_refused_for_another_menu_with_the_switch_off_or_without_a_database(
+    state: WhatsAppMenuState, store: MemoryMenuRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _ids(state)[0]
+    move = {first: [300, 60]}
+    assert ORDER_FAILED in str(_move(state, move, 1, str(uuid4())))
+    monkeypatch.setenv(MENU_MAP_SWITCH, "off")
+    assert ORDER_FAILED in str(_move(state, move, 2))
+    assert ORDER_FAILED in str(_tidy(state, 3)) and state.map_moves["answered"] == 3
+    monkeypatch.setenv(MENU_MAP_SWITCH, "view")
+
+    def broken(**_: Any) -> None:
+        raise SQLAlchemyError("down")
+
+    monkeypatch.setattr(store, "save_step_positions", broken)
+    assert ORDER_FAILED in str(_move(state, move, 4))
+    assert store.stored() == {} and state.map_moves["at"] == {}
+    assert state.map_moves["answered"] == 4
+    state._scope = {**state._scope, "phone_row_id": str(uuid4())}  # not this number's menu
+    assert ORDER_FAILED in str(_move(state, move, 5))
+
+
+def test_a_session_that_was_lost_answers_the_move_and_says_it_was_not_stored(
+    state: WhatsAppMenuState, store: MemoryMenuRepository
+) -> None:
+    first, menu = _ids(state)[0], state.menu.menu_id
+    _move(state, {first: [300, 60]})
+    state._reset_number_scoped()
+    state.menu, state.map_open = EMPTY_MENU, False
+    assert ORDER_FAILED in str(_move(state, {first: [500, 60]}, 2, menu))
+    # The number is what makes the browser forget the move.
+    assert state.map_moves == {"at": {}, "answered": 2, "menu": ""}
+    assert ORDER_FAILED in str(_tidy(state, 3)) and state.map_moves["answered"] == 3
+    state._map_tidied = (1, menu, {first: (1, 1)})
+    said = str(_untidy(state, 1))  # no menu to write to: nothing to try again
+    assert UNTIDY_GONE in said and UNDO_LABEL not in said
+    assert store.stored() == {first: (300, 60)}
+
+
+def test_a_move_is_stored_when_the_map_was_closed_behind_it(
+    state: WhatsAppMenuState, store: MemoryMenuRepository
+) -> None:
+    first = _ids(state)[0]
+    state.leave_map(True)
+    assert _move(state, {first: [300, 60]}) is None and store.stored() == {first: (300, 60)}
+
+
+def test_only_a_stored_move_is_counted(
+    state: WhatsAppMenuState, store: MemoryMenuRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(WhatsAppMenuState, "_log_map", lambda _s, event, _d="": seen.append(event))
+    assert _move(state, {"ya-no-existe": [1, 1]}) is None  # removed meanwhile: not a failure
+    assert seen == []
+    _move(state, {_ids(state)[0]: [300, 60]}, 2)
+    assert seen == ["map_step_moved"]
+
+
+def test_order_automatically_and_its_undo(
+    state: WhatsAppMenuState, store: MemoryMenuRepository
+) -> None:
+    first, second, *_ = _ids(state)
+    _move(state, {first: [300, 60], second: [600, 90]})
+    toast = str(_tidy(state))
+    assert TIDIED in toast and UNDO_LABEL in toast
+    assert store.stored() == {} and state.map_moves["at"] == {}
+    assert state.map_moves["answered"] == 1
+    _move(state, {first: [900, 60]}, 2)
+    assert _untidy(state, 7) is None and store.stored() == {first: (900, 60)}  # an old toast
+    _untidy(state, 1)
+    assert store.stored() == {first: (900, 60), second: (600, 90)}  # moved since: it stays
+    assert state.map_moves["at"] == {first: [900, 60], second: [600, 90]}
+    _tidy(state)
+    assert _untidy(state, 1) is None and store.stored() == {}
+    _tidy(state)
+    assert UNDO_LABEL not in str(_tidy(state))  # nothing was forgotten
+
+
+def test_undo_shows_the_place_another_tab_chose_meanwhile(
+    state: WhatsAppMenuState, store: MemoryMenuRepository
+) -> None:
+    first, second, *_ = _ids(state)
+    _move(state, {first: [300, 60], second: [600, 90]})
+    _tidy(state, 2)
+    tenant, _scope, menu = asyncio.run(state._map_store())
+    store.save_step_positions(
+        tenant_id=tenant, menu_id=menu, positions={first: (900, 60)}, step_ids={first}
+    )
+    assert _untidy(state, 1) is None
+    assert store.stored() == {first: (900, 60), second: (600, 90)}
+    assert state.map_moves["at"] == {first: [900, 60], second: [600, 90]}
+
+
+def test_tidying_another_menu_than_the_one_on_screen_is_refused(
+    state: WhatsAppMenuState, store: MemoryMenuRepository
+) -> None:
+    first = _ids(state)[0]
+    _move(state, {first: [300, 60]})
+    assert ORDER_FAILED in str(_tidy(state, 2, str(uuid4())))
+    assert store.stored() == {first: (300, 60)} and state.map_moves["answered"] == 2
+
+
+def test_a_failed_untidy_can_be_tried_again(
+    state: WhatsAppMenuState, store: MemoryMenuRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _ids(state)[0]
+    _move(state, {first: [300, 60]})
+    _tidy(state, 2)
+
+    def broken(**_: Any) -> None:
+        raise SQLAlchemyError("down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "restore_step_positions", broken)
+        said = str(_untidy(state, 1))
+    assert UNTIDY_FAILED in said and UNDO_LABEL in said and "map_untidy" in said
+    assert UNTIDIED in str(_untidy(state, 1))
+    assert store.stored() == {first: (300, 60)}
+
+
+def test_a_toast_from_before_a_reset_restores_nothing(
+    state: WhatsAppMenuState, store: MemoryMenuRepository
+) -> None:
+    first, menu, scope = _ids(state)[0], state.menu, state._scope
+    nodes = list(state.nodes)
+    _move(state, {first: [300, 60]})
+    _tidy(state, 2)
+    state._reset_number_scoped()
+    state.menu, state._scope, state.nodes, state.map_open = menu, scope, nodes, True
+    _move(state, {first: [500, 60]}, 3)
+    _tidy(state, 4)
+    assert _untidy(state, 1) is None and store.stored() == {}
+    assert UNTIDIED in str(_untidy(state, 2)) and store.stored() == {first: (500, 60)}
+
+
+def test_undoing_the_menu_warns_about_the_map_only_with_moved_steps(
+    state: WhatsAppMenuState, store: MemoryMenuRepository
+) -> None:
+    def undone() -> str:
+        state.remove_node(1)
+        return str(state.undo_change(0))
+
+    assert UNDONE in undone()
+    _move(state, {_ids(state)[0]: [300, 60]})
+    assert UNDONE_ON_MAP in undone()
+    state.leave_map(True)
+    assert UNDONE in undone()
+
+
+def test_a_menu_read_before_a_move_does_not_take_it_back(
+    state: WhatsAppMenuState, store: MemoryMenuRepository
+) -> None:
+    first = _ids(state)[0]
+    old = replace(_detail([_version(V1, 1)]), summary=state.menu, positions={first: (1, 1)})
+    _move(state, {first: [300, 60]})
+    state._show_detail(replace(old, read_at=state._map_written - 1), load_form=True)
+    assert state._map_places == {first: (300, 60)}
+    state._show_detail(replace(old, read_at=state._map_written + 1), load_form=True)
+    assert state._map_places == {first: (1, 1)}
+    another = replace(state.menu, menu_id=str(uuid4()))
+    state._show_detail(replace(old, summary=another, positions={}), load_form=True)
+    assert state._map_places == {}
+
+
+def test_undo_with_another_menu_open_gives_the_places_back_to_their_menu(
+    state: WhatsAppMenuState, store: MemoryMenuRepository
+) -> None:
+    first = _ids(state)[0]
+    _move(state, {first: [300, 60]})
+    _tidy(state)
+    state.menu = replace(state.menu, menu_id=str(uuid4()))
+    state._map_places = {}
+    state._send_places()
+    _untidy(state, 1)
+    assert store.stored() == {first: (300, 60)} and state.map_moves["at"] == {}
+
+
+def test_the_places_come_with_the_menu_and_without_them_it_still_opens(
+    state: WhatsAppMenuState, store: MemoryMenuRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _ids(state)[0]
+    _move(state, {first: [300, 60]})
+    tenant, scope, menu = asyncio.run(state._map_store())
+    assert provider.menu_detail(tenant, scope, menu).positions == {first: (300, 60)}
+    detail = provider.menu_detail(tenant, scope, menu)
+    detail = replace(_detail([_version(V1, 1)]), positions=detail.positions, read_at=detail.read_at)
+    state._map_places = {}
+    state._show_detail(detail, load_form=False)  # a save: what is on screen is newer
+    assert state._map_places == {}
+    state._show_detail(detail, load_form=True)
+    state.advanced_open = True
+    state.open_map(ORIGIN_LIST)
+    assert state.map_moves["at"] == {first: [300, 60]}
+    state._reset_number_scoped()
+    assert state._map_places == {} and state.map_moves == {}
+
+    def broken(**_: Any) -> None:
+        raise SQLAlchemyError("down")
+
+    monkeypatch.setattr(store, "step_positions", broken)
+    assert provider.menu_detail(tenant, scope, menu).positions == {}
+    monkeypatch.setenv(MENU_MAP_SWITCH, "off")
+    monkeypatch.setattr(store, "step_positions", lambda **_: pytest.fail("read with it off"))
+    assert provider.menu_detail(tenant, scope, menu).positions == {}

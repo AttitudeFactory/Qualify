@@ -15,6 +15,9 @@
 """
 
 from qualify_api.whatsapp.menus.repository import (
+    MAX_STEP_COORDINATE,
+    MAX_STEP_POSITIONS,
+    InvalidStepPositions,
     MemoryMenuRepository,
     MenuIsAnswering,
     MenuLoader,
@@ -26,12 +29,16 @@ from qualify_api.whatsapp.menus.repository import (
     MenuVersionNotFound,
     MenuVersionRecord,
     PostgresMenuRepository,
+    StepPositions,
     coerce_definition,
     load_menu_version,
     load_published_menu_for_phone,
 )
 
 __all__ = [
+    "MAX_STEP_COORDINATE",
+    "MAX_STEP_POSITIONS",
+    "InvalidStepPositions",
     "MemoryMenuRepository",
     "MenuIsAnswering",
     "MenuLoader",
@@ -43,6 +50,7 @@ __all__ = [
     "MenuVersionNotFound",
     "MenuVersionRecord",
     "PostgresMenuRepository",
+    "StepPositions",
     "coerce_definition",
     "load_menu_version",
     "load_published_menu_for_phone",

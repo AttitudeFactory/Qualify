@@ -19,7 +19,8 @@ from .whatsapp_menu_state import WhatsAppMenuState as S
 
 MAP_TITLE = "El mapa de tu menú"
 MAP_HELP = (
-    "Mira cómo avanza la conversación con tu cliente. Elige un paso y toca «Editar» para cambiarlo."
+    "Elige un paso y toca «Editar» para cambiarlo."
+    " Arrástralo o usa Mayús y las flechas para acomodar el mapa: tu menú no cambia."
 )
 ONE_STEP = "Agrega otro paso para ver el recorrido."
 OPEN_AS_MAP = "Ver mi menú como mapa"
@@ -133,9 +134,12 @@ def menu_map() -> rx.Component:
                 patch=S.map_patch,
                 selected=S.map_selected,
                 editing=S.map_editing,
+                moves=S.map_moves,
                 on_select=S.map_select,
                 on_edit=S.map_edit,
                 on_entry=S.map_entry,
+                on_move=S.map_move,
+                on_tidy=S.map_tidy,
                 on_fail=S.map_failed,
                 on_ready=S.map_ready,
                 on_narrow=S.map_too_narrow,

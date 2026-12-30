@@ -506,6 +506,7 @@ def test_history_back_to_menu_root_does_not_reinsert_the_flow(
     state = _state(monkeypatch)
     state.guided_go(3)
     monkeypatch.setattr(WhatsAppMenuState, "_flow_params", lambda self: {})
+    state._visit_began(str(state.flow_move), False)  # the «atrás» left that step
     state.restore_flow()
     assert state.guided_step == 1
     assert not state.flow_ready

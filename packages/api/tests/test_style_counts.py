@@ -17,6 +17,7 @@ from qualify_api.creative.image_pipeline.style_check import (
     promises,
     proof,
 )
+from qualify_api.creative.image_pipeline.style_layer import StyleLayerResult
 
 from .test_style_layer import PRODUCT, _hero, _request, _response, _run
 from .test_style_lost_sentences import _all
@@ -195,7 +196,7 @@ def test_the_piece_never_prints_the_count_and_still_prints_the_owners_line(
         sector="comida",
     )
 
-    def written(description: str) -> str:
+    def result_of(description: str) -> StyleLayerResult:
         piece = _hero(
             product__title={"linea_1": name, "linea_2": ""},
             product__description=f"{description}.",
@@ -203,11 +204,18 @@ def test_the_piece_never_prints_the_count_and_still_prints_the_owners_line(
             ticker=[],
         )
         answer = _response(piece)
-        result, _ = _run(request, answer, answer, labels=_all("cliente"))
-        return (result.written or {}).get("product.description", "")
+        return _run(request, answer, answer, labels=_all("cliente"))[0]
+
+    def written(description: str) -> str:
+        return (result_of(description).written or {}).get("product.description", "")
 
     assert tokens(said) != tokens(written(said).rstrip("."))
-    if own != "Hasta dos carnes":  # a deadline word: this line was not printed before either
+    if own.startswith("Evita mencionar"):  # m-25436060: an order about the text, not printed
+        result = result_of(own)
+        # only that line is left out, and for what it says: the rest of the piece is written
+        assert result.fallback_reason is None and result.dropped == ("product.description",)
+        assert result.why_dropped == {"product.description": "«dos» is not in the data"}
+    elif own != "Hasta dos carnes":  # a deadline word: this line was not printed before either
         assert tokens(written(own).rstrip(".")) == tokens(own)
 
 

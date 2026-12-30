@@ -30,7 +30,8 @@ _LEASE_SCRIPT = """(() => {
  window.__qRouteSequence = (window.__qRouteSequence || 0) + 1;
  node.dataset.historyLease = window.__qRouteDocument + ':' + window.__qRouteSequence;
  window.__qFlowRouteNode = null;
- return {visit: node.dataset.historyLease, href: window.location.href};
+ const opening = document.querySelector('main.q-panel .q-flow-sync')?.dataset.opening || '';
+ return {visit: node.dataset.historyLease, href: window.location.href, opening};
 })()""".replace("DOCUMENT", DOCUMENT_JS)
 
 
@@ -42,6 +43,12 @@ def history_ack_value(lease: dict) -> str:
 def visit_document(lease: dict | None) -> str:
     """The page load a visit belongs to (`DOCUMENT_JS`), "" when it does not say."""
     return history_ack_value(lease or {}).rpartition(":")[0]
+
+
+def visit_opening(lease: dict | None) -> str:
+    """The `opening` of the flow on screen when the visit began (what an «atrás» leaves)."""
+    value = lease.get("opening", "") if isinstance(lease, dict) else ""
+    return value if isinstance(value, str) else ""
 
 
 def route_history_ready(path: str, lease: dict) -> rx.event.EventSpec:
