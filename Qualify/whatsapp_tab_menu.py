@@ -4339,7 +4339,9 @@ def back_from_map() -> rx.Component:
     """In the same header, while the map is on screen: where it was opened from."""
     return rx.cond(
         S.back_is_preview,
-        back_link("Vista previa", on_click=S.back_to_preview),
+        back_link(
+            "Vista previa", on_click=S.back_to_preview, aria_label="Volver a la vista previa"
+        ),
         back_link(
             rx.cond(S.map_origin == ORIGIN_GUIDED, "Paso 4", "Pasos"), on_click=S.leave_map(False)
         ),

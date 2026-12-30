@@ -129,6 +129,7 @@
 .qm-far-name{min-height:0;overflow:hidden;overflow-wrap:break-word;font-size:max(20px,calc(12.1px/var(--q-map-z)));font-weight:600;line-height:1.18}
 .qm-far-name svg{display:inline-block;width:1em;height:1em;vertical-align:-.12em;color:var(--gray-11)}
 .qm-mark{position:absolute;right:calc(-10px/var(--q-map-z));top:calc(-12px/var(--q-map-z));display:grid;padding:calc(3px/var(--q-map-z));border:calc(1px/var(--q-map-z)) solid;border-radius:50%;background:var(--amber-3);color:var(--amber-ink)}
+.qm-simple:has(.is-here) .qm-mark{top:calc(-20px/var(--q-map-z))} /* off the mark, which is wider */
 .qm-mark.error{background:var(--tomato-3);color:var(--q-map-error-ink)}
 .qm-mark svg{width:calc(13px/var(--q-map-z));height:calc(13px/var(--q-map-z))}
 [data-far=simple] .qm-simple{display:flex}
@@ -144,8 +145,8 @@
 .qm-group:focus-visible{outline:2px solid var(--gray-12);outline-offset:-4px}
 .qm-group b,.qm-group span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qm-group b{font-weight:600}
-.qm-group strong{font-weight:600;color:var(--gray-12)}
-.qm-group strong svg{width:12px;height:12px;vertical-align:-1px}
+.qm-group strong{font-weight:600;white-space:nowrap;color:var(--gray-12)}
+.qm-group strong svg{display:inline-block;width:12px;height:12px;vertical-align:-1px}
 .qm-group span{font-size:12px;color:var(--gray-11)}
 @container (min-height:46px){.qm-group span{white-space:normal}}
 
