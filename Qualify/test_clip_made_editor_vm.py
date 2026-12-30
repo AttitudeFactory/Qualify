@@ -641,3 +641,66 @@ def test_beside_a_join_the_avatar_rule_is_the_servers(
 
 def test_the_whole_recipe_of_these_tests_has_nothing_over_its_avatar() -> None:
     assert "avatar_block_effect" not in vm.problems(_full(), TENANT)
+
+
+@pytest.mark.parametrize(("second_end", "shown"), [(8, (4.7, 6.7)), (6, (4.7, 6))])
+def test_a_text_nobody_touched_is_not_shifted_by_another_blocks_trim(
+    second_end: float, shown: tuple[float, float]
+) -> None:
+    clip = vm.load(
+        _brief(
+            (
+                SourceSegment(key=OWN, start_s=0, end_s=5),
+                SourceSegment(key=OWN, start_s=5, end_s=10),
+            ),
+            text_layers=(VideoTextLayer(text="Ya", start_s=4.7, end_s=6.7),),
+        )
+    )
+
+    trimmed = vm.trim_block(clip, "block-2", 5, second_end).clip
+
+    assert _seconds(trimmed, "text-1") == shown
+
+
+def _two_texts(first: tuple[float, float], second: tuple[float, float]) -> vm.MadeClip:
+    """A block of 5 s with two texts in the same place, and one of 4 s."""
+    return vm.load(
+        _brief(
+            (
+                SourceSegment(key=OWN, start_s=0, end_s=5),
+                SourceSegment(key=OWN, start_s=5, end_s=9),
+            ),
+            text_layers=(
+                VideoTextLayer(text="a", start_s=first[0], end_s=first[1]),
+                VideoTextLayer(text="b", start_s=second[0], end_s=second[1]),
+            ),
+        )
+    )
+
+
+def test_a_trim_with_no_room_for_two_texts_names_them() -> None:
+    edit = vm.trim_block(_two_texts((3, 4), (4, 5)), "block-1", 0, 4)
+
+    assert edit.clashing_texts == ("text-1", "text-2")
+    assert "texts_overlap" in vm.problems(edit.clip, TENANT)
+
+
+def test_the_earlier_text_gives_way_when_it_stays_long_enough() -> None:
+    edit = vm.trim_block(_two_texts((2, 3.8), (4, 5)), "block-1", 0, 4.5)
+
+    assert _seconds(edit.clip, "text-1") == (2, 3.5)
+    assert _seconds(edit.clip, "text-2") == (3.5, 4.5)
+    assert (edit.shortened_texts, edit.clashing_texts) == (("text-1",), ())
+    assert vm.problems(edit.clip, TENANT) == ()
+
+
+def test_a_saved_text_with_no_end_on_the_last_block_is_read_as_that_blocks() -> None:
+    clip = _ends_open(1)
+    moved = vm.move_block(clip, "block-1", 1).clip
+    args = vm.save_args(moved)
+
+    reopened = vm.load(_brief(args["segments"], text_layers=args["text_layers"]))
+    again = vm.move_block(reopened, "block-2", 0).clip
+
+    assert reopened.texts[0].block_id == "block-2"
+    assert _seconds(again, "text-1") == (1, 4)
