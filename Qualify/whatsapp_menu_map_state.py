@@ -201,7 +201,7 @@ class MenuMapView(rx.State, mixin=True):
         """[text, tone] of the fixed line above the map."""
         live = next((v.label.split()[-1] for v in self.versions if v.is_live), "")
         seen = any(v.is_live and v.version_id == self.editing_version_id for v in self.versions)
-        form = replace(self._form(), entry_errors=self.entry_errors)
+        form = replace(self._form(), entry_errors=self.entry_errors, menu_errors=self.menu_errors)
         fix = save_line(form, below=not (self.map_phone or self.map_broken))
         return list(
             live_line(

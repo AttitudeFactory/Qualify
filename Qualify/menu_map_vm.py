@@ -128,8 +128,8 @@ def menu_map_mode() -> str:
 
 
 def save_line(form: MenuForm, *, below: bool = True) -> str:
-    """What to complete before saving an annotated form, or "". `below`: «Entrada» is under the
-    map."""
+    """What to complete before saving an annotated form, or "". With no step or entry marked, the
+    menu's own errors say it. `below`: «Entrada» is under the map."""
     steps = [n.label for n in form.nodes if n.has_issue]
     parts = [f"«{steps[0]}»"] if steps else []
     if (more := len(steps) - 1) > 0:
@@ -138,7 +138,7 @@ def save_line(form: MenuForm, *, below: bool = True) -> str:
     if form.entry_errors or any(way.errors for way in ways):
         parts.append(SAVE_ENTRY + (SAVE_ENTRY_BELOW if below else ""))
     if not parts:
-        return ""
+        return " ".join(form.menu_errors)
     *others, last = parts
     return SAVE_FIX.format(what=f"{', '.join(others)} y {last}" if others else last)
 

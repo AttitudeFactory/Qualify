@@ -100,7 +100,8 @@ el resto.
   que siguen sin llegada lo dicen en su tarjeta.
 - **El aviso de arriba del mapa nombra lo que falta para guardar:** «Para guardar, completa «Botones» y 1
   paso más.» Si falta algo en las entradas: «Para guardar, completa lo marcado en rojo en «Entrada»,
-  debajo del mapa.» La lista conserva su aviso.
+  debajo del mapa.» Si no hay ningún paso ni entrada marcados, el aviso dice el error del menú (por
+  ejemplo, dos pasos «Resumen del pedido»). La lista conserva su aviso.
 
 **Agregar y quitar pasos** (m-25434836; solo en el computador y con `QUALIFY_MENU_MAP=edit`).
 
