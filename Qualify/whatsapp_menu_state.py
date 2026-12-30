@@ -1220,6 +1220,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         if edited:
             self.dirty = True
             self.just_published = False
+            if self.map_said:
+                self.map_said = {}  # it spoke of the menu before this change
 
     def _note_orders(self, form: MenuForm, route: MenuRoute) -> None:
         notes = order_notes(
@@ -1372,7 +1374,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         self.selected_node = 0
         self.map_selected = self.map_editing = ""
         self.map_key += 1
-        self._map_auto = ()  # another menu, or version: its own order
+        # Another menu, or version: its own order, even with the same shape, and no old message.
+        self._map_shape, self._map_auto = None, ()
+        self.map_said = {}
         self._apply(form, edited=False)
         self._clear_undo()
         self.dirty = False
@@ -1852,7 +1856,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
 
     @rx.event
     def set_start_node(self, value: str) -> None:
-        if self._edit_draft(SetStart(value)):
+        on_map = self.map_shown and self.map_edits
+        if not on_map or self._edit_draft(SetStart(value)):
             self._apply(replace(self._form(), start_node=value))
 
     @rx.event
@@ -1928,9 +1933,11 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapView, rx.State):
         return self._undo_toast(STEP_REMOVED.format(name=name), removed_step=True)
 
     def _lead(self, node_id: str, exit_id: str, value: str) -> bool:
-        """«Lleva a» and «Después» of the editor, through the same action as the map. False when
-        the ids do not name them (a step or an option with a repeated id): the caller, which
-        knows the row, writes the field."""
+        """«Lleva a» and «Después» beside a map that connects steps: the same action, with its
+        message. False in the list by itself, or when the ids do not name them (a step or an
+        option with a repeated id): the caller, which knows the row, writes the field."""
+        if not (self.map_shown and self.map_edits):
+            return False
         step_id = node_id.strip()
         if [n.node_id.strip() for n in self.nodes].count(step_id) != 1:
             return False

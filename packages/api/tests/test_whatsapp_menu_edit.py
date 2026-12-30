@@ -152,3 +152,32 @@ def test_every_exit_of_a_saved_menu_can_be_named() -> None:
     for step_id, exit_id in exits:
         edited = apply_actions(saved, [Connect(step_id, exit_id, saved["start_node"])])
         assert _destinations(edited.draft)[step_id, exit_id] == saved["start_node"]
+
+
+@pytest.mark.parametrize(
+    ("step", "refusal"),
+    [
+        (None, Refusal.STEP_GONE),
+        ({"kind": None}, Refusal.EXIT_GONE),
+        ({"kind": "buttons", "options": None}, Refusal.EXIT_GONE),
+        ({"kind": "buttons", "options": [None, {"id": None}]}, Refusal.EXIT_GONE),
+        ({"kind": "list", "sections": None}, Refusal.EXIT_GONE),
+        ({"kind": "list", "sections": [None, {"rows": None}]}, Refusal.EXIT_GONE),
+    ],
+)
+def test_a_null_is_as_nothing_there(step: Any, refusal: Refusal) -> None:
+    """A draft written by a model says `null` where an editor leaves the key out."""
+    draft = {"nodes": {"a": step, "b": {"kind": "text", "next": None}}}
+    assert apply_actions(draft, [Connect("a", "o", "b")]).refusal == refusal
+    assert apply_actions(draft, [Connect("b", "next", "b")]).ok
+
+
+@pytest.mark.parametrize("draft", [{}, {"nodes": None}])
+def test_a_draft_without_steps_has_none(draft: dict[str, Any]) -> None:
+    for action in (Connect("a", "o", "b"), Disconnect("a", "o"), SetStart("a")):
+        assert apply_actions(draft, [action]).refusal == Refusal.STEP_GONE
+
+
+def test_a_step_that_is_null_leads_nowhere() -> None:
+    draft = {"nodes": {"a": None, "b": {"kind": "text", "next": None}}}
+    assert apply_actions(draft, [Connect("b", "next", "a")]).refusal == Refusal.TARGET_GONE

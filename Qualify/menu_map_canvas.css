@@ -106,6 +106,13 @@
 .qm-strip p{margin:0;overflow-wrap:anywhere}
 .qm-strip .qm-strip-help{color:var(--gray-11)}
 
+/* A mouse, and the height goes to the drawing (m-25434835). */
+.qm.is-edit .qm-tap{min-height:32px}
+.qm.is-edit .qm-tap:is(.rt-variant-ghost){margin:0;padding:0 12px;height:32px}
+.is-edit .qm-notes{height:36px}
+@container (max-width:680px){.is-edit .qm-wide{display:none}}
+@container (max-width:900px){.qm-strip.is-saying .qm-start span{display:none}}
+
 /* From far: the same box with another drawing. The name grows as the map shrinks: 12 px or more. */
 .qm-simple{display:none;position:absolute;inset:0;padding:max(4px,calc(4px/var(--q-map-z))) max(6px,calc(6px/var(--q-map-z)))}
 .qm-simple{flex-direction:column}

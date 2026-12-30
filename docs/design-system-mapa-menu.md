@@ -75,11 +75,21 @@ el resto.
 - **Tres maneras:** arrastrar el punto; tocar el punto (o el renglón del paso elegido) y después el
   paso; o «Lleva a» en el editor. Soltar en el fondo, o Escape, no cambia nada.
 - **Con teclado:** Espacio elige el paso y entra a sus opciones, ↑ y ↓ pasan de una a otra, Entrar toma
-  una, las flechas van al paso y Entrar conecta. El foco vuelve a la opción. Las opciones no son otra
-  parada del tabulador.
+  una, las flechas van al paso y Entrar conecta. El foco vuelve a la opción, y el mapa se corre para
+  que la opción enfocada siempre se vea. Las opciones no son otra parada del tabulador. Mientras se
+  elige, el nombre accesible de cada paso dice «Llevar aquí», «Ya lleva aquí» o «No se puede».
+- **Para un paso lejos:** «Ir a un paso» lo busca sin soltar la opción. Al arrastrar, el mapa se corre
+  solo con la mano a menos de 24 px del borde, y a 6 px por cuadro como máximo.
 - **La franja de arriba del mapa** mide siempre 54 px. Dice qué hacer, qué cambió y «Deshacer», y el
-  lector de pantalla la anuncia. El mensaje dura hasta el siguiente cambio del menú. Ahí van también
-  «Empezar por este paso», «Cancelar» y «Quitar conexión», que solo sale en «Después» de un texto.
+  lector de pantalla la anuncia. El mensaje dura hasta el siguiente cambio del menú, también si se
+  escribe en el editor, o hasta abrir otra versión. Ahí van también «Empezar por este paso»,
+  «Cancelar» y «Quitar conexión», que solo sale en «Después» de un texto.
+- **El mensaje se lee completo.** Con la franja angosta, «Empezar por este paso» queda solo con su
+  ícono mientras hay un mensaje; conserva su nombre accesible. Al usarlo, el foco pasa al paso.
+- **El alto es para el dibujo:** a 1280 × 800 mide 300 px o más. Por eso aquí no va el párrafo de
+  ayuda, la franja dice en una línea cómo se usa, y Mayús con las flechas queda en la descripción
+  accesible. Los botones del mapa son de tamaño 2 (32 px) y no pasan a otra fila: «Ordenar
+  automáticamente» va sin borde, y con menos de 680 px de ancho «Alejar» y «Acercar» son íconos.
 - **El orden automático no se calcula de nuevo al conectar**, ni si un paso queda sin llegada. Se
   calcula al agregar o quitar pasos, opciones o entradas, al abrir otra vez el mapa, o con «Ordenar
   automáticamente», que por eso aparece después de conectar.
@@ -212,7 +222,7 @@ construya cada historia decide si los corrige al pasarlos al producto.
 | Enlace «Saltar el mapa» | Al recibir el foco empuja el contenido 52 px | m-25434831 |
 | Contraste | En claro, con el mapa muy alejado, algunas líneas quedan un poco por debajo de 3:1 (2.84) | m-25434829 |
 | Grupos | En el computador, los de carriles bajos miden 28 px de alto. Con toque miden 44 | m-25434829 |
-| Franja de conectar | Con 1280 × 800 le quita 62 px al dibujo, que queda en unos 200 | m-25434835 |
+| Franja de conectar | Resuelto: con 1280 × 800 el dibujo mide 322 px, con 12 y con 26 pasos (medía 206) | m-25434835 |
 | Marca | «React Flow» tapa parte de una tarjeta al abrir | m-25434829 |
 
 **Comprobado** en Chromium, con ratón, teclado y toque simulado: conectar no mueve pasos (32

@@ -2,13 +2,13 @@
 what the screen says of each change. Pure.
 
 The action works on the definition JSON; the form also holds what the JSON leaves out (the fields
-of the other kinds, rows without a word, spaces). So only the destinations the action changed come
-back, by step and exit id: nothing the owner typed takes the trip."""
+of the other kinds, rows without a word, spaces). So only the destination the action names comes
+back: nothing the owner typed takes the trip."""
 
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any, Final
+from typing import Final
 
 from qualify_api.whatsapp.menus.edit import (
     Action,
@@ -80,36 +80,29 @@ def exit_id(kind: str, key: str) -> str:
 
 
 def edit_form(form: MenuForm, action: Action) -> tuple[MenuForm, Refusal | None]:
-    """`form` after the action, or `form` itself when it changes nothing or cannot be done."""
-    draft = form_to_payload(form)
-    edited = apply_actions(draft, [action])
-    if edited.refusal is not None or edited.draft == draft:
+    """`form` after the action, or `form` itself when it changes nothing or cannot be done.
+
+    Whether it changes is seen in the form, not in the draft, where a destination never chosen
+    and «Termina aquí» are the same."""
+    edited = apply_actions(form_to_payload(form), [action])
+    if edited.refusal is not None:
         return form, edited.refusal
-    nodes: list[NodeForm] = []
-    seen: set[str] = set()
-    for node in form.nodes:
-        node_id = node.node_id.strip()
-        if node_id and node_id not in seen:  # an id used twice is the first one, as when saved
-            seen.add(node_id)
-            node = _with_exits(node, draft["nodes"][node_id], edited.draft["nodes"][node_id])
-        nodes.append(node)
-    return replace(form, start_node=edited.draft["start_node"], nodes=nodes), None
+    if isinstance(action, SetStart):
+        changed = replace(form, start_node=edited.draft["start_node"])
+    else:
+        # An id used twice is the first one, as when saved.
+        index = [n.node_id.strip() for n in form.nodes].index(action.step_id)
+        leads = {e: at[key] for e, at, key in exit_slots(edited.draft["nodes"][action.step_id])}
+        nodes = list(form.nodes)
+        nodes[index] = _leading(nodes[index], action.exit_id, leads[action.exit_id] or NONE_VALUE)
+        changed = replace(form, nodes=nodes)
+    return (form if changed == form else changed), None
 
 
-def _with_exits(node: NodeForm, before: dict[str, Any], after: dict[str, Any]) -> NodeForm:
-    changed = {
-        exit_: new[key] or NONE_VALUE
-        for (exit_, old, key), (_, new, _) in zip(exit_slots(before), exit_slots(after))
-        if old[key] != new[key]
-    }
-    if not changed:
-        return node
+def _leading(node: NodeForm, exit_: str, to: str) -> NodeForm:
     if node.kind not in (KIND_BUTTONS, KIND_LIST):
-        return replace(node, **changed)
-    options = [
-        replace(o, next=changed[o.option_id.strip()]) if o.option_id.strip() in changed else o
-        for o in node.options
-    ]
+        return replace(node, **{exit_: to})
+    options = [replace(o, next=to) if o.option_id.strip() == exit_ else o for o in node.options]
     return replace(node, options=options)
 
 
@@ -134,13 +127,13 @@ def edit_said(form: MenuForm, action: Action) -> str:
             steps.setdefault(step_id, node)
     here = names[action.step_id]
     if isinstance(action, SetStart):
-        old, before = form.start_node, BEFORE_STARTED
+        old, before = form.start_node.strip(), BEFORE_STARTED
         if old == action.step_id:
             return ALREADY_STARTS.format(step=here)
         now = NOW_STARTS.format(step=here)
     else:
         label, old = _exit(steps[action.step_id], action.exit_id)
-        before = BEFORE_LED
+        old, before = old.strip(), BEFORE_LED
         if isinstance(action, Disconnect):
             if old in ("", NONE_VALUE):
                 return ALREADY_ENDS.format(step=here)

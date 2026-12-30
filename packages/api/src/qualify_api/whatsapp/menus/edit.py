@@ -1,8 +1,8 @@
 """Changes to a menu draft, by step and exit id (m-25434835). Pure: no database, no screen.
 
 The draft is the definition JSON, **not validated**: a menu being edited has empty destinations
-and half-written steps, and a change must not wait for the rest to be right. Whoever saves or
-publishes validates it, as always.
+and half-written steps, and a change must not wait for the rest to be right. A `null` is as
+nothing there. Whoever saves or publishes validates it, as always.
 
 `apply_actions` runs a list of actions in order and all or nothing: with one that cannot be done
 the draft comes back as it was, with the reason. The reasons are codes; the words belong to the
@@ -83,12 +83,13 @@ def exit_slots(step: Draft) -> list[tuple[str, Draft, str]]:
     """(exit id, the object that holds its destination, the key in it), in order."""
     kind = step.get("kind", "")
     if kind == "buttons":
-        options = step.get("options", [])
+        options = step.get("options") or []
     elif kind == "list":
-        options = [row for section in step.get("sections", []) for row in section.get("rows", [])]
+        sections = step.get("sections") or []
+        options = [row for section in sections if section for row in section.get("rows") or []]
     else:
         return [(field, step, field) for field in _FIELDS.get(kind, ())]
-    return [(option.get("id", ""), option, "next") for option in options]
+    return [(option.get("id") or "", option, "next") for option in options if option]
 
 
 def apply_actions(draft: Draft, actions: Sequence[Action]) -> Edited:
@@ -101,7 +102,7 @@ def apply_actions(draft: Draft, actions: Sequence[Action]) -> Edited:
 
 
 def _apply(draft: Draft, action: Action) -> Refusal | None:
-    steps = draft.get("nodes", {})
+    steps = draft.get("nodes") or {}
     step = steps.get(action.step_id)
     if step is None:
         return Refusal.STEP_GONE
@@ -119,7 +120,7 @@ def _apply(draft: Draft, action: Action) -> Refusal | None:
             return Refusal.EXIT_NEEDED
         holder[key] = None
         return None
-    if action.to not in steps:
+    if steps.get(action.to) is None:
         return Refusal.TARGET_GONE
     holder[key] = action.to
     return None

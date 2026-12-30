@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -24,7 +26,7 @@ from .whatsapp_menu_edit_vm import (
     edit_form,
     edit_said,
 )
-from .whatsapp_menu_map_state import ORIGIN_LIST, TIDIED, UNTIDIED
+from .whatsapp_menu_map_state import ORIGIN_LIST, TIDIED, UNTIDIED, UNTIDY_GONE
 from .whatsapp_menu_route import END_HERE, EXIT_AFTER, EXIT_PRODUCT_PICKED
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import (
@@ -40,6 +42,7 @@ from .whatsapp_menu_vm import (
     KeywordForm,
     MenuForm,
     OptionForm,
+    validate_form,
 )
 
 
@@ -419,8 +422,164 @@ def test_ordering_again_after_connecting_and_undoing_it(
     assert UNTIDIED in str(toast) and edit.map_picture == held
 
 
-def test_another_version_has_its_own_order(edit: WhatsAppMenuState) -> None:
+def test_undoing_an_order_of_other_steps_does_not_say_they_went_back(
+    edit: WhatsAppMenuState,
+    store: MemoryMenuRepository,  # noqa: F811
+) -> None:
     step, exit_, _was, other = _exit(edit)
     edit.map_connect(step, exit_, other)
-    edit._load_definition(None)
-    assert edit._map_auto == () or "held" not in edit.map_picture
+    asyncio.run(WhatsAppMenuState.map_tidy.fn(edit, 1, edit.menu.menu_id))
+    edit.add_node(KIND_TEXT)
+    toast = asyncio.run(WhatsAppMenuState.map_untidy.fn(edit, 1))
+    assert UNTIDIED not in str(toast) and UNTIDY_GONE in str(toast)
+    assert "held" not in edit.map_picture
+
+
+@pytest.fixture
+def load(edit: WhatsAppMenuState, address: dict[str, Any]) -> Callable[[MenuForm], None]:  # noqa: F811
+    """Another version is opened with the map on screen, and at its address."""
+
+    def loads(form: MenuForm) -> None:
+        definition = validate_form(form).definition
+        assert definition is not None
+        address.update(flujo="mapa", paso="1", objeto=edit.menu.menu_id)
+        edit._load_definition(definition)
+        assert edit.map_shown
+
+    return loads
+
+
+def test_another_version_has_its_own_order(
+    edit: WhatsAppMenuState, load: Callable[[MenuForm], None]
+) -> None:
+    """Also one with the same shape, whose picture is not computed for being another."""
+    step, exit_, _was, other = _exit(edit)
+    edit.map_connect(step, exit_, other)
+    assert edit.map_picture["held"]
+    load(edit._form())
+    own = _boxes(edit)
+    assert "held" not in edit.map_picture
+    edit.map_connect(step, exit_, step)
+    assert _boxes(edit) == own and edit.map_picture["held"]
+
+
+def test_opening_the_same_version_again_keeps_its_steps_when_connecting(
+    edit: WhatsAppMenuState, load: Callable[[MenuForm], None]
+) -> None:
+    step, exit_, _was, other = _exit(edit)
+    load(edit._form())
+    boxes = _boxes(edit)
+    edit.map_connect(step, exit_, other)
+    assert _boxes(edit) == boxes and edit.map_picture["held"]
+
+
+def test_the_message_goes_with_another_version(
+    edit: WhatsAppMenuState, load: Callable[[MenuForm], None]
+) -> None:
+    step, exit_, _was, other = _exit(edit)
+    saved = edit._form()
+    for to in ("no", other):  # a refusal, and a change with its «Deshacer»
+        edit.map_connect(step, exit_, to)
+        assert edit.map_said["undo"] == (to == other)
+        load(saved)
+        assert edit.map_said == {}
+
+
+def test_a_message_without_a_change_goes_with_the_next_letter(edit: WhatsAppMenuState) -> None:
+    step, exit_, was, _other = _exit(edit)
+    edit.map_edit(step)
+    for to in (was, "no"):  # «ya lleva a», and a refusal
+        edit.set_node_field("body", "Ho")
+        edit.map_connect(step, exit_, to)
+        assert edit.map_said["text"] and not edit.map_said["undo"]
+        edit.set_node_field("body", "Hola")  # the same field: one change of «Deshacer»
+        assert edit.map_said == {}
+
+
+def test_only_the_answer_of_an_undo_says_which_one(edit: WhatsAppMenuState) -> None:
+    """The browser moves the focus with it: «Deshacer» while a save is on its way does nothing,
+    and the next message is not its answer."""
+    step, exit_, _was, other = _exit(edit)
+    edit.map_connect(step, exit_, other)
+    serial = edit.map_said["serial"]
+    edit.saving = True
+    edit.map_undo(serial)
+    edit.saving = False
+    assert edit.map_said["undo"] and "undone" not in edit.map_said
+    edit.map_undo(serial)
+    assert edit.map_said["undone"] == serial
+    edit.map_connect(step, exit_, step)
+    assert "undone" not in edit.map_said
+
+
+# -- the list, which is in production ---------------------------------------------------
+
+
+@pytest.fixture(params=["off", "view", "edit", "open"])
+def listed(
+    state: WhatsAppMenuState,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> WhatsAppMenuState:
+    """The list with each switch, and «Lleva a» beside a map that only looks."""
+    looking = request.param == "open"
+    monkeypatch.setenv(MENU_MAP_SWITCH, "view" if looking else request.param)
+    if looking:
+        state.open_map(ORIGIN_LIST)
+    return state
+
+
+def test_the_list_groups_the_changes_of_one_field(listed: WhatsAppMenuState) -> None:
+    step, exit_, was, other = _exit(listed)
+    listed.selected_node = [n.node_id for n in listed.nodes].index(step)
+    listed.set_option_field(0, "next", other)
+    listed.set_option_field(0, "next", step)
+    assert len(listed._undo_stack) == 1
+    listed.set_option_field(0, "next", was)
+    assert listed._undo_stack == []
+    start = listed.start_node
+    listed.set_start_node(other)
+    listed.set_start_node(next(n.node_id for n in listed.nodes if n.node_id not in (start, other)))
+    assert len(listed._undo_stack) == 1
+    listed.set_start_node(start)
+    assert listed._undo_stack == [] and listed.map_said == {}
+
+
+def test_a_new_text_ends_here_when_it_is_chosen(listed: WhatsAppMenuState) -> None:
+    listed.add_node(KIND_TEXT)
+    assert listed.nodes[listed.selected_node].next == ""
+    listed.set_node_field("next", NONE_VALUE)
+    assert listed.nodes[listed.selected_node].next == NONE_VALUE
+
+
+def test_what_the_draft_does_not_tell_apart_is_written_from_the_map(
+    edit: WhatsAppMenuState,
+) -> None:
+    edit.add_node(KIND_TEXT)
+    index = edit.selected_node
+    edit.set_node_field("next", NONE_VALUE)
+    assert edit.nodes[index].next == NONE_VALUE
+    assert edit.map_said["text"].startswith("La conversación ya termina")
+    assert not edit.map_said["undo"]  # there is nothing to see undone
+
+
+def test_a_destination_typed_with_spaces_is_written() -> None:
+    form = _form(_buttons("a", " b "), _node(KIND_TEXT, "b", next=" a "))
+    form = replace(form, start_node=" a ")
+    assert edit_form(form, Connect("a", "o0", "b"))[0].nodes[0].options[0].next == "b"
+    assert edit_form(form, Connect("b", "next", "a"))[0].nodes[1].next == "a"
+    assert edit_form(form, SetStart("a"))[0].start_node == "a"
+    assert " ya lleva a " in edit_said(form, Connect("a", "o0", "b"))
+    assert edit_said(form, SetStart("a")).startswith("Tu menú ya empieza")
+    clean = edit_form(form, SetStart("a"))[0]
+    assert edit_form(clean, SetStart("a"))[0] is clean
+
+
+# -- the browser's part -----------------------------------------------------------------
+
+
+def test_editing_leaves_the_tip_of_shift_to_the_accessible_description() -> None:
+    canvas = (Path(__file__).parent / "menu_map_canvas.jsx").read_text(encoding="utf-8")
+    hint = "Arrastra o toca el punto de una opción para cambiar a dónde lleva."
+    assert f'"{hint} Arrastra un paso para acomodar el mapa."' in canvas
+    assert "Mayús y las flechas" in canvas and "ARROWS + (edits ? EXIT_KEYS" in canvas

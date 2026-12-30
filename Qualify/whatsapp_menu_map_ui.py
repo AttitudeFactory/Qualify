@@ -106,9 +106,11 @@ def _go_publish(on_click: object, display: object, **props: object) -> rx.Compon
 def menu_map() -> rx.Component:
     # A phone has room for one text: that a menu of one step needs another.
     one_step = S.nodes.length() == 1
+    # Connecting on a computer, the strip of the map says how: that height is for the drawing.
+    no_help = S.map_edits & ~one_step
     return rx.vstack(
         rx.cond(
-            S.map_broken,  # there is no map to look at, and the list is already below
+            S.map_broken | no_help,  # broken: no map to look at, and the list is already below
             rx.fragment(),
             rx.text(
                 rx.cond(one_step, ONE_STEP, MAP_HELP),
@@ -182,7 +184,9 @@ def menu_map() -> rx.Component:
                 on_width=S.map_width,
                 key=S.map_key.to_string(),
             ),
-            height=rx.cond(S.map_broken, "auto", T.MAP_HEIGHT),
+            height=rx.cond(
+                S.map_broken, "auto", rx.cond(no_help, T.MAP_HEIGHT_NO_HELP, T.MAP_HEIGHT)
+            ),
             width="100%",
             class_name="q-map-box",
         ),
