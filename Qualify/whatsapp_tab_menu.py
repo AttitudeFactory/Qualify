@@ -4354,6 +4354,7 @@ def menu_tab() -> rx.Component:
             rx.cond(S.map_shown, MAP_FLOW, "menu"),
             rx.cond(S.map_shown, rx.cond(S.map_editing != "", 2, 1), S.guided_step),
             ready=ready & S.has_menu & S.flow_ready,
+            opening=S.flow_move.to_string(),
             objeto=S.menu.menu_id,
         ),
         _banner(S.banner, S.banner_tone),

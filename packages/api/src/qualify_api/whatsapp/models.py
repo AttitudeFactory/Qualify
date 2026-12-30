@@ -1,7 +1,8 @@
 """ORM models for the WhatsApp module (WA-04 + WA-14 + WA-18/19/20). DDL/RLS/grants are
-the job of migrations 0057 (numbers, thread state, outbox), 0058 (menus, versions) and 0060
-(templates, opt-ins, campaigns, campaign sends); these mirror them for typed access via the
-sanctioned sessions — same relationship `inbox/models.py` has to 0004.
+the job of migrations 0057 (numbers, thread state, outbox), 0058 (menus, versions), 0060
+(templates, opt-ins, campaigns, campaign sends) and 0218 (menu map positions); these mirror
+them for typed access via the sanctioned sessions — same relationship `inbox/models.py` has
+to 0004.
 
 Every table carries a denormalized `tenant_id` with a composite FK to its parent
 (`social_connections`, `threads`, `whatsapp_phone_numbers` or `whatsapp_menus`, R2
@@ -403,6 +404,35 @@ class WhatsAppMenuVersion(Base):
         PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(server_default=sql_now("now()"), nullable=False)
+
+
+class WhatsAppMenuStepPosition(Base):
+    """Where a person put one step of the menu map (0218, m-25434838). Per menu, not per
+    version, and never read by the process that answers customers. `step_id` may name a step
+    that is only in a draft or that no longer exists.
+    """
+
+    __tablename__ = "whatsapp_menu_step_positions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["menu_id", "tenant_id"],
+            ["whatsapp_menus.id", "whatsapp_menus.tenant_id"],
+            name="fk_wa_menu_step_position_menu_tenant",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "length(step_id) BETWEEN 1 AND 64", name="ck_wa_menu_step_position_step_id"
+        ),
+    )
+
+    menu_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    step_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    x: Mapped[int] = mapped_column(Integer, nullable=False)
+    y: Mapped[int] = mapped_column(Integer, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=sql_now("now()"), nullable=False
+    )
 
 
 class WhatsAppTemplate(Base):

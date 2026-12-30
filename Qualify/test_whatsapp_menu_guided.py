@@ -187,7 +187,7 @@ def test_catalog_rows_show_the_price_or_say_there_is_none() -> None:
         )
     )
     assert [(r.name, r.price) for r in rows] == [
-        ("Shawarma mixto", "COP 18.000"),
+        ("Shawarma mixto", "$18.000\u00a0COP"),
         ("Ensalada", "Sin precio"),
     ]
 
@@ -506,6 +506,7 @@ def test_history_back_to_menu_root_does_not_reinsert_the_flow(
     state = _state(monkeypatch)
     state.guided_go(3)
     monkeypatch.setattr(WhatsAppMenuState, "_flow_params", lambda self: {})
+    state._visit_began(str(state.flow_move), False)  # the «atrás» left that step
     state.restore_flow()
     assert state.guided_step == 1
     assert not state.flow_ready

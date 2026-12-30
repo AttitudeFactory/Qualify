@@ -20,6 +20,9 @@ app-wide format (Raul, 2026-11-22): «$25.000 COP», «$10 USD», «$400 UYU».
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
+
+from qualify_shared.money import format_number
 
 META_CURRENCY_OFFSETS = {"COP": 1, "USD": 100, "UYU": 100}
 
@@ -55,9 +58,7 @@ def budget_field(currency: str) -> BudgetField | None:
 def money_display(minor: int, currency: str) -> str:
     """«$25.000 COP», «$10 USD», «$400 UYU»; cents only when present («$10,50 USD»), never
     rounded. Any currency code formats the same way; support is decided elsewhere."""
-    whole, cents = divmod(minor, 100)
-    number = f"{whole:,}".replace(",", ".") + (f",{cents:02d}" if cents else "")
-    return f"${number} {currency}"
+    return f"${format_number(Decimal(minor).scaleb(-2))} {currency}"
 
 
 def to_meta(minor: int, currency: str) -> int:

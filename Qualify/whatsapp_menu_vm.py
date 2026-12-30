@@ -48,7 +48,6 @@ from qualify_api.whatsapp.menus.engine import (
     SendPaymentCard,
     SendText,
     ThreadMenuState,
-    format_money,
     order_total_label,
     step,
 )
@@ -92,6 +91,7 @@ from qualify_api.whatsapp.menus.starter import (
     build_starter_menu,
     find_gaps,
 )
+from qualify_shared.money import format_price
 
 from .catalog_group_vm import import_categories_line, import_category_label
 from .connections_vm import WHATSAPP_RECONNECT_HINT
@@ -1350,7 +1350,7 @@ EMPTY_GUIDED = GuidedVM(
 @dataclass(frozen=True)
 class CatalogRowVM:
     name: str
-    price: str  # PRE-FORMATTED («COP 18.000») or «Sin precio»
+    price: str  # PRE-FORMATTED («$18.000 COP») or «Sin precio»
     category: str = ""  # the section title the customer sees («Otros» for none)
 
 
@@ -1360,7 +1360,7 @@ def catalog_rows(items: Sequence[CatalogItem]) -> list[CatalogRowVM]:
         CatalogRowVM(
             name=i.name,
             price=(
-                format_money(i.price_amount, i.price_currency)
+                format_price(i.price_amount, i.price_currency)
                 if i.price_amount is not None
                 else "Sin precio"
             ),
@@ -1965,6 +1965,10 @@ def remove_confirm_text(label: str) -> str:
 #: m-25434821: «Deshacer» of the editor (the button and Ctrl/Cmd+Z).
 UNDO_LABEL: Final = "Deshacer"
 UNDONE: Final = "Deshicimos tu último cambio."
+#: With moved steps on the map in view: their places are not part of what was undone.
+UNDONE_ON_MAP: Final = (
+    "Deshicimos tu último cambio del menú. Lo que moviste en el mapa no se deshace."
+)
 UNDONE_HINT: Final = "Tus clientes no ven los cambios hasta que publiques."
 UNDO_STALE: Final = (
     "No la devolvimos a su lugar porque ya hiciste otro cambio después. Si quieres, muévela "
@@ -3720,7 +3724,7 @@ class ImportFactVM:
 class ImportProductVM:
     index: int
     name: str
-    price: str  # «COP 12.000», «12.000», «Sin precio»
+    price: str  # «$12.000 COP», «12.000», «Sin precio»
     evidence_line: str
     checked: bool
     #: m-24955838 — «Combos» or «Sin categoría»; «Nueva» when the brand lacks it.
@@ -3809,7 +3813,7 @@ def product_rows(products: Sequence[Any]) -> list[dict[str, str]]:
 
 def _money(amount: str, currency: str, own_currency: str = "") -> str:
     """The price as it would be saved: a source without an explicit currency (a bare
-    «$») takes the business's own, and the row says so («COP 12.000 (moneda de tu
+    «$») takes the business's own, and the row says so («$12.000 COP (moneda de tu
     negocio)») before anything is added."""
     if not amount:
         return IMPORT_NO_PRICE
@@ -3818,8 +3822,8 @@ def _money(amount: str, currency: str, own_currency: str = "") -> str:
     except (InvalidOperation, ValueError):
         return IMPORT_NO_PRICE
     if not currency and own_currency:
-        return f"{format_money(value, own_currency)} ({IMPORT_OWN_CURRENCY})"
-    return format_money(value, currency or None)
+        return f"{format_price(value, own_currency)} ({IMPORT_OWN_CURRENCY})"
+    return format_price(value, currency or None)
 
 
 def _evidence_line(evidence: str | Sequence[str], kind: str) -> str:

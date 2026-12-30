@@ -32,7 +32,6 @@ import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, tzinfo
-from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlencode
 
@@ -41,6 +40,7 @@ from qualify_api.creative.food import (  # noqa: F401 - the screens read them he
     is_food_business,
 )
 from qualify_api.creative.food import fold_text as _fold
+from qualify_shared.money import CURRENCIES, clean_code, format_price, format_totals
 from qualify_shared.social.wa_shapes import is_business_user_id
 
 from .ad_message_vm import ad_origin_href, ad_origin_label
@@ -847,7 +847,7 @@ def build_message_vm(
     sent_media: Mapping[str, SentMedia] | None = None,
 ) -> MessageVM:
     """`carts` maps a cart message's `external_message_id` to its detail («3 productos ·
-    COP 45.000», `cart_details`); a cart message not in it is worded without detail.
+    $45.000 COP», `cart_details`); a cart message not in it is worded without detail.
     `sent_media` maps an outbound message id to its resolved file (`chat_sent_media`)."""
     outbound = message.direction == "outbound"
     text = (message.text or "").strip()
@@ -1224,7 +1224,7 @@ class PreviousOrderVM:
 
     origin_label: str  # «Desde tu catálogo · ayer 15:42»
     items_line: str  # «2 × Shawarma mixto, 1 × Producto sin nombre»
-    summary_label: str  # «3 productos · COP 45.000»
+    summary_label: str  # «3 productos · $45.000 COP»
     #: m-25379654: whether the business confirmed it ("" = an order without that step).
     confirm_line: str = ""
     payment_label: str = ""
@@ -1288,26 +1288,12 @@ DELIVERY_PICKUP = "Pasa a buscarlo"
 PICKUP_LABEL = "Retira en el local"
 
 
-def format_money(amount: Decimal, currency: str | None) -> str:
-    """Same format as the menu engine's `format_money` (`COP 12.500` / `USD 9,99`) —
-    duplicated so this module stays import-free; `test_whatsapp_chats.py` pins they
-    agree."""
-    q = amount.quantize(Decimal("0.01"))
-    if q == q.to_integral_value():
-        num = f"{int(q):,}".replace(",", ".")
-    else:
-        num = f"{q:,.2f}".replace(",", "\x00").replace(".", ",").replace("\x00", ".")
-    return f"{currency} {num}" if currency else num
-
-
 def order_total_label(order: OrderSummary) -> str:
     """The order's total; an order in several currencies gets one amount per currency
-    («COP 15.000 + USD 10», as «Pedido listo» words it) — never a single made-up sum."""
+    («$15.000 COP + $10 USD», as «Pedido listo» words it) — never a single made-up sum."""
     if order.mixed_currency:
-        return " + ".join(
-            format_money(amount, code or None) for code, amount in order.totals_by_currency.items()
-        )
-    return format_money(order.total, order.currency)
+        return format_totals(order.totals_by_currency)
+    return format_price(order.total, order.currency)
 
 
 def _items_label(count: int) -> str:
@@ -1327,11 +1313,11 @@ def _price_note(line: OrderLine) -> str:
     if line.gallery_unit_price is None:
         return PRICE_MISMATCH_LINE
     template = PRICE_MISMATCH_AMOUNT_EACH if line.qty > 1 else PRICE_MISMATCH_AMOUNT
-    return template.format(price=format_money(line.gallery_unit_price, line.gallery_currency))
+    return template.format(price=format_price(line.gallery_unit_price, line.gallery_currency))
 
 
 def order_summary_label(order: OrderSummary) -> str:
-    """«3 productos · COP 45.000» — the cart bubble and a previous order's line."""
+    """«3 productos · $45.000 COP» — the cart bubble and a previous order's line."""
     if not order.has_prices:
         return _items_label(order.item_count)
     total = order_total_label(order)
@@ -1368,7 +1354,7 @@ def build_order_card(
         lines.append(
             OrderLineVM(
                 label=f"{line.qty} × {_line_name(line)}",
-                amount=format_money(total, line.currency)
+                amount=format_price(total, line.currency)
                 if total
                 else NO_PRICE_AMOUNT
                 if order.partial_prices and line.unit_price is None
@@ -1503,7 +1489,7 @@ def cart_details(
     previous: Sequence[PreviousOrder] = (),
     cart_ids: Collection[str] = (),
 ) -> dict[str, str]:
-    """`external_message_id` of each cart still on record → «3 productos · COP 45.000»,
+    """`external_message_id` of each cart still on record → «3 productos · $45.000 COP»,
     for its bubble. Only the ids `orders.cart_message_ids` names are kept."""
     out: dict[str, str] = {}
     for summary in [order, *(p.order for p in previous)]:
@@ -2556,14 +2542,6 @@ _PAYMENT_TONES: dict[str, str] = {
     "received": "ok",
 }
 _CHOICE_WORDS: dict[str, str] = {"other": "quiere otra", "none": "no eligió"}
-_CURRENCY_WORDS: dict[str, str] = {
-    "VES": "en bolívares",
-    "COP": "en pesos",
-    "UYU": "en pesos",
-    "USD": "en dólares",
-    "USDT": "en USDT",
-    "EUR": "en euros",
-}
 
 
 def payment_confirm_title(name: str) -> str:
@@ -2629,11 +2607,8 @@ def build_payment(
     status = payment.status or ""
     label, tone = payment_pill(payment.status, payment.label, payment.confirmed_at, now, zone)
     if payment.method_name:
-        how = (
-            "al recibir"
-            if payment.pay_on_delivery
-            else _CURRENCY_WORDS.get((payment.currency or "").upper(), "")
-        )
+        known = CURRENCIES.get(clean_code(payment.currency))
+        how = "al recibir" if payment.pay_on_delivery else f"en {known.short}" if known else ""
         method_line = f"Paga con: {payment.method_name}" + (f" ({how})" if how else "")
     else:
         method_line = f"Forma de pago: {_CHOICE_WORDS.get(payment.choice, 'no eligió')}"

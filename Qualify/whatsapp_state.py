@@ -52,7 +52,12 @@ from .nav_url import (
     whatsapp_chats_href,
 )
 from .tenant import tenant_uuid
-from .ui.route_history import history_ack_value, route_history_ready
+from .ui.route_history import (
+    history_ack_value,
+    route_history_ready,
+    visit_document,
+    visit_opening,
+)
 from .whatsapp_provider import (
     UnknownWhatsAppNumber,
     create_qr_code,
@@ -468,6 +473,14 @@ class WhatsAppState(rx.State):
             signed_in = bool((await self.get_state(AuthState)).session_tenant_id)
             return [rx.redirect(moved, replace=True)] if signed_in else []
         after = await self.prepare_flow_address()
+        before = visit_document({"visit": self.history_ack})
+        if self.active_tab == "menu":
+            from .whatsapp_menu_state import WhatsAppMenuState
+
+            menu = await self.get_state(WhatsAppMenuState)
+            menu._visit_began(
+                visit_opening(lease), bool(before) and before != visit_document(lease)
+            )
         self.history_ack = history_ack_value(lease)
         return [
             WhatsAppState.load_numbers,

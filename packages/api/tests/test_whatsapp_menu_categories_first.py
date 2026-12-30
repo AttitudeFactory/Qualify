@@ -109,7 +109,7 @@ def test_choosing_a_category_shows_only_its_products_and_the_way_back() -> None:
     assert combos.body == "Combos: ¿cuál quieres?"
     assert [s.title for s in combos.sections] == ["Combos", "Más"]
     assert _ids(combos) == ["prod:p17", "prod:p18", "prod:p19", CATEGORIES_BACK_ROW_ID]
-    assert combos.rows[0].description == "COP 17.000"
+    assert combos.rows[0].description == "$17.000\u00a0COP"
     assert combos.rows[-1].title == "Ver otras categorías"
     assert walk.state.context[CTX_PRODUCTS_CATEGORY] == "combos"
 

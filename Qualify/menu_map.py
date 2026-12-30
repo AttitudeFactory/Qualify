@@ -1,4 +1,4 @@
-"""The menu map, our only wrapper of React Flow (m-25434828, m-25434829).
+"""The menu map, our only wrapper of React Flow (m-25434828, m-25434829, m-25434838).
 
 The small `menu_map.jsx` travels with the page; `menu_map_canvas.jsx` (React Flow and the
 styles) is downloaded when the component is first mounted. The npm pin is in `rxconfig.py`,
@@ -16,6 +16,7 @@ from reflex_base.event import passthrough_event_spec
 _LOADER = rx.asset("menu_map.jsx", shared=True)
 rx.asset("menu_map_canvas.jsx", shared=True)
 rx.asset("menu_map_canvas.css", shared=True)
+rx.asset("menu_map_moves.mjs", shared=True)
 
 
 class MenuMap(rx.Component):
@@ -28,11 +29,16 @@ class MenuMap(rx.Component):
     selected: rx.Var[str]  # a step id, or ""; a change made elsewhere brings it into view
 
     editing: rx.Var[str]  # the step open in the editor, or ""
+    moves: rx.Var[dict[str, Any]]  # `map_moves`: where the steps were left, and the last answer
 
     # One message per finished action. Moving around, zooming and hovering send none.
     on_select: rx.EventHandler[passthrough_event_spec(str)]  # a step id
     on_edit: rx.EventHandler[passthrough_event_spec(str)]  # a step id, which is selected too
     on_entry: rx.EventHandler[passthrough_event_spec(str)]  # an entry key
+    #: On release: {step id: [x, y]} of all that moved, the number of the message and `moves.menu`.
+    on_move: rx.EventHandler[passthrough_event_spec(dict[str, Any], int, str)]
+    #: «Ordenar automáticamente»: its number, counted with those of `on_move`, and `moves.menu`.
+    on_tidy: rx.EventHandler[passthrough_event_spec(int, str)]
     on_fail: rx.EventHandler[rx.event.no_args_event_spec]  # its notice is on screen
     on_ready: rx.EventHandler[rx.event.no_args_event_spec]  # drawn after a failure
     on_narrow: rx.EventHandler[rx.event.no_args_event_spec]  # under `lg`: it is not drawn
