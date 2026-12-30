@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 from qualify_api.creative.tone_proposal import (
     AXES,
+    NO_ANSWER,
     NOT_ENOUGH_TEXTS,
     OWNER_TEXT,
     UNAVAILABLE,
@@ -100,14 +101,16 @@ def test_discarding_moves_nothing(page: Any) -> None:
 
 
 @pytest.mark.parametrize(
-    ("error", "said"),
+    ("error", "said", "tone"),
     [
-        (ToneRefused(NOT_ENOUGH_TEXTS), OWNER_TEXT[NOT_ENOUGH_TEXTS]),
-        (RuntimeError("database down"), OWNER_TEXT[UNAVAILABLE]),
+        (ToneRefused(NOT_ENOUGH_TEXTS), OWNER_TEXT[NOT_ENOUGH_TEXTS], "info"),
+        (ToneRefused(NO_ANSWER), OWNER_TEXT[NO_ANSWER], "info"),
+        (ToneRefused(UNAVAILABLE), OWNER_TEXT[UNAVAILABLE], "error"),
+        (RuntimeError("database down"), OWNER_TEXT[UNAVAILABLE], "error"),
     ],
 )
 def test_a_refusal_or_a_failure_says_why_and_moves_nothing(
-    page: Any, monkeypatch: pytest.MonkeyPatch, error: Exception, said: str
+    page: Any, monkeypatch: pytest.MonkeyPatch, error: Exception, said: str, tone: str
 ) -> None:
     def fail(*_args: Any) -> Any:
         raise error
@@ -116,6 +119,7 @@ def test_a_refusal_or_a_failure_says_why_and_moves_nothing(
     before = page.tone()
     _press(page)
     assert (page.state.status, page.state.note) == (panel.IDLE, said)
+    assert page.state.note_tone == tone
     _accept(page)
     assert page.tone() == before
 
@@ -171,8 +175,8 @@ def test_the_proposal_is_read_in_words_never_in_numbers() -> None:
     drawn = rows(PROPOSAL)
     assert [row.title for row in drawn] == [
         "Muy coloquial",
-        "Entre sobrio y entusiasta",
-        "Entre técnico y llano",
+        "¿Sobrio o entusiasta?",
+        "¿Técnico o llano?",
         "Muy breve",
     ]
     assert drawn[0].quote == "«vente que se acaban»" and drawn[0].found
@@ -184,3 +188,25 @@ def test_the_proposal_is_read_in_words_never_in_numbers() -> None:
 def test_the_panel_is_in_voz_y_tono() -> None:
     drawn = str(_editor(VOICE_SECTION))
     assert panel.ASK_LABEL in drawn and "Usar esta propuesta" in drawn and "Descartar" in drawn
+
+
+def test_without_a_session_there_is_no_button_and_a_press_pays_nothing(
+    page: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A guest's draft before the login (`/brand` opens this same editor)."""
+    (drawn,) = panel.tone_proposal_panel().render()["children"]
+    assert "is_authenticated" in str(drawn["cond_state"])
+    assert panel.ASK_LABEL in str(drawn["true_value"])
+    assert panel.ASK_LABEL not in str(drawn["false_value"])
+
+    asked: list[int] = []
+    monkeypatch.setattr(panel, "_propose", lambda *_a: asked.append(1) or PROPOSAL)
+    page.auth.session_tenant_id = ""
+    _press(page)
+    assert asked == [] and page.state.status == panel.IDLE
+
+
+def test_a_brand_that_is_not_found_is_an_error(page: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(panel, "default_brand_id", lambda _tenant: None)
+    _press(page)
+    assert (page.state.note, page.state.note_tone) == (panel._NO_BRAND, "error")

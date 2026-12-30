@@ -1,19 +1,23 @@
 """The brand's OWN publications, for the tone proposal (`tone_proposal`, m-25446178).
 
-Three places Qualify already has, all read in the business's own session (RLS) and all
-narrowed to this brand's accounts:
+Only sources that can tell who signs a publication: a collaboration is never read, because
+two sign it and it does not say how this business writes. All in the business's own session
+(RLS) and narrowed to this brand's accounts, in this order (`usable_texts` keeps the first
+`MAX_TEXTS`):
 
-1. the last snapshot of the account the brand registered (`creator_profile_cache`), only
-   its own posts (`isOwner`), never a collaboration: two sign it, so it does not say how
-   this business writes;
-2. the publications Interacciones follows (`monitored_media`: `GET /{ig-user-id}/media`,
-   the account's own);
-3. what was published through Qualify (`publish_attempts`). Last: Qualify may have drafted
-   those texts, so they tell less about how the owner writes.
+1. the last snapshot (`creator_profile_cache`) of the accounts connected now, only its own
+   posts (`isOwner`, not `isCollab`);
+2. when that is not enough, the latest publications of each active Instagram connection,
+   read live: one `GET /media` of Meta, one page, free, inside the hourly call budget the
+   inbox uses, without the ones that have a collaborator. The paid ScrapeCreators read is
+   NEVER made here;
+3. the snapshot of the other accounts the brand registered;
+4. what was published through Qualify (`publish_attempts`), which never sends Meta a
+   collaborator. Last: Qualify may have drafted those texts, so they tell less.
 
-Only when those do not give `MIN_TEXTS` usable texts are the latest publications read live
-from the connected Instagram account: one `GET /media` of Meta, free, inside the hourly
-call budget the inbox uses. The paid ScrapeCreators read is NEVER made here.
+`monitored_media` (what Interacciones follows) is NOT read: it does not store whether a
+publication has a collaborator. An account that was disconnected keeps its claim and its
+snapshot until the purge, 29 days later: neither is read.
 
 `creator_profile_cache` serves nothing past its 7 days elsewhere because its week metrics
 would describe a week that is gone; what a business wrote does not expire like that, so the
@@ -37,7 +41,6 @@ from qualify_api.connections.fsm import ConnectionStatus
 from qualify_api.connections.models import SocialConnection
 from qualify_api.creative.models import SocialAccountClaim
 from qualify_api.creative.tone_proposal import MAX_TEXTS, MIN_TEXTS, usable_texts
-from qualify_api.inbox.models import MonitoredMedia
 from qualify_api.publishing.models import PublishAttempt
 from qualify_api.referentes.models import CreatorProfileCache
 
@@ -49,7 +52,7 @@ LIVE_WINDOW: Final = timedelta(days=90)
 LIVE_TIMEOUT_SECONDS: Final = 20.0
 #: Of the connection's 200 hourly calls, the ones left to Interacciones.
 LIVE_RESERVE: Final = 100
-#: Rows read per source: repeats and texts of only hashtags are dropped afterwards.
+#: Read per source: repeats and texts of only hashtags are dropped afterwards.
 _ROWS: Final = MAX_TEXTS * 3
 
 #: (tenant, connection, ig user id, now) → captions, newest first.
@@ -58,8 +61,9 @@ LiveReader = Callable[[UUID, UUID, str, datetime], Sequence[str]]
 
 @dataclass(frozen=True)
 class _Account:
-    connection_id: UUID
+    id: UUID
     external_id: str
+    handle: str
     active: bool
 
 
@@ -71,7 +75,7 @@ def read_live(
     from qualify_api.inbox.simulator import fixture_clients, simulator_enabled  # noqa: PLC0415
     from qualify_api.planner.permalinks import LedgerBudget, production_reader  # noqa: PLC0415
 
-    async def read() -> list[Any]:
+    async def read() -> Sequence[str]:
         if simulator_enabled():  # local development only, refused in production
             client: Any = fixture_clients()[0]
         else:
@@ -80,14 +84,15 @@ def read_live(
             if budget.remaining(**ids) <= 0:
                 return []
             client = await production_reader(tenant_id, connection_id)
-            budget.spend(**ids)
-        return list(await client.list_recent_media(ig_user_id=ig_user_id, since=now - LIVE_WINDOW))
+            budget.spend(**ids)  # one page is one call
+        return await client.latest_solo_captions(
+            ig_user_id=ig_user_id, since=now - LIVE_WINDOW, limit=_ROWS
+        )
 
-    async def bounded() -> list[Any]:
+    async def bounded() -> Sequence[str]:
         return await asyncio.wait_for(read(), LIVE_TIMEOUT_SECONDS)
 
-    media = sorted(asyncio.run(bounded()), key=lambda m: str(m.timestamp), reverse=True)
-    return [m.caption for m in media if m.caption]
+    return asyncio.run(bounded())
 
 
 @dataclass
@@ -100,35 +105,54 @@ class PostgresToneTexts:
         """What identifies the brand's accounts now: a change while the model reads makes
         its answer stale."""
         with tenant_session(tenant_id) as session:
-            claims = [f"{n}:{h}" for n, h in self._claims(session, tenant_id, brand_id)]
-            linked = [str(a.connection_id) for a in self._linked(session, tenant_id, brand_id)]
-        return tuple(sorted([*claims, *linked]))
+            linked = self._linked(session, tenant_id, brand_id)
+            claims = self._claims(session, tenant_id, brand_id)
+        return tuple(sorted([*(f"{n}:{h}" for n, h in claims), *(str(a.id) for a in linked)]))
 
     def captions(self, tenant_id: UUID, brand_id: UUID, *, now: datetime) -> Sequence[str]:
         with tenant_session(tenant_id) as session:
             linked = self._linked(session, tenant_id, brand_id)
-            found = [
-                *self._snapshots(session, tenant_id, brand_id, now),
-                *self._stored(session, tenant_id, [a.connection_id for a in linked]),
-            ]
-        if len(usable_texts(found)) >= MIN_TEXTS:
-            return found
-        for account in linked:
-            if not account.active:
-                continue
-            try:
-                found += self.live(tenant_id, account.connection_id, account.external_id, now)
-            except Exception as exc:  # noqa: BLE001 — a source that fails is an empty one
-                logger.warning(
-                    "tone texts: live read failed tenant=%s connection=%s: %s",
-                    tenant_id,
-                    account.connection_id,
-                    type(exc).__name__,
-                )
-        return found
+            active = {("instagram", a.handle) for a in linked if a.active}
+            claims = self._claims(session, tenant_id, brand_id)
+            found = self._snapshots(session, tenant_id, [c for c in claims if c in active], now)
+            others = self._snapshots(
+                session, tenant_id, [c for c in claims if c not in active], now
+            )
+            published = self._published(session, tenant_id, linked)
+        if len(usable_texts(found)) < MIN_TEXTS:
+            for account in linked:
+                if account.active:
+                    found += self._live(tenant_id, account, now)
+        return [*found, *others, *published]
+
+    def _live(self, tenant_id: UUID, account: _Account, now: datetime) -> Sequence[str]:
+        try:
+            return self.live(tenant_id, account.id, account.external_id, now)
+        except Exception as exc:  # noqa: BLE001 — a source that fails is an empty one
+            logger.warning(
+                "tone texts: live read failed tenant=%s connection=%s: %s",
+                tenant_id,
+                account.id,
+                type(exc).__name__,
+            )
+            return []
 
     @staticmethod
     def _claims(session: Any, tenant_id: UUID, brand_id: UUID) -> list[tuple[str, str]]:
+        """(network, handle) of the accounts the brand registered, without the ones it
+        disconnected: their claim lives until the purge."""
+        gone: set[tuple[str, str]] = set()
+        kept: set[tuple[str, str]] = set()
+        for network, username, status, purging in session.execute(
+            select(
+                SocialConnection.platform,
+                SocialConnection.external_username,
+                SocialConnection.status,
+                SocialConnection.purge_started_at,
+            ).where(SocialConnection.tenant_id == tenant_id, SocialConnection.brand_id == brand_id)
+        ):
+            left = status == ConnectionStatus.REVOKED.value or purging is not None
+            (gone if left else kept).add((network, _handle(username)))
         rows = session.execute(
             select(SocialAccountClaim.network, SocialAccountClaim.handle_key)
             .where(
@@ -136,14 +160,18 @@ class PostgresToneTexts:
             )
             .order_by(SocialAccountClaim.network, SocialAccountClaim.handle_key)
         )
-        return [(network, handle) for network, handle in rows]
+        return [(n, h) for n, h in rows if (n, h) not in gone - kept]
 
     @staticmethod
     def _linked(session: Any, tenant_id: UUID, brand_id: UUID) -> list[_Account]:
-        """The brand's Instagram connections that were neither revoked nor purged."""
+        """The brand's Instagram connections that were neither revoked nor purged, the
+        active ones first."""
         rows = session.execute(
             select(
-                SocialConnection.id, SocialConnection.external_account_id, SocialConnection.status
+                SocialConnection.id,
+                SocialConnection.external_account_id,
+                SocialConnection.external_username,
+                SocialConnection.status,
             )
             .where(
                 SocialConnection.tenant_id == tenant_id,
@@ -154,11 +182,18 @@ class PostgresToneTexts:
             )
             .order_by(SocialConnection.connected_at.desc())
         )
-        return [_Account(i, ext, status == ConnectionStatus.ACTIVE) for i, ext, status in rows]
+        accounts = [
+            _Account(i, ext, _handle(name), status == ConnectionStatus.ACTIVE)
+            for i, ext, name, status in rows
+        ]
+        return sorted(accounts, key=lambda account: not account.active)
 
-    def _snapshots(self, session: Any, tenant_id: UUID, brand_id: UUID, now: datetime) -> list[str]:
+    @staticmethod
+    def _snapshots(
+        session: Any, tenant_id: UUID, claims: Sequence[tuple[str, str]], now: datetime
+    ) -> list[str]:
         out: list[str] = []
-        for network, handle in self._claims(session, tenant_id, brand_id):
+        for network, handle in claims:
             document = session.scalar(
                 select(CreatorProfileCache.document).where(
                     CreatorProfileCache.tenant_id == tenant_id,
@@ -173,31 +208,26 @@ class PostgresToneTexts:
         return out
 
     @staticmethod
-    def _stored(session: Any, tenant_id: UUID, connections: Sequence[UUID]) -> list[str]:
-        if not connections:
-            return []
-        followed = session.scalars(
-            select(MonitoredMedia.caption)
-            .where(
-                MonitoredMedia.tenant_id == tenant_id,
-                MonitoredMedia.connection_id.in_(connections),
-                MonitoredMedia.caption.is_not(None),
+    def _published(session: Any, tenant_id: UUID, linked: Sequence[_Account]) -> list[str]:
+        out: list[str] = []
+        for account in linked:
+            out += session.scalars(
+                select(PublishAttempt.caption)
+                .where(
+                    PublishAttempt.tenant_id == tenant_id,
+                    PublishAttempt.connection_id == account.id,
+                    PublishAttempt.status == "published",
+                    PublishAttempt.caption.is_not(None),
+                )
+                .order_by(PublishAttempt.settled_at.desc())
+                .limit(_ROWS)
             )
-            .order_by(MonitoredMedia.media_posted_at.desc().nulls_last())
-            .limit(_ROWS)
-        ).all()
-        published = session.scalars(
-            select(PublishAttempt.caption)
-            .where(
-                PublishAttempt.tenant_id == tenant_id,
-                PublishAttempt.connection_id.in_(connections),
-                PublishAttempt.status == "published",
-                PublishAttempt.caption.is_not(None),
-            )
-            .order_by(PublishAttempt.settled_at.desc())
-            .limit(_ROWS)
-        ).all()
-        return [*followed, *published]
+        return out
+
+
+def _handle(username: str | None) -> str:
+    """As `social_account_claims.handle_key` writes it."""
+    return (username or "").strip().lstrip("@").lower()
 
 
 def own_captions(document: Any) -> list[str]:

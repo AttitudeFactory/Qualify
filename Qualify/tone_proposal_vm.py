@@ -7,7 +7,9 @@ from dataclasses import dataclass
 
 from qualify_api.creative.tone_proposal import AXES, ToneProposal
 
-NO_SUGGESTION = "Sin sugerencia: tus publicaciones no lo muestran. Este control queda como está."
+NO_SUGGESTION = (
+    "Sin sugerencia: tus publicaciones no lo dejan claro. Este control queda como lo tienes."
+)
 
 
 @dataclass
@@ -42,7 +44,7 @@ def rows(proposal: ToneProposal) -> list[ToneRow]:
     for field, low, high in AXES:
         axis = found.get(field)
         if axis is None:
-            out.append(ToneRow(field, f"Entre {low} y {high}", NO_SUGGESTION))
+            out.append(ToneRow(field, f"¿{low.capitalize()} o {high}?", NO_SUGGESTION))
         else:
             title = position(axis.value, low, high)
             out.append(ToneRow(field, title, axis.reason, f"«{axis.fragment}»", True))

@@ -92,7 +92,13 @@ def test_it_only_implements_reads() -> None:
         public = {
             n for n, _ in inspect.getmembers(cls, inspect.isfunction) if not n.startswith("_")
         }
-        assert public <= {"list_recent_media", "list_recent_stories", "get_media", "list_comments"}
+        assert public <= {
+            "list_recent_media",
+            "latest_solo_captions",
+            "list_recent_stories",
+            "get_media",
+            "list_comments",
+        }
 
 
 # --- the committed fixture -------------------------------------------------------------

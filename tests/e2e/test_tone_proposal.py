@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from .conftest import _seed_instagram_connection, expect
+from .conftest import expect
 
 _SHOTS = os.environ.get("QUALIFY_E2E_SHOTS", "")
 _CAPTIONS = (
@@ -24,35 +24,55 @@ _CAPTIONS = (
     "Arepas recién hechas, pasa temprano por la tuya",
     "¡Qué fin de semana tan bonito! Gracias por venir a saludarnos",
 )
+#: The theme as the header's toggle leaves it on the page, without reloading it.
+_THEME = """theme => {
+  const root = document.documentElement;
+  root.classList.remove('light', 'dark');
+  root.classList.add(theme);
+  root.style.colorScheme = theme;
+  for (const el of document.querySelectorAll('.radix-themes.light, .radix-themes.dark')) {
+    el.classList.remove('light', 'dark');
+    el.classList.add(theme);
+  }
+}"""
 _ASK = "Proponer desde mis publicaciones"
 
 
 def _shot(page, name: str) -> None:  # noqa: ANN001 — a Playwright Page
     if _SHOTS:
         Path(_SHOTS).mkdir(parents=True, exist_ok=True)
-        page.wait_for_timeout(1_000)  # painted after the scroll
-        page.screenshot(path=str(Path(_SHOTS) / f"{name}.png"), full_page=False)
+        for scheme in ("dark", "light"):
+            page.evaluate(_THEME, scheme)
+            page.wait_for_timeout(1_000)  # painted after the scroll and the change of theme
+            page.screenshot(path=str(Path(_SHOTS) / f"{name}-{scheme}.png"), full_page=False)
 
 
-def _seed_publications(tenant_id: uuid.UUID, user_id: uuid.UUID) -> None:
-    from qualify_api.connections.models import SocialConnection
-    from qualify_api.inbox.models import MonitoredMedia
+def _seed_publications(tenant_id: uuid.UUID) -> None:
+    """The snapshot of an account the brand registered, as «Tu marca» leaves it."""
+    from qualify_api.creative.models import SocialAccountClaim
+    from qualify_api.referentes.models import CreatorProfileCache
+    from qualify_api.tenancy.models import Brand
     from qualify_shared.db.session import tenant_session
     from sqlalchemy import select
 
-    _seed_instagram_connection(tenant_id, user_id, [])
+    handle, now = f"e2e{uuid.uuid4().hex[:12]}", datetime.now(UTC)
+    account = {"tenant_id": tenant_id, "network": "instagram", "handle": handle}
+    media = [
+        {"caption": caption, "isOwner": True, "isCollab": False, "takenAt": -n}
+        for n, caption in enumerate(_CAPTIONS)
+    ]
     with tenant_session(tenant_id) as session:
-        connection_id = session.scalars(select(SocialConnection.id)).one()
-        session.add_all(
-            MonitoredMedia(
-                tenant_id=tenant_id,
-                connection_id=connection_id,
-                external_media_id=uuid.uuid4().hex,
-                is_monitored=True,
-                caption=caption,
-                media_posted_at=datetime.now(UTC) - timedelta(days=n),
+        brand_id = session.scalar(select(Brand.id).order_by(Brand.created_at))
+        session.add(SocialAccountClaim(**account, brand_id=brand_id, handle_key=handle))
+        session.add(
+            CreatorProfileCache(
+                **account,
+                kind="snapshot",
+                document={"profile": {"recentMedia": media}},
+                missing=False,
+                fetched_at=now,
+                expires_at=now + timedelta(days=7),
             )
-            for n, caption in enumerate(_CAPTIONS)
         )
 
 
@@ -63,6 +83,10 @@ def _saved_tone(page) -> dict[str, Any]:  # noqa: ANN001
 
     with tenant_session(page._qualify_e2e_tenant_id) as session:
         return dict(session.scalars(select(BrandKit.tone_axes)).one() or {})
+
+
+def _focused(page) -> str:  # noqa: ANN001
+    return page.evaluate("document.activeElement.id")
 
 
 @pytest.mark.parametrize("width", [1280, 360])
@@ -91,13 +115,17 @@ def test_the_owner_reads_the_proposal_and_decides(
 
     # no publications: nothing is asked of the model, and the owner knows what to do
     ask.click()
-    expect(section.get_by_text("Todavía no tenemos suficientes", exact=False)).to_be_visible(
+    expect(section.get_by_text("Necesitamos al menos 3 publicaciones", exact=False)).to_be_visible(
         timeout=30_000
     )
     assert controls() == before
+    page.wait_for_function("document.activeElement.id === 'tono-pedir'")
     _shot(page, f"2-sin-publicaciones-{width}")
 
-    _seed_publications(page._qualify_e2e_tenant_id, page._qualify_e2e_user_id)
+    # the same region from here to the end: a new one would not be announced
+    page.evaluate("document.querySelector('#seccion-voz [role=status]').dataset.same = '1'")
+    status = section.locator("[role=status][data-same='1']")
+    _seed_publications(page._qualify_e2e_tenant_id)
     ask.click()
     expect(section.get_by_text("Leyendo tus publicaciones", exact=False)).to_be_visible()
     _shot(page, f"3-leyendo-{width}")
@@ -106,6 +134,10 @@ def test_the_owner_reads_the_proposal_and_decides(
     expect(section.get_by_text("«¡Épale vecino! Hoy hay empanadas calienticas,»")).to_be_visible()
     expect(section.get_by_text("Sin sugerencia", exact=False)).to_have_count(1)
     assert controls() == before and _saved_tone(page) == saved
+    expect(status).to_have_text("Lista la propuesta. Léela y decide si la usas.")
+    page.wait_for_function("document.activeElement.id === 'tono-propuesta'")
+    status.scroll_into_view_if_needed()
+    _shot(page, f"4-lista-{width}")
     use.scroll_into_view_if_needed()
     _shot(page, f"4-propuesta-{width}")
     for button in (use, section.get_by_role("button", name="Descartar")):
@@ -115,11 +147,22 @@ def test_the_owner_reads_the_proposal_and_decides(
 
     section.get_by_role("button", name="Descartar").click()
     expect(ask).to_be_visible()
+    page.wait_for_function("document.activeElement.id === 'tono-pedir'")
     assert controls() == before
 
-    ask.click()
+    # by keyboard, and somebody who went on to a control while it was read stays there
+    page.keyboard.press("Enter")
+    expect(status).to_contain_text("Deja esta sección abierta")
+    sliders.nth(2).focus()
+    held = page.evaluate_handle("document.activeElement")
+    expect(use).to_be_visible(timeout=30_000)
+    page.wait_for_timeout(1_500)  # longer than the script waits for its target
+    assert page.evaluate("held => document.activeElement === held", held)
+    assert _focused(page) != "tono-propuesta"
+
     use.click()
-    expect(section.get_by_text("Listo, movimos tus controles", exact=False)).to_be_visible()
+    expect(status).to_contain_text("Listo, movimos tus controles")
+    page.wait_for_function("document.activeElement.id === 'tono-pedir'")
     assert controls() == [90, 75, before[2], 10]
     assert _saved_tone(page) == saved  # still nothing until «Guardar»
     ask.scroll_into_view_if_needed()

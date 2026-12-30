@@ -20,6 +20,7 @@ from qualify_api.creative import tone_proposal as tp
 from qualify_api.creative.models import SocialAccountClaim
 from qualify_api.creative.tone_texts import SNAPSHOT_MAX_AGE, PostgresToneTexts
 from qualify_api.inbox.models import MonitoredMedia
+from qualify_api.publishing.models import PublishAttempt
 from qualify_api.referentes.models import CreatorProfileCache
 from qualify_api.tenancy.models import Brand, Tenant, User
 
@@ -45,7 +46,9 @@ def _business() -> tuple[UUID, UUID, UUID]:
         return tenant, brand.id, user
 
 
-def _connection(tenant: UUID, brand: UUID, user: UUID, *, status: str = "active") -> UUID:
+def _connection(
+    tenant: UUID, brand: UUID, user: UUID, *, status: str = "active", handle: str = "negocio"
+) -> UUID:
     platform, connection = uuid4(), uuid4()
     with admin_session() as session:
         session.add(
@@ -63,7 +66,7 @@ def _connection(tenant: UUID, brand: UUID, user: UUID, *, status: str = "active"
                 platform="instagram",
                 account_type="business",
                 external_account_id=f"ig-{connection}",
-                external_username="negocio",
+                external_username=handle,
                 linked_page_id="page",
                 granted_scopes=[],
                 status=status,
@@ -91,8 +94,28 @@ def _follow(tenant: UUID, connection: UUID, *captions: str) -> None:
         )
 
 
-def _snapshot(tenant: UUID, brand: UUID, *captions: str, fetched_at: datetime) -> None:
-    handle = f"t{uuid4().hex[:12]}"
+def _publish(tenant: UUID, connection: UUID, *captions: str) -> None:
+    now = datetime.now(UTC)
+    with tenant_session(tenant) as session:
+        session.add_all(
+            PublishAttempt(
+                tenant_id=tenant,
+                connection_id=connection,
+                idempotency_key=uuid4().hex,
+                caption=caption,
+                media_product_type="FEED",
+                adapter_version="t",
+                status="published",
+                settled_at=now - timedelta(days=n),
+            )
+            for n, caption in enumerate(captions)
+        )
+
+
+def _snapshot(
+    tenant: UUID, brand: UUID, *captions: str, fetched_at: datetime, handle: str = ""
+) -> None:
+    handle = handle or f"t{uuid4().hex[:12]}"
     media = [{"caption": c, "isOwner": True, "takenAt": n} for n, c in enumerate(captions)]
     media.append({"caption": "De otra cuenta con la que hicimos equipo", "isOwner": False})
     with tenant_session(tenant) as session:
@@ -136,9 +159,13 @@ def _read(tenant: UUID, brand: UUID, live: _Live) -> list[str]:
 
 def test_the_stored_texts_of_this_brand_only_and_no_live_read() -> None:
     tenant, brand, user = _business()
-    _follow(tenant, _connection(tenant, brand, user), *OWN)
+    _publish(tenant, _connection(tenant, brand, user, status="degraded"), *OWN)
     other, other_brand, other_user = _business()
-    _follow(other, _connection(other, other_brand, other_user), "Texto privado de otro negocio")
+    _publish(
+        other,
+        _connection(other, other_brand, other_user, status="degraded"),
+        "Texto privado de otro negocio",
+    )
     live = _Live("nunca")
     assert _read(tenant, brand, live) == OWN and live.asked == 0
     # another business asking for this brand sees nothing (RLS), and neither does a sibling
@@ -158,7 +185,7 @@ def test_an_expired_snapshot_still_says_how_the_owner_writes_until_it_is_too_old
 
 def test_few_stored_texts_are_completed_live_only_from_an_active_connection() -> None:
     tenant, brand, user = _business()
-    _follow(tenant, _connection(tenant, brand, user), OWN[0])
+    _publish(tenant, _connection(tenant, brand, user), OWN[0])
     live = _Live(*OWN)
     assert len(tp.usable_texts(_read(tenant, brand, live))) == 3 and live.asked == 1
     assert _read(tenant, brand, _Live(fails=True)) == [OWN[0]]  # a source down is an empty one
@@ -168,6 +195,63 @@ def test_few_stored_texts_are_completed_live_only_from_an_active_connection() ->
         _connection(tenant, brand, user, status=status)
         live = _Live(*OWN)
         assert _read(tenant, brand, live) == [] and live.asked == 0
+
+
+def test_what_cannot_tell_a_collaboration_is_not_read() -> None:
+    tenant, brand, user = _business()
+    _follow(tenant, _connection(tenant, brand, user), *OWN)
+    assert _read(tenant, brand, _Live()) == []
+
+
+@pytest.mark.parametrize("gone", ["revoked", "purging"])
+def test_a_disconnected_account_leaves_its_claim_but_not_its_texts(gone: str) -> None:
+    now = datetime.now(UTC)
+    tenant, brand, user = _business()
+    old, new = f"vieja{uuid4().hex[:8]}", f"nueva{uuid4().hex[:8]}"
+    left = _connection(
+        tenant,
+        brand,
+        user,
+        status="revoked" if gone == "revoked" else "degraded",
+        handle=f"@{old.upper()}",
+    )
+    _publish(tenant, left, "Publicado desde Qualify en la cuenta que ya no está")
+    if gone == "purging":
+        with tenant_session(tenant) as session:
+            session.execute(
+                text("UPDATE social_connections SET purge_started_at = now() WHERE id = :id"),
+                {"id": left},
+            )
+    words = "uno dos tres cuatro cinco seis siete ocho nueve diez once doce".split()
+    stale = [f"Texto de la cuenta que ya no está, el {word}" for word in words]
+    _snapshot(tenant, brand, *stale, fetched_at=now, handle=old)
+    assert _read(tenant, brand, _Live()) == []
+    assert PostgresToneTexts().accounts(tenant, brand) == ()
+
+    _connection(tenant, brand, user, handle=new)
+    _snapshot(tenant, brand, *OWN, fetched_at=now, handle=new)
+    assert sorted(_read(tenant, brand, _Live())) == sorted(OWN)
+
+
+def test_reconnecting_the_same_account_reads_it_again() -> None:
+    tenant, brand, user = _business()
+    handle = f"misma{uuid4().hex[:8]}"
+    _connection(tenant, brand, user, status="revoked", handle=handle)
+    _connection(tenant, brand, user, handle=handle)
+    _snapshot(tenant, brand, *OWN, fetched_at=datetime.now(UTC), handle=handle)
+    assert sorted(_read(tenant, brand, _Live())) == sorted(OWN)
+
+
+def test_the_active_connection_goes_before_the_other_accounts_of_the_brand() -> None:
+    tenant, brand, user = _business()
+    others = [f"Texto de otra cuenta registrada, el {n}" for n in ("uno", "dos", "tres")]
+    _snapshot(tenant, brand, *others, fetched_at=datetime.now(UTC), handle=f"a{uuid4().hex[:8]}")
+    connection = _connection(tenant, brand, user, handle=f"z{uuid4().hex[:8]}")
+    _publish(tenant, connection, "Publicado desde Qualify, va de último")
+    live = _Live(*OWN)
+    read = _read(tenant, brand, live)
+    assert live.asked == 1 and read[:3] == OWN
+    assert sorted(read[3:6]) == sorted(others) and read[6].startswith("Publicado desde")
 
 
 def test_a_new_connection_changes_the_accounts() -> None:
@@ -232,7 +316,7 @@ def test_a_reservation_whose_process_died_does_not_block_the_brand_for_good(
 ) -> None:
     monkeypatch.setattr(claude_tools, "_consumption_sink", lambda _record: None)
     tenant, brand, _user = _business()
-    assert _code(_service(_Claude(TimeoutError("lost"))), tenant, brand) == tp.UNAVAILABLE
+    assert _code(_service(_Claude(TimeoutError("lost"))), tenant, brand) == tp.NO_ANSWER
     service = _service(_Claude())
     assert _code(service, tenant, brand) == tp.BUSY  # it may still be running
     with tenant_session(tenant) as session:

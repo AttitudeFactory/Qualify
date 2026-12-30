@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -159,35 +160,51 @@ NO_EVIDENCE: Final = "no_evidence"
 DAILY_CAP: Final = "daily_cap"
 BUDGET_CAP: Final = "budget_cap"
 BUSY: Final = "busy"
+#: The call was lost on its way and may have been billed; `_LAST` = and none is left today.
+NO_ANSWER: Final = "no_answer"
+NO_ANSWER_LAST: Final = "no_answer_last"
 ACCOUNTS_CHANGED: Final = "accounts_changed"
 UNAVAILABLE: Final = "unavailable"
 
 #: The proposals a business may ask for per day of the business (`tenants.timezone`). The
 #: tone of a brand does not change in a day: one press, and two more for a doubt.
 DAILY_PROPOSALS: Final = 3
+#: A reservation nobody settled is a call still running, or one that died with its process
+#: or its connection: after this it counts as finished and the next press gets a new id.
+#: Longer than `CALL_TIMEOUT_SECONDS`, which the SDK applies to each network phase.
+RUNNING_FOR: Final = timedelta(minutes=5)
+_WAIT: Final = f"{RUNNING_FOR // timedelta(minutes=1)} minutos"
 
 #: What the owner reads (`qualify-copy-es`).
 OWNER_TEXT: Final[Mapping[str, str]] = {
     NOT_ENOUGH_TEXTS: (
-        "Todavía no tenemos suficientes publicaciones tuyas con texto: necesitamos al menos "
-        f"{MIN_TEXTS}. Conecta tu Instagram en «Tus redes» o publica algunas más y "
-        "vuelve. Mientras tanto, mueve los controles a tu gusto."
+        f"Necesitamos al menos {MIN_TEXTS} publicaciones tuyas con texto, de {MIN_WORDS} "
+        "palabras o más, y todavía no las encontramos. Si no has conectado tu Instagram, "
+        "hazlo en «Tus redes». Mientras tanto, mueve los controles a tu gusto."
     ),
     NO_EVIDENCE: (
         "Leímos tus publicaciones, pero no muestran con claridad cómo hablas. Tus controles "
         "siguen igual: muévelos a tu gusto."
     ),
     DAILY_CAP: (
-        f"Ya pediste {DAILY_PROPOSALS} propuestas hoy. Mueve los controles a tu gusto o pide "
-        "otra mañana."
+        f"Ya pediste {DAILY_PROPOSALS} propuestas hoy. Mañana puedes pedir otra. Mientras "
+        "tanto, mueve los controles a tu gusto."
     ),
     BUDGET_CAP: (
         "Por ahora no podemos preparar más propuestas para tu marca este mes. Mueve los "
         "controles a tu gusto."
     ),
     BUSY: (
-        "Ya hay una propuesta en camino para tu marca. Espera un par de minutos y vuelve a "
-        "intentarlo."
+        "Ya pediste una propuesta para tu marca y todavía no termina. Si no la ves, pide "
+        f"otra en {_WAIT}."
+    ),
+    NO_ANSWER: (
+        "La propuesta tardó más de lo normal y no llegó. Tus controles siguen igual: pide "
+        f"otra en {_WAIT}. La que no llegó cuenta entre las {DAILY_PROPOSALS} de hoy."
+    ),
+    NO_ANSWER_LAST: (
+        "La propuesta tardó más de lo normal y no llegó. Tus controles siguen igual. Era la "
+        "última de hoy: mañana puedes pedir otra."
     ),
     ACCOUNTS_CHANGED: (
         "Tus cuentas cambiaron mientras leíamos. No cambiamos nada: pide la propuesta otra vez."
@@ -221,6 +238,10 @@ _NOT_WORDS = re.compile(r"https?://\S+|www\.\S+|[#@][\w.]+")
 _WORD = re.compile(r"[^\W\d_]{2,}")
 
 
+def _one_line(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFC", text).split())
+
+
 def own_words(text: str) -> int:
     """How many words the business wrote: hashtags, mentions, links, figures and emojis
     apart."""
@@ -228,13 +249,14 @@ def own_words(text: str) -> int:
 
 
 def usable_texts(captions: Sequence[str]) -> tuple[SentText, ...]:
-    """What is sent of `captions`, in their order: whitespace collapsed, phone numbers
-    masked, the angle brackets that could close the prompt's tags replaced, cut to
-    `MAX_TEXT_CHARS`, without repeats and only with `MIN_WORDS` of the business's own."""
+    """What is sent of `captions`, in their order: composed accents (NFC, so a fragment is
+    matched by what is read), whitespace collapsed, phone numbers masked, the angle brackets
+    that could close the prompt's tags replaced, cut to `MAX_TEXT_CHARS`, without repeats and
+    only with `MIN_WORDS` of the business's own."""
     out: list[SentText] = []
     seen: set[str] = set()
     for caption in captions:
-        whole = " ".join(str(caption or "").split()).replace("<", "‹").replace(">", "›")
+        whole = _one_line(str(caption or "")).replace("<", "‹").replace(">", "›")
         words = own_words(whole)
         # masked before the cut: a number halved by it would not read as a phone any more
         text = mask_phones(whole)[:MAX_TEXT_CHARS].rstrip()
@@ -274,19 +296,38 @@ def _tool() -> dict[str, Any]:
 
 # -- the answer ------------------------------------------------------------------------------
 
-#: What neither a reason nor a fragment may carry: any figure (prices, phones, street
-#: numbers), an address word, a link, a mention, a hashtag or a masked phone.
-_NOT_SHOWN = re.compile(
-    r"[0-9$€£@#•‹›]|https?:|www\.|\bwa\.me\b|\.com\b"
-    r"|\b(?:calle|carrera|avenida|transversal|diagonal)\b|\b(?:av|cra|cl)\.(?=\s|$)",
-    re.IGNORECASE,
+#: A street with its name or its number in words. «La calle», «expresiones de la calle» or
+#: «una carrera contra el reloj» are ordinary words: only what follows makes an address (a
+#: figure is never shown anyway).
+_ADDRESS = re.compile(
+    r"\b(?i:calle|avenida|callejón|pasaje)\s+(?:(?i:de|del|la|las|los|el)\s+)*[A-ZÁÉÍÓÚÑ]"
+    r"|\b(?i:calle|carrera|avenida|transversal|diagonal|esquina)\s+(?i:"
+    r"primera|segunda|tercera|cuarta|quinta|sexta|s[eé]ptima|octava|novena|d[eé]cima|dos|tres"
+    r"|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veinte|treinta)\b"
+    r"|\b(?i:av|cra|cl|kr)\.\s*\w"
 )
+#: A link, with or without `https://`. A missing space after a period is not one
+#: («llegamos.Ven ya», «vente.la mesa está lista»): endings that are also Spanish words need
+#: a path behind, and the ones that may start a sentence, a lower-case letter.
+_LINK = re.compile(
+    r"(?i:https?:|www\.)"
+    r"|(?<!\w)[\w-]*[^\W_](?:"
+    r"\.(?i:com|net|org|co|shop|store|ee|ly|io)(?!\w)"
+    r"|\.(?![A-Z][a-z])(?i:app|info|online|site|link|page|tienda|bio)(?!\w)"
+    r"|\.(?i:[a-z]{2,6})/\w"
+    r")"
+    r"|\b(?i:wa\.me|t\.me|m\.me)\b"
+)
+#: Any figure (prices, phones, street numbers), a mention, a hashtag, a masked phone (`••`)
+#: and the brackets `usable_texts` replaced. A single «•» only opens a list.
+_MARK = re.compile(r"[0-9$€£@#‹›]|••")
 
 
 def _shown(value: Any, limit: int) -> str:
     """`value` as one line, or "" when it is not text the owner may be shown."""
-    text = " ".join(value.split()) if isinstance(value, str) else ""
-    return "" if len(text) > limit or _NOT_SHOWN.search(text) else text
+    text = _one_line(value) if isinstance(value, str) else ""
+    hidden = len(text) > limit or any(p.search(text) for p in (_MARK, _LINK, _ADDRESS))
+    return "" if hidden else text
 
 
 def read_axis(field: str, raw: Any, texts: Sequence[SentText]) -> ToneAxisProposal | None:
@@ -366,10 +407,6 @@ USAGE_UNIT: Final = "tone_proposal"
 RELEASED_UNIT: Final = "tone_proposal_released"
 LOCK_SPACE: Final = "tone_proposal"
 SUBJECT_LOCK_SPACE: Final = "tone_proposal_subject"
-#: A reservation nobody settled is a call still running, or one that died with its process
-#: or its connection: after this it counts as finished and the next press gets a new id.
-#: Longer than `CALL_TIMEOUT_SECONDS`, which the SDK applies to each network phase.
-RUNNING_FOR: Final = timedelta(minutes=5)
 _EVENT_NAMESPACE: Final = UUID("7c0f6b0e-5a3d-4c57-9d0a-254461780001")
 _SUBJECT_NAMESPACE: Final = UUID("7c0f6b0e-5a3d-4c57-9d0a-254461780002")
 
@@ -527,6 +564,10 @@ class ToneProposalService:
                 self._settle(tenant_id, brand_id, event_id, meter)
             elif _maybe_billed(exc):  # the reservation stays at its bound (an overcount)
                 logger.warning("tone proposal maybe billed: %s", type(exc).__name__)
+                raise ToneRefused(
+                    NO_ANSWER if reserved.left_today else NO_ANSWER_LAST,
+                    f"no answer: {type(exc).__name__}",
+                ) from exc
             else:
                 self._give_back(tenant_id, brand_id, event_id)
             raise ToneRefused(UNAVAILABLE, f"the call failed: {type(exc).__name__}") from exc

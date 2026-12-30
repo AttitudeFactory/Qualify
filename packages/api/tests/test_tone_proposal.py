@@ -3,6 +3,7 @@ holds, and one press = one payment. No model and no database."""
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -149,7 +150,7 @@ def test_the_four_axes_come_back_with_their_evidence_and_their_provenance(
         _axis(value="80"),
         _axis(reason=""),
         _axis(reason="Cobras $5 por empanada."),
-        _axis(reason="Atiendes en la calle real."),
+        _axis(reason="Atiendes en la Calle Real."),
         _axis(reason="Escribe a wa.me/negocio"),
         _axis(reason="a" * (tp.MAX_REASON_CHARS + 1)),
         "no es un objeto",
@@ -172,12 +173,50 @@ def test_an_axis_without_valid_evidence_is_left_out_and_the_others_stay(broken: 
         "Estamos en la Calle del Sol",
         "síguenos en @negocio ahora",
         "pide por www.negocio ya mismo",
+        "Pide en minegocio.com hoy",
+        "mira linktr.ee/minegocio y elige",
+        "todo está en tienda.minegocio.shop",
+        "entra a minegocio.la/menu ya",
+        "minegocio.online te espera",
+        "nos vemos en la carrera séptima",
+        "Avenida Las Delicias, frente al parque",
     ],
 )
 def test_a_fragment_with_a_price_an_address_or_a_link_is_not_shown(fragment: str) -> None:
     texts = _Texts([*CAPTIONS, f"Buenas tardes a todos: {fragment}, los esperamos"])
     proposal = _propose(_service(_Claude(_answer(formal_casual=_axis(fragment=fragment))), texts))
     assert "formal_casual" not in {axis.field for axis in proposal.axes}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Usas expresiones de la calle y humor.",
+        "Sales a la calle con tu gente",
+        "Es una carrera contra el reloj",
+        "La avenida se llena los domingos",
+        "Abrimos temprano.Ven por la tuya",
+        "Está rico.la mesa te espera",
+        "Todo listo.Online también atendemos",
+        "• Café recién colado y pan",
+    ],
+)
+def test_ordinary_words_are_not_an_address_nor_a_link(text: str) -> None:
+    sent = tp.usable_texts([f"Buenos días a todos: {text}"])
+    axis = tp.read_axis("formal_casual", _axis(fragment=text, reason=text), sent)
+    assert axis is not None and axis.fragment == text
+
+
+def test_a_figure_with_a_period_is_a_figure_not_a_link() -> None:
+    assert tp._LINK.search("Hoy a 10.000 cada una, o 2.5 kilos") is None
+
+
+def test_accents_written_in_two_ways_are_the_same_fragment() -> None:
+    loose = unicodedata.normalize("NFD", CAPTIONS[1])
+    fragment = "llegó el papelón"
+    for caption, said in ((loose, fragment), (CAPTIONS[1], unicodedata.normalize("NFD", fragment))):
+        axis = tp.read_axis("formal_casual", _axis(fragment=said), tp.usable_texts([caption]))
+        assert axis is not None and axis.fragment == fragment
 
 
 def test_no_valid_axis_says_so_and_it_counts_because_it_was_billed() -> None:
@@ -276,9 +315,21 @@ def test_a_call_that_never_left_gives_its_reservation_back() -> None:
 
 def test_a_timeout_may_have_been_billed_so_it_keeps_its_reservation() -> None:
     service = _service(_Claude(TimeoutError("no answer")))
-    assert _refused(service) == tp.UNAVAILABLE
+    assert _refused(service) == tp.NO_ANSWER
+    assert "en 5 minutos" in tp.OWNER_TEXT[tp.NO_ANSWER]  # `RUNNING_FOR`, the real wait
+    assert "en 5 minutos" in tp.OWNER_TEXT[tp.BUSY] and _refused(service) == tp.BUSY
     (row,) = service.ledger.rows.values()
     assert row.cost_usd == tp.reservation_usd(tp.usable_texts(CAPTIONS)) > 0
+
+
+def test_the_last_one_of_the_day_that_does_not_arrive_does_not_offer_another() -> None:
+    claude = _Claude()
+    service = _service(claude)
+    for _ in range(tp.DAILY_PROPOSALS - 1):
+        _propose(service)
+    claude.answer = TimeoutError("no answer")
+    assert _refused(service) == tp.NO_ANSWER_LAST
+    assert "minutos" not in tp.OWNER_TEXT[tp.NO_ANSWER_LAST]
 
 
 def test_a_brand_without_budget_is_not_read() -> None:
