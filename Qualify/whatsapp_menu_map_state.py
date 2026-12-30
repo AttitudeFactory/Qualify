@@ -86,6 +86,7 @@ ORDER_FAILED: Final = (
 )
 TIDIED: Final = "Ordenamos tu mapa. Tu menú no cambió."
 UNTIDIED: Final = "Los pasos volvieron a donde los tenías. Tu menú no cambió."
+UNTIDIED_MOVED: Final = "Los pasos que moviste a mano volvieron a su lugar."
 UNTIDY_GONE: Final = "No pudimos devolver los pasos a su lugar. Tu menú no cambió."
 UNTIDY_FAILED: Final = UNTIDY_GONE + " Toca «Deshacer» para intentarlo de nuevo."
 _TIDY_UNDO_MS: Final = 15000
@@ -618,7 +619,7 @@ class MenuMapView(rx.State, mixin=True):
                 return rx.toast.error(UNTIDY_GONE)
             undo = {"label": UNDO_LABEL, "on_click": type(self).map_untidy(serial)}
             return rx.toast.error(UNTIDY_FAILED, duration=_TIDY_UNDO_MS, action=undo)
-        returned = not held
+        returned, lost = not held, False
         if menu_id == self.menu.menu_id:  # or another menu was opened since
             self._places_stored(stored)
             if self.map_shown:
@@ -626,11 +627,12 @@ class MenuMapView(rx.State, mixin=True):
                 if held:
                     self._order_again(held)
                     returned = self._map_auto == held  # not with other steps: that order is lost
+                    lost = not returned and not self.map_phone
         if not returned and not before:
             return rx.toast.info(UNTIDY_GONE)
         # A step placed since keeps its newer place: then not all of them went back.
-        if returned and all(stored.get(step) == place for step, place in before.items()):
-            return rx.toast.info(UNTIDIED)
+        if all(stored.get(step) == place for step, place in before.items()):
+            return rx.toast.info(UNTIDIED_MOVED if lost else UNTIDIED)
         return None
 
     @rx.event

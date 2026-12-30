@@ -17,7 +17,13 @@ from qualify_api.whatsapp.menus.edit import Refusal
 from . import menu_map_vm as vm
 from .menu_map_vm import MENU_MAP_SWITCH
 from .test_menu_map import _buttons, _draft, _form, _node
-from .test_whatsapp_menu_map import _seen, address, state, store  # noqa: F401 — fixtures
+from .test_whatsapp_menu_map import (  # noqa: F401 — fixtures
+    _move,
+    _seen,
+    address,
+    state,
+    store,
+)
 from .whatsapp_menu_edit_vm import (
     REFUSED,
     Connect,
@@ -26,7 +32,13 @@ from .whatsapp_menu_edit_vm import (
     edit_form,
     edit_said,
 )
-from .whatsapp_menu_map_state import ORIGIN_LIST, TIDIED, UNTIDIED, UNTIDY_GONE
+from .whatsapp_menu_map_state import (
+    ORIGIN_LIST,
+    TIDIED,
+    UNTIDIED,
+    UNTIDIED_MOVED,
+    UNTIDY_GONE,
+)
 from .whatsapp_menu_route import END_HERE, EXIT_AFTER, EXIT_PRODUCT_PICKED
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import (
@@ -433,6 +445,31 @@ def test_undoing_an_order_of_other_steps_does_not_say_they_went_back(
     toast = asyncio.run(WhatsAppMenuState.map_untidy.fn(edit, 1))
     assert UNTIDIED not in str(toast) and UNTIDY_GONE in str(toast)
     assert "held" not in edit.map_picture
+
+
+@pytest.mark.parametrize(
+    ("meanwhile", "said"),
+    [
+        (lambda s: s.leave_map(True), UNTIDIED),
+        (lambda s: s.map_width(True), UNTIDIED),
+        (lambda s: s.add_node(KIND_TEXT), UNTIDIED_MOVED),
+    ],
+    ids=["map closed", "phone", "step added"],
+)
+def test_undoing_an_order_that_cannot_come_back_says_the_moved_steps_did(
+    edit: WhatsAppMenuState,
+    store: MemoryMenuRepository,  # noqa: F811
+    meanwhile: Callable[[WhatsAppMenuState], Any],
+    said: str,
+) -> None:
+    step, exit_, _was, other = _exit(edit)
+    edit.map_connect(step, exit_, other)
+    _move(edit, {step: [300, 60]})
+    assert edit.map_picture["held"]
+    asyncio.run(WhatsAppMenuState.map_tidy.fn(edit, 2, edit.menu.menu_id))
+    meanwhile(edit)
+    toast = asyncio.run(WhatsAppMenuState.map_untidy.fn(edit, 1))
+    assert said in str(toast) and store.stored() == {step: (300, 60)}
 
 
 @pytest.fixture
