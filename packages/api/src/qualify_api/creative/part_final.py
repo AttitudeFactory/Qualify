@@ -231,7 +231,13 @@ class PartFinalStore(Protocol):
     def save_final(self, *, tenant_id: UUID, parent_id: UUID, write: MediaWrite) -> bool: ...
 
     def fail_final(
-        self, *, tenant_id: UUID, parent_id: UUID, error: str, parts_changed: bool = False
+        self,
+        *,
+        tenant_id: UUID,
+        parent_id: UUID,
+        error: str,
+        parts_changed: bool = False,
+        parts_gone: bool = False,
     ) -> bool: ...
 
 
@@ -863,8 +869,10 @@ def join_final(
         # not approved through approve_parts, or the final is made already
         return JoinResult(JoinOutcome.MOVED_ON)
 
-    def failed(error: str, *, parts_changed: bool = False) -> JoinResult:
+    def failed(error: str, *, parts_changed: bool = False, gone: bool = False) -> JoinResult:
         changed: dict[str, Any] = {"parts_changed": True} if parts_changed else {}
+        if gone:
+            changed["parts_gone"] = True
         marked = joins.fail_final(tenant_id=tenant_id, parent_id=parent_id, error=error, **changed)
         if marked or block.get("status") == DRAFT_FAILED:
             return JoinResult(JoinOutcome.FAILED)
@@ -938,7 +946,8 @@ def join_final(
                     )
             except PartsGone as gone:
                 logger.error("parent %s: %s", parent_id, gone)
-                return failed(JOIN_FINAL_FAILED_TEXT)
+                # m-25434896: no retry can bring it: the video is closed (`unfinishable`)
+                return failed(JOIN_FINAL_FAILED_TEXT, gone=True)
             except JoinError as exc:
                 if isinstance(exc, JoinChildLost) and _child_lost(joins, tenant_id, parent_id):
                     # the same part killed its child CHILD_LOSSES_MAX times: not a loop
@@ -982,7 +991,7 @@ def join_final(
         **({"spans_from": "approved_preview"} if from_approved else {}),
         "cost_usd": "0",
     }
-    for stale in ("join_parts_changed", "join_reopens"):
+    for stale in ("join_parts_changed", "join_parts_gone", "join_reopens"):
         block.pop(stale, None)
     write = MediaWrite(
         position=0,
@@ -1155,22 +1164,29 @@ def child_lost(*, tenant_id: UUID, parent_id: UUID) -> int:
 
 
 def fail_final(
-    *, tenant_id: UUID, parent_id: UUID, error: str, parts_changed: bool = False
+    *,
+    tenant_id: UUID,
+    parent_id: UUID,
+    error: str,
+    parts_changed: bool = False,
+    parts_gone: bool = False,
 ) -> bool:
     """Mark the parent's pending final join `failed` with why (fenced by the lease):
     «Reintentar» opens the run again (`ContentService.retry_final`). The raw finals and
     their charges are untouched: a retry pays nothing to the vendor. `parts_changed`
-    (`join_parts_changed`): joining again is no way out — the video goes back to review."""
+    (`join_parts_changed`): joining again is no way out — the video goes back to review.
+    `parts_gone` (`join_parts_gone`, m-25434896): a part's file is lost, no way out."""
     with tenant_unit_of_work(tenant_id) as session:
         run = current_preparation()
         if run is not None:
             PipelineStore().fence(session, run)
         changed = session.execute(
             text("""
-            UPDATE image_assets a SET params = jsonb_set(jsonb_set(
+            UPDATE image_assets a SET params = jsonb_set(jsonb_set(jsonb_set(
                     jsonb_set(a.params, '{draft,status}', to_jsonb(CAST(:failed AS text))),
                     '{draft,error}', to_jsonb(CAST(:error AS text))),
                     '{draft,join_parts_changed}', to_jsonb(CAST(:changed AS boolean))),
+                    '{draft,join_parts_gone}', to_jsonb(CAST(:gone AS boolean))),
                 updated_at = now()
             FROM content_drafts p
             WHERE a.draft_id = p.id AND p.id = :p AND p.status = :approved
@@ -1184,6 +1200,7 @@ def fail_final(
                 "failed": DRAFT_FAILED,
                 "error": error,
                 "changed": parts_changed,
+                "gone": parts_gone,
                 "approved": APPROVED,
                 "finish": FINISH_JOIN,
                 "pending": JOIN_FINAL_PENDING,

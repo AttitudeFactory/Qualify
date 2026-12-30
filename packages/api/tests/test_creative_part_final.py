@@ -156,6 +156,7 @@ class FinalJoins:
         self.snapshot = snapshot
         self.failed: list[str] = []
         self.parts_changed = False
+        self.parts_gone = False
 
     def read(self, *, tenant_id: UUID, parent_id: UUID) -> PartsToJoin | None:
         return self.snapshot if parent_id == self.snapshot.parent_id else None
@@ -164,10 +165,17 @@ class FinalJoins:
         return True
 
     def fail_final(
-        self, *, tenant_id: UUID, parent_id: UUID, error: str, parts_changed: bool = False
+        self,
+        *,
+        tenant_id: UUID,
+        parent_id: UUID,
+        error: str,
+        parts_changed: bool = False,
+        parts_gone: bool = False,
     ) -> bool:
         self.failed.append(error)
         self.parts_changed = parts_changed
+        self.parts_gone = parts_gone
         return True
 
 
@@ -451,6 +459,7 @@ def test_an_undecodable_raw_final_fails_the_join_for_good_and_an_io_error_retrie
     missing = Store({str(part_final.raw_key(parts[0])): b"raw-1"})
     assert join_final(missing, gone, TENANT, PARENT, joiner=Joiner()).write is None
     assert gone.failed == [part_final.JOIN_FINAL_FAILED_TEXT]
+    assert gone.parts_gone  # m-25434896: no retry can bring the file back
 
 
 def _recipe(parts: tuple[PartPreview, ...]) -> dict[str, Any]:
