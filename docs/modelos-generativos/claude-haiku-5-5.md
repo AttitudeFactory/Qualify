@@ -96,13 +96,23 @@
   - La revisión humana sigue pendiente.
 - **Estado:** **PENDIENTE de datos reales**, igual que ATENDER4A-001.
 
-## Prueba SENT-HAIKU-001 — sentimiento con confianza, contra robertuito (m-24854495) — 2026-10-25 · PENDIENTE
+## Prueba SENT-HAIKU-001 — sentimiento de comentarios con confianza (m-24854495) — 2026-12-29 · `neg` NO FIABLE
 
-- **Qué se va a medir:** si `ClaudeCommentTriager` con el prompt **`atender4a.1-conf`** (el de `atender4a.1` más un campo `confidence` de 0 a 1) puede reemplazar a robertuito en el sentimiento de comentarios y menciones (decisión del fundador del 2026-10-25, opción C). El prompt `atender4a.1` sigue disponible y es el valor por defecto hasta que esto se mida. No se llama `atender4a.2` porque ese nombre ya es del prompt de borradores.
-- **Ajustes:** `claude-haiku-5-5`, esfuerzo `low`, herramienta estricta `registrar_comentarios` (sin `minimum`/`maximum`: la herramienta estricta no los admite, así que el código recorta la confianza a 0..1), `tool_choice: auto`, lotes de 25, prompt de sistema cacheado.
-- **Material:** solo los 408 comentarios públicos del golden set de intención (misma división), etiquetados a ciegas por Raul y Yesika. Los comentarios reales de los negocios del fundador quedaron fuera (decisión del fundador, 2026-10-25), así que el recall de `neg` descansa solo en datos públicos.
-- **Prueba de humo (2026-10-25, corrida con el nombre provisional `atender4a.2`, mismo texto que `atender4a.1-conf`):** 10 comentarios públicos sin etiquetar, 2 lotes de 5. US$0,000591; la caché se leyó en el segundo lote (1.498 tokens); confianza en 10 de 10, entre 0,35 y 0,90; latencia por lote de 5 de 1,74 s (p50) y 4,69 s (p95).
-- **Estado:** pendiente de etiquetas. Detalle, umbrales y pasos en la [entrada SENT-HAIKU-001 de la bitácora](pruebas.md#sent-haiku-001).
+- **Qué se midió:** `ClaudeCommentTriager` como fuente del sentimiento de comentarios. Esfuerzo `low`, herramienta estricta `registrar_comentarios` (el código recorta la confianza a 0..1), `tool_choice: auto`, lotes de 25, prompt cacheado. Prompt final **`atender4a.3-conf`**: `atender4a.1-conf` más reglas de la guía de etiquetado y aclaraciones sacadas de los errores en `dev`; vive en `packages/api/evals/replies_ai/candidate_prompts.py`, no en producción.
+- **Material:** los 408 comentarios públicos, etiquetados a ciegas por `claude-opus-5-6` y `claude-sonnet-5-6` (κ 0,967). **Las cifras miden acuerdo con un Claude más fuerte, no con personas.**
+- **Resultado en `test`** (205 comentarios, una sola corrida; acuerdo con un Claude más fuerte):
+
+| Clase | n | Precisión | Recall | ¿Fiable? |
+|---|---|---|---|---|
+| `pos` | 69 | 0,897 [0,80–0,95] | 0,884 [0,79–0,94] | sí |
+| `neu` | 124 | 0,921 [0,86–0,96] | 0,935 [0,88–0,97] | sí |
+| `neg` | 12 | 0,727 [0,43–0,90] | 0,667 [0,39–0,86] | **no** (hacían falta 0,80 y 0,90) |
+
+- Macro-F1 0,838 [0,74–0,91]. En `dev` el mismo prompt había encontrado 12 de 12 quejas: `dev` era optimista.
+- **Aparte, con 40 quejas sintéticas** de Colombia, Venezuela y Uruguay: 40 de 40. Son más claras que las reales y no compensan el fallo.
+- **Confianza:** útil para marcar `pos` y `neu` dudosos (menos de 0,7); no sirve para filtrar `neg`, porque escondería quejas bien detectadas.
+- **Costo y latencia:** US$0,0276 por cada 1.000 comentarios; 3,5 s (p50) y 15,5 s (p95) por lote de 25; 0 comentarios sin respuesta. Gasto de la medición: US$0,0299.
+- **Detalle, errores y propuesta:** [SENT-HAIKU-001 en la bitácora](pruebas.md#sent-haiku-001).
 
 ## Uso REELSHEET-001 — ficha por planos de reels de Referentes (m-24955652) — 2026-11-05
 

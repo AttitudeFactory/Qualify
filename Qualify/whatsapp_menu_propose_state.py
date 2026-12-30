@@ -481,10 +481,12 @@ class MenuProposing(rx.State, mixin=True):
         return self.guided_go(2 if self.gap_count else 4)
 
     @rx.event
-    def finish_proposal_on_map(self) -> list[Any] | None:
+    def finish_proposal_on_map(self, phone: bool | None = None) -> list[Any] | None:
         """«Ver mi menú como mapa»: closes the dialog on step 4, and from there to the map."""
         if self.import_phase != vm.DONE:
             return None
+        if isinstance(phone, bool):
+            self.map_phone = phone
         self.finish_proposal()
         # The map waits for step 4's address: «atrás» and «‹ Paso 4» go back to it.
         return [

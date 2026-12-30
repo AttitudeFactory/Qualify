@@ -30,6 +30,8 @@ from typing import Any
 from urllib.parse import urlencode
 from uuid import UUID
 
+from qualify_shared.money import CURRENCIES, format_number
+
 # --- routes (N5: every place has its address; ids are internal, never a handle) ------
 
 CREATORS_ROUTE = "/creadores"
@@ -246,22 +248,16 @@ def format_amount(value: Decimal | float | int, *, whole: bool = False) -> str:
     """A money amount in the owner's format: «150.000», «1.500,50». Cents only when they
     are not zero (and never with ``whole``); no «mil» shortening — a price is exact."""
     amount = Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    sign = "-" if amount < 0 else ""
-    amount = abs(amount)
-    integral = amount.to_integral_value(rounding=ROUND_HALF_UP)
-    if whole or amount == integral:
-        return f"{sign}{int(integral):,}".replace(",", ".")
-    units, cents = f"{amount:.2f}".split(".")
-    return f"{sign}{int(units):,}".replace(",", ".") + f",{cents}"
+    if whole:
+        amount = amount.to_integral_value(rounding=ROUND_HALF_UP)
+    return format_number(amount)
 
 
 #: currency code (lower case) → (one, many), the full name. Only the business's own
 #: pesos may say «pesos» alone (`_SHORT_PESOS`): any other currency is named in full.
 _CURRENCY_WORDS: dict[str, tuple[str, str]] = {
-    "cop": ("peso colombiano", "pesos colombianos"),
-    "usd": ("dólar", "dólares"),
-    "ves": ("bolívar", "bolívares"),
-    "uyu": ("peso uruguayo", "pesos uruguayos"),
+    code: (CURRENCIES[code.upper()].one, CURRENCIES[code.upper()].many)
+    for code in ("cop", "usd", "ves", "uyu")
 }
 _SHORT_PESOS = ("peso", "pesos")
 

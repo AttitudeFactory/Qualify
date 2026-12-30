@@ -848,7 +848,7 @@ class WhatsAppChatsState(rx.State):
 
     @rx.var
     def order_strip_label(self) -> str:
-        """m-25027371: the folded order — «Pedido · 3 productos · COP 45.000», plus the
+        """m-25027371: the folded order — «Pedido · 3 productos · $45.000 COP», plus the
         payment only when the header shows none and something waits behind the fold."""
         return order_strip_label(
             self.order.items_label,

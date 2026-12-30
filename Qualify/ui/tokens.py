@@ -31,6 +31,9 @@ MAP_HEIGHT = f"clamp(24rem, calc(100vh - {SCROLL_MARGIN_TOP} - 13.5rem), 52rem)"
 """The menu map: what is left of the window under the header, the title and the fixed line, so
 the zoom buttons at its foot are in sight without scrolling."""
 
+MAP_HEIGHT_NO_HELP = f"clamp(24rem, calc(100vh - {SCROLL_MARGIN_TOP} - 10.25rem), 52rem)"
+"""The same without the paragraph over the fixed line."""
+
 SIDE_PANEL_MAX_HEIGHT = f"calc(100vh - {SCROLL_MARGIN_TOP} - 8rem)"
 """A panel pinned under the header, below its own row of tabs, that scrolls by itself."""
 

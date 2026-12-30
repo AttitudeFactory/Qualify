@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from qualify_api.creative.image_pipeline.style_check import judge, proof
+from qualify_api.creative.image_pipeline.style_check import judge, mixed, proof
 
 KEYS = pytest.mark.parametrize("key", ["direccion", "lugar"])
 
@@ -225,3 +225,228 @@ def test_punctuation_is_not_skipped_to_find_a_qualifier(key: str) -> None:
     data = _data(key, "Calle 10 A", entregas="a domicilio")
     listed = [("Calle 10", "producto"), ("a domicilio", "invitacion")]
     assert _judged(data, "Calle 10, a domicilio", listed) == [False, False]
+
+
+ABBREVIATED = [
+    "Cra. 7 # 45-10",
+    "Cl. 10 # 7-20",
+    "Av. Italia 2020",
+    "Calle 10 No. 7-20",
+    "Cra. 7 No. 45-10",
+    "Carrera 7 A bis No. 45-10, Cali",
+    "Calle 10 Nº. 7",
+    "Dg. 25 # 9-12",
+    "Diag. 25 # 9-12",
+    "Tv. 45 # 3-20",
+    "Tv. 45 No. 3-20",
+    "Transv. 5 E con Calle 3",
+    "Bv. Artigas 1825",
+    "Avda. Libertador 1200",
+    "Calle 10 Nro. 7-20",
+    "Calle 10 Núm. 7-20",
+    "Estamos en la Cra. 7 # 45-10",
+]
+
+
+@KEYS
+@pytest.mark.parametrize("own", ABBREVIATED)
+def test_the_period_of_an_abbreviation_does_not_cut_the_address(key: str, own: str) -> None:
+    """m-25446249: said as saved, it was refused."""
+    assert _accepted(key, own, own) == [True, True, True]
+
+
+@KEYS
+def test_an_abbreviated_address_with_a_sentence_after_it(key: str) -> None:
+    said = "Cra. 7 # 45-10"
+    data = _data(key, f"{said}. Envíos a todo Cali")
+    assert proof(said, said, data) == data[key]
+    assert _judged(data, said, [(said, "producto")]) == [True, True]
+
+
+@pytest.mark.parametrize(
+    ("own", "said"),
+    [("Cra. 7 # 45-10", "Cra 7 # 45-10"), ("Cra 7 # 45-10", "Cra. 7 # 45-10")],
+)
+def test_the_period_may_be_on_either_side(own: str, said: str) -> None:
+    """Only `direccion`, as in `test_a_saved_address_takes_other_punctuation`."""
+    assert _accepted("direccion", own, said) == [True, True, True]
+
+
+@KEYS
+@pytest.mark.parametrize(
+    ("own", "said"),
+    [
+        ("Cra. 7 # 45-10", "Cra. 45 # 7-10"),
+        ("Cl. 10 # 7", "Cl. 7 # 10"),
+        ("Cl. 12 sur #45-10", "Cl. 12 #45-10"),
+        ("Cra. 7 # 45-10", "Cl. 7 # 45-10"),
+        ("Cra. 7 bis", "Cra. 7"),
+        ("Calle 10 No. 7-20", "Calle 7 No. 10-20"),
+        ("Calle 12 sur No. 45-10", "Calle 12 No. 45-10"),
+        ("Av. 6 Norte", "Av. 6"),
+    ],
+)
+def test_an_abbreviated_address_reordered_or_cut_is_refused(key: str, own: str, said: str) -> None:
+    assert _accepted(key, own, said) == [False, False, False]
+
+
+@KEYS
+def test_a_line_break_after_an_abbreviation_still_separates(key: str) -> None:
+    own = "Cerveza en cl\n2 pizzas"
+    assert proof("cl 2 pizzas", "cl 2 pizzas", _data(key, own)) is None
+
+
+@pytest.mark.parametrize(
+    ("key", "own", "said"),
+    [
+        (
+            "lo_que_escribio_el_dueno",
+            "Habitación sobre la Av. Desayuno incluido",
+            "Habitación con desayuno incluido",
+        ),
+        (
+            "lo_que_escribio_el_dueno",
+            "Balcón sobre la Av. Desayuno incluido",
+            "Balcón incluido",
+        ),
+        ("lo_que_vende", "Balcón sobre la Av. Desayuno incluido", "Balcón incluido"),
+        ("lo_que_vende", "Queso fresco, sede Av. Pan integral", "Queso integral"),
+        ("lo_que_escribio_el_dueno", "Queso fresco, sede Av. Pan integral", "Queso integral"),
+        (
+            "lo_que_vende",
+            "Cerveza artesanal de treinta y tres cl. 2 pizzas dulces",
+            "Pizzas artesanales",
+        ),
+        ("lo_que_vende", "Sedes: Cra. 7 # 45-10 y Cl. 9 # 20-30", "Cra. 9 # 20-30"),
+        ("lo_que_escribio_el_dueno", "Sedes: Cra. 7 # 45-10 y Cl. 9 # 20-30", "Cra. 9 # 20-30"),
+        (
+            "lo_que_escribio_el_dueno",
+            "Envíos gratis hasta la Cl. 80 desde la Cra. 7",
+            "Envíos gratis hasta la Cra. 80 desde la Cl. 7",
+        ),
+    ],
+)
+def test_outside_an_address_an_abbreviation_still_ends_the_sentence(
+    key: str, own: str, said: str
+) -> None:
+    """The owner's other values are split at every period: nothing crosses it."""
+    data = _data(key, own)
+    assert proof(said, said, data) is None
+    assert _judged(data, said, [(said, "producto")]) == [False, False]
+
+
+@pytest.mark.parametrize(
+    ("key", "own", "said"),
+    [
+        ("lo_que_vende", "Local en la Av. Pan integral", "Pan integral"),
+        ("lo_que_escribio_el_dueno", "Abrimos en la Av. Cerrado los lunes", "Cerrado los lunes"),
+        (
+            "lo_que_escribio_el_dueno",
+            "Incluye diag. 2 revisiones gratis",
+            "2 revisiones gratis",
+        ),
+        (
+            "lo_que_escribio_el_dueno",
+            "Talla única num. 36 pares disponibles",
+            "36 pares disponibles",
+        ),
+    ],
+)
+def test_what_follows_an_abbreviation_is_a_sentence_of_its_own(
+    key: str, own: str, said: str
+) -> None:
+    assert proof(said, said, _data(key, own)) == own
+
+
+@pytest.mark.parametrize(
+    "advice", ["Guarda la planta lejos de la Av. 18 de Julio", "Usa cl. 5, con agua"]
+)
+def test_advice_with_an_abbreviation_said_as_written_is_not_mixed(advice: str) -> None:
+    data = {"negocio": "Casa Lola", "lo_que_escribio_el_dueno": advice}
+    assert mixed(advice, data) is None
+
+
+@KEYS
+@pytest.mark.parametrize("own", ABBREVIATED)
+def test_periods_take_nothing_from_an_address(key: str, own: str) -> None:
+    """What is accepted with no period in the abbreviations is accepted with them."""
+    plain = own.replace(". ", " ")
+    assert _accepted(key, plain, plain) == [True, True, True]
+    assert _accepted(key, own, own) == [True, True, True]
+
+
+def _phrases_of(data: dict[str, object], text: str, phrases: list[str]) -> list[bool]:
+    return _judged(data, text, [(phrase, "producto") for phrase in phrases])
+
+
+@pytest.mark.parametrize(
+    ("text", "parking"),
+    [
+        ("Parqueadero, Tv. 45 No. 3-20", "Parqueadero"),
+        ("Parqueadero en la Tv. 45 No. 3-20", "Parqueadero"),
+        ("Tv. 45 No. 3-20, Con parqueadero", "Con parqueadero"),
+    ],
+)
+def test_a_door_number_does_not_lend_its_no(text: str, parking: str) -> None:
+    address = "Tv. 45 No. 3-20"
+    data = _data("direccion", address, lo_que_vende="No tenemos parqueadero")
+    assert proof(parking, text, data) is None
+    assert _phrases_of(data, text, [address, parking]) == [False, False]
+    assert _phrases_of(data, text, [text]) == [False, False]
+
+
+@pytest.mark.parametrize("between", [", ", "\n"])
+def test_a_door_number_does_not_lend_its_no_to_a_denial(between: str) -> None:
+    address, bread = "Tv. 45 No. 3-20", "Pan sin gluten"
+    text = f"{address}{between}{bread}"
+    data = _data("direccion", address, lo_que_vende="No tenemos pan sin gluten")
+    assert proof(bread, text, data) is None
+    assert _phrases_of(data, text, [address, bread]) == [False, False]
+
+
+@KEYS
+@pytest.mark.parametrize(
+    "said",
+    ["Sin parqueadero", "Sin parqueadero gratis", "Sin parqueadero en la Cra. 7 No. 45-10"],
+)
+def test_a_door_number_is_not_the_denial_of_what_follows(key: str, said: str) -> None:
+    data = _data(key, "Cra. 7 No. 45-10, parqueadero gratis")
+    assert proof(said, said, data) is None
+    assert _phrases_of(data, said, [said]) == [False, False]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Envío gratis, Av. Italia 2020",
+        pytest.param(
+            "Av. Italia 2020, Envío gratis",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="as with «Italia 2020»: the sentence says «Italia», so the limit is kept",
+            ),
+        ),
+    ],
+)
+def test_a_limit_beside_an_address_is_kept(text: str) -> None:
+    data = _data("direccion", "Av. Italia 2020", lo_que_vende="Envío gratis solo en Italia")
+    assert proof("Envío gratis", text, data) is None
+    assert _phrases_of(data, text, ["Envío gratis", "Av. Italia 2020"]) == [False, False]
+
+
+@pytest.mark.parametrize(
+    ("key", "own", "said"),
+    [
+        ("direccion", "Cra. 7 No. 45-10, parqueadero gratis", "Parqueadero gratis"),
+        ("lugar", "Cra. 7 No. 45-10, parqueadero gratis", "Parqueadero gratis"),
+        ("direccion", "Cra. 7 No. 45-10, Cali", "Estamos en Cali"),
+        ("direccion", "Cra. 7 No. 45-10, Cali", "Cali"),
+        ("direccion", "Calle 10 No. 7-20, Barrio Centro", "Barrio Centro"),
+        ("direccion", "Calle 10 No. 7-20 Local 3", "Local 3"),
+        ("direccion", "Calle 10 No. 7-20, envíos gratis", "Envíos gratis"),
+    ],
+)
+def test_what_is_beside_an_abbreviated_address_is_still_proven(
+    key: str, own: str, said: str
+) -> None:
+    assert _accepted(key, own, said) == [True, True, True]

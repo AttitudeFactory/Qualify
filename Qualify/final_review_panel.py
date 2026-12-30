@@ -68,6 +68,7 @@ def final_review_panel() -> rx.Component:
                     rx.cond(p.state != "other_version", rx.text(p.note, size="2")),
                     rx.cond(p.clip_note != "", rx.text(p.clip_note, size="2")),
                     rx.cond(p.failed_parts != "", rx.text(p.failed_parts, size="2")),
+                    rx.cond(S.blocked_note != "", callout(S.blocked_note, "error", live=False)),
                     id=PANEL_NOTICE_ID,
                     tab_index=-1,
                     role="status",

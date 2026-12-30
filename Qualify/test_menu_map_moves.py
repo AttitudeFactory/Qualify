@@ -129,6 +129,13 @@ def test_nothing_moved_is_the_automatic_picture() -> None:
     assert tall["drawn"] == phone  # the phone keeps its own order
 
 
+def test_a_phone_offers_no_way_to_move_a_step() -> None:
+    canvas = MODULE.with_name("menu_map_canvas.jsx").read_text(encoding="utf-8")
+    assert "nodesDraggable={!down && !finger && !link}" in canvas  # no drag
+    assert 'if (!event.key.startsWith("Arrow") || down ||' in canvas  # nor Shift and an arrow
+    assert "const arranged = !down && " in canvas  # no «Ordenar automáticamente»
+
+
 def test_a_step_goes_back_when_its_move_is_answered_and_was_not_stored() -> None:
     pending = [{"n": 2, "at": {"b": [900, 700]}}, {"n": 3, "at": {"c": [28, 500]}}]
     kept = {"b": [600, 60]}

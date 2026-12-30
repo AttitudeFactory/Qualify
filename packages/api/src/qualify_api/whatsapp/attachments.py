@@ -83,6 +83,7 @@ from decimal import Decimal
 from typing import Any, Final, Protocol
 from uuid import UUID, uuid4
 
+from qualify_shared.money import currency_words, format_price
 from qualify_shared.objects.keys import is_object_store_key, tenant_prefix
 
 from qualify_api.creative.pieces import orm_top_level_piece
@@ -312,14 +313,12 @@ def outbound_key(tenant_id: UUID, connection_id: UUID, copy_id: UUID, content_ty
 
 def product_price_label(amount: Decimal | None, currency: str | None) -> str:
     """A product's price as a CUSTOMER reads it in a chat (WhatsApp and Instagram «Tus
-    productos», a product sent as text): «COP 22.000» / «USD 7» — the menu's own
-    `format_money`, so pesos and dollars never both read «$» (Bianki, 2026-11-30).
-    `catalog.read.price_label` stays the format printed on pieces."""
-    from qualify_api.whatsapp.menus.engine import format_money  # noqa: PLC0415
-
+    productos», a product sent as text): «$22.000 COP» / «$7 USD» (`format_price`), so
+    pesos and dollars never both read «$» (Bianki, 2026-11-30). `catalog.read.price_label`
+    stays the format printed on pieces."""
     if amount is None:
         return ""
-    return format_money(amount, (currency or "").strip().upper() or None)
+    return format_price(amount, currency)
 
 
 def product_text(name: str, price: str, description: str, caption: str) -> str:
@@ -940,8 +939,6 @@ class ChatAttachmentService:
 
     def list_payment_methods_for_chat(self, tenant_id: UUID, brand_id: UUID) -> list[PaymentPick]:
         """The business's active methods (the same list as the menu), by position."""
-        from qualify_api.whatsapp.menus.engine import currency_words  # noqa: PLC0415
-
         return [
             PaymentPick(
                 id=str(m.id),
@@ -1016,7 +1013,7 @@ class ChatAttachmentService:
 
         order = read_order(self._payments_store().context(tenant_id, thread_id))
         # Same card as the menu's: an order in several currencies prints one amount per
-        # currency («COP 58.000 + USD 7») and «Te confirmamos el monto en …» — never a sum,
+        # currency («$58.000 COP + $7 USD») and «Te confirmamos el monto en …» — never a sum,
         # never a conversion (Bianki, 2026-11-30).
         caption = payment_card_caption(
             as_option(method),
