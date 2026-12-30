@@ -3,17 +3,19 @@
 
 `analyze_pending_comments` below is the published seam: a plain function over ids, no
 HTTP hop, same role `inbox.composition.sync_comments`/`connections.composition.
-check_connection_health` have for their own modules. Its callers are
-`http/sentiment_routes.py` and, since m-24852204, `qualify_api.comment_analysis` — the
-automatic pass after every comment sync plus the webhook worker's sweep. Chaining and
-scheduling live there, not here.
+check_connection_health` have for their own modules. Its caller
+is `qualify_api.comment_analysis`: the automatic pass after every comment sync, the webhook
+worker's sweep and `POST /api/sentiment/analyze`. Chaining, scheduling and the lock live
+there, not here.
 """
 
 from __future__ import annotations
 
+from typing import Final
 from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
+from sqlalchemy import text
 
 from qualify_api.connections.models import SocialConnection
 from qualify_api.sentiment import provider as sentiment_provider
@@ -30,6 +32,14 @@ from qualify_api.sentiment.repository import (
 )
 from qualify_api.sentiment.service import AnalysisSummary, SentimentDisabled, SentimentService
 from qualify_api.sentiment.versions import COMMENTS_PIPELINE_VERSION, current_version
+
+#: Pending comments of a connection that one pass takes, newest first.
+ANALYSIS_BATCH: Final = 100
+
+
+def analysis_lock_key(connection_id: UUID) -> str:
+    """One pass per connection at a time: two would pay for the same comments."""
+    return f"m-24852204:comment-analysis:{connection_id}"
 
 
 def current_analysis_version() -> AnalysisVersion:
@@ -84,6 +94,26 @@ def analyze_pending_comments(
     return production_sentiment_service().analyze_pending_comments(
         tenant_id=tenant_id, connection_id=connection_id, limit=limit
     )
+
+
+class AnalysisBusy(Exception):
+    """Another pass holds the connection and is already analyzing the same comments."""
+
+
+def analyze_connection_now(*, tenant_id: UUID, connection_id: UUID) -> AnalysisSummary:
+    """`POST /api/sentiment/analyze`: one pass under the same lock and bound as the automatic
+    one. Raises `AnalysisBusy`, or what `analyze_pending_comments` raises."""
+    with tenant_session(tenant_id) as session:
+        # `planner.locks.PostgresAdvisoryLock`, which the automatic pass holds: importing it
+        # here would close an import cycle.
+        if not session.scalar(
+            text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": analysis_lock_key(connection_id)},
+        ):
+            raise AnalysisBusy(str(connection_id))
+        return analyze_pending_comments(
+            tenant_id=tenant_id, connection_id=connection_id, limit=ANALYSIS_BATCH
+        )
 
 
 def list_reel_summaries(

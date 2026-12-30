@@ -127,10 +127,10 @@ def build_production_inbox_sync() -> SyncComments:
 def build_production_analyze_pending_comments() -> AnalyzePendingComments:
     """Lazy import like `build_production_inbox_sync`."""
     from qualify_api.replies.comment_sentiment import install  # noqa: PLC0415
-    from qualify_api.sentiment.composition import analyze_pending_comments  # noqa: PLC0415
+    from qualify_api.sentiment.composition import analyze_connection_now  # noqa: PLC0415
 
     install()
-    return analyze_pending_comments
+    return analyze_connection_now
 
 
 def build_production_mentions_settings() -> mentions_routes.MentionsWebhookSettings:

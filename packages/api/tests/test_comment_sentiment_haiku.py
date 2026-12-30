@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from collections import Counter
 from collections.abc import Iterator
 from decimal import Decimal
 from types import SimpleNamespace
@@ -102,6 +103,7 @@ class FakeSpend:
         self.taken: list[tuple[UUID, Decimal]] = []
         self.given_back: list[str] = []
         self.unusable: list[tuple[UUID, tuple[str, ...]]] = []
+        self.unanswered: list[tuple[UUID, tuple[str, ...]]] = []
 
     def take(self, *, tenant_id: UUID, worst_usd: Decimal, **_kw: Any) -> bool:
         if self.left == 0:
@@ -113,19 +115,43 @@ class FakeSpend:
     def give_back(self, *, tenant_id: UUID, key: str) -> None:
         self.given_back.append(key)
 
-    def mark_unusable(self, *, tenant_id: UUID, key: str, refs: Any) -> None:
-        self.unusable.append((tenant_id, tuple(refs)))
+    def mark_failed(self, *, tenant_id: UUID, key: str, refs: Any, answered: bool) -> None:
+        (self.unusable if answered else self.unanswered).append((tenant_id, tuple(refs)))
 
-    def unusable_counts(self, *, tenant_id: UUID, prompt_version: str) -> dict[str, int]:
+    def failed_counts(self, *, tenant_id: UUID, prompt_version: str) -> dict[str, tuple[int, int]]:
         assert prompt_version == HAIKU_PROMPT_VERSION
-        found: dict[str, int] = {}
-        for tenant, refs in self.unusable:
-            for ref in refs if tenant == tenant_id else ():
-                found[ref] = found.get(ref, 0) + 1
-        return found
+        kinds = [
+            Counter(ref for tenant, refs in kind if tenant == tenant_id for ref in refs)
+            for kind in (self.unusable, self.unanswered)
+        ]
+        return {ref: (kinds[0][ref], kinds[1][ref]) for ref in kinds[0] | kinds[1]}
 
 
-def provider(claude: FakeClaude, *, calls: int = 100) -> tuple[Any, FakeSpend]:
+def api_error(
+    status: int, message: str = "messages: invalid value", type_: str = "invalid_request_error"
+) -> anthropic.APIStatusError:
+    """As the SDK builds it from Claude's answer."""
+    body = {"type": "error", "error": {"type": type_, "message": message}}
+    response = httpx2.Response(status, request=_REQUEST, json=body)
+    return anthropic.Anthropic(api_key="x")._make_status_error_from_response(response)
+
+
+def timeout() -> anthropic.APITimeoutError:
+    return anthropic.APITimeoutError(request=_REQUEST)
+
+
+class Clock:
+    """The pauses of a provider, over a clock the test moves."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.pause = haiku._Pause(monotonic=lambda: self.now)
+
+    def next_sweep(self) -> None:
+        self.now += 600
+
+
+def provider(claude: Any, *, calls: int = 100) -> tuple[Any, FakeSpend]:
     spend = FakeSpend(calls)
     return (
         haiku.HaikuCommentSentiment(
@@ -306,7 +332,7 @@ def test_a_paid_answer_that_is_no_use_costs_every_text_a_try(claude: FakeClaude)
     p, spend = provider(claude)
     assert classify(p, ["a", "b"]) == [None, None]
     assert spend.unusable == [(TENANT, ("comment:a", "comment:b"))]
-    assert not p.pause.active
+    assert not p.pause.active(TENANT)
 
 
 def test_a_request_too_long_to_price_is_not_sent() -> None:
@@ -316,10 +342,34 @@ def test_a_request_too_long_to_price_is_not_sent() -> None:
     assert claude.requests == [] and spend.taken == []
 
 
-def test_no_answer_pauses_every_business_and_costs_no_text_a_try(
-    caplog: pytest.LogCaptureFixture,
+def _connect_timeout() -> anthropic.APITimeoutError:
+    error = timeout()
+    error.__cause__ = httpx2.ConnectTimeout("x")
+    return error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        api_error(401, type_="authentication_error"),
+        api_error(403, type_="permission_error"),
+        api_error(404, type_="not_found_error"),
+        api_error(429, type_="rate_limit_error"),
+        api_error(500, type_="api_error"),
+        api_error(529, type_="overloaded_error"),
+        api_error(402, "No credit", "billing_error"),
+        api_error(400, "Your credit balance is too low to access the Anthropic API"),
+        api_error(400, "You have reached your specified API usage limits."),
+        api_error(400, "x", "billing_error"),
+        anthropic.APIConnectionError(request=_REQUEST),
+        _connect_timeout(),
+    ],
+    ids=lambda e: f"{getattr(e, 'status_code', type(e).__name__)}-{getattr(e, 'type', '')}",
+)
+def test_an_outage_or_no_credit_pauses_every_business_and_costs_no_text_a_try(
+    error: Exception, caplog: pytest.LogCaptureFixture
 ) -> None:
-    claude = FakeClaude(anthropic.APITimeoutError(request=_REQUEST))
+    claude = FakeClaude(error)
     p, spend = provider(claude)
     with pytest.raises(SentimentPaused):
         classify(p, ["secreto del cliente"])
@@ -327,9 +377,60 @@ def test_no_answer_pauses_every_business_and_costs_no_text_a_try(
         p.classify_batch(["a"], tenant_id=OTHER, refs=["comment:a"])
 
     assert len(claude.requests) == 1
-    # It may have been billed: the reservation is not given back.
-    assert spend.unusable == [] and spend.given_back == []
+    assert spend.unusable == spend.unanswered == []
     assert "secreto" not in caplog.text
+
+
+@pytest.mark.parametrize("error", [api_error(400), api_error(413), api_error(422), timeout()])
+def test_a_call_that_fails_by_itself_stops_its_business_and_no_other(error: Exception) -> None:
+    claude = FakeClaude(error)
+    p, spend = provider(claude)
+    for _ in range(2):  # the second one finds the business waiting
+        with pytest.raises(SentimentPaused):
+            classify(p, ["a", "b"])
+
+    assert p.classify_batch(["c"], tenant_id=OTHER, refs=["comment:c"]) != [None]
+    assert len(claude.requests) == 2
+    assert spend.unanswered == [(TENANT, ("comment:a", "comment:b"))]
+    assert p.failed_attempts(tenant_id=TENANT) == {"comment:a": 0.5, "comment:b": 0.5}
+    # A timeout may have been billed: its reservation is not given back.
+    assert len(spend.given_back) == (0 if isinstance(error, anthropic.APITimeoutError) else 1)
+
+
+def test_two_businesses_timing_out_in_a_row_is_an_outage_and_one_is_not() -> None:
+    p, _ = provider(FakeClaude(timeout(), timeout()))
+    p.pause = Clock().pause
+    for tenant in (TENANT, OTHER):
+        assert not p.pause.active(tenant)
+        with pytest.raises(SentimentPaused):
+            p.classify_batch(["a"], tenant_id=tenant, refs=["comment:a"])
+    assert p.pause.active()
+
+    p, _ = provider(FakeClaude(timeout(), [entry(1)], timeout()))
+    with pytest.raises(SentimentPaused):
+        classify(p, ["a"])
+    third = uuid4()
+    assert p.classify_batch(["b"], tenant_id=OTHER, refs=["comment:b"]) != [None]
+    with pytest.raises(SentimentPaused):
+        p.classify_batch(["c"], tenant_id=third, refs=["comment:c"])
+    assert not p.pause.active()
+
+
+def test_a_ledger_that_fails_stops_its_business_and_pays_nothing() -> None:
+    claude = FakeClaude()
+    p, spend = provider(claude)
+    working = spend.take
+
+    def take(*, tenant_id: UUID, **kw: Any) -> bool:
+        if tenant_id == TENANT:
+            raise RuntimeError("ledger")
+        return working(tenant_id=tenant_id, **kw)
+
+    spend.take = take  # type: ignore[method-assign]
+    with pytest.raises(SentimentPaused):
+        classify(p, ["a"])
+    assert claude.requests == [] and spend.unanswered == []
+    assert p.classify_batch(["b"], tenant_id=OTHER, refs=["comment:b"]) != [None]
 
 
 def test_a_request_claude_refused_gives_its_reservation_back() -> None:
@@ -345,11 +446,13 @@ def test_a_request_claude_refused_gives_its_reservation_back() -> None:
 def test_the_pause_ends_by_itself() -> None:
     now = [0.0]
     pause = haiku._Pause(monotonic=lambda: now[0])
-    assert not pause.active
+    assert not pause.active(TENANT)
+    pause.start(TENANT)
+    assert pause.active(TENANT) and not pause.active(OTHER)
     pause.start()
-    assert pause.active
+    assert pause.active(OTHER)
     now[0] = haiku._PAUSE_SECONDS
-    assert not pause.active
+    assert not pause.active(TENANT) and not pause.active()
 
 
 def test_a_spent_cap_stops_this_business_only_and_is_logged_once(
@@ -360,8 +463,18 @@ def test_a_spent_cap_stops_this_business_only_and_is_logged_once(
     for _ in range(3):
         with pytest.raises(SentimentPaused):
             classify(p, ["a"])
-    assert claude.requests == [] and not p.pause.active
+    assert claude.requests == [] and not p.pause.active(TENANT)
     assert len([r for r in caplog.records if "cap" in r.getMessage()]) == 1
+
+
+def test_a_cap_below_one_call_is_said_once(caplog: pytest.LogCaptureFixture) -> None:
+    p, _ = provider(FakeClaude(), calls=0)
+    p.cap_usd = Decimal("0.0001")
+    for tenant in (TENANT, OTHER, TENANT):
+        with pytest.raises(SentimentPaused):
+            p.classify_batch(["a"], tenant_id=tenant, refs=["comment:a"])
+    (record,) = caplog.records
+    assert haiku.CAP_ENV in record.getMessage() and "0.0001" in record.getMessage()
 
 
 def test_the_real_client_never_retries_by_itself() -> None:
@@ -437,6 +550,76 @@ def test_a_comment_without_a_usable_answer_is_paid_three_times_at_most() -> None
     assert len(claude.requests) == 3
 
 
+class Poison(FakeClaude):
+    """Refuses every request that carries the poison text, and answers the others."""
+
+    def __init__(self, error: Any) -> None:
+        super().__init__()
+        self.error = error
+
+    def create(self, **kwargs: Any) -> Any:
+        if "VENENO" in kwargs["messages"][0]["content"]:
+            self.answers.insert(0, self.error())
+        return super().create(**kwargs)
+
+
+@pytest.mark.parametrize("error", [lambda: api_error(400), timeout], ids=["400", "timeout"])
+def test_a_poison_text_ends_alone_and_the_rest_advance(error: Any) -> None:
+    claude, clock = Poison(error), Clock()
+    service, repo, spend = _service(claude, 59)
+    service._provider.pause = clock.pause
+    repo.seed_message(message_id=uuid4(), connection_id=CONNECTION, source_id="malo", text="VENENO")
+
+    new = []
+    for _ in range(12):
+        new.append(
+            service.analyze_pending_comments(
+                tenant_id=TENANT, connection_id=CONNECTION, limit=100
+            ).new_results
+        )
+        clock.next_sweep()
+
+    assert sum(new) == 59 and sum(new[:5]) == 59
+    lost = [len(refs) for _, refs in spend.unanswered]
+    # Six calls, fewer texts each time, the last three with that one alone, and then no more.
+    assert len(lost) == 6 and sorted(lost, reverse=True) == lost and lost[-3:] == [1, 1, 1]
+    calls = len(claude.requests)
+    assert (
+        service.analyze_pending_comments(
+            tenant_id=TENANT, connection_id=CONNECTION
+        ).comments_checked
+        == 0
+    )
+    assert len(claude.requests) == calls
+
+
+def test_a_backlog_or_a_poison_of_one_business_does_not_hold_the_next_one() -> None:
+    """A sweep takes a bounded batch of each connection, whatever the first one left."""
+    claude = Poison(lambda: api_error(400))
+    service, repo, _ = _service(claude, 300)
+    theirs = uuid4()
+    repo.seed_message(message_id=uuid4(), connection_id=theirs, source_id="b", text="rico")
+
+    def sentiment(tenant_id: UUID, connection_id: UUID, limit: int) -> int:
+        return service.analyze_pending_comments(
+            tenant_id=tenant_id, connection_id=connection_id, limit=limit
+        ).new_results
+
+    runner = CommentAnalysisRunner(
+        sentiment=sentiment,
+        intent=lambda *_: 0,
+        open_followups=lambda *_: 0,
+        lock=MemoryExecutionLock(),
+    )
+    targets = [(TENANT, CONNECTION), (OTHER, theirs)]
+    assert runner.sweep(targets).sentiment_new == 101
+
+    repo.seed_message(message_id=uuid4(), connection_id=theirs, source_id="b2", text="rico")
+    bad = uuid4()
+    repo.seed_message(message_id=uuid4(), connection_id=bad, source_id="m", text="VENENO")
+    assert runner.sweep([(TENANT, bad), (OTHER, theirs)]).sentiment_new == 1
+
+
 def test_the_labels_of_the_retired_model_count_and_are_not_paid_again() -> None:
     claude = FakeClaude()
     service, repo, _ = _service(claude, 2)
@@ -478,7 +661,7 @@ def test_the_retired_version_is_the_one_its_rows_hold() -> None:
 
 @pytest.mark.parametrize("calls", [0, 100], ids=["cap spent", "Claude down"])
 def test_a_sentiment_that_cannot_run_leaves_intent_and_queries_alone(calls: int) -> None:
-    claude = FakeClaude(anthropic.APITimeoutError(request=_REQUEST))
+    claude = FakeClaude(timeout())
     service, _, _ = _service(claude, 3, calls=calls)
     ran: list[str] = []
 

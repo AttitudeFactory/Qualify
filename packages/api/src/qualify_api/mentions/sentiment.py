@@ -48,7 +48,8 @@ and would hold the intake of messages while the model answers. The manual route
   at write time instead of passing for the new one.
 - **An outage is not a mention failure.** When the model does not answer or the day's cap is
   spent (`SentimentPaused`) the pass stops and records nothing — otherwise one bad hour would
-  burn every mention's attempts and mark them all `ERROR`.
+  burn every mention's attempts and mark them all `ERROR`. A mention whose own calls are
+  refused or time out every time does end as `ERROR` (`replies.comment_sentiment`).
 
 There is no default model (see `sentiment.service`): without a `provider` the pass raises
 `SentimentDisabled` before reading anything.
@@ -61,7 +62,12 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from qualify_api.mentions.repository import MentionsRepository, PendingMentionSentiment
-from qualify_api.sentiment.provider import SentimentProvider, classify_pending, mention_ref
+from qualify_api.sentiment.provider import (
+    MAX_ATTEMPTS,
+    SentimentProvider,
+    classify_pending,
+    mention_ref,
+)
 from qualify_api.sentiment.repository import AnalysisVersion
 from qualify_api.sentiment.service import SentimentDisabled
 
@@ -74,6 +80,13 @@ logger = logging.getLogger(__name__)
 
 #: `error_class` of a mention the model answered without a usable label.
 UNUSABLE_ANSWER = "UnusableAnswer"
+#: `error_class` of a mention whose calls never got an answer. It is not sent any more; each
+#: pass writes one of these until the mention reaches `MAX_SENTIMENT_ATTEMPTS`.
+NO_ANSWER = "NoAnswer"
+
+
+def _ref(item: PendingMentionSentiment) -> str:
+    return mention_ref(item.mention_id, item.text_md5)
 
 
 @dataclass(frozen=True)
@@ -108,18 +121,22 @@ class MentionSentimentService:
             tenant_id=tenant_id, version=self._version, mention_id=mention_id, limit=limit
         )
         written = [item for item in pending if item.text.strip()]
-        new_results = failed = 0
+        attempts = self._provider.failed_attempts(tenant_id=tenant_id) if written else {}
+        given_up = [item for item in written if attempts.get(_ref(item), 0) >= MAX_ATTEMPTS]
+        for item in given_up:
+            self._record_failure(tenant_id, item, NO_ANSWER)
+        new_results, failed = 0, len(given_up)
         for item, result in classify_pending(
             self._provider,
-            written,
+            [item for item in written if item not in given_up],
             tenant_id=tenant_id,
             text=lambda m: m.text,
-            ref=lambda m: mention_ref(m.mention_id),
-            attempts=self._provider.failed_attempts(tenant_id=tenant_id) if written else {},
+            ref=_ref,
+            attempts=attempts,
         ):
             if result is None:
                 failed += 1
-                self._record_failure(tenant_id, item)
+                self._record_failure(tenant_id, item, UNUSABLE_ANSWER)
                 continue
             inserted = self._repository.record_sentiment_result(
                 tenant_id=tenant_id,
@@ -140,12 +157,14 @@ class MentionSentimentService:
             failed=failed,
         )
 
-    def _record_failure(self, tenant_id: UUID, item: PendingMentionSentiment) -> None:
+    def _record_failure(
+        self, tenant_id: UUID, item: PendingMentionSentiment, error_class: str
+    ) -> None:
         self._repository.record_sentiment_failure(
             tenant_id=tenant_id,
             mention_id=item.mention_id,
             version=self._version,
-            error_class=UNUSABLE_ANSWER,
+            error_class=error_class,
             text_md5=item.text_md5,
         )
         logger.warning("mention sentiment failed: mention=%s", item.mention_id)

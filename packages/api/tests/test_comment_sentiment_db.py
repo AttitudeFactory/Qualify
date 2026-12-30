@@ -16,13 +16,21 @@ from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text
 
 from qualify_api import claude_tools
+from qualify_api.comment_analysis.runner import lock_key
 from qualify_api.consumption.daily_cap import RESERVED_USD, DailySpend
 from qualify_api.consumption.models import ConsumptionLedger
 from qualify_api.mentions.models import MentionSentimentResult
-from qualify_api.mentions.repository import MentionQuery, PostgresMentionsRepository
+from qualify_api.mentions.repository import (
+    SENTIMENT_ERROR,
+    MentionQuery,
+    PostgresMentionsRepository,
+)
 from qualify_api.mentions.sentiment import MentionSentimentService
+from qualify_api.planner.locks import PostgresAdvisoryLock
 from qualify_api.replies import comment_sentiment as haiku
 from qualify_api.replies.repository import PostgresReplyRepository
+from qualify_api.sentiment import composition as sentiment_composition
+from qualify_api.sentiment import provider as seam
 from qualify_api.sentiment.composition import current_analysis_version
 from qualify_api.sentiment.models import CommentSentimentResult
 from qualify_api.sentiment.repository import PostgresSentimentRepository
@@ -34,7 +42,15 @@ from qualify_api.sentiment.versions import (
     current_version,
 )
 
-from .test_comment_sentiment_haiku import ANSWERED_BY, FakeClaude, entry
+from .test_comment_sentiment_haiku import (
+    ANSWERED_BY,
+    Clock,
+    FakeClaude,
+    Poison,
+    api_error,
+    entry,
+    timeout,
+)
 from .test_mentions_sentiment_db import _add, _fresh_tenant_with_connection
 
 pytestmark = pytest.mark.db
@@ -335,3 +351,78 @@ def test_the_reply_queue_says_whether_the_tone_was_sure(
     )
     (draft,) = replies.list_pending_drafts(tenant_id=tenant_id, connection_id=connection_id)
     assert draft.sentiment_uncertain is unsure
+
+
+@pytest.mark.parametrize("error", [lambda: api_error(400), timeout], ids=["400", "timeout"])
+def test_a_poison_comment_is_called_six_times_at_most_and_the_rest_get_their_label(
+    error: Any,
+) -> None:
+    tenant_id, connection_id = _fresh_tenant_with_connection()
+    _seed_comments(tenant_id, connection_id, ["VENENO", *(f"rico {n}" for n in range(6))])
+    claude, clock = Poison(error), Clock()
+    service = _comments(claude)  # type: ignore[arg-type]
+    service._provider.pause = clock.pause
+
+    for _ in range(9):
+        service.analyze_pending_comments(tenant_id=tenant_id, connection_id=connection_id)
+        clock.next_sweep()
+
+    assert len(_results(tenant_id)) == 6
+    rows = _ledger_rows(tenant_id)
+    unanswered = [r for r in rows if "unanswered" in r.extra_metadata]
+    assert len(unanswered) == 6
+    # A refused call holds no money; one that timed out may have been billed.
+    held = [r for r in unanswered if "reserved" in r.extra_metadata]
+    assert len(held) == (0 if "not_billed" in unanswered[0].extra_metadata else 6)
+    assert (error is timeout) == bool(held)
+    last = service.analyze_pending_comments(tenant_id=tenant_id, connection_id=connection_id)
+    assert last.comments_checked == 0
+
+
+def test_a_poison_mention_ends_as_failed_and_an_edited_one_starts_again() -> None:
+    tenant_id, connection_id = _fresh_tenant_with_connection()
+    repo = PostgresMentionsRepository()
+    mention_id = _add(repo, tenant_id, connection_id, "VENENO")
+    claude, clock = Poison(lambda: api_error(400)), Clock()
+    provider = _provider(claude)  # type: ignore[arg-type]
+    provider.pause = clock.pause
+    version = current_version("mentions-text-1.0.0")
+    service = MentionSentimentService(repository=repo, version=version, provider=provider)
+
+    for _ in range(12):
+        service.analyze_pending_mentions(tenant_id=tenant_id)
+        clock.next_sweep()
+
+    assert len(claude.requests) == 6
+    page = repo.list_mentions_page(
+        tenant_id=tenant_id, version=version, query=MentionQuery(), page=1
+    )
+    assert [r.sentiment_state for r in page.rows] == [SENTIMENT_ERROR]
+
+    with tenant_session(tenant_id) as session:
+        session.execute(
+            text("UPDATE mentions SET caption = 'VENENO otra vez' WHERE id = :id"),
+            {"id": mention_id},
+        )
+    service.analyze_pending_mentions(tenant_id=tenant_id)
+    assert len(claude.requests) == 7
+
+
+def test_the_manual_pass_takes_the_automatic_ones_lock_and_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both pay for the same comments: never at once, and never a whole backlog."""
+    tenant_id, connection_id = _fresh_tenant_with_connection()
+    _seed_comments(tenant_id, connection_id, ["rico"] * 3)
+    monkeypatch.setattr(sentiment_composition, "ANALYSIS_BATCH", 2)
+    before = seam._source
+    seam.configure_sentiment_provider(lambda: _provider(FakeClaude()))
+    try:
+        ids = {"tenant_id": tenant_id, "connection_id": connection_id}
+        with PostgresAdvisoryLock().hold(tenant_id=tenant_id, key=lock_key(connection_id)) as held:
+            assert held
+            with pytest.raises(sentiment_composition.AnalysisBusy):
+                sentiment_composition.analyze_connection_now(**ids)
+        assert sentiment_composition.analyze_connection_now(**ids).new_results == 2
+    finally:
+        seam.configure_sentiment_provider(before)

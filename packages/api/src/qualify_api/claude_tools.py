@@ -669,6 +669,10 @@ class CappedMessages:
         self._prompt_version = attribution.prompt_version
         #: Claude answered, so the call was billed whatever the answer is worth.
         self.answered = False
+        #: The call has its ledger row. False after an error: the ledger failed, not Claude.
+        self.reserved = False
+        #: The most the call can cost, once it is known.
+        self.worst_usd: Decimal | None = None
 
     def create(self, **kwargs: Any) -> Any:
         model_id = kwargs["model"]
@@ -678,6 +682,7 @@ class CappedMessages:
         worst = worst_turn_usd(model_id, ceiling, kwargs["max_tokens"])
         if worst is None or ceiling > CAPPED_INPUT_TOKENS:
             raise BudgetExhausted(f"{model_id}: no known worst cost for this request")
+        self.worst_usd = worst
         if not self._spend.take(
             tenant_id=self._tenant_id,
             key=self._key,
@@ -688,6 +693,7 @@ class CappedMessages:
             metadata={"prompt_version": self._prompt_version},
         ):
             raise DailyCapReached("the daily cap is reached")
+        self.reserved = True
         try:
             response = self._messages.create(**kwargs)
         except Exception as exc:

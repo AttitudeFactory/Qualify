@@ -8,7 +8,7 @@ payload — `messages` does not retain the full `IGComment` shape, so this modul
 works with `text` + `source_id` directly, not a reconstructed comment object). The model is
 plugged in through `sentiment.provider`; which rows count is `sentiment.versions`.
 
-`analyze_pending_comments` is the published seam for HTTP (`http/sentiment_routes.py`)
+`analyze_pending_comments` is the published seam (its caller is `qualify_api.comment_analysis`)
 — a plain function over ids, no HTTP hop internally, same role
 `inbox.composition.sync_comments` has for its own module.
 

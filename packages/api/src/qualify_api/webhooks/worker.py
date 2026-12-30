@@ -60,14 +60,18 @@ settled/failed changes older than `RETENTION`, never `pending`/`processing`.
 The explicit `--purge` / `--purge-account` commands are DRY RUNS unless `--execute`: they
 print what they would delete and delete nothing.
 
-**Messages first (m-25017174).** Each loop pass processes the message batch BEFORE anything
-else, and runs every `DEFAULT_INTERVAL_SECONDS` (5 s; was 30 s, which made an Instagram or
-WhatsApp message wait up to half a minute before it reached Conversaciones). The work that
-shares the loop runs after the batch and keeps its own clock, so the shorter tick does not
-make it run more often: the purge every `PURGE_EVERY`, the two sweeps every
-`SENTIMENT_SWEEP_EVERY`, the Alta prefill drain every `PREFILL_EVERY` (30 s, the cadence it
-had when it ran after every 30 s batch). A sweep still holds the loop while it runs, so a
-message that arrives during one waits for it; `*.sweep … duration_s=` measures that.
+**Messages first (m-25017174, m-24854496).** Each loop pass processes the message batch and
+runs every `DEFAULT_INTERVAL_SECONDS` (5 s; was 30 s, which made an Instagram or
+WhatsApp message wait up to half a minute before it reached Conversaciones). The other
+work runs beside the batches, in one task of its own that starts after the first batch: a
+message never waits for a sweep, a Claude call or a prefill, only for the next tick. That
+task does one job at a time and each keeps its own clock: the purge every `PURGE_EVERY`, the
+two sweeps every `SENTIMENT_SWEEP_EVERY`, the Alta prefill drain every `PREFILL_EVERY` (30 s,
+later while a sweep runs; `*.sweep … duration_s=` measures that). A sweep takes a bounded
+batch of each business, so a backlog of one does not hold the others.
+
+Stopping the worker in the middle of a sweep loses nothing: what was answered is recorded,
+the call in flight stays on the ledger at its worst cost and its texts stay pending.
 
 A batch that raises is logged and the loop continues; a crash loses nothing (claimed rows
 go stale and are reclaimed). Several workers at once are safe (`FOR UPDATE SKIP LOCKED`,
@@ -275,7 +279,7 @@ async def _process_batch(processor: _Batches, *, limit: int) -> None:
 
 
 class _Housekeeping:
-    """The time-gated work that shares the loop with the batches (purge, sweeps, Alta
+    """The time-gated work that runs beside the batches (purge, sweeps, Alta
     prefill). Each job keeps its own deadline, so the loop's tick does not change how
     often it runs; every job is due on the first pass, as before m-25017174."""
 
@@ -305,7 +309,7 @@ class _Housekeeping:
     async def run_due(self) -> None:
         now = self._monotonic()
         if now >= self._next_purge:
-            self._purge(self._queue)
+            await asyncio.to_thread(self._purge, self._queue)
             self._next_purge = now + PURGE_EVERY.total_seconds()
         if now >= self._next_sweep:
             await self._sentiment_sweep()
@@ -326,14 +330,31 @@ async def run_loop(
     monotonic: Callable[[], float] = time.monotonic,
     max_passes: int | None = None,
 ) -> None:
-    """m-25017174: the message batch first, then whatever housekeeping is due."""
+    """The message batch every `interval`; the housekeeping that is due, one run at a time,
+    beside it. Its jobs only share Postgres with the batches, as two workers already do."""
     passes = 0
-    while max_passes is None or passes < max_passes:
-        started = monotonic()
-        await _process_batch(processor, limit=limit)
+    chores: asyncio.Task[None] | None = None
+    try:
+        while max_passes is None or passes < max_passes:
+            started = monotonic()
+            await _process_batch(processor, limit=limit)
+            if chores is None or chores.done():
+                chores = asyncio.create_task(_run_chores(housekeeping))
+            passes += 1
+            await sleep(max(0.0, interval - (monotonic() - started)))
+        if chores is not None:
+            await chores
+    finally:
+        if chores is not None:
+            chores.cancel()
+
+
+async def _run_chores(housekeeping: _Housekeeping) -> None:
+    """Never raises: nobody awaits this task while the loop runs."""
+    try:
         await housekeeping.run_due()
-        passes += 1
-        await sleep(max(0.0, interval - (monotonic() - started)))
+    except Exception:  # noqa: BLE001 — the next pass runs what is due again
+        logger.exception("webhooks.housekeeping failed")
 
 
 async def _run_loop(*, interval: int, limit: int) -> None:

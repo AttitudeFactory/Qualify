@@ -11,6 +11,7 @@ disabled.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal, Protocol
@@ -20,8 +21,8 @@ SentimentLabelValue = Literal["POS", "NEU", "NEG"]
 
 #: Tries an item gets before no pass offers it again (mentions: `MAX_SENTIMENT_ATTEMPTS`).
 MAX_ATTEMPTS: Final = 3
-#: Items per call by how many answers already failed them: one text the model chokes on ends
-#: up alone, so it does not use up its neighbours' tries.
+#: Items per call by how many tries (rounded up) already failed them: one text the model
+#: chokes on ends up alone, so it does not use up its neighbours' tries.
 _BATCH_BY_ATTEMPTS: Final = (25, 5, 1)
 #: Text per call, in UTF-8 bytes: keeps the worst cost of a call small and known.
 _BATCH_BYTES: Final = 60_000
@@ -37,8 +38,9 @@ class SentimentLabel:
 
 
 class SentimentPaused(Exception):
-    """The model cannot be used right now (the day's cap is spent, or it does not answer).
-    The pass ends, keeps what it recorded and charges no try to the texts it did not reach."""
+    """The model cannot be used right now (the day's cap is spent, it does not answer,
+    or this business must wait after a call without an answer. The pass ends, keeps what it
+    recorded and charges no try to the texts it did not reach."""
 
 
 class SentimentProvider(Protocol):
@@ -50,8 +52,9 @@ class SentimentProvider(Protocol):
         `SentimentPaused` when the pass must stop."""
         ...
 
-    def failed_attempts(self, *, tenant_id: UUID) -> Mapping[str, int]:
-        """`ref` -> answered calls that left it without a usable label."""
+    def failed_attempts(self, *, tenant_id: UUID) -> Mapping[str, float]:
+        """`ref` -> tries that left it without a label; a call without an answer may count as
+        a part of one."""
         ...
 
 
@@ -76,17 +79,18 @@ def batches[T](
     *,
     text: Callable[[T], str],
     ref: Callable[[T], str],
-    attempts: Mapping[str, int],
+    attempts: Mapping[str, float],
 ) -> Iterator[list[T]]:
-    """`items` in calls of at most 25 texts, fewer for the ones that already failed."""
+    """`items` in calls of at most 25 texts, fewer and later for the ones that already
+    failed: a call that stops the pass must not leave the same ones waiting each time."""
     groups: dict[int, list[T]] = {}
     for item in items:
-        tried = min(attempts.get(ref(item), 0), len(_BATCH_BY_ATTEMPTS) - 1)
+        tried = min(math.ceil(attempts.get(ref(item), 0)), len(_BATCH_BY_ATTEMPTS) - 1)
         groups.setdefault(_BATCH_BY_ATTEMPTS[tried], []).append(item)
     for size in sorted(groups, reverse=True):
         batch: list[T] = []
         used = 0
-        for item in groups[size]:
+        for item in sorted(groups[size], key=lambda i: attempts.get(ref(i), 0)):
             weight = len(text(item).encode("utf-8"))
             if batch and (len(batch) >= size or used + weight > _BATCH_BYTES):
                 yield batch
@@ -103,7 +107,7 @@ def classify_pending[T](
     tenant_id: UUID,
     text: Callable[[T], str],
     ref: Callable[[T], str],
-    attempts: Mapping[str, int],
+    attempts: Mapping[str, float],
 ) -> Iterator[tuple[T, SentimentLabel | None]]:
     """Each item with its label, one call at a time, so what a call gave is recorded before
     the next one leaves. Ends early, without an error, when the provider pauses."""
@@ -123,9 +127,8 @@ def comment_ref(message_id: UUID) -> str:
     return f"{_COMMENT}{message_id}"
 
 
-def exhausted_comments(attempts: Mapping[str, int]) -> frozenset[UUID]:
-    """The comments that ran out of tries. A mention keeps its own count, in
-    `mention_sentiment_failures`."""
+def exhausted_comments(attempts: Mapping[str, float]) -> frozenset[UUID]:
+    """The comments that ran out of tries."""
     return frozenset(
         UUID(ref.removeprefix(_COMMENT))
         for ref, tries in attempts.items()
@@ -133,5 +136,6 @@ def exhausted_comments(attempts: Mapping[str, int]) -> frozenset[UUID]:
     )
 
 
-def mention_ref(mention_id: UUID) -> str:
-    return f"mention:{mention_id}"
+def mention_ref(mention_id: UUID, text_md5: str | None) -> str:
+    """Names the text too: a mention whose text was edited starts from zero."""
+    return f"mention:{mention_id}:{text_md5 or ''}"

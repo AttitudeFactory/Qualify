@@ -32,6 +32,8 @@ RESERVED_USD: Final = "reserved_usd"
 NOT_BILLED: Final = "not_billed"
 #: `metadata` of an answered call: the references of the items it gave no usable answer for.
 UNUSABLE: Final = "unusable"
+#: `metadata` of a call that got no answer because of its own items (refused, or timed out).
+UNANSWERED: Final = "unanswered"
 
 
 class DailySpend:
@@ -96,8 +98,11 @@ class DailySpend:
             tenant_id=tenant_id, idempotency_key=key, metadata={NOT_BILLED: True}
         )
 
-    def mark_unusable(self, *, tenant_id: UUID, key: str, refs: Sequence[str]) -> None:
-        """Write on the call's row which items it left without a usable answer."""
+    def mark_failed(
+        self, *, tenant_id: UUID, key: str, refs: Sequence[str], answered: bool
+    ) -> None:
+        """Write on the call's row which items it left without a label: `answered` without a
+        usable one, or never answered."""
         with tenant_session(tenant_id, independent=True) as session:
             session.execute(
                 update(ConsumptionLedger)
@@ -107,29 +112,33 @@ class DailySpend:
                 )
                 .values(
                     extra_metadata=ConsumptionLedger.extra_metadata.op("||")(
-                        cast({UNUSABLE: list(refs)}, JSONB)
+                        cast({UNUSABLE if answered else UNANSWERED: list(refs)}, JSONB)
                     )
                 )
                 .execution_options(synchronize_session=False)
             )
 
-    def unusable_counts(self, *, tenant_id: UUID, prompt_version: str) -> dict[str, int]:
-        """How many paid calls of `prompt_version` left each item without an answer."""
+    def failed_counts(self, *, tenant_id: UUID, prompt_version: str) -> dict[str, tuple[int, int]]:
+        """Item -> calls of `prompt_version` that left it without a label: (answered, not
+        answered)."""
         with tenant_session(tenant_id) as session:
             rows = session.execute(
                 text(f"""
-                SELECT item.ref, count(*) AS times
+                SELECT item.ref,
+                  count(*) FILTER (WHERE kind.name = '{UNUSABLE}') AS answered,
+                  count(*) FILTER (WHERE kind.name = '{UNANSWERED}') AS unanswered
                 FROM consumption_ledger c
-                CROSS JOIN LATERAL jsonb_array_elements_text(c.metadata -> '{UNUSABLE}')
-                  AS item(ref)
+                CROSS JOIN (VALUES ('{UNUSABLE}'), ('{UNANSWERED}')) AS kind(name)
+                CROSS JOIN LATERAL jsonb_array_elements_text(
+                  COALESCE(c.metadata -> kind.name, '[]'::jsonb)) AS item(ref)
                 WHERE c.tenant_id = :tenant AND c.operation = :operation
-                  AND c.metadata ? '{UNUSABLE}'
+                  AND c.metadata ?| ARRAY['{UNUSABLE}', '{UNANSWERED}']
                   AND c.metadata ->> 'prompt_version' = :prompt
                 GROUP BY item.ref
                 """),
                 {"tenant": tenant_id, "operation": self.operation, "prompt": prompt_version},
             ).all()
-        return {row.ref: int(row.times) for row in rows}
+        return {row.ref: (int(row.answered), int(row.unanswered)) for row in rows}
 
 
 __all__ = ["DailySpend"]

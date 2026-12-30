@@ -39,13 +39,14 @@ from typing import Final
 from uuid import UUID
 
 from qualify_api.planner.locks import ExecutionLock
+from qualify_api.sentiment.composition import ANALYSIS_BATCH, analysis_lock_key
 
 logger = logging.getLogger("qualify_api.comment_analysis")
 
 #: Pending comments per connection per pass, for each analysis. Intent sends them to
 #: Claude 25 at a time (`intent.classifier.CLAUDE_INTENT_BATCH`), and so does sentiment, so a
 #: full batch is four calls of each.
-DEFAULT_BATCH: Final = 100
+DEFAULT_BATCH: Final = ANALYSIS_BATCH
 
 SKIP_NONE: Final = ""
 SKIP_UNAVAILABLE: Final = "unavailable"
@@ -57,8 +58,7 @@ AnalysisPass = Callable[[UUID, UUID, int], int]
 FollowupsPass = Callable[[UUID, UUID], int]
 
 
-def lock_key(connection_id: UUID) -> str:
-    return f"m-24852204:comment-analysis:{connection_id}"
+lock_key = analysis_lock_key
 
 
 @dataclass(frozen=True)
