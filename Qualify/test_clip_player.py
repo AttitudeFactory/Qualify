@@ -141,7 +141,7 @@ def test_the_picture_stays_until_the_video_really_plays() -> None:
     assert "object-fit: cover;" in CSS.split(".q-clip__video {")[1].split("}")[0]
     # a phone sees the pause mark when it starts; the sound's focus ring is not clipped
     assert "q-clip[data-clip-hint]" in CSS and "HINT_MS" in SCRIPT
-    assert ".q-clip__sound:focus-visible { outline-offset: -2px; }" in CSS
+    assert ".q-clip__sound:focus-visible { outline-offset: -4px;" in CSS
 
 
 def test_broken_words_are_written_once_per_file_in_a_visible_notice() -> None:

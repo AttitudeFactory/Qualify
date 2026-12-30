@@ -395,6 +395,7 @@ def _conversation_header() -> rx.Component:
     thread = S.open_thread
     return thread_header(
         channel=CHANNEL_WHATSAPP,
+        chat_id=S.open_thread_id,
         title=thread.title,
         initials=thread.initials,
         avatar_url=_NO_PICTURE,
@@ -1597,7 +1598,8 @@ def _templates_drawer() -> rx.Component:
             "mensaje-chat",
             rx.cond(S.tpl_reviewing, 2, 1),
             ready=S.flow_ready & ~S.tpl_loading,
-            objeto=S.tpl_selected,
+            # Step 2 only: after «Atrás», another choice must not look like another draft.
+            objeto=rx.cond(S.tpl_reviewing, S.tpl_selected, ""),
         ),
         _templates_body(),
         open=S.tpl_open,

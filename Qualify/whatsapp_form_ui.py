@@ -23,7 +23,6 @@ from .ui.flow_history import flow_sync
 from .ui.steps import step_foot
 from .whatsapp_form_state import TITLE_ID, WhatsAppFormState
 from .whatsapp_marketing_ui import confirm_action, order_form_help
-from .whatsapp_state import WhatsAppState
 
 F = WhatsAppFormState
 
@@ -684,25 +683,4 @@ def form_editor() -> rx.Component:
         ),
         _switch_dialog(),
         _replace_dialog(),
-    )
-
-
-def editor_button(has_form: rx.Var[bool]) -> rx.Component:
-    """In the menu's «Formulario de pedido» step."""
-    return rx.vstack(
-        rx.button(
-            rx.icon("clipboard-list", size=T.ICON_SM),
-            rx.cond(has_form, vm.EDIT_EDITOR, vm.OPEN_EDITOR),
-            on_click=F.open_editor,
-            type="button",
-            variant="soft",
-            size="3",
-            min_height=T.TAP,
-        ),
-        rx.cond(
-            F.dirty & ~F.is_open & (F.number == WhatsAppState.selected_connection_id),
-            _hint(vm.UNSAVED_NOTE),
-        ),
-        spacing="2",
-        align_items="start",
     )

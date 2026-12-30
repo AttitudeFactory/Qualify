@@ -8,6 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -19,7 +23,7 @@ from qualify_api.creative.service import UnknownDraft
 from qualify_api.creative.video_pipeline import ai_parts as contract_ai
 
 from . import ai_block_vm as vm
-from . import clip_editor_vm, creative_provider, creative_state
+from . import clip_editor_view, clip_editor_vm, creative_provider, creative_state
 from . import clip_joins_vm as joins
 from .creative_provider import ClipAiPartRead
 from .creative_state import CreativeState
@@ -591,3 +595,44 @@ def test_the_bars_of_a_created_part_sit_at_a_second_of_what_was_made() -> None:
     assert data["len"]["end"] == {"now": 2.0, "min": 1.0, "max": 5.0}
     assert data["len"]["start"] == {"now": 2.0, "min": 1.0, "max": 3.0}
     assert fields["start_handle"] == "Dónde empieza lo que usas de la parte con IA 2"
+
+
+def _chooser(node: Any) -> str:
+    """The condition, in the panel's render tree, that picks the trim over the seconds."""
+    if isinstance(node, dict):
+        if "cond_state" in node:
+            yes, no = str(node["true_value"]), str(node["false_value"])
+            if "data-ai-trim" in yes and "data-ai-trim" not in no and "step_clip_ai_seconds" in no:
+                return str(node["cond_state"])
+        node = list(node.values())
+    if isinstance(node, list):
+        return next((found for found in map(_chooser, node) if found), "")
+    return ""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_part_not_created_shows_its_seconds_and_no_trim_in_the_browser() -> None:
+    """The panel of a part not created is {}: what the browser makes of the condition."""
+    condition = _chooser(clip_editor_view._ai_part().render())
+    read = re.sub(r"\breflex___[\w.]+clip_ai_trim_panel_rx_state_", "panel", condition)
+    assert "panel" in read
+    script = (
+        "const isTrue = (v) => !!v; const shown = (panel) => !!(" + read + ");"
+        "console.log(JSON.stringify([shown({}), shown({label: ''}), shown({label: 'x'})]));"
+    )
+    out = subprocess.run(
+        [shutil.which("node"), "-e", script], capture_output=True, text=True, timeout=30, check=True
+    )
+    assert json.loads(out.stdout) == [False, False, True]
+
+
+def test_the_panel_rows_keep_their_buttons_inside_a_narrow_panel() -> None:
+    """m-25026640: the CSS shared by every «Correr» / «Empieza» / «Termina» and «Desde» row."""
+    css = (Path(__file__).parent.parent / "assets" / "qualify-creative.css").read_text("utf-8")
+    rule = css.split(".q-tl-panel__row {", 1)[1].split("}", 1)[0]
+    # narrow first: two equal columns that may shrink, so a button never pushes past the panel
+    assert "display: grid" in rule and "repeat(2, minmax(0, 1fr))" in rule
+    assert "@container q-tl-panel (min-width: 24rem)" in css
+    assert "container: q-tl-panel / inline-size" in css
+    assert ".q-tl-panel__label { min-width" not in css
+    assert ".q-made-trim .q-tl-panel__row" not in css

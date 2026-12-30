@@ -24,6 +24,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from qualify_api.auth import NOT_A_MEMBER_MESSAGE
 from qualify_api.catalog.service import UnknownProduct
 from qualify_creative.angles import UnknownPreset
 
@@ -139,8 +140,13 @@ async def _drain(events):
     return [event async for event in events]
 
 
+async def _fake_login(self: VariationsState) -> str:
+    return str(_USER_ID)
+
+
 def _state(monkeypatch: pytest.MonkeyPatch) -> VariationsState:
     monkeypatch.setattr(VariationsState, "_session_ids", _fake_session_ids)
+    monkeypatch.setattr(VariationsState, "_login", _fake_login)
     return VariationsState()
 
 
@@ -399,6 +405,7 @@ async def test_approving_sends_that_tiles_picture_and_a_change_shows_the_new_one
         return _TENANT_ID, _BRAND_ID, _USER_ID
 
     monkeypatch.setattr(VariationsState, "_session_ids", session)
+    monkeypatch.setattr(VariationsState, "_login", _fake_login)
     monkeypatch.setattr(module, "approve_variation_angle", approve)
     monkeypatch.setattr(module, "variation_set_detail", lambda tenant_id, set_id: now)
     state = VariationsState()
@@ -408,6 +415,22 @@ async def test_approving_sends_that_tiles_picture_and_a_change_shows_the_new_one
     assert sent == ["old"]
     assert state.angles == list(now.angles) and state.busy_angle_id == ""
     assert state.error == SEEN_CHANGED_TEXT
+
+
+async def test_approving_without_access_approves_nothing_and_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(monkeypatch)
+
+    async def no_login(self: VariationsState) -> str:
+        return ""
+
+    monkeypatch.setattr(VariationsState, "_login", no_login)
+    monkeypatch.setattr(module, "approve_variation_angle", lambda *a: pytest.fail("approved"))
+    monkeypatch.setattr(module, "variation_set_detail", lambda tenant_id, set_id: _set_vm())
+    state.set_id = _SET_ID
+    _ = [e async for e in VariationsState.approve_angle.fn(state, _ANGLE_ID)]
+    assert state.error == NOT_A_MEMBER_MESSAGE and state.busy_angle_id == ""
 
 
 # ---------------------------------------------------------------------------

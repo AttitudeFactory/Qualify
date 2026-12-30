@@ -98,7 +98,11 @@ def resolved(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_user(self: RepliesState, tenant_id: UUID) -> UUID | None:
         return _USER
 
+    async def fake_sender(self: RepliesState) -> tuple[UUID | None, str]:
+        return _TENANT, "e0000000-0000-4000-8000-0000000000e1"
+
     monkeypatch.setattr(RepliesState, "_resolve_ids", fake_ids)
+    monkeypatch.setattr(RepliesState, "_resolve_sender", fake_sender)
     monkeypatch.setattr(RepliesState, "_acting_user", fake_user)
 
 

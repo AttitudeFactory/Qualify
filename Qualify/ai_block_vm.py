@@ -1074,8 +1074,31 @@ NOW_HEAD = "Ahora, al crear"
 LATER_HEAD = "Después, al aprobar"
 NOT_COUNTED_LINE = "Si una parte no sale, no se descuenta su vista previa."
 
+# -- m-25026640: the texts of «Probar esta parte» (approved by the owner 2026-12-28) ------
+#: The month reaches some of a chain, not all of it (`renews` "" = no date).
+TRY_SHORT_MONTH: Final = "{left} y estas {n} partes usan {n}. Vuelven el {day}."
+TRY_NEXT_MONTH: Final = "próximo mes"
+#: «Revisa y crea» with every part already tried: after «Ahora, al crear: », and by «Crear».
+ALL_TRIED_ONE: Final = "no usas vistas previas. Ya la usaste al probar tu parte."
+ALL_TRIED_MANY: Final = "no usas vistas previas. Ya las usaste al probar tus partes."
+ALL_TRIED_FOOT: Final = "No usa más vistas previas."
+#: …and with some still to make.
+UNTRIED_ONE: Final = "1 vista previa, la de la parte que no probaste"
+UNTRIED_MANY: Final = "{n} vistas previas, una por cada parte que no probaste"
+#: What is locked while a part is being tried.
+TRY_LOCKED_LINE: Final = "Mientras se crea, no puedes cambiar esta parte ni el tema de tu video."
+#: A try that no longer matches its part.
+TRY_CHANGED_LINE: Final = (
+    "Algo cambió desde que la probaste. Pruébala otra vez para ver cómo queda."
+)
 
-def _left_sentence(previews_left: int) -> str:
+
+def try_short_month(left: int, previews: int, renews: str = "") -> str:
+    have = "Te queda 1 vista previa" if left == 1 else f"Te quedan {left} vistas previas"
+    return TRY_SHORT_MONTH.format(left=have, n=previews, day=renews or TRY_NEXT_MONTH)
+
+
+def left_sentence(previews_left: int) -> str:
     return "Te queda 1." if previews_left == 1 else f"Te quedan {previews_left}."
 
 
@@ -1100,7 +1123,7 @@ def try_line(
     if previews_left <= 0:
         text = no_previews_text(renews)
         return text, reason or text
-    return TRY_COST.format(left=_left_sentence(previews_left)), reason
+    return TRY_COST.format(left=left_sentence(previews_left)), reason
 
 
 def redo_line(*, previews_left: int, previews_quota: int, renews: str = "") -> tuple[str, bool]:
@@ -1158,6 +1181,7 @@ def review_cost_lines(
     avatars: int = 0,
     avatar_seconds: int = 0,
     in_seconds: bool = True,
+    adopted: int = 0,
 ) -> dict[str, str]:
     """«Lo que usa de tu mes» on «Revisa y crea» (design D12, 04A), the two spends apart:
 
@@ -1173,7 +1197,11 @@ def review_cost_lines(
 
     With avatars (m-25420979) `avatar_line` (`clip_avatar_vm.create_cost_line`, which counts
     them AND the parts) takes the place of `now` and `foot`, and `later` adds their
-    `avatar_seconds`: they are charged at approval too (`clip_avatar_vm.approve_line`)."""
+    `avatar_seconds`: they are charged at approval too (`clip_avatar_vm.approve_line`).
+
+    `adopted` (m-25026640): parts «Crear» takes from a try already paid — they use no vista
+    previa now (their seconds are still charged at approval); the lines say which ones
+    are still to pay."""
     count = len(entries)
     month = ""
     # a plan that counts videos has no seconds left to say
@@ -1198,20 +1226,30 @@ def review_cost_lines(
             "not_counted": clip_avatar_vm.AVATAR_NOT_COUNTED_LINE if avatar_line else "",
             "foot": avatar_line,
         }
-    if count == 1:
+    new = max(count - adopted, 0)
+    if adopted > 0 and new:
+        spend = UNTRIED_ONE if new == 1 else UNTRIED_MANY.format(n=new)
+        use = "Usa 1 vista previa." if new == 1 else f"Usa {new} vistas previas."
+    elif new == 1:
         spend, use = "1 vista previa, la de tu parte con IA", "Usa 1 vista previa."
     else:
-        spend = f"{count} vistas previas, una por cada parte con IA"
-        use = f"Usa {count} vistas previas."
-    left = f" {_left_sentence(previews_left)}" if previews_quota > 0 and previews_left > 0 else ""
+        spend = f"{new} vistas previas, una por cada parte con IA"
+        use = f"Usa {new} vistas previas."
+    left = f" {left_sentence(previews_left)}" if previews_quota > 0 and previews_left > 0 else ""
     own, many = _own_words(*_own_counts(segments))
     free = f" {own[0].upper()}{own[1:]} no {'gastan' if many else 'gasta'} nada." if own else ""
     used = ai_seconds_used(entries)
     which = "los de las partes con IA" if count > 1 else "los de la parte con IA"
-    now, foot, not_counted = f"{NOW_HEAD}: {spend}.{left}{free}", f"{use}{left}", NOT_COUNTED_LINE
+    now, foot = f"{NOW_HEAD}: {spend}.{left}{free}", f"{use}{left}"
+    not_counted = NOT_COUNTED_LINE if new else ""
+    if not new:
+        tried = ALL_TRIED_ONE if count == 1 else ALL_TRIED_MANY
+        now, foot = f"{NOW_HEAD}: {tried}{free}", ALL_TRIED_FOOT
     if avatar_line:
+        # its count is of what «Crear» still makes: the avatars and the parts not tried
         now, foot = f"{avatar_line}{free}", avatar_line
-        not_counted = f"{not_counted} {clip_avatar_vm.AVATAR_NOT_COUNTED_LINE}"
+        said = (not_counted, clip_avatar_vm.AVATAR_NOT_COUNTED_LINE)
+        not_counted = " ".join(line for line in said if line)
     later = f"{LATER_HEAD}: {used} s de video, solo {which}{_short_note(entries)}.{month}"
     if avatars > 0:
         later = clip_avatar_vm.approve_line(
@@ -1238,29 +1276,35 @@ def create_reason(
     previews_left: int,
     previews_quota: int,
     renews: str = "",
+    adopted: int = 0,
 ) -> tuple[str, str]:
     """Why «Crear» is off for the vistas previas (body, foot) — ("", "") when the month
     pays them (or no quota is wired). At 0 (design D13, 04C): «Crear tu video usa 2
     vistas previas, y ya usaste tus 15 de este mes. Vuelven el 1 de diciembre.» plus the
     free way out when there is own material («Si lo quieres hoy, quita las 2 partes con
     IA: con tus fotos y tu video se crea gratis.»). Short of some: how many to take out
-    or when they come back. Feet: `reel_parts_vm`'s."""
-    count = len(entries)
+    or when they come back. Feet: `reel_parts_vm`'s. `adopted`: parts already paid by a
+    try (they use nothing)."""
+    count = max(len(entries) - adopted, 0)
     if count <= 0 or previews_quota <= 0 or count <= previews_left:
         return "", ""
     uses = "usa 1 vista previa" if count == 1 else f"usa {count} vistas previas"
     day = renews or "próximo mes"
+    # m-25026640: with a part already tried, the ones to take out are named apart
+    tried = count < len(entries)
     if previews_left <= 0:
         body = f"Crear tu video {uses}, y ya usaste tus {previews_quota} de este mes. " + (
             f"Vuelven el {renews}." if renews else "Vuelven el próximo mes."
         )
         own, _many = _own_words(*_own_counts(segments))
         if own:
-            which = "la parte con IA" if count == 1 else f"las {count} partes con IA"
+            named = "que no probaste" if tried else "con IA"
+            which = f"la parte {named}" if count == 1 else f"las {count} partes {named}"
             body += f" Si lo quieres hoy, quita {which}: con {own} se crea gratis."
         return body, parts.FOOT_NO_PREVIEWS
     drop = count - previews_left
-    remove = "Quita 1 parte con IA" if drop == 1 else f"Quita {drop} partes con IA"
+    named = "que no probaste" if tried else "con IA"
+    remove = f"Quita 1 parte {named}" if drop == 1 else f"Quita {drop} partes {named}"
     left = "te queda 1" if previews_left == 1 else f"te quedan {previews_left}"
     body = (
         f"Crear tu video {uses} y este mes {left}. {remove}, prueba una sola o espera al "
@@ -1743,11 +1787,8 @@ GUIDE_HELP = (
 #: AI parts (`create_draft` → `recipe_unavailable`) and «Crear» stayed off, saying why.
 #: m-25112921 (PR A) wires that call (`creative_provider.submit_clip_blocks_brief`): on.
 AI_CREATE_BUILT: Final = True
-#: «Probar esta parte» (the free try of one part) is not wired yet: it stays off.
-#: m-25420979: before this is True, the parts a «Crear» adopts from a try (already paid)
-#: must be taken out of what the screen counts (`create_preview_use`'s `parts`,
-#: `clip_avatar_vm.create_uses`): `test_clip_avatar_previews.py` fails until then.
-AI_TRY_BUILT: Final = False
+#: m-25026640: «Probar esta parte» (the try of one part) is wired (`clip_part_try_state`).
+AI_TRY_BUILT: Final = True
 #: The body's words (under the editor and on «Revisa y crea», once) …
 CREATE_OFF_LINE = (
     "Todavía no podemos crear videos con partes con IA. Si lo quieres hoy, quítalas: con tus "

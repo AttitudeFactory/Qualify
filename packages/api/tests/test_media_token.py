@@ -159,3 +159,28 @@ def test_a_structurally_wrong_but_valid_json_payload_resolves_to_none(bad_json: 
     redis.store[key] = bad_json
 
     assert store.resolve(token) is None
+
+
+def test_a_given_token_life_and_cache_end_are_stored() -> None:
+    redis = FakeRedis()
+    store = MediaTokenStore(redis, ttl_seconds=60)
+
+    token = store.issue(
+        tenant_id=TENANT,
+        object_key="t/x/a.webp",
+        content_type="image/webp",
+        token="derived",
+        ttl_seconds=500,
+        cache_until=1_234,
+    )
+
+    assert token == "derived" and redis.set_calls[0][2] == 500
+    target = store.resolve("derived")
+    assert target is not None and target.cache_until == 1_234
+
+
+def test_a_payload_without_a_cache_end_resolves_without_one() -> None:
+    store = MediaTokenStore(FakeRedis())
+    token = store.issue(tenant_id=TENANT, object_key="t/x/a.jpg", content_type="image/jpeg")
+    target = store.resolve(token)
+    assert target is not None and target.cache_until is None

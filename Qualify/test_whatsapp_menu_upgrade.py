@@ -609,6 +609,11 @@ def _toast(said: str, *, kind: str = "warning", ms: int = module._LEFT_TOAST_MS)
     return _script(getattr(rx.toast, kind)(said, duration=ms))
 
 
+def _rereads_form(events: list[Any]) -> int:
+    """How many of the events read the order form's status again (m-25434832)."""
+    return sum(getattr(e, "handler", None) == WhatsAppMenuState.refresh_order_form for e in events)
+
+
 def _publishable(monkeypatch: pytest.MonkeyPatch) -> WhatsAppMenuState:
     """The starter menu has gaps, which block publishing; this one has none."""
     state = _published_state(monkeypatch)
@@ -664,7 +669,11 @@ async def test_leaving_while_it_publishes(
     else:
         expected = _toast(module._LEFT_UNCONFIRMED.format(menu=name))
     assert _script(events[0]) == expected
-    assert events[1:] == ([WhatsAppState.load_numbers] if result == "auth" else [])
+    published = not isinstance(result, Exception) and what != "number"
+    rereads = published or isinstance(result, MenuNeedsOrderFlow)
+    assert _rereads_form(events[1:]) == rereads
+    rest = events[1 : len(events) - rereads]
+    assert rest == ([WhatsAppState.load_numbers] if result == "auth" else [])
 
 
 def _invalid() -> ValidationError:
@@ -744,7 +753,7 @@ async def test_a_menu_that_loads_as_the_lock_is_released(
         assert calls == []
         assert [_script(e) for e in events] == [_toast(module._LEFT_NOT_SENT.format(menu=name))]
     else:
-        assert events == []
+        assert _rereads_form(events) == len(events) == 1
 
 
 async def test_publishing_without_leaving_ends_as_usual(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -753,7 +762,8 @@ async def test_publishing_without_leaving_ends_as_usual(monkeypatch: pytest.Monk
     monkeypatch.setattr(module, "publish_version", _fake_publish(calls))
     state = _publishable(monkeypatch)
     state.set_welcome("Hola, vecino.")
-    assert await _run(WhatsAppMenuState.publish_current, state) == []
+    events = await _run(WhatsAppMenuState.publish_current, state)
+    assert _rereads_form(events) == len(events) == 1
     assert calls == [f"publish:{V2}"] and state.just_published and state.banner == ""
     assert state.editing_version_id == V2 and not state.dirty and not state.publishing
 

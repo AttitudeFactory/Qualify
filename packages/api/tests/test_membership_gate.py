@@ -11,9 +11,30 @@ from uuid import UUID, uuid4
 import pytest
 
 from qualify_api.auth import NOT_A_MEMBER_MESSAGE, ActiveBusiness, NotAMember, membership
+from qualify_api.creative.service import ContentService
+from qualify_api.replies.client import CommentReplyError
+from qualify_api.replies.repository import CandidateComment, MemoryReplyRepository
+from qualify_api.replies.service import ReplyService
 from qualify_api.tenancy.acting import acting_login, current_acting_login, require_acting_member
 from qualify_api.whatsapp.chats import ChatService, MemoryChatRepository, TextSend
 from qualify_api.whatsapp.outbox import MemoryOutboxRepository
+
+from .test_content_service import (
+    TENANT_ID,
+    USER_ID,
+    FakeRouter,
+    InMemoryRepository,
+    copy_dict,
+    make_brief,
+    make_kit,
+    make_service,
+    make_voice,
+    ok_outcome,
+)
+from .test_replies_retry import CONNECTION, VERSION, FakeProvider
+from .test_replies_retry import TENANT as REPLY_TENANT
+from .test_replies_retry import USER as REPLY_USER
+from .test_replies_retry import _setup as reply_with_outcome
 
 LOGIN = uuid4()
 TENANT = uuid4()
@@ -196,6 +217,8 @@ def _gated() -> list[object]:
         composition.stage_and_start_many_publish,
         PlannerService._plan,
         PlannerService.reschedule,
+        ReplyService.decide,
+        ReplyService.prepare_retry,
         ReplyService.send,
         FollowupService.approve_and_queue,
         PostgresConversationOutboxRepository.enqueue,
@@ -214,6 +237,9 @@ def _gated() -> list[object]:
         PostgresMenuRepository.archive_menu,
         IceBreakerService.publish,
         IceBreakerService.remove,
+        ContentService.approve,
+        ContentService.approve_version,
+        ContentService.approve_parts,
     ]
 
 
@@ -225,3 +251,120 @@ def test_every_publish_or_send_door_calls_the_gate(door: object) -> None:
     assert "require_acting_member(tenant_id)" in source or (
         "to_thread(require_acting_member, tenant_id)" in source
     )
+
+
+# -- the approval doors (m-25435800) ----------------------------------------------------
+
+
+def _approvable() -> tuple[ContentService, InMemoryRepository, UUID, UUID]:
+    router = FakeRouter([ok_outcome(copy_dict())])
+    service, repo, _ = make_service(router=router, kit=make_kit(), voice=make_voice())
+    draft_id = repo.seed_draft(make_brief(variants=1))
+    service.run_generation(tenant_id=TENANT_ID, draft_id=draft_id)
+    (variant,) = repo.variants_for(tenant_id=TENANT_ID, draft_id=draft_id)
+    return service, repo, draft_id, variant.id
+
+
+@pytest.mark.parametrize("door", ["approve", "approve_version", "approve_parts"])
+def test_approval_by_a_removed_login_writes_nothing(directory: FakeDirectory, door: str) -> None:
+    service, repo, draft_id, variant_id = _approvable()
+    arguments: dict[str, object] = {
+        "tenant_id": TENANT_ID,
+        "variant_id": variant_id,
+        "user_id": USER_ID,
+    }
+    if door == "approve_parts":
+        arguments["parent_id"] = draft_id
+    else:
+        arguments["draft_id"] = draft_id
+    if door == "approve_version":
+        arguments["version_id"] = uuid4()
+    before = repo.drafts[draft_id]
+    directory.members.clear()
+
+    with acting_login(LOGIN), pytest.raises(NotAMember):
+        getattr(service, door)(**arguments)
+
+    assert repo.drafts[draft_id] == before
+
+
+def test_approval_with_no_login_marked_checks_nothing(directory: FakeDirectory) -> None:
+    service, _repo, draft_id, variant_id = _approvable()
+    directory.members.clear()
+
+    detail = service.approve(
+        tenant_id=TENANT_ID, draft_id=draft_id, variant_id=variant_id, user_id=USER_ID
+    )
+
+    assert detail.status == "approved" and directory.calls == 0
+
+
+def test_approval_by_a_member_is_checked_and_goes_through(directory: FakeDirectory) -> None:
+    service, _repo, draft_id, variant_id = _approvable()
+    directory.members.add((LOGIN, TENANT_ID))
+
+    with acting_login(LOGIN):
+        detail = service.approve(
+            tenant_id=TENANT_ID, draft_id=draft_id, variant_id=variant_id, user_id=USER_ID
+        )
+
+    assert detail.status == "approved" and directory.calls == 1
+
+
+# -- the reply decisions (m-25435800) --------------------------------------------------
+
+
+def test_deciding_a_reply_as_a_removed_login_leaves_it_proposed(directory: FakeDirectory) -> None:
+    repo = MemoryReplyRepository()
+    service = ReplyService(
+        repository=repo,
+        version=VERSION,
+        generator_version="qua22.1:test",
+        provider=FakeProvider(),
+    )
+    candidate = CandidateComment(
+        message_id=uuid4(),
+        source_id="ext-comment-1",
+        text="qu\u00e9 rico!",
+        sentiment_result_id=uuid4(),
+        sentiment_label="POS",
+        author_username="ana",
+    )
+    repo.seed_candidates(connection_id=CONNECTION, candidates=(candidate,))
+    service.generate_drafts(tenant_id=REPLY_TENANT, connection_id=CONNECTION)
+    [draft] = repo.list_pending_drafts(tenant_id=REPLY_TENANT, connection_id=CONNECTION)
+
+    def decide() -> None:
+        service.decide(
+            tenant_id=REPLY_TENANT,
+            draft_id=draft.id,
+            decision="accepted",
+            final_text=None,
+            decided_by_user_id=REPLY_USER,
+        )
+
+    with acting_login(LOGIN), pytest.raises(NotAMember):
+        decide()
+    assert repo.get_draft(tenant_id=REPLY_TENANT, draft_id=draft.id) == draft
+
+    directory.members.add((LOGIN, REPLY_TENANT))
+    with acting_login(LOGIN):
+        decide()
+    assert repo.get_draft(tenant_id=REPLY_TENANT, draft_id=draft.id).status == "accepted"
+
+
+def test_retrying_a_reply_as_a_removed_login_makes_no_copy(directory: FakeDirectory) -> None:
+    repo, _client, service, failed = reply_with_outcome(CommentReplyError("down", not_sent=True))
+
+    def retryable() -> list[UUID]:
+        drafts = repo.list_retryable_drafts(tenant_id=REPLY_TENANT, connection_id=CONNECTION)
+        return [d.id for d in drafts]
+
+    with acting_login(LOGIN), pytest.raises(NotAMember):
+        service.prepare_retry(tenant_id=REPLY_TENANT, draft_id=failed.id, user_id=REPLY_USER)
+    assert retryable() == [failed.id]
+
+    directory.members.add((LOGIN, REPLY_TENANT))
+    with acting_login(LOGIN):
+        new = service.prepare_retry(tenant_id=REPLY_TENANT, draft_id=failed.id, user_id=REPLY_USER)
+    assert new.id != failed.id and new.status == "accepted"

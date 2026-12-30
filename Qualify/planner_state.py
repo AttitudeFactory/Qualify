@@ -17,8 +17,10 @@ from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 from typing import Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import reflex as rx
+from qualify_api.auth import NotAMember
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
 from qualify_api.creative.image_pipeline.text_edit import HELD_TEXT, ApprovalUnseen
 from qualify_api.creative.own_upload import OwnUpload, OwnUploadRefused
@@ -26,6 +28,7 @@ from qualify_api.planner.service import PlannerError
 from qualify_api.publishing.client import IMAGE_MAX_BYTES
 from qualify_creative.video import VideoStill
 
+from .acting import acting_session
 from .auth_state import AuthState
 from .brand_answers_vm import lowercase_without_accents
 from .campaign_provider import (
@@ -102,7 +105,6 @@ from .planner_vm import (
     APPROVED_CHECK_TOAST,
     ASSIGN_STEPS,
     AUTO_PUBLISH_UNAVAILABLE,
-    CALENDAR_DEFAULT_TZ,
     CAMPAIGN_NEW,
     CANCELLED_LABEL,
     DATE_CANCELLED_BY_TEXT_EDIT,
@@ -147,6 +149,7 @@ from .planner_vm import (
     parse_view_param,
     parse_week_param,
     prune_open_groups,
+    same_zone,
     scheduled_message,
     split_time,
     story_too_long_note,
@@ -362,6 +365,7 @@ async def schedule_plan_rows(
     event_id: str,
     view_tz: str,
     goals: tuple[str, ...],
+    login: str,
     schedule=None,
     reschedule=None,
     apply_campaign=None,
@@ -369,15 +373,15 @@ async def schedule_plan_rows(
 ) -> tuple[int, list[str], str]:
     """«Confirmar»'s work, piece by piece, off the state (so it is testable without a live
     Reflex context): (publications created, POSTs planned, the failure message or "").
+    `view_tz` is the zone the form showed: every day and hour is saved in it.
 
     Each piece is planned on its own (atomic within the piece: its accounts and its
     series, QUA-118 A4); the first refusal stops the loop. QUA-143 AC 21: a piece's
     campaign choice is applied to its POST ONLY AFTER that piece's publications were
     created — a refused schedule breaks out first, so the POST keeps its campaign and no
     campaign typed for it is created. The dependencies default to the real providers.
+    Each piece is planned with `login` (the session's) acting, or refused.
     """
-    schedule = schedule or schedule_post
-    reschedule = reschedule or reschedule_event
     apply_campaign = apply_campaign or apply_post_choice
     resolve_user = resolve_user or acting_user_id
     created, planned, failure = 0, [], ""
@@ -385,39 +389,40 @@ async def schedule_plan_rows(
     for row in rows:
         accounts = tuple(c.id for c in row.accounts)
         try:
-            if mode == MODE_RESCHEDULE:
-                await asyncio.to_thread(
-                    reschedule,
-                    tenant_id,
-                    event_id,
-                    row.date,
-                    row.time,
-                    accounts[0],
-                    view_tz,
-                    tuple(row.tag_ids),
-                )
-                created += 1
-            else:
-                created += await asyncio.to_thread(
-                    schedule,
-                    tenant_id,
-                    row.post_id,
-                    row.date,
-                    row.time,
-                    accounts[0],
-                    view_tz,
-                    tuple(row.tag_ids),
-                    row.output_port,
-                    accounts,
-                    "",
-                    # A weekly series: its weeks and weekdays (`weekly_days_on`).
-                    _weeks(row.repeat_count) if row.series.enabled else 0,
-                    row.destination,
-                    tuple(row.repeat_days) if row.series.enabled else (),
-                    goals,
-                )
+            with acting_session(login):
+                if mode == MODE_RESCHEDULE:
+                    await asyncio.to_thread(
+                        reschedule or reschedule_event,
+                        tenant_id,
+                        event_id,
+                        row.date,
+                        row.time,
+                        accounts[0],
+                        view_tz,
+                        tuple(row.tag_ids),
+                    )
+                    created += 1
+                else:
+                    created += await asyncio.to_thread(
+                        schedule or schedule_post,
+                        tenant_id,
+                        row.post_id,
+                        row.date,
+                        row.time,
+                        accounts[0],
+                        view_tz,
+                        tuple(row.tag_ids),
+                        row.output_port,
+                        accounts,
+                        "",
+                        # A weekly series: its weeks and weekdays (`weekly_days_on`).
+                        _weeks(row.repeat_count) if row.series.enabled else 0,
+                        row.destination,
+                        tuple(row.repeat_days) if row.series.enabled else (),
+                        goals,
+                    )
         except Exception as exc:
-            if not isinstance(exc, PlannerError):
+            if not isinstance(exc, (PlannerError, NotAMember)):
                 logger.error("planner %s failed: %s", mode, type(exc).__name__)
             failure = f"«{row.title}»: {planner_error_message(exc)}"
             break
@@ -480,10 +485,13 @@ class PlannerState(rx.State):
     # something is waiting, closed on a phone, where the empty week carries the button),
     # or the owner's own choice, UNSCHEDULED_OPEN / UNSCHEDULED_CLOSED, for every width.
     unscheduled_pref: str = ""
-    # The zone the calendar shows and plans in. "" = CALENDAR_DEFAULT_TZ; a pick here
-    # is a per-session view choice and is never written back to the tenant.
+    # The zone picked for this session, "" = the business's own (`tenant_tz`). A view
+    # choice, never written back to the tenant; what is on screen is `tz_name`.
     view_tz: str = ""
     tenant_tz: str = ""
+    # The zone the open form shows its hours in, fixed when it opens: the week may change
+    # zone behind it (a reload after the country changed), its hours may not.
+    _form_tz: str = ""
     now_hhmm: str = ""  # the view zone's wall-clock time when the week was loaded
     auto_publish: str = AUTO_PUBLISH_UNAVAILABLE
     #: m-24976896: «{Temporada} está cerca: crea tus stickers y videos.» (or empty)
@@ -694,11 +702,33 @@ class PlannerState(rx.State):
         return tz_option(self.tz_name, datetime.now(UTC)).city if self.tz_name else ""
 
     @rx.var
+    def other_zone_shown(self) -> bool:
+        """The week is not in the business's own zone: said under its dates."""
+        return bool(self.tz_name and self.tenant_tz) and not same_zone(self.tz_name, self.tenant_tz)
+
+    def _form_zone(self) -> str:
+        """The one zone of the open form: what it shows, checks and saves."""
+        return self._form_tz or self.tz_name
+
+    def _form_clock(self) -> tuple[str, str]:
+        """Today and the current time in the form's zone; the week's own unless it is in
+        another zone by now."""
+        zone = self._form_zone()
+        if zone == self.tz_name:
+            return self.today_iso, self.now_hhmm
+        local = datetime.now(ZoneInfo(zone))
+        return local.date().isoformat(), local.strftime("%H:%M")
+
+    @rx.var
+    def form_today_iso(self) -> str:
+        """The first day the form's «Día» accepts."""
+        return self._form_clock()[0]
+
+    @rx.var
     def form_tz_city(self) -> str:
-        """m-24842985: the city of the zone «Programar» plans in (`view_tz or tz_name`,
-        the same one `rows_for_submit` uses) — said on «Confirmar» instead of the zone's
-        technical name."""
-        zone = self.view_tz or self.tz_name
+        """m-24842985: the city of the zone «Programar» plans in (`_form_zone`) — said in
+        the drawer instead of the zone's technical name."""
+        zone = self._form_zone()
         return tz_option(zone, datetime.now(UTC)).city if zone else ""
 
     @rx.var
@@ -708,9 +738,20 @@ class PlannerState(rx.State):
 
     @rx.var
     def tz_suggestions(self) -> list[TzOptionVM]:
-        """The calendar's default zone plus the business's own zone, if it differs."""
-        names = dict.fromkeys(z for z in (CALENDAR_DEFAULT_TZ, self.tenant_tz) if z)
+        """The business's own zone first, then the one on screen if it is another."""
+        names = [self.tenant_tz] if self.tenant_tz else []
+        if self.tz_name and not (names and same_zone(self.tz_name, self.tenant_tz)):
+            names.append(self.tz_name)
         return [tz_option(name, datetime.now(UTC)) for name in names]
+
+    @rx.var
+    def tz_suggestions_shown(self) -> bool:
+        """A lone suggestion that «Todas las zonas horarias» also lists would be the same
+        row twice: hidden. A search that leaves it out keeps it here."""
+        suggested = [canonical_tz(o.value) for o in self.tz_suggestions]
+        if len(suggested) != 1:
+            return bool(suggested)
+        return suggested[0] not in {canonical_tz(o.value) for o in self.tz_results}
 
     # -- tags -----------------------------------------------------------------
 
@@ -827,14 +868,15 @@ class PlannerState(rx.State):
     @rx.var
     def plan_rows(self) -> list[PlanRowVM]:
         reschedule = self.form_mode == MODE_RESCHEDULE
+        today_iso, now_hhmm = self._form_clock()
         return [
             build_plan_row(
                 item,
                 post=self._post_for(item.post_id),
                 connections=self.connections,
                 tags=self.tags,
-                today_iso=self.today_iso,
-                now_hhmm=self.now_hhmm,
+                today_iso=today_iso,
+                now_hhmm=now_hhmm,
                 reschedule=reschedule,
                 campaigns=self.campaigns,
             )
@@ -992,6 +1034,12 @@ class PlannerState(rx.State):
             auth = await self.get_state(AuthState)
             return tenant_uuid(auth.session_tenant_id)
 
+    async def _tenant_login(self) -> tuple[UUID | None, str]:
+        """The session's business and login, read together."""
+        async with self:
+            auth = await self.get_state(AuthState)
+            return tenant_uuid(auth.session_tenant_id), auth._auth_user_id
+
     @rx.event(background=True)
     async def load(self, restore: bool = True):
         """Load (or reload) the week currently in `monday_iso` ("" → this week). `restore`
@@ -1061,7 +1109,17 @@ class PlannerState(rx.State):
             _set_if_changed(self, "today_iso", data.today_iso)
             _set_if_changed(self, "week_label", data.week_label)
             _set_if_changed(self, "month_label", data.month_label)
+            # A tab from before the form kept its zone: what is filled in (open, or left
+            # with «Atrás») and the loaded detail have their hours in the zone replaced now.
+            if not self._form_tz and (self.form_open or self.plan_items):
+                self._form_tz = self.tz_name or data.tz_name
+            if self.detail.event_id and not self.detail.tz_name and self.tz_name:
+                self.detail = replace(self.detail, tz_name=self.tz_name)
             _set_if_changed(self, "tz_name", data.tz_name)
+            # The business's own zone (or no zone at all) is no pick: an old session's
+            # override is dropped — unless another was picked while this week was read.
+            if view_tz and self.view_tz == view_tz and same_zone(data.tz_name, data.tenant_tz):
+                self.view_tz = ""
             _set_if_changed(self, "days", data.days)
             _set_if_changed(self, "rows", data.rows)
             # m-25026241: forget the open groups of this week that no longer exist
@@ -1197,6 +1255,7 @@ class PlannerState(rx.State):
         self.form_mode = MODE_RESCHEDULE if moving else MODE_ASSIGN
         target = requested if moving else requested - 1
         if not self.plan_items:
+            self._form_tz = self.tz_name  # nothing has an hour yet: start in the week's zone
             target = STEP_WHEN if moving else STEP_POST
         elif target >= STEP_LAST and any(row.error for row in self.plan_rows):
             target = STEP_WHEN
@@ -1284,7 +1343,9 @@ class PlannerState(rx.State):
 
     @rx.event
     def choose_tz(self, value: str):
-        self.view_tz = "" if value == CALENDAR_DEFAULT_TZ else value
+        # Stored as picked: `tenant_tz` may be stale here, and `_load_week` drops a pick
+        # that turns out to be the business's own zone.
+        self.view_tz = value
         self.tz_query = ""
         return PlannerState.load
 
@@ -1368,13 +1429,14 @@ class PlannerState(rx.State):
             seen = self.detail.images_seen
             self.review_busy = True
             self.review_error = ""
-        tenant_id = await self._tenant()
+        tenant_id, login = await self._tenant_login()
         if tenant_id is None or not event_id:
             async with self:
                 self.review_busy = False
             return
         try:
-            await asyncio.to_thread(approve_post, tenant_id, event_id, seen)
+            with acting_session(login):
+                await asyncio.to_thread(approve_post, tenant_id, event_id, seen)
         except ApprovalUnseen as exc:
             try:
                 current = await asyncio.to_thread(event_detail, tenant_id, event_id, view_tz)
@@ -1399,6 +1461,19 @@ class PlannerState(rx.State):
             # no floating notice: the reason stays in the panel, brought into sight
             for event in _show_action_error(REVIEW_ERROR_ID):
                 yield event
+            return
+        except NotAMember as exc:
+            async with self:
+                self.review_busy = False
+                on_panel = self.detail_open and self.detail.event_id == event_id
+                if on_panel:
+                    self.review_error = exc.message
+            # said once: on the panel while it still shows this publication, else floating
+            if on_panel:
+                for event in _show_action_error(REVIEW_ERROR_ID):
+                    yield event
+            else:
+                yield rx.toast.error(exc.message)
             return
         except Exception as exc:
             if not isinstance(exc, (PlannerError, CreativeInvalidTransition)):
@@ -1650,6 +1725,7 @@ class PlannerState(rx.State):
         self.form_error = ""
         self.saving = False
         self.form_event_id = ""
+        self._form_tz = self.tz_name
         self.plan_items = []
         self.form_goals = []
         self.form_tag_query = ""
@@ -2490,6 +2566,7 @@ class PlannerState(rx.State):
         self.form_open = False
         self.flow_ready = False
         self.plan_items = []
+        self._form_tz = ""
         # Close the drawer's own history entries first, so «atrás» never reopens it empty.
         href = story_ad_href(post_id, self.week_return_query)
         return [rx.call_script(close_flow_then_go_script(flow, href))]
@@ -2676,10 +2753,13 @@ class PlannerState(rx.State):
             if self.saving:
                 return
             mode, event_id = self.form_mode, self.form_event_id
-            view_tz = self.view_tz
+            zone = self._form_zone()
+            if not zone:  # no week was ever read: no hour was shown, so none is guessed
+                self.form_error = _LOAD_FAILED
+                return
             # m-24842985: «Ahora» becomes an instant only here, on the owner's tap — the
-            # next minutes in the zone the week plans in; the worker takes it next pass.
-            rows = rows_for_submit(self.plan_rows, view_tz or self.tz_name, datetime.now(UTC))
+            # next minutes in the zone the form shows; the worker takes it next pass.
+            rows = rows_for_submit(self.plan_rows, zone, datetime.now(UTC))
             all_now = bool(rows) and all(r.now for r in rows)
             plan_goals = tuple(self.form_goals)
             if not rows:
@@ -2691,14 +2771,20 @@ class PlannerState(rx.State):
                 return
             self.saving = True
             self.form_error = ""
-        tenant_id = await self._tenant()
+        tenant_id, login = await self._tenant_login()
         if tenant_id is None:
             async with self:
                 self.saving = False
                 self.form_error = _NO_TENANT
             return
         created, planned, failure = await schedule_plan_rows(
-            tenant_id, rows, mode=mode, event_id=event_id, view_tz=view_tz, goals=plan_goals
+            tenant_id,
+            rows,
+            mode=mode,
+            event_id=event_id,
+            view_tz=zone,
+            goals=plan_goals,
+            login=login,
         )
         if failure:
             async with self:
@@ -2719,6 +2805,7 @@ class PlannerState(rx.State):
             # Spent: kept, it is resent every tick and «Adelante» (or «Atrás», if the pop never
             # ran) shows it again; with no event id, a move's address reads the event afresh.
             self.plan_items = []
+            self._form_tz = ""
             self.form_event_id = ""
             self.form_goals = []
             self.form_reached = STEP_POST
@@ -2851,6 +2938,7 @@ class PlannerState(rx.State):
         self._reset_form()
         self.form_mode = MODE_RESCHEDULE
         self.form_event_id = self.detail.event_id
+        self._form_tz = self.detail.tz_name or self.tz_name  # its day and hour are in it
         self.plan_items = [
             PlanItem(
                 post_id=self.detail.post_id,

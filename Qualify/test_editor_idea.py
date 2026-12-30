@@ -162,7 +162,7 @@ def test_the_reel_line_counts_ai_parts_and_own_ones() -> None:
     assert vm.reel_line(0, 2).startswith("Te armamos tu video como el reel: 2 partes tuyas. ")
     assert "1 parte con IA y 1 tuya. Revisa cada una" in vm.reel_line(1, 1)
     assert vm.REEL_FALLBACK_LINE == (
-        "No pudimos armarlo como el reel: agregamos el paso «Qué decir»."
+        "No pudimos armarlo como el reel. Agrega tus fotos, tus videos o partes con IA."
     )
 
 
@@ -743,49 +743,89 @@ async def test_with_the_switch_off_hacer_uno_parecido_is_as_today(
     assert state.clip_ai_parts == [] and state.gen_step_count == "Paso 1 de 4"
 
 
-@pytest.mark.usefixtures("ai_on")
-async def test_a_plan_that_does_not_fit_as_blocks_is_listed_as_today(
-    reel_backend: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(module.reel_wait_provider, "reel_blocks", lambda *_a: None)
+def _broken_blocks(*_a: Any) -> list[dict[str, Any]]:
+    raise RuntimeError("database blip")
+
+
+async def _fell_back(
+    monkeypatch: pytest.MonkeyPatch, blocks: Any = lambda *_a: None
+) -> tuple[CreativeState, list[int]]:
+    """«Hacer uno parecido» whose plan could not be laid, and how often it was asked."""
+    asked: list[int] = []
+
+    def read(*args: Any) -> Any:
+        asked.append(1)
+        return blocks(*args)
+
+    monkeypatch.setattr(module.reel_wait_provider, "reel_blocks", read)
     state = _replica()
+    state.brief_topic = "Smash doble con papas"
     assert state.gen_step_count == "Paso 1 de 3"
     await _poll(state)
-    assert not state.clip_reel_blocks and state._reel_plan_open()
-    assert state.reel_parts_count == 2 and state.gen_step_count == "Paso 1 de 4"
-    # review: the owner stays on the same step by its name, and the list says why
-    assert state.gen_step_key == "show"
-    assert state.reel_parts_notice == vm.REEL_FALLBACK_LINE
+    return state, asked
+
+
+@pytest.mark.parametrize(
+    ("blocks", "reads"),
+    [(lambda *_a: None, 1), (_broken_blocks, module._REEL_POLL_MAX_FAILURES)],
+    ids=["no_fit", "raises"],
+)
+@pytest.mark.usefixtures("ai_on")
+async def test_a_plan_that_cannot_be_blocks_stays_in_the_editor(
+    reel_backend: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, blocks: Any, reads: int
+) -> None:
+    """m-25129410: never the list of parts — the editor, empty, on the same step, with
+    what the owner had written; a read that raises is retried first."""
+    state, asked = await _fell_back(monkeypatch, blocks)
+    assert len(asked) == reads
+    assert state.reel_wait_phase == reel_wait_vm.PHASE_READY
+    assert state.clip_reel_blocks and state.clip_editor_shown
+    assert not state._reel_plan_open() and state.reel_part_rows == []
+    assert state.clip_ai_parts == [] and state._clip_tl_media() == []
+    assert state.gen_step_key == "show" and state.gen_step_count == "Paso 1 de 3"
+    assert state.brief_topic == "Smash doble con papas"
+    # said once, by the notice over the editor
+    assert state.clip_reel_fallback and state.clip_edit_notice == ""
 
 
 @pytest.mark.usefixtures("ai_on")
-async def test_blocks_that_cannot_be_read_fall_back_to_the_list_without_a_failure(
+async def test_one_passing_failure_still_lays_the_blocks(
     reel_backend: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Final review: `reel_blocks` failing (any exception) is never a failed wait: the
-    list of always, at once."""
-
-    def broken(*_a: Any) -> list[dict[str, Any]]:
-        raise RuntimeError("database blip")
-
-    monkeypatch.setattr(module.reel_wait_provider, "reel_blocks", broken)
-    state = _replica()
-    await _poll(state)
-    assert state.reel_wait_phase == reel_wait_vm.PHASE_READY
-    assert not state.clip_reel_blocks and state._reel_plan_open()
-    assert state.reel_parts_count == 2
+    answers = [_broken_blocks, lambda *_a: _reel_ops()]
+    state, asked = await _fell_back(monkeypatch, lambda *a: answers.pop(0)(*a))
+    assert len(asked) == 2 and not state.clip_reel_fallback
+    assert [m["kind"] for m in state._clip_tl_media()] == ["ai", "ai"]
 
 
 @pytest.mark.usefixtures("ai_on")
-def test_falling_back_keeps_the_step_by_its_name() -> None:
-    state = _replica()
-    state.clip_reel_blocks = True  # 3 steps: «Cómo la quieres» is the 2nd
-    state.gen_step = 1
-    assert state.gen_step_key == "how"
-    state.clip_reel_blocks = False
-    state._show_reel_wait(reel_wait_vm.ready(2))  # 4 steps now: index 1 is «Qué decir»
-    state._reel_blocks_fell_back("how")
-    assert state.gen_step_key == "how" and state.gen_step_count == "Paso 3 de 4"
+async def test_the_empty_reel_editor_does_not_go_on_until_something_is_added(
+    reel_backend: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """m-25129410: «Crear» there would pay for a video nothing like the reel."""
+    state, _ = await _fell_back(monkeypatch)
+    reason = clip_editor_vm.PREVIEW_EMPTY
+    assert state.create_primary_disabled and state.create_reason == reason
+    assert state._clip_problem() == reason
+    assert state.next_view() is None and state.go_to_view("2") is None
+    assert state.gen_step_key == "show"
+    state.clip_images = [{"key": _ONE, "name": "uno.jpg", "source": "upload", "role": "product"}]
+    assert not state.clip_reel_fallback and state.create_reason != reason
+    assert state._clip_reel_empty() == ""
+
+
+@pytest.mark.parametrize(
+    ("editor", "ai_parts", "offered"),
+    [("on", "on", False), ("off", "on", True), ("on", "off", True), ("off", "off", True)],
+)
+def test_the_list_of_parts_is_offered_until_both_switches_are_on(
+    monkeypatch: pytest.MonkeyPatch, editor: str, ai_parts: str, offered: bool
+) -> None:
+    """m-25129410: «Armar mi video por partes»."""
+    monkeypatch.setenv("QUALIFY_CLIP_EDITOR", editor)
+    monkeypatch.setenv("QUALIFY_CLIP_AI_PARTS", ai_parts)
+    state = _clip()
+    assert state.parts_start_shown is offered
 
 
 def test_the_provider_turns_the_reels_plan_into_blocks(monkeypatch: pytest.MonkeyPatch) -> None:

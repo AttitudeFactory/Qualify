@@ -967,3 +967,19 @@ def test_a_removed_or_unknown_medium_cannot_be_edited(world: World) -> None:
             )
     with tenant_session(world.tenant) as session:  # the tombstone was not written to
         assert session.get(BusinessMedia, tombstoned.media.id).title == ""
+
+
+def test_a_removed_medium_is_refused_at_once_and_rls_hides_it_from_others(
+    world: World,
+) -> None:
+    from qualify_api.catalog import removed_media  # noqa: PLC0415
+
+    removed_media.clear_cache()
+    [outcome] = _upload(world, ("local.jpg", _jpeg()))
+    media = outcome.media
+    assert media is not None
+    assert removed_media._lookup(world.tenant, media.id)
+    assert not removed_media._lookup(TENANT_B, media.id)  # RLS: not theirs to see
+    assert not removed_media.is_removed_object(world.tenant, media.object_key)  # cached
+    world.service.remove_business_media(tenant_id=world.tenant, media_id=media.id)
+    assert removed_media.is_removed_object(world.tenant, media.object_key)

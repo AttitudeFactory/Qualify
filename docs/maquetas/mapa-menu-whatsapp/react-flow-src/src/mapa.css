@@ -1,0 +1,55 @@
+/* Estilos de nodos, líneas y carriles, copiados de preview.html */
+/* ── nodo ── */
+.node{position:absolute;width:var(--q-map-node-w);border:1px solid var(--q-map-node-line);border-radius:12px;background:var(--q-map-node-bg);color:var(--ink);cursor:pointer;user-select:none;text-align:left;font-size:13px;line-height:18px;outline-offset:3px}
+.node.still{position:relative}
+.node.is-hover,.node:hover{border-color:var(--slate-11)}
+.node.is-focus,.node:focus-visible{outline:2px solid var(--q-map-edge-on)}
+/* el borde no se pierde al alejar: crece lo mismo que se achica el mapa */
+.node::before,.entry::before{content:"";position:absolute;inset:-1px;border:max(1px,calc(1px/var(--q-map-z))) solid;border-color:inherit;border-style:inherit;border-radius:inherit;pointer-events:none}
+/* elegido: anillo. editando: encabezado relleno, lápiz y texto. puedes soltar: tarjeta rellena. moviéndose: borde cortado. no se puede: borde cortado rojo */
+.node.is-sel::after{content:"";position:absolute;inset:calc(-1px - max(2px,calc(2px/var(--q-map-z))));border:max(2px,calc(2px/var(--q-map-z))) solid var(--q-map-edge-on);border-radius:14px;pointer-events:none}
+.node.is-edit{border-color:var(--q-map-edge-on)}.node.is-edit .n-head{background:linear-gradient(var(--teal-4),var(--teal-4)) 0 0/100% 48px no-repeat;border-radius:11px 11px 0 0}.node.is-edit .n-kind{color:var(--accent-ink);font-weight:500}
+.node.is-ok{background:var(--teal-3);border-color:var(--q-map-edge-on)}
+.node.is-move{border-style:dashed;border-color:var(--q-map-edge-on)}
+.node.is-no{border-style:dashed;border-color:var(--q-map-error);outline:2px dashed var(--q-map-error);outline-offset:0}.node.is-no .n-kind{color:var(--error-ink);font-weight:500}
+.n-head{display:flex;gap:10px;align-items:center;height:52px;padding:0 12px}
+.n-tile{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;flex:none;background:var(--t-bg);color:var(--t-ink)}
+.fam-responde{--t-bg:var(--slate-4);--t-ink:var(--slate-11)}.fam-vende{--t-bg:var(--violet-4);--t-ink:var(--violet-11)}.fam-pide{--t-bg:var(--blue-4);--t-ink:var(--blue-11)}.fam-persona{--t-bg:var(--pink-4);--t-ink:var(--pink-11)}
+.n-name{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.n-tit{flex:1;min-width:0}.n-kind{display:flex;align-items:center;gap:4px;width:fit-content;max-width:100%;color:var(--ink-muted);font-size:12px;line-height:16px;white-space:nowrap}.n-kind .ic{width:12px;height:12px}.n-kind span{overflow:hidden;text-overflow:ellipsis}
+.n-kind.avisa{color:var(--warn-ink);background:var(--amber-3);font-weight:500;padding:0 6px;margin-left:-2px;border-radius:4px}
+.n-body{height:36px;margin:0 12px 10px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;color:var(--ink)}
+.n-out,.n-tag{position:relative;height:30px;display:flex;align-items:center;gap:6px;padding:0 12px;border-top:1px solid var(--line)}
+.n-out span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.n-out .va{margin-left:auto;max-width:62%;padding-right:2px;color:var(--ink-muted);font-size:12px}
+.n-mas{color:var(--ink-muted)}.n-mas:hover{color:var(--ink);background:var(--raised)}
+.n-tag{color:var(--ink-muted);font-size:12px}.n-tag span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.n-tag.t-error{color:var(--error-ink);background:var(--tomato-3)}.n-tag.t-warn{color:var(--warn-ink);background:var(--amber-3)}.n-tag.t-info{color:var(--info-ink);background:var(--blue-3)}.n-tag.t-ok{color:var(--ok-ink);background:var(--grass-3)}.n-tag:last-child,.n-tag:has(+.n-edit){border-radius:0 0 11px 11px}
+.port{position:absolute;width:var(--q-map-port);height:var(--q-map-port);border-radius:50%;background:var(--q-map-node-bg);border:2px solid var(--q-map-edge)}
+.port.r{right:-6px;top:10px}.port.l{left:-6px;top:21px}
+.port.on{background:var(--q-map-edge-on);border-color:var(--q-map-edge-on)}
+.n-edit{position:absolute;right:0;top:-36px;height:36px;display:none;align-items:center;gap:6px;padding:0 12px;border-radius:10px;background:var(--teal-4);border:1px solid var(--teal-8);color:var(--accent-ink);font-weight:500;font-size:13px}
+.show-edit>.n-edit{display:flex}
+.entry{position:absolute;width:200px;height:52px;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:26px;border:1px solid var(--q-map-node-line);background:var(--q-map-node-bg);font-size:13px;line-height:16px}
+.entry.still{position:relative}
+/* de lejos: misma caja, otro dibujo. El texto se agranda lo que se achica el mapa, así nunca baja de 12 px en pantalla */
+.n-lejos{display:none;position:absolute;inset:0;padding:max(4px,calc(4px/var(--q-map-z))) max(6px,calc(6px/var(--q-map-z)))}
+.n-lejos .nom{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:break-word;font-weight:600;font-size:max(20px,calc(12.1px/var(--q-map-z)));line-height:1.18}
+.n-lejos .nom .ic{display:inline-block;width:1.05em;height:1.05em;margin-right:.3em;vertical-align:-.16em;color:var(--ink-muted)}
+.ojo{display:inline-flex;align-items:center;color:var(--warn-ink)}.ojo.t-error{color:var(--error-ink)}
+.n-lejos .ojo{position:absolute;right:calc(-10px/var(--q-map-z));top:calc(-14px/var(--q-map-z));padding:calc(3px/var(--q-map-z));border-radius:50%;background:var(--amber-3);border:calc(1px/var(--q-map-z)) solid}.n-lejos .ojo.t-error{background:var(--tomato-3)}.n-lejos .ojo .ic{width:calc(13px/var(--q-map-z));height:calc(13px/var(--q-map-z))}
+[data-lejos=simple] .n-lejos,.de-lejos .n-lejos{display:block}[data-lejos=simple] .node>:not(.n-lejos,.port),.de-lejos>:not(.n-lejos,.port){visibility:hidden}[data-lejos=simple] .port:not(.oculto),.de-lejos .port{visibility:visible}
+[data-lejos=simple] .entry span,[data-lejos=grupos] .entry{visibility:hidden}[data-lejos=simple] .entry .ic{width:calc(14px/var(--q-map-z));height:calc(14px/var(--q-map-z));margin:auto}
+[data-lejos=grupos] :is(.node,.edge,.chip){visibility:hidden}
+.n-grupo{position:absolute;z-index:5;display:flex;flex-direction:column;gap:2px;padding:6px 8px;overflow:hidden;text-align:left;color:var(--ink);background:var(--q-map-node-bg);border:1px solid var(--q-map-node-line);border-radius:8px;font-size:13px;line-height:16px;transform:scale(calc(1/var(--q-map-z)));transform-origin:0 0;cursor:pointer}
+.n-grupo:hover{border-color:var(--slate-11);background:var(--raised)}.n-grupo:focus-visible{outline:2px solid var(--ink);outline-offset:-4px}
+.n-grupo .nom{font-weight:600;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}.n-grupo .cu{display:flex;align-items:center;gap:8px;flex:none;color:var(--ink-muted)}.n-grupo .ojo{gap:4px}
+.n-grupo.baja{flex-direction:row;align-items:center;gap:8px;padding:0 8px}.n-grupo.baja .nom{-webkit-line-clamp:1}
+/* el grosor se compensa con el acercamiento: en pantalla la línea nunca mide menos que su token */
+.edge{--w:var(--q-map-edge-w);fill:none;stroke:var(--q-map-edge);stroke-width:max(var(--w),calc(var(--w)/var(--q-map-z)))}
+.edge.on{stroke:var(--q-map-edge-on);--w:var(--q-map-edge-w-on)}.edge.dim{stroke:var(--q-map-edge-dim);--w:var(--q-map-edge-w-dim)}.edge.after{stroke-dasharray:2 5;stroke-linecap:round}.edge.conn{stroke:var(--q-map-edge-on);stroke-dasharray:7 5}.edge.bad{stroke:var(--q-map-error);stroke-dasharray:7 5}
+.lane{position:absolute;background:var(--q-map-lane);border:1px solid var(--q-map-lane-line);border-radius:12px}
+.lane-h{position:absolute;font-weight:600;font-size:15px;line-height:20px;color:var(--ink)}.lane-h small{display:block;font-weight:400;font-size:13px;color:var(--ink-muted)}
+.chip{white-space:nowrap;border:1px solid var(--q-map-edge-on);border-radius:6px;background:var(--panel);padding:0 7px;font-size:12px;line-height:20px;z-index:4}
+#rail{position:absolute;left:0;top:0;bottom:0;width:124px;overflow:hidden;background:var(--card);border-right:1px solid var(--q-map-lane-line);z-index:5}
+.rl{position:absolute;left:0;right:0;background:var(--q-map-lane);border:solid var(--q-map-lane-line);border-width:1px 0}.rl p{position:absolute;left:12px;right:6px;font-weight:600;font-size:14px;line-height:18px}.rl small{display:block;font-weight:400;font-size:12px;line-height:16px;color:var(--ink-muted)}.rl small[hidden]{display:none}
+@media (max-width:700px){#rail{width:84px}.rl p{left:8px;font-size:13px}}

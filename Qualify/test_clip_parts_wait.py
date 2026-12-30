@@ -521,6 +521,22 @@ def test_after_two_hours_the_screen_says_it_stopped_reading(world: _World) -> No
     assert state.top_error == vm.STOPPED_READING_TEXT and state.rows
 
 
+def test_a_recovered_part_is_read_each_minute_up_to_its_limit(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """m-25419940: longer than the usual two hours, and never a fixed notice with no read
+    behind: at the limit it is dropped and the reload notice is back."""
+    limit = 2 * POLL_MAX_SECONDS
+    monkeypatch.setattr(st, "PREVIEW_POLL_MAX_SECONDS", limit)
+    world.stop_after_5 = False
+    world.reads = [_wait(dataclasses.replace(_part(state="creating"), recovering=True))]
+    state = _polled(world)
+    assert set(world.slept) == {st.PREVIEW_POLL_SECONDS}
+    assert sum(world.slept) > limit
+    assert state.top_error == vm.STOPPED_READING_TEXT
+    assert state.rows and not state.rows[0].recovering and state.rows[0].detail == ""
+
+
 def test_an_expired_deadline_reaches_the_detail(world: _World) -> None:
     world.reads = [_wait(_part()), _wait(status="failed", waiting=False)]
     _state, events = _loaded_and_followed(world)

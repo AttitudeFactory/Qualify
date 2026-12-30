@@ -27,6 +27,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from qualify_api.auth import NOT_A_MEMBER_MESSAGE
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.final_video import (
     Blocker,
@@ -105,6 +106,7 @@ class Backend:
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
         self.fail: dict[str, BaseException] = {}
         self.rejoin_ok = True
+        self.login = str(USER)
 
     def read_card(self, tenant_id: UUID, parent_id: UUID) -> provider.CardRead | None:
         assert tenant_id == TENANT
@@ -155,7 +157,11 @@ def backend(monkeypatch: pytest.MonkeyPatch) -> Iterator[Backend]:
     async def identity(self: FinalVideoState) -> tuple[UUID, UUID]:
         return TENANT, USER
 
+    async def login(self: FinalVideoState) -> str:
+        return fake.login
+
     monkeypatch.setattr(FinalVideoState, "_identity", identity)
+    monkeypatch.setattr(FinalVideoState, "_login", login)
     for name in (
         "read_card",
         "approve",
@@ -327,6 +333,14 @@ async def test_approve_without_enough_seconds_says_so(backend: Backend) -> None:
     assert state.announce == state.error
 
 
+async def test_approve_without_access_approves_nothing_and_says_so(backend: Backend) -> None:
+    backend.login = ""
+    state = await _loaded()
+    await _drain(FinalVideoState.approve.fn(state))
+    assert backend.calls == [] and state.busy == ""
+    assert state.error == NOT_A_MEMBER_MESSAGE
+
+
 async def test_an_unknown_failure_never_leaks(backend: Backend) -> None:
     backend.fail["approve"] = RuntimeError("psycopg: relation secret_table")
     state = await _loaded()
@@ -388,6 +402,28 @@ async def test_rejoin_after_a_failed_join(backend: Backend) -> None:
     backend.rejoin_ok = False
     await _drain(FinalVideoState.rejoin.fn(state))
     assert state.error == module.REJOIN_REFUSED_TEXT
+
+
+async def test_the_retired_switches_still_offer_the_expired_parts_again(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """m-25129410: an existing video by parts keeps «Crear las partes N otra vez»; the
+    server's side is `test_video_by_parts_retired_db` (`recreate_expired_parts`)."""
+    monkeypatch.setenv("QUALIFY_CLIP_EDITOR", "on")
+    monkeypatch.setenv("QUALIFY_CLIP_AI_PARTS", "on")
+    backend.final = _final(
+        JoinState.WAITING,
+        parts=tuple(_part(i, expired=True, has_preview=False) for i in (1, 2)),
+        can_approve=False,
+        blocker=Blocker.EXPIRED,
+        recreate_use=PreviewUse(uses=2, left=9, quota=20),
+    )
+    state = await _loaded()
+    assert state.card.recreate_visible
+    assert state.card.recreate_label == "Crear las partes 1 y 2 otra vez"
+    await _drain(FinalVideoState.recreate.fn(state))
+    assert backend.calls == [("recreate", (TENANT, PARENT, USER))]
+    assert state.error == ""
 
 
 async def test_recreate_only_the_expired_parts(backend: Backend) -> None:

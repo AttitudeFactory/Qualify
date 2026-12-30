@@ -8,7 +8,7 @@ words the list and the map share. Everything is keyed by step id, never by list 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Final
 
 from qualify_api.whatsapp.menus.engine import (
@@ -49,7 +49,11 @@ from .whatsapp_menu_vm import (
     NONE_VALUE,
     MenuForm,
     NodeForm,
+    excerpt,
+    node_label,
+    node_labels,
     page_size_value,
+    referenced_node_ids,
 )
 
 EXIT_AFTER: Final = "Después"
@@ -79,6 +83,8 @@ ENTRY_COMMAND: Final = "command"
 ENTRY_FALLBACK: Final = "fallback"
 
 START_LABEL: Final = "Cuando te escriben"
+#: The step it leads to, in the list and on the map.
+START_STEP: Final = "Inicio"
 KEYWORD_LABEL: Final = "palabra clave «{word}»"
 ICE_BREAKER_LABEL: Final = "pregunta inicial «{text}»"
 ICE_BREAKER_EMPTY: Final = "pregunta inicial sin texto"
@@ -89,6 +95,41 @@ NOTE_FALLBACK: Final = "Llega aquí si, después de dos ayudas, seguimos sin ent
 FALLBACK_UNSET: Final = (
     "Después de dos ayudas, si seguimos sin entender, el chat pasa a una persona."
 )
+#: The «Entrada» field that picks the fallback step.
+FALLBACK_FIELD: Final = "Después de dos ayudas, si seguimos sin entender"
+
+#: The list's lines (m-25434825).
+LEADS_TO: Final = "Lleva a: {names}"
+COMES_FROM: Final = "Llegan desde: {names}"
+MORE_NAMES: Final = "{names} y {n} más"
+NAMES_SHOWN: Final = 2
+KEYWORDS_LABEL: Final = "palabras clave {words}"
+KEYWORDS_COUNT: Final = "{n} palabras clave"
+LOOSE_STEP: Final = (
+    "Ningún cliente nuevo llega a este paso. Para usarlo, abre el paso que quieres poner "
+    "antes y elige este como el siguiente."
+)
+#: A loose step that other loose steps still point to.
+UNUSED_ROW: Final = "No se usa"
+UNUSED_STEP: Final = (
+    "Ningún cliente nuevo llega a este paso: los pasos que llevan aquí tampoco se usan."
+)
+LOOSE_PUBLISHED: Final = (
+    "Si lo quitas, los botones de mensajes viejos de este paso dejan de funcionar."
+)
+LOOSE_FORM: Final = "Tu formulario todavía no está conectado a tu menú."
+FORM_SPARE: Final = (
+    "Tienes otro formulario de pedido sin conectar. Con uno basta: puedes quitar este."
+)
+CONNECT_NEEDS_STEP: Final = "Para guardar, abre este paso y completa lo que falta."
+CONNECT_NEEDS_OTHER: Final = (
+    "Para conectarlo, primero corrige lo que falta en otra parte de tu menú."
+)
+START_MISSING: Final = "Falta elegir con qué paso empieza tu menú. Elígelo en Entrada."
+FORM_MISSING: Final = (
+    "Todavía no tienes tu formulario de pedido, así que el menú no se puede publicar con este paso."
+)
+
 NOTE_WELCOME: Final = "En su primer mensaje, cada cliente recibe antes tu bienvenida."
 NOTE_ONLY_KNOWN: Final = (
     "Al primer mensaje, el menú solo contesta si reconoce lo que pide tu cliente."
@@ -117,6 +158,7 @@ class RouteEntry:
     target: str | None  # None when `broken`, or on a fallback left to the engine
     broken: bool = False
     notes: tuple[str, ...] = ()
+    word: str = ""  # the keyword or ice breaker as typed, for the list to group or cut
 
 
 @dataclass(frozen=True)
@@ -203,9 +245,11 @@ def _engine_view(form: MenuForm, nodes: dict[str, NodeForm]) -> MenuDefinition:
 
 
 def _entries(form: MenuForm, known: dict[str, NodeForm], view: MenuDefinition) -> list[RouteEntry]:
-    def entry(kind: str, label: str, value: str, notes: tuple[str, ...] = ()) -> RouteEntry:
+    def entry(
+        kind: str, label: str, value: str, notes: tuple[str, ...] = (), word: str = ""
+    ) -> RouteEntry:
         found = value in known
-        return RouteEntry(kind, label, value if found else None, not found, notes)
+        return RouteEntry(kind, label, value if found else None, not found, notes, word)
 
     def wins(typed: str, mark: str) -> bool:
         return global_route(view, Inbound.text(typed)) == mark
@@ -218,13 +262,16 @@ def _entries(form: MenuForm, known: dict[str, NodeForm], view: MenuDefinition) -
     # An empty or repeated word, or one an earlier rule takes, never routes.
     for i, kw in enumerate(form.keywords):
         if wins(kw.word, f"keyword:{i}"):
-            out.append(entry(ENTRY_KEYWORD, KEYWORD_LABEL.format(word=kw.word.strip()), kw.node))
+            word = kw.word.strip()
+            label = KEYWORD_LABEL.format(word=word)
+            out.append(entry(ENTRY_KEYWORD, label, kw.node, word=word))
     for i, ib in enumerate(form.ice_breakers):
         text = ib.text.strip()
         if not text:  # the row exists and points to a step
             out.append(entry(ENTRY_ICE_BREAKER, ICE_BREAKER_EMPTY, ib.node))
         elif wins(text, f"ice_breaker:{i}"):
-            out.append(entry(ENTRY_ICE_BREAKER, ICE_BREAKER_LABEL.format(text=text), ib.node))
+            label = ICE_BREAKER_LABEL.format(text=text)
+            out.append(entry(ENTRY_ICE_BREAKER, label, ib.node, word=text))
     for i, c in enumerate(form.commands):
         name = c.name.strip()
         if not name:  # as an empty ice breaker
@@ -375,3 +422,162 @@ def menu_route(
         sources = tuple(s for s in sorted(nodes) if node_id in refs[s] or s in jumped)
         steps[node_id] = replace(step, from_steps=sources)
     return MenuRoute(steps=steps, entries=tuple(entries))
+
+
+@dataclass(frozen=True)
+class StepLines:
+    """What one step's row and editor say, ready to show: names, never ids."""
+
+    leads_to: str = ""  # the row: up to `NAMES_SHOWN` names
+    returns: str = ""  # without the «↩», which is decoration
+    broken: str = ""
+    ending: str = ""
+    comes_from: str = ""
+    all_leads_to: str = ""  # the open step: every name, nothing cut
+    all_returns: str = ""
+    all_comes_from: str = ""
+    notes: list[str] = field(default_factory=list)
+    kind_line: str = ""  # the row: the kind and how it ends
+    unused_note: str = ""  # the open step, when `is_unused`
+    is_loose: bool = False  # no new customer gets here
+    is_unused: bool = False  # loose, and only loose steps point to it
+    is_loose_form: bool = False  # the form step to connect, while no form is in the menu
+    is_spare_form: bool = False  # one more loose form besides that one, safe to remove
+    can_remove: bool = False  # loose, and removing it leaves no dangling target
+
+
+def _names(template: str, names: Sequence[str], shown: int | None = NAMES_SHOWN) -> str:
+    """`template` with `names` joined, the ones past `shown` counted; "" without names."""
+    if not names:
+        return ""
+    text = ", ".join(names[:shown])
+    if shown is not None and len(names) > shown:
+        text = MORE_NAMES.format(names=text, n=len(names) - shown)
+    return template.format(names=text)
+
+
+def _sources(entries: Sequence[RouteEntry], *, full: bool) -> list[str]:
+    """The entries into one step as names: the keywords grouped, a long ice breaker cut."""
+    words = [f"«{e.word}»" for e in entries if e.kind == ENTRY_KEYWORD]
+    out: list[str] = []
+    grouped = False
+    for e in entries:
+        if e.kind == ENTRY_KEYWORD and len(words) > 1:
+            if not grouped:
+                grouped = True
+                if full or len(words) <= NAMES_SHOWN:
+                    out.append(KEYWORDS_LABEL.format(words=", ".join(words)))
+                else:
+                    out.append(KEYWORDS_COUNT.format(n=len(words)))
+        elif e.kind == ENTRY_ICE_BREAKER and e.word and not full:
+            out.append(ICE_BREAKER_LABEL.format(text=excerpt(e.word)))
+        else:
+            out.append(e.label)
+    return out
+
+
+def unused_notice(count: int, *, published: bool) -> str:
+    """Said once above the list; "" without unused steps."""
+    if not count:
+        return ""
+    if count == 1:
+        text = "Hay 1 paso que ya no se usa: ningún cliente nuevo llega a él. Puedes dejarlo así."
+        old = " Si lo quitas, los botones de sus mensajes viejos dejan de funcionar."
+    else:
+        text = (
+            f"Hay {count} pasos que ya no se usan: ningún cliente nuevo llega a ellos. "
+            "Puedes dejarlos así."
+        )
+        old = " Si los quitas, los botones de sus mensajes viejos dejan de funcionar."
+    return text + old if published else text
+
+
+def _has_form_door(form: MenuForm, route: MenuRoute, kinds: dict[str, str]) -> bool:
+    """Whether a form is already in the menu as `find_doors` counts it: from every entry as
+    typed, one another entry overrides included."""
+    roots = [
+        form.start_node,
+        form.fallback_node,
+        *(k.node for k in form.keywords),
+        *(i.node for i in form.ice_breakers),
+        *(c.node for c in form.commands),
+    ]
+    refs = {i: [e.target for e in s.exits if e.target] for i, s in route.steps.items()}
+    reached = set(reachable_from(roots, refs))
+    return any(
+        kinds[i] == KIND_FLOW and (i in reached or not s.is_loose) for i, s in route.steps.items()
+    )
+
+
+def _kind_line(node: NodeForm, ending: str) -> str:
+    """«Texto · Termina aquí»: nothing said twice."""
+    kind = "" if node_label(node) == node.kind_label else node.kind_label
+    end = "" if node.kind == KIND_HANDOFF else ending
+    return " · ".join(part for part in (kind, end) if part)
+
+
+def step_lines(form: MenuForm, route: MenuRoute) -> list[StepLines]:
+    """The lines of each step of `form`, in its order (empty for a step without an id)."""
+    names: dict[str, str] = {}
+    kinds: dict[str, str] = {}
+    for node, label in zip(form.nodes, node_labels(form.nodes), strict=True):
+        names.setdefault(node.node_id.strip(), label)
+        kinds.setdefault(node.node_id.strip(), node.kind)
+    connectable = not _has_form_door(form, route, kinds)
+    form_taken = False
+    entry_targets = referenced_node_ids(replace(form, nodes=[]))  # once: runs per keystroke
+    # Without a start step nothing is reached, so no step can be called unused or removed.
+    start_missing = route.entries[0].broken
+    out: list[StepLines] = []
+    for node in form.nodes:
+        step = route.steps.get(node.node_id.strip())
+        if step is None:
+            out.append(StepLines(kind_line=node.kind_label))
+            continue
+        ahead = [
+            names[t]
+            for t in dict.fromkeys(
+                e.target for e in step.exits if e.target is not None and not e.is_return
+            )
+        ]
+        back = [
+            names[t]
+            for t in dict.fromkeys(
+                e.target for e in step.exits if e.target is not None and e.is_return
+            )
+        ]
+        before = [names[i] for i in step.from_steps]
+        all_from = [*_sources(step.from_entries, full=True), *before]
+        entry_notes = (n for e in step.from_entries for n in e.notes)
+        exit_notes = (
+            f"{e.label}: {e.note}" if e.label.strip() else e.note for e in step.exits if e.note
+        )
+        is_loose = step.is_loose and not start_missing
+        loose_form = connectable and is_loose and node.kind == KIND_FLOW
+        first_form = loose_form and not form_taken
+        form_taken = form_taken or loose_form
+        led_to = any(i != step.node_id for i in step.from_steps)
+        unused = is_loose and not first_form and led_to
+        can_remove = is_loose and not led_to and step.node_id not in entry_targets
+        comes_from = _names(COMES_FROM, [*_sources(step.from_entries, full=False), *before])
+        out.append(
+            StepLines(
+                leads_to=_names(LEADS_TO, ahead),
+                returns=_names(RETURN_TO.format(step="{names}"), back),
+                broken=BROKEN_TARGET if any(e.broken for e in step.exits) else "",
+                ending=step.ending,
+                comes_from=UNUSED_ROW if unused else comes_from,
+                all_leads_to=_names(LEADS_TO, ahead, None),
+                all_returns=_names(RETURN_TO.format(step="{names}"), back, None),
+                all_comes_from=_names(COMES_FROM, all_from, None),
+                notes=list(dict.fromkeys([*step.notes, *exit_notes, *entry_notes])),
+                kind_line=_kind_line(node, step.ending),
+                unused_note=UNUSED_STEP if unused else "",
+                is_loose=is_loose,
+                is_unused=unused,
+                is_loose_form=first_form,
+                is_spare_form=loose_form and not first_form and can_remove,
+                can_remove=can_remove,
+            )
+        )
+    return out

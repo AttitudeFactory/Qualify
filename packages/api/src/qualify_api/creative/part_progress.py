@@ -61,6 +61,7 @@ from qualify_api.creative.draft_mode import draft_expired, draft_state
 from qualify_api.creative.fsm import APPROVED, DRAFTING, FAILED, GENERATED, REJECTED
 from qualify_api.creative.part_extend import continued_key, extend_is_stale, source_key
 from qualify_api.creative.part_waiting import asked_sql, holds_removal
+from qualify_api.creative.preview_recovery import preview_states
 from qualify_api.creative.queue_dispatch import queue_on_or_off
 
 #: A part of the plan that has no child draft yet (as `parts.PLANNED`).
@@ -205,6 +206,8 @@ class PartProgressRow:
     preview_seconds: float | None = None
     #: UI-8 (m-24921083): «Me gusta así» on the vista previa shown (the row reads READY)
     liked: bool = False
+    #: m-25419940: its paid video is being recovered by itself (nothing to do)
+    recovering: bool = False
     #: UI-8: the reel analysis and the cuts the part comes from («Original»); None / ()
     #: for a part not taken from a reel
     analysis_id: UUID | None = None
@@ -559,6 +562,9 @@ def read_part_progress(
             .mappings()
             .all()
         )
+        recovering = preview_states(
+            session, [row["id"] for row in rows if row["status"] == DRAFTING]
+        ).recovering
     # m-25390377: with the queue off nobody would wake a waiting «Sigue a la anterior»
     # part and no trace says it was asked: read as asked, as `remove_part` refuses it
     queue = queue_on_or_off()
@@ -604,12 +610,18 @@ def read_part_progress(
                 **part_source(own),
             )
         )
-    return derive_progress(
+    progress = derive_progress(
         parent_id,
         facts,
         parent_purged=bool(parent["purged"]),
         now=now,
         request=_request(parent["request"]),
+    )
+    return replace(
+        progress,
+        parts=tuple(
+            replace(part, recovering=part.draft_id in recovering) for part in progress.parts
+        ),
     )
 
 

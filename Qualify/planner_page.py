@@ -56,6 +56,7 @@ from .post_card import (
     card_media,
     destination_badge,
     destination_icon,
+    grid_src,
     post_card,
     readiness_note,
     temperature_badge,
@@ -207,7 +208,7 @@ def _chip_detail(event) -> rx.Component:
     tap on the chip opens the event's panel, which shows all of this and more."""
     return rx.vstack(
         rx.hstack(
-            card_media(event.thumbnail_url, event.video_url, "3.25rem"),
+            card_media(grid_src(event.grid_url, event.thumbnail_url), event.video_url, "3.25rem"),
             rx.vstack(
                 rx.text(event.title, size="2", weight="bold", style=T.CLAMP_2),
                 rx.text(
@@ -649,7 +650,9 @@ def _list_item(event) -> rx.Component:
         ),
         rx.hstack(
             rx.hstack(
-                card_media(event.thumbnail_url, event.video_url, "3.5rem"),
+                card_media(
+                    grid_src(event.grid_url, event.thumbnail_url), event.video_url, "3.5rem"
+                ),
                 rx.vstack(
                     rx.text(event.title, size="3", weight="bold", style=T.ONE_LINE, width="100%"),
                     rx.cond(
@@ -734,7 +737,7 @@ def _strip_thumb(card) -> rx.Component:
             min_width="2.5rem",
             class_name="q-post-media q-post-media--empty",
         ),
-        thumbnail(card.thumbnail_url, "2.5rem"),
+        thumbnail(grid_src(card.grid_url, card.thumbnail_url), "2.5rem"),
     )
 
 
@@ -1200,7 +1203,7 @@ def _toolbar() -> rx.Component:
                 # The zone moved into «Filtros»; when it is not the business's own,
                 # it stays in sight so nobody plans another city's hours unaware.
                 rx.cond(
-                    PlannerState.view_tz != "",
+                    PlannerState.other_zone_shown,
                     rx.text("Horas de " + PlannerState.tz_city_label, size="1", color=T.TEXT_MUTED),
                 ),
                 spacing="0",
@@ -1423,8 +1426,15 @@ def _timezone_filter() -> rx.Component:
             PlannerState.set_tz_query,
             "Buscar ciudad o país",
         ),
-        rx.text("Sugerencias", size="1", color=T.TEXT_MUTED, weight="medium"),
-        rx.vstack(rx.foreach(PlannerState.tz_suggestions, _tz_row), spacing="0", width="100%"),
+        rx.cond(
+            PlannerState.tz_suggestions_shown,
+            rx.fragment(
+                rx.text("Sugerencias", size="1", color=T.TEXT_MUTED, weight="medium"),
+                rx.vstack(
+                    rx.foreach(PlannerState.tz_suggestions, _tz_row), spacing="0", width="100%"
+                ),
+            ),
+        ),
         rx.text("Todas las zonas horarias", size="1", color=T.TEXT_MUTED, weight="medium"),
         rx.vstack(
             rx.foreach(PlannerState.tz_results, _tz_row),

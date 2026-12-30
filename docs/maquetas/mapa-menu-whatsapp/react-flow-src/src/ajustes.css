@@ -1,0 +1,36 @@
+/* Lo que React Flow pide distinto a la maqueta. Los estilos de la librería viven en @layer xyflow, así que estos ganan. */
+.react-flow{--xy-background-color:transparent;-webkit-user-select:none;user-select:none}
+.react-flow__node:focus-visible{outline:none}
+.node,.entry{position:relative;cursor:inherit}
+/* el foco va por fuera del anillo de elegido, con aire: se distinguen aunque coincidan */
+.react-flow__node:focus-visible .node{outline:max(2px,calc(2px/var(--q-map-z))) solid var(--ink);outline-offset:max(5px,calc(5px/var(--q-map-z)))}
+.react-flow__node:hover{z-index:2000!important}
+.n-tit{min-width:0}
+.port{transform:none;min-width:0;min-height:0}
+.port.on{background:var(--q-map-edge-on)}
+.port.oculto,.sale{opacity:0}
+.port.r.oculto{pointer-events:none}
+.sale{position:absolute;right:-1px;top:20px;width:10px;height:10px;transform:none;min-width:0}
+.react-flow__viewport-portal .lane{z-index:-1}
+.chip{z-index:2001}
+/* zona para tomar el punto: más grande que el punto */
+.editar .port.r:not(.oculto)::before{content:"";position:absolute;inset:-10px}
+/* mientras se conecta, toda la tarjeta recibe la línea y no solo su punto */
+.react-flow:has(.react-flow__connectionline) .port.l{pointer-events:all;z-index:3}
+.react-flow:has(.react-flow__connectionline) .node .port.l::before{content:"";position:absolute;left:4px;top:-23px;width:var(--q-map-node-w);height:var(--alto)}
+.react-flow:has(.react-flow__connectionline) .entry .port.l::before{content:"";position:absolute;left:4px;top:-23px;width:200px;height:52px}
+.pista{position:absolute;z-index:7;pointer-events:none;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;font-size:13px;line-height:18px;white-space:nowrap;background:var(--panel);border:1px solid var(--q-map-edge-on);color:var(--accent-ink)}
+.pista.no{border-color:var(--q-map-error);color:var(--error-ink)}
+/* marca visible y legible: la librería la trae a 10 px y con poco contraste */
+.react-flow__attribution{font-size:12px;line-height:16px;padding:2px 8px;background:var(--card)}
+.react-flow__attribution a{color:var(--ink-muted)}
+.n-edit.fijo{display:flex;z-index:6;right:auto;height:30px;padding:0 10px;transform:translateX(-100%);white-space:nowrap}
+.n-mas{cursor:pointer}
+/* con un dedo baja la página; React Flow recibe solo los gestos de dos dedos */
+.toque .react-flow__pane,.toque .react-flow__node,.toque .react-flow__renderer,.toque .react-flow{touch-action:pan-y}
+@media (pointer:coarse){.react-flow__attribution{padding:0}.react-flow__attribution a{display:flex;align-items:center;min-height:44px;padding:0 12px}}
+/* moverse o no caber manda sobre el anillo de elegido */
+.node.is-move::after,.node.is-no::after{display:none}
+/* grupos: la librería deja su capa sin toques y fija la visibilidad de cada paso en línea */
+.n-grupo{pointer-events:all}
+[data-lejos=grupos] .react-flow__node{visibility:hidden!important}[data-lejos=grupos] .react-flow__edges{visibility:hidden}

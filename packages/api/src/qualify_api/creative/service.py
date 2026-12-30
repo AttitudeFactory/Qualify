@@ -194,6 +194,7 @@ from qualify_api.creative.pipeline import (
     has_paid_steps,
     pipeline_assembly,
 )
+from qualify_api.creative.preview_recovery import PreviewStates, preview_states
 from qualify_api.creative.queue_dispatch import (
     CheckpointError,
     QueueDispatcher,
@@ -230,6 +231,7 @@ from qualify_api.creative.video_pipeline.local import effects_version_for, is_lo
 from qualify_api.creative.video_pipeline.recipe import RecipeRefused, refuse_unbuilt_recipe
 from qualify_api.creative.video_pipeline.recompose import composes_over_seedance
 from qualify_api.plans.packs import legacy_seconds_per_video
+from qualify_api.tenancy.acting import require_acting_member
 
 logger = logging.getLogger(__name__)
 #: Every vendor call of a generation and its cost, one line each plus a total per
@@ -533,6 +535,11 @@ class DraftDetail:
     #: m-24852154: still `drafting` because its video waits in the vendor's queue past
     #: the usual time — the screen says so (it will land in Por aprobar on its own).
     waiting_vendor: bool = False
+    #: m-25419940: still `drafting` while a paid video that could not be brought is
+    #: recovered by itself
+    recovering: bool = False
+    #: m-25419940: failed because that video never came, and its creation is back
+    preview_refunded: bool = False
     #: still `drafting`, and Claude designs it freely (`free_run`): it takes about three minutes
     long_design: bool = False
     #: m-24828906: every version of this draft, ordered by revision (the version
@@ -3169,6 +3176,12 @@ class ContentService:
             existing = self._repo.draft_id_for_request(tenant_id=tenant_id, request_key=request_key)
             if existing is not None:
                 return existing
+        if brief.kind is ContentKind.SHOT_VIDEO:
+            # m-25129410: covers «Crear», `recreate` and any other caller, before the
+            # style, the balance or a row
+            from qualify_api.creative.parts import refuse_new_video_by_parts  # noqa: PLC0415
+
+            refuse_new_video_by_parts()
         if not keeps_design and takes_brand_design(brief):
             require_style_choice(tenant_id, brand_id)
         received_middle = len(brief.media.clip_image_keys)
@@ -3683,6 +3696,35 @@ class ContentService:
         except Exception:
             logger.exception("tenant %s: waiting drafts unreadable", tenant_id)
             return frozenset()
+
+    def preview_states(
+        self, *, tenant_id: UUID, drafts: Iterable[DraftRecord | DraftDetail]
+    ) -> PreviewStates:
+        """m-25419940: which of `drafts` recovers a paid video, or lost it and was given
+        back (`preview_recovery.preview_states`): one query, and only when one of them is
+        `drafting` or `failed`. Never a reason to fail the read."""
+        ids = [d.id for d in drafts if d.status in (DRAFTING, FAILED)]
+        if not ids or not isinstance(self._repo, PostgresContentRepository):
+            return PreviewStates()
+        try:
+            with tenant_session(tenant_id) as session:
+                return preview_states(session, ids)
+        except Exception:
+            logger.exception("tenant %s: preview recovery unreadable", tenant_id)
+            return PreviewStates()
+
+    def _with_previews(
+        self, tenant_id: UUID, details: dict[UUID, DraftDetail]
+    ) -> dict[UUID, DraftDetail]:
+        states = self.preview_states(tenant_id=tenant_id, drafts=details.values())
+        return {
+            draft_id: replace(
+                detail,
+                recovering=draft_id in states.recovering,
+                preview_refunded=draft_id in states.lost_refunded,
+            )
+            for draft_id, detail in details.items()
+        }
 
     def _heartbeat(self, tenant_id: UUID, draft_id: UUID) -> Callable[[], None] | None:
         """The draft's progress stamp as a no-argument callable, or None when this
@@ -5714,6 +5756,7 @@ class ContentService:
             )
         )
         detail = self._with_published(tenant_id, {draft_id: detail})[draft_id]
+        detail = self._with_previews(tenant_id, {draft_id: detail})[draft_id]
         if shown := self._shown_blocks(tenant_id, record, detail.media):
             detail = replace(
                 detail,
@@ -5838,6 +5881,7 @@ class ContentService:
         seen: str | None = None,
     ) -> DraftDetail:
         """Approve the selected saved variant; a refused approval restores nothing."""
+        require_acting_member(tenant_id)
         with tenant_unit_of_work(tenant_id):
             self.restore_version(tenant_id=tenant_id, draft_id=draft_id, version_id=version_id)
             return self.approve(
@@ -5892,6 +5936,7 @@ class ContentService:
         details = self._with_published(
             tenant_id, {draft_id: _detail(bundle) for draft_id, bundle in bundles.items()}
         )
+        details = self._with_previews(tenant_id, details)
         waiting = self._waiting(tenant_id, list(details.values()))
         return {
             draft_id: replace(detail, waiting_vendor=True) if draft_id in waiting else detail
@@ -6039,6 +6084,7 @@ class ContentService:
         copy approved (the operator's edit when there is one) must pass the approval
         guard first — `ApprovalBlocked`, nothing written. `seen`: the images the owner had
         on screen (`text_edit.images_seen`); `ApprovalUnseen` when they are not these."""
+        require_acting_member(tenant_id)
         if has_queue(self):
             with tenant_session(tenant_id) as session:
                 lock_piece(session, draft_id)  # `_require_draft` locks the piece: finals first
@@ -6214,6 +6260,7 @@ class ContentService:
         `join_final_pending`, and one final per part still at its vista previa ordered
         in the night lane (ADR 41, following the parent's calendar). Idempotent: a
         second approval of the same preview charges and orders nothing."""
+        require_acting_member(tenant_id)
         if isinstance(self._repo, PostgresContentRepository):
             with tenant_unit_of_work(tenant_id) as session:
                 session.execute(
