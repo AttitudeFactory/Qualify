@@ -662,3 +662,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-30 | programador | qualify-reflex | m-25453296 | partial | model=sonnet; design=none; escalated=no; first pass remapped a custom property on hover and it leaked into a chip (4.89 to 1.82); second pass gated the rule by hover media; both corrected |
 | 2026-12-30 | revisor | review-agent | m-25453296 | success | model=opus; design=none; escalated=no; three rounds; found the touch-device gap; missed the chip regression, which only the screen showed |
 | 2026-12-30 | ux-designer | qualify-ux | m-25453296 | success | model=opus; design=none; escalated=no; caught the chip regression, the link-buttons and one last link at 4.45 |
+| 2026-12-30 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434837 | success | model=opus; design=open; escalated=no; the test conversation marked on the map, from the engine's own state; one round of review fixes |
+| 2026-12-30 | revisor | review-agent | m-25434837 | success | model=opus; design=none; escalated=no; two rounds: undo moved the map, a payment note off the card; real chats compared over 19,000 generated moves |
+| 2026-12-30 | ux-designer | qualify-ux | m-25434837 | success | model=opus; design=none; escalated=no; five suggestions, all applied; saw the chat hiding its own last answer |

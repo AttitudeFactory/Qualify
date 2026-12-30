@@ -2422,7 +2422,9 @@ def _preview_card() -> rx.Component:
                 ),
                 id=PREVIEW_CHAT_ID,
                 # Beside the map, the field under it fits in the column too.
-                height=rx.cond(S.map_shown & ~S.map_phone, _CHAT_BESIDE_MAP, "30rem"),
+                height=rx.cond(
+                    S.map_shown & ~S.map_phone & ~S.map_broken, _CHAT_BESIDE_MAP, "30rem"
+                ),
                 overflow_y="auto",
                 padding="0.75rem",
                 border=T.BORDER,
