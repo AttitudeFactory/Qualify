@@ -113,6 +113,7 @@ from .whatsapp_form_provider import order_form_facts
 from .whatsapp_menu_ask_state import MenuMapAsking
 from .whatsapp_menu_edit_vm import EXIT_FIELDS, Connect, Disconnect, SetStart
 from .whatsapp_menu_map_state import FOCUS_MAP, MAP_FLOW, ORIGIN_LIST, MenuMapView
+from .whatsapp_menu_place_state import SHOW_ANSWER, SHOW_PREVIEW, MenuMapPlace
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_state import MenuProposing
 from .whatsapp_menu_propose_vm import CHECKED, LIST, PRODUCTS
@@ -596,7 +597,9 @@ def _focus_conflict() -> rx.event.EventSpec:
     )
 
 
-class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapView, rx.State):
+class WhatsAppMenuState(
+    OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapPlace, MenuMapView, rx.State
+):
     """State for the Menú tab of `/whatsapp`."""
 
     # -- menus of the number -------------------------------------------------------------
@@ -1222,6 +1225,8 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
             and self._preview_payload != self._valid_payload
             and (bool(self._valid_payload) or bool(self.preview_messages))
         )
+        if self.preview_stale and self.preview_said:
+            self.preview_said = ""  # it named a step of the menu before this change
         if not 0 <= self.selected_node < len(self.nodes):
             self.selected_node = max(0, len(self.nodes) - 1)
         if edited:
@@ -2125,7 +2130,10 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
             if wanted != self.menu.menu_id:
                 return WhatsAppMenuState.open_menu(wanted)
         old, editing = self.guided_step, self.map_editing
+        from_preview = self.map_shown and self.back_is_preview
         self._restore_flow_step()
+        if from_preview and not self.map_shown:
+            return SHOW_PREVIEW
         if editing and self.map_shown and not self.map_editing:
             return FOCUS_MAP  # the editor that had the focus is gone
         return self._guided_settle() if self.guided_step != old else None
@@ -4168,6 +4176,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
         self.preview_paused = False
         self.preview_stale = False
         self.preview_text = ""
+        self._forget_place()
 
     @rx.event
     def restart_preview(self) -> None:
@@ -4177,9 +4186,9 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
     def set_preview_text(self, value: str) -> None:
         self.preview_text = value
 
-    def _turn(self, inbound: Inbound, shown: str) -> None:
+    def _turn(self, inbound: Inbound, shown: str) -> Any:
         if not self._preview_payload or self.preview_paused or not shown.strip():
-            return
+            return None
         definition = MenuDefinition.model_validate(self._preview_payload)
         thread = self._preview_thread or {}
         state = ThreadMenuState(
@@ -4196,6 +4205,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
             shown_text=shown,
             start_index=len(self.preview_messages),
             payment_methods=tuple(self._payment_options),
+            previous=self._place_before(),
         )
         self._preview_thread = {
             "node_id": result.state.node_id,
@@ -4206,39 +4216,40 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
         self.preview_messages = [*self.preview_messages, *result.messages]
         self.preview_order = order_lines(result.state)
         self.preview_paused = result.state.paused
+        self._placed(result.place, answered=len(result.messages) > 1)
+        return SHOW_ANSWER
 
-    def _send_typed(self) -> None:
+    def _send_typed(self) -> Any:
         text = self.preview_text.strip()
         first = len(self.preview_messages) == 0
         self.preview_text = ""
-        self._turn(Inbound.text(text, first_message=first), text)
+        return self._turn(Inbound.text(text, first_message=first), text)
 
     @rx.event
-    def preview_send(self) -> None:
-        self._send_typed()
+    def preview_send(self) -> Any:
+        return self._send_typed()
 
     @rx.event
-    def preview_key(self, key: str) -> None:
-        if key == "Enter":
-            self._send_typed()
+    def preview_key(self, key: str) -> Any:
+        return self._send_typed() if key == "Enter" else None
 
     @rx.event
-    def preview_shortcut(self, text: str) -> None:
+    def preview_shortcut(self, text: str) -> Any:
         """An ice breaker tapped: WhatsApp delivers it as a plain text message."""
-        self._turn(Inbound.text(text, first_message=len(self.preview_messages) == 0), text)
+        return self._turn(Inbound.text(text, first_message=len(self.preview_messages) == 0), text)
 
     @rx.event
-    def preview_open_chat(self) -> None:
+    def preview_open_chat(self) -> Any:
         """Meta's `request_welcome`: the customer opened the chat without typing."""
         if self.preview_messages:
-            return
-        self._turn(Inbound.welcome(), "(abre el chat)")
+            return None
+        return self._turn(Inbound.welcome(), "(abre el chat)")
 
     @rx.event
-    def preview_choose(self, reply_kind: str, reply_id: str, title: str) -> None:
+    def preview_choose(self, reply_kind: str, reply_id: str, title: str) -> Any:
         inbound = (
             Inbound.list_reply(reply_id)
             if reply_kind == REPLY_LIST
             else Inbound.button_reply(reply_id)
         )
-        self._turn(inbound, title)
+        return self._turn(inbound, title)

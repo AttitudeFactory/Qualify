@@ -32,6 +32,10 @@ class MenuMap(rx.Component):
     editing: rx.Var[str]  # the step open in the editor, or ""
     moves: rx.Var[dict[str, Any]]  # `map_moves`: where the steps were left, and the last answer
 
+    #: `map_place`: where the test conversation is (m-25434837), or {}. A new `turn` brings it into
+    #: view when it is out of sight; a new `landing` opens the map there, with the focus.
+    place: rx.Var[dict[str, Any]]
+
     edits: rx.Var[bool]  # whether the menu is changed here: `texts` made with `edits`
     said: rx.Var[dict[str, Any]]  # `map_said`: what the last change did, or a question
     kinds: rx.Var[list[list[str]]]  # [kind, name] of the steps that can be added

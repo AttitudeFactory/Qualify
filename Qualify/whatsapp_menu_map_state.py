@@ -267,6 +267,8 @@ class MenuMapView(rx.State, mixin=True):
         self._map_leaving_to = ""
         self.map_broken = self._step_closed = False
         self.map_editing, self.map_panel = "", PANEL_PREVIEW
+        self.map_landing = 0
+        self.preview_said = ""  # the preview comes beside the map: what it said is not news
         self._refresh_map(self._route(self._form()))
         return self.map_open
 
@@ -514,6 +516,7 @@ class MenuMapView(rx.State, mixin=True):
         self.selected_node = self._step_index(step_id)
         self.map_selected = self.map_editing = step_id
         self.map_panel = PANEL_STEP
+        self.preview_said = ""  # the preview goes, and comes back with nothing new to tell
         self._step_closed = False
 
     def _restore_map(self, step: int) -> None:
