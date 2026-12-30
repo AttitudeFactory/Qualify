@@ -38,6 +38,9 @@ pytestmark = pytest.mark.skipif(
 
 _SAVE = "Guardar cambios"
 _NOTHING = "Aún no cambiaste nada."
+_TOUCH = "Toca un bloque para cambiarlo."
+_TOUCH_JOIN = "Toca el punto entre dos bloques para elegir cómo pasa tu video de uno al otro."
+_OTHER_FILES = "Para usar otras fotos, videos o música, crea un video nuevo."
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -276,6 +279,11 @@ _LOOK = """() => {
   const wrong = [];
   const wide = document.documentElement.scrollWidth - innerWidth;
   if (wide > 0) wrong.push(`the page is ${wide} px wider than the screen`);
+  // the panel clips what does not fit, so the page alone would never tell
+  for (const el of document.querySelectorAll('main.q-panel')) {
+    const more = el.scrollWidth - el.clientWidth;
+    if (more > 0) wrong.push(`the panel is ${more} px wider than its box`);
+  }
   const places = '.q-edit__bar button, .q-edit__main button, .q-edit__main [role=radio], ' +
     '.q-decision-foot button, [role=alertdialog] button, [role=dialog] button, ' +
     '.q-edit-preview button';
@@ -289,8 +297,23 @@ _LOOK = """() => {
 }"""
 
 #: What the console says that is not this screen's: React's own advice on a library, only in
-#: development, and the picture that is gone on purpose.
-_KNOWN = ("UNSAFE_componentWillMount", "borrada.jpg")
+#: development.
+_KNOWN = "UNSAFE_componentWillMount"
+
+#: «Listo» of the open panel, whole between the page's head and its foot.
+_DONE_SEEN = """() => {
+  const done = document.querySelector('.q-tl-panel__done button');
+  if (!done) return false;
+  const r = done.getBoundingClientRect();
+  const foot = document.querySelector('.q-decision-foot').getBoundingClientRect().top;
+  const above = document.elementFromPoint(r.x + r.width / 2, r.top + 2);
+  return r.bottom <= foot && done.contains(above);
+}"""
+
+#: What a person reads under the tracks: the live line and the help.
+_READ = """() => [...document.querySelectorAll('.q-tl__status, .q-tl-stack__track > .rt-Text')]
+  .filter(el => el.innerText.trim() && el.getBoundingClientRect().height > 2)
+  .map(el => el.innerText.trim())"""
 
 _COVERED = """el => {
   const r = el.getBoundingClientRect();
@@ -331,9 +354,15 @@ class _Screen:
                 if shown.first.evaluate(_COVERED):
                     self.wrong.append(f"{name}: covered: {shown.first.inner_text()}")
 
-    def clean(self) -> None:
-        """Nothing wrong in any step, nor in the browser's console."""
-        wrong = [said for said in self.wrong if not any(known in said for known in _KNOWN)]
+    def clean(self, *on_purpose: str) -> None:
+        """Nothing wrong in any step, nor in the browser's console, where what this journey
+        breaks `on_purpose` may be said."""
+        known = (_KNOWN, *on_purpose)
+        wrong = [
+            said
+            for said in self.wrong
+            if not (said.startswith("console: ") and any(words in said for words in known))
+        ]
         assert not wrong, "\n".join(wrong)
 
     def open(self, clip: uuid.UUID) -> None:
@@ -361,7 +390,18 @@ class _Screen:
 
     @property
     def remove(self) -> Any:
-        return self.page.locator(".q-tl-actions").get_by_role("button", name="Quitar", exact=True)
+        return self.page.locator(".q-edit__bar").get_by_role("button", name=re.compile("^Quitar"))
+
+    @property
+    def status(self) -> Any:
+        """What just happened, said to a screen reader too."""
+        return self.page.locator(".q-tl__live").get_by_role("status")
+
+    def read(self) -> list[str]:
+        return self.page.evaluate(_READ)
+
+    def done_seen(self) -> None:
+        self.page.wait_for_function(_DONE_SEEN)
 
     @property
     def save(self) -> Any:
@@ -409,6 +449,7 @@ def test_blocks_are_moved_cut_joined_and_taken_out(screen: _Screen, business: _B
     page.wait_for_function(
         "() => document.querySelector('[data-tl-id=\"block-2\"] img')?.naturalWidth > 0"
     )
+    assert screen.read() == [_TOUCH, _TOUCH_JOIN, _OTHER_FILES]
     screen.look("01-abrir")
 
     # the preview plays the whole video, in order
@@ -426,11 +467,8 @@ def test_blocks_are_moved_cut_joined_and_taken_out(screen: _Screen, business: _B
     first = screen.block("block-1")
     first.click()
     expect(screen.remove).to_be_visible()
-    # its panel comes into view, all of it over the foot
-    page.wait_for_function(
-        "() => document.querySelector('[data-tl-panel]')?.getBoundingClientRect().bottom"
-        " <= document.querySelector('.q-decision-foot').getBoundingClientRect().top + 1"
-    )
+    screen.done_seen()
+    assert screen.read() == []
     screen.look("03-elegir")
     first.focus()
     screen.press(first, "ArrowRight")
@@ -446,6 +484,7 @@ def test_blocks_are_moved_cut_joined_and_taken_out(screen: _Screen, business: _B
     before = float(screen.block("block-1").get_attribute("data-tl-len"))
     screen.press(end, "ArrowLeft", 2)
     assert float(screen.block("block-1").get_attribute("data-tl-len")) == before - 1
+    assert screen.read() == [screen.status.inner_text()]
     screen.look("05-recortar")
     page.get_by_role("button", name="Listo", exact=True).click()
     expect(screen.block("block-1")).to_be_focused()
@@ -455,6 +494,10 @@ def test_blocks_are_moved_cut_joined_and_taken_out(screen: _Screen, business: _B
     join.click()
     page.get_by_role("radio", name="Barrido", exact=True).click()
     expect(join).to_have_attribute("data-join-kind", "barrido")
+    screen.done_seen()  # the panel grew with the wipe's directions
+    (line,) = screen.read()
+    assert line.startswith("Tus partes suman")
+    expect(screen.status).to_have_text(re.compile("^Pusiste un barrido"))
     screen.look("06-union")
     page.get_by_role("button", name="Listo", exact=True).click()
     expect(join).to_be_focused()
@@ -515,6 +558,7 @@ def test_what_cannot_be_saved_says_why(screen: _Screen, business: _Business) -> 
     screen.remove.click()
     screen.says("Si quitas esta parte, tu video se queda sin nada que mostrar.")
     expect(screen.blocks).to_have_count(1)
+    screen.done_seen()  # the panel grew with the reason
     screen.look("11-unico-bloque")
 
     end = page.locator('[data-tl-handle="end"][data-tl-id="block-2"]')
@@ -560,7 +604,7 @@ def test_a_refused_save_keeps_the_changes(screen: _Screen, business: _Business) 
     expect(screen.refusal).to_be_focused()
     assert screen.order() == ["block-1", "block-3"]
     screen.look("15-tope-del-dia")
-    screen.clean()
+    screen.clean("borrada.jpg")
 
 
 def test_an_approved_clip_says_it_is_closed(screen: _Screen, business: _Business) -> None:
@@ -603,6 +647,8 @@ def _saved(screen: _Screen, clip: uuid.UUID) -> None:
     screen.says("Estamos armando tu video.")
     screen.says("Puedes salir: te espera en Por aprobar. Tu versión anterior queda guardada.")
     expect(screen.page).not_to_have_url(re.compile("editar="))
+    screen.page.wait_for_timeout(1500)  # the detail is read again
+    screen.says("Estamos armando tu video.")
 
 
 def _kinds(business: _Business, clip: uuid.UUID) -> tuple[str, int, list[str]]:
