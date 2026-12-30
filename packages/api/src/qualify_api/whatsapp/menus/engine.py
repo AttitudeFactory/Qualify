@@ -107,6 +107,14 @@ from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final, Literal
 
+from qualify_shared.money import (
+    CURRENCIES,
+    add_by_currency,
+    clean_code,
+    currency_words,
+    format_price,
+    format_totals,
+)
 from qualify_shared.social.wa_shapes import WAMessage
 
 from qualify_api.catalog.order import FALLBACK_CATEGORY, category_key
@@ -482,26 +490,11 @@ class StepResult:
 # --- Money / order helpers -------------------------------------------------------
 
 
-def format_money(amount: Decimal, currency: str | None) -> str:
-    """`COP 12.500` / `USD 9,99`: thousands with `.`, decimals with `,` only when the
-    amount has cents. Deterministic, locale-free. An amount too large to round (beyond
-    28 digits) is written as is rather than raising (m-25018684)."""
-    try:
-        q = amount.quantize(Decimal("0.01"))
-    except InvalidOperation:
-        return f"{currency} {amount}" if currency else str(amount)
-    if q == q.to_integral_value():
-        num = f"{int(q):,}".replace(",", ".")
-    else:
-        num = f"{q:,.2f}".replace(",", "\x00").replace(".", ",").replace("\x00", ".")
-    return f"{currency} {num}" if currency else num
-
-
 def _line_currency(line: dict[str, Any]) -> str:
     """The line's own currency code (`""` when it has none — never borrowed from
     another line: a COP line must never be labelled USD)."""
     code = line.get("currency")
-    return code.strip().upper() if isinstance(code, str) else ""
+    return clean_code(code) if isinstance(code, str) else ""
 
 
 def order_totals(order: Sequence[dict[str, Any]]) -> dict[str, Decimal]:
@@ -509,7 +502,7 @@ def order_totals(order: Sequence[dict[str, Any]]) -> dict[str, Decimal]:
     the lines that carry a readable price. Amounts in different currencies are NEVER
     added together and never converted (Bianki, 2026-11-30: «USD 58.007» was COP 58.000
     plus USD 7). An order with no priced line gives `{}`."""
-    totals: dict[str, Decimal] = {}
+    pairs: list[tuple[str, Decimal]] = []
     for line in order:
         if not isinstance(line, dict) or line.get("price") is None:
             continue
@@ -519,17 +512,8 @@ def order_totals(order: Sequence[dict[str, Any]]) -> dict[str, Decimal]:
             continue
         if not amount.is_finite():
             continue
-        code = _line_currency(line)
-        totals[code] = totals.get(code, Decimal("0")) + amount
-    return dict(sorted(totals.items()))
-
-
-def format_totals(totals: dict[str, Decimal]) -> str:
-    """«COP 58.000 + USD 7» — one amount per currency, in `order_totals`' order; «0»
-    for an order with no priced line (as before)."""
-    if not totals:
-        return format_money(Decimal("0"), None)
-    return " + ".join(format_money(amount, code or None) for code, amount in totals.items())
+        pairs.append((_line_currency(line), amount))
+    return add_by_currency(pairs)
 
 
 def order_total_label(order: Sequence[dict[str, Any]]) -> str:
@@ -556,7 +540,7 @@ def _order_lines(order: Sequence[dict[str, Any]]) -> list[str]:
         text = f"{qty} x {line['name']}"
         if line.get("price") is not None:
             unit = Decimal(str(line["price"]))
-            text += f" — {format_money(unit * qty, _line_currency(line) or None)}"
+            text += f" — {format_price(unit * qty, _line_currency(line) or None)}"
         lines.append(text)
     return lines
 
@@ -929,7 +913,7 @@ def _products_list(
                 )
             current_title, current_rows = category, []
         description = (
-            format_money(item.price_amount, item.price_currency)
+            format_price(item.price_amount, item.price_currency)
             if item.price_amount is not None
             else None
         )
@@ -1080,7 +1064,7 @@ def _category_products_list(
             id=f"{PRODUCT_ROW_PREFIX}{item.product_id}",
             title=_clip(item.name, LIST_ROW_TITLE_MAX_LEN),
             description=(
-                format_money(item.price_amount, item.price_currency)
+                format_price(item.price_amount, item.price_currency)
                 if item.price_amount is not None
                 else None
             ),
@@ -1386,14 +1370,6 @@ PAYMENT_CHOSEN_CURRENCY: Final = "la moneda que elegiste"
 PAYMENT_CHOICE_METHOD: Final = "method"
 PAYMENT_CHOICE_OTHER: Final = "other"
 PAYMENT_CHOICE_NONE: Final = "none"
-#: How the step names a currency (spec §3 rows «En bolívares»…; card «en bolívares»).
-CURRENCY_WORDS: Final[dict[str, str]] = {
-    "VES": "bolívares",
-    "COP": "pesos",
-    "UYU": "pesos",
-    "USD": "dólares",
-    "USDT": "USDT",
-}
 MAX_PAYMENT_BUTTONS: Final = 3
 
 # A method's data with no order (m-25389784). Ids of their own: `pay:` answers the order's
@@ -1420,11 +1396,6 @@ PAYMENT_PROOF_MESSAGE: Final = (
 MAX_CAPTION_LEN: Final = 1024
 
 
-def currency_words(code: str | None) -> str:
-    cleaned = (code or "").strip().upper()
-    return CURRENCY_WORDS.get(cleaned, cleaned)
-
-
 def payment_card_caption(
     option: PaymentOption,
     *,
@@ -1441,8 +1412,8 @@ def payment_card_caption(
     1000-character message, m-25143229) — the ending is kept, the instructions clipped.
 
     `totals` (one amount per currency, `order_totals`) wins over `total` +
-    `order_currency`. An order in several currencies shows every amount («Total: COP
-    58.000 + USD 7») — the customer sees what they ordered, never a made-up sum — and
+    `order_currency`. An order in several currencies shows every amount («Total: $58.000
+    COP + $7 USD») — the customer sees what they ordered, never a made-up sum — and
     the closing becomes «Antes de pagar, espera un momento: …» (UX review of m-25192036):
     one method cannot take two currencies at once, so a person tells the customer how
     much to pay before they pay (nothing is converted). `closing` replaces the default
@@ -1492,8 +1463,8 @@ def payment_card(
 def _payment_description(option: PaymentOption) -> str | None:
     if option.pay_on_delivery:
         return "Al recibir"
-    words = CURRENCY_WORDS.get((option.currency or "").strip().upper())
-    return f"En {words}" if words else None
+    known = CURRENCIES.get(clean_code(option.currency))
+    return f"En {known.short}" if known else None
 
 
 def _payment_question(
@@ -2528,7 +2499,6 @@ __all__ = [
     "ORDER_DROPPED_NOTICE",
     "ORDER_REPRICED_NOTICE",
     "expire_stale_order",
-    "format_totals",
     "order_total_label",
     "order_totals",
     "refresh_order",
@@ -2563,7 +2533,6 @@ __all__ = [
     "PaymentOption",
     "SendFlow",
     "SendPaymentCard",
-    "currency_words",
     "is_menu_entry",
     "keeps_step",
     "start_over",
@@ -2588,7 +2557,6 @@ __all__ = [
     "SetContext",
     "StepResult",
     "ThreadMenuState",
-    "format_money",
     "inbound_from_message",
     "is_categories_mode",
     "order_total",

@@ -142,6 +142,8 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Final
 from uuid import UUID
 
+from qualify_shared.money import format_price, format_totals
+
 from qualify_api.whatsapp.flow_builder import (
     MAX_ORDER_LINES,
     NOTES_KEY,
@@ -151,7 +153,6 @@ from qualify_api.whatsapp.flow_builder import (
     load_unstored_spec,
     spec_hash,
 )
-from qualify_api.whatsapp.menus.engine import format_money
 
 # Reserved keys inside `whatsapp_thread_state.context` (leading `_`: never an engine key).
 CTX_ORDER_RECORD: Final = "_order"
@@ -428,10 +429,8 @@ def order_totals(order: OrderSummary) -> dict[str, Decimal]:
 
 
 def order_total_label(order: OrderSummary) -> str:
-    """«COP 58.000 + USD 7» for an order in several currencies, «USD 7» for one."""
-    return " + ".join(
-        format_money(amount, code or None) for code, amount in order_totals(order).items()
-    )
+    """«$58.000 COP + $7 USD» for an order in several currencies, «$7 USD» for one."""
+    return format_totals(order_totals(order))
 
 
 # --- the menu record -------------------------------------------------------------------
@@ -1337,7 +1336,7 @@ def order_ready_text(order: OrderSummary) -> str:
         if line.line_total is not None:
             # The line's own currency only: never borrowed from the order (a COP line
             # must not read USD).
-            text += f" — {format_money(line.line_total, line.currency)}"
+            text += f" — {format_price(line.line_total, line.currency)}"
         out.append(text)
     # An order with no price at all (a Flow order) has no total to send.
     heading = PARTIAL_TOTAL_LABEL if order.partial_prices else "Total"

@@ -122,12 +122,12 @@ def test_cart_card_title_time_and_lines() -> None:
     assert card.title == ORDER_TITLE_CART == "Pedido desde tu catálogo"
     assert card.confirmed_label == "Llegó 2:42\u00a0p.\u00a0m."
     assert card.items_label == "3 productos"
-    assert card.total_label == "COP 45.000"
+    assert card.total_label == "$45.000 COP"
     linked, unlinked = card.lines
-    assert (linked.label, linked.amount, linked.code) == ("2 × Shawarma mixto", "COP 24.000", "")
+    assert (linked.label, linked.amount, linked.code) == ("2 × Shawarma mixto", "$24.000 COP", "")
     assert linked.price_note == PRICE_MISMATCH_LINE
     assert unlinked.label == f"1 × {UNLINKED_PRODUCT_NAME}"
-    assert (unlinked.amount, unlinked.code, unlinked.price_note) == ("COP 21.000", "ABC123", "")
+    assert (unlinked.amount, unlinked.code, unlinked.price_note) == ("$21.000 COP", "ABC123", "")
 
 
 def test_cart_unlinked_line_never_shows_the_code_as_its_name() -> None:
@@ -157,10 +157,10 @@ def test_price_mark_names_the_galeria_price_when_the_record_has_it() -> None:
     priced = {**items[0], "gallery_unit_price": "10000", "gallery_currency": "COP"}
     card = _card({"_order": _cart(items=[priced, items[1]])})
     # 2 × …: a unit price under a line total says «cada uno».
-    assert card.lines[0].price_note == "En tu Galería: COP 10.000 cada uno"
+    assert card.lines[0].price_note == "En tu Galería: $10.000 COP cada uno"
     single = {**priced, "qty": 1}
     card = _card({"_order": _cart(items=[single, items[1]])})
-    assert card.lines[0].price_note == "En tu Galería: COP 10.000"
+    assert card.lines[0].price_note == "En tu Galería: $10.000 COP"
     # Only the currency differs (no Galería price kept): the mark without an amount.
     no_price = {**items[0], "gallery_unit_price": None, "gallery_currency": "USD"}
     card = _card({"_order": _cart(items=[no_price, items[1]])})
@@ -196,8 +196,8 @@ def test_mixed_currencies_show_one_amount_per_currency() -> None:
         "_order": _cart(items=mixed, total="0", currency=None, totals={"COP": "24000", "USD": "10"})
     }
     card = _card(context)
-    assert card.total_label == "COP 24.000 + USD 10"
-    assert card.lines[1].amount == "USD 10"
+    assert card.total_label == "$24.000 COP + $10 USD"
+    assert card.lines[1].amount == "$10 USD"
 
 
 def test_charge_hint_only_for_a_cart_without_payment() -> None:
@@ -227,10 +227,10 @@ def test_menu_order_card_reads_as_before() -> None:
     assert (card.title, card.is_cart) == (ORDER_TITLE_MENU, False)
     assert card.confirmed_label == "Confirmado ayer 7:05\u00a0p.\u00a0m."
     assert [(line.label, line.amount, line.code, line.price_note) for line in card.lines] == [
-        ("1 × Ensalada César", "COP 18.000", "", ""),
-        ("2 × Limonada", "COP 12.000", "", ""),
+        ("1 × Ensalada César", "$18.000 COP", "", ""),
+        ("2 × Limonada", "$12.000 COP", "", ""),
     ]
-    assert card.total_label == "COP 30.000"
+    assert card.total_label == "$30.000 COP"
     assert card.collected == [OrderFieldVM(label="Dirección", value="Calle 10 # 5-20")]
     assert (card.price_notice, card.charge_hint, card.truncated_line) == ("", "", "")
     assert (card.note, card.note_rest, card.unlinked_notice) == ("", "", "")
@@ -257,7 +257,7 @@ def test_one_previous_order_with_its_payment_word() -> None:
         PreviousOrderVM(
             origin_label="Por el menú · ayer 7:05\u00a0p.\u00a0m.",
             items_line="1 × Ensalada César, 2 × Limonada",
-            summary_label="3 productos · COP 30.000",
+            summary_label="3 productos · $30.000 COP",
             payment_label="Pago recibido",
             payment_tone="ok",
         )
@@ -418,11 +418,11 @@ def test_cart_bubble_with_detail() -> None:
     }
     carts = _carts(context)
     assert carts == {
-        "wamid.cart": "3 productos · COP 45.000",
-        "wamid.old": "3 productos · COP 45.000",
+        "wamid.cart": "3 productos · $45.000 COP",
+        "wamid.old": "3 productos · $45.000 COP",
     }
     vm = build_message_vm(_cart_message(), now=NOW, zone=ZONE, carts=carts)
-    assert vm.text == "Mandó un pedido desde tu catálogo: 3 productos · COP 45.000"
+    assert vm.text == "Mandó un pedido desde tu catálogo: 3 productos · $45.000 COP"
     assert (vm.is_order, vm.is_media_placeholder) == (True, True)
 
 

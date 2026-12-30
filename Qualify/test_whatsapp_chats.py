@@ -10,7 +10,6 @@ from __future__ import annotations
 import dataclasses
 import typing
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -21,7 +20,6 @@ from qualify_api.whatsapp.chats import (
     ThreadSummary,
     WindowView,
 )
-from qualify_api.whatsapp.menus.engine import format_money as engine_format_money
 from qualify_api.whatsapp.orders import add_unfinished_cart, read_order
 
 from .whatsapp_chats_vm import (
@@ -52,10 +50,10 @@ from .whatsapp_chats_vm import (
     build_thread_row,
     composer_enabled,
     failure_label,
-    format_money,
     initials,
     merge_pages,
     message_time,
+    order_total_label,
     outbox_text,
     relative_time,
     resolution_after,
@@ -531,10 +529,10 @@ def test_order_card_from_thread_context() -> None:
     card = build_order_card(read_order(_CONTEXT), now=NOW, zone=ZONE)
     assert card.present
     assert [(line.label, line.amount) for line in card.lines] == [
-        ("2 × Hamburguesa", "COP 25.000"),
-        ("1 × Limonada", "COP 10.000"),
+        ("2 × Hamburguesa", "$25.000 COP"),
+        ("1 × Limonada", "$10.000 COP"),
     ]
-    assert card.total_label == "COP 35.000"
+    assert card.total_label == "$35.000 COP"
     assert card.items_label == "3 productos"
     assert card.collected == [OrderFieldVM(label="Dirección", value="Calle 10 # 5-20")]
     assert card.confirmed_label == "Confirmado 11:30\u00a0a.\u00a0m."
@@ -573,12 +571,18 @@ def test_order_card_absent_without_an_order() -> None:
     assert not build_order_card(None, now=NOW, zone=ZONE).present
 
 
-def test_format_money_agrees_with_the_engine() -> None:
-    for amount in ("35000", "9.99", "1234567.5", "0"):
-        for currency in ("COP", None):
-            assert format_money(Decimal(amount), currency) == engine_format_money(
-                Decimal(amount), currency
-            )
+def test_order_total_keeps_one_price_per_currency() -> None:
+    order = read_order(
+        {
+            "_order": {
+                "items": [{"product_id": "a", "qty": 1}],
+                "total": "0",
+                "currency": None,
+                "totals": {"COP": "15000", "USD": "10"},
+            }
+        }
+    )
+    assert order_total_label(order) == "$15.000 COP + $10 USD"
 
 
 # --- composer ------------------------------------------------------------------------

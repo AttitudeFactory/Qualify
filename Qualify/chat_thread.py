@@ -467,7 +467,7 @@ def thread_scroll(top: rx.Component, messages: rx.Var[list], render: Any) -> rx.
 
 
 def order_strip(label: rx.Var[str], content: rx.Component) -> rx.Component:
-    """«Pedido · 3 productos · COP 45.000 · Pago por revisar», folded; one tap opens the
+    """«Pedido · 3 productos · $45.000 COP · Pago por revisar», folded; one tap opens the
     order card of today, unchanged (UX §4 point 9). Radix's accordion: a real button
     with `aria-expanded`, Enter and Space."""
     return rx.accordion.root(

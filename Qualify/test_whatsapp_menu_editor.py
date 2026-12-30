@@ -449,12 +449,12 @@ def test_preview_walks_the_demo_menu_to_a_confirmed_order() -> None:
     products = transcript[-1]
     assert products.is_list and products.list_label == "Ver productos"
     burger = _choice(transcript, "Hamburguesa clásica")
-    assert burger.description == "COP 18.000" and burger.section == "Hamburguesas"
+    assert burger.description == "$18.000 COP" and burger.section == "Hamburguesas"
 
     turn(_inbound(burger), burger.title)
-    assert order_lines(state) == ["1 x Hamburguesa clásica", "Total: COP 18.000"]
+    assert order_lines(state) == ["1 x Hamburguesa clásica", "Total: $18.000 COP"]
     turn(_inbound(_choice(transcript, "Ver mi pedido")), "Ver mi pedido")
-    assert "Total: COP 18.000" in transcript[-1].text
+    assert "Total: $18.000 COP" in transcript[-1].text
     turn(_inbound(_choice(transcript, "Confirmar")), "Confirmar")
     assert transcript[-1].text.startswith("¿A qué dirección")
     turn(Inbound.text("Calle 10 # 5-20, Centro"), "Calle 10 # 5-20, Centro")
@@ -462,7 +462,7 @@ def test_preview_walks_the_demo_menu_to_a_confirmed_order() -> None:
     note = transcript[-1]
     assert note.direction == "note"
     assert note.text.startswith("Pasa a una persona (pedido confirmado)")
-    assert "1 x Hamburguesa clásica" in note.text and "Total: COP 18.000" in note.text
+    assert "1 x Hamburguesa clásica" in note.text and "Total: $18.000 COP" in note.text
     assert "direccion: Calle 10 # 5-20, Centro" in note.text
     assert state.paused
     keys = [m.key for m in transcript]

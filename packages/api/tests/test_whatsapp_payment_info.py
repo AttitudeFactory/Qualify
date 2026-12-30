@@ -310,7 +310,7 @@ def test_the_orders_payment_step_is_not_answered_by_an_info_tap() -> None:
         assert again.state == waiting
     # The order is still paid as always, and the mark does not outlive it.
     paid = _go(card.state, Inbound.button_reply("pay:m1"), MOVIL, ZELLE)
-    assert "Total: USD 18" in paid.actions[0].caption and paid.handed_off
+    assert "Total: $18 USD" in paid.actions[0].caption and paid.handed_off
     assert paid.state.context["payment"]["method_id"] == "m1"
     assert "payment_info" not in paid.state.context
 

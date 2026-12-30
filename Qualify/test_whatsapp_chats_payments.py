@@ -110,7 +110,7 @@ class FakeGateway:
         self.calls.append(("preview", str(method_id)))
         if self.fail is not None:
             raise self.fail
-        return "Banco 0102 · RIF J-1\nTotal: USD 18\nCuando pagues, envíanos el comprobante."
+        return "Banco 0102 · RIF J-1\nTotal: $18 USD\nCuando pagues, envíanos el comprobante."
 
     def send_payment_method(self, tenant, connection, thread, user, method_id, request_key):
         self.calls.append(("send", (str(thread), str(method_id), request_key)))
