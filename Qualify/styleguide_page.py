@@ -19,6 +19,8 @@ from . import part_progress_vm as pp_vm
 from . import reel_parts_vm as rp_vm
 from .ask_more_vm import ASK_MORE_BUTTON
 from .ui import (
+    NEGATIVE_TOTAL_HINT,
+    UNRELIABLE,
     DragCard,
     OrbitItem,
     ai_mode_tag,
@@ -1187,6 +1189,7 @@ def _stat_variants() -> rx.Component:
                 "Negativas",
                 "38",
                 "error",
+                hint=NEGATIVE_TOTAL_HINT,
                 on_click=rx.toast.info("Muestra: aquí se filtra."),
                 pressed=rx.Var.create(True),
                 action="Viendo solo estas",
@@ -1428,7 +1431,17 @@ def _states() -> rx.Component:
 
 
 def _sentiment_badges() -> rx.Component:
-    return rx.vstack(_sentiment_states(), tone_notice(), spacing="2")
+    return rx.vstack(
+        _sentiment_states(),
+        rx.hstack(  # a count of negatives: red only when there is one
+            tone_badge(f"Negativos 3 · {UNRELIABLE}", "error"),
+            tone_badge(f"Negativos 0 · {UNRELIABLE}", "neutral"),
+            spacing="2",
+            wrap="wrap",
+        ),
+        tone_notice(),
+        spacing="2",
+    )
 
 
 def _sentiment_states() -> rx.Component:

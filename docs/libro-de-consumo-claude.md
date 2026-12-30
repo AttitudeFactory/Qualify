@@ -54,7 +54,7 @@ Un único interceptor, en el único punto por donde pasa toda llamada pagada a C
 | `referentes-revision` | Revisar cuentas referentes |
 | `reels-revision` | Revisar reels para Descubrir reels |
 | `intencion-comentarios` | Intención comercial de comentarios |
-| `comment-sentiment` | Sentimiento automático de comentarios y menciones (m-24854496). Tope diario en US$ por negocio (`QUALIFY_SENTIMENT_MAX_USD_PER_DAY`): cada llamada reserva su fila con el costo máximo en `metadata.reserved_usd` antes de salir. Una llamada sin respuesta queda en US$0 y conserva la reserva, que cuenta para el tope de ese día. `metadata.unusable` lista los textos que quedaron sin respuesta útil; a los tres intentos no se vuelven a enviar |
+| `comment-sentiment` | Sentimiento automático de comentarios y menciones (m-24854496). Tope diario en US$ por negocio (`QUALIFY_SENTIMENT_MAX_USD_PER_DAY`): cada llamada reserva su fila con el costo máximo en `metadata.reserved_usd` antes de salir. Una llamada sin respuesta queda en US$0 y conserva la reserva, que cuenta para el tope de ese día. `metadata.unusable` lista los textos que quedaron sin respuesta útil; a los tres intentos no se vuelven a enviar. `metadata.unanswered` lista los de una llamada rechazada por su contenido o que se demoró demasiado: cada una cuenta medio intento |
 | `triaje-comentarios` | Triaje de comentarios para responder |
 | `respuesta-comentario` | Borrador de respuesta a un comentario (ruta de sentimiento) |
 | `respuesta-publica` | Borrador de respuesta pública con hechos validados |

@@ -17,7 +17,7 @@ from qualify_api.sentiment.repository import AnalyzedComment
 from Qualify import components, inbox_page, inbox_provider
 from Qualify.replies_vm import build_draft_vm
 from Qualify.test_replies_vm import _record as _draft_record
-from Qualify.ui import TONE_NOTICE, sentiment_badge
+from Qualify.ui import NEGATIVE_TOTAL_HINT, TONE_NOTICE, sentiment_badge
 
 
 def _comment(label: str | None, score: float | None, uncertain: bool) -> AnalyzedComment:
@@ -77,10 +77,37 @@ def test_no_negative_figure_or_filter_shows_without_the_notice() -> None:
     detail = _text(inbox_page._reel_detail_view())
     mentions = _text(components.stats_row())
 
-    assert "No fiable" in summary and TONE_NOTICE in summary
+    assert NEGATIVE_TOTAL_HINT in summary and TONE_NOTICE in summary
     assert "Negativos · no fiable" in detail and TONE_NOTICE in detail
-    assert "No fiable" in mentions and TONE_NOTICE in mentions
+    assert NEGATIVE_TOTAL_HINT in mentions and TONE_NOTICE in mentions
     assert "Negativa · no fiable" in _text(components._sentiment_select())
+
+
+def test_the_notice_says_a_zero_is_not_the_truth() -> None:
+    assert TONE_NOTICE == (
+        "La IA pone el tono y falla con las quejas: se le escapan algunas y marca otras que no "
+        "lo son. Aunque diga 0, puede haber quejas: lee los textos. Los totales incluyen las "
+        "que dicen «sin certeza»."
+    )
+    assert NEGATIVE_TOTAL_HINT == "No fiable: puede haber más"
+
+
+def test_an_empty_list_of_negatives_sends_the_person_to_read_the_rest() -> None:
+    comments = _text(inbox_page._thread_comments_empty_state())
+    mentions = _text(components._no_results_state())
+
+    assert "La IA no marcó ninguno como negativo" in comments
+    assert "Puede haber quejas que no vio. Lee los demás para estar seguro." in comments
+    assert "La IA no marcó ninguna como negativa" in mentions
+    assert "Puede haber quejas que no vio. Lee las demás para estar seguro." in mentions
+    # Any other filter keeps its own words.
+    assert "Sin comentarios para este filtro" in comments
+    assert "Ninguna mención coincide con estos filtros" in mentions
+
+
+def test_the_tone_menus_have_targets_a_thumb_can_hit() -> None:
+    for select in (inbox_page._sentiment_filter_select(), components._sentiment_select()):
+        assert "q-tap-phone" in _text(select)
 
 
 def test_no_screen_says_there_are_no_complaints() -> None:

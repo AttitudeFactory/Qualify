@@ -100,6 +100,7 @@ from .replies_vm import (
     SourceProductVM,
 )
 from .ui import (
+    NEGATIVE_TOTAL_HINT,
     UNRELIABLE,
     app_shell,
     back_link,
@@ -644,7 +645,7 @@ def _global_summary_stats() -> rx.Component:
                 "Negativos",
                 InboxState.global_summary.negative,
                 "error",
-                hint=UNRELIABLE.capitalize(),
+                hint=NEGATIVE_TOTAL_HINT,
             ),
             stat_card("Sin analizar", InboxState.global_summary.not_analyzed, "neutral"),
             columns=rx.breakpoints(initial="2", md="5"),
@@ -751,7 +752,11 @@ def _reel_sentiment_chips(reel: ReelSummaryVM) -> rx.Component:
     return rx.hstack(
         tone_badge("Positivos " + reel.positive.to_string(), "ok"),
         tone_badge("Neutros " + reel.neutral.to_string(), "neutral"),
-        tone_badge("Negativos " + reel.negative.to_string() + f" · {UNRELIABLE}", "error"),
+        rx.cond(
+            reel.negative == 0,  # a red zero would read as an alarm
+            tone_badge(f"Negativos 0 · {UNRELIABLE}", "neutral"),
+            tone_badge("Negativos " + reel.negative.to_string() + f" · {UNRELIABLE}", "error"),
+        ),
         tone_badge("Sin analizar " + reel.not_analyzed.to_string(), "neutral"),
         spacing="2",
         wrap="wrap",
@@ -970,7 +975,8 @@ def _sentiment_filter_select() -> rx.Component:
             aria_label="Filtrar por tono",
         ),
         rx.select.content(
-            *[_sentiment_filter_item(value, label) for value, label in _SENTIMENT_FILTER_OPTIONS]
+            *[_sentiment_filter_item(value, label) for value, label in _SENTIMENT_FILTER_OPTIONS],
+            class_name="q-tap-phone",
         ),
         value=InboxState.sentiment_filter,
         on_change=InboxState.set_sentiment_filter,
@@ -1019,8 +1025,16 @@ def _comment_search_input() -> rx.Component:
 def _thread_comments_empty_state() -> rx.Component:
     return empty_state(
         "message-circle",
-        "Sin comentarios para este filtro",
-        "Prueba con otro filtro o borra la búsqueda.",
+        rx.cond(
+            InboxState.sentiment_filter == "NEG",
+            "La IA no marcó ninguno como negativo",
+            "Sin comentarios para este filtro",
+        ),
+        rx.cond(
+            InboxState.sentiment_filter == "NEG",
+            "Puede haber quejas que no vio. Lee los demás para estar seguro.",
+            "Prueba con otro filtro o borra la búsqueda.",
+        ),
         action=rx.button(
             "Quitar filtros",
             on_click=InboxState.clear_thread_filters,

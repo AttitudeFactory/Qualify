@@ -28,6 +28,7 @@ from .layout import (
 )
 from .primitives import (
     NEGATIVE_LABEL,
+    NEGATIVE_TOTAL_HINT,
     TONE_NOTICE,
     UNRELIABLE,
     DragCard,
@@ -167,6 +168,7 @@ __all__ = [
     "section",
     "sentiment_badge",
     "NEGATIVE_LABEL",
+    "NEGATIVE_TOTAL_HINT",
     "TONE_NOTICE",
     "UNRELIABLE",
     "tone_notice",

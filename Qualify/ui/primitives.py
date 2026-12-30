@@ -600,9 +600,12 @@ NEGATIVE_LABEL = f"Negativa · {UNRELIABLE}"
 #: A positive or neutral label the model gave with little confidence.
 UNCERTAIN = "sin certeza"
 TONE_NOTICE = (
-    "El tono lo pone la IA y con las quejas se equivoca: puede dejar pasar alguna o marcar "
-    "una que no es. Lee el texto antes de decidir."
+    "La IA pone el tono y falla con las quejas: se le escapan algunas y marca otras que no lo "
+    "son. Aunque diga 0, puede haber quejas: lee los textos. Los totales incluyen las que dicen "
+    f"«{UNCERTAIN}»."
 )
+#: Under every total of negatives.
+NEGATIVE_TOTAL_HINT = "No fiable: puede haber más"
 
 
 def tone_notice() -> rx.Component:
@@ -745,7 +748,7 @@ def refresh_button(
 
 def empty_state(
     icon: str,
-    title: str,
+    title: str | rx.Var[str],
     description: str | rx.Var[str] | rx.Component,
     action: rx.Component | None = None,
     *,

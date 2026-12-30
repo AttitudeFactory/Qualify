@@ -32,7 +32,7 @@ from .results_state import ResultsState
 from .state import NO_TENANT, DashboardState, MentionRow
 from .ui import (
     NEGATIVE_LABEL,
-    UNRELIABLE,
+    NEGATIVE_TOTAL_HINT,
     button_link,
     callout,
     card,
@@ -165,7 +165,7 @@ def stats_row() -> rx.Component:
             DashboardState.figures["negative"],
             "error",
             "Negativa",
-            hint=UNRELIABLE.capitalize(),
+            hint=NEGATIVE_TOTAL_HINT,
         ),
         columns=rx.breakpoints(initial="2", md="4"),
         spacing="3",
@@ -191,6 +191,7 @@ def _filter_select(
     *,
     in_panel: bool = False,
     shown_as: dict[str, str] | None = None,
+    menu_class: str = "",
     **props,
 ) -> rx.Component:
     """A select with its label on screen and a ≥ 44 px trigger (N12). Inside the phone's
@@ -205,7 +206,7 @@ def _filter_select(
         rx.text(label, size="1", color=T.TEXT_MUTED, weight="medium"),
         rx.select.root(
             rx.select.trigger(min_height=_TARGET, width="100%", aria_label=label),
-            rx.select.content(*options, **content_props),
+            rx.select.content(*options, class_name=menu_class, **content_props),
             value=value,
             on_change=on_change,
             size="3",
@@ -258,6 +259,7 @@ def _sentiment_select(*, in_panel: bool = False, **props) -> rx.Component:
         DashboardState.set_sentiment_filter,
         in_panel=in_panel,
         shown_as={"Negativa": NEGATIVE_LABEL},
+        menu_class="q-tap-phone",
         **props,
     )
 
@@ -866,8 +868,16 @@ def _mentions_empty_state() -> rx.Component:
 def _no_results_state() -> rx.Component:
     return empty_state(
         "search-x",
-        "Ninguna mención coincide con estos filtros",
-        "Cambia o quita algún filtro para ver más menciones.",
+        rx.cond(
+            DashboardState.sentiment_filter == "Negativa",
+            "La IA no marcó ninguna como negativa",
+            "Ninguna mención coincide con estos filtros",
+        ),
+        rx.cond(
+            DashboardState.sentiment_filter == "Negativa",
+            "Puede haber quejas que no vio. Lee las demás para estar seguro.",
+            "Cambia o quita algún filtro para ver más menciones.",
+        ),
         action=rx.button(
             "Quitar filtros",
             on_click=DashboardState.clear_filters,
