@@ -1,0 +1,202 @@
+"""m-25389196 against Postgres: a made Clip read by the editor, changed with its
+operations and saved with `rearrange`. `problems` and the server agree on what can be
+saved, and what is saved is read back as it was sent. No vendor, no render, no R2."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions
+from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused
+from qualify_api.creative.queue_dispatch import SWITCH
+from qualify_api.creative.video_pipeline.recipe import RecipeRefused
+from qualify_creative.schemas import EffectUse, VideoTextLayer
+from qualify_shared.db.session import tenant_session
+from sqlalchemy import text
+
+from packages.api.tests.test_clip_edit_save_db import _brief, _laid, _new_version_made, _save
+from packages.api.tests.test_clip_mixed_db import _assembled, _made
+
+from . import clip_made_editor_provider as provider
+from . import clip_made_editor_vm as vm
+
+pytestmark = pytest.mark.db
+
+# The made Clip: the owner's video (0-4 s), an avatar, an AI part and another one that
+# blends into it.
+
+
+def _read(world: dict[str, Any]) -> provider.MadeClipRead:
+    read = provider.read_made_clip(world["tenant"], world["made"].clip_id)
+    assert read is not None and read.reason == "" and read.clip is not None
+    return read
+
+
+def _measured(world: dict[str, Any]) -> None:
+    """Each part's video records how long it came out, as the worker does."""
+    with tenant_session(world["tenant"]) as session:
+        for part in world["made"].part_ids:
+            session.execute(
+                text(
+                    "UPDATE image_assets SET params = jsonb_set(params, '{part,made_seconds}', "
+                    "'5') WHERE draft_id = :d"
+                ),
+                {"d": part},
+            )
+
+
+def _clip_made(
+    monkeypatch: pytest.MonkeyPatch, *, dressed: bool = False, measured: bool = True
+) -> dict[str, Any]:
+    """`dressed`: saved once with smoke over the owner's video and, on the last block, a
+    text with no end."""
+    world = _made(monkeypatch)
+    _assembled(world)
+    _laid(world)
+    if measured:
+        _measured(world)
+    if dressed:
+        last = vm.block_spans(_read(world).clip)["block-4"]
+        _save(
+            world,
+            _brief(world).media.segments,
+            text_layers=(VideoTextLayer(text="Ven", start_s=last[0] + 1),),
+            effects=(EffectUse(effect_id="humo_capa", version=1, start_s=1, end_s=3),),
+        )
+        _new_version_made(world)
+    return world
+
+
+def _trim(clip: vm.MadeClip, block_id: str, seconds: float) -> vm.Edit:
+    start = next(b for b in clip.blocks if b.id == block_id).segment.start_s
+    return vm.trim_block(clip, block_id, start, start + seconds)
+
+
+def _over_the_avatar(clip: vm.MadeClip) -> vm.Edit:
+    start, _end = vm.block_spans(clip)["block-2"]
+    return vm.add_effect(
+        clip,
+        EffectUse(effect_id="brasas_capa", version=1, start_s=start + 1, end_s=start + 2),
+    )
+
+
+def _only_a_second(clip: vm.MadeClip) -> vm.Edit:
+    for block_id in ("block-2", "block-3", "block-4"):
+        clip = vm.remove_block(clip, block_id).clip
+    return _trim(clip, "block-1", 1)
+
+
+def _texts_on_top(clip: vm.MadeClip) -> vm.Edit:
+    for words in ("uno", "dos"):
+        clip = vm.add_text(clip, VideoTextLayer(text=words, start_s=0, end_s=2)).clip
+    return vm.Edit(clip)
+
+
+def _join_longer_than_its_block(clip: vm.MadeClip) -> vm.Edit:
+    clip = vm.remove_block(clip, "block-2").clip
+    clip = _trim(clip, "block-3", 1).clip
+    long = EffectUse(effect_id="fundido", version=2, params={"duration_s": 0.8})
+    return vm.set_join(clip, "block-3", long)
+
+
+CASES: dict[str, tuple[bool, Callable[[vm.MadeClip], vm.Edit], bool]] = {
+    # name: (dressed, edit, can be saved)
+    "unchanged": (False, lambda c: vm.Edit(c), True),
+    "moved": (False, lambda c: vm.move_block(c, "block-1", 2), True),
+    "removed": (False, lambda c: vm.remove_block(c, "block-3"), True),
+    "own_trimmed": (False, lambda c: _trim(c, "block-1", 3), True),
+    "part_trimmed": (False, lambda c: _trim(c, "block-3", 4), True),
+    "last_text_moved": (True, lambda c: vm.move_block(c, "block-4", 0), True),
+    "avatar_moved": (True, lambda c: vm.move_block(c, "block-2", 3), True),
+    "avatar_removed": (True, lambda c: vm.remove_block(c, "block-2"), True),
+    "effect_over_avatar": (False, _over_the_avatar, False),
+    "too_short": (False, _only_a_second, False),
+    "texts_on_top": (False, _texts_on_top, False),
+    "join_longer_than_block": (False, _join_longer_than_its_block, False),
+    "over_a_minute": (False, lambda c: _trim(c, "block-1", 60), False),
+}
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_the_editor_and_the_server_agree_on_what_is_saved(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    dressed, change, can_save = CASES[name]
+    world = _clip_made(monkeypatch, dressed=dressed)
+    tenant = world["tenant"]
+    read = _read(world)
+    edit = change(read.clip)
+    assert edit.problem == ""
+    found = vm.problems(edit.clip, tenant)
+    sent = vm.save_args(edit.clip)
+
+    try:
+        ClipAiPartActions(world["content"]).rearrange(
+            tenant_id=tenant,
+            user_id=world["user"],
+            clip_id=world["made"].clip_id,
+            expected_revision=read.revision,
+            **sent,
+        )
+        refused: tuple[str, ...] = ()
+    except RecipeRefused as error:
+        refused = tuple(problem.code for problem in error.problems)
+    except ClipAiPartsRefused as error:
+        refused = (error.code,)
+    except Exception as error:  # the avatar rules raise their own
+        refused = (getattr(error, "code", type(error).__name__),)
+
+    assert (found == (), refused == ()) == (can_save, can_save), (found, refused)
+    if not can_save:
+        assert set(refused) <= set(found)
+        return
+    if name == "last_text_moved":  # no end before: now it ends with its block, moved first
+        assert (sent["text_layers"][0].start_s, sent["text_layers"][0].end_s) == (1.0, 5.0)
+    _new_version_made(world)
+    again = vm.save_args(_read(world).clip)
+    assert again == sent
+
+
+def test_both_refuse_to_trim_an_avatar(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = _clip_made(monkeypatch)
+    read = _read(world)
+    avatar = read.clip.blocks[1]
+    assert avatar.kind == "avatar"
+
+    edit = vm.trim_block(read.clip, avatar.id, 0, 2)
+    segments = list(vm.save_args(read.clip)["segments"])
+    segments[1] = segments[1].model_copy(update={"end_s": 2.0})
+
+    assert edit.problem == "avatar_not_trimmable"
+    with pytest.raises(ClipAiPartsRefused) as refused:
+        _save(world, segments, expected_revision=read.revision)
+    assert refused.value.code == "avatar_trim"
+
+
+def test_both_refuse_to_trim_a_part_of_unknown_length(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = _clip_made(monkeypatch, measured=False)
+    read = _read(world)
+
+    edit = _trim(read.clip, "block-3", 4)
+    segments = list(vm.save_args(read.clip)["segments"])
+    segments[2] = segments[2].model_copy(update={"end_s": 4.0})
+
+    assert edit.problem == "trim_unknown_length"
+    with pytest.raises(ClipAiPartsRefused) as refused:
+        _save(world, segments, expected_revision=read.revision)
+    assert refused.value.code == "trim_unknown_length"
+
+
+def test_both_refuse_with_the_queue_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = _clip_made(monkeypatch)
+    read = _read(world)
+    monkeypatch.setenv(SWITCH, "inline")
+
+    closed = provider.read_made_clip(world["tenant"], world["made"].clip_id)
+    with pytest.raises(ClipAiPartsRefused) as refused:
+        _save(world, vm.save_args(read.clip)["segments"], expected_revision=read.revision)
+
+    assert closed is not None and (closed.reason, closed.clip) == ("queue_off", None)
+    assert refused.value.code == "queue_off"
