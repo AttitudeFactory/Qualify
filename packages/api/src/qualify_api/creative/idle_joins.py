@@ -29,7 +29,7 @@ from qualify_api.creative.part_final import (
 )
 from qualify_api.creative.part_join import FINISH_JOIN, DbPartJoins
 from qualify_api.creative.parts import open_parent_join_final
-from qualify_api.creative.pieces import TOP_LEVEL_PIECE
+from qualify_api.creative.pieces import TOP_LEVEL_PIECE, top_level_piece
 
 logger = logging.getLogger(__name__)
 
@@ -61,12 +61,12 @@ def _pending(tenant_id: UUID) -> list[UUID]:
     with tenant_session(tenant_id) as session:
         return list(
             session.scalars(
-                text("""
+                text(f"""
                 SELECT p.id FROM content_drafts p
                 JOIN content_briefs b ON b.id = p.brief_id AND b.kind = 'shot_video'
                 JOIN image_assets a ON a.draft_id = p.id
                     AND a.version_id IS NOT DISTINCT FROM p.active_version_id
-                WHERE p.status = :approved AND p.parent_draft_id IS NULL
+                WHERE p.status = :approved AND {top_level_piece("p")}
                   AND p.media_purged_at IS NULL
                   AND a.params->'draft'->>'finish' = :finish
                   AND a.params->'draft'->>'status' = :pending
