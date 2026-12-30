@@ -1,6 +1,7 @@
 """m-25434831: «El mapa de tu menú» on a phone (360x800, a finger), and with the keyboard on a
 computer. A real phone and a real screen reader are still to be tried by a person."""
 
+import os
 import re
 from collections.abc import Callable
 from typing import Any
@@ -11,7 +12,7 @@ pytest.importorskip("playwright")
 
 from playwright.sync_api import Locator, Page  # noqa: E402
 
-from .conftest import FAKE_ENV, expect  # noqa: E402
+from .conftest import FAKE_ENV, SWITCHES_DIR, expect  # noqa: E402
 from .test_menu_map import (  # noqa: E402
     _AT,
     _CARD,
@@ -523,3 +524,39 @@ def test_the_last_letters_stay_with_their_step(chats_page: Page, width: int, lag
         assert saved[step].body == original[step] + typed[step]
     errors = [e for e in errors if "SideEffect(NullComponent)" not in e]
     assert not errors, errors
+
+
+def test_with_no_switches_a_phone_has_the_map_to_view(chats_page: Page) -> None:
+    """m-25434833: on by default, in `view`."""
+    if os.environ.get("QUALIFY_E2E_BASE_URL") and not os.environ.get("QUALIFY_E2E_SWITCHES"):
+        pytest.skip("the running app's QUALIFY_E2E_SWITCHES is needed here")
+    page = chats_page
+    _seed(page._qualify_e2e_tenant_id, two_buttons=False)
+    base = re.match(r"https?://[^/]+", page.url)[0]
+    page.set_viewport_size({"width": 390, "height": 844})
+    _fingers(page)
+    switches = [SWITCHES_DIR / name for name in ("menu-map", "menu-map-ai", "menu-map-tenants")]
+
+    def only_to_view() -> None:
+        expect(page.locator("#whatsapp-menu-ask-card")).to_have_count(0)
+        expect(page.get_by_role("button", name="Agregar paso")).to_have_count(0)
+        expect(page.get_by_role("button", name="Quitar paso")).to_have_count(0)
+
+    try:
+        for switch in switches:
+            switch.write_text("<unset>", encoding="utf-8")
+        _open_list(page, base)
+        page.get_by_role("radio", name="Mapa", exact=True).click()
+        _canvas(page)
+        expect(page).to_have_url(re.compile("flujo=mapa&paso=1"))
+        expect(page.locator(".qm-edit")).to_have_count(1)  # the text of a step can be changed
+        only_to_view()
+
+        # On a computer, where `edit` would show its controls.
+        page.set_viewport_size({"width": 1440, "height": 900})
+        _canvas(page)
+        page.wait_for_timeout(1_500)
+        only_to_view()
+    finally:
+        for switch in switches:
+            switch.unlink(missing_ok=True)

@@ -280,34 +280,39 @@ visibles pasan de 4.5:1 y los controles táctiles miden 44 px o más. Al ver tod
 
 ## 8. Encender el mapa
 
-Dos variables (m-25434833), que el servidor lee en cada pedido:
+El mapa está encendido para todos los negocios, en modo `view`, sin definir ninguna variable
+(m-25434833). Dos variables, que el servidor lee en cada pedido, sirven para apagarlo de emergencia o
+limitarlo:
 
-| Variable | Valores | Si falta o no se entiende |
+| Variable | Valores | Si falta o está vacía |
 | --- | --- | --- |
-| `QUALIFY_MENU_MAP` | `off`, `view` (ver el mapa y editar los textos de un paso) o `edit` (en el computador, también conectar, agregar y quitar pasos) | `off` |
-| `QUALIFY_MENU_MAP_TENANTS` | UUID de negocios separados por comas, o `all` | Ningún negocio. Una sola entrada inválida apaga todas, y queda un aviso en el registro sin el valor |
+| `QUALIFY_MENU_MAP` | `off`, `view` (ver el mapa y editar los textos de un paso) o `edit` (en el computador, también conectar, agregar y quitar pasos). Cualquier otro valor cuenta como `off` | `view` |
+| `QUALIFY_MENU_MAP_TENANTS` | `all`, o UUID de negocios separados por comas. Una sola entrada inválida, o solo comas, apaga todas; la entrada inválida deja un aviso en el registro sin el valor | Todos los negocios |
 
 Un negocio ve el mapa solo si el modo es `view` o `edit` **y** está en la lista. Los demás no ven el botón
 ni pueden abrirlo por su dirección. «Pídele un cambio a la IA» pide además `edit` y
 `QUALIFY_MENU_MAP_AI=on`.
 
-En producción las variables se cambian con `just env-push`, sin construir una imagen nueva (README,
-«Cambiar un secreto»): copia del `.env` local solo las claves nombradas y recrea los servicios que las
-leen: la app se corta cerca de un minuto para todos los negocios y, si un servicio está terminando un
-trabajo, el cambio puede tardar unos 5 minutos más (`docs/despliegue-hetzner.md` §7.5). Mejor hacerlo sin
-trabajos en curso. Primero con `--dry-run`. Una clave que producción todavía no tiene necesita el sí
-del fundador (`qualify-prod-ops`). El código que las lee ya tiene que estar desplegado.
+En producción no hace falta definirlas. Si hay que cambiarlas, se usa `just env-push`, sin construir una
+imagen nueva (README, «Cambiar un secreto»): copia del `.env` local solo las claves nombradas y recrea los
+servicios que las leen: la app se corta cerca de un minuto para todos los negocios y, si un servicio está
+terminando un trabajo, el cambio puede tardar unos 5 minutos más (`docs/despliegue-hetzner.md` §7.5). Mejor
+hacerlo sin trabajos en curso. Primero con `--dry-run`. Una clave que producción todavía no tiene necesita
+el sí del fundador (`qualify-prod-ops`). El código que las lee ya tiene que estar desplegado.
 
 ```bash
 just env-push qualify-prod --dry-run QUALIFY_MENU_MAP QUALIFY_MENU_MAP_TENANTS
 just env-push qualify-prod QUALIFY_MENU_MAP QUALIFY_MENU_MAP_TENANTS
 ```
 
-- **Solo los negocios internos:** `QUALIFY_MENU_MAP=view` o `edit`, y en `QUALIFY_MENU_MAP_TENANTS` sus
-  UUID. No los escribas en el repositorio.
-- **Todos:** `QUALIFY_MENU_MAP_TENANTS=all`.
-- **Volver a apagado:** poner `QUALIFY_MENU_MAP=off` en el `.env` local y hacer `env-push` de esa clave. El
-  mapa sigue a la vista hasta que la app se reinicia. `env-push` no acepta un valor
-  vacío, así que no se apaga borrando la lista. No se pierde ningún menú: el mapa es otra vista del mismo
-  borrador y de las mismas versiones, y el lugar de cada paso queda guardado para cuando se vuelva a
-  encender.
+- **Ojo:** si producción ya tiene `QUALIFY_MENU_MAP=off`, ese valor gana y el mapa sigue apagado hasta
+  cambiarlo. Lo mismo pasa con una lista en `QUALIFY_MENU_MAP_TENANTS`: solo esos negocios lo ven.
+- **Limitarlo a unos negocios:** poner sus UUID en `QUALIFY_MENU_MAP_TENANTS`. No los escribas en el
+  repositorio. Para volver a todos: `all`.
+- **Apagarlo:** poner `QUALIFY_MENU_MAP=off` en el `.env` local y hacer `env-push` de esa clave. El mapa
+  sigue a la vista hasta que la app se reinicia. `env-push` no acepta un valor vacío.
+- **Apagarlo sin variables:** revertir el PR que lo encendió para todos. El cambio se despliega solo y,
+  sin variables, el mapa vuelve a quedar apagado.
+
+Al apagarlo no se pierde ningún menú: el mapa es otra vista del mismo borrador y de las mismas
+versiones, y el lugar de cada paso queda guardado para cuando se vuelva a encender.

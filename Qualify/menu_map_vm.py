@@ -75,10 +75,10 @@ from .whatsapp_menu_vm import (
 )
 from .whatsapp_order_form_vm import OrderFormStatus, OrderNotes
 
-#: `off` (default), `view` or `edit`; anything else is `off`.
+#: `off`, `view` (default, also when blank) or `edit`; anything else is `off` (m-25434833).
 MENU_MAP_SWITCH: Final = "QUALIFY_MENU_MAP"
-#: Which businesses see it: tenant UUIDs separated by commas, or `all`. Unset, empty or with
-#: any invalid entry: none (m-25434833).
+#: Which businesses see it: tenant UUIDs separated by commas, or `all`. Unset or blank: every
+#: one. With any invalid entry, or only commas: none (m-25434833).
 MENU_MAP_TENANTS: Final = "QUALIFY_MENU_MAP_TENANTS"
 
 logger = logging.getLogger(__name__)
@@ -135,20 +135,21 @@ _ENTRY_H, _ENTRY_TALL_H = 52, 68
 def menu_map_mode(tenant_id: UUID | str | None) -> str:
     """What this business gets. Read on every call: the server decides at run time, never the
     export. Without a business, or with one the list does not name, `off`."""
-    value = os.environ.get(MENU_MAP_SWITCH, "").strip().lower()
+    value = os.environ.get(MENU_MAP_SWITCH, "").strip().lower() or "view"
     if value not in ("view", "edit") or not _is_listed(tenant_id):
         return "off"
     return value
 
 
 def _is_listed(tenant_id: UUID | str | None) -> bool:
-    """Whether `MENU_MAP_TENANTS` names the business. Never raises; fails closed."""
+    """Whether `MENU_MAP_TENANTS` takes in the business; blank takes in every one. Never
+    raises; an invalid list fails closed."""
     try:
         business = UUID(str(tenant_id))
     except ValueError:
         return False
     raw = os.environ.get(MENU_MAP_TENANTS, "").strip()
-    if raw.lower() == "all":
+    if raw.lower() in ("", "all"):
         return True
     try:
         listed = {UUID(part.strip()) for part in raw.split(",") if part.strip()}

@@ -93,6 +93,11 @@ MAP_FAILED: Final = (
     "No pudimos mostrar el mapa. Tus cambios siguen aquí: puedes continuar en la lista."
 )
 
+#: The switch went off with the map open (m-25434833).
+MAP_OFF: Final = (
+    "El mapa no está disponible por ahora. Tus cambios siguen aquí: puedes continuar en la lista."
+)
+
 ORDER_FAILED: Final = (
     "No pudimos guardar el orden del mapa. Tu menú no cambió. Vuelve a intentarlo en un momento."
 )
@@ -284,6 +289,13 @@ class MenuMapView(rx.State, mixin=True):
         self.map_editing = ""
         self._drop_map_data()
         self._leave_ask()
+
+    def _turned_off(self) -> rx.event.EventSpec | None:
+        """An event of the map with its switch off: an open map closes, and says so."""
+        if not self.map_open:
+            return None
+        self._refresh_map(self._route(self._form()))  # which closes it
+        return rx.toast.info(MAP_OFF)
 
     def _leave_advanced(self) -> None:
         """To the four steps by another way than «‹ Paso 4»: the map does not wait behind."""
@@ -801,7 +813,9 @@ class MenuMapView(rx.State, mixin=True):
     @rx.event
     def map_edit(self, step_id: str) -> rx.event.EventSpec | None:
         """«Editar», or Enter on a step: the only way to change the step being edited."""
-        if self._map_mode() == "off" or not self.map_shown or self._step_index(step_id) < 0:
+        if self._map_mode() == "off":
+            return self._turned_off()
+        if not self.map_shown or self._step_index(step_id) < 0:
             return None
         self._open_step(step_id)
         self._log_map("map_step_open")
@@ -810,7 +824,9 @@ class MenuMapView(rx.State, mixin=True):
     @rx.event
     def map_entry(self, key: str) -> Any:
         """A way in was tapped: they are edited in the «Entrada» card."""
-        if self._map_mode() == "off" or not self.map_shown:
+        if self._map_mode() == "off":
+            return self._turned_off()
+        if not self.map_shown:
             return None
         if not isinstance(key, str) or not key.startswith("entry:") or key not in self.map_texts:
             return None
@@ -819,7 +835,9 @@ class MenuMapView(rx.State, mixin=True):
 
     @rx.event
     def set_map_panel(self, value: str | list[str]) -> rx.event.EventSpec | None:
-        if self._map_mode() == "off" or not self.map_shown:
+        if self._map_mode() == "off":
+            return self._turned_off()
+        if not self.map_shown:
             return None
         if value == PANEL_PREVIEW or (value == PANEL_STEP and self.map_editing):
             self.map_panel = str(value)

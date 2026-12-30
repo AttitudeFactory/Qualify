@@ -639,7 +639,7 @@ def test_nothing_is_sent_without_something_to_ask(
 
 @pytest.mark.parametrize(
     ("switch", "value"),
-    [(MENU_MAP_SWITCH, "view"), (MENU_MAP_AI_SWITCH, ""), (MENU_MAP_TENANTS, "")],
+    [(MENU_MAP_SWITCH, "view"), (MENU_MAP_AI_SWITCH, ""), (MENU_MAP_TENANTS, ",")],
 )
 def test_every_switch_is_read_again(
     open_map: WhatsAppMenuState,
