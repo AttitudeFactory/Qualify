@@ -277,6 +277,8 @@ SEE_ON_MAP = "Ver en el mapa"
 _TONES = ("ok", "warn", "error", "info", "neutral")
 # Guide N12: touch targets of at least 44 px on the phone.
 TARGET_MIN = "44px"
+# The chat of the preview beside the map: its field stays in the window.
+_CHAT_BESIDE_MAP = "max(16rem, min(30rem, calc(100vh - 29.5rem)))"
 # What takes the focus by script lands below the sticky header, not under it.
 _UNDER_HEADER = f"calc({T.SCROLL_MARGIN_TOP} + 1rem)"
 
@@ -2233,6 +2235,7 @@ def _choice_button(choice: PreviewChoiceVM) -> rx.Component:
         variant="soft",
         size="1",
         width="100%",
+        class_name="q-tap-phone",
     )
 
 
@@ -2265,6 +2268,7 @@ def _list_row(choice: PreviewChoiceVM) -> rx.Component:
             height="auto",
             padding_y="0.35rem",
             justify_content="start",
+            class_name="q-tap-phone",
             **T.tone_scheme("neutral"),
         ),
         spacing="0",
@@ -2350,6 +2354,7 @@ def _preview_start() -> rx.Component:
                         variant="outline",
                         size="1",
                         width="100%",
+                        class_name="q-tap-phone",
                     ),
                 ),
                 spacing="1",
@@ -2416,7 +2421,8 @@ def _preview_card() -> rx.Component:
                     rx.cond(S.preview_available, _preview_start(), rx.fragment()),
                 ),
                 id=PREVIEW_CHAT_ID,
-                height="30rem",
+                # Beside the map, the field under it fits in the column too.
+                height=rx.cond(S.map_shown & ~S.map_phone, _CHAT_BESIDE_MAP, "30rem"),
                 overflow_y="auto",
                 padding="0.75rem",
                 border=T.BORDER,
@@ -2442,6 +2448,9 @@ def _preview_card() -> rx.Component:
                     placeholder="Escribe como el cliente…",
                     disabled=S.preview_paused | ~S.preview_available,
                     width="100%",
+                    class_name="q-tap-phone",
+                    # Over the fade at the foot of the column of the map.
+                    scroll_margin_bottom="2.5rem",
                 ),
                 rx.icon_button(
                     rx.icon("send-horizontal", size=T.ICON_SM),
@@ -2450,6 +2459,7 @@ def _preview_card() -> rx.Component:
                     aria_label="Enviar",
                     variant="soft",
                     size="2",
+                    class_name="q-tap-phone",
                 ),
                 spacing="2",
                 width="100%",
@@ -4389,7 +4399,8 @@ def _editor() -> rx.Component:
             position=rx.breakpoints(initial="static", lg="sticky"),
             # Beside the map, under the page's header: the tabs stay in sight.
             top=rx.cond(S.map_shown, _UNDER_HEADER, "1rem"),
-            scroll_margin_top=T.SCROLL_MARGIN_TOP,
+            # Back from the map «Reiniciar» is seen whole; without the map, as always.
+            scroll_margin_top=rx.cond(S.map_on, _UNDER_HEADER, T.SCROLL_MARGIN_TOP),
         ),
         grid_template_columns=rx.breakpoints(
             initial="minmax(0, 1fr)", lg="minmax(0, 1fr) minmax(0, 22rem)"

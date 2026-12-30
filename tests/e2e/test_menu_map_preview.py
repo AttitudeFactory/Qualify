@@ -66,13 +66,25 @@ def _mode() -> Iterator[None]:
     _MODE.unlink()
 
 
-def _start(page: Page, steps: int = 14) -> Any:
+# The name of a step from far: whole lines, inside its card.
+_WHOLE = """e => {
+  const h = e.getBoundingClientRect().height, line = parseFloat(getComputedStyle(e).lineHeight);
+  const lines = h / (line * new DOMMatrix(
+    document.querySelector('.react-flow__viewport').style.transform).a);
+  return Math.abs(lines - Math.round(lines)) < .1 && lines < 2.1
+    && e.getBoundingClientRect().bottom <= e.closest('.qm-step').getBoundingClientRect().bottom;
+}"""
+
+
+def _start(page: Page, steps: int = 14, title: str = "") -> Any:
     tenant = page._qualify_e2e_tenant_id
     _seed(tenant, two_buttons=False)
     menu = json.loads(
         re.sub(r"\[[^\W\d][^\]\"]*\]", "listo", json.dumps(_menu(steps), ensure_ascii=False))
     )
     menu["entry"]["keywords"]["horario"] = "horario"
+    if title:
+        menu["nodes"]["horario"]["title"] = title
     _save(tenant, menu)
     return tenant
 
@@ -98,6 +110,14 @@ def _tap(page: Page, name: str) -> None:
     talk.get_by_role("button", name=name).last.click()
 
 
+def _last_seen(page: Page) -> None:
+    """The box of the chat is at its end: the last answer is in sight."""
+    page.wait_for_function(
+        """() => { const e = document.getElementById('whatsapp-menu-preview-chat');
+          return e.scrollTop + e.clientHeight >= e.scrollHeight - 2; }"""
+    )
+
+
 def _marks(page: Page) -> list[str]:
     return page.evaluate(
         """() => [...document.querySelectorAll('.qm .qm-kind .is-here')]
@@ -113,6 +133,13 @@ def _at(page: Page, step: str) -> None:
     page.wait_for_timeout(500)  # the view moves
     assert _marks(page) == [step]
     assert _inside(page, card), step
+
+
+def _boxes(page: Page) -> dict[str, list[float]]:
+    return page.evaluate(
+        """() => Object.fromEntries([...document.querySelectorAll('.qm .react-flow__node')].map(
+          e => [e.dataset.id, [e.offsetHeight, e.style.transform]]))"""
+    )
 
 
 def _new(page: Page, before: list[str]) -> list[str]:
@@ -185,17 +212,32 @@ def test_answer_by_answer_on_a_computer(chats_page: Page) -> None:
     expect(_step(page, "direccion")).to_have_attribute("aria-label", re.compile(f"{HERE}: {ASKS}"))
     assert _new(page, quiet) == [f"{HERE}: «Pedir la dirección». {ASKS}"]
     _shot(page, "aqui-pago")
+
+    # The order is still confirmed: asked again from a step whose card has no such note, the note
+    # takes the place of its text, and no card changes.
+    sizes = _boxes(page)
+    _say(page, "hola")
+    _at(page, "inicio")
+    _say(page, "persona")
+    note = _step(page, "inicio").locator(".qm-row.is-here")
+    expect(note).to_have_text(ASKS)
+    _at(page, "inicio")
+    assert _inside(page, note)
+    assert note.locator("span").evaluate("e => e.scrollHeight <= e.clientHeight")
+    assert _boxes(page) == sizes
+    _last_seen(page)
+    _shot(page, "aqui-pago-otra-vez")
     _tap(page, "Efectivo")
-    _at(page, "pedido_confirmado")
+    _at(page, "persona")
     [voice] = _new(page, quiet)
-    assert voice.startswith(f"{HERE}: «Pedido confirmado». El menú quedó en pausa")
+    assert voice.startswith(f"{HERE}: «Hablar con alguien». El menú quedó en pausa")
 
     # From far it is still said, in the simple card and in the group.
     seen = set()
     while (far := page.evaluate("document.querySelector('.qm').dataset.far")) != "groups":
         seen.add(far)
         if far == "simple":
-            mark = _step(page, "pedido_confirmado").locator(".qm-far-start .is-here")
+            mark = _step(page, "persona").locator(".qm-far-start .is-here")
             expect(mark).to_be_visible()
             assert mark.evaluate(_FITS), page.evaluate(_ZOOM)
             if len(seen) == 2:
@@ -210,6 +252,74 @@ def test_answer_by_answer_on_a_computer(chats_page: Page) -> None:
     assert page.locator(".qm .is-selected").count() == chosen
     assert _outbox(tenant) == before
     assert not _real(errors), errors
+
+
+def test_undoing_brings_the_mark_back_and_does_not_move_the_map(chats_page: Page) -> None:
+    page = chats_page
+    _start(page, title="Horario de atención en todas las sedes, también en festivos")
+    _open(page, width=1440, height=900)
+    _step(page, "inicio").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator(TITLE)).to_be_focused()
+    page.get_by_role("radio", name="Vista previa", exact=True).click()
+    _say(page, "horario")
+    _at(page, "horario")
+
+    # From far, its long name keeps to whole lines under the mark.
+    while page.evaluate("document.querySelector('.qm').dataset.far") != "groups":
+        if page.evaluate("document.querySelector('.qm').dataset.far") == "simple":
+            name = _step(page, "horario").locator(".qm-far-name")
+            assert name.evaluate(_WHOLE), page.evaluate(_ZOOM)
+            _shot(page, f"aqui-nombre-{page.evaluate(_ZOOM):.2f}")
+        page.get_by_role("button", name="Alejar").click()
+        page.wait_for_timeout(500)
+    for _ in range(3):
+        page.get_by_role("button", name="Acercar").click()
+        page.wait_for_timeout(500)
+
+    page.get_by_role("radio", name="Cambiar paso", exact=True).click()
+    _drag_away(page)
+    at = page.evaluate(_AT)
+    words = page.locator("#whatsapp-menu-step-panel textarea").first
+    words.fill("¿Qué necesitas hoy?")
+    words.blur()
+    mark = _step(page, "horario").locator(".qm-kind .is-here")
+    expect(mark).to_have_count(0)
+    page.get_by_role("button", name="Deshacer", exact=True).first.click()
+    expect(mark).to_have_count(1)
+    page.wait_for_timeout(900)
+    assert page.evaluate(_AT) == at
+
+    # A new test, though it says the same, does move it.
+    page.get_by_role("radio", name="Vista previa", exact=True).click()
+    page.get_by_role("button", name="Reiniciar", exact=True).click()
+    expect(mark).to_have_count(0)
+    _say(page, "horario")
+    _at(page, "horario")
+
+
+@pytest.mark.parametrize("ai", ["on", "off"])
+def test_the_chat_and_the_map_fit_together(chats_page: Page, ai: str) -> None:
+    page = chats_page
+    (SWITCHES_DIR / "menu-map-ai").write_text(ai, encoding="utf-8")
+    _start(page)
+    _open(page, width=1280, height=800)
+    expect(page.get_by_text("¿Qué quieres cambiar?")).to_have_count(1 if ai == "on" else 0)
+    if ai == "on":  # under its card, the column scrolls to the field, and the map stays
+        _chat(page).evaluate(
+            "e => e.closest('.rt-TextFieldRoot').scrollIntoView({block: 'nearest'})"
+        )
+    scrolled = page.evaluate("window.scrollY")
+    canvas = page.locator(".qm-canvas")
+    for words in ("hola", "horario", "hola"):
+        _say(page, words)
+        _at(page, "horario" if words == "horario" else "inicio")
+        _last_seen(page)
+        expect(_chat(page)).to_be_focused()
+        expect(_chat(page)).to_be_in_viewport(ratio=1)
+        expect(canvas).to_be_in_viewport(ratio=1)
+        assert page.evaluate("window.scrollY") == scrolled
+    _shot(page, f"aqui-cabe-ia-{ai}")
 
 
 def test_a_changed_menu_the_ai_and_restarting(chats_page: Page) -> None:
@@ -282,6 +392,7 @@ def test_with_the_keyboard_only_and_less_motion(chats_page: Page, mode: str) -> 
         page.keyboard.type(words)
         page.keyboard.press("Enter")
         _at(page, step)
+        _last_seen(page)
         assert page.evaluate("() => !document.activeElement.closest('.qm')"), (
             "the map took the focus"
         )
@@ -304,7 +415,18 @@ def test_see_it_on_the_map_on_a_phone_and_go_back(chats_page: Page, size: Any) -
     _say(page, "horario")
     expect(see).to_be_visible()
     see.scroll_into_view_if_needed()
+    _last_seen(page)
     _big_enough(see)
+    _big_enough(page.get_by_role("button", name="Enviar", exact=True))
+    field = page.locator(".rt-TextFieldRoot", has=_chat(page)).bounding_box()
+    assert field["height"] >= 43.5 and _chat(page).bounding_box()["height"] >= 40, field
+    boxes = [
+        b.bounding_box()
+        for b in page.locator("#whatsapp-menu-preview-chat").get_by_role("button").all()
+    ]
+    assert len(boxes) > 5 and all(b["height"] >= 43.5 for b in boxes), boxes
+    tops = sorted((b["y"], b["y"] + b["height"]) for b in boxes)
+    assert all(a[1] <= b[0] + 0.5 for a, b in zip(tops, tops[1:])), "one over another"
     if _SHOTS:
         _both_themes(page, f"aqui-celular-{size[0]}-vista")
     talk = page.locator("#whatsapp-menu-preview-chat").inner_text()
@@ -332,5 +454,43 @@ def test_see_it_on_the_map_on_a_phone_and_go_back(chats_page: Page, size: Any) -
     see.click()
     expect(page.locator(_CARD.format("inicio"))).to_be_focused(timeout=60_000)
     _at(page, "inicio")
+
+    # Changed there: back in the preview, «Reiniciar» is under the header, whole.
+    _answers(_do("set_text", step="horario", text="Abrimos de martes a domingo."))
+    _ask(page, "Cambia el horario")
+    expect(_said(page)).to_contain_text("Hicimos el cambio")
+    page.get_by_role("button", name="Volver a la vista previa").click()
+    expect(page.locator(".qm")).to_have_count(0)
+    expect(page.get_by_text(STALE)).to_be_visible()
+    page.wait_for_timeout(500)
+    again = page.get_by_role("button", name="Reiniciar", exact=True)
+    assert again.evaluate(
+        """e => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2;
+          return [r.top + 1, r.bottom - 1].every(y => e.contains(document.elementFromPoint(x, y)));
+        }"""
+    )
+    _both_themes(page, f"aqui-celular-{size[0]}-cambiado")
     assert _outbox(tenant) == before
     assert not _real(errors), errors
+
+
+@pytest.mark.parametrize("size", [(1280, 800), (390, 844)])
+def test_without_the_map_the_preview_is_the_same_and_shows_the_answer(
+    chats_page: Page, size: Any
+) -> None:
+    page = chats_page
+    _MODE.write_text("off", encoding="utf-8")
+    _start(page)
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    _open_list(page, re.match(r"https?://[^/]+", page.url)[0])
+    for words in ("hola", "horario", "hola"):
+        _say(page, words)
+        _last_seen(page)
+        expect(_chat(page)).to_be_focused()
+    expect(page.get_by_text(HERE)).to_have_count(0)
+    expect(page.get_by_role("button", name="Ver en el mapa")).to_have_count(0)
+    talk = page.locator("#whatsapp-menu-preview-chat")
+    assert talk.bounding_box()["height"] == 480
+    tall = talk.get_by_role("button", name="Horario").last.bounding_box()["height"]
+    assert tall >= 43.5 if size[0] < 640 else tall <= 28, tall
+    _both_themes(page, f"aqui-sin-mapa-{size[0]}")

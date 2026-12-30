@@ -221,7 +221,8 @@ def menu_map() -> rx.Component:
 def map_side(step: rx.Component, preview: rx.Component) -> rx.Component:
     """The right column: «Cambiar paso» or «Vista previa», one at a time."""
     editing = (S.map_editing != "") & (S.map_panel == PANEL_STEP)
-    # With the field of the changes over them, the column is as tall as the window and scrolls.
+    # With the field of the changes or the preview in it, the column is as tall as the window and
+    # scrolls: the field of the chat and the map are in sight at once. A step alone does it itself.
     asks = S.map_ai_on & ~S.map_phone
     return rx.vstack(
         rx.cond(asks, ask_card(), rx.fragment()),
@@ -276,5 +277,5 @@ def map_side(step: rx.Component, preview: rx.Component) -> rx.Component:
         ),
         spacing="3",
         width="100%",
-        class_name=rx.cond(asks, "q-map-asks", ""),
+        class_name=rx.cond(~S.map_phone & (S.map_ai_on | ~editing), "q-map-asks", ""),
     )
