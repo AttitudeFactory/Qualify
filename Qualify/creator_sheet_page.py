@@ -152,6 +152,7 @@ def _reel_row(r: rx.Var[ReelVM]) -> rx.Component:
         aria_label=r.label,
         underline="none",
         color="inherit",
+        class_name="q-link-inherit",
         width="100%",
     )
 
