@@ -47,7 +47,7 @@ Un único interceptor, en el único punto por donde pasa toda llamada pagada a C
 | `brand-kit-rubro` | Rubro y etiquetas en el asistente del Kit de marca |
 | `brand-kit-documento` | Leer un brief o documento de marca |
 | `brand-kit-tipografia` | Detectar la tipografía del logo |
-| `brand-kit-tono` | Sugerir el tono a partir de una grabación (retirado) |
+| `brand-kit-tono` | «Proponer desde mis publicaciones» en Voz y tono (m-25446178), 3 al día por negocio; hasta el 2026-12-29, sugerir el tono a partir de una grabación (retirado) |
 | `hashtags-catalogo` | Elegir etiquetas del catálogo |
 | `hashtags-clasificar` | Clasificar etiquetas pendientes del catálogo |
 | `hashtags-pie` | Etiquetas para el texto de una publicación |

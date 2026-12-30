@@ -1,0 +1,250 @@
+"""`db`-marked tests of the tone proposal (m-25446178) against Postgres: whose texts are read
+(RLS and the brand), the free live read only when the stored ones do not reach, and the
+reservation in `creative_usage_events`. No model and no Meta; every test makes its own
+business (`uuid4()`): no deletes, no shared state."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from qualify_shared.db.admin import admin_session
+from qualify_shared.db.session import tenant_session
+from sqlalchemy import text
+
+from qualify_api import claude_tools
+from qualify_api.connections.models import PlatformApp, SocialConnection
+from qualify_api.creative import tone_proposal as tp
+from qualify_api.creative.models import SocialAccountClaim
+from qualify_api.creative.tone_texts import SNAPSHOT_MAX_AGE, PostgresToneTexts
+from qualify_api.inbox.models import MonitoredMedia
+from qualify_api.referentes.models import CreatorProfileCache
+from qualify_api.tenancy.models import Brand, Tenant, User
+
+from .test_tone_proposal import _Claude, _Texts
+
+pytestmark = pytest.mark.db
+
+OWN = [f"Publicación propia del negocio, la {n} de todas" for n in ("primera", "segunda", "otra")]
+
+
+def _business() -> tuple[UUID, UUID, UUID]:
+    tenant, user = uuid4(), uuid4()
+    name = f"m25446178-{tenant.hex[:6]}"
+    with admin_session() as session:
+        session.add(
+            Tenant(id=tenant, name=name, country="CO", timezone="America/Bogota", currency="COP")
+        )
+        session.flush()
+        session.add(User(id=user, tenant_id=tenant, display_name=name, email=f"{name}@example.com"))
+        brand = Brand(tenant_id=tenant, name=name)
+        session.add(brand)
+        session.flush()
+        return tenant, brand.id, user
+
+
+def _connection(tenant: UUID, brand: UUID, user: UUID, *, status: str = "active") -> UUID:
+    platform, connection = uuid4(), uuid4()
+    with admin_session() as session:
+        session.add(
+            PlatformApp(
+                id=platform, app_id=f"t-{platform}", secret_ref="env:T", api_version="v23.0"
+            )
+        )
+    with tenant_session(tenant) as session:
+        session.add(
+            SocialConnection(
+                id=connection,
+                tenant_id=tenant,
+                brand_id=brand,
+                platform_app_id=platform,
+                platform="instagram",
+                account_type="business",
+                external_account_id=f"ig-{connection}",
+                external_username="negocio",
+                linked_page_id="page",
+                granted_scopes=[],
+                status=status,
+                access_posture="development",
+                current_credential_version=1,
+                connected_by_user_id=user,
+            )
+        )
+    return connection
+
+
+def _follow(tenant: UUID, connection: UUID, *captions: str) -> None:
+    now = datetime.now(UTC)
+    with tenant_session(tenant) as session:
+        session.add_all(
+            MonitoredMedia(
+                tenant_id=tenant,
+                connection_id=connection,
+                external_media_id=uuid4().hex,
+                is_monitored=True,
+                caption=caption,
+                media_posted_at=now - timedelta(days=n),
+            )
+            for n, caption in enumerate(captions)
+        )
+
+
+def _snapshot(tenant: UUID, brand: UUID, *captions: str, fetched_at: datetime) -> None:
+    handle = f"t{uuid4().hex[:12]}"
+    media = [{"caption": c, "isOwner": True, "takenAt": n} for n, c in enumerate(captions)]
+    media.append({"caption": "De otra cuenta con la que hicimos equipo", "isOwner": False})
+    with tenant_session(tenant) as session:
+        session.add(
+            SocialAccountClaim(
+                tenant_id=tenant,
+                brand_id=brand,
+                network="instagram",
+                handle_key=handle,
+                handle=handle,
+            )
+        )
+        session.add(
+            CreatorProfileCache(
+                tenant_id=tenant,
+                network="instagram",
+                handle=handle,
+                kind="snapshot",
+                document={"profile": {"recentMedia": media}},
+                missing=False,
+                fetched_at=fetched_at,
+                expires_at=fetched_at + timedelta(days=7),
+            )
+        )
+
+
+class _Live:
+    def __init__(self, *captions: str, fails: bool = False) -> None:
+        self.captions, self.fails, self.asked = captions, fails, 0
+
+    def __call__(self, *_args: Any) -> list[str]:
+        self.asked += 1
+        if self.fails:
+            raise RuntimeError("Meta is down")
+        return list(self.captions)
+
+
+def _read(tenant: UUID, brand: UUID, live: _Live) -> list[str]:
+    return list(PostgresToneTexts(live=live).captions(tenant, brand, now=datetime.now(UTC)))
+
+
+def test_the_stored_texts_of_this_brand_only_and_no_live_read() -> None:
+    tenant, brand, user = _business()
+    _follow(tenant, _connection(tenant, brand, user), *OWN)
+    other, other_brand, other_user = _business()
+    _follow(other, _connection(other, other_brand, other_user), "Texto privado de otro negocio")
+    live = _Live("nunca")
+    assert _read(tenant, brand, live) == OWN and live.asked == 0
+    # another business asking for this brand sees nothing (RLS), and neither does a sibling
+    assert _read(other, brand, live) == []
+    assert _read(tenant, uuid4(), live) == []
+
+
+def test_an_expired_snapshot_still_says_how_the_owner_writes_until_it_is_too_old() -> None:
+    now = datetime.now(UTC)
+    tenant, brand, _user = _business()
+    _snapshot(tenant, brand, *OWN, fetched_at=now - timedelta(days=30))
+    assert sorted(_read(tenant, brand, _Live())) == sorted(OWN)
+    tenant, brand, _user = _business()
+    _snapshot(tenant, brand, *OWN, fetched_at=now - SNAPSHOT_MAX_AGE - timedelta(days=1))
+    assert _read(tenant, brand, _Live()) == []
+
+
+def test_few_stored_texts_are_completed_live_only_from_an_active_connection() -> None:
+    tenant, brand, user = _business()
+    _follow(tenant, _connection(tenant, brand, user), OWN[0])
+    live = _Live(*OWN)
+    assert len(tp.usable_texts(_read(tenant, brand, live))) == 3 and live.asked == 1
+    assert _read(tenant, brand, _Live(fails=True)) == [OWN[0]]  # a source down is an empty one
+
+    for status in ("degraded", "revoked"):
+        tenant, brand, user = _business()
+        _connection(tenant, brand, user, status=status)
+        live = _Live(*OWN)
+        assert _read(tenant, brand, live) == [] and live.asked == 0
+
+
+def test_a_new_connection_changes_the_accounts() -> None:
+    tenant, brand, user = _business()
+    before = PostgresToneTexts().accounts(tenant, brand)
+    _connection(tenant, brand, user)
+    assert PostgresToneTexts().accounts(tenant, brand) != before == ()
+
+
+def _service(claude: _Claude) -> tp.ToneProposalService:
+    return tp.ToneProposalService(
+        texts=_Texts(),
+        runs=tp.PostgresToneRuns(),
+        ledger=tp.postgres_ledger(),
+        client_factory=lambda _key: claude,
+        api_key=lambda: "k",
+    )
+
+
+def _code(service: tp.ToneProposalService, tenant: UUID, brand: UUID) -> str:
+    with pytest.raises(tp.ToneRefused) as refused:
+        service.propose(tenant_id=tenant, brand_id=brand)
+    return refused.value.code
+
+
+def test_one_payment_for_two_presses_the_daily_limit_and_the_next_day(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(claude_tools, "_consumption_sink", lambda _record: None)
+    tenant, brand, _user = _business()
+    claude = _Claude()
+    service = _service(claude)
+    second: list[str] = []
+    claude.during = lambda: second.append(_code(_service(claude), tenant, brand))
+    service.propose(tenant_id=tenant, brand_id=brand)
+    assert second == [tp.BUSY] and len(claude.calls) == 1
+    claude.during = None
+
+    for _ in range(tp.DAILY_PROPOSALS - 1):
+        service.propose(tenant_id=tenant, brand_id=brand)
+    assert _code(service, tenant, brand) == tp.DAILY_CAP
+    assert len(claude.calls) == tp.DAILY_PROPOSALS
+
+    other, other_brand, _ = _business()  # its limit is its own
+    assert service.propose(tenant_id=other, brand_id=other_brand).left_today == 2
+
+    with tenant_session(tenant) as session:
+        rows = session.execute(
+            text("SELECT unit, model_id, output_tokens, cost_usd FROM creative_usage_events")
+        ).all()
+        session.execute(
+            text("UPDATE creative_usage_events SET created_at = created_at - interval '2 days'")
+        )
+    assert {(r.unit, r.model_id, r.output_tokens) for r in rows} == {
+        ("tone_proposal", "claude-sonnet-5-6", 500)
+    }
+    assert service.propose(tenant_id=tenant, brand_id=brand).left_today == 2
+
+
+def test_a_reservation_whose_process_died_does_not_block_the_brand_for_good(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(claude_tools, "_consumption_sink", lambda _record: None)
+    tenant, brand, _user = _business()
+    assert _code(_service(_Claude(TimeoutError("lost"))), tenant, brand) == tp.UNAVAILABLE
+    service = _service(_Claude())
+    assert _code(service, tenant, brand) == tp.BUSY  # it may still be running
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("UPDATE creative_usage_events SET created_at = created_at - :age"),
+            {"age": tp.RUNNING_FOR + timedelta(seconds=5)},
+        )
+    service.propose(tenant_id=tenant, brand_id=brand)
+
+
+def test_a_call_that_never_left_can_be_asked_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(claude_tools, "_consumption_sink", lambda _record: None)
+    tenant, brand, _user = _business()
+    assert _code(_service(_Claude(ValueError("bad"))), tenant, brand) == tp.UNAVAILABLE
+    assert _service(_Claude()).propose(tenant_id=tenant, brand_id=brand).left_today == 2

@@ -81,6 +81,7 @@ from .creative_wizard_pages import (  # the wizard's own controls, shared on pur
     _typography_editor,
     kit_load_failed_card,
 )
+from .tone_proposal import tone_proposal_panel
 from .ui import (
     DragCard,
     NavState,
@@ -1413,7 +1414,7 @@ def _editor(key: str) -> tuple[rx.Component, ...]:
     if key == "paleta":
         return _palette_editor()
     if key == VOICE_SECTION:
-        return (voice_lab_panel(), _tone_heading(), *_tone_sliders())
+        return (voice_lab_panel(), _tone_heading(), tone_proposal_panel(), *_tone_sliders())
     if key == "habla":
         return tuple(_kit_list_editor(*lists[k]) for k in ("do", "dont", "cta"))
     if key == PERKS_SECTION:

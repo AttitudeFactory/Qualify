@@ -808,6 +808,12 @@ eval-capa-estilo *args:
 eval-estilo-propuestas *args:
     PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/estilo_propuestas/run.py {{args}}
 
+# m-25446178: the tone proposed from the publications, on SYNTHETIC businesses, against labels
+# frozen first by a stronger Claude model. Without `--i-have-spend-authorization` it only quotes;
+# US$1.00 is the cap of every run together (`--create-ledger` makes its ledger once).
+eval-tono *args:
+    PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/tono_publicaciones/run.py {{args}}
+
 # VE-14 (m-24921071): «Proponerme las partes» over REAL briefs (cases.json, git-ignored).
 # `--dry-run` quotes and sends nothing; a paid run stops at `--cap-usd` (default 1.50).
 eval-partes *args:
