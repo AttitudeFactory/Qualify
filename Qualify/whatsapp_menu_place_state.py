@@ -31,6 +31,12 @@ SHOW_PREVIEW: Final = _after_paint(
     f"el=button??document.getElementById('{PREVIEW_ELEMENT_ID}');"
     "el?.scrollIntoView({block:button?'center':'start'});el?.focus({preventScroll:true});"
 )
+#: The answer that just came, in the box of the chat: nothing else moves, nor the focus.
+SHOW_ANSWER: Final = _after_paint(
+    f"const chat=document.getElementById('{PREVIEW_CHAT_ID}');"
+    "chat?.scrollTo({top:chat.scrollHeight,behavior:"
+    "window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});"
+)
 #: The map at the top of the screen. The drawing gives the focus to the step; until then, or if it
 #: fails, the card has it.
 _SHOW_LANDING: Final = _after_paint(
@@ -60,15 +66,23 @@ class MenuMapPlace(rx.State, mixin=True):
 
     @rx.var
     def map_place(self) -> dict[str, Any]:
-        """{"step", "payment", "turn", "landing"} of the test conversation, or {}."""
-        if not self._preview_place or self.preview_stale or not self.map_on:
+        """{"step", "asks", "turn", "landing"} of the test conversation, or {}. `asks`: the words of
+        the payment question while it is asked, which not every step has on its card. After a
+        change only the turn is left: if it is undone, the browser knows it is no new answer."""
+        if not self._preview_place or not self.map_on:
             return {}
-        told = {"turn": self.preview_turn, "landing": self.map_landing}
-        return {**self._preview_place, **told}
+        if self.preview_stale:
+            return {"turn": self.preview_turn}
+        return {
+            "step": self._preview_place["step"],
+            "asks": ASKED_BEFORE_PERSON if self._preview_place["payment"] else "",
+            "turn": self.preview_turn,
+            "landing": self.map_landing,
+        }
 
     @rx.var
     def has_map_place(self) -> bool:
-        return bool(self.map_place)
+        return "step" in self.map_place
 
     @rx.var
     def back_is_preview(self) -> bool:
@@ -130,6 +144,7 @@ __all__ = [
     "PREVIEW_CHAT_ID",
     "PREVIEW_ELEMENT_ID",
     "SEE_ON_MAP_ID",
+    "SHOW_ANSWER",
     "SHOW_PREVIEW",
     "MenuMapPlace",
     "place_said",

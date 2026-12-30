@@ -69,6 +69,7 @@
 .qm-said{align-items:flex-start;padding:6px 12px 7px;line-height:16px}
 .qm-said svg{margin-top:1px}
 .qm-row.qm-said span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:8;white-space:normal;overflow-wrap:anywhere}
+.qm-row.qm-asks{align-items:center;margin:0 4px;padding:2px 7px;border-top:0;border-radius:6px;line-height:14px}
 .qm-tag.error{background:var(--tomato-3);color:var(--q-map-error-ink)}
 .qm-tag.warn{background:var(--amber-3);color:var(--amber-ink)}
 .qm-tag:nth-last-child(2){border-radius:0 0 11px 11px}
@@ -128,6 +129,10 @@
 .qm-far-start{flex:none;font-size:max(13px,calc(12.1px/var(--q-map-z)));line-height:1.18;color:var(--gray-11)}
 .qm-far-name{min-height:0;overflow:hidden;overflow-wrap:break-word;font-size:max(20px,calc(12.1px/var(--q-map-z)));font-weight:600;line-height:1.18}
 .qm-far-name svg{display:inline-block;width:1em;height:1em;vertical-align:-.12em;color:var(--gray-11)}
+/* A mark over a long name: whole lines, two or the one that fits. */
+.qm-simple{container-type:size;font-size:max(20px,calc(12.1px/var(--q-map-z)))}
+.qm-far-start~.qm-far-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;flex:none}
+@container (max-height:3.54em){.qm-far-start~.qm-far-name{-webkit-line-clamp:1}}
 .qm-mark{position:absolute;right:calc(-10px/var(--q-map-z));top:calc(-12px/var(--q-map-z));display:grid;padding:calc(3px/var(--q-map-z));border:calc(1px/var(--q-map-z)) solid;border-radius:50%;background:var(--amber-3);color:var(--amber-ink)}
 .qm-simple:has(.is-here) .qm-mark{top:calc(-20px/var(--q-map-z))} /* off the mark, which is wider */
 .qm-mark.error{background:var(--tomato-3);color:var(--q-map-error-ink)}

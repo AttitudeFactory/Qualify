@@ -291,8 +291,6 @@ def map_draft(
         }
         if edits:
             texts[step_id]["more"] = [option(e) for e in hidden]
-        if order.exit_note:
-            texts[step_id]["pays"] = order.exit_note  # the note of `said` for the payment question
         if marks and step_id in marks:
             texts[step_id]["mark"] = marks[step_id]
         count = len(options) + (bool(back) and not edits) + bool(ending)

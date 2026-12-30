@@ -111,7 +111,7 @@ const KINDS = {
   flow: [ClipboardList, "asks"],
   handoff: [UserRound, "person"],
 };
-const PAYMENT = "payment"; // `here`, when what is asked is the payment and not the step
+const ASKS_H = 46; // what the text of a card takes, and the note of the payment in its place
 const NOTICE_ICONS = { error: CircleAlert, warn: CircleDashed };
 
 const ARIA = {
@@ -141,6 +141,7 @@ const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
 const exitsOf = (text) =>
   text?.more ? [...text.options.filter((o) => o.id !== undefined), ...text.more] : [];
 const hasMore = (text) => !!text?.more?.length;
+const onCard = (text, note) => !!text?.said.some((n) => n.text === note);
 const rowOf = (i) => Math.min(i, SHOWN);
 
 let landed = 0; // the last `place.landing` shown: drawing the map again does not go back there
@@ -196,7 +197,7 @@ const Here = () => (
 
 const Step = memo(
   function Step({
-    data: { text, down, spell, editing, selected, moving, open, from, hint, here },
+    data: { text, down, spell, editing, selected, moving, open, from, hint, here, asks },
     isConnectable,
   }) {
     const [Icon, family] = KINDS[text.kind];
@@ -267,7 +268,15 @@ const Step = memo(
             </div>
           </div>
         </div>
-        <div className="qm-text">{text.text}</div>
+        {/* A card has no room for the note when the map holds its height, nor when its step is not
+            on the way from «Confirmar»: while it is asked, it takes the place of the text. */}
+        {asks && !onCard(text, asks) ? (
+          <Row icon={MapPin} tone="is-here qm-asks" height={ASKS_H}>
+            {asks}
+          </Row>
+        ) : (
+          <div className="qm-text">{text.text}</div>
+        )}
         {options.map((option, i) => (
           <Option
             key={i}
@@ -289,7 +298,7 @@ const Step = memo(
         {text.returns && !text.more && <Row icon={CornerUpLeft}>{text.returns}</Row>}
         {text.ending && <Row icon={Flag}>{text.ending}</Row>}
         {text.said.map((note) => {
-          const asking = here === PAYMENT && note.text === text.pays;
+          const asking = note.text === asks;
           return (
             <Row
               key={note.text}
@@ -347,6 +356,7 @@ const Step = memo(
     a.data.from === b.data.from &&
     a.data.hint === b.data.hint &&
     a.data.here === b.data.here &&
+    a.data.asks === b.data.asks &&
     a.isConnectable === b.isConnectable &&
     a.data.text === b.data.text &&
     a.data.down === b.data.down &&
@@ -737,7 +747,7 @@ function MenuMapView({
   selected = "",
   editing = "",
   moves,
-  place: { step: here = "", payment = false, turn = 0, landing = 0 } = {},
+  place: { step: here = "", asks = "", turn = 0, landing = 0 } = {},
   edits = false,
   said: answer,
   kinds = [],
@@ -872,16 +882,18 @@ function MenuMapView({
 
   // Each answer of the test conversation brings its step into view, when it is not there: no step is
   // chosen and the focus stays in the chat. The name of the step has to be seen, and the note of
-  // the payment while it is asked.
+  // the payment while it is asked. A changed menu has no step, and undoing it is no new answer.
   const lastTurn = useRef(turn);
   useEffect(() => {
-    if (turn === lastTurn.current) return;
+    if (!turn || turn === lastTurn.current) return;
     lastTurn.current = turn;
     const step = places.get(here);
     if (!step) return;
     const name = { ...step, h: HEAD_H - ROW_H };
-    const note = { ...step, y: step.y + step.h - ROW_H * 3, h: ROW_H * 2 };
-    const seen = payment ? [name, note] : [name];
+    const note = onCard(texts[here], asks)
+      ? { ...step, y: step.y + step.h - ROW_H * 3, h: ROW_H * 2 }
+      : { ...step, y: step.y + HEAD_H, h: ASKS_H };
+    const seen = asks ? [name, note] : [name];
     if (seen.every((part) => inFrame(part))) return;
     const zoom = flow.getZoom();
     center(step.h * zoom <= frame().clientHeight - FINGER ? step : seen.at(-1), zoom);
@@ -1408,13 +1420,14 @@ function MenuMapView({
             open,
             from: link?.step === s.id ? link.i : undefined,
             hint: link?.over === s.id ? hint : "",
-            here: s.id === here ? (payment ? PAYMENT : "step") : "",
+            here: s.id === here,
+            asks: s.id === here ? asks : "",
           },
           {
             zIndex: open ? 4 : s.id === current ? 2 : 0,
             ariaLabel: sentences(
               text.title,
-              s.id === here && (payment && text.pays ? `${HERE}: ${text.pays}` : HERE),
+              s.id === here && (asks ? `${HERE}: ${asks}` : HERE),
               text.mark,
               choosing && (s.id !== link.step || link.left) && hint,
               s.id === editing && "Editando ahora",
@@ -1442,7 +1455,7 @@ function MenuMapView({
         );
       });
     return [...entries, ...cards];
-  }, [still, texts, current, editing, tab, all, few, down, edits, link, here, payment]);
+  }, [still, texts, current, editing, tab, all, few, down, edits, link, here, asks]);
   // While a step moves, only what moves is made again.
   const shown = !lift
     ? nodes

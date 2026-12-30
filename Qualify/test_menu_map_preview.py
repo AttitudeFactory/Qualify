@@ -17,7 +17,7 @@ from .test_menu_map_ask import TEXT, _answer, _ask, ai  # noqa: F401 — fixture
 from .test_whatsapp_menu_guided import V1, V2, _detail, _version
 from .test_whatsapp_menu_map import _seen, address, state, store  # noqa: F401 — fixtures
 from .whatsapp_menu_map_state import ORIGIN_GUIDED, ORIGIN_LIST
-from .whatsapp_menu_place_state import SHOW_PREVIEW, place_said
+from .whatsapp_menu_place_state import SHOW_ANSWER, SHOW_PREVIEW, place_said
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import PREVIEW_PAUSED, definition_to_form
 from .whatsapp_order_form_vm import ASKED_BEFORE_PERSON
@@ -71,7 +71,7 @@ def _say(state: WhatsAppMenuState, text: str) -> tuple[str, bool]:
 
 def _at(state: WhatsAppMenuState) -> tuple[str, bool]:
     place = state.map_place
-    return (place["step"], place["payment"]) if place else ("", False)
+    return (place["step"], bool(place["asks"])) if "step" in place else ("", False)
 
 
 def _edit(state: WhatsAppMenuState, text: str = "Abrimos a las 9.") -> None:
@@ -105,25 +105,76 @@ def test_a_form_stays_at_its_step(chat: WhatsAppMenuState) -> None:
 
 
 def test_the_payment_question_points_at_its_note(chat: WhatsAppMenuState) -> None:
-    chat._preview_thread = {
-        "node_id": "direccion",
-        "context": {"order": [{"id": "p1", "title": "Arepa", "quantity": 1, "price": "5000"}]},
-        "paused": False,
-        "attempts": 0,
-    }
-    chat._preview_thread["context"]["order_confirmed"] = True
+    _confirmed(chat, "direccion")
     assert _say(chat, "Ana") == ("direccion", True)
-    assert _seen(chat)["direccion"]["pays"] == ASKED_BEFORE_PERSON
+    assert chat.map_place["asks"] == ASKED_BEFORE_PERSON
+    assert ASKED_BEFORE_PERSON in _notes(chat, "direccion")
     assert chat.preview_said == f"Vas por aquí: «¿Cómo te llamas?». {ASKED_BEFORE_PERSON}"
-    assert "pays" not in _seen(chat)["persona"]  # its own note is about something else
     assert _say(chat, "Efectivo") == ("persona", False)
+
+
+def _notes(state: WhatsAppMenuState, step: str) -> list[str]:
+    """What the card of the step says at its foot."""
+    return [note["text"] for note in _seen(state)[step]["said"]]
+
+
+def _confirmed(state: WhatsAppMenuState, node: str | None) -> None:
+    order = [{"id": "p1", "title": "Arepa", "quantity": 1, "price": "5000"}]
+    context = {"order": order, "order_confirmed": True}
+    thread = {"node_id": node, "context": context, "paused": False, "attempts": 0}
+    state._preview_thread = thread
+
+
+def test_a_card_with_no_room_for_the_note_gets_its_words_while_it_is_asked(
+    chat: WhatsAppMenuState,
+) -> None:
+    if not chat.map_edits:
+        pytest.skip("only `edit` holds the height of the cards")
+    menu = _menu().model_dump(mode="json")
+    menu["nodes"]["resumen"]["confirm_next"] = "persona"
+    chat.leave_map(True)
+    chat._apply(definition_to_form(MenuDefinition.model_validate(menu)), edited=False)
+    chat.open_map(ORIGIN_LIST, False)
+    chat.map_connect("resumen", "confirm_next", "direccion")
+    assert chat.dirty and chat.map_picture["held"]
+    chat.restart_preview()
+    _confirmed(chat, "direccion")
+    assert _say(chat, "Ana") == ("direccion", True)
+    assert _notes(chat, "direccion") == []  # connecting moves no card
+    assert chat.map_place["asks"] == ASKED_BEFORE_PERSON
+
+
+def test_a_confirmed_order_is_asked_from_a_step_that_has_no_note(chat: WhatsAppMenuState) -> None:
+    """Asked how to pay, the customer writes a keyword and then wants a person: the order is still
+    confirmed, and it is asked again from a step out of the way of «Confirmar»."""
+    _confirmed(chat, "direccion")
+    _say(chat, "Ana")
+    assert _say(chat, "hola") == ("inicio", False)
+    assert _say(chat, "asesor") == ("inicio", True)
+    assert _notes(chat, "inicio") == []
+    assert chat.map_place["asks"] == ASKED_BEFORE_PERSON
+
+
+def test_each_answer_scrolls_only_the_box_of_the_chat(chat: WhatsAppMenuState) -> None:
+    chat.set_preview_text("hola")
+    assert chat.preview_key("a") is None
+    assert chat.preview_key("Enter") is SHOW_ANSWER
+    assert chat.preview_choose("button_reply", "o_horario", "Horario") is SHOW_ANSWER
+    assert chat.preview_send() is None  # nothing was written
+    chat.restart_preview()
+    assert chat.preview_open_chat() is SHOW_ANSWER
+    script = str(SHOW_ANSWER)
+    assert "prefers-reduced-motion" in script
+    assert "focus" not in script and "scrollIntoView" not in script
 
 
 def test_a_changed_menu_has_no_place_until_it_is_undone(chat: WhatsAppMenuState) -> None:
     _say(chat, "hola")
     turn = chat.map_place["turn"]
     _edit(chat)
-    assert chat.preview_stale and chat.map_place == {} and chat.preview_said == ""
+    assert chat.preview_stale and chat.preview_said == ""
+    # Only the turn, so that the browser knows, after undoing, that it is no new answer.
+    assert chat.map_place == {"turn": turn} and not chat.has_map_place
     assert PREVIEW_STALE == "Cambiaste el menú. Reinicia para probar los cambios."
     assert _say(chat, "horario") == ("", False)  # the old menu goes on; nothing is pointed at
     assert chat.preview_said == ""
@@ -165,7 +216,7 @@ def test_a_change_of_the_ai_is_a_change(
     assert state.has_map_place
     turn, ai.answer = state.map_place["turn"], _answer(*TEXT)
     _ask(state)
-    assert state.preview_stale and state.map_place == {}
+    assert state.preview_stale and not state.has_map_place
     state.undo_ask()
     assert state.map_place["turn"] == turn  # not told again
 
