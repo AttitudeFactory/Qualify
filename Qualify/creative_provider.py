@@ -2465,10 +2465,26 @@ def _waiting_clip_final(
     return video
 
 
+def _unplayed_parts(tenant_id: UUID, clip_id: UUID, brief_id: UUID | None = None) -> Any:
+    """m-25389196: the AI parts the Clip keeps but no longer plays (taken out in «Editar
+    video»), by the server's one rule; none where the repository cannot tell."""
+    repo = _plain_repository()
+    unplayed = getattr(repo, "unplayed_parts", None)
+    if not callable(unplayed):
+        return frozenset()
+    if brief_id is None:
+        clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
+        if clip is None:
+            return frozenset()
+        brief_id = clip.brief_id
+    return unplayed(tenant_id=tenant_id, clip_id=clip_id, brief_id=brief_id, version_id=None)
+
+
 def _clip_children(tenant_id: UUID, clip_id: UUID, media: Sequence[Any]) -> list[UUID]:
-    """The AI parts a Clip keeps, and the character scenes its video (`media`) plays."""
+    """The AI parts a Clip plays, and the character scenes its video (`media`) plays."""
     rows = _plain_parts().parts_of(tenant_id=tenant_id, clip_id=clip_id)
-    children = [row.id for row in rows if not row.removed]
+    out = _unplayed_parts(tenant_id, clip_id) if rows else frozenset()
+    children = [row.id for row in rows if not row.removed and row.id not in out]
     for item in media:
         local = (item.params or {}).get("local")
         if isinstance(local, Mapping):
@@ -3666,6 +3682,11 @@ def clip_made_parts_read(tenant_id: UUID, clip_id: UUID) -> ClipMadeParts | None
     offered = [p for p in view.parts if {"redo", "change_mode"} & set(p.actions)]
     clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
     if not offered or clip is None:
+        return None
+    # m-25389196: a part taken out of the video is made again no more
+    out = _unplayed_parts(tenant_id, clip_id, clip.brief_id)
+    offered = [p for p in offered if p.part_id not in out]
+    if not offered:
         return None
     segments = _video_segments(tenant_id, clip.brief_id)
     videos, places = _ai_part_blocks(
