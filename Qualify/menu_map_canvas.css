@@ -128,6 +128,9 @@
 /* Turned on its side there is no height for the bars: they go beside the map. */
 @media (max-height:500px){
 .qm.is-down{display:grid;grid-template:auto minmax(0,1fr)/auto minmax(0,1fr)}
-.is-down .qm-bar{flex-direction:column;flex-wrap:nowrap;align-items:stretch;align-self:start}
+.is-down .qm-bar{display:grid;grid-template-columns:1fr 1fr;align-self:start}
+.is-down .qm-bar>*{grid-column:1/-1}
+/* «Acercar» and «Alejar» share a row: in four rows the last button goes under the foot. */
+.is-down .qm-body~.qm-bar>:nth-child(-n+2){grid-column:auto}
 .is-down .qm-body{grid-area:1/2/3/3}
 }

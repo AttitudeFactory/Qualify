@@ -753,6 +753,19 @@ function MenuMapView({
       top + (place.h + ROW_H) * zoom <= clientHeight;
     if (!seen) center(place, zoom, duration);
   };
+  // A phone that is turned: the chosen step stays in sight. Only the width says it: the browser's
+  // bars and the keyboard change the height.
+  const turned = useRef(() => {});
+  turned.current = () => down && places.has(current) && reveal(places.get(current), 0);
+  useEffect(() => {
+    let width = 0;
+    const watch = new ResizeObserver(([{ contentRect }]) => {
+      if (width && contentRect.width && contentRect.width !== width) turned.current();
+      width = contentRect.width || width;
+    });
+    watch.observe(frame());
+    return () => watch.disconnect();
+  }, []);
   const onFocus = (event) => {
     const node = event.target.closest(".react-flow__node");
     if (!node) return;

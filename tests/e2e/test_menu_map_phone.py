@@ -87,6 +87,19 @@ def _tap_on(page: Page, what: Locator) -> None:
     _tap(page, box["x"] + min(60, box["width"] / 2), box["y"] + min(30, box["height"] / 2))
 
 
+def _uncovered(page: Page) -> None:
+    """The buttons of the map can be tapped whole: nothing is over them, also on its side."""
+    for name in ("Acercar", "Alejar", "Ver todo el menú", "Listo, ir a publicar"):
+        button = page.get_by_role("button", name=name, exact=True)
+        expect(button).to_be_in_viewport(ratio=1)
+        _big_enough(button)
+        assert button.evaluate(
+            """e => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2;
+              return [r.top + 3, r.bottom - 3].every(
+                y => e.contains(document.elementFromPoint(x, y))); }"""
+        ), name
+
+
 def _big_enough(what: Locator) -> None:
     box = what.bounding_box()
     assert box["width"] >= 43.5 and box["height"] >= 43.5, box
@@ -104,7 +117,8 @@ def _inside(page: Page, what: Locator) -> bool:
 
 def _go_to(page: Page, name: str) -> None:
     page.get_by_role("combobox", name="Ir a un paso").click()
-    page.get_by_role("option", name=name, exact=True).click()
+    # After the name, what the step still needs: «Horario · Falta completar».
+    page.get_by_role("option", name=re.compile(f"^{re.escape(name)}( ·|$)")).click()
     page.wait_for_timeout(700)
 
 
@@ -133,10 +147,7 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     assert page.locator(".q-map-view").bounding_box() == {"x": 0, "y": 0, **PHONE}
     assert page.evaluate("document.querySelector('.q-map-view').scrollWidth") <= 360
     expect(page.get_by_role("navigation")).to_have_count(0)  # hidden: out of the reader's tree
-    for name in ("Acercar", "Alejar", "Ver todo el menú", "Listo, ir a publicar"):
-        button = page.get_by_role("button", name=name, exact=True)
-        expect(button).to_be_in_viewport(ratio=1)
-        _big_enough(button)
+    _uncovered(page)
     _big_enough(page.get_by_role("combobox", name="Ir a un paso"))
 
     # The start is there to be read, in one column, with every line in its place.
@@ -150,8 +161,14 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     lefts = {round(c.bounding_box()["x"]) for c in page.locator(".react-flow__node-step").all()}
     assert len(lefts) == 1, lefts
 
-    # A finger moves the map and chooses nothing; a tap chooses, the background lets go.
+    # It opens on the step chosen in the list, which always has one; the background lets go of it.
+    expect(start).to_have_attribute("aria-current", "true")
+    expect(page.locator(".qm-edit")).to_have_count(1)
+    frame = canvas.bounding_box()
+    _tap(page, frame["x"] + 3, frame["y"] + frame["height"] / 2)
     expect(page.locator(".qm-edit")).to_have_count(0)
+
+    # A finger moves the map and chooses nothing; a tap chooses, the background lets go.
     box, at = start.bounding_box(), page.evaluate(_AT)
     middle = box["x"] + 60, box["y"] + 60
     _touch(page, middle, (middle[0], middle[1] - 50))
@@ -218,6 +235,9 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
             else:
                 expect(horario).to_have_attribute("aria-current", "true")
                 assert _inside(page, horario), (width, height)
+                if width < 1280:
+                    expect(edit).to_be_in_viewport(ratio=1)
+                    _uncovered(page)
     page.go_back()
     expect(_panel(page)).to_have_count(0)
 
