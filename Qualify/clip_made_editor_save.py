@@ -61,6 +61,8 @@ def save_made_clip(
         missing = tuple(clip.blocks[at].id for at in gone.blocks)
         return SaveOutcome(rows_vm.missing_text(rows_vm.media(clip), missing), gone.code, missing)
     except ClipAiPartsRefused as refused:
+        if refused.code == "queue_off":
+            return SaveOutcome(clip_editor_vm.LOCAL_UNAVAILABLE, OTHER)
         code = MOVED if refused.code == MOVED else OTHER
         return SaveOutcome(refused.owner_message, code)
     except RecipeRefused as refused:

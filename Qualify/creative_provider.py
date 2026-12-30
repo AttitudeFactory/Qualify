@@ -2472,12 +2472,16 @@ def _unplayed_parts(tenant_id: UUID, clip_id: UUID, brief_id: UUID | None = None
     unplayed = getattr(repo, "unplayed_parts", None)
     if not callable(unplayed):
         return frozenset()
-    if brief_id is None:
-        clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
-        if clip is None:
-            return frozenset()
-        brief_id = clip.brief_id
-    return unplayed(tenant_id=tenant_id, clip_id=clip_id, brief_id=brief_id, version_id=None)
+    try:
+        if brief_id is None:
+            clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
+            if clip is None:
+                return frozenset()
+            brief_id = clip.brief_id
+        return unplayed(tenant_id=tenant_id, clip_id=clip_id, brief_id=brief_id, version_id=None)
+    except Exception as exc:  # noqa: BLE001 — not knowing, every part counts, as the rule says
+        logger.warning("the clip's unplayed parts were not read (%s)", type(exc).__name__)
+        return frozenset()
 
 
 def _clip_children(tenant_id: UUID, clip_id: UUID, media: Sequence[Any]) -> list[UUID]:
@@ -3331,6 +3335,12 @@ def clip_parts_wait_read(tenant_id: UUID, clip_id: UUID) -> ClipPartsWait | None
     if view is None:
         return None
     clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
+    if clip is not None and not view.waiting:
+        # m-25389196: assembled again after «Editar video», without the parts taken out of it
+        out = _unplayed_parts(tenant_id, clip_id, clip.brief_id)
+        view = dataclasses.replace(view, parts=tuple(p for p in view.parts if p.part_id not in out))
+        if not view.parts:
+            return None
     brief = None if clip is None else repo.get_brief(tenant_id=tenant_id, brief_id=clip.brief_id)
     rows, briefs = (), {}
     # only a failed part or a «Sigue a la anterior» needs what each part is made from
@@ -3682,11 +3692,6 @@ def clip_made_parts_read(tenant_id: UUID, clip_id: UUID) -> ClipMadeParts | None
     offered = [p for p in view.parts if {"redo", "change_mode"} & set(p.actions)]
     clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
     if not offered or clip is None:
-        return None
-    # m-25389196: a part taken out of the video is made again no more
-    out = _unplayed_parts(tenant_id, clip_id, clip.brief_id)
-    offered = [p for p in offered if p.part_id not in out]
-    if not offered:
         return None
     segments = _video_segments(tenant_id, clip.brief_id)
     videos, places = _ai_part_blocks(

@@ -7,11 +7,12 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from qualify_api.creative.clip_ai_part_actions import ClipFilesMissing
+from qualify_api.creative.clip_ai_part_actions import AiPartView, ClipAiPartsView, ClipFilesMissing
 from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused
 from qualify_api.creative.local_cap import LocalDailyCapReached
 from qualify_api.creative.parts import PartChangeRefused
 from qualify_api.creative.service import UnknownDraft
+from qualify_api.creative.video_pipeline.ai_parts import CLIP_AI_PARTS_SWITCH
 from qualify_api.creative.video_pipeline.recipe import RecipeRefused
 from qualify_creative.effects import RecipeProblem
 
@@ -54,6 +55,11 @@ def test_it_saves_the_whole_clip_over_the_version_that_was_read(
         (LocalDailyCapReached(used=10, cap=10), save.OTHER, "Ya usaste los 10 cambios de hoy"),
         (ClipAiPartsRefused("clip_moved", "Cambió."), save.MOVED, "Cambió."),
         (ClipAiPartsRefused("clip_busy", "Espera."), save.OTHER, "Espera."),
+        (
+            ClipAiPartsRefused("queue_off", "Ahora no podemos crear con IA."),
+            save.OTHER,
+            "Por ahora no podemos armar tu video. Tus cambios siguen aquí",
+        ),
         (PartChangeRefused("No se puede."), save.OTHER, "No se puede."),
         (UnknownDraft("x"), save.OTHER, "No pudimos guardar tus cambios."),
         (
@@ -108,3 +114,55 @@ def test_a_part_out_of_the_video_is_not_a_child_of_the_clip(
     assert asked == [
         {"tenant_id": _TENANT, "clip_id": _CLIP, "brief_id": brief, "version_id": None}
     ]
+
+
+def test_not_knowing_what_is_unplayed_leaves_no_part_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(**_k: Any) -> None:
+        raise RuntimeError("sin base")
+
+    repo = SimpleNamespace(unplayed_parts=broken)
+    monkeypatch.setattr(creative_provider, "_plain_repository", lambda: repo)
+    assert creative_provider._unplayed_parts(_TENANT, _CLIP, uuid4()) == frozenset()
+
+
+def _seen(monkeypatch: pytest.MonkeyPatch, status: str, *parts: AiPartView, out: UUID) -> None:
+    """What the provider reads of the Clip, `out` taken out of its video."""
+    clip = SimpleNamespace(brief_id=uuid4(), brand_id=_TENANT, active_version_id=uuid4())
+    brief = SimpleNamespace(media=SimpleNamespace(clip_avatar_plan=None))
+    repo = SimpleNamespace(
+        get_draft=lambda **_k: clip,
+        get_brief=lambda **_k: brief,
+        unplayed_parts=lambda **_k: frozenset({out}),
+    )
+    store = SimpleNamespace(parts_of=lambda **_k: ())
+    view = ClipAiPartsView(_CLIP, status, False, parts)
+    monkeypatch.setenv(CLIP_AI_PARTS_SWITCH, "on")
+    monkeypatch.setattr(creative_provider, "_plain_repository", lambda: repo)
+    monkeypatch.setattr(creative_provider, "_plain_parts", lambda: store)
+    monkeypatch.setattr(creative_provider, "clip_ai_part_reader", lambda *_a: view)
+    monkeypatch.setattr(creative_provider, "_video_segments", lambda *_a: [])
+    monkeypatch.setattr(creative_provider, "_ai_part_blocks", lambda *_a: ({}, {}))
+    monkeypatch.setattr(creative_provider, "_previews_left", lambda *_a: None)
+    monkeypatch.setattr(creative_provider, "recovering_previews", lambda *_a: frozenset())
+    monkeypatch.setattr(creative_provider, "draft_queued", lambda *_a: False)
+
+
+def test_the_wait_does_not_list_a_part_taken_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    kept, out = uuid4(), uuid4()
+    one, two = (AiPartView(i, n, "reference", "ready") for n, i in enumerate((kept, out), 1))
+    _seen(monkeypatch, "drafting", one, two, out=out)
+    read = creative_provider.clip_parts_wait_read(_TENANT, _CLIP)
+    assert read is not None and [p.part_id for p in read.parts] == [str(kept)]
+
+    _seen(monkeypatch, "drafting", two, out=out)
+    assert creative_provider.clip_parts_wait_read(_TENANT, _CLIP) is None
+
+
+def test_a_part_taken_out_is_not_offered_to_make_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The server gives it no actions (`parts_view`): nothing else to leave out here."""
+    kept, out = uuid4(), uuid4()
+    one = AiPartView(kept, 1, "reference", "ready", actions=("redo",))
+    two = AiPartView(out, 2, "reference", "ready")
+    _seen(monkeypatch, "generated", one, two, out=out)
+    read = creative_provider.clip_made_parts_read(_TENANT, _CLIP)
+    assert read is not None and [p.part_id for p in read.parts] == [str(kept)]
