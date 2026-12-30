@@ -27,6 +27,7 @@ from qualify_api.creative.draft_mode import (
     final_retryable,
     preview_expired,
 )
+from qualify_api.creative.pieces import unplayed_parts_sql
 from qualify_api.creative.versions import visible_version
 
 MAX_FINAL_ATTEMPTS = 3
@@ -323,10 +324,17 @@ def unfixable_videos(
     return closed, settle
 
 
+def _unplayed(session: Session, clip_id: UUID) -> set[UUID]:
+    """The Clip's AI parts it does not play now (`pieces.unplayed_parts_sql`)."""
+    sql = unplayed_parts_sql("uc.parent_draft_id = :clip")
+    return set(session.scalars(text(sql), {"clip": clip_id}))
+
+
 def _set_dead(session: Session, draft: orm.ContentDraft, *, moment: datetime) -> bool:
     """Whether what `draft`'s final belongs to — its own videos, or every part of its
     Clip — has one that will never be made: then nothing more of it is asked of the vendor
-    (m-25406905). Reads only."""
+    (m-25406905). A sibling part the Clip no longer plays does not count (m-25389196).
+    Reads only."""
     from qualify_api.creative.clip_final import child_final_state
     from qualify_api.creative.final_orders import coming_blocks, shown_blocks
 
@@ -344,6 +352,8 @@ def _set_dead(session: Session, draft: orm.ContentDraft, *, moment: datetime) ->
                     )
                 )
             )
+            out = _unplayed(session, clip.id) - {draft.id}
+            pieces = [piece for piece in pieces if piece.id not in out]
     for piece in pieces:
         reader = shown_blocks if piece.parent_draft_id is None else coming_blocks
         shown = reader(session, piece.id)
@@ -422,6 +432,12 @@ def retry_final_asset(
         asks = plan.action in ("resume", "new", "initial")
         if automatic and asks and _set_dead(session, draft, moment=moment):
             return "blocked"
+        # m-25389196: a part taken out of the Clip is not asked for again on its own (a
+        # task already sent is still finished: `resume`)
+        parent = draft.parent_draft_id
+        if automatic and plan.action in ("new", "initial") and parent is not None:
+            if draft.id in _unplayed(session, parent):
+                return "blocked"
         if plan.action == "exhausted":
             block.update(error=FINAL_FAILED_TEXT, final_retry_exhausted=True)
             asset.params = {**dict(asset.params or {}), "draft": block}
