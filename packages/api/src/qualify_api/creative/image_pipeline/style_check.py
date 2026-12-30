@@ -60,7 +60,7 @@ import unicodedata
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from itertools import dropwhile, groupby, pairwise, takewhile, zip_longest
+from itertools import accumulate, dropwhile, groupby, pairwise, takewhile, zip_longest
 from typing import Any, NamedTuple
 
 from qualify_creative.layer_spec.text_rules import (
@@ -368,6 +368,45 @@ _OTHER_PLACE = re.compile(
     r"sur|norte|nte|este|oeste|oriente|occidente|bis|(?:sur|nor|sud)(?:este|oeste|oriente|occidente)"
 )
 _NUMBER_SIGNS = frozenset({"nro", "num", "numero"})
+#: Address abbreviations. Their period ends a sentence like any other; only an address of the
+#: owner's is also read across it, where what follows makes it an abbreviation (`_evidence`).
+#: `_ABBREVIATION` and `_DOOR_SIGN` end on that period and read a normalised text.
+_STREET = r"calle|carrera|avenida|diagonal|transversal|bulevar"
+_STREET_ONLY = r"cra|crra|cr|kr|kra|cll|clle"
+_STREET_UNIT = r"cl|dg|diag"  # also a unit or a word: «33 cl.», «diag. 2 revisiones»
+_STREET_SHORT = rf"{_STREET_ONLY}|{_STREET_UNIT}"
+_AVENUE_SHORT = r"av|avda|bv|bvar|blvd"
+_TV_SHORT = r"tv|transv"  # also television
+_ANY_STREET = rf"(?:{_STREET}|{_STREET_SHORT}|{_AVENUE_SHORT})(?![a-z])"
+#: After a street number: its letter or side, a number sign, where the clause stops.
+_QUALIFIERS = rf"(?: ?(?:(?:{_OTHER_PLACE.pattern})(?![a-z])|[a-z](?![a-z])))*?"
+_SIGNED = r"(?:#|n ?°|(?:no|nro|num)(?![a-z])(?: ?\.)?) ?\d"
+_STOP = r" ?(?:$|[,;!?·|•]|\.(?!\d))"
+#: A door number: «7-20», or «7» where the clause stops.
+_DOOR = rf"\d+(?: ?[a-z](?![a-z]))?(?: ?- ?\d|{_STOP})"
+_ABBREVIATION = re.compile(
+    rf"(?<![a-z\d])(?:"
+    # not after a number: «33 cl.»
+    rf"(?<!\d )(?:{_STREET_ONLY})\.(?= ?\d)"
+    rf"|(?<!\d )(?:{_STREET_UNIT})\.(?= ?\d+{_QUALIFIERS}"
+    rf"(?: ?{_SIGNED}| ?(?:con|y) {_ANY_STREET}| ?- ?\d|{_STOP}))"
+    # a number at once or at most three words later: «Av. 18 de Julio», «Av. Italia 2020»
+    rf"|(?:{_AVENUE_SHORT})\.(?= ?(?:[a-z]+(?![a-z]) ?){{0,3}}\d)"
+    rf"|nro\.(?= ?\d)"
+    rf"|num\.(?= ?{_DOOR})"
+    # only before a street number: «Tv. 45 # 3-20»
+    rf"|(?:{_TV_SHORT})\.(?= ?\d+{_QUALIFIERS} ?(?:con {_ANY_STREET}|{_SIGNED})))"
+)
+#: A street word at most three words or numbers before a «no»: «Calle 10 No.».
+_BEFORE_NO = (
+    rf"(?<![a-z\d])(?:{_STREET}|{_STREET_SHORT}|{_AVENUE_SHORT}|{_TV_SHORT})(?![a-z])(?: ?\.)?"
+    rf"(?: ?(?:\d+(?!\d)|[a-z]+(?![a-z]))){{0,3}}? ?(?<![a-z\d])"
+)
+#: «No.» of a door number («7-20», or «7» where the clause stops), and the same in `tokens` with
+#: spaces, its period or not: there it is no denial (`_door_nos`).
+_DOOR_SIGN = re.compile(rf"{_BEFORE_NO}no\.(?= ?{_DOOR})")
+_DOOR_NO = re.compile(rf"{_BEFORE_NO}no(?=(?: ?\.)? ?{_DOOR})")
+_STREET_WORD = re.compile(rf"{_STREET}|{_STREET_SHORT}|{_AVENUE_SHORT}|{_TV_SHORT}")
 #: Number words besides those of `count_and_unit`: «ciento dos», «doscientas», «media docena».
 _MORE_NUMBERS = frozenset(
     "uno cientos ciento doscientas trescientas cuatrocientos cuatrocientas quinientas seiscientos "
@@ -426,11 +465,43 @@ def _one(text: str) -> str:
     return re.sub(r"\buna?(?= (?:ano|mes|semana|dia|hora)\b)", "1", normalise(text))
 
 
+def _normal(text: str) -> str:
+    return _HALF_DAY.sub(r"\1m", _one(text))
+
+
+def _stated(parts: Iterable[str]) -> list[list[str]]:
+    """The tokens of each of `parts` that states something: a question does not."""
+    parts = [p.strip() for p in parts]
+    return [w for p in parts if not p.endswith("?") and (w := tokens(p.rstrip(".;!·|•")))]
+
+
 def _clauses(text: str) -> list[list[str]]:
     """The tokens of each sentence. A question states nothing."""
-    text = _HALF_DAY.sub(r"\1m", _one(text))
-    parts = [p.strip() for p in _AFTER_CLAUSE.split(text)]
-    return [w for p in parts if not p.endswith("?") and (w := tokens(p.rstrip(".;!·|•")))]
+    return _stated(_AFTER_CLAUSE.split(_normal(text)))
+
+
+def _joined_clauses(text: str) -> list[list[str]]:
+    """`_clauses`, but the period of an address abbreviation ends nothing."""
+    text = _normal(text)
+    found = (m for which in (_ABBREVIATION, _DOOR_SIGN) for m in which.finditer(text))
+    kept = {m.end() - 1 for m in found}
+    cuts = [m.start() for m in _AFTER_CLAUSE.finditer(text) if m.start() - 1 not in kept]
+    return _stated(text[a:b] for a, b in pairwise([0, *cuts, len(text)]))
+
+
+def _says_an_address(words: Sequence[str]) -> bool:
+    """Whether `words` have a street word with a number at most four tokens after it."""
+    return any(
+        _STREET_WORD.fullmatch(word) and any(w[:1].isdigit() for w in words[i + 1 : i + 5])
+        for i, word in enumerate(words)
+    )
+
+
+def _door_nos(words: Sequence[str]) -> set[int]:
+    """Where `words` have the «no» of a door number."""
+    found = {m.end() - 2 for m in _DOOR_NO.finditer(" ".join(words))}
+    starts = accumulate((len(w) + 1 for w in words), initial=0)
+    return {i for i, (_, start) in enumerate(zip(words, starts)) if start in found}
 
 
 def _at(words: Sequence[str], phrase: Sequence[str]) -> int:
@@ -451,6 +522,14 @@ def _denials(words: Sequence[str], first: int, last: int) -> int:
             continue  # «sin azúcar ni gluten» is one denial
         count, open_ = count + 1, True
     return count
+
+
+def _denials_beside_doors(words: Sequence[str], first: int, last: int) -> int:
+    """`_denials`, the «no» of a door number left out: «Tv. 45 No. 3-20» denies nothing."""
+    doors = _door_nos(words)
+    kept = [w for i, w in enumerate(words) if i not in doors]
+    first, last = first - sum(i < first for i in doors), last - sum(i <= last for i in doors)
+    return _denials(kept, first, last)
 
 
 def _needed(words: Iterable[str]) -> dict[str, str]:
@@ -485,7 +564,8 @@ def _implied(key: str, value: str) -> set[str]:
 class _Said:
     """A clause of the owner's: its words, what its field implies, the clauses after it that limit
     it, and the whole datum. `about` is the clause without the product's own price, and `charge` any
-    other amount of money it names: a condition of everything the clause says. `key`: its field."""
+    other amount of money it names: a condition of everything the clause says. `key`: its field.
+    `joined`: an address read across the periods of its abbreviations."""
 
     key: str
     words: list[str]
@@ -494,10 +574,12 @@ class _Said:
     datum: str
     about: list[str]
     charge: list[str]
+    joined: bool = False
 
 
-def _evidence(data: Mapping[str, Any]) -> list[_Said]:
-    """Everything the owner states."""
+def _evidence(data: Mapping[str, Any], *, joined: bool = False) -> list[_Said]:
+    """Everything the owner states. With `joined`, also each address as `_joined_clauses` reads
+    it, where that differs; a line break still ends a clause."""
     out = []
     prices = {p for p in map(_price, _listed(data.get(PRICE))) if p is not None}
     for key, value in data.items():
@@ -508,11 +590,26 @@ def _evidence(data: Mapping[str, Any]) -> list[_Said]:
             if talks_to_the_reader(said):
                 continue
             clauses, implied = _clauses(said), _implied(key, said)
-            for i, words in enumerate(clauses):
-                after = takewhile(lambda c: _limits_before(c, prices), clauses[i + 1 :])
-                limits = [w for c in after for w in c]
-                own = _own_price(words, prices)
-                out.append(_Said(key, words, implied, limits, str(text), *own))
+            out += _said_in(key, str(text), clauses, implied, prices)
+            if joined and key in _ADDRESS_KEYS:
+                whole = _joined_clauses(str(text).replace("\n", " | "))
+                out += [
+                    replace(found, joined=True)
+                    for found in _said_in(key, str(text), whole, implied, prices)
+                    if found.words not in clauses
+                ]
+    return out
+
+
+def _said_in(
+    key: str, datum: str, clauses: list[list[str]], implied: set[str], prices: set[Decimal]
+) -> list[_Said]:
+    """Each of the `clauses` of one datum, with what limits it."""
+    out = []
+    for i, words in enumerate(clauses):
+        after = takewhile(lambda c: _limits_before(c, prices), clauses[i + 1 :])
+        limits = [w for c in after for w in c]
+        out.append(_Said(key, words, implied, limits, datum, *_own_price(words, prices)))
     return out
 
 
@@ -614,7 +711,12 @@ def _limits_before(clause: Sequence[str], prices: set[Decimal]) -> bool:
     return bool(charge) and _CHARGE.issuperset(about[:at])
 
 
-def _proves(clause: Sequence[str], implied: set[str], claim: _Claim) -> bool:
+def _proves(
+    clause: Sequence[str], implied: set[str], claim: _Claim, *, joined: bool = False
+) -> bool:
+    denials, denied = _denials, claim.denied
+    if joined:
+        denials, denied = _denials_beside_doors, claim.denied_beside_doors
     stems = [_stem(w) for w in clause]
     places = []
     for stem, word in claim.needed.items():
@@ -628,9 +730,9 @@ def _proves(clause: Sequence[str], implied: set[str], claim: _Claim) -> bool:
         elif stem not in implied:
             return False
     if not places:  # only what the field implies: «abierto de noche» of «5 p. m. a 11 p. m.»
-        return bool(implied) and not claim.denied
+        return bool(implied) and not denied
     doubts = _DOUBTS.intersection(clause) - claim.words
-    return not doubts and _denials(clause, min(places), max(places)) == claim.denied
+    return not doubts and denials(clause, min(places), max(places)) == denied
 
 
 class _Run(NamedTuple):
@@ -839,7 +941,9 @@ class _Claim:
         }
         self.words = set(sentence)
         self.needed = _needed([*said, *(w for w in sentence if w in _ABSOLUTE)])
-        self.denied = _denials(sentence, at - start, at - start + len(said) - 1)
+        first, last = at - start, at - start + len(said) - 1
+        self.denied = _denials(sentence, first, last)
+        self.denied_beside_doors = _denials_beside_doors(sentence, first, last)
         self.numbers = _pairs(said)
         #: `_claim_counts`
         self.places = places
@@ -1060,13 +1164,14 @@ def _limit_at(part: Sequence[str], claimed: set[str]) -> int:
 def _support(claim: _Claim, data: Mapping[str, Any], *, after: bool = False) -> Iterator[_Said]:
     """Each clause of the owner that says what `claim` states, `after` with those that limit it."""
     names = names_of(data)
-    for said in _evidence(data):
+    for said in _evidence(data, joined=_says_an_address(claim.said)):
         numbers = {(n, m) for n, m in claim.numbers if m not in said.implied}
         words = [*said.words, *said.limits] if after else said.words
         in_place = said.key not in _ADDRESS_KEYS or _as_saved(claim, words, said.implied, names)
         if said.key not in _IMPLIED and _sense_lost(claim, masked(" ".join(said.words), names)):
             continue
-        if in_place and numbers <= _pairs(words) and _proves(words, said.implied, claim):
+        fits = in_place and numbers <= _pairs(words)
+        if fits and _proves(words, said.implied, claim, joined=said.joined):
             yield said
 
 
