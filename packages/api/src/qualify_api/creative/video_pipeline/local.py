@@ -100,9 +100,8 @@ from qualify_creative.schemas import (
 from qualify_api.creative.clip_avatar import (
     AVATAR_EFFECT_TEXT,
     ai_stretches,
-    avatar_effect_problems,
     block_stretches,
-    block_windows,
+    joined_avatar_effect_problems,
     stretch_problem,
 )
 from qualify_api.creative.contact_sheet import CONTACT_SHEET_PARAMS_KEY, keep_contact_sheet
@@ -1065,11 +1064,8 @@ def produce_local(
     # at a character scene's exit (`character_scene.scene_problems`)
     # m-25119867 (ADR 50 §11, «Textos sí, efectos no»): no smoke, embers or steam layer
     # over an avatar block, whatever path put it there
-    windows = block_windows(
-        [segment.output_seconds for segment in part.segments],
-        [stretch.index for stretch in blocks],
-    )
-    if avatar_effect_problems(part.effects, windows):
+    placed = [stretch.index for stretch in blocks]
+    if joined_avatar_effect_problems(part.effects, part.segments, placed):
         logger.warning("draft %s: an effect over an avatar block, refused", draft_id)
         return MediaOutcome(
             failure=FailureReason.INVALID_PARAMETERS.value, detail=AVATAR_EFFECT_TEXT

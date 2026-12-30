@@ -412,9 +412,18 @@ class ClipApprovedEdit(ClipAiPartActions):
                     orm.ContentDraft.part_index, orm.ContentDraft.id
                 )
             ).all()
+            # m-25389196: a part the Clip no longer plays is one taken out: no 1080p of
+            # it is asked for, and it is not copied as a part
+            out = repo.unplayed_parts(
+                tenant_id=tenant_id,
+                clip_id=clip_id,
+                brief_id=clip.brief_id,
+                version_id=None,
+            )
             parts, retired = [], []
             for child in children:
-                one = piece(child) if child.part_removed_at is None else None
+                kept = child.part_removed_at is None and child.id not in out
+                one = piece(child) if kept else None
                 if one is not None and one.brief.media.part is not None:
                     parts.append(one)
                 else:

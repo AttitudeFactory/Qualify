@@ -20,6 +20,7 @@ travel agency). They read on their phones, between other tasks.
    Conéctala de nuevo en Cuentas conectadas.» Never a stack trace, an HTTP code or an internal id.
 4. **Short:** one idea per sentence; buttons are verbs («Publicar», «Aprobar», «Regenerar»).
 5. **Money and dates** in the tenant's currency and timezone; prices whole or not at all.
+   A price a client reads in a chat goes through `qualify_shared.money.format_price`.
 6. **Never promise what the product does not do** (autonomous replies, TikTok scheduling).
 7. Code, identifiers and comments stay in English — only the strings change language.
 

@@ -584,6 +584,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25026640 | partial | model=sonnet; design=none; escalated=no; «Probar esta parte» screen; tests written, not yet run |
 | 2026-12-28 | programador | qualify-dev-env | m-25419927 | success | model=sonnet; design=none; escalated=no; night pass holds one piece at a time, tests strengthened after review |
 | 2026-12-28 | programador | qualify-context, qualify-dev-env, qualify-copy-es | m-25434911 | success | model=sonnet; design=none; escalated=no; server only: a video by parts no longer waits forever for its join; a test run with an empty path started the whole suite |
+| 2026-12-28 | programador | qualify-dev-env, qualify-copy-es | m-25389196 | partial | model=sonnet; design=none; escalated=no; rearrange ready for a screen; tests written, not run yet |
+| 2026-12-28 | programador | qualify-dev-env | m-25389196 | partial | model=sonnet; design=none; escalated=no; a part taken out by saving is neither charged nor finished; DB tests written, not run |
 | 2026-12-28 | lector | — | m-25435800 | success | model=haiku; design=none; escalated=no; map of every screen handler that reaches a guarded service, with its error path |
 | 2026-12-28 | programador | qualify-reflex | m-25435800 | success | model=sonnet; design=none; escalated=no; login mark in publish, planner and approvals, gate in the approval services, static test |
 | 2026-12-28 | programador | qualify-reflex | m-25435800 | partial | model=sonnet; design=none; escalated=no; login mark in replies, follow-ups, ice breakers and WhatsApp; the reply was decided before the check, seen but left for the lead |
@@ -615,12 +617,19 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-29 | programador | qualify-reflex, qualify-dev-env, qualify-copy-es | m-25419940 review fixes | success | model=sonnet; design=none; escalated=no; the notice is only said while a screen keeps reading, and never while the owner has to act |
 | 2026-12-29 | general-purpose | review-agent | m-25419940 screen, three review rounds | success | model=opus; design=none; escalated=no; first round found six defects, second and third cleared the branch with main merged |
 | 2026-12-28 | ux-designer | qualify-ux, qualify-copy-es | m-25419940 screen, UX review | success | model=opus; design=none; escalated=no; eight suggestions, six applied, the rest pending or in m-25437694 |
+| 2026-12-29 | programador | qualify-dev-env, qualify-context | m-25389196 | partial | model=sonnet; design=none; escalated=no; narrowed the Clip rule read on Inicio and the held avatar seconds, merged main; many failed finals in one business still take seconds |
 | 2026-12-29 | reflex-ui-engineer | qualify-reflex | m-25434919 | success | model=opus; design=open; escalated=no; Tu semana opens in the business's own zone, stored instants unchanged |
 | 2026-12-29 | revisor | review-agent | m-25434919 | success | model=opus; design=none; escalated=no; found a tab open across the deploy could still move a publication by an hour |
 | 2026-12-29 | ux-designer | qualify-ux | m-25434919 | success | model=opus; design=none; escalated=no; a technical zone name, a bare city and a repeated row in the picker |
 | 2026-12-29 | programador | qualify-reflex | m-25434919 review fixes | success | model=sonnet; design=none; escalated=no; five decided fixes, the two stale-tab paths reproduced first |
 | 2026-12-29 | general-purpose | review-agent | m-25434911, review rounds | success | model=opus; design=none; escalated=no; first round blocked on videos older than seven days, later rounds cleared it |
 | 2026-12-29 | ux-designer | qualify-ux, qualify-copy-es | m-25434911, UX review | success | model=opus; design=none; escalated=no; six suggestions, all applied; found the retry button missing on the parts page |
+| 2026-12-30 | programador | qualify-dev-env, qualify-copy-es | m-25389196 review fixes | success | model=sonnet; design=none; escalated=no; a cut or repeated avatar is refused, one R2 client under threads, race and recovery tests; no existing text says the avatar cannot be cut |
 | 2026-12-29 | programador | qualify-reflex, qualify-dev-env | m-25445053 | success | model=sonnet; design=none; escalated=no; Tu semana always says which city its hours belong to |
 | 2026-12-29 | revisor | review-agent | m-25445053 | success | model=opus; design=none; escalated=no; found a toolbar test that also passed on the old code |
 | 2026-12-29 | ux-designer | qualify-ux | m-25445053 | success | model=opus; design=none; escalated=no; two suggestions left pending |
+| 2026-12-30 | programador | qualify-dev-env | m-25389196 recovery and order tests | success | model=sonnet; design=none; escalated=no; the recovery test passed without a claimable job, now mutation-checked; each winner of save vs approve has a fixed order |
+| 2026-12-30 | lector | — | m-25418785 currency inventory | success | model=haiku; design=none; escalated=no; about a dozen formatters and several copied currency tables |
+| 2026-12-30 | programador | qualify-dev-env, qualify-copy-es | m-25418785 | success | model=sonnet; design=none; escalated=no; one currency module for the chats, plus the review fixes |
+| 2026-12-30 | revisor | review-agent | m-25418785 | success | model=opus; design=none; escalated=no; the widened price regex leaked the second of two prices; fixed and re-checked on a million strings |
+| 2026-12-30 | ux-designer | qualify-ux | m-25418785 | success | model=opus; design=none; escalated=no; amount and code split across lines at 360 px; used another session's test app by mistake for 2-3 minutes |

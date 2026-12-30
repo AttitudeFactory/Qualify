@@ -162,7 +162,7 @@ def test_after_the_address_the_customer_is_asked_how_to_pay() -> None:
     assert result.state.node_id == PAYMENT_NODE_ID and not result.state.paused
     question = result.actions[0]
     assert isinstance(question, SendButtons)
-    assert question.body == "¿Cómo quieres pagar? Total: USD 18"
+    assert question.body == "¿Cómo quieres pagar? Total: $18\u00a0USD"
     assert [(b.id, b.title) for b in question.buttons] == [
         ("pay:m1", "Pago móvil"),
         ("pay:m2", "Binance"),
@@ -232,7 +232,7 @@ def test_picking_a_method_sends_one_card_then_hands_over() -> None:
     assert isinstance(card, SendPaymentCard) and card.qr_media_key == QR_KEY
     assert card.caption == (
         "Banco de Venezuela (0102) · V-12345678 · 0414-1234567\n\n"
-        "Total: USD 18\n"
+        "Total: $18\u00a0USD\n"
         "Te confirmamos el monto en bolívares.\n\n"
         "Cuando pagues, envíanos el comprobante o el número de referencia por aquí. Una persona "
         "del equipo lo revisa y te confirma."
@@ -250,13 +250,13 @@ def test_picking_a_method_sends_one_card_then_hands_over() -> None:
 
 def test_the_same_currency_needs_no_confirmation_line() -> None:
     caption = payment_card_caption(BINANCE, total=Decimal("18"), order_currency="USD")
-    assert "Te confirmamos el monto" not in caption and "Total: USD 18" in caption
+    assert "Te confirmamos el monto" not in caption and "Total: $18\u00a0USD" in caption
 
 
 def test_pay_on_delivery_asks_for_no_receipt() -> None:
     caption = payment_card_caption(EFECTIVO, total=Decimal("18"), order_currency="USD")
     assert caption == (
-        "Total: USD 18\n\n"
+        "Total: $18\u00a0USD\n\n"
         "Pagas al recibir tu pedido. Una persona del equipo te confirma en un momento."
     )
 
@@ -268,7 +268,7 @@ def test_a_method_without_qr_is_a_text_card() -> None:
     )
     card = result.actions[0]
     assert isinstance(card, SendPaymentCard) and card.qr_media_key is None
-    assert card.caption.startswith("Pay ID: 123\n\nTotal: USD 18")
+    assert card.caption.startswith("Pay ID: 123\n\nTotal: $18\u00a0USD")
 
 
 def test_a_long_caption_never_passes_1024() -> None:
@@ -776,7 +776,7 @@ def _picker_total_sent(
     currency_now: str = "USD",
     confirmed: bool = False,
 ) -> bool:
-    """Whether the card a person sends prints the order's total (USD 9 × 2)."""
+    """Whether the card a person sends prints the order's total ($9 USD × 2)."""
     pago = _method()
     picker = Picker([pago])
     product_id = uuid4()
@@ -807,7 +807,7 @@ def _picker_total_sent(
     picker.service.send_payment_method(TENANT, picker.chat.thread_id, USER, pago.id)
 
     (sent,) = picker.chat.outbox.rows.values()
-    return "Total: USD 18" in sent.payload["image"]["caption"]
+    return "Total: $18\u00a0USD" in sent.payload["image"]["caption"]
 
 
 @pytest.mark.parametrize(
@@ -1262,7 +1262,7 @@ def test_the_picker_card_of_a_cart_order_carries_its_total_and_ties_the_payment(
     picker.service.send_payment_method(TENANT, picker.chat.thread_id, USER, pago.id)
 
     (row,) = picker.chat.outbox.rows.values()
-    assert "USD 18" in row.payload["image"]["caption"]
+    assert "$18\u00a0USD" in row.payload["image"]["caption"]
     assert state.context[CTX_PAYMENT_RECORD]["order_message_id"] == "wamid.cart"
 
 
@@ -1298,7 +1298,7 @@ def test_the_picker_card_of_a_mixed_currency_cart_prints_one_total_per_currency(
         totals={"COP": Decimal("15000"), "USD": Decimal("9")},
     )
     caption = row.payload["image"]["caption"]
-    assert "Total: COP 15.000 + USD 9" in caption  # never a sum, never converted
+    assert "Total: $15.000\u00a0COP + $9\u00a0USD" in caption  # never a sum, never converted
     assert caption.endswith("te confirma cuánto pagar en bolívares.")
     assert "Te confirmamos" not in caption
 

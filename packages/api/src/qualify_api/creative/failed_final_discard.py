@@ -34,13 +34,17 @@ from sqlalchemy.orm import Session
 from qualify_api.creative import review
 from qualify_api.creative.fsm import DraftTrigger, apply_transition
 from qualify_api.creative.parts import lock_finals
-from qualify_api.creative.pieces import final_failed_piece
+from qualify_api.creative.pieces import final_failed_piece, unplayed_parts_sql
 from qualify_api.creative.service import PostgresContentRepository
 
 logger = logging.getLogger(__name__)
 
 # Nothing names the outer row, so each part runs once however many pieces are asked about
 # (`image_assets` has no index on `draft_id`).
+#: m-25389196: the parts their Clip no longer plays. One with no final ordered (still at
+#: its draft) holds nothing back; a final on its way still does, as any.
+_UNPLAYED = unplayed_parts_sql("uc.parent_draft_id = ANY(CAST(:ids AS uuid[]))")
+
 _CANDIDATES_SQL = f"""
 SELECT d.id, own.failed
 FROM content_drafts d
@@ -58,6 +62,8 @@ WHERE d.id = ANY(CAST(:ids AS uuid[])) AND {final_failed_piece("d")}
         WHERE (p.id = ANY(CAST(:ids AS uuid[]))
             OR p.parent_draft_id = ANY(CAST(:ids AS uuid[])) AND p.part_removed_at IS NULL)
           AND v.params ? 'draft'
+          AND NOT (COALESCE(v.params->'draft'->>'status', 'draft') = 'draft'
+              AND p.id IN ({_UNPLAYED}))
           AND (v.version_id IS NULL OR v.version_id = p.active_version_id)
           AND COALESCE(v.params->'draft'->>'status', 'draft')
               IN ('draft', 'final_scheduled', 'rendering'))

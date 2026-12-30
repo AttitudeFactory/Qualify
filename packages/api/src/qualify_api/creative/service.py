@@ -187,7 +187,7 @@ from qualify_api.creative.media import (
     ai_generated_media,
     gallery_slide_is_paid,
 )
-from qualify_api.creative.pieces import orm_top_level_piece
+from qualify_api.creative.pieces import orm_top_level_piece, unplayed_parts_sql
 from qualify_api.creative.pipeline import (
     current_preparation,
     frozen_inputs,
@@ -947,6 +947,14 @@ class ContentRepository(Protocol):
         """Only the videos of the draft made as a Seedance draft (`params ? 'draft'`,
         m-24820142), in order — what approving and finishing read, without every
         other media row."""
+        ...
+
+    def unplayed_parts(
+        self, *, tenant_id: UUID, clip_id: UUID, brief_id: UUID, version_id: UUID | None
+    ) -> frozenset[UUID]:
+        """m-25389196: the Clip's AI parts it does not play (`pieces.unplayed_parts_sql`),
+        with `brief_id` as its recipe and the video of `version_id` (None: the active one).
+        Optional, read through `getattr`: without it no part is left out."""
         ...
 
     def failed_attempt(
@@ -2291,6 +2299,20 @@ class PostgresContentRepository:
                 .order_by(*_MEDIA_ORDER)
             )
             return tuple(_image_record(row) for row in rows)
+
+    def unplayed_parts(
+        self, *, tenant_id: UUID, clip_id: UUID, brief_id: UUID, version_id: UUID | None
+    ) -> frozenset[UUID]:
+        sql = unplayed_parts_sql(
+            "uc.parent_draft_id = :clip",
+            brief="CAST(:brief AS uuid)",
+            version="COALESCE(CAST(:version AS uuid), up.active_version_id)",
+        )
+        with tenant_session(tenant_id) as session:
+            rows = session.scalars(
+                text(sql), {"clip": clip_id, "brief": brief_id, "version": version_id}
+            )
+            return frozenset(rows)
 
     def get_variant(self, *, tenant_id: UUID, variant_id: UUID) -> VariantRecord | None:
         with tenant_session(tenant_id) as session:
@@ -6710,12 +6732,18 @@ class ContentService:
 
     # -- a Clip with AI children, approved on ONE path (m-25129408, ADR 50 §13.4) -------
 
-    def _clip_ai_children(self, tenant_id: UUID, record: DraftRecord) -> tuple[Any, ...]:
-        """The AI children of a top-level Clip — its «parte con IA» children and its
-        character scenes (`clip_final.ClipChild`), by slot; () for anything else, for a
-        Clip without them, and without the children its owner removed. An avatar block is
-        not one (its seconds go with `_charge_clip_blocks`). Fails closed: a Clip that
-        may have AI children on a repository that cannot list them raises."""
+    def _clip_ai_children(
+        self, tenant_id: UUID, record: DraftRecord, version_id: UUID | None = None
+    ) -> tuple[Any, ...]:
+        """The AI children the Clip plays — THE list that approving, what approving
+        charges, the finals, their assembly and «Intentar de nuevo» all read: the «parte
+        con IA» children and character scenes (`clip_final.ClipChild`) of a top-level
+        Clip, by slot; () for anything else, for a Clip without them, and without the
+        children its owner removed, by «Quitar parte» or by leaving its video out of the
+        Clip (`_without_unplayed_parts`). `version_id`: as the Clip would be using that
+        saved version (`record` carries its brief). An avatar block is not one (its
+        seconds go with `_charge_clip_blocks`). Fails closed: a Clip that may have AI
+        children on a repository that cannot list them raises."""
         if record.parent_draft_id is not None:
             return ()
         kind_of = getattr(self._repo, "brief_kind", None)
@@ -6749,7 +6777,28 @@ class ContentService:
             what = child_kind(child_brief)
             if what is not None and child_brief is not None:
                 found.append(ClipChild(child, what, child_brief))
-        return tuple(found)
+        return self._without_unplayed_parts(tenant_id, record, tuple(found), version_id)
+
+    def _without_unplayed_parts(
+        self,
+        tenant_id: UUID,
+        record: DraftRecord,
+        children: tuple[Any, ...],
+        version_id: UUID | None,
+    ) -> tuple[Any, ...]:
+        """m-25389196: `children` without the AI parts the Clip does not play
+        (`pieces.unplayed_parts_sql`, the one rule). Character scenes always stay, and in
+        doubt a part stays: `_clip_plays_children` then refuses as before."""
+        unplayed = getattr(self._repo, "unplayed_parts", None)
+        if not callable(unplayed) or not any(c.kind == "ai_part" for c in children):
+            return children
+        out = unplayed(
+            tenant_id=tenant_id,
+            clip_id=record.id,
+            brief_id=record.brief_id,
+            version_id=version_id,
+        )
+        return tuple(c for c in children if c.kind != "ai_part" or c.record.id not in out)
 
     def _clip_video(self, tenant_id: UUID, record: DraftRecord) -> ImageRecord | None:
         """The Clip's assembled video (its active version's)."""
@@ -7540,17 +7589,19 @@ class ContentService:
             from qualify_api.creative.versions import version_row
 
             with tenant_session(tenant_id) as session:
-                version_row(session, draft_id, version_id)
-            # using it is a new revision waiting for approval (`versions.restore`)
+                saved_brief = version_row(session, draft_id, version_id).brief_id
+            # using it is a new revision waiting for approval (`versions.restore`), with
+            # the brief that version was made from
             record = replace(
                 record,
+                brief_id=saved_brief or record.brief_id,
                 active_version_id=version_id,
                 status=GENERATED,
                 revision=record.revision + 1,
             )
         elif record.status != GENERATED:
             return None
-        children = self._clip_ai_children(tenant_id, record)
+        children = self._clip_ai_children(tenant_id, record, version_id)
         if self._clip_is_dead(tenant_id, children):
             return None  # m-25406905: approving charges nothing
         videos, seconds = self._videos_of(tenant_id, record)

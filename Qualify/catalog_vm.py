@@ -16,6 +16,8 @@ from typing import Protocol
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
+from qualify_shared import money
+
 from .nav_url import WHATSAPP_CHATS_HREF
 
 #: What the upload zone accepts: photos of any type the normalizer reads, and the two
@@ -39,18 +41,11 @@ CURRENCY_OPTIONS: tuple[str, ...] = (NO_CURRENCY, *CURRENCY_CODES)
 
 #: m-24842974: a currency reads by its name, the code only in brackets. The four of the
 #: markets Qualify serves come first; the rest wait under «Otra moneda».
-MAIN_CURRENCIES: tuple[tuple[str, str], ...] = (
-    ("COP", "Pesos colombianos (COP)"),
-    ("VES", "Bolívares (VES)"),
-    ("USD", "Dólares (USD)"),
-    ("UYU", "Pesos uruguayos (UYU)"),
+MAIN_CURRENCIES: tuple[tuple[str, str], ...] = tuple(
+    (code, money.currency_name(code)) for code in ("COP", "VES", "USD", "UYU")
 )
-OTHER_CURRENCIES: tuple[tuple[str, str], ...] = (
-    ("EUR", "Euros (EUR)"),
-    ("CLP", "Pesos chilenos (CLP)"),
-    ("ARS", "Pesos argentinos (ARS)"),
-    ("MXN", "Pesos mexicanos (MXN)"),
-    ("PEN", "Soles (PEN)"),
+OTHER_CURRENCIES: tuple[tuple[str, str], ...] = tuple(
+    (code, money.currency_name(code)) for code in ("EUR", "CLP", "ARS", "MXN", "PEN")
 )
 OTHER_CURRENCY_GROUP = "Otra moneda"
 _CURRENCY_NAMES: dict[str, str] = dict(MAIN_CURRENCIES + OTHER_CURRENCIES)

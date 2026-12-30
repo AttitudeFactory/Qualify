@@ -363,7 +363,8 @@ def test_order_ready_text_has_no_total_for_an_unpriced_flow_order() -> None:
     )
     assert priced.has_prices
     assert order_ready_text(priced) == (
-        "¡Tu pedido está listo!\n\n2 x Arepa — USD 10\n\nTotal: USD 10\nGracias por tu pedido."
+        "¡Tu pedido está listo!\n\n2 x Arepa — $10\u00a0USD\n\n"
+        "Total: $10\u00a0USD\nGracias por tu pedido."
     )
 
 
