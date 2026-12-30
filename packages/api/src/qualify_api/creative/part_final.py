@@ -45,6 +45,7 @@ import json
 import logging
 import os
 import tempfile
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -145,6 +146,9 @@ PART_EXPIRED_TEXT = (
 #: How many times a final join's child may die (killed, OOM, timed out) before the join
 #: row fails — the owner's «Reintentar» starts the count again.
 CHILD_LOSSES_MAX = 3
+#: m-25434896: a part's file is lost for good only when the store says it is not there
+#: twice, this far apart (the join's own retries): one answer is not proof.
+RAW_GONE_AFTER_S = 300.0
 
 # what `approval_problem` answers
 NOT_READY = "not_ready"
@@ -239,6 +243,8 @@ class PartFinalStore(Protocol):
         parts_changed: bool = False,
         parts_gone: bool = False,
     ) -> bool: ...
+
+    def mark_raw_missing(self, *, tenant_id: UUID, parent_id: UUID, at: float) -> None: ...
 
 
 # ---------------------------------------------------------------------------
@@ -642,12 +648,18 @@ def _keep_lease() -> None:
         raise CheckpointError("preparation lease lost between the parts of a final join")
 
 
+def _surely_missing(store: Any, tenant_id: UUID, key: str) -> bool:
+    """The store's own `surely_missing`; a store without it never says so."""
+    ask = getattr(store, "surely_missing", None)
+    return bool(ask(tenant_id, key)) if callable(ask) else False
+
+
 def _fetch_raw(store: Any, tenant_id: UUID, part: PartPreview, path: Path) -> None:
     try:
         _fetch(store, tenant_id, str(raw_key(part)), path)
     except Exception as exc:
-        if not _missing(exc):
-            raise  # transport / IO: the next pass retries
+        if not _missing(exc) or not _surely_missing(store, tenant_id, str(raw_key(part))):
+            raise  # transport / IO, or nobody can tell: the next pass retries
         raise PartsGone(f"part {part.part_index}: its raw final {raw_key(part)} is gone") from exc
 
 
@@ -945,6 +957,11 @@ def join_final(
                         transitioner=transitioner,
                     )
             except PartsGone as gone:
+                since = block.get("raw_missing_since")
+                if not isinstance(since, int | float) or time.time() - since < RAW_GONE_AFTER_S:
+                    logger.warning("parent %s: %s; asked again later", parent_id, gone)
+                    joins.mark_raw_missing(tenant_id=tenant_id, parent_id=parent_id, at=time.time())
+                    raise
                 logger.error("parent %s: %s", parent_id, gone)
                 # m-25434896: no retry can bring it: the video is closed (`unfinishable`)
                 return failed(JOIN_FINAL_FAILED_TEXT, gone=True)
@@ -991,7 +1008,7 @@ def join_final(
         **({"spans_from": "approved_preview"} if from_approved else {}),
         "cost_usd": "0",
     }
-    for stale in ("join_parts_changed", "join_parts_gone", "join_reopens"):
+    for stale in ("join_parts_changed", "join_parts_gone", "raw_missing_since", "join_reopens"):
         block.pop(stale, None)
     write = MediaWrite(
         position=0,
@@ -1161,6 +1178,28 @@ def child_lost(*, tenant_id: UUID, parent_id: UUID) -> int:
             },
         ).scalar()
     return int(count or 0)
+
+
+def mark_raw_missing(*, tenant_id: UUID, parent_id: UUID, at: float) -> None:
+    """Keep on the parent's join row when a part's file was first not there
+    (`raw_missing_since`), fenced by the lease; a later sighting keeps the first."""
+    with tenant_unit_of_work(tenant_id) as session:
+        run = current_preparation()
+        if run is not None:
+            PipelineStore().fence(session, run)
+        session.execute(
+            text("""
+            UPDATE image_assets a SET params = jsonb_set(a.params, '{draft,raw_missing_since}',
+                    COALESCE(a.params->'draft'->'raw_missing_since',
+                             to_jsonb(CAST(:at AS double precision)))),
+                updated_at = now()
+            FROM content_drafts p
+            WHERE a.draft_id = p.id AND p.id = :p AND p.status = :approved
+              AND a.version_id IS NOT DISTINCT FROM p.active_version_id
+              AND a.params->'draft'->>'finish' = :finish
+        """),
+            {"p": parent_id, "at": at, "approved": APPROVED, "finish": FINISH_JOIN},
+        )
 
 
 def fail_final(

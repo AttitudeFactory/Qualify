@@ -1112,6 +1112,11 @@ class DbPartJoins:
 
         return save_final(tenant_id=tenant_id, parent_id=parent_id, write=write)
 
+    def mark_raw_missing(self, *, tenant_id: UUID, parent_id: UUID, at: float) -> None:
+        from qualify_api.creative.part_final import mark_raw_missing  # noqa: PLC0415
+
+        mark_raw_missing(tenant_id=tenant_id, parent_id=parent_id, at=at)
+
     def child_lost(self, *, tenant_id: UUID, parent_id: UUID) -> int:
         """VE-10b: one more lost join child (`part_final.child_lost`)."""
         from qualify_api.creative.part_final import child_lost  # noqa: PLC0415

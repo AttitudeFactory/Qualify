@@ -1417,6 +1417,20 @@ class R2ReadingMediaStore:
             return True
         return not self._asking_gate().has_object(tenant_id, key)
 
+    def surely_missing(self, tenant_id: UUID, key: str) -> bool:
+        """m-25434896: True only when the store itself answers that nothing is at `key`;
+        raises when it cannot tell. Never asks the purge lookup, which refuses when the
+        database does not answer."""
+        if not owned_by(tenant_id, key):
+            raise ValueError("key belongs to another tenant")
+        if not is_object_store_key(key):
+            try:
+                self._local.read(key)
+            except FileNotFoundError:
+                return True
+            return False
+        return not self._r2().has_object(tenant_id, key)
+
     def keep_file(self, tenant_id: UUID, key: str, path: Path, content_type: str) -> bool:
         """`keep` for a file on disk, streamed (the joined video). Its key names its
         content (`join-<fingerprint>`), so a key already held is a success — the bucket
