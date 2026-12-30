@@ -129,7 +129,7 @@ RECREATE_REFUSED_TEXT = (
 REJOIN_REFUSED_TEXT = (
     "Este video ya no se puede juntar otra vez. Vuelve a Por aprobar y ábrelo de nuevo."
 )
-#: m-25434896 (Deivid's words): approving refused. `PartCannotBeAsked`, then any other
+#: m-25434896 (the founder's approved words): approving refused. `PartCannotBeAsked`, then any other
 PART_CANNOT_BE_ASKED_TEXT = (
     "No pudimos preparar la parte {n} y ya no podemos volver a pedirla. "
     "Cámbiala para aprobar tu video. No te descontamos segundos."
