@@ -754,3 +754,28 @@ def test_the_text_before_one_that_starts_earlier_gives_way() -> None:
     assert _seconds(edit.clip, "text-1") == (2, 4)
     assert _seconds(edit.clip, "text-2") == (4, 5)
     assert edit.clashing_texts == ()
+
+
+def test_a_block_after_one_of_4_7333_seconds_is_not_taken_for_a_text_pulled_back() -> None:
+    clip = vm.load(
+        _brief(
+            (
+                SourceSegment(key=OWN, start_s=0, end_s=5),
+                SourceSegment(key=OWN, start_s=5, end_s=9),
+                SourceSegment(key=OWN, start_s=9, end_s=14),
+                SourceSegment(key=OWN, start_s=0, end_s=7.1, speed=1.5),  # 4.7333… s
+            ),
+            text_layers=(
+                VideoTextLayer(text="uno", start_s=3, end_s=7),
+                VideoTextLayer(text="dos", start_s=10, end_s=12),
+            ),
+        )
+    )
+
+    first = vm.move_block(clip, "block-4", 0).clip
+    edit = vm.move_block(first, "block-3", 2)
+
+    assert _order(edit.clip) == ["block-4", "block-1", "block-3", "block-2"]
+    assert _seconds(edit.clip, "text-1") == (7.733, 11.733)  # whole: he put them together
+    assert _seconds(edit.clip, "text-2") == (10.733, 12.733)
+    assert (edit.shortened_texts, edit.clashing_texts) == ((), ("text-1", "text-2"))
