@@ -384,7 +384,9 @@ def bubble_meta(
 
 
 def day_separator(label: rx.Var[str]) -> rx.Component:
-    """«Hoy» / «Ayer» / «12 oct» on the first message of each day."""
+    """«Hoy» / «Ayer» / «12 oct» on the first message of each day. It stays at the top of
+    the messages while that day is read (`.q-chat-day`), so draw it through
+    `thread_entry`."""
     return rx.cond(
         label != "",
         rx.center(
@@ -392,8 +394,21 @@ def day_separator(label: rx.Var[str]) -> rx.Component:
             width="100%",
             role="separator",
             aria_label=label,
+            class_name="q-chat-day",
         ),
         rx.fragment(),
+    )
+
+
+def thread_entry(*parts: rx.Component, day_label: rx.Var[str], key: rx.Var[str]) -> rx.Component:
+    """One message of the thread: its day separator and the message, as two children of
+    the thread's column (a sticky row leaves with its parent, so never inside the
+    message's box). The key (the message id) goes on the fragment, so only a new message
+    plays the entrance."""
+    return rx.fragment(
+        day_separator(day_label),
+        rx.vstack(*parts, spacing="1", width="100%"),
+        key=key,
     )
 
 

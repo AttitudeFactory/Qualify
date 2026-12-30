@@ -17,6 +17,7 @@ import pytest
 import reflex as rx
 from pydantic import ValidationError
 from qualify_api.whatsapp.menus import MenuNeedsOrderFlow, MenuNotFound, MenuVersionConflict
+from qualify_api.whatsapp.menus.edit import AiSource
 from qualify_api.whatsapp.menus.order_form_upgrade import find_doors
 from qualify_api.whatsapp.menus.schema import BUTTON_TITLE_MAX_LEN, MenuDefinition
 from qualify_api.whatsapp.menus.starter import MenuHasGaps, StarterFacts, build_starter_menu
@@ -895,3 +896,24 @@ async def test_a_version_that_lands_after_ours_does_not_count_as_seen(
     await _save(state)
     assert state.editing_version_id == V2 and state.seen_version == 2
     assert state.banner == vm.SAVED.format(n="2")
+
+
+@pytest.mark.parametrize("author", [None, AiSource("claude-sonnet-5-6", "v1")])
+async def test_the_version_of_the_assistant_keeps_the_author_of_the_menu(
+    monkeypatch: pytest.MonkeyPatch, author: AiSource | None
+) -> None:
+    """m-25434965: the plan starts from the version on screen, whose AI change is still in it."""
+    state = _state(monkeypatch)
+    detail = replace(_detail(_menu(), V1), ai={V1: author} if author else {})
+    state._show_detail(detail, load_form=True)
+    _fake(monkeypatch)
+    write, stored = module.save_version, []
+
+    def save(*args: Any, **told: Any) -> MenuDetail:
+        stored.append(told["ai"])
+        return write(*args, **told)
+
+    monkeypatch.setattr(module, "save_version", save)
+    _to_review(state)
+    await _save(state)
+    assert stored == [author]

@@ -361,6 +361,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .chat_settings_state import ChatSettingsState
     from .clarity_state import ClarityState
     from .clip_made_edit_state import ClipMadeEditState
+    from .clip_made_editor_state import ClipMadeEditorState
     from .clip_parts_wait_state import ClipPartsWaitState
     from .clip_text_ai_state import ClipTextAiState
     from .clip_wait_state import ClipWaitState
@@ -412,6 +413,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .state import DashboardState
     from .story_mark_state import StoryMarkState
     from .tiktok_state import TikTokConnectionsState, TikTokDraftState
+    from .tone_proposal import ToneProposalState
     from .trending_state import TrendingState
     from .upload_preview_state import UploadPreviewState
     from .variations_state import VariationsState
@@ -465,6 +467,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         CreativeState,
         # m-25367033: the AI parts of a made Clip being trimmed on its detail
         ClipMadeEditState,
+        ClipMadeEditorState,  # m-25389196: the made Clip open in «Editar video»
         # m-25026640: a Clip waiting for its AI parts, on its detail
         ClipPartsWaitState,
         # m-25367364: the business's texts and their suggestions
@@ -521,6 +524,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         CanvaState,
         # Tu voz (2026-09-30): the staged recording and the clone
         VoiceLabState,
+        # «Proponer desde mis publicaciones» (m-25446178): fragments of its publications
+        ToneProposalState,
         # the product catalog (2026-10-05): the tenant's products, the open editor and
         # any files still parked for ingest
         CatalogState,
@@ -1217,6 +1222,7 @@ class AuthState(rx.State):
         from .brand_proposal import BrandProposalState
         from .creative_state import CreativeState
         from .creative_wizard_pages import BrandConnectState, BrandWizardState
+        from .tone_proposal import ToneProposalState
         from .voice_lab import VoiceLabState
 
         for state_cls in (
@@ -1231,6 +1237,7 @@ class AuthState(rx.State):
             BrandProposalState,
             BrandDocumentState,
             VoiceLabState,
+            ToneProposalState,
         ):
             substate = await self.get_state(state_cls)
             substate.reset()

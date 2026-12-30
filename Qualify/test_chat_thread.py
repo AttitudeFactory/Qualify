@@ -705,3 +705,28 @@ def test_the_closed_drawer_is_neither_focusable_nor_read() -> None:
     assert "visibility: hidden;" in closed and "visibility 0s linear var(--q-dur)" in closed
     opened = _rule(css, "  .q-sidebar.q-mobile-open {")
     assert "visibility: visible;" in opened and "visibility 0s;" in opened
+
+
+# --- the date stays at the top while scrolling -----------------------------------------------
+
+
+@pytest.mark.parametrize("page", [whatsapp_tab_chats, conversations_page])
+def test_the_day_separator_is_a_child_of_the_threads_column(page) -> None:  # noqa: ANN001
+    """A sticky row stays only while its parent is on screen: the separator is a sibling of
+    the message's box, never inside it. The message id keys the pair, and the box is its
+    last child (the newest one is what plays the entrance)."""
+    entry = page._message(page.S.messages[0])
+    assert entry.tag == "Fragment" and "message_id" in str(entry.key)
+    separator, message = entry.children
+    assert "q-chat-day" in str(separator) and "q-chat-msg" not in str(separator)
+    assert "q-chat-msg" in str(message) and "q-chat-day" not in str(message)
+
+
+def test_the_stuck_date_is_solid_and_lets_taps_through() -> None:
+    css = _rules(_CSS, "/* Day separators between messages")
+    row = _rule(css, ".q-chat-scroll .q-chat-day {")
+    for line in ("position: sticky;", "top: 0;", "pointer-events: none;"):
+        assert line in row, line
+    pill = _rule(css, ".q-conv-day {")
+    # a later day covers the earlier one, stuck under it: as wide as any date, and opaque
+    assert "min-width:" in pill and "var(--color-panel-solid)" in pill

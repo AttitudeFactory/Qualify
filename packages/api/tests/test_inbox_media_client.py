@@ -203,3 +203,38 @@ def test_parse_rejects_a_payload_missing_the_timestamp() -> None:
 def test_parse_rejects_a_payload_missing_the_id() -> None:
     with pytest.raises(MediaReadError):
         _parse_media_summary({"timestamp": "2026-08-10T12:00:00+0000"})
+
+
+async def test_solo_captions_are_one_page_without_the_collaborations() -> None:
+    asked: list[httpx.URL] = []
+
+    def entry(n: int, **more: object) -> dict:
+        return {"id": str(n), "timestamp": f"2026-08-1{n}T12:00:00+0000", "caption": f"c{n}"} | more
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url)
+        return _json(
+            {
+                "data": [
+                    entry(1),
+                    entry(3, collaborators={"data": []}),
+                    entry(4, collaborators={"data": [{"id": "9", "invite_status": "Pending"}]}),
+                    entry(5, collaborators="?"),
+                    {"id": "6", "timestamp": "2026-08-16T12:00:00+0000"},
+                ],
+                "paging": {"cursors": {"after": "next-page"}, "next": "https://x"},
+            }
+        )
+
+    captions = await _client(handler).latest_solo_captions(
+        ig_user_id=IG_USER, since=datetime(2026, 8, 1, tzinfo=UTC), limit=36
+    )
+    assert captions == ("c3", "c1")
+    (url,) = asked  # the page says there is another: it is not read
+    assert url.params["limit"] == "36" and "collaborators" in url.params["fields"]
+
+
+async def test_solo_captions_fail_when_meta_refuses() -> None:
+    client = _client(lambda _request: _json({"error": {"code": 100}}, 400))
+    with pytest.raises(MediaReadError):
+        await client.latest_solo_captions(ig_user_id=IG_USER, since=datetime.now(UTC), limit=5)

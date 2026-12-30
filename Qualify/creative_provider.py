@@ -72,6 +72,7 @@ from qualify_api.creative.draft_mode import (
     draft_rendering,
     draft_state,
     draft_summary,
+    says_closed,
     says_lost,
 )
 from qualify_api.creative.final_recovery import FILE_LIVES
@@ -2366,7 +2367,7 @@ def closed_final_video(
         can_retry=False,
         clip_final=True,
         final_expired=True,
-        lost=says_lost(words),
+        no_final=says_lost(words) or says_closed(words),
     )
 
 
@@ -2413,6 +2414,8 @@ def clip_final_video(
     video = None if view is None else clip_final_video_vm(view)
     if video is None:
         return None
+    if says_closed(view.owner_text):  # m-25434896: closed, it will never come
+        video = dataclasses.replace(video, no_final=True)
     try:
         children = _clip_child_params(tenant_id, draft_id)
     except Exception as exc:  # noqa: BLE001 — the server's own state still shows
@@ -2465,10 +2468,30 @@ def _waiting_clip_final(
     return video
 
 
+def _unplayed_parts(tenant_id: UUID, clip_id: UUID, brief_id: UUID | None = None) -> Any:
+    """m-25389196: the AI parts the Clip keeps but no longer plays (taken out in «Editar
+    video»), by the server's one rule; none where the repository cannot tell."""
+    repo = _plain_repository()
+    unplayed = getattr(repo, "unplayed_parts", None)
+    if not callable(unplayed):
+        return frozenset()
+    try:
+        if brief_id is None:
+            clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
+            if clip is None:
+                return frozenset()
+            brief_id = clip.brief_id
+        return unplayed(tenant_id=tenant_id, clip_id=clip_id, brief_id=brief_id, version_id=None)
+    except Exception as exc:  # noqa: BLE001 — not knowing, every part counts, as the rule says
+        logger.warning("the clip's unplayed parts were not read (%s)", type(exc).__name__)
+        return frozenset()
+
+
 def _clip_children(tenant_id: UUID, clip_id: UUID, media: Sequence[Any]) -> list[UUID]:
-    """The AI parts a Clip keeps, and the character scenes its video (`media`) plays."""
+    """The AI parts a Clip plays, and the character scenes its video (`media`) plays."""
     rows = _plain_parts().parts_of(tenant_id=tenant_id, clip_id=clip_id)
-    children = [row.id for row in rows if not row.removed]
+    out = _unplayed_parts(tenant_id, clip_id) if rows else frozenset()
+    children = [row.id for row in rows if not row.removed and row.id not in out]
     for item in media:
         local = (item.params or {}).get("local")
         if isinstance(local, Mapping):
@@ -3315,6 +3338,12 @@ def clip_parts_wait_read(tenant_id: UUID, clip_id: UUID) -> ClipPartsWait | None
     if view is None:
         return None
     clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
+    if clip is not None and not view.waiting:
+        # m-25389196: assembled again after «Editar video», without the parts taken out of it
+        out = _unplayed_parts(tenant_id, clip_id, clip.brief_id)
+        view = dataclasses.replace(view, parts=tuple(p for p in view.parts if p.part_id not in out))
+        if not view.parts:
+            return None
     brief = None if clip is None else repo.get_brief(tenant_id=tenant_id, brief_id=clip.brief_id)
     rows, briefs = (), {}
     # only a failed part or a «Sigue a la anterior» needs what each part is made from

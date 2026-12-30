@@ -381,7 +381,7 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     # Opening moves the focus: a key before that is lost.
     expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
     body.fill("")
-    expect(page.get_by_text("Para guardar, completa lo marcado en rojo.").first).to_be_visible()
+    expect(page.get_by_text("Para guardar, completa «Horario».").first).to_be_visible()
     expect(horario).to_contain_text("Revisar")
     _looks_right(page)
     _foot_in_view(page, "with the error line")

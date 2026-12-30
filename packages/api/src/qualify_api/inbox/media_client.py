@@ -105,6 +105,11 @@ MEDIA_FIELDS: Final = (
     "id,timestamp,media_product_type,media_type,caption,permalink,thumbnail_url,media_url"
 )
 
+#: What `latest_solo_captions` reads. `collaborators` is an edge of the media the account
+#: published (`ig-media/collaborators.md`, `instagram_basic` + `pages_read_engagement`), asked
+#: by field expansion so it costs no other call. From the documentation: not yet seen live.
+SOLO_CAPTION_FIELDS: Final = "id,timestamp,caption,collaborators{id}"
+
 
 @dataclass(frozen=True)
 class MediaSummary:
@@ -220,6 +225,11 @@ def _parse_media_list_response(payload: dict[str, Any]) -> tuple[MediaSummary, .
     return tuple(_parse_media_summary(entry) for entry in entries if isinstance(entry, dict))
 
 
+def _signed_alone(entry: dict[str, Any]) -> bool:
+    edge = entry.get("collaborators")
+    return edge is None or (isinstance(edge, dict) and edge.get("data") == [])
+
+
 class HttpMediaClient:
     """Real client over one already-authenticated client — `graph.facebook.com` only,
     same posture as `inbox.client.HttpCommentsClient`."""
@@ -268,6 +278,34 @@ class HttpMediaClient:
             f"/{ig_user_id}/media",
             {"fields": MEDIA_FIELDS, "since": str(int(since.timestamp()))},
         )
+
+    async def latest_solo_captions(
+        self, *, ig_user_id: str, since: datetime, limit: int
+    ) -> tuple[str, ...]:
+        """The texts of the latest publications the account signs ALONE, newest first: one
+        `GET /media`, one page, never a second call (m-25446178). `/media` holds only what
+        the account itself published; one with an invited collaborator, accepted or not, is
+        left out. Meta omits an empty edge, so no `collaborators` is read as "alone", although
+        it lists only the collaborators who enabled tagging; an edge in any other shape is
+        not. Raises `MediaReadError` when Meta refuses the field: never asked without it."""
+        payload = await self._get(
+            f"/{ig_user_id}/media",
+            {
+                "fields": SOLO_CAPTION_FIELDS,
+                "since": str(int(since.timestamp())),
+                "limit": str(limit),
+            },
+        )
+        entries = payload.get("data")
+        if not isinstance(entries, list):
+            raise MediaReadError("media list response carried no data array")
+        solo = [
+            _parse_media_summary(entry)
+            for entry in entries
+            if isinstance(entry, dict) and _signed_alone(entry)
+        ]
+        newest = sorted(solo, key=lambda media: media.timestamp, reverse=True)
+        return tuple(media.caption for media in newest if media.caption)
 
     async def list_recent_stories(self, *, ig_user_id: str) -> tuple[MediaSummary, ...]:
         """[V] `ig-user/stories.md`: `{"data": [{"id": ...}, ...], "paging": {...}}` —

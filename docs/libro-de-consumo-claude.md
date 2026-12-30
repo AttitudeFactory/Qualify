@@ -41,13 +41,14 @@ Un único interceptor, en el único punto por donde pasa toda llamada pagada a C
 | `wa-suggest` | Sugerir texto del menú de WhatsApp |
 | `wa-import` | Leer el menú desde foto, PDF o página |
 | `wa-propose` | Proponer el menú de WhatsApp completo y su formulario. Máximo 5 por negocio y día (`menu_proposals.MAX_PROPOSALS_PER_DAY`): cada propuesta reserva su fila antes de pagar, así que una cancelada o sin respuesta a tiempo también cuenta. No cuenta la que nunca se envió ni la que Claude rechazó sin cobrar (sin conexión, clave, 429 o 5xx): su fila queda en US$0 con `not_billed` |
+| `wa-edit` | Cambiar el menú de WhatsApp con un pedido del dueño (apagado con `QUALIFY_MENU_MAP_AI=off`). Máximo 5 por negocio y día, provisional (`menu_proposals.MAX_EDITS_PER_DAY`), con las mismas reglas que `wa-propose`: también cuentan los pedidos que la IA respondió que no se pueden hacer |
 | `potenciar-contexto` | «Potenciar con IA» en Crear pieza |
 | `angulos` | Proponer ángulos visuales |
 | `alta-prefill` | Prellenado del Kit de marca en un Alta (rubro + etiquetas) |
 | `brand-kit-rubro` | Rubro y etiquetas en el asistente del Kit de marca |
 | `brand-kit-documento` | Leer un brief o documento de marca |
 | `brand-kit-tipografia` | Detectar la tipografía del logo |
-| `brand-kit-tono` | Sugerir el tono a partir de una grabación (retirado) |
+| `brand-kit-tono` | «Proponer desde mis publicaciones» en Voz y tono (m-25446178), 3 al día por negocio, unos US$0,005 cada una (medido el 2026-12-30 con textos inventados: [TONO-PUB-001](modelos-generativos/pruebas.md); esa prueba anotó US$0,2481 y no está en este libro porque no es de ningún negocio); hasta el 2026-12-29, sugerir el tono a partir de una grabación (retirado) |
 | `hashtags-catalogo` | Elegir etiquetas del catálogo |
 | `hashtags-clasificar` | Clasificar etiquetas pendientes del catálogo |
 | `hashtags-pie` | Etiquetas para el texto de una publicación |

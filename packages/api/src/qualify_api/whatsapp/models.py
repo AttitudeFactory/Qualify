@@ -374,7 +374,8 @@ class WhatsAppMenuVersion(Base):
     `definition` and the `ENGINE_VERSION` it was validated against (provenance). `version`
     counts per menu. Only the publication stamp (`published_at`, `published_by_user_id`)
     may change after INSERT — a column-level grant, not a convention — and no role may
-    delete a version: a thread may still sit on it.
+    delete a version: a thread may still sit on it. `ai_model_id` and `ai_prompt_version`
+    (0219, m-25434965) are those of the last AI change it holds, both or neither.
     """
 
     __tablename__ = "whatsapp_menu_versions"
@@ -388,6 +389,12 @@ class WhatsAppMenuVersion(Base):
             name="fk_wa_menu_version_menu_tenant",
         ),
         CheckConstraint("version > 0", name="ck_wa_menu_version_positive"),
+        CheckConstraint(
+            "(ai_model_id IS NULL AND ai_prompt_version IS NULL) "
+            "OR (length(ai_model_id) > 0 AND length(ai_prompt_version) > 0 "
+            "AND ai_model_id IS NOT NULL AND ai_prompt_version IS NOT NULL)",
+            name="ck_wa_menu_version_ai",
+        ),
         Index("ix_wa_menu_version_tenant", "tenant_id"),
     )
 
@@ -403,6 +410,8 @@ class WhatsAppMenuVersion(Base):
     published_by_user_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
+    ai_model_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_prompt_version: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(server_default=sql_now("now()"), nullable=False)
 
 

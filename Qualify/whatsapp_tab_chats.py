@@ -62,12 +62,12 @@ from .chat_thread import (
     back_button,
     bubble_meta,
     close_button,
-    day_separator,
     message_row,
     order_strip,
     phone_menu_rows,
     state_pill,
     thread_body,
+    thread_entry,
     thread_frame,
     thread_header,
     thread_scroll,
@@ -1288,8 +1288,7 @@ def _message(m: MessageVM) -> rx.Component:
     WhatsApp's soft tint, the customer's on the left with the ad it came from above; the
     day separator over the first message of a day. Keyed by message id, so only a new
     bubble plays the entrance."""
-    return rx.vstack(
-        day_separator(m.day_label),
+    return thread_entry(
         message_row(
             outbound=m.is_outbound,
             body=_bubble_body(m),
@@ -1299,8 +1298,7 @@ def _message(m: MessageVM) -> rx.Component:
             # A sent sticker sits without the bubble's fill, as on the customer's phone.
             bare=(m.preview_kind == PREVIEW_STICKER) & (m.preview_src != ""),
         ),
-        spacing="1",
-        width="100%",
+        day_label=m.day_label,
         key=m.message_id,
     )
 

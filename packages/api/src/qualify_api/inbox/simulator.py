@@ -169,6 +169,12 @@ class FixtureMediaClient:
             if media.timestamp >= since and media.media_product_type != "STORY"
         )
 
+    async def latest_solo_captions(
+        self, *, ig_user_id: str, since: datetime, limit: int
+    ) -> tuple[str, ...]:
+        recent = await self.list_recent_media(ig_user_id=ig_user_id, since=since)
+        return tuple(media.caption for media in recent[:limit] if media.caption)
+
     async def list_recent_stories(self, *, ig_user_id: str) -> tuple[MediaSummary, ...]:
         return tuple(m for m in self._fixture.media.values() if m.media_product_type == "STORY")
 

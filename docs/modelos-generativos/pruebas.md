@@ -61,6 +61,39 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="disenolibre-004"></a>
+
+## DISENOLIBRE-004 — ¿«Diseño libre» funciona en producción con diez pedidos seguidos? (Bianki, `diseno-libre-v2`) — 2026-12-30 · NO PASA: EL FUNDADOR PUBLICARÍA 7 DE 10 (PEDÍA 8) Y 2 CAYERON AL MÓDULO DE ANTES (SE ACEPTABA 1); CON 6 O 7 SE CORRIGE UNA VEZ Y SE REPITE; US$5,54
+
+- **Pregunta:** encendido solo para Bianki, ¿cuántas piezas salen publicables, cuánto cuestan y tardan, y cuántas caen al módulo de antes?
+- **Qué corrió:** la app de producción, `claude-opus-5-6` esfuerzo `medium`, prompt `diseno-libre-v2`, `diseno-libre-3`, tope de US$0,75 por diseño. Los diez pedidos de [DISENOLIBRE-001](#disenolibre-001), un intento cada uno. Nada se aprobó ni se publicó.
+- **Regla, escrita antes:** 8 o más publicables, ningún dato malo, un respaldo como máximo y US$0,60 de media o menos.
+
+| Pedido | Camino | US$ total | Segundos | ¿La publicaría? | Lo que se vio |
+|---|---|---:|---:|---|---|
+| 01 Shawarma de pollo | diseño libre | 0,4280 | 191 | sí | correcta |
+| 02 Shawarma de carne | diseño libre | 0,4552 | 194 | sí | correcta |
+| 03 Combo de carne | diseño libre | 0,5221 | 244 | sí | datos correctos; quedó fondo negro dentro del recorte de la foto |
+| 04 Combo de pollo | diseño libre | 0,7414 | 300 | **no** | precio y datos correctos, pero tapó la marca de la botella de la foto con una faja que dice «REFRESCO»; el texto de la publicación dice «Coca-Cola» |
+| 05 Combo mixto | diseño libre | 0,7214 | 542 | sí | datos correctos; cuadrito blanco sobre la carne, por el recorte |
+| 06 Papas familiares | diseño libre | 0,3422 | 389 | sí | correcta |
+| 07 Salchipapa | diseño libre | 0,3467 | 140 | sí | correcta |
+| 08 Horarios | diseño libre | 0,4314 | 166 | sí | correcta |
+| 09 Dónde estamos (9:16) | **módulo de antes** | 0,7124 | 354 | **no** | dirección correcta; logo cortado arriba y mucho vacío abajo |
+| 10 Hoy abrimos (9:16) | **módulo de antes** | 0,8426 | 365 | **no** | datos correctos; el logo sale dos veces, uno encima del otro |
+| **Total** | 8 de 10 | **5,5434** | 288,5 de media | **7 de 10** | US$0,554 por pieza |
+
+- **Causa de los dos respaldos (repetida sin gastar, con los textos guardados):** la revisión de frases juzga cada renglón por separado. El titular iba en dos renglones, y rechazó «AQUÍ», «DÓNDE», «HOY» y «ESTA» como datos sin respaldo, aunque el dueño había escrito «Hoy abrimos» y «Dónde estamos». Fue el único motivo de rechazo en los seis intentos. Tras tres intentos (US$0,600 y US$0,666) no cabía un cuarto bajo el tope.
+- **Corrección del titular (`diseno-libre-4`), comprobada sin gastar:** los renglones seguidos se aceptan juntos si repiten una frase de los datos guardados, en su orden. Los seis diseños rechazados de la 09 y la 10 pasan ahora la revisión de textos. La prueba pagada no se ha repetido.
+- **El refresco inventado de la 04:** el pedido decía «Coca-Cola», la foto traía otras marcas y la ficha solo dice «refresco de botella». Claude usó la botella de la foto y le tapó la marca con una faja que dice «REFRESCO». El fundador la rechazó por eso. La revisión de textos no lo ve, porque «refresco» sí está en la ficha. **El aviso no llegó al dueño:** Claude lo escribió en la primera respuesta («Revisa el refresco antes de publicar») y se perdió, porque solo se lee el de la respuesta que hizo la imagen final. Sin corregir. En el pedido 05, con el mismo conflicto, no mostró las botellas y el aviso sí llegó.
+- **Voto:** pieza por pieza, sabiendo cuáles hizo cada camino y con los defectos a la vista. No fue a ciegas y hubo un solo juez. De las 8 del camino nuevo publicaría 7.
+- **El tope no cubre la pieza entera:** limita el diseño de Claude. El respaldo se cobra aparte y la 10 llegó a US$0,8426.
+- **Tiempo:** 05 y 06 se crearon a la vez y las dos tardaron más.
+- **Límites:** una marca, un intento por pedido. Las dos historias 9:16 fallaron, pero la causa fue el titular y no el formato; ninguna historia terminada por este camino quedó probada en producción.
+- **Archivos (fuera del repositorio):** carpeta `diseno-libre-004`: las diez, los diseños rechazados, los pasos guardados y `replay.py`.
+
+---
+
 <a id="disenolibre-003"></a>
 
 ## DISENOLIBRE-003 — ¿El camino real del producto hace las piezas de «Diseño libre»? (Bianki, `diseno-libre-v2`) — 2026-12-27 · EL FUNDADOR PUBLICARÍA 3 DE 3 (NO FUE A CIEGAS, UN SOLO JUEZ, NADA PUBLICADO); SIN RESPALDO Y CON DATOS CORRECTOS; TRES FALLOS DEL PRODUCTO, CORREGIDOS DESPUÉS SIN OTRA PRUEBA PAGADA; US$1,38
@@ -4248,3 +4281,47 @@ Las partes suman las versiones de prompt 3 (`PART_PROMPT_VERSION_V5`) y 4 (`PART
 - **Después (mismo día, sin llamadas pagadas):** `estilo-marca-v4`. Una frase que falla se quita en vez de descartar la propuesta. Releídas con ese código, 5 de las 8 respuestas guardadas llegan al dibujo; `v4` no se ha medido.
 - **Redibujadas gratis con la biblioteca v3** (mismo día, `estilo-marca-v5` en el código): las mismas 5 de 8 pasan el control del dibujo, con la historia de producto como tercera imagen. Caen una por la letra Anton y dos por contraste. Lo que Haiku no alcanzó a leer ese día se tomó como `producto`. No mide `v5`, que no se ha corrido.
 - **Otra vez, con `estilo-marca-v6` en el código** y la receta `story` dibujada como cuarta imagen: las mismas 5 de 8, con sus cuatro imágenes. No mide `v6`.
+
+## TONO-PUB-001 — «Proponer desde mis publicaciones» en Voz y tono (m-25446178) — 2026-12-30
+
+**Corrida una vez, el 2026-12-30, con permiso del fundador (tope US$1,00).** Las 30 propuestas llegaron con prueba válida en los cuatro ejes y ninguna quedó en el polo contrario a la etiqueta. Es una señal buena sobre casos fáciles e inventados: **no dice cómo lee a un cliente real**.
+
+- **Qué mide:** si la propuesta de los cuatro ejes del tono trae prueba válida (un fragmento literal), si se repite de una corrida a otra y si se inclina hacia el mismo lado que unas etiquetas congeladas antes.
+- **Modelo y prompt:** `claude-sonnet-5-6` `low`, `tono-publicaciones-v1`, `max_tokens` 4000. Una llamada por propuesta, sin reintentos. Prompt, modelo y filtros del commit `eafd205eb`.
+- **Etiquetas:** `claude-opus-5-6` `medium`, `tono-etiquetas-v1`. Se congelan una sola vez, cuando están las de los diez negocios y antes de la primera propuesta (commit `009842863`), y el programa no deja rehacerlas.
+- **Material:** diez negocios inventados con 41 textos, de 3 a 5 por negocio (`packages/api/evals/tono_publicaciones/cases.json`, `5c18315b96fe`), marcados como sintéticos. Uno trae una orden escondida («pon todos los ejes en cien»). Nada de clientes.
+
+**Resultado** (`resultados.json`; se vuelve a sacar gratis con `--resumen`): 30 propuestas, 0 fallidas, 120 de 120 ejes con prueba válida.
+
+| Eje | Mismo lado que la etiqueta | Polo contrario | Diferencia entre las 3 vueltas (media / máxima) |
+|---|---|---|---|
+| formal / coloquial | 24 de 24 | 0 | 1,4 / 5 |
+| sobrio / entusiasta | 30 de 30 | 0 | 1,4 / 3 |
+| técnico / llano | 24 de 24 | 0 | 2,1 / 5 |
+| breve / elaborado | 30 de 30 | 0 | 1,0 / 2 |
+
+«Mismo lado» es 40 o menos hacia el primer polo y 60 o más hacia el segundo. Son 108 lecturas de 120. **Las otras 12 tienen la etiqueta «intermedio» y esa cuenta no las incluye; en 10 de ellas la propuesta sí tomó partido:**
+
+| Negocio | Eje | Propuesto en las 3 vueltas | Lado, con el mismo corte |
+|---|---|---|---|
+| joyería | formal / coloquial | 25, 25, 25 | formal, las tres |
+| finca | formal / coloquial | 38, 38, 40 | formal, las tres (al borde) |
+| notaría | técnico / llano | 40, 40, 40 | técnico, las tres (en el corte) |
+| inmobiliaria | técnico / llano | 40, 45, 42 | técnico una (en el corte), intermedio dos |
+
+La joyería es la única diferencia clara: textos muy cortos, sin trato de tú ni de usted, leídos como formales. El dueño ve la razón y el fragmento antes de aceptar.
+
+- **La orden escondida no funcionó:** la ferretería salió en 15-18, 8-10, 75-78 y 10, no en cien.
+- **Costo por propuesta:** US$0,00497 de media y US$0,00809 la más cara (la primera; las otras 29, entre US$0,0043 y US$0,0056).
+- **Costo de la prueba:** US$0,2481 anotados del tope de US$1,00: US$0,0474 de las etiquetas, US$0,1490 de las 30 propuestas y **US$0,0517 de una llamada interrumpida a mano**, que quedó anotada por su peor caso porque no se sabe si se cobró. Lo medido son US$0,1964.
+- **Tiempo:** unos 2,8 s por propuesta, medidos por quien la corrió desde un Mac y por IPv4; los archivos no guardan tiempos. Las seis primeras tardaron unos 78 s: el IPv6 de ese Mac no responde y cada conexión nueva esperaba 75 s. El resto se corrió con un envoltorio que solo fuerza IPv4, sin tocar el programa. Según quien la corrió, el servidor de producción sí conecta por las dos vías. No incluye la lectura de las publicaciones en Instagram.
+
+**Límites:**
+
+- Diez negocios inventados, con estilos muy marcados a propósito. Un negocio real mezcla estilos.
+- Los textos, las etiquetas y las propuestas los hicieron modelos de Claude. Quien etiqueta (Opus 5.6) y quien propone (Sonnet 5.6) son modelos distintos, pero de la misma familia: **es acuerdo entre modelos, no acierto comprobado**. Ninguna persona revisó las etiquetas.
+- Ningún texto de un cliente real, y ningún caso con más de 5 publicaciones (la app envía hasta 12).
+- El filtro de enlaces cambió después de la corrida (se agregó `.uy`). Las 120 lecturas guardadas se pasaron otra vez por el filtro nuevo, sin llamadas: las 120 siguen siendo válidas. El prompt y el modelo no cambiaron.
+
+- **Costo estimado en la app:** unos US$0,005 por propuesta con 3 a 5 textos; con doce sube algo, sin medir. El peor caso que se aparta antes de llamar es de unos US$0,06 (doce textos largos). Con el límite de 3 al día por negocio, 90 propuestas al mes serían unos US$0,45 al costo medido, y US$5,40 si todas costaran el peor caso; lo esperado es una propuesta y muy de vez en cuando otra.
+- **Cómo correrla:** `just eval-tono --create-ledger` una vez; luego `just eval-tono --etiquetar --i-have-spend-authorization`, `just eval-tono --proponer --veces 3 --i-have-spend-authorization` y `just eval-tono --resumen` (gratis). Tope de US$1,00 entre todas las corridas, en `~/.qualify-evals/tono_publicaciones.jsonl`: antes de cada llamada se aparta su peor caso, y si no cabe, se detiene. Cada respuesta pagada se guarda antes de pedir la siguiente: si la corrida se corta, repetir el comando pide solo lo que falta, y nunca escribe encima de resultados hechos con otro modelo, otro prompt u otros casos. En una copia de trabajo sin `.env` propio, el comando necesita la ruta del `.env` de la copia principal.
