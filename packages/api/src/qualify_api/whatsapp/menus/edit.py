@@ -44,6 +44,14 @@ Draft = dict[str, Any]
 
 
 @dataclass(frozen=True)
+class AiSource:
+    """Who wrote an AI change: the model and the version of its instructions."""
+
+    model_id: str
+    prompt_version: str
+
+
+@dataclass(frozen=True)
 class Connect:
     """`exit_id` of `step_id` leads to `to`, and nowhere else."""
 
@@ -495,6 +503,7 @@ __all__ = [
     "Action",
     "AddOption",
     "AddStep",
+    "AiSource",
     "Connect",
     "Disconnect",
     "Draft",
