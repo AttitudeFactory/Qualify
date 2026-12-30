@@ -266,6 +266,7 @@ def test_a_connection_is_one_change_with_its_message(
     assert _leads(edit, step, exit_) == other and edit.dirty
     assert _boxes(edit) == boxes and edit.map_picture["held"]
     assert edit.map_said["undo"] and edit.map_said["text"].startswith("Ahora «")
+    assert (edit.map_said["step"], edit.map_said["exit"]) == (step, exit_)
     [line] = [r.message for r in caplog.records if "map_edit" in r.message]
     assert line == "whatsapp_menu_map_edit tenant=t-1 kind=connect"
     # A render that is not a change leaves the message; one more connection of the same exit is

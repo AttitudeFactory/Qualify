@@ -50,7 +50,8 @@ El color del ícono agrupa por familia y nunca es la única pista: el tipo siemp
 **Estados del paso.** Se distinguen por forma y texto, no solo por color. Si coinciden varios, se
 muestra el primero de cada lista:
 
-- **Línea del tipo:** «Aquí no cabe», «Moviendo», «No se puede», «Suelta aquí», «Editando ahora», «Nadie llega aquí».
+- **Línea del tipo:** «Aquí no cabe», «Moviendo», «No se puede» (en las entradas), «Suelta aquí» al
+  arrastrar, «Llevar aquí» al elegir con clic o teclado, «Ya lleva aquí», «Editando ahora», «Nadie llega aquí».
   El paso por donde empieza el menú agrega «· Inicio» («Botones · Inicio»), la palabra de la lista;
   también en la tarjeta simple.
 - **Aviso de abajo:** «Revisar» y después «Falta completar».
@@ -62,6 +63,26 @@ línea, es la etiqueta «Vuelve a…». La salida de un paso suelto hacia el rec
 Qualify, es la etiqueta «Lleva a…»; la maqueta la dibuja como línea, pero **manda lo de Qualify**.
 Las opciones que no se ven salen juntas de «y {n} más». Con más de 15 pasos se dibujan las entradas y las líneas del paso elegido, y «Ver todas las líneas» muestra
 el resto.
+
+**Conectar** (m-25434835; solo en el computador y con `QUALIFY_MENU_MAP=edit`).
+
+- **Cada opción tiene su punto**, también las que vuelven a un paso anterior o terminan ahí. El punto
+  mide 10 px, pero se acierta en todo el alto del renglón. «Pasar a una persona» y el formulario no
+  tienen. Dos opciones con el mismo identificador tampoco: se arreglan en la lista.
+- **Con más de 3 opciones, el paso elegido las muestra todas** por encima de lo que tiene debajo. El
+  alto con el que se acomoda el mapa no cambia: nada se corre al elegir. Mientras se conecta se
+  recogen, para no tapar otros pasos.
+- **Tres maneras:** arrastrar el punto; tocar el punto (o el renglón del paso elegido) y después el
+  paso; o «Lleva a» en el editor. Soltar en el fondo, o Escape, no cambia nada.
+- **Con teclado:** Espacio elige el paso y entra a sus opciones, ↑ y ↓ pasan de una a otra, Entrar toma
+  una, las flechas van al paso y Entrar conecta. El foco vuelve a la opción. Las opciones no son otra
+  parada del tabulador.
+- **La franja de arriba del mapa** mide siempre 54 px. Dice qué hacer, qué cambió y «Deshacer», y el
+  lector de pantalla la anuncia. El mensaje dura hasta el siguiente cambio del menú. Ahí van también
+  «Empezar por este paso», «Cancelar» y «Quitar conexión», que solo sale en «Después» de un texto.
+- **El orden automático no se calcula de nuevo al conectar**, ni si un paso queda sin llegada. Se
+  calcula al agregar o quitar pasos, opciones o entradas, al abrir otra vez el mapa, o con «Ordenar
+  automáticamente», que por eso aparece después de conectar.
 
 **Al alejar.** Por debajo de un acercamiento de 0.78 la tarjeta completa se cambia por una simple:
 ícono, nombre legible y marca de aviso. Por debajo de 0.3 se ven grupos: un nombre y cuántos pasos
@@ -151,7 +172,7 @@ Portarlo a Python **no se ha probado**.
 | m-25434838 · Guardar posiciones | Estados «Moviendo» y «Aquí no cabe», «Ordenar automáticamente» solo si algo se movió | Regla 12. La línea de un paso movido puede pasar por debajo de otra tarjeta |
 | m-25434831 · Celular, teclado y lector | Lista en el orden de la conversación, con el carril de cada paso, hoja «Editar», foco por fuera del anillo, «Lleva a» con búsqueda (`elegir.jsx`) | La maqueta mueve el mapa con dos dedos; el ticket pide el mapa a pantalla completa con un dedo y de arriba abajo: **manda el ticket**. De arriba abajo va en una columna, sin carriles |
 | m-25434832 · Formulario y pago | Aviso y final del paso | Las notas del pago dentro del paso no están diseñadas; usa el renglón de final y no agregues pasos |
-| m-25434835 · Conectar | Punto de salida por opción, línea cortada, «Suelta aquí», motivo cuando no se puede, mensaje con «Deshacer» | Los textos finales son los del ticket |
+| m-25434835 · Conectar | Punto de salida por opción, línea cortada, «Suelta aquí», motivo cuando no se puede, mensaje con «Deshacer» | Los textos finales son los del ticket. La acción es `qualify_api.whatsapp.menus.edit`: la pantalla solo la llama |
 | m-25434836 · Agregar y quitar | Paso nuevo con «Falta completar»; pasos sueltos abajo | El paso nuevo no mueve los que ya estaban |
 | m-25434833 · Encender para todos | Esta guía, para revisar claro, oscuro y 360 px | Los pendientes de la sección 7 |
 | m-25434965 · Cambios con la IA | El mismo mensaje con «Deshacer» | La marca de «cambiado por la IA» no está diseñada |
@@ -191,6 +212,7 @@ construya cada historia decide si los corrige al pasarlos al producto.
 | Enlace «Saltar el mapa» | Al recibir el foco empuja el contenido 52 px | m-25434831 |
 | Contraste | En claro, con el mapa muy alejado, algunas líneas quedan un poco por debajo de 3:1 (2.84) | m-25434829 |
 | Grupos | En el computador, los de carriles bajos miden 28 px de alto. Con toque miden 44 | m-25434829 |
+| Franja de conectar | Con 1280 × 800 le quita 62 px al dibujo, que queda en unos 200 | m-25434835 |
 | Marca | «React Flow» tapa parte de una tarjeta al abrir | m-25434829 |
 
 **Comprobado** en Chromium, con ratón, teclado y toque simulado: conectar no mueve pasos (32

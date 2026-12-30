@@ -79,6 +79,33 @@
 .qm-entry span{min-width:0;max-height:48px;overflow:hidden;overflow-wrap:anywhere}
 .qm-entry em{display:block;font-style:normal;font-weight:500;color:var(--q-map-error-ink)}
 
+/* Connecting (m-25434835). The point is 10 px; what the mouse hits, all the height of the row. */
+.qm-exit{position:absolute;z-index:1;right:-16px;top:0;width:30px;height:29px;padding:0;border:0;background:none;cursor:crosshair}
+.qm-exit:focus-visible{outline:none}
+.qm-row:has(.qm-exit:focus-visible){outline:2px solid var(--gray-12);outline-offset:-2px}
+.qm-row:has(.qm-exit:hover) .qm-port,.qm-row:has(.qm-exit:focus-visible) .qm-port,.qm-row.is-from .qm-port{background:var(--q-map-edge-on);border-color:var(--q-map-edge-on)}
+.qm-row:has(.qm-exit:hover) .qm-port{scale:1.4}
+.qm-row.is-from{background:var(--teal-4);color:var(--teal-ink)}
+.qm-row.is-from .qm-to{color:inherit}
+.qm-all{position:absolute;z-index:1;left:-1px;right:-1px;top:98px;border:1px solid var(--q-map-node-line);border-top:0;border-radius:0 0 11px 11px;background:var(--q-map-node-bg)}
+/* The ring goes around all of them. */
+.qm-step.is-selected.is-open::after{bottom:calc(-1px - max(2px,calc(2px/var(--q-map-z))) - var(--q-map-longer))}
+.qm-all .qm-port{position:absolute;pointer-events:none}
+.qm-step.is-target,.qm-entry.is-refused{border-color:var(--q-map-edge-on);outline:max(2px,calc(2px/var(--q-map-z))) solid var(--q-map-edge-on)}
+.qm-step.is-target{background:var(--teal-3)}
+.qm-entry.is-refused{border-color:var(--q-map-error-ink);outline-color:var(--q-map-error-ink)}
+.is-linking .react-flow__node{cursor:pointer}
+.qm-link{position:absolute;z-index:7;width:1px;height:1px;overflow:visible;pointer-events:none}
+.qm-link path{fill:none;stroke:var(--q-map-edge-on);stroke-width:max(2px,calc(2px/var(--q-map-z)));stroke-dasharray:calc(6px/var(--q-map-z)) calc(5px/var(--q-map-z))}
+.qm-link circle{fill:var(--q-map-edge-on)}
+.qm-link path.refused{stroke:var(--q-map-error-ink)}
+.qm-link circle.refused{fill:var(--q-map-error-ink)}
+/* Always as tall, so that no message moves the map. */
+.qm-strip{flex:none;display:flex;align-items:center;gap:8px;height:54px;padding:0 4px 0 12px;border-radius:12px;background:var(--gray-3)}
+.qm-strip-text{flex:1;min-width:0;max-height:54px;overflow:auto;font-size:14px;line-height:18px}
+.qm-strip p{margin:0;overflow-wrap:anywhere}
+.qm-strip .qm-strip-help{color:var(--gray-11)}
+
 /* From far: the same box with another drawing. The name grows as the map shrinks: 12 px or more. */
 .qm-simple{display:none;position:absolute;inset:0;padding:max(4px,calc(4px/var(--q-map-z))) max(6px,calc(6px/var(--q-map-z)))}
 .qm-simple{flex-direction:column}

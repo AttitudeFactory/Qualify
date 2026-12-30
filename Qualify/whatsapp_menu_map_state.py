@@ -133,7 +133,8 @@ class MenuMapView(rx.State, mixin=True):
     map_edits: bool = False  # whether the drawing can connect steps
     #: {"text", "serial", "undo"} beside the map: what the last connection did, or why it could
     #: not be. `serial` is the newest change of «Deshacer» when it was said: with another one the
-    #: message goes. `undo`: that change is this connection.
+    #: message goes. `undo`: that change is this connection. With its `step` and `exit`, where the
+    #: focus returns.
     map_said: dict[str, Any] = {}
     _map_from: dict[str, Any] = {}  # the address it was opened from, as `_form_from`
     #: Which move by a button (the map, a step, «Más opciones») is on screen; no reset clears it.
@@ -350,11 +351,19 @@ class MenuMapView(rx.State, mixin=True):
         if done:  # with its own group: two in a row are two changes
             self._apply(changed, group=f"edit:{self._undo_serial + 1}")
         if self.map_shown and self.map_edits:
-            self._say(REFUSED[refusal] if refusal else edit_said(form, action), undo=done)
+            self._say(
+                REFUSED[refusal] if refusal else edit_said(form, action), action=action, undo=done
+            )
         return refusal
 
-    def _say(self, text: str, *, undo: bool = False) -> None:
-        self.map_said = {"text": text, "serial": self._newest_change(), "undo": undo}
+    def _say(self, text: str, *, action: Action, undo: bool) -> None:
+        self.map_said = {
+            "text": text,
+            "serial": self._newest_change(),
+            "undo": undo,
+            "step": action.step_id,
+            "exit": "" if isinstance(action, SetStart) else action.exit_id,
+        }
 
     def _edit_from_map(self, kind: str, action: Action) -> None:
         """What the browser asked for. It may be sent by hand, or come late: the switch is read
@@ -523,7 +532,8 @@ class MenuMapView(rx.State, mixin=True):
         said = self.map_said
         if self.map_shown and said.get("undo") and said["serial"] == serial and self.can_undo:
             self.undo_change(serial)
-            self._say(f"{UNDONE} {UNDONE_HINT}")
+            text = f"{UNDONE} {UNDONE_HINT}"
+            self.map_said = {**said, "text": text, "serial": self._newest_change(), "undo": False}
 
     # The three below hold the state while they write, unlike the slow events of this screen: two
     # moves of one step are then stored in the order they were made.
