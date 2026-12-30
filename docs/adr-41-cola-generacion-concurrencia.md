@@ -177,6 +177,15 @@ El estado vive en el bloque `draft` del video (`final_recovery`), sin columnas n
 
 Sin migración: el estado vive en `creative_pipeline_steps.request['recovery']`. **Pruebas:** `test_preview_recovery_db.py`.
 
+**Video que ya no se puede completar** (decidido el 2026-12-28, m-25434896). Vale para un Clip con partes de IA y para un video por partes ya aprobados.
+
+- **Cuándo:** una parte ya no puede tener su final (perdida, sin intentos, bloqueada, vencida, cancelada o en duda) o el archivo en alta calidad de una parte hecha se perdió (`join_parts_gone`). Es la misma regla de la pantalla (`clip_final_view`, `_dead_parts_final`), leída otra vez con el video bloqueado.
+- **Qué pasa:** la pasada de cada minuto del `creative-worker` (`creative/unfinishable.py`) devuelve, sin que el dueño toque nada, los segundos de todas las partes, escenas y avatares del video, también los ya devueltos por otro motivo, con `final_refund_reason = video_incomplete`. Si arregla el video y lo aprueba otra vez, se cobran todos una vez y los finales ya hechos se reutilizan.
+- **Mientras se pueda reintentar o recuperar,** solo vuelve lo de la parte que falló. Un video con todas sus partes hechas no se cierra.
+- **Una parte en camino con el proveedor** devuelve la suya al terminar, bien o mal. Una parte que el dueño quitó del video no cuenta.
+- **El gasto real** (`creative_usage_events`) no se toca: lo asume Qualify.
+- **Sin esperas:** un video que otra transacción está escribiendo se salta y se retoma en la siguiente vuelta.
+
 ### 3.6 Aviso por correo a la mañana
 
 Cada mañana, a cada negocio con finales en `final_ready`, **un correo con plantilla y enlaces a los videos listos** para confirmarlos. **Sin WhatsApp.** Decisiones del fundador (2026-10-24):
