@@ -14,7 +14,7 @@
 .qm-notes::-webkit-scrollbar-thumb{border-radius:4px;background:var(--gray-9)}
 /* Too narrow for the notes to go beside the buttons: in their own row, they take less from the map. */
 @container (max-width:680px){.qm-notes{height:36px}}
-.qm-said{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.qm-spoken{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .qm-body{flex:1;min-height:0;display:flex;overflow:hidden;border:1px solid var(--q-map-lane-line);border-radius:16px;background:var(--gray-2)}
 .qm-canvas{position:relative;flex:1;min-width:0;overflow:hidden}
 

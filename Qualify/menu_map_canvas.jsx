@@ -907,7 +907,7 @@ function MenuMapView({
             Ordenar automáticamente
           </Button>
         )}
-        <p className="qm-said" role="status">
+        <p className="qm-spoken" role="status">
           {said}
         </p>
       </div>

@@ -148,6 +148,8 @@ def _versions(tenant: uuid.UUID) -> int:
 
 
 def _log_in(page: Page) -> None:
+    # The page to go back to arrives after the form: before that, a login ends in «Inicio».
+    expect(page.locator('input[name="next"]')).to_have_value(re.compile(r"^/chats"), timeout=60_000)
     page.locator("#login-email").fill(page._qualify_e2e_email)
     page.locator("#login-password").fill("e2e-clave-segura")
     page.get_by_role("button", name="Entrar", exact=True).click()

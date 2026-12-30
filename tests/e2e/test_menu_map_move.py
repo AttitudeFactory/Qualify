@@ -126,7 +126,7 @@ def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
     page.wait_for_timeout(500)
     start, products = (page.locator(_CARD.format(i)) for i in ("inicio", "productos"))
     tidy = page.get_by_role("button", name=TIDY)
-    said = page.locator(".qm-said")
+    said = page.locator(".qm-spoken")
     automatic = _top_left(start), _top_left(products)
     expect(tidy).to_have_count(0)
 
