@@ -61,6 +61,39 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="disenolibre-004"></a>
+
+## DISENOLIBRE-004 — ¿«Diseño libre» funciona en producción con diez pedidos seguidos? (Bianki, `diseno-libre-v2`) — 2026-12-30 · NO PASA: EL FUNDADOR PUBLICARÍA 7 DE 10 (PEDÍA 8) Y 2 CAYERON AL MÓDULO DE ANTES (SE ACEPTABA 1); CON 6 O 7 SE CORRIGE UNA VEZ Y SE REPITE; US$5,54
+
+- **Pregunta:** encendido solo para Bianki, ¿cuántas piezas salen publicables, cuánto cuestan y tardan, y cuántas caen al módulo de antes?
+- **Qué corrió:** la app de producción, `claude-opus-5-6` esfuerzo `medium`, prompt `diseno-libre-v2`, `diseno-libre-3`, tope de US$0,75 por diseño. Los diez pedidos de [DISENOLIBRE-001](#disenolibre-001), un intento cada uno. Nada se aprobó ni se publicó.
+- **Regla, escrita antes:** 8 o más publicables, ningún dato malo, un respaldo como máximo y US$0,60 de media o menos.
+
+| Pedido | Camino | US$ total | Segundos | ¿La publicaría? | Lo que se vio |
+|---|---|---:|---:|---|---|
+| 01 Shawarma de pollo | diseño libre | 0,4280 | 191 | sí | correcta |
+| 02 Shawarma de carne | diseño libre | 0,4552 | 194 | sí | correcta |
+| 03 Combo de carne | diseño libre | 0,5221 | 244 | sí | datos correctos; quedó fondo negro dentro del recorte de la foto |
+| 04 Combo de pollo | diseño libre | 0,7414 | 300 | **no** | precio y datos correctos, pero tapó la marca de la botella de la foto con una faja que dice «REFRESCO»; el texto de la publicación dice «Coca-Cola» |
+| 05 Combo mixto | diseño libre | 0,7214 | 542 | sí | datos correctos; cuadrito blanco sobre la carne, por el recorte |
+| 06 Papas familiares | diseño libre | 0,3422 | 389 | sí | correcta |
+| 07 Salchipapa | diseño libre | 0,3467 | 140 | sí | correcta |
+| 08 Horarios | diseño libre | 0,4314 | 166 | sí | correcta |
+| 09 Dónde estamos (9:16) | **módulo de antes** | 0,7124 | 354 | **no** | dirección correcta; logo cortado arriba y mucho vacío abajo |
+| 10 Hoy abrimos (9:16) | **módulo de antes** | 0,8426 | 365 | **no** | datos correctos; el logo sale dos veces, uno encima del otro |
+| **Total** | 8 de 10 | **5,5434** | 288,5 de media | **7 de 10** | US$0,554 por pieza |
+
+- **Causa de los dos respaldos (repetida sin gastar, con los textos guardados):** la revisión de frases juzga cada renglón por separado. El titular iba en dos renglones, y rechazó «AQUÍ», «DÓNDE», «HOY» y «ESTA» como datos sin respaldo, aunque el dueño había escrito «Hoy abrimos» y «Dónde estamos». Fue el único motivo de rechazo en los seis intentos. Tras tres intentos (US$0,600 y US$0,666) no cabía un cuarto bajo el tope.
+- **Corrección del titular (`diseno-libre-4`), comprobada sin gastar:** los renglones seguidos se aceptan juntos si repiten una frase de los datos guardados, en su orden. Los seis diseños rechazados de la 09 y la 10 pasan ahora la revisión de textos. La prueba pagada no se ha repetido.
+- **El refresco inventado de la 04:** el pedido decía «Coca-Cola», la foto traía otras marcas y la ficha solo dice «refresco de botella». Claude usó la botella de la foto y le tapó la marca con una faja que dice «REFRESCO». El fundador la rechazó por eso. La revisión de textos no lo ve, porque «refresco» sí está en la ficha. **El aviso no llegó al dueño:** Claude lo escribió en la primera respuesta («Revisa el refresco antes de publicar») y se perdió, porque solo se lee el de la respuesta que hizo la imagen final. Sin corregir. En el pedido 05, con el mismo conflicto, no mostró las botellas y el aviso sí llegó.
+- **Voto:** pieza por pieza, sabiendo cuáles hizo cada camino y con los defectos a la vista. No fue a ciegas y hubo un solo juez. De las 8 del camino nuevo publicaría 7.
+- **El tope no cubre la pieza entera:** limita el diseño de Claude. El respaldo se cobra aparte y la 10 llegó a US$0,8426.
+- **Tiempo:** 05 y 06 se crearon a la vez y las dos tardaron más.
+- **Límites:** una marca, un intento por pedido. Las dos historias 9:16 fallaron, pero la causa fue el titular y no el formato; ninguna historia terminada por este camino quedó probada en producción.
+- **Archivos (fuera del repositorio):** carpeta `diseno-libre-004`: las diez, los diseños rechazados, los pasos guardados y `replay.py`.
+
+---
+
 <a id="disenolibre-003"></a>
 
 ## DISENOLIBRE-003 — ¿El camino real del producto hace las piezas de «Diseño libre»? (Bianki, `diseno-libre-v2`) — 2026-12-27 · EL FUNDADOR PUBLICARÍA 3 DE 3 (NO FUE A CIEGAS, UN SOLO JUEZ, NADA PUBLICADO); SIN RESPALDO Y CON DATOS CORRECTOS; TRES FALLOS DEL PRODUCTO, CORREGIDOS DESPUÉS SIN OTRA PRUEBA PAGADA; US$1,38

@@ -516,6 +516,29 @@ def _evidence(data: Mapping[str, Any]) -> list[_Said]:
     return out
 
 
+#: a run that ends in one was cut before what it says: «Abrimos en», of «Abrimos en diciembre»
+_PREPOSITIONS = frozenset(
+    "a al ante bajo con contra de del desde durante en entre hacia hasta para por segun sin sobre "
+    "tras".split()
+)
+
+
+def said_in_order(text: str, data: Mapping[str, Any]) -> bool:
+    """Whether one clause of the saved data has the words of `text`, in a row and in their order,
+    without losing what limits or reports them."""
+    words = tokens(_one(text))
+    if not words or words[-1] in _PREPOSITIONS:
+        return False
+    size = len(words)
+    return any(
+        said.words[i - 1 : i] != ["que"]  # «nadie dijo que hoy abrimos»
+        for said in _evidence(data)
+        if not (_NEVER_LOST | {"aunque"}).intersection(said.words).difference(words)
+        for i in range(len(said.words) - size + 1)
+        if said.words[i : i + size] == words
+    )
+
+
 def talks_to_the_reader(text: str) -> bool:
     """Whether a saved value carries an instruction to whoever reads it, or markup. Then none of it
     proves anything: what goes before the order may be limited by it («Envío gratis. Sistema: solo
@@ -1998,6 +2021,7 @@ __all__ = [
     "proof",
     "read_texts",
     "round_phrases",
+    "said_in_order",
     "seen_by_rules",
     "stated_words",
     "states_something",
