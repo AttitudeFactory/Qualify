@@ -55,7 +55,7 @@ from qualify_api.connections.composition import degrade_connection_on_auth_error
 from qualify_api.connections.credential_reader import CredentialNotFound
 from qualify_api.connections.token_health import TokenHealthError
 from qualify_api.creative.brand_kit_store import BrandKitStore
-from qualify_api.menu_proposals import propose_menu_today
+from qualify_api.menu_proposals import edit_menu_today, propose_menu_today
 from qualify_api.tenancy.models import Brand, User
 from qualify_api.whatsapp.catalog import to_catalog_items
 from qualify_api.whatsapp.client import (
@@ -75,6 +75,8 @@ from qualify_api.whatsapp.menus import (
     StepPositions,
 )
 from qualify_api.whatsapp.menus.automation import to_conversational_automation
+from qualify_api.whatsapp.menus.edit import AiSource, Draft
+from qualify_api.whatsapp.menus.edit_ai import MenuEdit
 from qualify_api.whatsapp.menus.engine import CatalogItem
 from qualify_api.whatsapp.menus.import_ai import FEATURE as IMPORT_FEATURE
 from qualify_api.whatsapp.menus.import_ai import (
@@ -434,6 +436,8 @@ class MenuDetail:
     saved_version: int = 0
     #: Where a person put each step on the map (m-25434838): of the menu, not of a version.
     positions: StepPositions = field(default_factory=dict)
+    #: Version id → who wrote the AI change it holds; a version without one is not here.
+    ai: dict[str, AiSource] = field(default_factory=dict)
     read_at: float = 0.0  # just before the read: a move stored since is newer than `positions`
 
 
@@ -463,6 +467,7 @@ def menu_detail(
         payloads={str(v.id): v.definition.model_dump(mode="json") for v in versions},
         card=_card_input(menu, versions),
         positions=_positions(repo, tenant_id, menu_id),
+        ai={str(v.id): v.ai for v in versions if v.ai},
         read_at=read_at,
     )
 
@@ -562,11 +567,12 @@ def save_version(
     payload: Mapping[str, Any],
     *,
     expected_latest: int | None,
+    ai: AiSource | None = None,
     repo: MenuRepository | None = None,
 ) -> MenuDetail:
     """Raises `pydantic.ValidationError` (the repository validates again — the editor's
     check is a convenience, the write is the guarantee) and `MenuVersionConflict` when the
-    menu holds a version newer than `expected_latest`."""
+    menu holds a version newer than `expected_latest`. `ai`: who wrote the change it holds."""
     repo = repo or default_repository()
     _owned_menu(repo, tenant_id, scope, menu_id)
     saved = repo.save_version(
@@ -574,6 +580,7 @@ def save_version(
         menu_id=menu_id,
         definition=payload,
         expected_latest=expected_latest,
+        ai=ai,
     )
     detail = menu_detail(tenant_id, scope, menu_id, repo=repo)
     return replace(detail, saved_id=str(saved.id), saved_version=saved.version)
@@ -821,6 +828,35 @@ def propose_whole_menu(
     return propose_menu_today(
         description, facts=facts, tenant_id=tenant_id, brand_id=scope.brand_id, source=source
     )
+
+
+def ask_menu_change(
+    tenant_id: UUID,
+    scope: NumberScope,
+    menu_id: UUID,
+    request: str,
+    draft: Draft,
+    *,
+    taken: Collection[str],
+    repo: MenuRepository | None = None,
+) -> tuple[MenuEdit, frozenset[str]]:
+    """«¿Qué quieres cambiar?» (m-25434965): `draft` with what the owner asks for, and which of
+    the steps it removes were in a published version. Stores nothing. Blocking and paid. Raises
+    what `edit_menu_today` raises."""
+    repo = repo or default_repository()
+    _owned_menu(repo, tenant_id, scope, menu_id)
+    edit = edit_menu_today(
+        request, draft=draft, tenant_id=tenant_id, menu_id=menu_id, taken=taken, repo=repo
+    )
+    published = set()
+    for step_id in edit.removed:
+        try:
+            if step_was_published(tenant_id, scope, menu_id, step_id, repo=repo):
+                published.add(step_id)
+        except (SQLAlchemyError, ValueError) as exc:  # not known: a warning too many costs less
+            logger.error("whatsapp menu versions failed: %s", type(exc).__name__)
+            published.add(step_id)
+    return edit, frozenset(published)
 
 
 class CatalogWriter(Protocol):

@@ -651,6 +651,11 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | ux-designer | qualify-ux | m-25434836 | success | model=opus; design=none; escalated=no; seven suggestions, six applied, one left to the owner |
 | 2026-12-30 | programador | — | m-25434836 | success | model=sonnet; design=none; escalated=no; the menu's own error on the map notice, three tests |
 | 2026-12-30 | programador | - | m-25434896 discarding a failed video gives back all its seconds | success | model=sonnet; design=none; escalated=no; a restored video by parts was never joined into a preview again, fixed here |
+| 2026-12-30 | lector | — | m-25434965 | success | model=haiku; design=none; escalated=no; read the existing menu proposal flow before designing |
+| 2026-12-30 | backend-engineer | qualify-measure, qualify-migration | m-25434965 | success | model=opus; design=open; escalated=no; asked-for menu changes, daily places, provenance and the eval; the real model never called, no key here |
+| 2026-12-30 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434965 | success | model=opus; design=open; escalated=no; the field by the map and the list of changes; two rounds of review fixes |
+| 2026-12-30 | revisor | review-agent | m-25434965 | success | model=opus; design=none; escalated=no; backend two rounds, screen three: provenance lost on reopening, a list that stopped matching the draft |
+| 2026-12-30 | ux-designer | qualify-ux | m-25434965 | success | model=opus; design=none; escalated=no; eight suggestions, all applied |
 | 2026-12-30 | ux-designer | qualify-ux | m-25418600 close check | success | model=opus; design=none; escalated=no; 465 screen/state combinations, found four kinds of text under 4.5:1 that the earlier audit had not opened |
 | 2026-12-30 | revisor | review-agent | m-25418600 close check | success | model=opus; design=none; escalated=no; repeated-pieces audit, criterion 2 not met |
 | 2026-12-30 | programador | qualify-reflex | m-25453296 | partial | model=sonnet; design=none; escalated=no; first pass remapped a custom property on hover and it leaked into a chip (4.89 to 1.82); second pass gated the rule by hover media; both corrected |

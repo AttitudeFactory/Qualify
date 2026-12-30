@@ -171,6 +171,14 @@ const Option = ({ option, exit, spell, from, children }) => (
   </div>
 );
 
+// What the change just asked for did to the step (m-25434965): its word, and an icon.
+const Mark = ({ word }) => (
+  <span className="qm-made">
+    {word === "Nuevo" ? <Plus /> : <Pencil />}
+    {word}
+  </span>
+);
+
 const Step = memo(
   function Step({
     data: { text, down, spell, editing, selected, moving, open, from, hint },
@@ -208,6 +216,7 @@ const Step = memo(
               {text.title}
             </div>
             <div className="qm-kind">
+              {text.mark && !moving && !hint && (!editing || text.loose) && <Mark word={text.mark} />}
               {moving ? (
                 <span className={moving === NO_ROOM ? "qm-loose" : "qm-editing"}>
                   {moving === NO_ROOM ? <TriangleAlert /> : <Move />}
@@ -291,8 +300,10 @@ const Step = memo(
         )}
         {/* The same box seen from far; the styles choose one, so zooming redraws no step. */}
         <div className="qm-simple">
-          {(moving || hint || text.start) && (
-            <div className="qm-far-start">{moving || hint || text.start}</div>
+          {(moving || hint || text.mark || text.start) && (
+            <div className="qm-far-start">
+              {moving || hint || (text.mark ? <Mark word={text.mark} /> : text.start)}
+            </div>
           )}
           <div className="qm-far-name">
             <Icon /> {text.title}
@@ -626,8 +637,9 @@ function Notes({ text, refused }) {
 }
 
 // Beside the map, always as tall: what the last change did, what to know before doing it, or how to
-// finish the connection begun. It is the live region, so a screen reader says it too.
-function Strip({ said, prompt, onEscape, children }) {
+// finish the connection begun. It is the live region, so a screen reader says it too, with how much
+// is `left` to do of what was asked by «¿Qué quieres cambiar?».
+function Strip({ said, left, prompt, onEscape, children }) {
   const text = prompt || said;
   return (
     <div
@@ -635,7 +647,10 @@ function Strip({ said, prompt, onEscape, children }) {
       onKeyDown={onEscape && ((event) => event.key === "Escape" && onEscape())}
     >
       <div className="qm-strip-text">
-        <p role="status">{text}</p>
+        <p role="status">
+          {text}
+          {left && !prompt && <span className="qm-spoken"> {left}</span>}
+        </p>
         {!text && <p className="qm-strip-help">{CONNECT_HELP}</p>}
       </div>
       {children}
@@ -1348,6 +1363,7 @@ function MenuMapView({
             zIndex: open ? 4 : s.id === current ? 2 : 0,
             ariaLabel: sentences(
               text.title,
+              text.mark,
               choosing && (s.id !== link.step || link.left) && hint,
               s.id === editing && "Editando ahora",
               text.kindLabel !== text.title && text.kindLabel,
@@ -1560,6 +1576,7 @@ function MenuMapView({
       {edits && (
         <Strip
           said={answer?.ask ? question?.text : answer?.text}
+          left={answer?.left}
           prompt={prompt}
           onEscape={question && question !== accepted ? sayNo : undefined}
         >

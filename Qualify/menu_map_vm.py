@@ -82,6 +82,8 @@ MORE_OPTIONS: Final = "y {n} más"
 LOOSE_SHORT: Final = "Nadie llega aquí"
 NOTICE_ERROR: Final = "Revisar"
 NOTICE_PENDING: Final = "Falta completar"
+#: The way out of the map, also named by the answer of «¿Qué quieres cambiar?».
+GO_PUBLISH: Final = "Listo, ir a publicar"
 
 #: The fixed line above the map: the first that holds (`live_line`).
 LINE_OLDER_LIVE: Final = (
@@ -127,13 +129,17 @@ def menu_map_mode() -> str:
     return value if value in ("view", "edit") else "off"
 
 
+def steps_named(names: Sequence[str], shown: int) -> list[str]:
+    """The first `shown`, and how many more."""
+    more = len(names) - shown
+    rest = ["1 paso más" if more == 1 else f"{more} pasos más"] if more > 0 else []
+    return [*names[:shown], *rest]
+
+
 def save_line(form: MenuForm, *, below: bool = True) -> str:
     """What to complete before saving an annotated form, or "". With no step or entry marked, the
     menu's own errors say it. `below`: «Entrada» is under the map."""
-    steps = [n.label for n in form.nodes if n.has_issue]
-    parts = [f"«{steps[0]}»"] if steps else []
-    if (more := len(steps) - 1) > 0:
-        parts.append("1 paso más" if more == 1 else f"{more} pasos más")
+    parts = steps_named([f"«{n.label}»" for n in form.nodes if n.has_issue], 1)
     ways = [*form.keywords, *form.ice_breakers, *form.commands]
     if form.entry_errors or any(way.errors for way in ways):
         parts.append(SAVE_ENTRY + (SAVE_ENTRY_BELOW if below else ""))
@@ -176,6 +182,7 @@ def map_draft(
     form_status: OrderFormStatus | None = None,
     edits: bool = False,
     plain: Collection[str] = (),
+    marks: Mapping[str, str] | None = None,
 ) -> MapDraft | None:
     """The map of a draft, even a broken one; `None` with the switch off.
 
@@ -188,6 +195,7 @@ def map_draft(
     where it leads (`target`), `more` has the ones under «y {n} más», a text always shows its
     «Después», and no row depends on where the options lead: connecting changes no height.
     `plain`: the steps whose notes go under the map and not on the card (`held_picture`).
+    `marks`: the word of the steps that a change just asked for made or changed (m-25434965).
     """
     if menu_map_mode() == "off":
         return None
@@ -283,6 +291,8 @@ def map_draft(
         }
         if edits:
             texts[step_id]["more"] = [option(e) for e in hidden]
+        if marks and step_id in marks:
+            texts[step_id]["mark"] = marks[step_id]
         count = len(options) + (bool(back) and not edits) + bool(ending)
         notes_h = sum(s["h"] for s in said)
         boxes.append(StepBox(step_id, LANE_OF[node.kind], count, line.is_loose, notes_h))

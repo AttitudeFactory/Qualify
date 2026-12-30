@@ -9,8 +9,10 @@ from __future__ import annotations
 import reflex as rx
 
 from .menu_map import MenuMap
+from .menu_map_vm import GO_PUBLISH
 from .ui import back_link, callout, card
 from .ui import tokens as T
+from .whatsapp_menu_ask_ui import ask_card
 from .whatsapp_menu_map_state import (
     ORIGIN_GUIDED,
     PANEL_PREVIEW,
@@ -29,7 +31,6 @@ MAP_HELP = (
 )
 ONE_STEP = "Agrega otro paso para ver el recorrido."
 OPEN_AS_MAP = "Ver mi menú como mapa"
-GO_PUBLISH = "Listo, ir a publicar"
 TO_LIST = "Ir a la lista"
 BACK_TO_MAP = "Mapa"
 
@@ -139,7 +140,8 @@ def menu_map() -> rx.Component:
                     ],
                     callout(S.map_line[0], "info", live=False),
                 ),
-                role="status",
+                # One voice at a time: with an answer of «¿Qué quieres cambiar?», that one tells it.
+                role=rx.cond(S.ask_busy | (S.ask_answer.state != ""), "none", "status"),
                 flex="1 1 18rem",
                 min_width="0",
             ),
@@ -204,6 +206,7 @@ def menu_map() -> rx.Component:
             class_name="q-map-box",
             scroll_margin_top=T.SCROLL_MARGIN_TOP,
         ),
+        rx.cond(S.map_ai_on & S.map_phone & ~S.map_broken, ask_card(), rx.fragment()),
         rx.cond(
             S.map_broken,
             rx.fragment(),
@@ -217,7 +220,10 @@ def menu_map() -> rx.Component:
 def map_side(step: rx.Component, preview: rx.Component) -> rx.Component:
     """The right column: «Cambiar paso» or «Vista previa», one at a time."""
     editing = (S.map_editing != "") & (S.map_panel == PANEL_STEP)
+    # With the field of the changes over them, the column is as tall as the window and scrolls.
+    asks = S.map_ai_on & ~S.map_phone
     return rx.vstack(
+        rx.cond(asks, ask_card(), rx.fragment()),
         card(
             _segments(
                 "Qué ver al lado del mapa",
@@ -227,6 +233,7 @@ def map_side(step: rx.Component, preview: rx.Component) -> rx.Component:
                 ("Vista previa", PANEL_PREVIEW),
             ),
             padding="0.5rem",
+            flex="none",
         ),
         rx.cond(
             editing,
@@ -268,4 +275,5 @@ def map_side(step: rx.Component, preview: rx.Component) -> rx.Component:
         ),
         spacing="3",
         width="100%",
+        class_name=rx.cond(asks, "q-map-asks", ""),
     )
