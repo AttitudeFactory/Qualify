@@ -3973,7 +3973,7 @@ def _inspiration_card(parent_id: rx.Var[str] | str) -> rx.Component:
 def _parts_notice_due() -> rx.Var[bool]:
     """m-25434911: a parts video's final being made, ready for the owner to confirm (until
     confirmed) or failed, while the video is approved: changing a part takes it back to
-    review and its join keeps the old state. A lost one is said by its own note."""
+    review and its join keeps the old state. One that will never come has its own note."""
     draft = CreativeState.draft
     video = draft.video_draft
     return (
@@ -3984,7 +3984,7 @@ def _parts_notice_due() -> rx.Var[bool]:
             # not `can_review_final`: a confirmed video keeps that button
             | (video.state == VIDEO_FINAL_READY)
         )
-        & (CreativeState.lost_final_note == "")
+        & (CreativeState.no_final_note == "")
     )
 
 
@@ -4003,11 +4003,11 @@ def _parts_parent_made() -> rx.Component:
         # m-25016656 (Deivid, «Sí, opción A»): the whole video on top, then the parts'
         # one status line and the parts that wait for a decision (the generator keeps
         # the panel above the card: `content_generator._parts_video_result`)
-        # m-25419928: the card below says nothing of a paid final that was lost
+        # m-25419928: the card below says nothing of a final that will never come
         rx.cond(
-            CreativeState.lost_final_note != "",
+            CreativeState.no_final_note != "",
             rx.vstack(
-                callout(CreativeState.lost_final_note, "warn"),
+                callout(CreativeState.no_final_note, "warn"),
                 create_another_button(),
                 spacing="2",
                 width="100%",

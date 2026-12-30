@@ -143,6 +143,12 @@ def closed_video_text(cause: str, *, seconds: int, pending: int = 0) -> str:
     return f"{what} {back} {todo}"
 
 
+def says_closed(words: str) -> bool:
+    """Whether `words` (the server's) are a closed video's (`closed_video_text`): it will
+    never have its final and its seconds are back."""
+    return any(words.startswith(f"{what} Te devolvimos ") for what, _ in _CLOSED_WORDS.values())
+
+
 def says_lost(words: str) -> bool:
     """Whether `words` (the server's) say a paid final was lost."""
     return words.startswith(_UNRECOVERED)

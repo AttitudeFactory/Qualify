@@ -293,7 +293,7 @@ def test_the_parents_notice_needs_an_approved_video(status: str, state: str, sho
     video = video_draft_vm(state, None, approved=status == "approved")
     creative = {
         "draft": {"status": status, "video_draft": asdict(video)},
-        "lost_final_note": "",
+        "no_final_note": "",
     }
     assert _evaluate(cp._parts_notice_due(), creative) is shown
 

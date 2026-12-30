@@ -6682,6 +6682,15 @@ class ContentService:
             return owed, refunded_seconds(price.video_seconds, price.videos, owed)
         return price.videos, price.video_seconds
 
+    def parts_owed_again(self, *, tenant_id: UUID, parent_id: UUID) -> frozenset[UUID]:
+        """m-25434896: the approved parts of a video by parts that approving it charges
+        again (`_owed_again`, the rule `approve_parts` follows). Reads only."""
+        return frozenset(
+            child.id
+            for child in self._repo.parts_of(tenant_id=tenant_id, parent_id=parent_id)
+            if child.status != GENERATED and self._owed_again(tenant_id, child) is not None
+        )
+
     def _owed_again(self, tenant_id: UUID, record: DraftRecord) -> tuple[int, _VideoRow] | None:
         """m-25434896: (revision, row) of a video this generation shows whose seconds were
         given back because it could not be completed: approving charges that SAME row again.

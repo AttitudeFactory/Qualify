@@ -7541,11 +7541,11 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         )
 
     @rx.var
-    def lost_final_note(self) -> str:
-        """m-25419928: the server's words for a paid final of the piece that was lost
-        ("" = none): what a video by parts' page says above its card."""
+    def no_final_note(self) -> str:
+        """m-25419928, m-25434896: the server's words for a video that will never have its
+        final ("" = none): what a video by parts' page says above its card."""
         video = self.draft.video_draft if self.draft is not None else None
-        return video.note if video is not None and video.lost else ""
+        return video.note if video is not None and video.no_final else ""
 
     @rx.var
     def clip_notes_line(self) -> str:

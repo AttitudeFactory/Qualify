@@ -1608,8 +1608,9 @@ class VideoDraftVM:
     final_expired: bool = False
     #: m-25419928: a final on its way that no tap moves: `note` says so, no retry.
     recovering: bool = False
-    #: m-25419928: the server's words say a paid final was lost.
-    lost: bool = False
+    #: The server's words say this video will never have its final: a paid one was lost
+    #: (m-25419928) or the video was closed and its seconds given back (m-25434896).
+    no_final: bool = False
 
     @property
     def expired(self) -> bool:
@@ -1661,7 +1662,7 @@ def clip_final_video_vm(view: ClipFinal) -> VideoDraftVM | None:
         can_retry=view.can_retry,
         clip_final=True,
         final_expired=view.state == "expired",
-        lost=view.owner_text.startswith(LOST_WORDS_START),
+        no_final=view.owner_text.startswith(LOST_WORDS_START),
     )
 
 

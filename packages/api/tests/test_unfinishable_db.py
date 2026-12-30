@@ -36,6 +36,7 @@ from qualify_api.creative.failed_final_discard import (
     FailedFinalNotDiscardable,
     discard_failed_final,
 )
+from qualify_api.creative.final_video import FinalVideoReader
 from qualify_api.creative.parts import PartChanges
 from qualify_api.creative.pipeline import PipelineStore
 from qualify_api.creative.worker.__main__ import _night_preparation
@@ -256,6 +257,27 @@ def test_a_second_loss_after_approving_again_gives_back_again_db(parts_world) ->
     _dies(service, tenant, ids[1], "lost")
     assert _settle(service, tenant, parent) == len(ids)
     assert byparts._seconds_left(brand, tenant) == left
+
+
+def test_back_at_review_a_part_to_be_charged_again_is_not_said_free_db(
+    parts_world,  # noqa: ANN001
+) -> None:
+    service, _, _, tenant, _, _, parent, ids = parts_world
+    byparts._fail_for_changed_parts(parts_world)
+    service.retry_final(tenant_id=tenant, draft_id=parent)  # back to review, all paid
+    reader = FinalVideoReader(service)
+    assert service.parts_owed_again(tenant_id=tenant, parent_id=parent) == frozenset()
+    assert reader.read(tenant_id=tenant, parent_id=parent).approved_parts == (1, 2, 3)
+
+    byparts._finals_and_join(parts_world)
+    byparts._approve(parts_world)
+    _dies(service, tenant, ids[1], "lost")
+    assert _settle(service, tenant, parent) == len(ids)
+    _set_block(service, tenant, ids[1], {"status": "part_final", FINAL_LOST: None})
+    service.retry_final(tenant_id=tenant, draft_id=parent)
+    byparts._finals_and_join(parts_world)
+    assert service.parts_owed_again(tenant_id=tenant, parent_id=parent) == frozenset(ids)
+    assert reader.read(tenant_id=tenant, parent_id=parent).approved_parts == ()
 
 
 def test_two_passes_at_once_give_back_once_db(parts_world) -> None:  # noqa: ANN001
