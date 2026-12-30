@@ -568,3 +568,16 @@ def test_a_failed_batch_is_counted_and_the_run_goes_on(monkeypatch: pytest.Monke
     assert run["missing"]["failed_batches"][0]["error"] == "ClaudeToolError"
     capped = runner._haiku_sentiment(["a"], "sk-test", "atender4a.1-conf", 1, 0.0)
     assert capped["missing"]["failed_batches"][0]["error"] == "cap"
+
+
+def test_candidate_prompt_only_adds_the_guide_rules_and_stays_out_of_production() -> None:
+    from qualify_api.replies.triage import TRIAGE_PROMPTS
+
+    candidates = _module("candidate_prompts")
+    prompt = candidates.CANDIDATE_PROMPTS["atender4a.3-conf"]
+    assert prompt.with_confidence
+    assert prompt.system.replace(candidates._GUIDE_RULES, "") == SYSTEM_PROMPT_CONFIDENCE
+    known = TRIAGE_PROMPTS.get("atender4a.3-conf")
+    assert known is None or known == prompt  # once moved to production, word for word
+    with pytest.raises(ValueError, match="prompt changed"):
+        candidates._with_guide_rules("otro texto")

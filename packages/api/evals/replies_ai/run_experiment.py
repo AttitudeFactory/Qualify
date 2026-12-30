@@ -51,9 +51,11 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 from uuid import uuid4
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 
 
 def _load_env(path: str | None) -> None:
@@ -318,15 +320,20 @@ def _haiku_sentiment(
     """One call per batch, so a failed batch loses its own comments (counted, scored as
     unanswered) and not the whole run: `test` is only run once per prompt version. No batch
     starts once `cap_usd` is spent."""
+    from candidate_prompts import CANDIDATE_PROMPTS  # noqa: PLC0415
+
     from qualify_api.evals.comment_sentiment import (  # noqa: PLC0415
         cache_report,
         latency_report,
     )
-    from qualify_api.replies.triage import ClaudeCommentTriager  # noqa: PLC0415
+    from qualify_api.replies import triage  # noqa: PLC0415
 
-    triager = ClaudeCommentTriager(
-        api_key=api_key, prompt_version=prompt_version, batch_size=batch_size
-    )
+    # A prompt under test (`candidate_prompts.py`) is known to this process only.
+    known = {**CANDIDATE_PROMPTS, **triage.TRIAGE_PROMPTS}
+    with patch.object(triage, "TRIAGE_PROMPTS", known):
+        triager = triage.ClaudeCommentTriager(
+            api_key=api_key, prompt_version=prompt_version, batch_size=batch_size
+        )
     from qualify_api.claude_tools import Attribution  # noqa: PLC0415
 
     predictions: list[Any] = []
