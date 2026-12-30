@@ -14,7 +14,7 @@ from playwright.sync_api import Locator, Page  # noqa: E402
 
 from .conftest import SWITCHES_DIR, expect  # noqa: E402
 from .test_menu_map import _SHOTS, _errors, _menu, _save, _shot, _versions  # noqa: E402
-from .test_menu_map_build import OLD_BUTTONS, _real  # noqa: E402
+from .test_menu_map_build import _real  # noqa: E402
 from .test_menu_map_connect import (  # noqa: E402
     _ROOM,
     _edit_mode,  # noqa: F401
@@ -85,7 +85,49 @@ def _button(page: Page, name: str) -> Locator:
 
 
 def _said(page: Page) -> Locator:
+    return page.locator("#whatsapp-menu-ask-answer")
+
+
+def _spoken(page: Page) -> Locator:
+    """What a screen reader is told of it: the one live region of the card."""
     return page.locator("#whatsapp-menu-ask-card").get_by_role("status")
+
+
+def _voices(page: Page) -> list[str]:
+    """The live regions around the map that say something."""
+    return page.evaluate(
+        """() => [...document.querySelectorAll(
+             '#whatsapp-menu-steps [role=status], #whatsapp-menu-ask-card [role=status], '
+             + '.q-map-view [role=status], .q-map-asks [role=status]')]
+          .filter((e, i, all) => all.indexOf(e) === i && e.textContent.trim())
+          .map(e => e.textContent.trim())"""
+    )
+
+
+def _phone(page: Page, width: int, height: int) -> None:
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(re.match(r"https?://[^/]+", page.url)[0] + "/chats/ajustes/whatsapp")
+    page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
+    page.get_by_role("radio", name="Mapa", exact=True).click()
+    expect(_field(page)).to_have_count(1)
+    page.wait_for_timeout(1_000)
+
+
+def _both_themes(page: Page, name: str) -> None:
+    """The screen as it is, which `_shot` would scroll. The theme is only painted: on a phone
+    its button is behind the map."""
+    if not _SHOTS:
+        return
+    page.wait_for_timeout(700)
+    swap = """() => { for (const e of document.querySelectorAll('html, .radix-themes')) {
+      const dark = e.classList.contains('dark'), light = e.classList.contains('light');
+      if (dark) e.classList.replace('dark', 'light');
+      else if (light) e.classList.replace('light', 'dark'); } }"""
+    page.screenshot(path=f"{_SHOTS}/{name}-a.png")
+    page.evaluate(swap)
+    page.wait_for_timeout(400)
+    page.screenshot(path=f"{_SHOTS}/{name}-b.png")
+    page.evaluate(swap)
 
 
 def _ask(page: Page, words: str = WORDS) -> None:
@@ -143,13 +185,21 @@ def test_asking_undoing_saving_and_publishing(chats_page: Page) -> None:
     if _SHOTS:
         page.screenshot(path=f"{_SHOTS}/ia-trabajando-1440.png")
     _go(page, "Horario")
-    expect(_said(page)).to_contain_text("Listo, hicimos el cambio.")
+    expect(_said(page)).to_contain_text("Hicimos el cambio, pero todavía no está guardado.")
     assert _asked() == 1
     [new] = [k for k, word in _marked(page).items() if word == "Nuevo"]
     assert _marked(page) == {"inicio": "Cambiado", new: "Nuevo"}
     expect(_step(page, new)).to_have_attribute("aria-label", re.compile(r"entrega\. Nuevo\."))
-    for text in ("Cambié lo que pediste.", "Nuevo: «Zonas de entrega»", "Falta un dato: [zonas]"):
+    for text in (
+        "Completa lo que está entre [ ] para poder publicar.",
+        "Te falta completar:",
+        "«Zonas de entrega»: [zonas]",
+        "Cambié lo que pediste.",
+        "Nuevo: «Zonas de entrega»",
+    ):
         expect(_said(page)).to_contain_text(text)
+        expect(_spoken(page)).to_contain_text(text)
+    assert len(_voices(page)) == 1, _voices(page)
     expect(_field(page)).to_have_value("")
     assert _menu_as_stored(tenant) == stored, "asking never saves"
     page.wait_for_timeout(700)
@@ -165,7 +215,7 @@ def test_asking_undoing_saving_and_publishing(chats_page: Page) -> None:
     # Asked again, saved and published: the version says who wrote it.
     _answers(*_delivery(exits[0], "Entregamos en todo el barrio."))
     _button(page, "Hacer el cambio").click()
-    expect(_said(page)).to_contain_text("Listo, hicimos el cambio.")
+    expect(_said(page)).to_contain_text("Hicimos el cambio, pero todavía no está guardado.")
     assert _menu_as_stored(tenant) == stored
     _publish_on_screen(page, tenant)
     query = (
@@ -199,6 +249,7 @@ def test_what_is_not_understood_and_a_draft_that_changed(chats_page: Page) -> No
 
     _answers(*_delivery(exits[0], "Entregamos."), seconds=6)
     _button(page, "Hacer el cambio").click()
+    page.mouse.move(5, 5)  # on the edge of «Cancelar», which rises under the pointer, it trembles
     _button(page, "Cancelar").click()
     expect(_said(page)).to_contain_text("Cancelamos el cambio.")
 
@@ -227,7 +278,9 @@ def test_a_published_step_asks_before(chats_page: Page) -> None:
     _open(page, width=1440, height=900)
     _answers(_do("remove_step", step="horario"))
     _ask(page, "Quita el horario")
-    expect(_said(page)).to_contain_text(OLD_BUTTONS)
+    expect(_said(page)).to_have_text(
+        "¿Quitamos «Horario»? Los botones de ese paso en mensajes viejos dejarán de funcionar."
+    )
     expect(_button(page, "No quitar")).to_be_visible()
     expect(_step(page, "horario")).to_have_count(1)
     _shot(page, "ia-pregunta")
@@ -238,7 +291,9 @@ def test_a_published_step_asks_before(chats_page: Page) -> None:
     _button(page, "Hacer el cambio").click()
     _button(page, "Quitar").click()
     expect(_said(page)).to_contain_text("Quitado: ")
-    expect(_said(page)).to_contain_text("Sin destino: ")
+    expect(_said(page)).to_contain_text("Falta elegir a dónde lleva: ")
+    expect(_said(page)).to_contain_text("Para guardarlo, completa lo que falta.")
+    assert len(_voices(page)) == 1, _voices(page)
     expect(_step(page, "horario")).to_have_count(0)
     _shot(page, "ia-quitado")
     _button(page, "Deshacer").click()
@@ -248,19 +303,14 @@ def test_a_published_step_asks_before(chats_page: Page) -> None:
 def test_on_a_phone(chats_page: Page) -> None:
     page = chats_page
     _tenant, exits = _start(page)
-    page.set_viewport_size({"width": 390, "height": 844})
-    page.goto(re.match(r"https?://[^/]+", page.url)[0] + "/chats/ajustes/whatsapp")
-    page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
-    page.get_by_role("radio", name="Mapa", exact=True).click()
-    expect(_field(page)).to_have_count(1)
-    page.wait_for_timeout(1_000)
+    _phone(page, 390, 844)
     if _SHOTS:
         page.screenshot(path=f"{_SHOTS}/ia-celular-quieto.png")
     for name in ("Hacer el cambio",):
         assert _button(page, name).bounding_box()["height"] >= 44
     _answers(*_delivery(exits[0], "Entregamos en [zonas]."))
     _ask(page)
-    expect(_said(page)).to_contain_text("Falta un dato: [zonas]")
+    expect(_said(page)).to_contain_text("«Zonas de entrega»: [zonas]")
     assert sorted(_marked(page).values()) == ["Cambiado", "Nuevo"]
     assert page.locator(".qm-exit").count() == 0, "the map of a phone is only read"
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -273,6 +323,136 @@ def test_on_a_phone(chats_page: Page) -> None:
     _button(page, "Deshacer").click()
     expect(_said(page)).to_contain_text("Deshicimos el cambio.")
     assert _marked(page) == {}
+
+
+def test_the_step_is_seen_under_the_answer(chats_page: Page) -> None:
+    """At 1280x800 the column has one scroll, and opening a step brings its text into view."""
+    page = chats_page
+    _tenant, exits = _start(page)
+    _open(page, width=1280, height=800)
+    page.locator("#whatsapp-menu-steps").evaluate("e => e.scrollIntoView()")
+    _answers(*_delivery(exits[0], "Entregamos en [zonas] y cuesta [precio del envío]."))
+    _ask(page)
+    expect(_said(page)).to_contain_text("«Zonas de entrega»: [zonas] y [precio del envío]")
+    _both_themes(page, "columna-hecho-1280")
+    [new] = [k for k, word in _marked(page).items() if word == "Nuevo"]
+    _step(page, new).focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
+    expect(page.locator("#whatsapp-menu-step-title")).to_be_in_viewport(ratio=1)
+    words = page.locator("#whatsapp-menu-step-panel textarea").first
+    expect(words).to_be_in_viewport(ratio=1)
+    scrolls = page.evaluate(
+        """() => { const out = [];
+          for (let e = document.querySelector('#whatsapp-menu-step-panel textarea').parentElement;
+               e && e !== document.body; e = e.parentElement)
+            if (/auto|scroll/.test(getComputedStyle(e).overflowY)
+                && e.scrollHeight > e.clientHeight + 1) out.push(e.className);
+          return out; }"""
+    )
+    assert len([c for c in scrolls if "q-map" in c]) == 1, scrolls
+    assert _marked(page) == {"inicio": "Cambiado"}, "«Editando ahora» takes the place of the mark"
+    expect(_step(page, new)).to_have_attribute("aria-label", re.compile(r"Nuevo\."))
+    _both_themes(page, "columna-paso-1280")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    _both_themes(page, "columna-paso-1440")
+    page.set_viewport_size({"width": 1280, "height": 800})
+
+    # Each thing done by hand: one short notice, and back again when it is undone.
+    words.fill("Entregamos en el centro y cuesta [precio del envío].")
+    words.blur()
+    expect(_spoken(page)).to_have_text("Queda 1 cosa por completar.")
+    expect(_said(page)).to_contain_text("«Zonas de entrega»: [precio del envío]")
+    assert _voices(page) == ["Queda 1 cosa por completar."]
+    page.locator(".q-map-view").get_by_role("button", name="Deshacer").first.click()
+    expect(_said(page)).to_contain_text("[zonas] y [precio del envío]")
+    expect(_button(page, "Deshacer")).to_be_visible()
+
+
+def test_a_long_answer_starts_with_what_is_left(chats_page: Page) -> None:
+    page = chats_page
+    _tenant, exits = _start(page)
+    _open(page, width=1280, height=800)
+    page.locator("#whatsapp-menu-steps").evaluate("e => e.scrollIntoView()")
+    names = {
+        "Zonas de entrega": "zonas",
+        "Mayoristas": "mínimo",
+        "Eventos": "fechas",
+        "Empleo": "correo",
+    }
+    added = [
+        _do("add_step", step=f"nuevo_{i}", kind="text", name=name, text=f"{name}: [{gap}].")
+        for i, (name, gap) in enumerate(names.items())
+    ]
+    led = [_do("connect", step="inicio", exit=exits[0], to="nuevo_0")]
+    led += [
+        _do("connect", step=f"nuevo_{i}", exit="next", to=f"nuevo_{i + 1}")
+        for i in range(len(names) - 1)
+    ]
+    _answers(*added, *led, _do("set_welcome", text="Hola, [nombre del negocio]."))
+    _ask(page)
+    expect(_said(page)).to_contain_text("«Empleo»: [correo]")
+    expect(_said(page)).to_contain_text("Cambiado: la bienvenida y «Saludo»")
+    last = _said(page).get_by_text("[correo]")
+    expect(last).to_be_in_viewport(ratio=1)
+    _both_themes(page, "columna-larga-1280")
+    more = page.evaluate(
+        """() => { const e = document.querySelector('.q-map-asks');
+          return [e.scrollHeight > e.clientHeight, getComputedStyle(e, '::after').position]; }"""
+    )
+    assert more == [True, "sticky"], "its end fades while there is more"
+
+
+@pytest.mark.parametrize(("width", "height"), [(360, 740), (390, 844)])
+def test_waiting_and_going_back_on_a_phone(chats_page: Page, width: int, height: int) -> None:
+    page = chats_page
+    _tenant, exits = _start(page)
+    _phone(page, width, height)
+    text = "Entregamos en [zonas]."
+    _answers(*_delivery(exits[0], text), seconds=5)
+    _ask(page)
+    expect(_button(page, "Cancelar")).to_be_in_viewport(ratio=1)
+    _both_themes(page, f"celular-{width}-trabajando")
+    expect(_said(page)).to_contain_text("Hicimos el cambio", timeout=20_000)
+    page.wait_for_timeout(300)
+    _both_themes(page, f"celular-{width}-hecho")
+    publish = page.get_by_role("button", name="Listo, ir a publicar").last
+    expect(publish).to_be_in_viewport(ratio=1)
+    expect(_said(page).get_by_text("Hicimos el cambio")).to_be_in_viewport(ratio=1)
+
+    # The step is completed in its sheet; its «Deshacer» is in the map.
+    [new] = [k for k, word in _marked(page).items() if word == "Nuevo"]
+    _step(page, new).focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
+    words = page.locator("#whatsapp-menu-step-panel textarea").first
+    words.fill("Entregamos en el centro.")
+    words.blur()
+    expect(_spoken(page)).to_have_text("Ya no falta nada por completar.")
+    page.get_by_role("button", name="Volver al mapa").click()
+    expect(_button(page, "Deshacer")).to_have_count(0)
+    undo = page.get_by_role("button", name="Deshacer", exact=True)
+    expect(undo).to_have_count(1)
+    undo.scroll_into_view_if_needed()
+    assert undo.bounding_box()["height"] >= 44
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    _both_themes(page, f"celular-{width}-a-mano")
+    undo.click()
+    expect(_said(page)).to_contain_text("«Zonas de entrega»: [zonas]")
+    page.mouse.move(5, 5)  # the notice of «Deshacer», at the foot, stays under the pointer
+    expect(page.locator("[data-sonner-toast]")).to_have_count(0, timeout=20_000)
+
+    # Going to the list drops the request, and it is said on the way back.
+    _button(page, "Deshacer").click()
+    _button(page, "Hacer el cambio").click()
+    expect(_button(page, "Cancelar")).to_be_visible()
+    page.get_by_role("radio", name="Lista", exact=True).click()
+    page.wait_for_timeout(6_000)
+    page.get_by_role("radio", name="Mapa", exact=True).click()
+    expect(_said(page)).to_contain_text("Saliste del mapa y no hicimos el cambio.")
+    assert _marked(page) == {}
+    _said(page).scroll_into_view_if_needed()
+    _both_themes(page, f"celular-{width}-salio")
 
 
 def test_with_the_keyboard_alone(chats_page: Page) -> None:

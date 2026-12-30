@@ -132,26 +132,44 @@ el resto.
   celular, debajo del mapa. Es el único cambio del menú que se puede hacer desde el mapa del celular.
   Nada se envía sin «Hacer el cambio», y un doble clic pide una sola vez.
 - **Mientras trabaja** se puede leer y mover el mapa, y hay «Cancelar». Si en ese tiempo cambió el
-  borrador, el menú, la versión o el número, no se aplica nada y se dice.
+  borrador, el menú, la versión o el número, no se aplica nada y se dice. **Salir del mapa** (a la lista,
+  «‹ Pasos», «Listo, ir a publicar» o atrás) descarta el pedido o la pregunta, y al volver se dice. Abrir
+  un paso no es salir: en el celular su hoja va sobre el mapa y el pedido sigue.
 - **Lo que escribió el dueño no se pierde:** el campo se vacía solo cuando el cambio ya está en el
   borrador, y al deshacer vuelve.
 - **El resultado queda sin guardar**, como un solo «Deshacer» que devuelve el borrador exacto. El
   «Deshacer» de la tarjeta sale mientras ese cambio sea el último; el de arriba del mapa sirve igual.
-- **La lista** nombra cada paso con una palabra y un ícono: Cambiado, Nuevo, Quitado, Inicio, Sin
-  destino, «Nadie llega aquí» y Falta un dato (`[…]`, que no deja publicar). Lo que el dueño va
-  arreglando sale de la lista. El lector de pantalla la anuncia una vez, completa.
+- **El mensaje dice siempre que no está guardado** y qué sigue: tocar «Listo, ir a publicar», completar lo
+  que está entre `[ ]`, o completar lo que falta para poder guardar. Ese botón está arriba del mapa en el
+  computador y al final del mapa en el celular, que se corre para que el mensaje y el botón se vean.
+- **La lista empieza por «Te falta completar:»**, con un renglón por paso para los `[…]`, uno por opción
+  sin destino con las palabras del mapa («Falta elegir a dónde lleva») y «Nadie llega aquí». Debajo, un
+  renglón por tipo de cambio: Cambiado, Nuevo, Quitado e Inicio. Se calcula otra vez con cada cambio del
+  borrador (`vm.done`): lo que el dueño arregla sale, y si lo deshace vuelve.
+- **Una sola voz.** El lector de pantalla oye el mensaje y la lista completos una vez (`ask_spoken`);
+  después, solo cuánto queda («Quedan 3 cosas por completar.»). Si el cambio se hizo en el mapa, lo dice la
+  franja junto con su mensaje. Con una respuesta en pantalla, la línea fija y los avisos de la vista
+  previa no se anuncian.
+- **La columna derecha tiene un solo desplazamiento** y su final se desvanece mientras haya más. Al abrir
+  un paso, su título queda arriba y su texto a la vista. No le pongas alto propio al paso ni a la lista.
+- **En el celular**, «Cancelar» y las preguntas se corren hasta quedar a la vista, y «Deshacer» está junto
+  a «Lista | Mapa» (solo con `QUALIFY_MENU_MAP_AI=on`).
+- **Lo que no se pudo hacer** lleva el ícono de aviso. Cancelar, no quitar y deshacer no llevan ícono.
 - **La marca en el mapa** es una etiqueta con ícono y palabra, «Nuevo» o «Cambiado», antes del tipo del
   paso; también en la tarjeta simple y en el nombre accesible. Con otro aviso en ese renglón se ven los
-  dos. Se quita al guardar, al deshacer o al abrir otra versión.
+  dos, menos con «Editando ahora», que no cabe al lado: ahí la marca queda solo en el nombre accesible. Se
+  quita al guardar, al deshacer o al abrir otra versión.
 - **Si quita un paso que estuvo publicado**, pregunta antes de aplicar cualquier cosa, con «No quitar» y
-  «Quitar». Un «sí» vale una vez y solo para esa pregunta y ese borrador, que guarda el servidor.
+  «Quitar». Si el pedido trae otros cambios, dice que sin quitar el paso no se hace ninguno. Un «sí» vale
+  una vez y solo para esa pregunta y ese borrador, que guarda el servidor.
 - **Si no se puede,** no cambia nada y dice el motivo. Las palabras de cada código están en
   `whatsapp_menu_ask_vm.py` y en `REFUSED`.
 - **Un paso nuevo** se dibuja junto al que lleva a él; con varios, o si cambian las opciones de un paso,
   el orden automático se calcula de nuevo. Lo que el dueño movió a mano no se mueve.
 - **Procedencia:** la versión guarda el modelo y la versión de las instrucciones (`save_version(ai=…)`)
   del último cambio con IA que siga en el borrador. Al deshacer vuelve la que había; sin ninguna, no se
-  guarda nada.
+  guarda nada. Una versión que ya la tenía la conserva al abrirla y guardar otra. Reescribir a mano todo lo
+  que escribió la IA no la quita: aceptado.
 - **Registro:** `log_map_ai_edit(tenant_id, actions=…, undone=…)`, al aplicar y al deshacer. No lleva el
   pedido ni los textos.
 

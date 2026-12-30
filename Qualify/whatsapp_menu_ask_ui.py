@@ -19,6 +19,8 @@ from .whatsapp_menu_state import WhatsAppMenuState as S
 
 _HELP_ID = "whatsapp-menu-ask-help"
 _QUIET = {"variant": "soft", **T.tone_scheme("neutral")}
+#: Brought into view on a phone, it does not touch the edge of the window.
+_AT_FOOT = {**_QUIET, "scroll_margin_bottom": "0.75rem"}
 
 _ROW_ICONS = {
     vm.ROW_CHANGED: "pencil",
@@ -152,7 +154,7 @@ def ask_card() -> rx.Component:
             rx.flex(
                 rx.cond(
                     S.ask_busy,
-                    _button(vm.CANCEL, S.cancel_ask, id=ASK_CANCEL_ID, **_QUIET),
+                    _button(vm.CANCEL, S.cancel_ask, id=ASK_CANCEL_ID, **_AT_FOOT),
                     rx.cond(
                         answer.state == "ask",
                         rx.fragment(
@@ -160,7 +162,7 @@ def ask_card() -> rx.Component:
                                 vm.NO,
                                 S.answer_ask(answer.turn, False),
                                 id=ASK_NO_ID,
-                                **_QUIET,
+                                **_AT_FOOT,
                             ),
                             _button(
                                 vm.YES,

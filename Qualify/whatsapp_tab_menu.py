@@ -268,6 +268,9 @@ from .whatsapp_vm import (
     TAB_QR,
 )
 
+PREVIEW_FIX = "Corrige lo marcado en el editor para probar el menú."
+PREVIEW_STALE = "Cambiaste el menú. Reinicia para probar los cambios."
+
 _TONES = ("ok", "warn", "error", "info", "neutral")
 PREVIEW_ELEMENT_ID = "whatsapp-menu-preview"
 # Guide N12: touch targets of at least 44 px on the phone.
@@ -2368,6 +2371,12 @@ def _preview_start() -> rx.Component:
     )
 
 
+def _preview_notice(text: str, tone: str) -> rx.Component:
+    """One voice at a time: «¿Qué quieres cambiar?» tells its own change."""
+    quiet = callout(text, tone, live=False)
+    return rx.cond(S.ask_answer.state == "", callout(text, tone), quiet)
+
+
 def _preview_card() -> rx.Component:
     return card(
         rx.vstack(
@@ -2386,12 +2395,12 @@ def _preview_card() -> rx.Component:
             rx.text(S.catalog_text, size="1", color=T.TEXT_MUTED),
             rx.cond(
                 ~S.preview_available & ~S.preview_started,
-                callout("Corrige lo marcado en el editor para probar el menú.", "warn"),
+                _preview_notice(PREVIEW_FIX, "warn"),
                 rx.fragment(),
             ),
             rx.cond(
                 S.preview_stale,
-                callout("Cambiaste el menú. Reinicia para probar los cambios.", "info"),
+                _preview_notice(PREVIEW_STALE, "info"),
                 rx.fragment(),
             ),
             rx.box(
