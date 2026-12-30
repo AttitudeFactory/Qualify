@@ -1910,10 +1910,21 @@ SEND_MENU_FAILED = "No pudimos enviar el menú. Revisa tu conexión y vuelve a i
 SEND_TEXT_FAILED = "No pudimos enviar el mensaje. Revisa tu conexión y vuelve a intentarlo."
 PICK_WINDOW_CLOSED = "No se entregó: pasaron más de 24 horas desde su último mensaje."
 #: m-25453522: the send left unconfirmed had been queued after all; this tap sent nothing.
-ALREADY_QUEUED_NOTICE = (
-    "Ese envío ya estaba en camino, así que no lo repetimos. "
-    "Míralo en el chat; si quieres mandarlo otra vez, toca «Enviar»."
-)
+ALREADY_QUEUED_NOTICE = "Ya estaba en camino: no lo enviamos dos veces. Míralo en el chat."
+SEND_AGAIN_LABEL = "Enviar otra vez"
+
+
+def already_queued_toast(chat: str, subject: str) -> str:
+    """`ALREADY_QUEUED_NOTICE` for a panel no longer on screen: it names the chat, as a
+    drawer's lost send does."""
+    if not chat:
+        return ALREADY_QUEUED_NOTICE
+    return (
+        f"{subject[0].upper()}{subject[1:]} a {chat} ya estaba en camino: "
+        "no lo enviamos dos veces. Míralo en ese chat."
+    )
+
+
 #: The backend's own `REFUSAL_TEXT["too_large"]`, verbatim.
 PHOTO_TOO_LARGE = "La foto es demasiado grande. Elige una de menos de 15 MB."
 PHOTO_WRONG_TYPE = "Esa foto no se puede enviar. Elige una en JPG, PNG o WEBP."

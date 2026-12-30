@@ -58,10 +58,12 @@ from .whatsapp_chats_vm import (
     PIECE_NOT_PHOTO,
     PIECES_UNAPPROVED,
     SAVED_PHOTO_UNREADABLE,
+    SEND_AGAIN_LABEL,
     SEND_PHOTO_FAILED,
     DirectionsVM,
     PaymentCardVM,
     SeasonalPickVM,
+    already_queued_toast,
     build_product_cards,
     caption_error,
     is_food_business,
@@ -852,6 +854,7 @@ async def test_a_lost_answer_never_queues_the_same_thing_twice(
     assert len(queue.outbox.rows) == 1 and len(queue.calls) == 1
     assert state.pick_send_error == ALREADY_QUEUED_NOTICE and not state.pick_send_failed
     assert state.pick_open and state.pick_step == state.pick_total
+    assert state.pick_send_label == SEND_AGAIN_LABEL
     assert WhatsAppChatsState.refresh in events and state._send_doubts == {}
 
     await _drain(state)  # «Enviar» again: on purpose, a new message
@@ -1012,6 +1015,7 @@ async def test_reopening_while_the_first_send_is_in_flight_queues_once(
     assert len(queue.outbox.rows) == 1
     assert not any("No pudimos confirmar" in str(event) for event in events)
     assert state._send_doubts == {} and state.banner == ""
+    assert state._queued_keys == frozenset()  # read once, by the earlier try
 
     # The next one, on purpose, is a new message.
     if not state.pick_open:
@@ -1142,3 +1146,49 @@ async def test_a_chat_that_is_gone_takes_its_doubts(queue: QueueingGateway) -> N
     await _lose(state, queue)
     state._forget_chat(chat_key(CONN, THREAD))
     assert state._send_doubts == {}
+
+
+@pytest.mark.parametrize("moved", ["closed", "another_chat", "another_thing"])
+async def test_already_queued_away_from_its_panel_names_the_chat(
+    queue: QueueingGateway, monkeypatch: pytest.MonkeyPatch, moved: str
+) -> None:
+    state = _state()
+    await _lose(state, queue, "product with photo")
+    state.close_picker()
+    await _PICKS["product with photo"](state, queue)
+    entered, gate = threading.Event(), threading.Event()
+    read = queue.request_key_state
+
+    def held(*args: Any) -> str:
+        found = read(*args)
+        entered.set()
+        assert gate.wait(5)
+        return found
+
+    monkeypatch.setattr(queue, "request_key_state", held)
+    check = asyncio.create_task(_drain(state))
+    assert await asyncio.to_thread(entered.wait, 5)
+    if moved == "closed":
+        state.close_picker()
+    elif moved == "another_chat":
+        state._change_chat(CONN, OTHER_THREAD)
+    else:
+        state.pick_back()
+        state.choose_product(LIMONADA)
+    gate.set()
+    events = await check
+    named = "G. ya estaba en camino"  # the toast's repr escapes the accent of «María»
+    assert any("Tu mensaje a Mar" in str(e) and named in str(e) for e in events)
+    assert len(queue.outbox.rows) == 1
+    if moved == "another_thing":  # the panel says nothing about what was not sent
+        assert state.pick_send_error == "" and state.pick_send_label != SEND_AGAIN_LABEL
+        await _drain(state)
+        assert len(queue.outbox.rows) == 2
+
+
+def test_the_already_queued_toast_names_the_chat_when_it_can() -> None:
+    assert already_queued_toast("María G.", "el mensaje aprobado") == (
+        "El mensaje aprobado a María G. ya estaba en camino: "
+        "no lo enviamos dos veces. Míralo en ese chat."
+    )
+    assert already_queued_toast("", "tu mensaje") == ALREADY_QUEUED_NOTICE

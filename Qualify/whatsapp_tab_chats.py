@@ -1581,7 +1581,7 @@ def _templates_footer() -> rx.Component:
                 rx.spacer(),
                 rx.button(
                     rx.icon("send", size=T.ICON_SM),
-                    "Enviar",
+                    S.tpl_send_label,
                     on_click=S.send_template,
                     loading=S.tpl_sending,
                     disabled=~S.can_send_template,

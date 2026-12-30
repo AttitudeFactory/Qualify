@@ -23,6 +23,7 @@ from qualify_api.whatsapp.template_reply import (
     TemplateReplyOptions,
     TemplateVariable,
 )
+from reflex.istate.data import RouterData
 
 from . import whatsapp_chats_state as state_module
 from .reply_box_vm import UNCONFIRMED_NOTICE
@@ -32,6 +33,8 @@ from .whatsapp_chats_state import WhatsAppChatsState
 from .whatsapp_chats_vm import (
     ALREADY_QUEUED_NOTICE,
     EMPTY_THREAD,
+    SEND_AGAIN_LABEL,
+    SEND_LABEL,
     TEMPLATE_FILL_HINT,
     TEMPLATE_PICK_HINT,
 )
@@ -240,7 +243,9 @@ class _Chat:
         self.state.open_thread_id = str(self.thread)
 
     def _row(self, thread: UUID) -> Any:
-        return dataclasses.replace(EMPTY_THREAD, thread_id=str(thread), window_open=False)
+        return dataclasses.replace(
+            EMPTY_THREAD, thread_id=str(thread), title="Ana", window_open=False
+        )
 
     def go_to(self, thread: UUID) -> None:
         self.state._change_chat(str(NUMBER), str(thread))
@@ -282,6 +287,7 @@ async def test_closing_and_reopening_after_a_lost_answer_queues_once(chat: _Chat
     events = await chat.send()  # it had been queued: nothing goes, and no success is said
     assert len(chat.rows) == 1 and chat.state._send_doubts == {}
     assert chat.state.tpl_error == ALREADY_QUEUED_NOTICE and chat.state.tpl_open
+    assert chat.state.tpl_send_label == SEND_AGAIN_LABEL
     assert WhatsAppChatsState.refresh in events
     assert not any("success" in str(event) for event in events)
 
@@ -407,8 +413,83 @@ async def test_an_approved_message_reopened_in_flight_is_queued_once(
     assert len(chat.rows) == 1
     assert not any("No pudimos confirmar" in str(event) for event in events)
     assert chat.state._send_doubts == {} and chat.state.banner == ""
+    assert chat.state._queued_keys == frozenset()  # read once, by the earlier try
 
     if not chat.state.tpl_open:
         await chat.choose(chat.plain)
     await chat.send()  # on purpose: a new message
     assert len(chat.rows) == 2
+
+
+@pytest.mark.parametrize("lose_again", [False, True])
+async def test_closing_during_the_check_never_reuses_the_used_key(
+    chat: _Chat, monkeypatch: pytest.MonkeyPatch, lose_again: bool
+) -> None:
+    await chat.lose_one(chat.plain)
+    chat.state.set_templates_open(False)
+    await chat.open()
+    entered, gate = threading.Event(), threading.Event()
+    read = chat.world.gateway.request_key_state
+
+    def held(*args: Any) -> str:
+        found = read(*args)
+        entered.set()
+        assert gate.wait(5)
+        return found
+
+    monkeypatch.setattr(chat.world.gateway, "request_key_state", held)
+    check = asyncio.create_task(chat.send())
+    assert await asyncio.to_thread(entered.wait, 5)
+    chat.state.set_templates_open(False)
+    gate.set()
+    events = await check
+    assert len(chat.rows) == 1
+    assert any("El mensaje aprobado a Ana ya estaba en camino" in str(e) for e in events)
+
+    await chat.open()
+    assert chat.state.tpl_error == "" and chat.state.tpl_send_label == SEND_LABEL
+    chat.lose = lose_again
+    await chat.send()  # a new message, with a key of its own
+    assert len({row.request_key for row in chat.rows}) == len(chat.rows) == 2
+    assert not chat.state.tpl_sending
+    assert chat.state.tpl_open is lose_again and bool(chat.state.tpl_error) is lose_again
+
+
+async def test_a_lost_answer_already_told_stays_quiet_and_frees_the_button(
+    chat: _Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def told_then_lost(*args: Any) -> UUID:
+        chat.state._queued_keys = frozenset({args[-1]})  # a second try saw it queued
+        raise RuntimeError("the answer was lost")
+
+    monkeypatch.setattr(chat.world.gateway, "send_template", told_then_lost)
+    await chat.choose(chat.plain)
+    events = await chat.send()
+    assert not chat.state.tpl_sending and chat.state.tpl_error == ""
+    assert chat.state._queued_keys == frozenset()
+    assert not any("toast" in str(event) for event in events)
+
+
+@pytest.mark.parametrize("by", ["button", "phone"])
+async def test_back_to_the_list_says_an_approved_message_may_have_gone(
+    chat: _Chat, by: str
+) -> None:
+    await chat.lose_one(chat.plain)
+    if by == "button":
+        chat.state.back_to_templates()
+    else:
+        path = "/responder?flujo=mensaje-chat&paso=1"
+        chat.state.router = RouterData.from_router_data({"asPath": path, "pathname": path})
+        chat.state.restore_flow()
+    assert not chat.state.tpl_reviewing and chat.state.tpl_error == UNCONFIRMED_NOTICE
+    chat.state.choose_template(chat.named)
+    assert chat.state.tpl_error == ""  # not about this one
+    chat.state.back_to_templates()
+    chat.state.choose_template(chat.named)  # the same again, after «Atrás»
+    assert chat.state.tpl_error == ""
+    chat.state.back_to_templates()
+    chat.state.choose_template(chat.plain)
+    assert chat.state.tpl_error == UNCONFIRMED_NOTICE
+    chat.state.back_to_templates()
+    chat.state.choose_template(chat.plain)  # the same again: still about this one
+    assert chat.state.tpl_reviewing and chat.state.tpl_error == UNCONFIRMED_NOTICE

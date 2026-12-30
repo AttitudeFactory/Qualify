@@ -225,6 +225,7 @@ from .whatsapp_chats_vm import (
     SEASONAL_EMPTY_CARD,
     SEASONAL_EMPTY_LINE,
     SEASONAL_LINE,
+    SEND_AGAIN_LABEL,
     SEND_LABEL,
     SEND_MENU_LABEL,
     SENDING_LABEL,
@@ -249,6 +250,7 @@ from .whatsapp_chats_vm import (
     TemplateFieldVM,
     ThreadRowVM,
     UnsentItem,
+    already_queued_toast,
     build_conversation,
     build_menu_preview,
     build_offer,
@@ -933,6 +935,10 @@ class WhatsAppChatsState(rx.State):
         if not self.tpl_selected or not self.tpl_reviewing:
             return TEMPLATE_PICK_HINT if self.tpl_choices else ""
         return "" if template_fields_complete(self.tpl_fields) else TEMPLATE_FILL_HINT
+
+    @rx.var
+    def tpl_send_label(self) -> str:
+        return SEND_AGAIN_LABEL if self.tpl_error == ALREADY_QUEUED_NOTICE else SEND_LABEL
 
     @rx.var
     def can_send_template(self) -> bool:
@@ -2047,6 +2053,8 @@ class WhatsAppChatsState(rx.State):
         chosen = uuid_param(params, "objeto")
         if chosen and self._tpl_option(chosen) is not None:
             self._choose(chosen)
+        if requested == 1 and self.tpl_reviewing:
+            self.back_to_templates()  # the phone's «atrás»
         self.tpl_reviewing = requested == 2 and bool(self.tpl_selected)
         self.tpl_open = True
         self.flow_ready = True
@@ -2140,6 +2148,8 @@ class WhatsAppChatsState(rx.State):
             return
         if template_id and template_id == self.tpl_selected:
             # The same message again (after «Atrás»): back to step 2, values intact.
+            if not self.tpl_reviewing and self.tpl_error == UNCONFIRMED_NOTICE:  # the list's
+                self.tpl_error = ""
             self.tpl_reviewing = True
             self._say_template_doubt(template_id)
             return
@@ -2167,9 +2177,13 @@ class WhatsAppChatsState(rx.State):
 
     @rx.event
     def back_to_templates(self) -> None:
-        """«Atrás»: step 1 again; the choice and what was typed are kept."""
+        """«Atrás»: step 1 again; the choice and what was typed are kept. The list says, as
+        the «+» lists do, that an approved message may already have gone (m-25453522)."""
         self.tpl_reviewing = False
-        self.tpl_error = ""
+        doubted = send_doubts.has_source(
+            self._send_doubts, self.draft_chat, ("template",), now=self._now()
+        )
+        self.tpl_error = UNCONFIRMED_NOTICE if doubted else ""
 
     @rx.event
     def ask_consent(self) -> None:
@@ -2309,6 +2323,13 @@ class WhatsAppChatsState(rx.State):
             doubt=False,
         )
         return request_key, False
+
+    def _was_told(self, request_key: str) -> bool:
+        """Whether a second try saw this try's key queued (and said so). Read once."""
+        told = request_key in self._queued_keys
+        if told:
+            self._queued_keys = self._queued_keys - {request_key}
+        return told
 
     def _release_send_key(self, chat: str, request_key: str) -> None:
         """This try was refused before queuing: nothing to remember it by."""
@@ -2465,18 +2486,25 @@ class WhatsAppChatsState(rx.State):
         if found == "queued":
             async with self:
                 same_chat = self.open_thread_id == thread_id
-                ours = same_chat and self._tpl_request_key == request_key and self.tpl_open
+                same_intent = same_chat and self._tpl_request_key == request_key
+                ours = same_intent and self.tpl_open
                 if same_chat:
                     self.tpl_sending = False
+                if same_intent:  # panel open or not: the used key never goes out as new
+                    self._tpl_request_key = next_key
                 if ours:
-                    self._tpl_request_key, self.tpl_error = next_key, ALREADY_QUEUED_NOTICE
+                    self.tpl_error = ALREADY_QUEUED_NOTICE
             if not ours:
-                yield rx.toast.warning(ALREADY_QUEUED_NOTICE, duration=_TOAST_MS * 2)
+                toast = already_queued_toast(chat_title, "el mensaje aprobado")
+                yield rx.toast.warning(toast, duration=_TOAST_MS * 2)
             yield WhatsAppChatsState.refresh
             yield _inbox_list_refresh()
             return
         async with self:
-            told = unknown and request_key in self._queued_keys
+            told = self._was_told(request_key) and unknown
+            same_key = self.open_thread_id == thread_id and self._tpl_request_key == request_key
+            if told and same_key:
+                self.tpl_sending = False
         if told:  # a second try saw it queued and said so: nothing left to warn of
             yield WhatsAppChatsState.refresh
             yield _inbox_list_refresh()
@@ -2734,6 +2762,8 @@ class WhatsAppChatsState(rx.State):
     def pick_send_label(self) -> str:
         if self.pick_sending:
             return SENDING_LABEL
+        if self.pick_send_error == ALREADY_QUEUED_NOTICE:
+            return SEND_AGAIN_LABEL
         return SEND_MENU_LABEL if self.pick_source == PICK_MENU else SEND_LABEL
 
     @rx.var
@@ -3538,17 +3568,21 @@ class WhatsAppChatsState(rx.State):
             unknown = error == send_failed_message(plan.source, as_text=plan.as_text)
         if found == "queued":
             async with self:
+                chosen_since = self._pick_request_key != plan.request_key
                 ours = self._finish_pick_send(plan, ALREADY_QUEUED_NOTICE, failed=False)
-                if ours:
+                if ours and chosen_since:
+                    self._say_chosen_doubt()  # «Atrás» and another thing: not about that one
+                elif ours:
                     self._pick_request_key = next_key
-            if not ours:
-                yield rx.toast.warning(ALREADY_QUEUED_NOTICE, duration=_TOAST_MS * 2)
+            if chosen_since or not ours:
+                toast = already_queued_toast(chat_title, "tu mensaje")
+                yield rx.toast.warning(toast, duration=_TOAST_MS * 2)
             yield WhatsAppChatsState.refresh
             yield _inbox_list_refresh()
             return
         toast = None
         async with self:
-            if unknown and plan.request_key in self._queued_keys:
+            if self._was_told(plan.request_key) and unknown:
                 error, unknown = "", False  # a second try saw it queued and said so
             if error:
                 ours = self._pick_session == plan.session and self.open_thread_id == plan.thread_id
