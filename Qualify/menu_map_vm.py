@@ -10,7 +10,8 @@ from __future__ import annotations
 import os
 import re
 import textwrap
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -26,9 +27,12 @@ from .menu_map_layout import (
     StepBox,
     layout,
 )
+from .whatsapp_menu_edit_vm import exit_id
 from .whatsapp_menu_route import (
     BROKEN_TARGET,
+    END_HERE,
     ENTRY_KEYWORD,
+    EXIT_AFTER,
     FORM_SPARE,
     LOOSE_FORM,
     LOOSE_STEP,
@@ -140,6 +144,8 @@ def map_draft(
     payments_offered: bool = False,
     orders: Sequence[OrderNotes] = (),
     form_status: OrderFormStatus | None = None,
+    edits: bool = False,
+    plain: Collection[str] = (),
 ) -> MapDraft | None:
     """The map of a draft, even a broken one; `None` with the switch off.
 
@@ -147,6 +153,11 @@ def map_draft(
     `order_notes`; `form_status` goes on every form step. A return is not a line (it
     would be a long one) but a label; so is an exit from a loose step to one that is not. A
     repeated or empty step id counts as in `menu_route`.
+
+    `edits` (m-25434835): the map can connect steps. Then each option has its exit `id` and
+    where it leads (`target`), `more` has the ones under «y {n} más», a text always shows its
+    «Después», and no row depends on where the options lead: connecting changes no height.
+    `plain`: the steps whose notes go under the map and not on the card (`held_picture`).
     """
     if menu_map_mode() == "off":
         return None
@@ -170,7 +181,10 @@ def map_draft(
         exits = step.exits
         back = _targets([e for e in exits if e.is_return], names)
         # A text's only exit that goes back is said once, by the row of the returns.
-        rows = [] if node.kind == KIND_TEXT and back else exits
+        rows = [] if node.kind == KIND_TEXT and back and not edits else exits
+        ending = step.ending
+        if edits and ending == END_HERE:  # said by its «Después»
+            rows, ending = (RouteExit("next", EXIT_AFTER, "", None, False),), ""
         shown, hidden = rows[:OPTIONS_SHOWN], rows[OPTIONS_SHOWN:]
 
         def drawn(exit_: RouteExit, loose: bool = line.is_loose) -> bool:
@@ -181,9 +195,21 @@ def map_draft(
         for row, exit_ in enumerate(rows):
             if drawn(exit_):
                 links[Link(step_id, min(row, OPTIONS_SHOWN), exit_.target)] = None
-        options = [
-            {"label": e.label, "to": _destination([e], names), "line": drawn(e)} for e in shown
-        ]
+        known = Counter(e.key for e in rows)
+
+        def option(exit_: RouteExit, step_kind: str = node.kind) -> dict[str, Any]:
+            ends = exit_.target is None and not exit_.broken
+            told = {
+                "label": exit_.label,
+                "to": END_HERE if ends else _destination([exit_], names),
+                "line": drawn(exit_),
+            }
+            if edits:  # an id that two options share names none of them
+                key = exit_id(step_kind, exit_.key) if known[exit_.key] == 1 else ""
+                told |= {"id": key, "target": exit_.target or ""}
+            return told
+
+        options = [option(e) for e in shown]
         if hidden:
             options.append(
                 {
@@ -196,6 +222,9 @@ def map_draft(
         order = ordering.get(step_id, OrderNotes())
         status = form_status if node.kind == KIND_FLOW else None
         said = [_card_note(t) for t in (order.exit_note, order.person_note) if t]
+        off_card = [note["text"] for note in said] if step_id in plain else []
+        if off_card:
+            said = []
         if status:  # one warning at a time: the step's own goes first
             said.insert(0, _card_note(status.text, warns=status.warns and not notice))
         texts[step_id] = {
@@ -207,11 +236,12 @@ def map_draft(
             "options": options,
             "leads": _leads([steps[e.target][1] for e in exits if e.target and not e.is_return]),
             "returns": _names(RETURN_TO.format(step="{names}"), back),
-            "ending": step.ending,
+            "ending": ending,
             "loose": LOOSE_SHORT if line.is_loose else "",
             "said": said,
             "notice": notice,
             "notes": [
+                *off_card,
                 *(s["text"] for s in said if s["cut"]),
                 *_loose_note(line, form_status),
                 *line.notes,
@@ -219,7 +249,9 @@ def map_draft(
                 *([order.payment] if order.payment else []),
             ],
         }
-        count = len(options) + bool(back) + bool(step.ending)
+        if edits:
+            texts[step_id]["more"] = [option(e) for e in hidden]
+        count = len(options) + (bool(back) and not edits) + bool(ending)
         notes_h = sum(s["h"] for s in said)
         boxes.append(StepBox(step_id, LANE_OF[node.kind], count, line.is_loose, notes_h))
 
@@ -278,6 +310,56 @@ def map_picture(shape: MapShape, direction: Direction = "LR") -> dict[str, Any]:
         ],
         "edges": [
             *(edge(e.id, 0, e.target) for e in shape.entries if e.target),
+            *(edge(link.source, link.row, link.target) for link in shape.links),
+        ],
+    }
+
+
+def taller_steps(before: MapShape, now: MapShape) -> frozenset[str]:
+    """The steps whose notes no longer fit in the height they had."""
+    had = {s.id: s.notes_h for s in before.steps}
+    return frozenset(s.id for s in now.steps if s.notes_h > had.get(s.id, s.notes_h))
+
+
+def held_picture(
+    before: MapShape, picture: dict[str, Any], shape: MapShape
+) -> dict[str, Any] | None:
+    """`shape` drawn over the places of `picture`, the automatic one of `before`: connecting
+    moves no step (m-25434835), also when it leaves one loose or changes the start. A new line has
+    no way of its own: the browser draws it. `None` when more than the connections changed: a
+    step more or less, another kind or number of options, or an entry."""
+
+    def fixed(of: MapShape) -> dict[str, tuple[int, int]]:
+        return {s.id: (s.lane, s.rows) for s in of.steps}
+
+    old, new = before.entries, shape.entries
+    # An entry's id ends in the step it leads to: the one that changed step keeps its place.
+    left = [e.id for e in old if e.id not in {n.id for n in new}]
+    came = [e.id for e in new if e.id not in {o.id for o in old}]
+
+    def way(entry: str) -> str:
+        return entry.split(":")[1]
+
+    if fixed(before) != fixed(shape) or [way(e) for e in left] != [way(e) for e in came]:
+        return None
+    at = {s["id"]: s for s in picture["steps"]}
+    pills = {e["id"]: e for e in picture["entries"]}
+    pills |= {new_id: pills[old_id] for old_id, new_id in zip(left, came)}
+    ways = {e["id"]: e for e in picture["edges"]}
+
+    def edge(source: str, row: int, target: str) -> dict[str, Any]:
+        key = f"{source}:{row}:{target}"
+        made = {"id": key, "source": source, "row": row, "target": target, "points": []}
+        return ways.get(key, made)
+
+    return {
+        **picture,
+        "held": True,
+        "start": (new[0].target if new else None) or picture["start"],
+        "entries": [{**pills[e.id], "id": e.id, "h": e.height} for e in new],
+        "steps": [{**at[s.id], "h": s.height} for s in shape.steps],
+        "edges": [
+            *(edge(e.id, 0, e.target) for e in new if e.target),
             *(edge(link.source, link.row, link.target) for link in shape.links),
         ],
     }

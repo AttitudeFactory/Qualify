@@ -17,7 +17,7 @@ Este documento explica cómo se eligió el clasificador de intención comercial 
 Archivo: `packages/api/eval_data/intent_golden_v1.jsonl`, con 408 comentarios.
 
 - **De dónde salen:** son comentarios públicos de publicaciones de Instagram de negocios hispanohablantes (tiendas de ropa, tecnología, panaderías, mayoristas, cosmética…). Se recogieron con Scrape Creators el 2026-10-20: búsquedas de reels más páginas de comentarios, 63 créditos en total.
-- **Privacidad:** solo se guarda el texto. No hay nombres de usuario ni enlaces a perfiles; las menciones aparecen como `@usuario`. Un test (`test_intent_golden_file.py`) lo vigila.
+- **Privacidad:** solo se guarda el texto. No hay nombres de usuario ni enlaces a perfiles; las menciones aparecen como `@usuario`. Un test (`test_intent_golden_file.py`) lo vigila. El 2026-12-30 se taparon con `[teléfono]` tres números que habían quedado en dos comentarios (filas 216 y 328); textos restantes, etiquetas y división no cambiaron. Por eso el sha256 del archivo es ahora `8df8198fc582db14dbe371ac05cc7cff4932b21172f3cd7828a69795176e2ff1`, y el informe de fiabilidad `intent-claude-v2.json` conserva el del archivo que midió (`be2ca06e…`).
 - **Etiquetas:** Claude las propuso, Raul Rangel las revisó y las aceptó sin cambios. Después se aplicaron las cinco reglas de etiquetado de la sección siguiente, que cambiaron 7 filas (marcadas con la nota `R1`…`R4`).
 - **División:** las filas se reparten en `dev` (203) y `test` (205), estratificadas por la etiqueta más rara de cada comentario (semilla 24789644). Con `dev` se ajusta el prompt; `test` solo se puntúa. La CLI no permite escribir el informe de fiabilidad con otra división.
 
