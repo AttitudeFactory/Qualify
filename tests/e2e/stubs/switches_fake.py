@@ -8,9 +8,10 @@
   succeed, so those screens can be seen. Every other Graph call still fails: flip it only
   around those.
 
-And two for the whole app: the files `menu-map` and `menu-map-ai` hold the `QUALIFY_MENU_MAP` and
-the `QUALIFY_MENU_MAP_AI` of the moment, so that the files of one session can ask for different
-modes (m-25434835, m-25434965).
+And three for the whole app: the files `menu-map`, `menu-map-ai` and `menu-map-tenants` hold the
+`QUALIFY_MENU_MAP`, the `QUALIFY_MENU_MAP_AI` and the `QUALIFY_MENU_MAP_TENANTS` of the moment, so
+that the files of one session can ask for different modes and businesses (m-25434835,
+m-25434965, m-25434833).
 """
 
 from __future__ import annotations
@@ -26,11 +27,15 @@ def _on(name: str, tenant_id: object) -> bool:
     return (Path(os.environ["QUALIFY_E2E_SWITCHES"]) / f"{name}-{tenant_id}").exists()
 
 
-_FILES = {"QUALIFY_MENU_MAP": "menu-map", "QUALIFY_MENU_MAP_AI": "menu-map-ai"}
+_FILES = {
+    "QUALIFY_MENU_MAP": "menu-map",
+    "QUALIFY_MENU_MAP_AI": "menu-map-ai",
+    "QUALIFY_MENU_MAP_TENANTS": "menu-map-tenants",
+}
 
 
 class _Environ(type(os.environ)):  # type: ignore[misc]
-    """`menu_map_mode` and `menu_map_ai_enabled` read their variable on every call."""
+    """`menu_map_mode` and `menu_map_ai_enabled` read their variables on every call."""
 
     def __getitem__(self, key: str) -> str:
         if key in _FILES:

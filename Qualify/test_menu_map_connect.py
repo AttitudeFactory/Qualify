@@ -17,6 +17,7 @@ from qualify_api.whatsapp.menus.edit import Refusal
 from . import menu_map_vm as vm
 from .menu_map_vm import MENU_MAP_SWITCH
 from .test_menu_map import _buttons, _draft, _form, _node
+from .test_whatsapp_menu_guided import TENANT
 from .test_whatsapp_menu_map import (  # noqa: F401 — fixtures
     _move,
     _seen,
@@ -282,7 +283,7 @@ def test_a_connection_is_one_change_with_its_message(
     assert edit.map_said["undo"] and edit.map_said["text"].startswith("Ahora «")
     assert (edit.map_said["step"], edit.map_said["exit"]) == (step, exit_)
     [line] = [r.message for r in caplog.records if "map_edit" in r.message]
-    assert line == "whatsapp_menu_map_edit tenant=t-1 kind=connect"
+    assert line == f"whatsapp_menu_map_edit tenant={TENANT} kind=connect"
     # A render that is not a change leaves the message; one more connection of the same exit is
     # one more change.
     edit._apply(edit._form(), edited=False)

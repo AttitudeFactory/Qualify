@@ -27,6 +27,7 @@ from .test_menu_map_move import _touch  # noqa: E402
 from .test_menu_order_form_upgrade import _seed  # noqa: E402
 
 FAKE_ENV["QUALIFY_MENU_MAP"] = "view"
+FAKE_ENV["QUALIFY_MENU_MAP_TENANTS"] = "all"
 
 pytestmark = pytest.mark.e2e
 
@@ -380,3 +381,145 @@ def test_the_map_with_the_keyboard(chats_page: Page) -> None:
     _big_enough(skip)
     page.keyboard.press("Enter")
     expect(page.locator(".qm-canvas")).to_have_count(0)
+
+
+# Holds every frame of the app's socket for `window.__lag` ms, both ways, in order: a slow network.
+_LAGGED = """(() => {
+  const later = (fn) => {
+    if (!window.__lag) return fn();
+    window.__held = (window.__held || 0) + 1;
+    setTimeout(fn, window.__lag);
+  };
+  const send = WebSocket.prototype.send;
+  WebSocket.prototype.send = function (data) { later(() => send.call(this, data)); };
+  const on = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage');
+  Object.defineProperty(WebSocket.prototype, 'onmessage', {
+    configurable: true,
+    get: on.get,
+    set(fn) { on.set.call(this, fn && ((event) => later(() => fn.call(this, event)))); },
+  });
+})()"""
+
+
+@pytest.mark.parametrize("lag", [0, 600], ids=["fast", "slow"])
+@pytest.mark.parametrize("width", [390, 360])
+def test_the_last_letters_stay_with_their_step(chats_page: Page, width: int, lag: int) -> None:
+    """m-25434833: type at the end of a text, and at once «‹ Mapa» and another step."""
+    from qualify_api.whatsapp.menus import PostgresMenuRepository
+
+    page = chats_page
+    tenant = page._qualify_e2e_tenant_id
+    menu_id = _seed(tenant, two_buttons=False)
+    base = re.match(r"https?://[^/]+", page.url)[0]
+    errors = _errors(page)
+    page.add_init_script(_LAGGED)
+    page.set_viewport_size({"width": width, "height": 800})
+    _fingers(page)
+    cdp = page.context.new_cdp_session(page)
+
+    def tap(box: dict[str, float]) -> None:
+        """A finger, with no wait after it."""
+        x, y = box["x"] + min(60, box["width"] / 2), box["y"] + min(30, box["height"] / 2)
+        point = {"x": x, "y": y}
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+    _open_list(page, base)
+    page.get_by_role("radio", name="Mapa", exact=True).click()
+    canvas = _canvas(page)
+    title, edit = page.locator(TITLE), page.locator(".qm-edit")
+    back = page.get_by_role("button", name="Volver al mapa")
+    _go_to(page, "Horario")
+    first = page.locator(_CARD.format("horario"))
+    frame = canvas.bounding_box()
+    other = next(
+        card.get_attribute("data-id")
+        for card in page.locator(".react-flow__node-step").all()
+        if card.get_attribute("data-id") != "horario"
+        and frame["y"] <= card.bounding_box()["y"]
+        and card.bounding_box()["y"] + 40 <= frame["y"] + frame["height"]
+    )
+    second = page.locator(_CARD.format(other))
+    page.evaluate(f"window.__lag = {lag}")
+
+    def still(what: Locator) -> dict[str, float]:
+        """Where it is once it stops moving: the map glides to what it shows."""
+        box = what.bounding_box()
+        for _ in range(40):
+            page.wait_for_timeout(100)
+            if (now := what.bounding_box()) == box:
+                break
+            box = now
+        return box
+
+    def shown(card: Locator) -> dict[str, float]:
+        """The part of the card inside the map: a finger taps what it sees."""
+        box, frame = still(card), canvas.bounding_box()
+        top = max(box["y"], frame["y"])
+        bottom = min(box["y"] + box["height"], frame["y"] + frame["height"])
+        assert bottom - top >= 24, ("the card is out of sight", box, frame)
+        return {"x": box["x"], "y": top, "width": box["width"], "height": bottom - top}
+
+    def open_step(card: Locator) -> Locator:
+        tap(shown(card))
+        expect(card).to_have_attribute("aria-current", "true")
+        tap(still(edit))
+        expect(title).to_be_focused()
+        return _panel(page).locator("textarea").first
+
+    def leave() -> None:
+        tap(back.bounding_box())
+
+    original: dict[str, str] = {}
+    for step, card in (("horario", first), (other, second)):
+        original[step] = open_step(card).input_value()
+        leave()
+        expect(_panel(page)).to_have_count(0)
+
+    typed = {"horario": "", other: ""}
+    for round_ in range(4):
+        for step, card, name, next_card in (
+            ("horario", first, other, second),
+            (other, second, "horario", first),
+        ):
+            field = open_step(card)
+            expect(field).to_have_value(original[step] + typed[step])
+            field.click()
+            page.keyboard.press("Control+End")
+            end = f" {step[:2]}{round_}xyz"
+            at = back.bounding_box()
+            page.keyboard.type(end[:3])
+            page.wait_for_timeout(450)  # what was typed so far is on its way to the server
+            page.keyboard.type(end[3:])
+            tap(at)  # no wait: the last letters have just been typed
+            typed[step] += end
+            # The other step, as soon as the map is there to be tapped.
+            expect(_panel(page)).to_have_count(0)
+            expect(open_step(next_card)).to_have_value(original[name] + typed[name])
+            leave()
+            expect(_panel(page)).to_have_count(0)
+
+    for step, card in (("horario", first), (other, second)):
+        field = open_step(card)
+        expect(field).to_have_value(original[step] + typed[step])
+        leave()
+        expect(_panel(page)).to_have_count(0)
+
+    if lag:
+        assert page.evaluate("window.__held") > 40, "the socket was not slowed"
+    page.wait_for_timeout(3 * lag + 1_000)  # held frames go out first: none overtakes another
+    page.evaluate("window.__lag = 0")
+    page.get_by_role("button", name="Listo, ir a publicar").click()
+    expect(page.locator(".qm-canvas")).to_have_count(0)
+    page.get_by_role("button", name="Guardar sin publicar").filter(visible=True).first.click()
+    repo = PostgresMenuRepository()
+    for _ in range(50):
+        versions = repo.list_versions(tenant_id=tenant, menu_id=menu_id)
+        if len(versions) > 1:
+            break
+        page.wait_for_timeout(200)
+    saved = max(versions, key=lambda v: v.version).definition.nodes
+    for step in typed:
+        assert saved[step].body == original[step] + typed[step]
+    errors = [e for e in errors if "SideEffect(NullComponent)" not in e]
+    assert not errors, errors

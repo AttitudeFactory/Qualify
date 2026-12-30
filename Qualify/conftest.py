@@ -59,6 +59,15 @@ def _generation_queue_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(creative_provider, "queue_enabled", lambda: True)
 
 
+@pytest.fixture(autouse=True)
+def _menu_map_for_every_business(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25434833: the menu map also needs the business in `QUALIFY_MENU_MAP_TENANTS`. Every
+    business is in it here, so that a test only sets the mode; the switch itself stays off."""
+    from .menu_map_vm import MENU_MAP_TENANTS
+
+    monkeypatch.setenv(MENU_MAP_TENANTS, "all")
+
+
 @pytest.fixture
 def memory_r2():
     """CM-9 (m-24957283): the in-memory bucket every upload of a test lands in — with the
