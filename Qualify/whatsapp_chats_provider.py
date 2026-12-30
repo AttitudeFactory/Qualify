@@ -909,6 +909,10 @@ class ChatsGateway:
             request_key=request_key,
         )
 
+    def is_unsent(self, tenant_id: UUID, request_key: str) -> bool:
+        """m-25453522: asked before a drawer send reuses the key of an unconfirmed one."""
+        return self.service.is_unsent(tenant_id, request_key)
+
     # --- actions -----------------------------------------------------------------------
 
     def assign(

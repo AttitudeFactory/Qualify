@@ -794,6 +794,11 @@ async def test_the_doubt_stays_after_another_send_or_with_the_composers_own(
     await _back_by_address(monkeypatch, state, "follow_address")
     if not composer_doubt:  # a new intent of the same drawer: another key
         setattr(state, f"_{_KEY[kind]}_request_key", "another")
+        # and other content: the same content would keep the doubted key (m-25453522)
+        if kind == "template":
+            state.set_template_value(state.tpl_fields[0].id, "otra cosa")
+        elif kind == "pick":
+            state.pick_caption = "otra cosa"
 
     await _drain(handler(state))
     state.set_payment_confirm_open(False)

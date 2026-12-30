@@ -15,8 +15,9 @@ import dataclasses
 import io
 import json
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -24,8 +25,11 @@ import pytest
 from PIL import Image
 from qualify_api.whatsapp.attachments import AttachmentRefused, MenuPreview
 from qualify_api.whatsapp.chats import WindowClosed
+from qualify_api.whatsapp.outbox import MemoryOutboxRepository
 
 from . import whatsapp_chats_state as state_module
+from .chat_drafts import chat_key
+from .reply_box_vm import UNCONFIRMED_NOTICE
 from .whatsapp_chats_provider import PickerScope
 from .whatsapp_chats_state import PickSend, WhatsAppChatsState, pick_send_error
 from .whatsapp_chats_vm import (
@@ -38,16 +42,23 @@ from .whatsapp_chats_vm import (
     PHOTO_TOO_LARGE,
     PHOTO_UNREADABLE,
     PHOTO_WRONG_TYPE,
+    PICK_DIRECTIONS,
     PICK_MEDIA,
     PICK_MENU,
+    PICK_OFFER,
+    PICK_PAYMENTS,
     PICK_PHOTO,
     PICK_PIECES,
     PICK_PRODUCTS,
+    PICK_SEASONAL,
     PICK_WINDOW_CLOSED,
     PIECE_NOT_PHOTO,
     PIECES_UNAPPROVED,
     SAVED_PHOTO_UNREADABLE,
     SEND_PHOTO_FAILED,
+    DirectionsVM,
+    PaymentCardVM,
+    SeasonalPickVM,
     build_product_cards,
     caption_error,
     is_food_business,
@@ -681,3 +692,302 @@ def _chat_views() -> object:
     from .whatsapp_tab_chats import whatsapp_chat_layers, whatsapp_chat_pane
 
     return rx.fragment(whatsapp_chat_pane(), whatsapp_chat_layers())
+
+
+# --- m-25453522: a lost answer never makes the customer get it twice ------------------
+
+PIECE_VIDEO = "20000000-0000-4000-8000-000000000003"
+STICKER = "30000000-0000-4000-8000-000000000001"
+VIDEO = "30000000-0000-4000-8000-000000000002"
+WITH_QR = "40000000-0000-4000-8000-000000000001"
+NO_QR = "40000000-0000-4000-8000-000000000002"
+
+
+@dataclass
+class QueueingGateway(FakeGateway):
+    """A `FakeGateway` whose sends reach a real outbox (one row per request key, as in
+    Postgres) and whose answer can be lost after queuing."""
+
+    outbox: MemoryOutboxRepository = field(
+        default_factory=lambda: MemoryOutboxRepository(clock=lambda: datetime.now(UTC))
+    )
+    lose: bool = False
+    meanwhile: Any = None
+
+    def _send(self, kind: str, **kwargs: Any) -> UUID:
+        super()._send(kind, **kwargs)  # recorded; raises `fail_with` before queuing
+        item = self.outbox.enqueue(
+            tenant_id=TENANT,
+            connection_id=UUID(CONN),
+            thread_id=UUID(THREAD),
+            kind="reply",
+            payload={"to": "573001112233", "type": kind},
+            created_by_user_id=USER,
+            request_key=kwargs["key"],
+        )
+        if self.lose:
+            self.lose = False
+            if self.meanwhile is not None:
+                self.meanwhile()
+            raise RuntimeError("the answer was lost")
+        return item
+
+    def send_seasonal_media(self, tenant, connection, thread, user, media_id, caption, request_key):
+        return self._send("seasonal", media_id=media_id, caption=caption, key=request_key)
+
+    def send_payment_method(self, tenant, connection, thread, user, method_id, request_key):
+        return self._send("payment", method_id=method_id, key=request_key)
+
+    def payment_card_preview(self, tenant, connection, thread, method_id) -> str:
+        return "Puedes pagar aquí."
+
+    def is_unsent(self, tenant_id: UUID, request_key: str) -> bool:
+        return self.outbox.is_unsent(tenant_id=tenant_id, request_key=request_key)
+
+
+@pytest.fixture
+def queue(gw: FakeGateway, monkeypatch: pytest.MonkeyPatch) -> QueueingGateway:
+    video = _Piece(PIECE_VIDEO, "approved", "Así lo hacemos.", media_type="video", bytes=10)
+    fake = QueueingGateway(products=gw.products, pieces=[*gw.pieces, video], menu=gw.menu)
+    fake.promotion = SimpleNamespace(draft_id=UUID(PIECE_OK), marked_at=datetime.now(UTC))
+    monkeypatch.setattr(state_module, "gateway", lambda: fake)
+    return fake
+
+
+async def _menu(state: WhatsAppChatsState, queue: QueueingGateway) -> None:
+    state.open_pick(PICK_MENU)
+    await WhatsAppChatsState.load_pick_menu.fn(state)
+
+
+async def _product(state: WhatsAppChatsState, product_id: str) -> None:
+    state.open_pick(PICK_PRODUCTS)
+    await WhatsAppChatsState.load_pick_products.fn(state)
+    state.choose_product(product_id)
+
+
+async def _directions(state: WhatsAppChatsState, queue: QueueingGateway, *, point: bool) -> None:
+    queue.directions = DirectionsVM(
+        present=True, empty=False, has_point=point, name="La Esquina", address="Av. 5"
+    )
+    state.open_pick(PICK_DIRECTIONS)
+    await WhatsAppChatsState.load_pick_directions.fn(state)
+
+
+async def _piece(state: WhatsAppChatsState, piece_id: str) -> None:
+    _open_media(state, PICK_PIECES)
+    await WhatsAppChatsState.load_pick_pieces.fn(state)
+    state.choose_piece(piece_id)
+
+
+async def _offer(state: WhatsAppChatsState, queue: QueueingGateway) -> None:
+    state.open_pick(PICK_OFFER)
+    await WhatsAppChatsState.load_pick_offer.fn(state)
+
+
+async def _seasonal(state: WhatsAppChatsState, media_id: str) -> None:
+    state.open_pick(PICK_MEDIA)
+    state.pick_seasonal = [SeasonalPickVM(id=STICKER), SeasonalPickVM(id=VIDEO, is_video=True)]
+    state.pick_seasonal_loaded = True
+    state.choose_media_source(PICK_SEASONAL)
+    state.choose_seasonal(media_id)
+
+
+async def _photo(state: WhatsAppChatsState, queue: QueueingGateway) -> None:
+    _open_media(state, PICK_PHOTO)
+    await state.handle_pick_photo([_Upload(_png(), "image/png")])
+
+
+async def _payment(state: WhatsAppChatsState, method_id: str) -> None:
+    state.open_pick(PICK_PAYMENTS)
+    state.pick_payments = [
+        PaymentCardVM(id=WITH_QR, name="Nequi", has_qr=True),
+        PaymentCardVM(id=NO_QR, name="Efectivo"),
+    ]
+    state.pick_payments_loaded = True
+    state.choose_payment(method_id)
+    await WhatsAppChatsState.load_payment_preview.fn(state)
+
+
+#: Every «+» send: (state, gateway) → its panel, one tap from «Enviar».
+_PICKS: dict[str, Any] = {
+    "menu": _menu,
+    "product with photo": lambda state, queue: _product(state, SHAWARMA),
+    "product as text": lambda state, queue: _product(state, LIMONADA),
+    "location as map": lambda state, queue: _directions(state, queue, point=True),
+    "location as text": lambda state, queue: _directions(state, queue, point=False),
+    "image piece": lambda state, queue: _piece(state, PIECE_OK),
+    "video piece": lambda state, queue: _piece(state, PIECE_VIDEO),
+    "offer": _offer,
+    "sticker": lambda state, queue: _seasonal(state, STICKER),
+    "seasonal video": lambda state, queue: _seasonal(state, VIDEO),
+    "phone photo": _photo,
+    "payment with QR": lambda state, queue: _payment(state, WITH_QR),
+    "payment without QR": lambda state, queue: _payment(state, NO_QR),
+}
+
+
+@pytest.mark.parametrize("pick", list(_PICKS))
+async def test_a_lost_answer_never_queues_the_same_thing_twice(
+    queue: QueueingGateway, pick: str
+) -> None:
+    state = _state()
+    await _PICKS[pick](state, queue)
+    assert state.pick_can_send and state.pick_send_error == ""
+    queue.lose = True
+    await _drain(state)
+    assert len(queue.outbox.rows) == 1 and state.pick_send_error
+
+    state.close_picker()
+    await _PICKS[pick](state, queue)
+    assert state.pick_send_error == UNCONFIRMED_NOTICE  # the reopened panel says so
+    await _drain(state)
+    assert len(queue.outbox.rows) == 1
+    assert not state.pick_open and state.pick_send_error == ""
+
+    # Confirmed: the same again, on purpose, is a new message.
+    await _PICKS[pick](state, queue)
+    assert state.pick_send_error == ""
+    await _drain(state)
+    assert len(queue.outbox.rows) == 2
+
+
+async def _lose(state: WhatsAppChatsState, queue: QueueingGateway, pick: str = "menu") -> None:
+    await _PICKS[pick](state, queue)
+    queue.lose = True
+    await _drain(state)
+
+
+@pytest.mark.parametrize("close", [True, False])
+@pytest.mark.parametrize("status", ["failed", "dead"])
+async def test_a_row_that_will_never_go_is_not_reused(
+    queue: QueueingGateway, status: str, close: bool
+) -> None:
+    state = _state()
+    await _lose(state, queue)
+    [first] = queue.outbox.rows.values()
+    first.status = status
+    if close:
+        state.close_picker()
+        await _menu(state, queue)
+    await _drain(state)
+    assert [row.status for row in queue.outbox.rows.values()] == [status, "pending"]
+    assert not state.pick_open and state._send_doubts == {}
+
+
+async def test_when_the_row_cannot_be_read_the_key_is_kept(
+    queue: QueueingGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(tenant_id: UUID, request_key: str) -> bool:
+        raise RuntimeError("db down")
+
+    state = _state()
+    await _lose(state, queue)
+    state.close_picker()
+    monkeypatch.setattr(queue, "is_unsent", down)
+    await _menu(state, queue)
+    await _drain(state)
+    assert len(queue.outbox.rows) == 1
+
+
+async def test_a_doubt_older_than_a_day_is_ignored(
+    queue: QueueingGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at = [datetime(2026, 12, 30, 9, 0, tzinfo=UTC)]
+    monkeypatch.setattr(WhatsAppChatsState, "_now", lambda self: at[0])
+    state = _state()
+    await _lose(state, queue)
+    state.close_picker()
+    at[0] += timedelta(hours=25)
+    await _menu(state, queue)
+    assert state.pick_send_error == ""
+    await _drain(state)
+    assert len(queue.outbox.rows) == 2
+
+
+async def test_the_answer_lost_after_the_panel_closed_still_counts(
+    queue: QueueingGateway,
+) -> None:
+    state = _state()
+    await _menu(state, queue)
+    queue.lose, queue.meanwhile = True, state.close_picker
+    await _drain(state)
+    await _menu(state, queue)
+    assert state.pick_send_error == UNCONFIRMED_NOTICE
+    await _drain(state)
+    assert len(queue.outbox.rows) == 1
+
+
+async def test_only_the_doubted_thing_is_held_back(queue: QueueingGateway) -> None:
+    state = _state()
+    await _lose(state, queue, "product with photo")
+    state.close_picker()
+    state.open_pick(PICK_PRODUCTS)
+    assert state.pick_send_error == UNCONFIRMED_NOTICE  # this option, before choosing
+    await WhatsAppChatsState.load_pick_products.fn(state)
+    state.choose_product(LIMONADA)
+    assert state.pick_send_error == ""
+    state.pick_back()
+    state.choose_product(SHAWARMA)
+    assert state.pick_send_error == UNCONFIRMED_NOTICE
+    state.pick_back()
+    state.choose_product(SHAWARMA)  # the same one again, after «Atrás»
+    assert state.pick_send_error == UNCONFIRMED_NOTICE
+    state.pick_back()
+    state.choose_product(LIMONADA)
+    await _drain(state)
+    assert len(queue.outbox.rows) == 2
+    await _PICKS["product with photo"](state, queue)
+    await _drain(state)
+    assert len(queue.outbox.rows) == 2  # the other send did not clear it
+
+
+async def test_a_key_left_in_doubt_never_goes_out_with_other_content(
+    queue: QueueingGateway,
+) -> None:
+    state = _state()
+    await _lose(state, queue, "product with photo")
+    state.set_pick_caption("Hoy con papas")
+    await _drain(state)  # «Reintentar» with another text: a message of its own
+    assert len(queue.outbox.rows) == 2
+    await _PICKS["product with photo"](state, queue)
+    await _drain(state)  # and the first text is still the one that was queued
+    assert len(queue.outbox.rows) == 2
+
+
+async def test_a_doubt_belongs_to_its_chat(queue: QueueingGateway) -> None:
+    state = _state()
+    await _lose(state, queue)
+    state._change_chat(CONN, OTHER_THREAD)
+    state.thread_row = _row(OTHER_THREAD)
+    await _menu(state, queue)
+    assert state.pick_send_error == ""
+    await _drain(state)
+    assert len(queue.outbox.rows) == 2
+
+    state._change_chat(CONN, THREAD)
+    state.thread_row = _row()
+    await _menu(state, queue)
+    assert state.pick_send_error == UNCONFIRMED_NOTICE
+    await _drain(state)
+    assert len(queue.outbox.rows) == 2
+
+
+async def test_a_refusal_that_proves_nothing_was_queued_forgets_it(
+    queue: QueueingGateway,
+) -> None:
+    state = _state()
+    queue.fail_with = [RuntimeError("x"), WindowClosed(None)]
+    await _menu(state, queue)
+    await _drain(state)
+    assert state._send_doubts
+    state.close_picker()
+    await _menu(state, queue)
+    await _drain(state)
+    assert state._send_doubts == {}
+
+
+async def test_a_chat_that_is_gone_takes_its_doubts(queue: QueueingGateway) -> None:
+    state = _state()
+    await _lose(state, queue)
+    state._forget_chat(chat_key(CONN, THREAD))
+    assert state._send_doubts == {}

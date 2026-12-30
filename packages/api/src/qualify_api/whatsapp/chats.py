@@ -1188,6 +1188,11 @@ class ChatService:
             is not None
         )
 
+    def is_unsent(self, tenant_id: UUID, request_key: str) -> bool:
+        """Whether the send queued with this `request_key` will never go out (m-25453522):
+        only then may the same content be queued again with a new one."""
+        return self._outbox.is_unsent(tenant_id=tenant_id, request_key=request_key)
+
     def send_prepared(
         self,
         tenant_id: UUID,

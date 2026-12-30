@@ -303,6 +303,11 @@ class OutboxRepository(Protocol):
         double tap returns it before anything is prepared again)."""
         ...
 
+    def is_unsent(self, *, tenant_id: UUID, request_key: str) -> bool:
+        """m-25453522: the row with this key is `failed`/`dead`: the worker will not send
+        it, and sending the key again would only return that row."""
+        ...
+
     def release_unsent_request_key(self, *, tenant_id: UUID, request_key: str) -> None:
         """m-25407367: take the key off a `failed`/`dead` `reply` row, so a retry of the
         same send queues a new one. The old row stays as history; other kinds keep
@@ -630,6 +635,16 @@ class PostgresOutboxRepository:
                 select(WhatsAppOutboxItem.id).where(WhatsAppOutboxItem.request_key == request_key)
             )
 
+    def is_unsent(self, *, tenant_id: UUID, request_key: str) -> bool:
+        with tenant_session(tenant_id) as session:
+            row = session.scalar(
+                select(WhatsAppOutboxItem.id).where(
+                    WhatsAppOutboxItem.request_key == request_key,
+                    WhatsAppOutboxItem.status.in_(_UNSENT_STATUSES),
+                )
+            )
+        return row is not None
+
     def release_unsent_request_key(self, *, tenant_id: UUID, request_key: str) -> None:
         require_acting_member(tenant_id)
         with tenant_session(tenant_id) as session:
@@ -929,6 +944,14 @@ class MemoryOutboxRepository:
             if row.tenant_id == tenant_id and row.request_key == request_key:
                 return row.id
         return None
+
+    def is_unsent(self, *, tenant_id: UUID, request_key: str) -> bool:
+        return any(
+            row.tenant_id == tenant_id
+            and row.request_key == request_key
+            and row.status in _UNSENT_STATUSES
+            for row in self.rows.values()
+        )
 
     def release_unsent_request_key(self, *, tenant_id: UUID, request_key: str) -> None:
         require_acting_member(tenant_id)
