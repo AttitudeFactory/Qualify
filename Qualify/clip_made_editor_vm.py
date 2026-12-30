@@ -17,10 +17,16 @@ Confirmed rules:
 - one that covers the whole video belongs to no block and keeps covering it;
 - a trim keeps its duration; one that ended inside its block does not leave it, and a text
   of a trimmed block ends where the next one in its place starts, if it stays long enough;
-- a moved or trimmed one keeps at least 1 s (or what it lasted, if less), starting earlier
-  inside its block when it has to; a block shorter than that leaves it the block's length;
+- one whose own block changed length keeps at least 1 s (or what it lasted, if less),
+  starting earlier inside its block when it has to; a block shorter than that leaves it the
+  block's length. Moving or trimming another block never shifts it inside its own;
+- two texts of one place that such a change leaves on top of each other: the earlier one
+  ends where the later starts, if it stays long enough; else they are left so, named in
+  `Edit.clashing_texts`, and `problems` says `texts_overlap`;
 - a text with no end that starts in the last block lasts until its block ends, and has no
-  end again when that block is last; one that starts earlier keeps none;
+  end again when that block is last; one that starts earlier keeps none. Once saved, a
+  text with no end is read by where it starts: one moved to the last block and saved is a
+  text of the last block from then on;
 - the join of a block that becomes the first one goes out as a cut, and comes back when
   the move is undone. A stored join beside an avatar stays; a new one is not offered.
 
@@ -208,7 +214,8 @@ class Edit:
     """What an operation left. `problem` (a code, "" = done): refused, `clip` unchanged.
     For the screen to tell the owner: `dropped_texts` / `dropped_effects`, the ids that
     left with a removed block; `shortened_texts` / `shortened_effects`, the ids that now
-    show for less time without him asking for it; `dropped_join`, the block whose join now
+    show for less time without him asking for it; `clashing_texts`, the ids this operation
+    left showing on top of each other in one place; `dropped_join`, the block whose join now
     goes out as a cut because it became the first one."""
 
     clip: MadeClip
@@ -217,6 +224,7 @@ class Edit:
     dropped_effects: tuple[str, ...] = ()
     shortened_texts: tuple[str, ...] = ()
     shortened_effects: tuple[str, ...] = ()
+    clashing_texts: tuple[str, ...] = ()
     dropped_join: str = ""
 
 
@@ -319,7 +327,9 @@ def _place(
         return base
     duration = None if end is None else end - start
     keep = ctv.MIN_S if duration is None else min(ctv.MIN_S, duration)
-    offset = min(max(start - was[0], 0.0), max(now[1] - now[0] - keep, 0.0))
+    offset = max(start - was[0], 0.0)
+    if abs((now[1] - now[0]) - (was[1] - was[0])) > _EPS:  # its own block changed length
+        offset = min(offset, max(now[1] - now[0] - keep, 0.0))
     begin = now[0] + offset
     finish = None
     if end is None:
@@ -476,6 +486,22 @@ def problems(clip: MadeClip, tenant_id: UUID | None = None) -> tuple[str, ...]:
 # -- the operations ------------------------------------------------------------------------
 
 
+def _overlaps(clip: MadeClip) -> set[tuple[str, str]]:
+    """The pairs of texts of one place that show at the same time."""
+    total = _timeline(clip.blocks)[1]
+
+    def span(value: VideoTextLayer) -> tuple[float, float]:
+        return (value.start_s or 0.0, total if value.end_s is None else value.end_s)
+
+    found = set()
+    for at, one in enumerate(clip.texts):
+        for other in clip.texts[at + 1 :]:
+            a, b = span(one.value), span(other.value)
+            if one.value.place == other.value.place and a[0] < b[1] - _EPS and b[0] < a[1] - _EPS:
+                found.add((one.id, other.id))
+    return found
+
+
 def _done(before: MadeClip, after: MadeClip, *, asked: str = "", **dropped: Any) -> Edit:
     """The `Edit` from `before` to `after`. `asked`: the text or effect the owner is
     changing."""
@@ -496,12 +522,14 @@ def _done(before: MadeClip, after: MadeClip, *, asked: str = "", **dropped: Any)
                 found.append(item.id)
         return tuple(found)
 
+    clashing = {key for pair in _overlaps(after) - _overlaps(before) for key in pair}
     first = after.blocks[0]
     lost = _join_dropped(after.blocks, 0) and first.id != before.blocks[0].id
     return Edit(
         after,
         shortened_texts=shortened(before.texts, after.texts),
         shortened_effects=shortened(before.effects, after.effects),
+        clashing_texts=tuple(t.id for t in after.texts if t.id in clashing),
         dropped_join=first.id if lost else "",
         **dropped,
     )

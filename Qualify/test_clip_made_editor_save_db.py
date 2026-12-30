@@ -88,6 +88,19 @@ def _only_a_second(clip: vm.MadeClip) -> vm.Edit:
     return _trim(clip, "block-1", 1)
 
 
+def _texts_on_top(clip: vm.MadeClip) -> vm.Edit:
+    for words in ("uno", "dos"):
+        clip = vm.add_text(clip, VideoTextLayer(text=words, start_s=0, end_s=2)).clip
+    return vm.Edit(clip)
+
+
+def _join_longer_than_its_block(clip: vm.MadeClip) -> vm.Edit:
+    clip = vm.remove_block(clip, "block-2").clip
+    clip = _trim(clip, "block-3", 1).clip
+    long = EffectUse(effect_id="fundido", version=2, params={"duration_s": 0.8})
+    return vm.set_join(clip, "block-3", long)
+
+
 CASES: dict[str, tuple[bool, Callable[[vm.MadeClip], vm.Edit], bool]] = {
     # name: (dressed, edit, can be saved)
     "unchanged": (False, lambda c: vm.Edit(c), True),
@@ -100,6 +113,9 @@ CASES: dict[str, tuple[bool, Callable[[vm.MadeClip], vm.Edit], bool]] = {
     "avatar_removed": (True, lambda c: vm.remove_block(c, "block-2"), True),
     "effect_over_avatar": (False, _over_the_avatar, False),
     "too_short": (False, _only_a_second, False),
+    "texts_on_top": (False, _texts_on_top, False),
+    "join_longer_than_block": (False, _join_longer_than_its_block, False),
+    "over_a_minute": (False, lambda c: _trim(c, "block-1", 60), False),
 }
 
 
@@ -136,6 +152,8 @@ def test_the_editor_and_the_server_agree_on_what_is_saved(
     if not can_save:
         assert set(refused) <= set(found)
         return
+    if name == "last_text_moved":  # no end before: now it ends with its block, moved first
+        assert (sent["text_layers"][0].start_s, sent["text_layers"][0].end_s) == (1.0, 5.0)
     _new_version_made(world)
     again = vm.save_args(_read(world).clip)
     assert again == sent
