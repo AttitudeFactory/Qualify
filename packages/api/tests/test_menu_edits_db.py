@@ -23,6 +23,7 @@ from qualify_api.menu_proposals import (
     MENU_MAP_AI_SWITCH,
     EditLimitReached,
     edit_menu_today,
+    edits,
     propose_menu_today,
 )
 from qualify_api.tenancy.models import Tenant, User
@@ -109,7 +110,6 @@ def _ask(
         request,
         draft=_draft("Somos Trapos Bonitos"),
         tenant_id=tenant_id,
-        brand_id=None,
         menu_id=menu_id,
         client_factory=client,
         repo=repo,
@@ -140,6 +140,19 @@ def test_only_a_menu_of_the_business_goes_to_claude(
     assert not [secret for secret in (mine, other, my_menu, other_menu) if str(secret) in sent]
     (row,) = _rows(mine)
     assert row.cost_usd > 0 and _rows(other) == []
+
+
+def test_the_cost_goes_to_the_brand_of_the_menu(
+    tenants: tuple[UUID, UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No caller says the brand: it is the one the menu was stored with."""
+    repo, brand, seen = MemoryMenuRepository(), uuid4(), []
+    menu = repo.create_menu(
+        tenant_id=tenants[0], phone_number_row_id=PHONE, name="Menú", brand_id=brand
+    )
+    monkeypatch.setattr(edits, "edit_menu", lambda *_a, **kw: seen.append(kw["attribution"]))
+    _ask(repo, tenants[0], menu.id, _Claude())
+    assert [(a.tenant_id, a.brand_id) for a in seen] == [(tenants[0], brand)]
 
 
 @pytest.fixture

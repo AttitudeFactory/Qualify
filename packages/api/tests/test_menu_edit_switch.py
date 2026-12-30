@@ -39,7 +39,6 @@ def test_off_is_refused_before_reading_or_paying(
             "Quita el horario",
             draft={},
             tenant_id=TENANT,
-            brand_id=None,
             menu_id=TENANT,
             client_factory=_untouched,
             repo=SimpleNamespace(get_menu=_untouched),  # type: ignore[arg-type]

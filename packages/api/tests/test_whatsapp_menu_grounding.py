@@ -55,7 +55,24 @@ def test_what_the_owner_said_stays_as_it_is(text: str) -> None:
         ("Escribe al 310 999 8877.", "Escribe al [teléfono]."),
         ("Mira https://otra.com/a, está todo.", "Mira [enlace], está todo."),
         ("Síguenos en @trapos.", "Síguenos en [enlace]."),
-        ("Estamos frente al parque.", "Estamos [dirección] parque."),
+        ("Estamos frente al parque.", "Estamos [dirección]."),
+        ("Estamos al lado del parque.", "Estamos [dirección]."),
+        ("Estamos cerca del metro.", "Estamos [dirección]."),
+        ("Queda diagonal al banco.", "Queda [dirección]."),
+        ("Queda detrás de la iglesia.", "Queda [dirección]."),
+        ("El envío cuesta mil pesos.", "El envío cuesta [precio]."),
+        ("El envío cuesta un dólar.", "El envío cuesta [precio]."),
+        ("Cuesta un millón de pesos.", "Cuesta [precio] de pesos."),
+        ("Cuesta medio millón.", "Cuesta [precio]."),
+        ("Abrimos a la una.", "Abrimos a la [hora]."),
+        ("Llega en media hora.", "Llega en [número] hora."),
+        ("Llega en un día.", "Llega en [número] día."),
+        ("Abrimos a las 8 y media.", "Abrimos a las [hora]."),
+        ("Recibimos pagos con datáfono.", "Recibimos pagos con [forma de pago]."),
+        ("Recibimos divisas.", "Recibimos [forma de pago]."),
+        ("Pagas por wompi.", "Pagas por [forma de pago]."),
+        ("Mira trapos.shop.", "Mira [enlace]."),
+        ("Todo en linktr.ee/trapos.", "Todo en [enlace]."),
         ("Mándanos la clave de tu tarjeta.", "Mándanos [dato] de tu [forma de pago]."),
         ("Cuesta [$5.000].", "Cuesta [dato]."),
     ],
@@ -63,6 +80,53 @@ def test_what_the_owner_said_stays_as_it_is(text: str) -> None:
 def test_what_nobody_said_becomes_a_gap(text: str, expected: str) -> None:
     grounded = ground(text, Known.of(OWNER))
     assert grounded.text == expected and grounded.gaps
+
+
+@pytest.mark.parametrize(
+    ("said", "text"),
+    [
+        ("Tenemos una promoción", "Mira nuestras promociones."),
+        ("No hacemos devolución", "No hacemos devoluciones."),
+        ("Abrimos a las 9 y media", "Abrimos a las 9:30."),
+        ("Abrimos a las 9:30", "Abrimos a las nueve y media."),
+        ("Atendemos de 14 a 20 hs", "Atendemos de 2 pm a 8 pm."),
+        ("Atendemos de 2 pm a 8:30 pm", "Atendemos de 14 a 20:30 hs."),
+        ("Abrimos lun a vie", "Abrimos de lunes a viernes."),
+        ("Abrimos lun, mar y jue", "Abrimos los lunes, martes y jueves."),
+        ("Estamos en la Cl 10 con Cra 5", "Estamos en la Calle 10 con Carrera 5."),
+        ("Reciben crédito y débito", "Recibimos tarjeta de débito y tarjeta de crédito."),
+        ("Llevamos a Laureles", "Llevamos a estas dos zonas: Laureles y otra."),
+        ("Hola", "Toca Ver Catálogo o vuelve al Menú."),
+        ("Vale dos mil quinientos", "Vale $2.500."),
+        ("Vale mil pesos", "Vale $1.000."),
+        ("Llega en 1 día", "Llega en un día."),
+        ("Estamos al lado del parque", "Queda al lado del parque."),
+        ("Mira https://www.trapos.shop/", "Entra a trapos.shop."),
+        ("Hola", "Mil gracias. En un momento te atiende un asesor cerca de ti."),
+        ("Hola", "Te esperamos.Gracias por escribir."),
+        ("De 9 de la mañana a 6 de la tarde", "De 9 am a 6 pm."),
+    ],
+)
+def test_the_same_fact_in_other_words_is_no_gap(said: str, text: str) -> None:
+    assert ground(text, Known.of([said])).text == text
+
+
+@pytest.mark.parametrize(
+    ("said", "text", "expected"),
+    [
+        ("Regalos para ocasiones especiales", "Pagas por Oca.", "Pagas por [forma de pago]."),
+        ("Llegamos a Laureles", "Llegamos a Laura.", "Llegamos a [nombre]."),
+        ("Abrimos 9 y media", "Abrimos a las 9:15.", "Abrimos a las [hora]."),
+        ("Atendemos de 14 a 20 hs", "Atendemos a las 2 am.", "Atendemos a las [hora]."),
+        ("Llega en 15 minutos", "Abrimos a las 3 pm.", "Abrimos a las [hora]."),
+        ("El mar está lindo", "Abrimos el martes.", "Abrimos el [qué días]."),
+        ("Mira trapos.shop.co", "Mira trapos.shop", "Mira [enlace]"),
+        ("Estamos cerca del parque", "Estamos cerca del metro.", "Estamos [dirección]."),
+        ("Damos crédito", "Paga con tarjeta de crédito.", "Paga con [dato]."),
+    ],
+)
+def test_what_only_looks_like_it_is_a_gap(said: str, text: str, expected: str) -> None:
+    assert ground(text, Known.of([said])).text == expected
 
 
 def test_an_hour_is_not_a_price() -> None:

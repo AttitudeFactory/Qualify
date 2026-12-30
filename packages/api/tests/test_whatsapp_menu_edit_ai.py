@@ -144,6 +144,45 @@ def test_what_nobody_said_is_a_gap_also_in_the_summary() -> None:
     assert result.summary == "El envío vale [precio]."
 
 
+def test_an_id_a_keyword_or_a_name_is_nothing_the_business_says() -> None:
+    draft = _shop()
+    draft["nodes"]["pagos-45e8"] = draft["nodes"].pop("cancelado") | {"title": "Pagos 77"}
+    draft["nodes"]["resumen"]["cancel_next"] = "pagos-45e8"
+    draft["entry"]["keywords"]["nequi"] = "pagos-45e8"
+    said = _do("set_text", step="info", text="Vale $45 o $77 con Nequi.")
+    result = _edit("Di cuánto vale", draft, _done(said))
+    assert result.draft["nodes"]["info"]["body"] == "Vale [precio] o [precio] con [forma de pago]."
+
+
+def test_a_new_step_nobody_can_reach_is_said() -> None:
+    result = _edit("Agrega domicilios", _shop(), _done(DELIVERY[0]))
+    assert result.ok and result.added and result.unreached == result.added
+    assert _edit("Agrega domicilios", _shop(), _done(*DELIVERY)).unreached == ()
+    draft = _shop()
+    draft["nodes"]["suelto"] = {"kind": "text", "title": "Suelto", "body": "Hola."}
+    entry = draft["entry"]
+    entry["keywords"] = {k: v for k, v in entry["keywords"].items() if v != "horario"}
+    for doors in ("ice_breakers", "commands"):
+        entry[doors] = [d for d in entry[doors] if d["node"] != "horario"]
+    cut = [
+        _do("remove_option", step=i, exit=o["id"])
+        for i, step in draft["nodes"].items()
+        for o in step.get("options") or []
+        if o["next"] == "horario"
+    ]
+    # «suelto» was already loose: it is not this change that did it.
+    assert _edit("Quita el horario", draft, _done(*cut)).unreached == ("horario",)
+
+
+def test_the_signs_of_a_tag_come_back_as_they_were() -> None:
+    draft = _shop()
+    draft["nodes"]["info"]["body"] = "Gracias <3 te esperamos >_<"
+    for copied in ("Gracias <3 te esperamos >_<", "Gracias \\u003c3 te esperamos \\u003e_\\u003c"):
+        result = _edit("x", draft, _done(_do("set_text", step="info", text=copied)))
+        assert result.why is Why.NO_CHANGE
+    assert json.loads(edit_ai._json("a <3 \\u003c")) == "a <3 \\u003c"
+
+
 def test_a_step_without_text_asks_for_it() -> None:
     step = _do("add_step", step="n", kind="text", name="Domicilios")
     result = _edit("Agrega domicilios", _shop(), _done(step, DELIVERY[1] | {"to": "n"}))
@@ -281,7 +320,7 @@ def test_the_request_and_the_menu_travel_as_data() -> None:
 
 
 def test_the_budget_pays_two_worst_turns_of_the_largest_request() -> None:
-    text = edit_ai._request("😀" * MAX_REQUEST_CHARS, "ñ" * (MAX_MENU_BYTES // 2))
+    text = edit_ai._request("<" * MAX_REQUEST_CHARS, "ñ" * (MAX_MENU_BYTES // 2))
     ceiling, _ = turn_input_ceiling(
         SYSTEM_PROMPT, import_ai._messages(None, None, text), [edit_ai._tool()]
     )

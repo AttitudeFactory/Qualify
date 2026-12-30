@@ -10,8 +10,8 @@ owner sees the change, may undo it, and saves it like any other.
 - **Nothing invented.** Each new text goes through `grounding.ground`: a price, hour, address,
   contact or payment means that is neither in the request nor in the menu becomes a `[…]` gap,
   which cannot be published.
-- **The request and the menu are data.** They travel in tags they cannot close, and the prompt
-  says so; past the prompt, all an order hidden in them can reach is this list of actions.
+- **The request and the menu are data.** They travel as JSON in tags they cannot close, and the
+  prompt says so; past the prompt, all an order hidden in them can reach is this list of actions.
 - **A menu that was right stays right.** A result with an error the draft did not have is not
   returned (`Why.BREAKS_MENU`). Only what led to a step that was removed may be left loose, as
   when it is removed by hand: `MenuEdit.loose` says what.
@@ -67,7 +67,7 @@ from .schema import (
     STEP_TITLE_MAX_LEN,
     MenuDefinition,
 )
-from .starter import Gap, _texts, find_gaps
+from .starter import Gap, _texts, find_gaps, reachable_from
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,7 @@ MAX_ACTIONS: Final = 20
 MAX_SUMMARY_CHARS: Final = 240
 #: Two worst turns of the largest request and menu (pinned by a test). PROVISIONAL: to be decided
 #: with the measured cost (docs/modelos-generativos/cambios-menu-whatsapp-con-ia.md).
-EDIT_BUDGET_USD: Final = Decimal("0.28")
+EDIT_BUDGET_USD: Final = Decimal("0.29")
 
 #: The steps the AI may add. The rest need what a sentence does not give: the catalog, the order
 #: form, the answer a question stores.
@@ -140,6 +140,10 @@ class MenuEdit:
     start_changed: bool = False
     #: Removed step → what still leads to it, and has to lead somewhere else.
     loose: Mapping[str, Pointing] = field(default_factory=dict)
+    #: Steps of `draft` no customer can get to and that could before, or are new: a step without the
+    #: option that leads to it, or one whose option was removed. The change is right; the owner
+    #: has to know.
+    unreached: tuple[str, ...] = ()
     #: The new `[…]` to fill in, by step (None: the welcome).
     gaps: tuple[Gap, ...] = ()
     withheld: int = 0  # how many of them the code put in place of what the AI had made up
@@ -161,7 +165,7 @@ class MenuEdit:
 SYSTEM_PROMPT: Final = (
     "Ayudas al dueño de un negocio pequeño de Colombia, Venezuela o Uruguay a cambiar el menú "
     "automático de su WhatsApp. En <pedido> dice qué quiere cambiar y en <menu> está su menú "
-    "actual, en JSON. Respondes una sola vez con la herramienta "
+    "actual, los dos en JSON. Respondes una sola vez con la herramienta "
     + TOOL_NAME
     + ": la lista de cambios que hacen lo que pidió, y nada más. El dueño los revisa antes de "
     "guardar.\n\n"
@@ -269,17 +273,28 @@ def _pruned(value: Any) -> Any:
     return [_pruned(v) for v in value] if isinstance(value, list) else value
 
 
-def _menu_json(draft: Draft) -> str:
-    return json.dumps(_pruned(draft), ensure_ascii=False, separators=(",", ":"))
+#: A typed tag cannot close ours: in JSON each one is still the same character.
+_ESCAPED: Final = {"<": "\\u003c", ">": "\\u003e"}
+
+
+def _json(value: Any) -> str:
+    out = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    for char, escaped in _ESCAPED.items():
+        out = out.replace(char, escaped)
+    return out
+
+
+def _written(value: object) -> str:
+    """A text of the answer, with the characters the model copied as they were sent."""
+    text = value.strip() if isinstance(value, str) else ""
+    for char, escaped in _ESCAPED.items():
+        text = text.replace(escaped, char)
+    return text
 
 
 def _request(request: str, menu: str) -> str:
-    def data(value: str) -> str:  # a typed tag cannot close ours
-        return value.replace("<", "‹").replace(">", "›")
-
     return (
-        f"<menu>\n{data(menu)}\n</menu>\n<pedido>\n{data(request)}\n</pedido>\n"
-        f"Responde con {TOOL_NAME}."
+        f"<menu>\n{menu}\n</menu>\n<pedido>\n{_json(request)}\n</pedido>\nResponde con {TOOL_NAME}."
     )
 
 
@@ -291,8 +306,7 @@ def _action(raw: object, known: Known, withheld: list[str]) -> Action | None:
     when it is none."""
     raw = raw if isinstance(raw, dict) else {}
     step, exit_id, to, kind, name, text = (
-        value.strip() if isinstance(value := raw.get(key), str) else ""
-        for key in ("step", "exit", "to", "kind", "name", "text")
+        _written(raw.get(key)) for key in ("step", "exit", "to", "kind", "name", "text")
     )
     clean = ground(text, known)
     said = clean.text
@@ -320,6 +334,20 @@ def _action(raw: object, known: Known, withheld: list[str]) -> Action | None:
         case "remove_step":
             return RemoveStep(step)
     return None
+
+
+def _read_by_customers(draft: Draft) -> list[str]:
+    """What a customer reads. Not the ids, the keywords nor the names of the steps: a figure or a
+    name in one of them («pagos-45e8») is nothing the business says."""
+    entry = draft.get("entry") or {}
+    shown: list[Any] = [
+        entry.get("welcome") or "",
+        *(row.get("text") for row in entry.get("ice_breakers") or [] if row),
+        *(row.get(key) for row in entry.get("commands") or [] if row for key in ("name", "hint")),
+    ]
+    for step in (draft.get("nodes") or {}).values():
+        shown.append({k: v for k, v in (step or {}).items() if k != "title"})
+    return list(_texts(shown))
 
 
 # --- The new draft -----------------------------------------------------------------------
@@ -385,6 +413,24 @@ def _new_gaps(before: Draft, after: Draft, touched: Iterable[str]) -> tuple[Gap,
     return tuple(out)
 
 
+def _reached(draft: Draft) -> set[str]:
+    steps = {k: v for k, v in (draft.get("nodes") or {}).items() if v is not None}
+    entry = draft.get("entry") or {}
+    roots = [
+        draft.get("start_node"),
+        entry.get("fallback_node"),
+        *(entry.get("keywords") or {}).values(),
+        *(
+            row.get("node")
+            for t in ("ice_breakers", "commands")
+            for row in entry.get(t) or []
+            if row
+        ),
+    ]
+    refs = {i: [h[k] for _, h, k in exit_slots(step) if h.get(k)] for i, step in steps.items()}
+    return set(reachable_from([root for root in roots if root], refs))
+
+
 def _result(
     draft: Draft, answer: Mapping[str, Any], known: Known, taken: Collection[str]
 ) -> MenuEdit:
@@ -412,8 +458,10 @@ def _result(
     removed = tuple(i for i in old if i not in new)
     pointing = {i: pointing_at(edited.draft, i) for i in removed}
     welcome = [(d.get("entry") or {}).get("welcome") or "" for d in (draft, edited.draft)]
-    spoken = Known.of([known.text, *_texts(edited.draft)])
-    summary = ground(" ".join(str(answer.get("summary") or "").split()), spoken).text
+    names = [step.get("title") or "" for step in (*old.values(), *new.values()) if step]
+    spoken = Known.of([known.text, *_read_by_customers(edited.draft), *names])
+    summary = ground(" ".join(_written(answer.get("summary")).split()), spoken).text
+    before, now = _reached(draft), _reached(edited.draft)
     return MenuEdit(
         edited.draft,
         summary=_shorten(summary, MAX_SUMMARY_CHARS),
@@ -424,6 +472,9 @@ def _result(
         welcome_changed=welcome[0] != welcome[1],
         start_changed=draft.get("start_node") != edited.draft.get("start_node"),
         loose={i: lost for i, lost in pointing.items() if lost != Pointing()},
+        unreached=tuple(
+            i for i in new if new[i] and i not in now and (i not in old or i in before)
+        ),
         gaps=_new_gaps(draft, edited.draft, (*changed, *added)),
         withheld=len(withheld),
     )
@@ -453,7 +504,7 @@ def edit_menu(
         return MenuEdit(draft, Why.EMPTY)
     if len(request) > MAX_REQUEST_CHARS:
         return MenuEdit(draft, Why.TOO_LONG)
-    menu = _menu_json(draft)
+    menu = _json(_pruned(draft))
     if len(menu.encode()) > MAX_MENU_BYTES:
         return MenuEdit(draft, Why.MENU_TOO_LARGE)
     answer, stats = run_tool(
@@ -466,7 +517,7 @@ def edit_menu(
         attribution=attribution.versioned(PROMPT_VERSION),
         text=_request(request, menu),
     )
-    result = _result(draft, answer, Known.of([request, *_texts(draft)]), taken)
+    result = _result(draft, answer, Known.of([request, *_read_by_customers(draft)]), taken)
     logger.info(
         "whatsapp menu edit: why=%s refusal=%s model=%s prompt=%s turns=%s in=%s out=%s "
         "actions=%s gaps=%s withheld=%s",

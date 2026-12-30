@@ -81,23 +81,24 @@ def edit_menu_today(
     *,
     draft: Draft,
     tenant_id: UUID,
-    brand_id: UUID | None,
     menu_id: UUID,
     taken: Collection[str] = (),
     client_factory: ClientFactory = edit_client,
     repo: MenuRepository | None = None,
 ) -> MenuEdit:
     """`draft`, the one of `menu_id` as it is on the screen, with what the owner asks for in
-    `request`; or as it was, and `MenuEdit.why`. `taken`: the step ids of older versions.
+    `request`; or as it was, and `MenuEdit.why`. `taken`: the step ids of older versions. The brand
+    the cost goes to is the one of the stored menu, not something a caller says.
 
     Raises `MenuAiOff`, `MenuNotFound` (no menu of this business has that id), `EditLimitReached`
     and `import_ai.ImportUnavailable` (Claude did not answer). Only the last may have been
     paid. An empty or too long request, or a menu too large, is a `why` and takes no place."""
     if not menu_map_ai_enabled():
         raise MenuAiOff
-    if (repo or PostgresMenuRepository()).get_menu(tenant_id=tenant_id, menu_id=menu_id) is None:
+    menu = (repo or PostgresMenuRepository()).get_menu(tenant_id=tenant_id, menu_id=menu_id)
+    if menu is None:
         raise MenuNotFound(menu_id)
-    attribution = _PLACES.attribution(tenant_id, brand_id)
+    attribution = _PLACES.attribution(tenant_id, menu.brand_id)
     return edit_menu(
         request,
         draft,

@@ -19,7 +19,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Final
 
-from .propose_ai import _LINK_RE, _PHONE_RE, _SENSITIVE_RE
+from .propose_ai import _LINK_RE as _KNOWN_LINK_RE
+from .propose_ai import _PHONE_RE, _SENSITIVE_RE
 from .starter import _GAP_RE
 
 PRICE: Final = "precio"
@@ -62,23 +63,56 @@ _HUNDREDS: Final = {"cien": 100, "ciento": 100, "quinientos": 500, "setecientos"
     for word, value in {"dos": 2, "tres": 3, "cuatro": 4, "seis": 6, "ocho": 8, "nove": 9}.items()
 }
 _WORDS: Final = _ONES | _TENS | _HUNDREDS
-_WORD: Final = "|".join(sorted(_WORDS, key=len, reverse=True))
+_ALONE: Final = {"un": Decimal(1), "medi": Decimal("0.5")}  # by how it starts: «una», «media»
+_WORD: Final = "|".join(sorted([*_WORDS, "mil", "millon", "millones"], key=len, reverse=True))
+#: «un» and «media» count only before one of these: «un asesor» is nobody's figure.
+_UNIT: Final = (
+    r"(?:millon|dolar|peso|bolivar|hora|mes|semana"
+    r"|dia(?!\s+(?:feliz|lindo|bonito|especial|excelente|maravilloso|de)\b))"
+)
 _CURRENCY: Final = r"(?:us\$|u\$s|\$u|\$|usd\b|cop\b|uyu\b|ves\b|bs\.?(?=\s*\d))"
 _FIGURE_RE = re.compile(
     rf"(?P<before>{_CURRENCY}\s*|\ba las?\s+|\blas\s+)?"
-    rf"(?:(?P<digits>\d+(?:[.,:'’]\d+)*)|\b(?P<words>(?:{_WORD})(?:\s+(?:y\s+)?(?:{_WORD}))*)\b)"
+    r"(?:(?P<digits>\d+(?:[.,:'’]\d+)*)"
+    rf"|\b(?P<words>(?:{_WORD}|una?(?=\s+{_UNIT})|una(?<=\ba la una)|medi[oa](?=\s+{_UNIT}))"
+    rf"(?:\s+(?:y\s+)?(?:{_WORD})|\s+y\s+una?)*)\b)"
+    r"(?P<half>\s+y\s+(?:media|cuarto)\b)?"
     r"(?P<times>\s*(?:mil|millones|millon|k)\b)?"
-    r"(?P<after>\s*(?:%|(?:pesos|dolares|bolivares|usd|cop|uyu|bs)\b|[ap](?:\.\s?m\b\.?|\s?m\b)|hs?\b))?"
+    r"(?P<after>\s*(?:%|(?:pesos?|dolar(?:es)?|bolivar(?:es)?|usd|cop|uyu|bs)\b"
+    r"|[ap](?:\.\s?m\b\.?|\s?m\b)|de la (?:manana|tarde|noche)\b|hs?\b))?"
 )
-#: «Elige una de las tres opciones» counts what is on the screen, not a fact of the business.
+#: «de 14 a 20 hs»: what follows says that the first one is an hour too.
+_TO_HOUR_RE = re.compile(
+    r"\s*(?:a|-|hasta)\s*(?:las?\s+)?\d{1,2}(?::\d\d)?\s*(?:hs?\b|[ap]\.?\s?m\b)"
+)
+#: «Elige una de las tres opciones» or «estas dos zonas» count what is on the screen, and «mil
+#: gracias» nothing: no fact of the business.
 _COUNTED_RE = re.compile(r"\s+(?:opcion|boton|paso|forma)")
+_THESE_RE = re.compile(r"\best[ao]s\s+$")
+_THANKS_RE = re.compile(r"\s+(?:gracias|disculpas|perdones)\b")
 _THOUSANDS_RE = re.compile(r"^\d{1,3}(?:[.,'’]\d{3})+$")
 _ITEM_RE = re.compile(r"(?:^|\n)\s*$")  # «1. », at the start of a line
 
 
-def _value(digits: str | None, words: str | None, times: str) -> str:
+def _spelled(words: str) -> Decimal:
+    """«dos mil quinientos» → 2500."""
+    total = part = Decimal(0)
+    for word in words.split():
+        if word == "mil":
+            total, part = total + (part or 1) * 1_000, Decimal(0)
+        elif word.startswith("millon"):
+            total, part = (total + part or 1) * Decimal(1_000_000), Decimal(0)
+        elif word in _WORDS:
+            part += _WORDS[word]
+        else:
+            part += next((v for start, v in _ALONE.items() if word.startswith(start)), 0)
+    return total + part
+
+
+def _value(match: re.Match[str]) -> str:
+    digits, times, half = match["digits"], match["times"] or "", match["half"] or ""
     if digits is None:
-        number = Decimal(sum(_WORDS.get(word, 0) for word in (words or "").split()))
+        number = _spelled(match["words"])
     elif ":" in digits:
         return digits.lstrip("0").removesuffix(":00")
     elif _THOUSANDS_RE.match(digits):
@@ -87,7 +121,8 @@ def _value(digits: str | None, words: str | None, times: str) -> str:
         whole, *rest = re.split(r"[.,'’]", digits)
         number = Decimal(f"{whole}.{''.join(rest) or 0}")
     factor = 1 if not times else 1_000_000 if "millon" in times else 1_000
-    return f"{(number * factor).normalize():f}"
+    value = f"{(number * factor).normalize():f}"
+    return f"{value}:{'30' if 'media' in half else '15'}" if half else value
 
 
 def _figures(text: str) -> Iterator[tuple[int, int, str, str]]:
@@ -102,7 +137,9 @@ def _figures(text: str) -> Iterator[tuple[int, int, str, str]]:
                 continue
             if re.match(r"[.)]\s", rest) and _ITEM_RE.search(text[:start]):
                 continue
-        elif _COUNTED_RE.match(rest):
+        elif _COUNTED_RE.match(rest) or _THESE_RE.search(text[:start]):
+            continue
+        elif match["words"] == "mil" and _THANKS_RE.match(rest):
             continue
         clock = before.strip() in ("a la", "a las", "las")
         if clock:
@@ -111,16 +148,32 @@ def _figures(text: str) -> Iterator[tuple[int, int, str, str]]:
             sort = "percent"
         elif re.match(r"[ap]\.?\s?m", after):
             sort = f"{after[0]}m"
-        elif (before and not clock) or match["times"] or after not in ("", "h", "hs"):
+        elif after.startswith("de la"):
+            sort = "am" if after.endswith("manana") else "pm"
+        elif (
+            (before and not clock)
+            or match["times"]
+            or "mil" in (match["words"] or "")
+            or after not in ("", "h", "hs")
+        ):
             sort = "money"
+        elif clock or after or match["half"] or ":" in (match["digits"] or ""):
+            sort = "hour"
         else:
-            sort = "hour" if clock or after or ":" in (match["digits"] or "") else ""
-        yield (
-            start,
-            match.end(),
-            _value(match["digits"], match["words"], match["times"] or ""),
-            sort,
-        )
+            sort = "hour" if _TO_HOUR_RE.match(rest) else ""
+        yield start, match.end(), _value(match), sort
+
+
+def _other_clock(value: str, sort: str) -> tuple[str, str] | None:
+    """The same hour on the other clock: «20» → «8 pm», «8 pm» → «20»."""
+    hour, colon, minutes = value.partition(":")
+    if not hour.isdigit():
+        return None
+    if sort in ("hour", "pm") and 13 <= int(hour) <= 23:
+        return f"{int(hour) - 12}{colon}{minutes}", "pm"
+    if sort == "pm" and 1 <= int(hour) <= 11:
+        return f"{int(hour) + 12}{colon}{minutes}", "hour"
+    return None
 
 
 #: The sorts a known figure may have for the new text to give it this one. "": the owner did not
@@ -140,7 +193,8 @@ _GAP_OF: Final = {"": NUMBER, "money": PRICE, "percent": NUMBER} | dict.fromkeys
 # --- Words -------------------------------------------------------------------------------
 
 #: What each one says is a fact of the business; it is known when the owner used the word. All
-#: over `plain` text; the plural is the same word («sábado», «sábados»).
+#: over `plain` text; the plural is the same word («sábado», «sábados»). Short on purpose: a brand
+#: or a landmark that is not here is for the owner to see.
 _CLAIMS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     (
         DAYS,
@@ -149,40 +203,71 @@ _CLAIMS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
             r"|fin(?:es)? de semana|todos los dias|dias habiles|entre semana)s?\b"
         ),
     ),
-    (HOUR, re.compile(r"\b(?:y media|y cuarto|mediodia|medianoche)\b")),
+    (HOUR, re.compile(r"\b(?:mediodia|medianoche)\b")),
     (
         PAYMENT,
         re.compile(
             r"\b(?:nequi|daviplata|davivienda|bancolombia|transfiya|zelle|paypal|pago movil|bre b"
             r"|bre-b|yape|prex|oca|addi|sistecredito|mercado ?pago|binance|usdt|consignacion"
             r"|efectivo|transferencia|tarjeta|credito|debito|visa|mastercard|qr|pse|deposito"
-            r"|abitab|redpagos|cheque|contra ?entrega|cuotas?)(?:s|es)?\b"
+            r"|abitab|redpagos|cheque|contra ?entrega|cuota|datafono|divisa|wompi|bold)(?:s|es)?\b"
         ),
     ),
     (
         CONDITION,
         re.compile(
-            r"\b(?:grati|garanti|descuento|promo|oferta|rebaja|regal|devol|reembols|sin costo"
-            r"|sin recargo|2x1)\w*"
+            r"\b(?:(?P<root>grati|garanti|descuento|promo|oferta|rebaja|regal|devol|reembols)\w*"
+            r"|sin costo|sin recargo|2x1)\b"
         ),
     ),
     (
         ADDRESS,
         re.compile(
-            r"\b(?:frente al?|al lado de|diagonal a|cerca de|detras de|esquina|centro comercial"
-            r"|en el centro|calle|carrera|avenida)\b"
+            r"\b(?:(?:frente|al lado|diagonal|cerca|detras) (?:al?|del?)"
+            r"(?! (?:ti|tu|tus|usted|ustedes|su|sus|nosotros)\b)(?: (?:la|las|el|los))? \w+"
+            r"|cuadra|esquina|centro comercial|en el centro|calle|carrera|avenida)\b"
         ),
     ),
     (OTHER, _SENSITIVE_RE),
 )
 #: A capital in the middle of a sentence is somebody's or some place's name.
 _NAME_RE = re.compile(r"(?<=[^\W_])(?:,? +)([A-ZÁÉÍÓÚÜÑ][\w'’&-]+)")
-_COMMON: Final = frozenset({"whatsapp", "si", "no"})
+#: The names of a menu's options, which some write with a capital: «Toca Ver Catálogo».
+_COMMON: Final = frozenset(
+    "whatsapp si no ver menu catalogo carta horario horarios ubicacion pedido pedidos envio envios "
+    "domicilio domicilios entregas precios productos servicios pagos cambios promociones "
+    "persona asesor inicio".split()
+)
 _AROUND: Final = ".,;:!?()«»“”\"'*_"
 
 
+#: A link or account: the ones `propose_ai` knows and any «name.ending»; a sentence that starts
+#: without a space («esperamos.Gracias») is none.
+_LINK_RE = re.compile(rf"{_KNOWN_LINK_RE.pattern}|\w\.(?-i:[a-z]{{2,}}|[A-Z]{{2,}})\b", re.I)
+
+_DAY: Final = r"(?:lun|mar|mie|jue|vie|sab|dom)"
+#: What the owner writes short → the word they mean, added to what they said.
+_SHORT: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
+    *(
+        (re.compile(rf"\b{word[:3]}\b"), word)
+        for word in "lunes miercoles jueves viernes sabado domingo".split()
+    ),
+    (re.compile(rf"\bmar\b\.?\s*(?:a|y|-|,|/)\s*{_DAY}\b"), "martes"),
+    (re.compile(rf"\b{_DAY}\.?\s*(?:a|y|-|,|/)\s*mar\b"), "martes"),
+    (re.compile(r"\bcll?\b"), "calle"),
+    (re.compile(r"\b(?:cra|cr|kra|kr)\b"), "carrera"),
+    (re.compile(r"\bavd?a?\b"), "avenida"),
+    # «Damos crédito» alone is no card.
+    (re.compile(r"\bcredito (?:y|o) debito\b|\bdebito (?:y|o) credito\b"), "tarjeta de credito"),
+    (re.compile(r"\bdebito\b"), "tarjeta de debito"),
+    (re.compile(r"\b(?:visa|mastercard)\b"), "tarjeta"),
+)
+
+
 def _stem(phrase: str) -> str:
-    return " ".join(phrase.split()).rstrip("s")
+    """The singular, more or less: «cuotas» → «cuota», «consignaciones» → «consignacion»."""
+    phrase = " ".join(phrase.split())
+    return re.sub(r"(?<=[nrldj])es$|s$", "", phrase)
 
 
 @dataclass(frozen=True)
@@ -198,12 +283,26 @@ class Known:
         text = plain("\n".join(texts))
         figures: dict[str, frozenset[str]] = {}
         for _start, _end, value, sort in _figures(text):
-            figures[value] = figures.get(value, frozenset()) | {sort}
+            for same in filter(None, ((value, sort), _other_clock(value, sort))):
+                figures[same[0]] = figures.get(same[0], frozenset()) | {same[1]}
         phones = tuple(re.sub(r"\D", "", m.group()) for m in _PHONE_RE.finditer(text))
-        return cls(" ".join(text.split()), figures, phones)
+        meant = [word for short, word in _SHORT if short.search(text)]
+        return cls(" ".join("\n".join([text, *meant]).split()), figures, phones)
 
     def says(self, phrase: str) -> bool:
-        return re.search(rf"(?<!\w){re.escape(_stem(plain(phrase)))}", self.text) is not None
+        """The whole word, or its plural or singular."""
+        word = re.escape(_stem(plain(phrase)))
+        return re.search(rf"(?<!\w){word}(?:s|es)?(?!\w)", self.text) is not None
+
+    def claims(self, match: re.Match[str]) -> bool:
+        """A claim of `_CLAIMS`; one with a root, in any of its words: «promo», «promociones»."""
+        if root := match.groupdict().get("root"):
+            return re.search(rf"\b{root}", self.text) is not None
+        return self.says(match.group())
+
+    def links(self, link: str) -> bool:
+        bare = re.sub(r"^(?:https?://)?(?:www\.)?", "", link).rstrip("/")
+        return re.search(rf"(?<![\w-]){re.escape(bare)}(?![\w-]|\.\w)", self.text) is not None
 
 
 @dataclass(frozen=True)
@@ -218,7 +317,7 @@ def _contacts(text: str, known: Known) -> Iterator[tuple[_Span, bool]]:
         word = match.group().strip(_AROUND)
         if word and (_LINK_RE.search(word) or re.match(r"@\w", word)):
             start = match.start() + match.group().index(word)
-            yield (start, start + len(word), LINK), word in known.text
+            yield (start, start + len(word), LINK), known.links(plain(word))
     for match in _PHONE_RE.finditer(text):
         if not _THOUSANDS_RE.match(match.group()):
             digits = re.sub(r"\D", "", match.group())
@@ -227,7 +326,7 @@ def _contacts(text: str, known: Known) -> Iterator[tuple[_Span, bool]]:
 
 def _unknown(text: str, known: Known) -> list[_Span]:
     low = plain(text)
-    contacts = list(_contacts(low, known))
+    contacts = list(_contacts(text, known))
     out = [span for span, there in contacts if not there]
 
     def in_contact(start: int, end: int) -> bool:
@@ -238,7 +337,7 @@ def _unknown(text: str, known: Known) -> list[_Span]:
             out.append((start, end, _GAP_OF[sort]))
     for gap, claim in _CLAIMS:
         for match in claim.finditer(low):
-            if not in_contact(*match.span()) and not known.says(match.group()):
+            if not in_contact(*match.span()) and not known.claims(match):
                 out.append((*match.span(), gap))
     for match in _NAME_RE.finditer(text):
         word = match.group(1)
