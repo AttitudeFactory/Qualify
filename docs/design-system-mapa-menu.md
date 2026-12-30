@@ -96,6 +96,7 @@ La base está en `main` desde el PR #1280, apagada con `QUALIFY_MENU_MAP=off`.
 | `Qualify/menu_map_canvas.jsx` | Reemplazar `PlainStep` por la tarjeta: `Paso` en `react-flow-src/src/mapa.jsx`. Agregar carriles (`Carriles`, `Franja`) y líneas (`Linea`). Conservar `isConnectable` en cada punto y los estilos de la librería con `?inline` |
 | `Qualify/menu_map_vm.py` | Hoy manda nombre, tipo, posición y regresos. Faltan: el texto (está en el borrador, `NodeForm`), las opciones y el final (salidas de `menu_route`), el aviso, el carril (sale del tipo), las entradas y, en cada línea, la opción de la que sale (`sourceHandle`). El navegador no calcula recorridos |
 | `Qualify/menu_map_layout.py` | Hoy todos los pasos miden lo mismo y no hay carriles. Necesita **un alto por paso** y **un carril por paso**, el lugar de las entradas a la izquierda y los pasos sueltos abajo |
+| `Qualify/menu_map_moves.mjs` | Pone en ese orden los pasos que alguien movió (m-25434838). Corre en el navegador para que arrastrar no mande nada |
 | `assets/qualify.css` | Declarar ahí los `--q-map-*`, en claro y oscuro |
 
 **El orden lo calcula Python** (ADR 54). La maqueta lo calcula en el navegador solo porque no tiene
@@ -128,13 +129,19 @@ Portarlo a Python **no se ha probado**.
 9. **Lo que se toca mide 44 px o más** en el celular, y el texto 12 px o más al tamaño normal.
 10. **La marca «React Flow» queda visible** y legible.
 11. **El mapa es una sola parada del tabulador.** Adentro se pasa de un paso a otro con las flechas.
+    Con **Mayús y las flechas** se mueve el paso: se guarda al soltar Mayús y Escape lo devuelve.
+12. **Mover un paso no cambia el menú** (m-25434838): ni el borrador, ni las versiones, ni «Deshacer».
+    Un paso solo se mueve dentro de su carril, que crece si hace falta, y sus líneas lo siguen. Se
+    guarda la distancia al borde de arriba del carril, no al del mapa. Donde no cabe, vuelve a su
+    lugar. Los que nadie movió se acomodan solos y hacen sitio. Las entradas no se mueven, ni un paso
+    con el dedo.
 
 ## 5. Qué toma cada historia
 
 | Historia | Qué usar | Cuidado con |
 | --- | --- | --- |
 | m-25434829 · Ver en el computador | Tarjeta, carriles, líneas, estados de elegido, foco y aviso, tarjeta simple y grupos al alejar (`grupos.jsx`), `--q-map-*` | Alto y carril por paso en `menu_map_layout.py`. La rueda mueve la página |
-| m-25434838 · Guardar posiciones | Estados «Moviendo» y «Aquí no cabe» | En la maqueta un paso solo se mueve dentro de su carril, porque el carril depende del tipo |
+| m-25434838 · Guardar posiciones | Estados «Moviendo» y «Aquí no cabe», «Ordenar automáticamente» solo si algo se movió | Regla 12. La línea de un paso movido puede pasar por debajo de otra tarjeta |
 | m-25434831 · Celular, teclado y lector | Lista en el orden de la conversación, con el carril de cada paso, hoja «Editar», foco por fuera del anillo, «Lleva a» con búsqueda (`elegir.jsx`) | La maqueta mueve el mapa con dos dedos; el ticket pide el mapa a pantalla completa con un dedo y de arriba abajo: **manda el ticket**. Los carriles de arriba abajo no están diseñados |
 | m-25434832 · Formulario y pago | Aviso y final del paso | Las notas del pago dentro del paso no están diseñadas; usa el renglón de final y no agregues pasos |
 | m-25434835 · Conectar | Punto de salida por opción, línea cortada, «Suelta aquí», motivo cuando no se puede, mensaje con «Deshacer» | Los textos finales son los del ticket |

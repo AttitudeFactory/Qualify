@@ -118,9 +118,11 @@ def flow_sync(
     step: int | rx.Var[int],
     *,
     ready: bool | rx.Var[bool] = True,
+    opening: str | rx.Var[str] = "",
     **params: str | rx.Var[str],
 ) -> rx.Component:
-    """Write only after route restoration; dynamic values remain data, never JS source."""
+    """Write only after route restoration; dynamic values remain data, never JS source.
+    `opening` tells one move by a button from the next (`route_history.visit_opening`)."""
     unknown = set(params) - {"consulta", "objeto"}
     if unknown:
         raise ValueError(f"Unknown flow parameters: {sorted(unknown)}")
@@ -129,6 +131,7 @@ def flow_sync(
         custom_attrs={
             "data-flow": flow,
             "data-step": step,
+            **({} if isinstance(opening, str) and not opening else {"data-opening": opening}),
             **{f"data-{key}": value for key, value in params.items()},
         },
         class_name="q-flow-sync",
