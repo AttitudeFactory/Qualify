@@ -155,6 +155,7 @@ def _night_preparation(
 
     from qualify_api.creative.final_recovery import recover_finals
     from qualify_api.creative.final_review import nightly_maintenance
+    from qualify_api.creative.idle_joins import reopen_idle_joins
     from qualify_api.creative.preview_recovery import recover_previews
 
     next_night_maintenance = 0.0
@@ -195,9 +196,23 @@ def _night_preparation(
                 logger.error(
                     "creative.worker.preview_recovery_failed error_type=%s", type(exc).__name__
                 )
+            # m-25434911: apart too; a stuck video's jobs are all done, so its own list
+            try:
+                reopen_idle_joins(tenant_ids if tenant_ids is not None else _job_tenants())
+            except Exception:
+                logger.exception("creative.worker.idle_joins_failed")
         prepare_pipeline()
 
     return preparation
+
+
+def _job_tenants() -> tuple[UUID, ...]:
+    """Every business with a generation job, whatever its state (queue columns only)."""
+    from qualify_shared.db.creative_worker import creative_worker_session
+    from sqlalchemy import text
+
+    with creative_worker_session() as session:
+        return tuple(session.scalars(text("SELECT DISTINCT tenant_id FROM creative_jobs")))
 
 
 def _given_up_tenants() -> tuple[UUID, ...]:

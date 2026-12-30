@@ -30,6 +30,12 @@ nothing more and the retry starts from what is saved: the raw finals stay in R2,
 nothing is paid to the vendor again — an IO failure is retried by the next pass, a
 part file that cannot be decoded marks the join row `failed` («Reintentar» opens the
 run again, `ContentService.retry_final`).
+
+m-25434911: a finished run never leaves a video whose parts are all made without its
+final or a `failed` row (`JoinOutcome`). When the trims computed today no longer give the
+approved fingerprint (a deploy changed the rule), the parts are joined with the ones of
+the approved preview (`approved_recipe`) if every part, version and file is the approved
+one; otherwise the row fails marked `join_parts_changed`.
 """
 
 from __future__ import annotations
@@ -40,6 +46,8 @@ import logging
 import os
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, Protocol
@@ -68,7 +76,7 @@ from qualify_shared.db.session import tenant_unit_of_work
 from sqlalchemy import text
 
 from qualify_api.creative.draft_mode import DRAFT_FAILED, draft_expired, draft_state
-from qualify_api.creative.fsm import APPROVED, FAILED
+from qualify_api.creative.fsm import APPROVED, FAILED, InvalidTransition
 from qualify_api.creative.media import JPEG, MP4, MediaWrite, owned_by
 from qualify_api.creative.part_join import (
     FINISH_JOIN,
@@ -112,10 +120,24 @@ JOIN_FINAL_PENDING = "join_final_pending"
 FINAL_READY = "final_ready"
 #: What the owner reads when a final join failed for good (no seconds were used by it).
 JOIN_FINAL_FAILED_TEXT = (
-    "No pudimos preparar el video final. Toca Reintentar: no usa más segundos de tu video del mes."
+    "No pudimos preparar el video final. Toca Intentar de nuevo: "
+    "no usa más segundos de tu video del mes."
+)
+#: What the owner reads when the parts are not the approved ones any more (m-25434911).
+JOIN_PARTS_CHANGED_TEXT = (
+    "Una parte de tu video cambió después de que lo aprobaste. Toca Intentar de nuevo: "
+    "juntamos tus partes y te lo mostramos para que lo apruebes otra vez."
+)
+#: What a tap on «Intentar de nuevo» answers when the video that has to go back to
+#: review is on the calendar (m-25434911).
+SCHEDULED_RETRY_TEXT = (
+    "Este video ya está programado. Ábrelo en Tu semana y toca Cancelar publicación; "
+    "no se borra. Después toca Intentar de nuevo."
 )
 #: A part final whose paid 1080p could not be kept: nothing to join it from.
-PART_FINAL_NOT_KEPT_TEXT = "No pudimos guardar el video final de esta parte. Toca Reintentar."
+PART_FINAL_NOT_KEPT_TEXT = (
+    "No pudimos guardar el video final de esta parte. Toca Intentar de nuevo."
+)
 #: A part whose vista previa expired (7 days) when the whole video is approved.
 PART_EXPIRED_TEXT = (
     "Una parte venció: las vistas previas duran 7 días. Pide otra versión de esa parte."
@@ -129,6 +151,14 @@ NOT_READY = "not_ready"
 PART_FAILED = "part_failed"
 EXPIRED = "expired"
 STALE = "stale"
+
+
+class VideoScheduled(InvalidTransition):
+    """The retry of a video by parts refused because it is on the calendar. Its words are
+    `SCHEDULED_RETRY_TEXT` and the screens show them. Nothing written."""
+
+    def __init__(self) -> None:
+        super().__init__(SCHEDULED_RETRY_TEXT)
 
 
 class ApproveWholeVideo(Exception):
@@ -167,6 +197,32 @@ class StaleJoinedPreview(Exception):
         super().__init__("Tu video cambió mientras lo veías. Míralo de nuevo antes de aprobarlo.")
 
 
+class JoinOutcome(StrEnum):
+    """How a `join_final` pass ended (m-25434911). A pass that raises is none of these:
+    its run is not marked done and is retried."""
+
+    SAVED = "saved"  # the final was made (`JoinResult.write`, to be saved)
+    WAITING = "waiting"  # a part is not made yet: it reopens the run when it is
+    FAILED = "failed"  # the join row says so and the owner has a way out
+    MOVED_ON = "moved_on"  # nothing is pending: not approved any more, or made already
+
+
+@dataclass(frozen=True)
+class JoinResult:
+    """`join_final`'s answer: its outcome and, when `SAVED`, the final to save."""
+
+    outcome: JoinOutcome
+    write: MediaWrite | None = None
+
+
+@dataclass(frozen=True)
+class ApprovedRecipe:
+    """The trims and transitions of the joined preview the owner approved."""
+
+    spans: tuple[tuple[float, float | None], ...]
+    transitions: tuple[JoinTransition | None, ...]
+
+
 class PartFinalStore(Protocol):
     """What the final join reads and writes (`part_join.DbPartJoins` in production)."""
 
@@ -174,7 +230,9 @@ class PartFinalStore(Protocol):
 
     def save_final(self, *, tenant_id: UUID, parent_id: UUID, write: MediaWrite) -> bool: ...
 
-    def fail_final(self, *, tenant_id: UUID, parent_id: UUID, error: str) -> bool: ...
+    def fail_final(
+        self, *, tenant_id: UUID, parent_id: UUID, error: str, parts_changed: bool = False
+    ) -> bool: ...
 
 
 # ---------------------------------------------------------------------------
@@ -249,6 +307,78 @@ def final_parts(snapshot: PartsToJoin, tenant_id: UUID) -> tuple[PartPreview, ..
         if block.get("status") != PART_FINAL or raw_key(part) is None:
             return None
     return tuple(ordered) if all(owned_by(tenant_id, str(raw_key(p))) for p in ordered) else None
+
+
+def parts_done(snapshot: PartsToJoin) -> bool:
+    """m-25434911: every kept part is approved and finished (`part_final`, or `local`):
+    nothing else is going to reopen the final join. Pure."""
+    kept = snapshot.kept_indexes
+    if not kept or tuple(sorted(p.part_index or 0 for p in snapshot.parts)) != kept:
+        return False
+    return all(
+        part.status == APPROVED
+        and (
+            is_local_part(part.params)
+            or (draft_state(part.params) or {}).get("status") == PART_FINAL
+        )
+        for part in snapshot.parts
+    )
+
+
+def _is_seconds(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and value >= 0
+
+
+def _recorded_transition(spec: Any) -> JoinTransition | None:
+    """A transition as `params.join` records it; None is a cut. Raises on a bad record."""
+    if spec is None:
+        return None
+    return JoinTransition(
+        kind=spec["kind"],
+        duration_s=float(spec["duration_s"]),
+        direction=spec["direction"],
+        source=(str(spec["effect_id"]), int(spec["version"])),
+    )
+
+
+def approved_recipe(snapshot: PartsToJoin, parts: Sequence[PartPreview]) -> ApprovedRecipe | None:
+    """m-25434911: the trims and transitions of the approved joined preview
+    (`params.join`), only when `parts` are exactly what it was made of: the same parts in
+    the same order, each with the same version and the same files. None on any difference
+    or missing record: an unapproved version is never joined. Pure."""
+    block, recipe = snapshot.joined_block or {}, snapshot.joined_recipe
+    approved = block.get("approved_fingerprint")
+    if not approved or approved != block.get("fingerprint") or not isinstance(recipe, Mapping):
+        return None
+    entries = recipe.get("parts")
+    if not isinstance(entries, list) or len(entries) != len(parts):
+        return None
+    spans: list[tuple[float, float | None]] = []
+    for entry, part in zip(entries, parts, strict=True):
+        if not isinstance(entry, Mapping) or "end_s" not in entry:
+            return None
+        made_of = {
+            "draft_id": str(part.draft_id),
+            "part_index": part.part_index,
+            "version_id": str(part.version_id),
+            "object_key": part.object_key,
+            "joined_key": part.join_source,
+        }
+        if any(value is None or entry.get(name) != value for name, value in made_of.items()):
+            return None
+        start, end = entry.get("start_s"), entry["end_s"]
+        if not _is_seconds(start) or not (end is None or (_is_seconds(end) and end > start)):
+            return None
+        spans.append((float(start), None if end is None else float(end)))
+    # absent means only cuts (`transitions_record`)
+    record = recipe.get("transitions", [None] * len(parts))
+    if not isinstance(record, list) or len(record) != len(parts) or record[0] is not None:
+        return None
+    try:
+        transitions = tuple(_recorded_transition(spec) for spec in record)
+    except (KeyError, TypeError, ValueError):  # `JoinError` is a `ValueError`
+        return None
+    return ApprovedRecipe(tuple(spans), transitions)
 
 
 def raw_key(part: PartPreview) -> str | None:
@@ -717,29 +847,49 @@ def join_final(
     segmenter: Callable[..., Any] | None = None,
     concat: Callable[..., Any] | None = None,
     transitioner: Callable[..., Any] | None = None,
-) -> MediaWrite | None:
-    """The 1080p final of `parent_id` to save, or None when there is nothing to do: the
-    parent not approved, a part's final still on its way, or the final already made.
-    The file is in R2 when this returns (`JoinNotKept` otherwise). A raw final that
-    cannot be decoded or is gone marks the join row failed (`fail_final`) and returns
-    None — nothing is charged and no vendor call is made again; an IO failure is raised,
-    so the run is retried from the same kept files."""
+) -> JoinResult:
+    """The 1080p final of `parent_id` (`SAVED`, with the write to save), or why there
+    is none (`JoinOutcome`): the parent not approved or the final already made
+    (`MOVED_ON`), a part's final still on its way (`WAITING`), or a final that cannot be
+    made (`FAILED`, on the join row: a raw final gone or undecodable, or parts that are
+    not the approved ones). The file is in R2 when this returns a write (`JoinNotKept`
+    otherwise). Nothing is charged, refunded nor asked of a vendor; an IO failure is
+    raised, so the run is retried from the same kept files."""
     snapshot = joins.read(tenant_id=tenant_id, parent_id=parent_id)
     if snapshot is None or snapshot.status != APPROVED:
-        return None
+        return JoinResult(JoinOutcome.MOVED_ON)
     block = dict(snapshot.joined_block or {})
     if block.get("status") not in (JOIN_FINAL_PENDING, DRAFT_FAILED):
-        return None  # not approved through approve_parts, or the final is made already
+        # not approved through approve_parts, or the final is made already
+        return JoinResult(JoinOutcome.MOVED_ON)
+
+    def failed(error: str, *, parts_changed: bool = False) -> JoinResult:
+        changed: dict[str, Any] = {"parts_changed": True} if parts_changed else {}
+        marked = joins.fail_final(tenant_id=tenant_id, parent_id=parent_id, error=error, **changed)
+        if marked or block.get("status") == DRAFT_FAILED:
+            return JoinResult(JoinOutcome.FAILED)
+        return JoinResult(JoinOutcome.MOVED_ON)
+
     parts = final_parts(snapshot, tenant_id)
     if parts is None:
+        if parts_done(snapshot):
+            # every part finished and yet one has no file to read: waiting would be forever
+            logger.error("parent %s: a finished part has no file to join", parent_id)
+            return failed(JOIN_FINAL_FAILED_TEXT)
         logger.info("parent %s: not every part's final is kept yet; nothing joined", parent_id)
-        return None
+        return JoinResult(JoinOutcome.WAITING)
     spans = [part_span(p.params) for p in parts]
     transitions = join_transitions(snapshot, parts)
+    from_approved = False
     if preview_fingerprint(parts, block, transitions) != block.get("approved_fingerprint"):
-        # the parts are not the versions the owner approved: never a final of them
-        logger.error("parent %s: its parts are not the approved ones; no final", parent_id)
-        return None
+        recipe = approved_recipe(snapshot, parts)
+        if recipe is None:
+            # not provably the versions the owner approved: never a final of them
+            logger.error("parent %s: its parts are not the approved ones; no final", parent_id)
+            return failed(JOIN_PARTS_CHANGED_TEXT, parts_changed=True)
+        logger.warning("parent %s: joined with the approved preview's trims", parent_id)
+        spans, transitions = list(recipe.spans), list(recipe.transitions)
+        from_approved = True
     logo_key = block_logo_key(block)
     logo = _read_logo(store, tenant_id, logo_key)
     logo_key = logo_key if logo is not None else None
@@ -788,28 +938,19 @@ def join_final(
                     )
             except PartsGone as gone:
                 logger.error("parent %s: %s", parent_id, gone)
-                joins.fail_final(
-                    tenant_id=tenant_id, parent_id=parent_id, error=JOIN_FINAL_FAILED_TEXT
-                )
-                return None
+                return failed(JOIN_FINAL_FAILED_TEXT)
             except JoinError as exc:
                 if isinstance(exc, JoinChildLost) and _child_lost(joins, tenant_id, parent_id):
                     # the same part killed its child CHILD_LOSSES_MAX times: not a loop
                     logger.error("parent %s: the join's child keeps dying: %s", parent_id, exc)
-                    joins.fail_final(
-                        tenant_id=tenant_id, parent_id=parent_id, error=JOIN_FINAL_FAILED_TEXT
-                    )
-                    return None
+                    return failed(JOIN_FINAL_FAILED_TEXT)
                 if io_failure(exc):
                     logger.warning(
                         "parent %s: final join interrupted by an IO error: %s", parent_id, exc
                     )
                     raise
                 logger.error("parent %s: raw finals could not be joined: %s", parent_id, exc)
-                joins.fail_final(
-                    tenant_id=tenant_id, parent_id=parent_id, error=JOIN_FINAL_FAILED_TEXT
-                )
-                return None
+                return failed(JOIN_FINAL_FAILED_TEXT)
             frames = joined.frames
             digest = _file_sha256(joined.path)
             if not _keep(store, tenant_id, key, joined.path, MP4):
@@ -837,9 +978,13 @@ def join_final(
         **_transitions_field(transitions),
         "logo": logo_record,
         "approved_fingerprint": block.get("approved_fingerprint"),
+        # m-25434911: present only when the trims are the approved preview's, not today's
+        **({"spans_from": "approved_preview"} if from_approved else {}),
         "cost_usd": "0",
     }
-    return MediaWrite(
+    for stale in ("join_parts_changed", "join_reopens"):
+        block.pop(stale, None)
+    write = MediaWrite(
         position=0,
         media_type="video",
         media_url=key,
@@ -879,20 +1024,24 @@ def join_final(
             },
         },
     )
+    return JoinResult(JoinOutcome.SAVED, write)
 
 
-def run_join_final(media: Any, tenant_id: UUID, parent_id: UUID) -> bool:
+def run_join_final(media: Any, tenant_id: UUID, parent_id: UUID) -> JoinOutcome:
     """The parent's `join_final` phase (the worker's `PipelinePreparation`): join and
-    save. True when the final was saved."""
+    save. `SAVED` when the final was saved; `MOVED_ON` when the save found the parent
+    changed since the join started."""
     join = getattr(media, "join_final", None)
     save = getattr(media, "save_join_final", None)
-    if not callable(join) or not callable(save):
+    result = join(tenant_id, parent_id) if callable(join) and callable(save) else None
+    if result is None:
         logger.error("parent %s: this producer cannot make a final join", parent_id)
-        return False
-    write = join(tenant_id, parent_id)
-    if write is None:
-        return False
-    return bool(save(tenant_id, parent_id, write))
+        return JoinOutcome.FAILED
+    outcome = result.outcome
+    if result.write is not None and not save(tenant_id, parent_id, result.write):
+        outcome = JoinOutcome.MOVED_ON
+    logger.info("parent %s: final join pass: %s", parent_id, outcome)
+    return outcome
 
 
 # ---------------------------------------------------------------------------
@@ -1005,19 +1154,23 @@ def child_lost(*, tenant_id: UUID, parent_id: UUID) -> int:
     return int(count or 0)
 
 
-def fail_final(*, tenant_id: UUID, parent_id: UUID, error: str) -> bool:
+def fail_final(
+    *, tenant_id: UUID, parent_id: UUID, error: str, parts_changed: bool = False
+) -> bool:
     """Mark the parent's pending final join `failed` with why (fenced by the lease):
     «Reintentar» opens the run again (`ContentService.retry_final`). The raw finals and
-    their charges are untouched: a retry pays nothing to the vendor."""
+    their charges are untouched: a retry pays nothing to the vendor. `parts_changed`
+    (`join_parts_changed`): joining again is no way out — the video goes back to review."""
     with tenant_unit_of_work(tenant_id) as session:
         run = current_preparation()
         if run is not None:
             PipelineStore().fence(session, run)
         changed = session.execute(
             text("""
-            UPDATE image_assets a SET params = jsonb_set(
+            UPDATE image_assets a SET params = jsonb_set(jsonb_set(
                     jsonb_set(a.params, '{draft,status}', to_jsonb(CAST(:failed AS text))),
                     '{draft,error}', to_jsonb(CAST(:error AS text))),
+                    '{draft,join_parts_changed}', to_jsonb(CAST(:changed AS boolean))),
                 updated_at = now()
             FROM content_drafts p
             WHERE a.draft_id = p.id AND p.id = :p AND p.status = :approved
@@ -1030,6 +1183,7 @@ def fail_final(*, tenant_id: UUID, parent_id: UUID, error: str) -> bool:
                 "p": parent_id,
                 "failed": DRAFT_FAILED,
                 "error": error,
+                "changed": parts_changed,
                 "approved": APPROVED,
                 "finish": FINISH_JOIN,
                 "pending": JOIN_FINAL_PENDING,
@@ -1054,6 +1208,14 @@ __all__ = [
     "JOIN_FINAL_PHASE",
     "JOIN_FINAL_SIZE",
     "JOIN_FINAL_VERSION",
+    "JOIN_PARTS_CHANGED_TEXT",
+    "SCHEDULED_RETRY_TEXT",
+    "VideoScheduled",
+    "ApprovedRecipe",
+    "JoinOutcome",
+    "JoinResult",
+    "approved_recipe",
+    "parts_done",
     "NOT_READY",
     "PART_FINAL_NOT_KEPT_TEXT",
     "STALE",

@@ -6396,6 +6396,9 @@ class ContentService:
                     "approved_at": moment.isoformat(),
                     "approved_by": str(user_id),
                     "error": None,
+                    # m-25434911: a new approval starts its counts again
+                    "join_reopens": 0,
+                    "join_parts_changed": False,
                 },
             )
             ordered = False
@@ -6452,7 +6455,8 @@ class ContentService:
         went stale) is ordered again the way `retry_final` orders a Clip's (its seconds
         were given back, D9, and are not charged again), and a final join that failed
         goes back to pending with its run opened — it starts from the kept raw finals,
-        so nothing is paid to the vendor again."""
+        so nothing is paid to the vendor again. m-25434911: when it failed because its
+        parts are not the approved ones, the video goes back to review instead."""
         from qualify_api.creative.part_final import JOIN_FINAL_PENDING
         from qualify_api.creative.parts import open_parent_join_final
 
@@ -6483,17 +6487,64 @@ class ContentService:
         block = (snapshot.joined_block if snapshot is not None else None) or {}
         if snapshot is not None and block.get("status") == DRAFT_FAILED:
             assert snapshot.joined_asset_id is not None
+            if block.get("join_parts_changed") and isinstance(
+                self._repo, PostgresContentRepository
+            ):
+                self._review_changed_parts(tenant_id, record.id, snapshot.joined_asset_id)
+                return self._retried(tenant_id, record.id, [])
             done.append("resumed")
             self._repo.set_video_draft(
                 tenant_id=tenant_id,
                 asset_id=snapshot.joined_asset_id,
-                # «Reintentar» starts the count of lost join children again
-                changes={"status": JOIN_FINAL_PENDING, "error": None, "child_losses": 0},
+                # «Reintentar» starts the counts of lost join children and reopens again
+                changes={
+                    "status": JOIN_FINAL_PENDING,
+                    "error": None,
+                    "child_losses": 0,
+                    "join_reopens": 0,
+                    "join_parts_changed": False,
+                },
             )
         if isinstance(self._repo, PostgresContentRepository):
             with tenant_session(tenant_id) as session:
                 open_parent_join_final(session, record.id)
         return self._retried(tenant_id, record.id, done)
+
+    def _review_changed_parts(self, tenant_id: UUID, parent_id: UUID, asset_id: UUID) -> None:
+        """m-25434911: an approved video by parts whose parts are not the approved ones goes
+        back to the gate and its parts are joined again, to be approved again. Nothing is
+        charged, given back nor asked of a vendor. Refused (`InvalidTransition`) while a
+        part may not change; on the calendar, `VideoScheduled`."""
+        from qualify_api.creative.part_final import VideoScheduled  # noqa: PLC0415
+        from qualify_api.creative.parts import (  # noqa: PLC0415
+            PartChangeRefused,
+            PartVideoScheduled,
+            lock_parent_for_part_change,
+            open_parent_join,
+        )
+
+        try:
+            with tenant_unit_of_work(tenant_id) as session:
+                status = lock_parent_for_part_change(session, parent_id)
+                if status != APPROVED:
+                    return
+                session.execute(
+                    text("UPDATE content_drafts SET status = :s WHERE id = :p"),
+                    {"s": apply_transition(status, DraftTrigger.PART_CHANGED), "p": parent_id},
+                )
+                # no fingerprint: joined again even if today's trims give the old one
+                # no longer approved: the row that stays until the join is made again must
+                # not read as an approved one, nor keep the date it was built with
+                self._repo.set_video_draft(
+                    tenant_id=tenant_id,
+                    asset_id=asset_id,
+                    changes={"fingerprint": None, "approved_fingerprint": None, "created_at": None},
+                )
+                open_parent_join(session, parent_id)
+        except PartVideoScheduled as exc:
+            raise VideoScheduled() from exc
+        except PartChangeRefused as exc:
+            raise InvalidTransition(str(exc)) from exc
 
     def _generation_revision(self, tenant_id: UUID, record: DraftRecord) -> int:
         """The revision that made the version the piece shows. `record.revision` runs ahead of

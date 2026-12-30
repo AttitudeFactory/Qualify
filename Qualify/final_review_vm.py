@@ -85,11 +85,14 @@ def final_state(
     expired: bool = False,
     hour: str = "",
     lost: bool = False,
+    to_approve: bool = False,
 ) -> tuple[str, str, str]:
     """The badge, its tone and the words. Past its time (`overdue`: within the 24 h in which
     it can still go out; `expired`: after them) they depend on the video (m-25419928)."""
     preparing = state in ("rendering", "final_scheduled")
-    if lost and (overdue or expired):
+    # m-25434911: without the final an approved video has nothing to confirm (a piece still
+    # `to_approve` says so instead, m-25418467)
+    if (lost and (overdue or expired)) or (overdue and state == "failed" and not to_approve):
         return (
             "Falta el video final",
             "error",
@@ -169,6 +172,24 @@ def another_version_use(
         f"Usa 1 vista previa y, al aprobarla, {_seconds(seconds)} de video. "
         f"{remain} {_seconds(left)}."
     )
+
+
+#: m-25434911: a video by parts back in review because a part changed: no other version
+#: is being made, its parts are joined again.
+_NO_MORE_SECONDS = "No usa más segundos de tu mes."
+REJOINING_TEXT = (
+    f"Estamos juntando tus partes otra vez. {_NO_MORE_SECONDS} "
+    "Cuando esté, revisa el video y apruébalo."
+)
+#: The same when approving again would charge (a part given back as `video_incomplete`):
+#: the sentence about the seconds is not true there, so it is not said.
+REJOINING_CHARGED_TEXT = REJOINING_TEXT.replace(f" {_NO_MORE_SECONDS}", "")
+#: «Tu semana», the approved video whose join failed because a part changed. Said only
+#: while approving again charges nothing; the server's `JOIN_PARTS_CHANGED_TEXT` else.
+PARTS_CHANGED_REVIEW_TEXT = (
+    "Una parte de tu video cambió después de que lo aprobaste. Toca Intentar de nuevo: "
+    f"juntamos tus partes y te lo mostramos para que lo apruebes otra vez. {_NO_MORE_SECONDS}"
+)
 
 
 def other_version_pending(

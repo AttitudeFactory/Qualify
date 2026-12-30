@@ -990,6 +990,31 @@ def test_a_final_never_to_be_sent_again_refuses_before_any_charge(
     assert byparts._status(tenant, parent) == "generated"
 
 
+def test_a_closed_video_by_parts_with_changed_parts_is_charged_again_once(
+    parts_world,  # noqa: ANN001
+) -> None:
+    """m-25434911 with m-25434896: the parts' seconds are given back while the video waits
+    with parts that are not the approved ones; reviewing it charges each part once."""
+    service, _, media, tenant, brand, _, parent, ids = parts_world
+    left = byparts._seconds_left(brand, tenant)
+    byparts._fail_for_changed_parts(parts_world)
+    paid = list(media.finals)
+    for child in ids:
+        _give_back(tenant, child)
+    assert byparts._seconds_left(brand, tenant) == left
+
+    service.retry_final(tenant_id=tenant, draft_id=parent)
+    assert byparts._seconds_left(brand, tenant) == left  # reviewing charges nothing
+    byparts._finals_and_join(parts_world)
+    byparts._approve(parts_world)
+    byparts._approve(parts_world)  # twice
+    assert byparts._seconds_left(brand, tenant) == left - sum(byparts.SECONDS)
+    byparts._finals_and_join(parts_world)
+    assert byparts._join_row(tenant, parent).params["draft"]["status"] == "final_ready"
+    assert byparts._seconds_left(brand, tenant) == left - sum(byparts.SECONDS)
+    assert media.finals == paid  # nothing asked of the vendor again
+
+
 # -- a Clip with AI parts, a scene and an avatar -------------------------------------------------
 
 

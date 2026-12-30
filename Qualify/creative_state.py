@@ -65,6 +65,7 @@ from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
 from qualify_api.creative.part_extend import extend_available as part_extend_available
+from qualify_api.creative.part_final import VideoScheduled
 from qualify_api.creative.parts import (
     ParentTextCapReached,
     ParentTextMissing,
@@ -339,6 +340,7 @@ from .creative_vm import (
     video_seconds_use_notice,
     videos_short_text,
 )
+from .final_review_provider import rejoining_text
 from .fresh_mark import fresh_mark, mark_field
 from .gallery_state import schedule_readiness
 from .gen_gallery_pick_vm import (
@@ -22531,6 +22533,9 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                 logger.error("final retry re-read failed: %s", type(read).__name__)
             if vm is not None and vm.status == "approved":
                 error = ""
+            # m-25434911: on the calendar is not a stale button: the owner reads what to do
+            if isinstance(exc, VideoScheduled):
+                error = str(exc)
         except SQLAlchemyError as exc:
             logger.error("final retry failed: %s", type(exc).__name__)
             error = _DB_ERROR
@@ -22547,11 +22552,24 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                 self.action_error = error
         # the button was disabled while it worked, and may be gone: the focus stays here
         button = vm is None or vm.video_draft.can_retry
-        yield rx.call_script(follow_focus_script(VIDEO_RETRY_ID if button else VIDEO_NOTICE_ID))
+        # m-25434911: a video by parts draws the notice only while it can be retried
+        parts = getattr(vm, "kind", "") == "shot_video"
+        gone = VIDEO_NOTICE_ID
+        if parts:  # lazy: the card's module imports this one through `creative_pages`
+            from .final_video_card import CARD_ID  # noqa: PLC0415
+
+            gone = CARD_ID
+        yield rx.call_script(follow_focus_script(VIDEO_RETRY_ID if button else gone))
         # m-25419928: every tap is answered, also the one that moves nothing
         if vm is not None and not error:
-            if said := retry_response(vm.video_draft, getattr(vm, "final_retry", "")):
+            if parts and vm.status == "generated":  # back to review: joined again
+                yield rx.toast.info(await asyncio.to_thread(rejoining_text, ids[0], draft_uuid))
+            elif said := retry_response(vm.video_draft, getattr(vm, "final_retry", "")):
                 yield getattr(rx.toast, said[0])(said[1])
+        if parts:  # its card shows where the video is now
+            from .final_video_card_state import FinalVideoState  # noqa: PLC0415
+
+            yield FinalVideoState.refresh(str(draft_uuid))
         if rendering:
             yield CreativeState.poll_final
 
@@ -22675,6 +22693,10 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                         # m-24945954: the final settled — the TikTok card asks the gate
                         # again, so «Enviar a TikTok» appears without a reload
                         yield _tiktok_check_final()
+                        if getattr(vm, "kind", "") == "shot_video":  # its card reads it too
+                            from .final_video_card_state import FinalVideoState  # noqa: PLC0415
+
+                            yield FinalVideoState.refresh(polling_id)
                 if step == FINAL_POLL_CONTINUE:
                     if last_tick:
                         return

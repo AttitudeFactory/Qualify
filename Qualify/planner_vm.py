@@ -1802,6 +1802,7 @@ def build_card(
             expired=item.expired,
             hour=time_label_12h(local),
             lost=item.final_lost,
+            to_approve=pending,
         )
         # «No salió a las…» and «Vencido» are said first
         if item.final_note and not (item.overdue or item.expired):
