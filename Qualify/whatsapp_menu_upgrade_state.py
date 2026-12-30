@@ -202,6 +202,7 @@ class OrderFormUpgrade(rx.State, mixin=True):
             payload = plan.definition.model_dump(mode="json")
             menu_id = self.menu.menu_id
             mark, expected = self._editor_mark, self.seen_version
+            ai = self._ai_source  # the plan starts from the version on screen
             _tenant, tenant_id, _email = await self._session()
             if tenant_id is None:
                 self.upgrade_error = vm.NO_SESSION
@@ -245,7 +246,14 @@ class OrderFormUpgrade(rx.State, mixin=True):
             detail: MenuDetail | None = stored
             if not landed:
                 detail = await self._save_outside_lock(
-                    tenant_id, scope, mark, menu_id, payload, expected=expected, editor=base
+                    tenant_id,
+                    scope,
+                    mark,
+                    menu_id,
+                    payload,
+                    expected=expected,
+                    editor=base,
+                    ai=ai,
                 )
                 if isinstance(detail, MenuVersionConflict):  # saved between read and write
                     stored = await asyncio.to_thread(menu_detail, tenant_id, scope, UUID(menu_id))

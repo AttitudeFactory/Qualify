@@ -2336,6 +2336,32 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-map-error-ink: var(--tomato-11);
 }
 
+/* The right column of the map with «¿Qué quieres cambiar?» on top (m-25434965): as tall as what is
+   left of the window under the header, and it scrolls. It goes a little past its cards, or what
+   scrolls would cut their shadow. */
+@media (min-width: 80em) {
+  .q-map-asks.q-map-asks {
+    width: calc(100% + 1rem);
+    max-height: calc(100vh - var(--q-sticky-header-height, 8rem) - 2rem);
+    margin: 0 -0.5rem;
+    padding: 0 0.5rem 0.5rem;
+    overflow-y: auto;
+  }
+  /* The one scroll of this side: the step is as tall as it is. */
+  .q-map-asks.q-map-asks > .q-map-step { max-height: none; overflow: visible; }
+  /* While there is more below, its end fades; at the end it lies on the empty foot. */
+  .q-map-asks::after {
+    content: "";
+    position: sticky;
+    bottom: -0.5rem;
+    z-index: 1;
+    flex: none;
+    height: 2rem;
+    pointer-events: none;
+    background: linear-gradient(to bottom, transparent, var(--color-background));
+  }
+}
+
 /* The map on a phone (m-25434831): it takes the whole view and the editor goes over it, both in
    their place in the page, so the map keeps its place and zoom behind the editor. The rest is
    hidden, for the eye, the keyboard and the reader; the drawers and lists that open are outside
@@ -2345,6 +2371,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .radix-themes :is(.q-map-view, .q-map-step, [data-sonner-toaster]) { visibility: visible; }
   /* `!important`: React Flow writes the visibility of each step on it. */
   .radix-themes:has(.q-map-step) :is(.q-map-view, .q-map-view *) { visibility: hidden !important; }
+  /* What is left to do of a change that was asked for is told while a step is edited. */
+  .radix-themes:has(.q-map-step) .q-map-view .q-ask-spoken { visibility: visible !important; }
   .q-map-view.q-map-view, .q-map-step.q-map-step {
     position: fixed;
     inset: 0;
@@ -2377,6 +2405,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-map-view > .rt-Flex { gap: 0.5rem; }
   .q-map-view .rt-Flex:has(> .q-map-box) { flex: 1; min-height: 0; gap: 0.5rem; }
   .q-map-view.q-map-view .q-map-box { flex: 1; height: auto; min-height: 11rem; }
+  /* With «¿Qué quieres cambiar?» under it, the view scrolls before the step that changed is cut. */
+  .q-map-view:has(#whatsapp-menu-ask-card) .q-map-box { min-height: 22rem; }
   .q-map-view .q-map-skip:not(:focus-visible) {
     position: absolute;
     width: 1px;

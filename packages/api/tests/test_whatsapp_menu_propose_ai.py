@@ -795,7 +795,7 @@ def test_no_db_door_and_no_content_in_the_log(caplog: pytest.LogCaptureFixture) 
 def test_a_refused_connection_of_the_real_client_is_not_billed() -> None:
     import anthropic
 
-    from qualify_api.menu_proposals import _not_billed
+    from qualify_api.menu_proposals.places import _not_billed
 
     client = anthropic.Anthropic(api_key="x", base_url="http://127.0.0.1:9", max_retries=0)
     with pytest.raises(anthropic.APIConnectionError) as refused:
@@ -807,7 +807,7 @@ def test_a_connect_timeout_is_not_billed_and_a_read_timeout_may_be() -> None:
     import anthropic
     import httpx2
 
-    from qualify_api.menu_proposals import _not_billed
+    from qualify_api.menu_proposals.places import _not_billed
 
     def fails(cause: Exception) -> bool:
         error = anthropic.APITimeoutError(request=httpx2.Request("POST", "http://x"))

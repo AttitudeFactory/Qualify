@@ -791,6 +791,12 @@ eval-mejorar-texto *args:
 eval-menu-whatsapp *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/menu_whatsapp/run_experiment.py {{args}}
 
+# m-25434965: «Pídele un cambio a la IA» — 42 fictional requests, three runs, against the agreed
+# minimums: the right changes, unrequested ones, invented data, cost per request. Spends an
+# estimated USD 1.3-3.2 (never measured); stops at `--cap-usd`. `--verdict` judges again for free.
+eval-menu-whatsapp-cambios *args:
+    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/menu_whatsapp_edit/run_experiment.py {{args}}
+
 # m-25026482: awareness levels + business perks — angles, copy and video by parts, baseline
 # vs change, Haiku 5.5 judge. `--suite identity` is free; a paid run stops at `--cap-usd`.
 eval-niveles *args:

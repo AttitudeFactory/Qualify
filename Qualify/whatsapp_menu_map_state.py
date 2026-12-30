@@ -118,6 +118,18 @@ def _go_to(element_id: str, block: str) -> rx.event.EventSpec:
     )
 
 
+#: With «¿Qué quieres cambiar?» over the step, their column scrolls: the title goes to its top, so
+#: that the text under it is seen.
+_STEP_TO_TOP: Final = (
+    f"const title=document.getElementById('{STEP_TITLE_ID}'),"
+    "column=title?.closest('.q-map-asks');if(column)column.scrollTop+="
+    "title.getBoundingClientRect().top-column.getBoundingClientRect().top-8;"
+)
+SHOW_STEP: Final = _after_paint(
+    _STEP_TO_TOP
+    + "if(title){title.scrollIntoView({block:'nearest'});title.focus({preventScroll:true});}"
+)
+
 #: The text of a step just added, once the menu it was chosen in is gone: that menu gives the focus
 #: back to its button when it closes.
 FOCUS_STEP_TEXT: Final = _after_paint(
@@ -125,7 +137,8 @@ FOCUS_STEP_TEXT: Final = _after_paint(
     "if(turns++<90&&document.querySelector('[role=\"menu\"]')){"
     "window.requestAnimationFrame(go);return;}"
     "window.requestAnimationFrame(()=>window.requestAnimationFrame(()=>{"
-    f"const el=document.querySelector('#{STEP_PANEL_ID} textarea');"
+    + _STEP_TO_TOP
+    + f"const el=document.querySelector('#{STEP_PANEL_ID} textarea');"
     # The map first: a notice that appears above it pushes the new step out of the window.
     "for(const e of [document.querySelector('.q-map-box'),el])"
     "e?.scrollIntoView({block:'nearest',behavior:'instant'});"
@@ -264,6 +277,7 @@ class MenuMapView(rx.State, mixin=True):
         self.map_open = self._just_moved = self._step_closed = False
         self.map_editing = ""
         self._drop_map_data()
+        self._leave_ask()
 
     def _leave_advanced(self) -> None:
         """To the four steps by another way than «‹ Paso 4»: the map does not wait behind."""
@@ -313,6 +327,7 @@ class MenuMapView(rx.State, mixin=True):
         of more than 100 steps appear."""
         mode = menu_map_mode()
         on, edits = mode != "off", mode == "edit" and not self.map_phone
+        self._offer_ask(mode)
         if on != self.map_on:
             self.map_on = on
         if edits != self.map_edits:
@@ -337,6 +352,7 @@ class MenuMapView(rx.State, mixin=True):
                     form_status=self.order_form_status,
                     edits=edits,
                     plain=plain,
+                    marks=self._ai_marks,
                 )
 
             draft = drawn()
@@ -414,7 +430,7 @@ class MenuMapView(rx.State, mixin=True):
         # `turn`: a question asked again after a no is another one.
         turn = self.map_said.get("turn", 0) + 1
         told = {"text": text, "serial": self._newest_change(), "undo": undo, "turn": turn, **told}
-        self.map_said = told
+        self.map_said = {**told, "left": self._take_left() if undo else ""}
 
     def _said_yes(self, asked: dict[str, str]) -> bool:
         """Whether a yes answers the question on screen, which it uses up. A second click, or one
@@ -684,6 +700,7 @@ class MenuMapView(rx.State, mixin=True):
                 "text": text,
                 "serial": self._newest_change(),
                 "undo": False,
+                "left": "",
                 "undone": serial,
             }
 
@@ -782,7 +799,7 @@ class MenuMapView(rx.State, mixin=True):
             return None
         self._open_step(step_id)
         self._log_map("map_step_open")
-        return _go_to(STEP_TITLE_ID, "nearest")
+        return SHOW_STEP
 
     @rx.event
     def map_entry(self, key: str) -> Any:

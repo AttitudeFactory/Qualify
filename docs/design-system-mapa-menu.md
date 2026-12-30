@@ -125,85 +125,60 @@ el resto.
 - **Con menos de 680 px de ancho**, «Empezar por este paso» es siempre un ícono; con un mensaje y menos
   de 900 px, también «Quitar este paso». Conservan su nombre accesible.
 
-**Al alejar.** Por debajo de un acercamiento de 0.78 la tarjeta completa se cambia por una simple:
-ícono, nombre legible y marca de aviso. Por debajo de 0.3 se ven grupos: un nombre y cuántos pasos
-tiene, y al tocarlo el mapa se acerca. En esa vista no se dibujan las líneas. Nada cambia de lugar.
-El mapa abre en 0.95, para que un solo «Alejar» no quite los textos ni «Editar»; tocar una tarjeta
-simple la elige y se acerca a ella. El grupo cuenta los pasos «por revisar» o, si no hay, los que están
-«por completar»; los sueltos no cuentan.
+**Cambios con IA** (m-25434965; en el computador y en el celular, con `QUALIFY_MENU_MAP=edit` y
+`QUALIFY_MENU_MAP_AI=on`, que viene apagado). El servidor lee los dos otra vez en cada pedido.
 
-**En el celular** (m-25434831). «‹ Mapa» se queda arriba mientras el editor se desplaza. En cada opción,
-el nombre del botón tiene prioridad y el destino se corta primero. La tarjeta no lleva el ícono de
-información. En la vista de grupos, «Toca un grupo para acercarte y ver sus pasos.» va sobre el dibujo,
-abajo a la izquierda. Las opciones de «Ir a un paso» miden 44 px, también con el celular acostado.
-Volver del editor deja el mapa en el mismo lugar y acercamiento.
-
-**Tokens.** Son las variables `--q-map-*` de `react-flow-src/src/tokens.css`. Copia esas y **no** la
-lista de colores en hexadecimal del mismo archivo: Qualify ya carga esos colores (Radix). Dos cuidados:
-
-- `--q-map-edge-dim` cambia con el tema: `slate-10` en claro y `slate-9` en oscuro. Está junto a la
-  lista de colores y es fácil olvidarla.
-- `mapa.css` y `ajustes.css` usan además nombres propios de la maqueta, que en Qualify no existen.
-  Cámbialos por estos:
-
-| En la maqueta | En Python | En CSS o en el `.jsx` |
-| --- | --- | --- |
-| `--ink`, `--ink-muted` | `T.TEXT_STRONG`, `T.TEXT_MUTED` | `--gray-12`, `--gray-11` |
-| `--ground`, `--panel` | `T.GROUND`, `T.SURFACE_BG` | `--color-background`, `--color-panel-solid` |
-| `--card`, `--raised` | `T.CARD_BG`, `T.SURFACE_BG_RAISED` | `--gray-2`, `--gray-3` |
-| `--line` | el color de `T.BORDER` | `--gray-5` |
-| `--control-line`, en la hoja «Editar» | — | `--gray-10` |
-| `--accent-ink`, `--warn-ink`, `--error-ink`, `--info-ink`, `--ok-ink` | — | `teal`, `amber`, `tomato`, `blue` y `grass`: paso 12 en claro y 11 en oscuro |
-
-## 3. Cómo pasarlo al código que ya existe
-
-La base está en `main` desde el PR #1280, apagada con `QUALIFY_MENU_MAP=off`.
-
-| Archivo | Qué hacer |
-| --- | --- |
-| `Qualify/menu_map_canvas.jsx` | Reemplazar `PlainStep` por la tarjeta: `Paso` en `react-flow-src/src/mapa.jsx`. Agregar carriles (`Carriles`, `Franja`) y líneas (`Linea`). Conservar `isConnectable` en cada punto y los estilos de la librería con `?inline` |
-| `Qualify/menu_map_vm.py` | Hoy manda nombre, tipo, posición y regresos. Faltan: el texto (está en el borrador, `NodeForm`), las opciones y el final (salidas de `menu_route`), el aviso, el carril (sale del tipo), las entradas y, en cada línea, la opción de la que sale (`sourceHandle`). El navegador no calcula recorridos |
-| `Qualify/menu_map_layout.py` | Hoy todos los pasos miden lo mismo y no hay carriles. Necesita **un alto por paso** y **un carril por paso**, el lugar de las entradas a la izquierda y los pasos sueltos abajo |
-| `Qualify/menu_map_layout.py`, de arriba abajo | En el celular (m-25434831): **una sola columna** en el orden de la conversación, sin carriles, con las entradas arriba y los sueltos al final. Las líneas salen y entran por la derecha, en un margen propio, y nunca pasan por debajo de una tarjeta. El tipo de cada paso ya está escrito en su tarjeta |
-| `Qualify/menu_map_moves.mjs` | Pone en ese orden los pasos que alguien movió (m-25434838). Corre en el navegador para que arrastrar no mande nada |
-| `assets/qualify.css` | Declarar ahí los `--q-map-*`, en claro y oscuro |
-
-**El orden lo calcula Python** (ADR 54). La maqueta lo calcula en el navegador solo porque no tiene
-servidor: `react-flow-src/src/calculo.js` sirve de referencia para portarlo, no para copiarlo.
-Portarlo a Python **no se ha probado**.
-
-**Los textos que ya existen mandan sobre los de la maqueta.** Usa los de
-`Qualify/whatsapp_menu_route.py` para que lista y mapa digan lo mismo:
-
-| La maqueta dice | Usa |
-| --- | --- |
-| «Aquí termina» | «Termina aquí» |
-| «Al enviarlo, te llega al chat» | «Te llega el pedido al chat» |
-| «falta el paso», «Falta elegir el paso» | «Falta elegir a dónde lleva» |
-| «Cuando responde», en las preguntas | «Después» |
-| «Nadie llega aquí» | Sirve como aviso corto en la tarjeta; la explicación es la de la lista («Ningún cliente nuevo llega a este paso…») |
-| «Ordenar el mapa» | «Ordenar automáticamente», el texto de m-25434838 |
-
-## 4. Reglas que no se rompen
-
-1. **Conectar, agregar o quitar no mueve ningún paso.** Solo el botón de ordenar los cambia de lugar.
-2. **Arrastrar y acercar no mandan nada al servidor.** Soltar, conectar, ordenar o deshacer manda un
-   mensaje.
-3. **Todo cambio dice qué pasó** y qué pasa con los clientes, junto al mapa y con «Deshacer».
-4. **«Lleva a» solo cambia al elegir** con Enter o con un toque. Escribir busca; Escape cancela.
-5. **Nada depende solo del color.** Siempre hay un ícono con texto o un cambio de forma.
-6. **«Editar» en un solo paso a la vez**, sin tapar el texto ni las salidas.
-7. **Sin sombras, filtros ni líneas animadas** en pasos y líneas: con 60 pasos se nota.
-8. **La lista siempre funciona**, y en el celular es la vista con la que se abre.
-9. **Lo que se toca mide 44 px o más** en el celular, y el texto 12 px o más al tamaño normal.
-10. **La marca «React Flow» queda visible** y legible.
-11. **El mapa es una sola parada del tabulador.** Adentro se pasa de un paso a otro con las flechas.
-    Con **Mayús y las flechas** se mueve el paso: se guarda al soltar Mayús y Escape lo devuelve.
-12. **Mover un paso no cambia el menú** (m-25434838): ni el borrador, ni las versiones, ni «Deshacer».
-    Un paso solo se mueve dentro de su carril, que crece si hace falta, y sus líneas lo siguen. Se
-    guarda la distancia al borde de arriba del carril, no al del mapa. Donde no cabe, vuelve a su
-    lugar. Los que nadie movió se acomodan solos y hacen sitio. Las entradas no se mueven, ni un paso
-    con el dedo.
+- **«¿Qué quieres cambiar?»** va arriba de la columna derecha, para no quitarle alto al mapa; en el
+  celular, debajo del mapa. Es el único cambio del menú que se puede hacer desde el mapa del celular.
+  Nada se envía sin «Hacer el cambio», y un doble clic pide una sola vez.
+- **Mientras trabaja** se puede leer y mover el mapa, y hay «Cancelar». Si en ese tiempo cambió el
+  borrador, el menú, la versión o el número, no se aplica nada y se dice. **Salir del mapa** (a la lista,
+  «‹ Pasos», «Listo, ir a publicar» o atrás) descarta el pedido o la pregunta, y al volver se dice. Abrir
+  un paso no es salir: en el celular su hoja va sobre el mapa y el pedido sigue.
+- **Lo que escribió el dueño no se pierde:** el campo se vacía solo cuando el cambio ya está en el
+  borrador, y al deshacer vuelve.
+- **El resultado queda sin guardar**, como un solo «Deshacer» que devuelve el borrador exacto. El
+  «Deshacer» de la tarjeta sale mientras ese cambio sea el último; el de arriba del mapa sirve igual.
+- **El mensaje dice siempre que no está guardado** y qué sigue: tocar «Listo, ir a publicar», completar lo
+  que está entre `[ ]`, o completar lo que falta para poder guardar. Si publicar está detenido por algo que
+  la lista no nombra (formulario de pedido, nombres repetidos, otra versión más nueva), dice «Revisa lo que
+  falta antes de publicar.» Sale de lo mismo que miran los botones: `error_count`, `_gap_places` y
+  `publish_held`, que también usa `can_publish`. «Listo, ir a publicar» está arriba del mapa en el
+  computador y al final del mapa en el celular, que se corre para que el mensaje y el botón se vean.
+- **La lista empieza por «Te falta completar:»**, con un renglón por paso para los `[…]`, uno por opción
+  sin destino con las palabras del mapa («Falta elegir a dónde lleva») y «Nadie llega aquí». El último
+  nombra lo demás del menú que no deja guardar o publicar, aunque no sea del cambio: «En tu menú también
+  falta completar: «Saludo» y «Horario»» (sin «también» si es el único; hasta tres pasos por nombre). Un
+  error que no es de un paso se dice como en `save_line`. Debajo, un
+  renglón por tipo de cambio: Cambiado, Nuevo, Quitado e Inicio. Se calcula otra vez con cada cambio del
+  borrador (`vm.done`): lo que el dueño arregla sale, y si lo deshace vuelve.
+- **Una sola voz.** El lector de pantalla oye el mensaje y la lista completos una vez (`ask_spoken`);
+  después, solo cuánto queda («Quedan 3 cosas por completar.»); «Ya no falta nada por completar.» solo si
+  ya se puede publicar. Si el cambio se hizo en el mapa, lo dice la
+  franja junto con su mensaje. Con una respuesta en pantalla, la línea fija y los avisos de la vista
+  previa no se anuncian; en la lista, donde la tarjeta no está, sí (`ask_heard`).
+- **La columna derecha tiene un solo desplazamiento** y su final se desvanece mientras haya más. Al abrir
+  un paso, su título queda arriba y su texto a la vista. No le pongas alto propio al paso ni a la lista.
+- **En el celular**, «Cancelar» y las preguntas se corren hasta quedar a la vista, y «Deshacer» está junto
+  a «Lista | Mapa» (solo con `QUALIFY_MENU_MAP_AI=on`).
+- **Lo que no se pudo hacer** lleva el ícono de aviso. Cancelar, no quitar y deshacer no llevan ícono.
+- **La marca en el mapa** es una etiqueta con ícono y palabra, «Nuevo» o «Cambiado», antes del tipo del
+  paso; también en la tarjeta simple y en el nombre accesible. Con otro aviso en ese renglón se ven los
+  dos, menos con «Editando ahora», que no cabe al lado: ahí la marca queda solo en el nombre accesible. Se
+  quita al guardar, al deshacer o al abrir otra versión.
+- **Si quita un paso que estuvo publicado**, pregunta antes de aplicar cualquier cosa, con «No quitar» y
+  «Quitar». Si el pedido trae otros cambios, dice que sin quitar el paso no se hace ninguno. Un «sí» vale
+  una vez y solo para esa pregunta y ese borrador, que guarda el servidor.
+- **Si no se puede,** no cambia nada y dice el motivo. Las palabras de cada código están en
+  `whatsapp_menu_ask_vm.py` y en `REFUSED`.
+- **Un paso nuevo** se dibuja junto al que lleva a él; con varios, o si cambian las opciones de un paso,
+  el orden automático se calcula de nuevo. Lo que el dueño movió a mano no se mueve.
+- **Procedencia:** la versión guarda el modelo y la versión de las instrucciones (`save_version(ai=…)`)
+  del último cambio con IA que siga en el borrador. Al deshacer vuelve la que había; sin ninguna, no se
+  guarda nada. Una versión que ya la tenía la conserva al abrirla y guardar otra. Reescribir a mano todo lo
+  que escribió la IA no la quita: aceptado.
+- **Registro:** `log_map_ai_edit(tenant_id, actions=…, undone=…)`, al aplicar y al deshacer. No lleva el
+  pedido ni los textos.
 
 ## 5. Qué toma cada historia
 
@@ -216,7 +191,7 @@ Portarlo a Python **no se ha probado**.
 | m-25434835 · Conectar | Punto de salida por opción, línea cortada, «Suelta aquí», motivo cuando no se puede, mensaje con «Deshacer» | Los textos finales son los del ticket. La acción es `qualify_api.whatsapp.menus.edit`: la pantalla solo la llama |
 | m-25434836 · Agregar y quitar | Paso nuevo con «Falta completar»; pasos sueltos abajo; aviso antes de cortar una conexión o de quitar un paso publicado | Las acciones son `AddStep` y `RemoveStep` de `qualify_api.whatsapp.menus.edit` |
 | m-25434833 · Encender para todos | Esta guía, para revisar claro, oscuro y 360 px | Los pendientes de la sección 7 |
-| m-25434965 · Cambios con la IA | El mismo mensaje con «Deshacer» | La marca de «cambiado por la IA» no está diseñada |
+| m-25434965 · Cambios con la IA | La etiqueta «Nuevo» o «Cambiado» y la lista de la sección 2 | La etiqueta va con palabra e ícono, nunca solo con color |
 | m-25434837 · Conversación de prueba | La línea del tipo, para «Vas por aquí» | Ese estado no está diseñado; no uses el anillo de elegido |
 
 ## 6. Propuesto, todavía no aprobado
