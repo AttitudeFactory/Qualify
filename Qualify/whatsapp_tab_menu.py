@@ -90,6 +90,7 @@ from .whatsapp_menu_map_ui import (
     MAP_TITLE,
     MAP_VIEW_CLASS,
     UNDER_LG_NOW,
+    kind_label,
     map_side,
     menu_map,
     open_as_map,
@@ -1741,21 +1742,11 @@ def _add_step_menu() -> rx.Component:
         ),
         rx.menu.content(
             *[
-                rx.menu.item(_kind_label(kind, label), on_click=S.add_node(kind))
+                rx.menu.item(kind_label(kind, label), on_click=S.add_node(kind))
                 for kind, label in NODE_KINDS
             ]
         ),
     )
-
-
-#: m-25362556: the order-form option says when the business has no form yet.
-ORDER_FORM_MISSING_SUFFIX = " (todavía no lo tienes)"
-
-
-def _kind_label(kind: str, label: str) -> rx.Var | str:
-    if kind != KIND_FLOW:
-        return label
-    return rx.cond(S.order_form_ready, label, label + ORDER_FORM_MISSING_SUFFIX)
 
 
 def _flow_fields() -> rx.Component:

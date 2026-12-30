@@ -616,6 +616,6 @@ def test_a_destination_typed_with_spaces_is_written() -> None:
 
 def test_editing_leaves_the_tip_of_shift_to_the_accessible_description() -> None:
     canvas = (Path(__file__).parent / "menu_map_canvas.jsx").read_text(encoding="utf-8")
-    hint = "Arrastra o toca el punto de una opción para cambiar a dónde lleva."
-    assert f'"{hint} Arrastra un paso para acomodar el mapa."' in canvas
+    hint = "para agregar un paso ahí o cambiar a dónde lleva."
+    assert f'{hint} Arrastra un paso para acomodar el mapa.";' in canvas
     assert "Mayús y las flechas" in canvas and "ARROWS + (edits ? EXIT_KEYS" in canvas

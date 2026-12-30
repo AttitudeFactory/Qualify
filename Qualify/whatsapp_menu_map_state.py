@@ -123,7 +123,10 @@ FOCUS_STEP_TEXT: Final = _after_paint(
     "window.requestAnimationFrame(go);return;}"
     "window.requestAnimationFrame(()=>window.requestAnimationFrame(()=>{"
     f"const el=document.querySelector('#{STEP_PANEL_ID} textarea');"
-    "if(el){el.scrollIntoView({block:'nearest'});el.focus({preventScroll:true});}}));};go();"
+    # The map first: a notice that appears above it pushes the new step out of the window.
+    "for(const e of [document.querySelector('.q-map-box'),el])"
+    "e?.scrollIntoView({block:'nearest',behavior:'instant'});"
+    "el?.focus({preventScroll:true});}));};go();"
 )
 
 #: Back to its one tab stop. `data-back` tells the drawing not to move the view to it, and
@@ -398,7 +401,10 @@ class MenuMapView(rx.State, mixin=True):
         return refusal
 
     def _say(self, text: str, *, undo: bool = False, **told: Any) -> None:
-        self.map_said = {"text": text, "serial": self._newest_change(), "undo": undo, **told}
+        # `turn`: a question asked again after a no is another one.
+        turn = self.map_said.get("turn", 0) + 1
+        told = {"text": text, "serial": self._newest_change(), "undo": undo, "turn": turn, **told}
+        self.map_said = told
 
     def _ids_used(self) -> set[str]:
         """The ids a new step may not have: of every version read, whose messages are still in
