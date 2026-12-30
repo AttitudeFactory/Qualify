@@ -106,6 +106,7 @@ from qualify_api.creative.creations import (
     CreationsBalance,
     CreationsLedger,
     NotEnoughCreations,
+    PostgresCreationsLedger,
     VideoCharge,
     owed_again,
     refunded_seconds,
@@ -6502,6 +6503,7 @@ class ContentService:
                     "status": JOIN_FINAL_PENDING,
                     "error": None,
                     "child_losses": 0,
+                    "raw_missing_since": None,
                     "join_reopens": 0,
                     "join_parts_changed": False,
                 },
@@ -7420,6 +7422,11 @@ class ContentService:
         )
         from qualify_api.creative.final_retries import closed_final_text  # noqa: PLC0415
 
+        joined = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=parent_id)
+        if any(
+            (draft_state(a.params) or {}).get("status") in ("final_ready", "final") for a in joined
+        ):
+            return None  # its final is made: nothing about its parts ends it
         found: dict[str, dict[UUID, list[tuple[UUID, Mapping[str, Any]]]]] = {}
         for part in self._repo.parts_of(tenant_id=tenant_id, parent_id=parent_id):
             if part.status != APPROVED:
@@ -8392,7 +8399,16 @@ class ContentService:
         else:
             self._final_not_saved(tenant_id, draft_id, asset_id, claim, outcome)
             return
-        if media is None and self._settle_due_final(tenant_id, asset_id):
+        if (
+            media is None
+            and self._settle_due_final(tenant_id, asset_id)
+            # in the database the write that marked it failed already gave it back; a
+            # second refund later could take a charge made meanwhile (m-25434896)
+            and not (
+                isinstance(self._repo, PostgresContentRepository)
+                and isinstance(self._creations, PostgresCreationsLedger)
+            )
+        ):
             # the vendor failed it, or it could not be saved: no final for the owner, so its
             # video goes back (CREAR-5 v2)
             self._refund_final_part(tenant_id, draft_id, error or "final_failed", (asset_id,))

@@ -6,6 +6,9 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from threading import Barrier
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -29,7 +32,14 @@ from qualify_api.creative.draft_mode import (
     FINAL_LOST_TEXT,
     closed_video_text,
 )
+from qualify_api.creative.failed_final_discard import (
+    FailedFinalNotDiscardable,
+    discard_failed_final,
+)
+from qualify_api.creative.parts import PartChanges
+from qualify_api.creative.pipeline import PipelineStore
 from qualify_api.creative.worker.__main__ import _night_preparation
+from qualify_api.creative.worker.pipeline import PipelineExecutor, TaskNotFound
 
 from . import test_creative_part_final_db as byparts
 from .test_cancel_keeps_version_db import _rows
@@ -214,8 +224,10 @@ def test_a_lost_raw_file_closes_the_video_db(
         raise part_final.PartsGone("part 2: its raw final is gone")
 
     monkeypatch.setattr(part_final, "_fetch_raw", gone)
+    monkeypatch.setattr(part_final, "RAW_GONE_AFTER_S", 0.0)
     left = _approved_parts(parts_world)
-    byparts._worker_pass(service, tenant)  # the join, if the first pass did not try it
+    for _ in range(2):  # the join, then asked again: one answer is not proof
+        byparts._worker_pass(service, tenant)
     assert byparts._join_row(tenant, parent).params["draft"]["join_parts_gone"] is True
     jobs = byparts._final_jobs(tenant, ids)
 
@@ -282,15 +294,147 @@ def test_a_busy_video_is_skipped_and_closed_by_the_next_pass_db(parts_world, hel
     assert byparts._seconds_left(brand, tenant) == left
 
 
-def test_a_pass_and_a_retry_at_once_leave_it_given_back_db(parts_world) -> None:  # noqa: ANN001
-    service, _, _, tenant, brand, _, parent, ids = parts_world
-    left = _approved_parts(parts_world, failing=1)
+def _at_once(*calls: Any) -> list[Any]:
+    """Each call on its own thread, started together; what it returned or raised."""
+    gate = Barrier(len(calls))
+
+    def run(call: Any) -> Any:
+        gate.wait(timeout=20)
+        try:
+            return call()
+        except Exception as exc:  # noqa: BLE001 — the test reads it
+            return exc
+
+    with ThreadPoolExecutor(max_workers=len(calls)) as pool:
+        return [f.result(timeout=60) for f in [pool.submit(run, call) for call in calls]]
+
+
+def _all_closed_once(tenant: UUID, ids: Any) -> None:
+    for _, _, videos, _, reason, _, assets in _ledger(tenant, ids):
+        assert reason == VIDEO_INCOMPLETE
+        assert len(assets) == videos
+
+
+def test_a_pass_and_a_retry_at_once_order_it_again_and_give_nothing_back_db(
+    parts_world,  # noqa: ANN001
+) -> None:
+    service, _, media, tenant, brand, _, parent, ids = parts_world
+    media.fail.add(ids[1])
+    byparts._approve(parts_world)
+    byparts._finals_and_join(parts_world)
+    media.fail.clear()
+    with tenant_session(tenant) as session:  # the executor's side: that job failed
+        session.execute(
+            text(
+                "UPDATE creative_jobs SET status='failed', finished_at=now(), "
+                "vendor_task_id='task-failed', last_error='failed' "
+                "WHERE kind='final' AND draft_id=:d"
+            ),
+            {"d": ids[1]},
+        )
+    charged = byparts._seconds_left(brand, tenant)
+    closed, tap = _at_once(
+        lambda: _settle(service, tenant, parent),
+        lambda: service.retry_final(tenant_id=tenant, draft_id=parent),
+    )
+    assert closed == 0 and not isinstance(tap, Exception), tap
+    orders = _rows(
+        tenant, "SELECT status FROM creative_jobs WHERE kind='final' AND draft_id=:d", d=ids[1]
+    )
+    assert "queued" in [status for (status,) in orders]  # the retry did order it
+    assert _settle(service, tenant, parent) == 0
+    # ordering it again gave its seconds back to nobody and charged nothing more
+    assert byparts._seconds_left(brand, tenant) <= charged
+
+
+def test_a_pass_and_a_discard_at_once_give_back_at_most_once_db(
+    parts_world,  # noqa: ANN001
+) -> None:
+    service, _, _, tenant, brand, user, parent, ids = parts_world
+    before = byparts._seconds_left(brand, tenant)
+    _approved_parts(parts_world, failing=1)
     _dies(service, tenant, ids[1], "lost")
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        tap = pool.submit(service.retry_final, tenant_id=tenant, draft_id=parent)
-        pool.submit(_settle, service, tenant, parent).result(timeout=30)
-        tap.result(timeout=30)
-    _settle(service, tenant, parent)  # the next pass, had the tap held it
+    alone = byparts._seconds_left(brand, tenant)  # the lost part gave back its own
+    closed, discarded = _at_once(
+        lambda: _settle(service, tenant, parent),
+        lambda: discard_failed_final(
+            tenant_id=tenant, draft_id=parent, user_id=user, reason="no salió"
+        ),
+    )
+    assert isinstance(closed, int), closed
+    assert discarded is None or isinstance(discarded, FailedFinalNotDiscardable), discarded
+    closed += _settle(service, tenant, parent)
+    assert closed in (0, len(ids))
+    assert byparts._seconds_left(brand, tenant) == (before if closed else alone)
+
+
+def test_a_pass_and_another_version_at_once_give_back_at_most_once_db(
+    parts_world,  # noqa: ANN001
+) -> None:
+    service, parts, _, tenant, brand, user, parent, ids = parts_world
+    before = byparts._seconds_left(brand, tenant)
+    _approved_parts(parts_world, failing=1)
+    _dies(service, tenant, ids[1], "lost")
+    closed, again = _at_once(
+        lambda: _settle(service, tenant, parent),
+        lambda: parts.regenerate_part(
+            tenant_id=tenant,
+            parent_id=parent,
+            part_index=3,
+            changes=PartChanges(description="Manos que sirven papas fritas."),
+            user_id=user,
+        ),
+    )
+    assert isinstance(closed, int), closed
+    assert not isinstance(again, Exception), again
+    assert _settle(service, tenant, parent) == 0  # back at review, or closed already
+    if closed:
+        _all_closed_once(tenant, ids)
+        assert byparts._seconds_left(brand, tenant) == before
+    else:
+        assert byparts._seconds_left(brand, tenant) < before
+
+
+def test_a_pass_and_an_approval_at_once_keep_the_new_charge_db(
+    parts_world,  # noqa: ANN001
+) -> None:
+    service, _, _, tenant, brand, _, parent, ids = parts_world
+    left = byparts._seconds_left(brand, tenant)
+    byparts._fail_for_changed_parts(parts_world)
+    _dies(service, tenant, ids[1], "lost")
+    assert _settle(service, tenant, parent) == len(ids)
+    _set_block(service, tenant, ids[1], {"status": "part_final", FINAL_LOST: None})
+    service.retry_final(tenant_id=tenant, draft_id=parent)  # back to review
+    byparts._finals_and_join(parts_world)
+    closed, approved = _at_once(
+        lambda: _settle(service, tenant, parent), lambda: byparts._approve(parts_world)
+    )
+    assert closed == 0 and not isinstance(approved, Exception), approved
+    assert _settle(service, tenant, parent) == 0
+    assert byparts._seconds_left(brand, tenant) == left - sum(byparts.SECONDS)
+
+
+def test_a_pass_and_a_final_arriving_at_once_give_back_all_of_it_db(
+    parts_world,  # noqa: ANN001
+) -> None:
+    service, _, _, tenant, brand, _, parent, ids = parts_world
+    left = byparts._seconds_left(brand, tenant)
+    byparts._approve(parts_world)
+    _job_is(tenant, ids[0], "succeeded")
+    first = f"t/{tenant}/generated/{ids[0]}/f.mp4"
+    _set_block(service, tenant, ids[0], {"status": "part_final", "part_final_key": first})
+    _dies(service, tenant, ids[1], "lost")
+    _job_is(tenant, ids[2], "succeeded")
+    key = f"t/{tenant}/generated/{ids[2]}/f.mp4"
+    closed, arrived = _at_once(
+        lambda: _settle(service, tenant, parent),
+        lambda: _set_block(
+            service, tenant, ids[2], {"status": "part_final", "part_final_key": key}
+        ),
+    )
+    assert isinstance(closed, int) and arrived is None, (closed, arrived)
+    unfinishable.settle_unfinished((tenant,), lambda: service)  # the next pass
+    _all_closed_once(tenant, ids)
     assert byparts._seconds_left(brand, tenant) == left
 
 
@@ -342,6 +486,81 @@ def test_the_workers_night_pass_closes_it_db(
     assert byparts._seconds_left(brand, tenant) == left
 
 
+@pytest.mark.parametrize("how", ["retryable", "in_flight", "scheduled", "finish_failed"])
+def test_a_clip_that_can_still_be_completed_is_not_closed_db(
+    monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    world, clip, children = _approved_mixed(monkeypatch)
+    tenant, content = world["tenant"], world["content"]
+    part = children[1]
+    if how == "in_flight":
+        _set_job(tenant, part, "claimed", None)
+        _set_block(content, tenant, part, {"status": "rendering"})
+    elif how == "scheduled":  # the night's final, not sent yet
+        with tenant_session(tenant) as session:
+            session.execute(
+                text(
+                    "UPDATE creative_jobs SET status='queued', lane='nightly' "
+                    "WHERE kind='final' AND draft_id=:d"
+                ),
+                {"d": part},
+            )
+        _set_block(content, tenant, part, {"status": "final_scheduled"})
+    else:
+        _final_fails(tenant, part, "finish_failed" if how == "finish_failed" else "vendor_failed")
+        _set_block(content, tenant, part, {"status": "failed", "error": "no salió"})
+    used, before = _used(world), _ledger(tenant, children)
+    assert _settle(content, tenant, clip) == 0
+    assert (_used(world), _ledger(tenant, children)) == (used, before)
+    if how in ("in_flight", "scheduled"):  # end it: it counts against the vendor's pool
+        _job_is(tenant, part, "failed", "failed")
+
+
+def test_the_workers_finish_does_not_close_a_final_waiting_again_db(
+    parts_world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`finish` read the video as failed; an approval made it wait before the close."""
+    service, _, _, tenant, brand, _, _, ids = parts_world
+    byparts._approve(parts_world)
+    job = _set_job(tenant, ids[0], "claimed", None)
+    with tenant_session(tenant) as session:
+        token = session.execute(
+            text("SELECT claim_token FROM creative_jobs WHERE id = :j"), {"j": job.id}
+        ).scalar()
+    (asset,) = _assets(tenant, ids[0])
+    step = {
+        "result": None,
+        "error": None,
+        "phase": f"final:{asset}",
+        "step": 0,
+        "request": {},
+        "brand_id": brand,
+    }
+    executor = PipelineExecutor(SimpleNamespace(), PipelineStore(), None, "seedance")
+    monkeypatch.setattr(executor, "_step", lambda _job: step)
+    monkeypatch.setattr(
+        executor,
+        "_recovery",
+        lambda *_a: final_recovery.Recovery(since=datetime.now(UTC), settled=True),
+    )
+    monkeypatch.setattr(executor, "_lost_usage", lambda *_a: ())
+    claimed = SimpleNamespace(
+        job_id=job.id,
+        tenant_id=tenant,
+        draft_id=ids[0],
+        kind="final",
+        claim_token=token,
+        submitted_at=datetime.now(UTC),
+    )
+    before = _ledger(tenant, ids)
+    with pytest.raises(TaskNotFound):
+        executor.finish(claimed, "cgt-1", "succeeded")
+    assert _ledger(tenant, ids) == before
+    assert _job(tenant, ids[0]).status == "claimed"
+    _job_is(tenant, ids[0], "failed", "failed")  # end it: it counts against the vendor's pool
+
+
 def test_a_final_waiting_again_is_not_closed_by_the_try_that_read_it_failed_db(
     parts_world,  # noqa: ANN001
 ) -> None:
@@ -368,7 +587,7 @@ def test_a_final_waiting_again_is_not_closed_by_the_try_that_read_it_failed_db(
     assert closed is False
     assert (_ledger(tenant, ids), _spend(tenant)) == (before, spend)
     assert _job(tenant, ids[0]).status == "claimed"
-    _job_is(tenant, ids[0], "failed")  # end it: it counts against the vendor's pool
+    _job_is(tenant, ids[0], "failed", "failed")  # end it: it counts against the vendor's pool
 
 
 # -- a Clip with AI parts, a scene and an avatar -------------------------------------------------
@@ -425,8 +644,9 @@ def test_a_clip_with_every_part_made_is_not_closed_db(monkeypatch: pytest.Monkey
 
 
 def _take_out(tenant: UUID, clip: UUID, child: UUID, children: Any) -> None:
-    """The video the Clip shows played every child's file; its recipe no longer plays
-    `child`'s."""
+    """The recipe no longer plays `child`'s file. A «parte con IA» is out once the video
+    the Clip shows does not play it either (`unplayed_parts_sql`); an avatar, when that
+    video did (`_taken_out`)."""
     keys = {
         one: _rows(
             tenant,
@@ -435,7 +655,7 @@ def _take_out(tenant: UUID, clip: UUID, child: UUID, children: Any) -> None:
         )[0][0]
         for one in children
     }
-    laid = [{"key": key} for key in keys.values()]
+    laid = [{"key": key} for one, key in keys.items() if one != child or child == children[3]]
     recipe = [{"kind": "video", "key": key} for one, key in keys.items() if one != child]
     with tenant_session(tenant) as session:
         session.execute(
@@ -476,6 +696,22 @@ def test_what_the_owner_took_out_neither_ends_the_video_nor_is_given_back_db(
     _dies(content, tenant, children[1], "lost")
     assert _settle(content, tenant, clip) == len(children) - 1
     assert _ledger(tenant, [out]) == theirs
+
+
+def test_a_closed_video_with_nothing_pending_is_not_looked_at_again_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The row of a part the owner took out stays paid: it must not keep the video a
+    candidate for ever."""
+    world, clip, children = _approved_mixed(monkeypatch)
+    tenant, content = world["tenant"], world["content"]
+    _take_out(tenant, clip, children[0], children)
+    _dies(content, tenant, children[1], "lost")
+    assert unfinishable._candidates(tenant, None, 5) == [clip]  # noqa: SLF001
+    assert _settle(content, tenant, clip) == len(children) - 1
+    assert unfinishable._candidates(tenant, None, 5) == []  # noqa: SLF001
+    _set_block(content, tenant, children[0], {"status": "failed", "error": "no salió"})
+    assert unfinishable._candidates(tenant, None, 5) == [clip]  # noqa: SLF001
 
 
 def test_a_part_that_failed_without_a_video_still_counts_db(

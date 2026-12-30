@@ -137,7 +137,7 @@ def closed_video_text(cause: str, *, seconds: int, pending: int = 0) -> str:
     what, todo = _CLOSED_WORDS[cause]
     back = "Te devolvimos 1 segundo." if seconds == 1 else f"Te devolvimos los {seconds} segundos."
     if pending == 1:
-        back += " El otro 1 segundo vuelve cuando termine la parte que sigue en proceso."
+        back += " El otro segundo vuelve cuando termine la parte que sigue en proceso."
     elif pending > 1:
         back += f" Los otros {pending} vuelven cuando termine la parte que sigue en proceso."
     return f"{what} {back} {todo}"
