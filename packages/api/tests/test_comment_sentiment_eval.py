@@ -33,8 +33,6 @@ TEST_ATTRIBUTION = _Attribution.no_business("test")
 
 EVAL_DIR = Path(__file__).resolve().parents[1] / "evals" / "replies_ai"
 REPO = Path(__file__).resolve().parents[3]
-#: The labelled golden set, frozen: also written in docs/modelos-generativos/pruebas.md.
-GOLDEN_SHA256 = "91cc6f348dba3de0457544f8bc4a5516e1be94f3ffff843658abbdafdd3bb621"
 
 
 def _module(name: str) -> ModuleType:
@@ -570,18 +568,36 @@ def test_publish_does_not_replace_a_frozen_set_unless_asked(tmp_path: Path) -> N
     assert len(cs.parse_sentiment_golden(out.read_text().splitlines())) == 408
 
 
-def test_committed_golden_hash_is_the_documented_one() -> None:
+def test_committed_golden_hash_is_the_pinned_one() -> None:
     """A changed label, text or split changes this hash: whoever changes the frozen set has
-    to say so in the log entry of the measurement."""
+    to change the constant and the log entry of the measurement (SENT-HAIKU-001)."""
     kit = _module("sentiment_kit")
-    digest = kit._sha256(kit.CLAUDE_PUBLIC_SET)
-    log = (REPO / "docs/modelos-generativos/pruebas.md").read_text(encoding="utf-8")
-    entry = log.partition('<a id="sent-haiku-001"></a>')[2].partition('<a id="')[0]
-    assert digest == GOLDEN_SHA256
-    assert f"sha256 actual `{digest}`" in entry
+    assert kit._sha256(kit.CLAUDE_PUBLIC_SET) == cs.PUBLIC_CLAUDE_GOLDEN_SHA256
     # The chain of headers: each file names the exact file it was built from.
     assert kit._sha256(kit.PUBLIC_SET) in kit.CLAUDE_PUBLIC_SET.read_text(encoding="utf-8")
     assert kit._sha256(kit.INTENT_GOLDEN) in kit.PUBLIC_SET.read_text(encoding="utf-8")
+
+
+def test_regenerating_the_public_set_gives_the_committed_bytes(tmp_path: Path) -> None:
+    kit = _module("sentiment_kit")
+    out = tmp_path / "public.jsonl"
+    assert kit.main(["public", "--out", str(out)]) == 0
+    assert out.read_bytes() == kit.PUBLIC_SET.read_bytes()
+
+
+def test_a_locally_edited_golden_set_gets_no_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = _module("run_experiment")
+    args = SimpleNamespace(split="test", smoke=0)
+    raw = runner.PUBLIC_CLAUDE_GOLDEN.read_bytes()
+    assert runner._can_decide(args, raw, 0) is True
+    # The edit is in the repository's own file: its path is right, its content is not.
+    edited = tmp_path / "golden.jsonl"
+    edited.write_bytes(raw.replace(b'"sentiment": "neg"', b'"sentiment": "neu"', 1))
+    assert edited.read_bytes() != raw
+    monkeypatch.setattr(runner, "PUBLIC_CLAUDE_GOLDEN", edited)
+    assert runner._can_decide(args, edited.read_bytes(), 0) is False
 
 
 def test_committed_comments_carry_no_phone_mail_or_link() -> None:

@@ -3,7 +3,7 @@
 # stronger Claude, not truth. Frozen before any Haiku run on it.
 # Annotators: claude-opus-5-6, claude-opus-5-6-tercera-pasada, claude-sonnet-5-6. Labelled 2026-12-29 in blind, separate sessions.
 # Cohen's κ 0.9672 on 408 double-labelled, 7 disagreements (third blind pass).
-# Texts and split: sentiment_golden_v1.public.jsonl (sha256 951c8e71c11f5477e66d9b599019b6ee9dada3d03f006cebb66d06994e7c6544).
+# Texts and split: sentiment_golden_v1.public.jsonl (sha256 be2f4849ab7e43171844279d1ca8feced977b51e4357f70d474ebba7711eaf3e).
 # Rules S1-S8: docs/guia-etiquetado-sentimiento.md.
 # Measured on 2026-12-29 as sha256 c4a3384f79f1fe4dabfc1a4d72e0d5e8dd39eef647a6dd5dae4990ba1cc1f05c. On 2026-12-30 the
 # phone numbers in pub-0216 and pub-0328 were masked as [teléfono]; ids, labels and split did not change.

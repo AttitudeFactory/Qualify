@@ -1,8 +1,8 @@
 # Qualify sentiment golden set v1 — PUBLIC part (m-24854495). Schema in
 # packages/api/src/qualify_api/evals/comment_sentiment.py.
 # Built from intent_golden_v1.jsonl (sha256 8df8198fc582db14dbe371ac05cc7cff4932b21172f3cd7828a69795176e2ff1), same texts and
-# the same dev/test split; ids are positional. `sentiment` is EMPTY until two people
-# label it blind (docs/guia-etiquetado-sentimiento.md). Country is unknown for these.
+# the same dev/test split; ids are positional. `sentiment` stays EMPTY here: this is the
+# input of the labelling kit. Labels: sentiment_golden_v1.public.claude.jsonl.
 {"id": "pub-0001", "text": "Belleza", "sentiment": "", "split": "dev", "source": "public:instagram", "country": "", "sarcasm": false, "labelers": {}}
 {"id": "pub-0002", "text": "Beauty", "sentiment": "", "split": "dev", "source": "public:instagram", "country": "", "sarcasm": false, "labelers": {}}
 {"id": "pub-0003", "text": "Dónde esta", "sentiment": "", "split": "dev", "source": "public:instagram", "country": "", "sarcasm": false, "labelers": {}}

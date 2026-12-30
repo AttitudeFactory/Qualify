@@ -478,6 +478,13 @@ def cache_report(cache_reads: Sequence[int], cache_writes: Sequence[int]) -> dic
     }
 
 
+#: sha256 of `eval_data/sentiment_golden_v1.public.claude.jsonl`, the frozen labelled set. The
+#: runner gives a `switch` verdict on this exact file only; also in the SENT-HAIKU-001 log entry.
+PUBLIC_CLAUDE_GOLDEN_SHA256: Final = (
+    "7afcee5a2b5a9ee43db59e011aabb765ce00184bf14ad661940a9e4cf2041cca"
+)
+
+
 def decision(candidate: SentimentScores, baseline: SentimentScores | None) -> dict[str, Any]:
     """The ticket's switch rule: every class reliable AND, when a baseline exists, candidate
     macro-F1 ≥ the baseline's. Without one (robertuito is retired, m-24854498) that second

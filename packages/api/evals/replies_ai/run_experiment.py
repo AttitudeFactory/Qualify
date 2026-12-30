@@ -418,13 +418,17 @@ def _haiku_sentiment(
 
 def _can_decide(args: argparse.Namespace, raw: bytes, unlabelled: int) -> bool:
     """`switch` is a verdict on the whole `test` split of the committed golden set. A dev
-    run, a smoke run, the synthetic set or any other file only gets the per-class report."""
-    committed = hashlib.sha256(PUBLIC_CLAUDE_GOLDEN.read_bytes()).digest()
+    run, a smoke run, the synthetic set or any other file (a locally
+    edited copy of the golden set too) only gets the per-class report."""
+    from qualify_api.evals.comment_sentiment import (  # noqa: PLC0415
+        PUBLIC_CLAUDE_GOLDEN_SHA256,
+    )
+
     return (
         args.split == "test"
         and not args.smoke
         and unlabelled == 0
-        and hashlib.sha256(raw).digest() == committed
+        and hashlib.sha256(raw).hexdigest() == PUBLIC_CLAUDE_GOLDEN_SHA256
     )
 
 
