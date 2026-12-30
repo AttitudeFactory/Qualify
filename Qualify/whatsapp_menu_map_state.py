@@ -77,9 +77,11 @@ def _go_to(element_id: str, block: str) -> rx.event.EventSpec:
     )
 
 
-#: Its one tab stop.
+#: Back to its one tab stop. `data-back` tells the drawing not to move the view to it, and
+#: `preventScroll` keeps the browser from scrolling its clipped boxes.
 FOCUS_MAP = _after_paint(
-    "document.querySelector('.qm .react-flow__node[tabindex=\"0\"]')?.focus();"
+    "const el=document.querySelector('.qm .react-flow__node[tabindex=\"0\"]');"
+    "if(el){el.dataset.back='';el.focus({preventScroll:true});delete el.dataset.back;}"
 )
 
 
@@ -146,12 +148,15 @@ class MenuMapView(rx.State, mixin=True):
         if reloaded or opening == str(self.flow_move):
             self._just_moved = False
 
-    def _moved(self) -> None:
-        """A button changed the view. Of several in a row, a late pass brings the first address;
-        the map's own is one that an «atrás» still on its way is leaving."""
+    def _moved(self, left: dict[str, Any] | None = None) -> None:
+        """A button changed the view. Of several in a row, a late pass brings the first address:
+        `left`, or the one on screen; the map's own is one that an «atrás» still on its way is
+        leaving."""
         if not self._just_moved:
-            params = self._flow_params()
-            self._moved_from = dict(self._map_from if params.get("flujo") == MAP_FLOW else params)
+            if left is None:
+                params = self._flow_params()
+                left = self._map_from if params.get("flujo") == MAP_FLOW else params
+            self._moved_from = dict(left)
         self._just_moved = True
         self.flow_move += 1
 
@@ -478,7 +483,14 @@ class MenuMapView(rx.State, mixin=True):
         """«Editar», or Enter on a step: the only way to change the step being edited."""
         if menu_map_mode() == "off" or not self.map_shown or self._step_index(step_id) < 0:
             return None
+        opening = not self.map_editing
         self._edit_on_map(step_id)
+        if opening:
+            # The late pass of the last «atrás» brings the map's address; the one known here
+            # may still be the editor's, when that «atrás» has not landed.
+            at_map = {"flujo": MAP_FLOW, "paso": "1", "objeto": self.menu.menu_id}
+            self._moved({**self._flow_params(), **at_map})
+            self.flow_ready = True
         self._log_map("map_step_open")
         return _go_to(STEP_TITLE_ID, "nearest")
 

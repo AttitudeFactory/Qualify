@@ -366,6 +366,54 @@ def test_a_late_pass_does_not_undo_what_a_button_did(
         assert _at(state) == (2, False, False)
 
 
+@pytest.mark.parametrize("known", [MAP, EDITOR], ids=["landed", "not-landed"])
+def test_a_late_pass_does_not_close_the_step_opened_right_after_the_map(
+    state: WhatsAppMenuState,
+    address: dict[str, Any],
+    visit: Callable[..., None],
+    known: dict[str, Any],
+) -> None:
+    _go(address, STEP_4)
+    state.open_map(ORIGIN_LIST, True)
+    ids = _ids(state)
+    _go(address, MAP)
+    visit(state.flow_move)
+    state.restore_flow()
+    state.map_edit(ids[1])
+    _go(address, EDITOR)
+    state.map_close_step()  # «‹ Mapa»: the page goes back by itself
+    left = state.flow_move
+    _go(address, MAP)
+    visit(left)
+    state.restore_flow()  # that «atrás», its first pass
+    _go(address, known)  # tapped with the address at the map, or before the server knew
+    state.map_edit(ids[2])
+    _go(address, MAP)
+    for opening in (left, ""):
+        state.flow_ready = False
+        visit(opening)
+        state.restore_flow()
+        assert state.map_editing == ids[2] and state.flow_ready
+    # A real «atrás» from the new editor still closes it.
+    visit(state.flow_move)
+    state.restore_flow()
+    assert state.map_shown and not state.map_editing
+
+
+@pytest.mark.parametrize("phone", [True, False, None])
+def test_more_options_on_a_narrow_window_shows_the_list(
+    state: WhatsAppMenuState, phone: bool | None
+) -> None:
+    state.open_map(ORIGIN_LIST, False)
+    state._leave_page()
+    state.set_advanced(False)
+    state.set_advanced(True, phone)
+    assert state.map_shown is (phone is not True)
+    state.set_advanced(False)
+    state.set_advanced(True)
+    assert state.map_shown is (phone is not True)  # forgotten, not only skipped
+
+
 def test_advanced_opened_before_the_map_has_gone_back_stays(
     state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None]
 ) -> None:

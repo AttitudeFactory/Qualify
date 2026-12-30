@@ -89,6 +89,7 @@ from .whatsapp_menu_map_ui import (
     GO_PUBLISH,
     MAP_TITLE,
     MAP_VIEW_CLASS,
+    UNDER_LG_NOW,
     map_side,
     menu_map,
     open_as_map,
@@ -1148,6 +1149,8 @@ def _menus_card() -> rx.Component:
         ),
         padding="1.25rem 1.5rem",
         id=TOOLBAR_ELEMENT_ID,
+        tab_index=-1,  # «Listo, ir a publicar» leaves the focus here
+        outline="none",
         scroll_margin_top=T.SCROLL_MARGIN_TOP,
         min_width="0",
     )
@@ -3281,7 +3284,7 @@ def _publish_gaps() -> rx.Component:
                 callout(gaps.elsewhere_text, "warn"),
                 rx.button(
                     "Revisar en «Más opciones»",
-                    on_click=S.set_advanced(True),
+                    on_click=S.set_advanced(True, UNDER_LG_NOW),
                     variant="soft",
                     size="3",
                     min_height=TARGET_MIN,
@@ -3605,7 +3608,7 @@ def _guided_publish() -> rx.Component:
                 ),
                 rx.button(
                     "Revisar en «Más opciones»",
-                    on_click=S.set_advanced(True),
+                    on_click=S.set_advanced(True, UNDER_LG_NOW),
                     variant="soft",
                     size="3",
                     min_height=TARGET_MIN,
@@ -3640,7 +3643,7 @@ def _guided_card() -> rx.Component:
             rx.button(
                 rx.icon("settings-2", size=T.ICON_SM),
                 "Más opciones (avanzado)",
-                on_click=S.set_advanced(True),
+                on_click=S.set_advanced(True, UNDER_LG_NOW),
                 variant="ghost",
                 size="3",
                 min_height=TARGET_MIN,

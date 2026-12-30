@@ -197,7 +197,13 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     expect(edit).to_have_count(1)
     assert _inside(page, horario)
 
-    # The editor takes the place of the map; «Mapa» and «atrás» return to the same view.
+    # The editor takes the place of the map; «Mapa» and «atrás» return to the same view, also
+    # with the step partly out of it.
+    box, frame = horario.bounding_box(), canvas.bounding_box()
+    middle = box["x"] + 60, box["y"] + 60
+    _touch(page, middle, (middle[0], middle[1] - (box["y"] - frame["y"] + 30)))
+    page.wait_for_timeout(500)
+    assert horario.bounding_box()["y"] < frame["y"]
     backs: list[Callable[[], Any]] = [
         lambda: page.get_by_role("button", name="Volver al mapa").click(),
         page.go_back,
@@ -209,7 +215,11 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
         expect(page.locator(TITLE)).to_be_focused()
         assert page.locator(".q-map-step").bounding_box() == {"x": 0, "y": 0, **PHONE}
         expect(page.get_by_role("combobox", name="Ir a un paso")).to_have_count(0)
-        _panel(page).locator("textarea").first.fill(f"Abrimos de martes a domingo. {n}")
+        field = _panel(page).locator("textarea").first
+        field.click()
+        page.keyboard.press("Control+A")
+        page.keyboard.type(f"Abrimos de martes a domingo. {n}")
+        page.wait_for_timeout(700)
         back()
         expect(page).to_have_url(re.compile("flujo=mapa&paso=1"))
         expect(_panel(page)).to_have_count(0)

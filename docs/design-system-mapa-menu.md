@@ -70,6 +70,12 @@ El mapa abre en 0.95, para que un solo «Alejar» no quite los textos ni «Edita
 simple la elige y se acerca a ella. El grupo cuenta los pasos «por revisar» o, si no hay, los que están
 «por completar»; los sueltos no cuentan.
 
+**En el celular** (m-25434831). «‹ Mapa» se queda arriba mientras el editor se desplaza. En cada opción,
+el nombre del botón tiene prioridad y el destino se corta primero. La tarjeta no lleva el ícono de
+información. En la vista de grupos, «Toca un grupo para acercarte y ver sus pasos.» va sobre el dibujo,
+abajo a la izquierda. Las opciones de «Ir a un paso» miden 44 px, también con el celular acostado.
+Volver del editor deja el mapa en el mismo lugar y acercamiento.
+
 **Tokens.** Son las variables `--q-map-*` de `react-flow-src/src/tokens.css`. Copia esas y **no** la
 lista de colores en hexadecimal del mismo archivo: Qualify ya carga esos colores (Radix). Dos cuidados:
 

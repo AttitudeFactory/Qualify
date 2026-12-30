@@ -40,7 +40,7 @@ _NEUTRAL = {"min_height": T.TAP, **T.tone_scheme("neutral")}
 
 #: Whether the window is under `lg`, read in the browser when the button is tapped: the first
 #: picture is then already the one of that width.
-_PHONE = rx.Var("!window.matchMedia('(min-width: 80em)').matches", _var_type=bool)
+UNDER_LG_NOW = rx.Var("!window.matchMedia('(min-width: 80em)').matches", _var_type=bool)
 
 _UNDER_LG = rx.breakpoints(initial="flex", lg="none")
 
@@ -63,7 +63,7 @@ def view_switch() -> rx.Component:
         _segments(
             "Cómo ver los pasos",
             rx.cond(S.map_shown, "map", "list"),
-            lambda view: S.show_steps_as(view, _PHONE),
+            lambda view: S.show_steps_as(view, UNDER_LG_NOW),
             ("Lista", "list"),
             ("Mapa", "map"),
         ),
@@ -79,7 +79,9 @@ def open_as_map(*, soft: bool = False) -> rx.Component:
             rx.icon("waypoints", size=T.ICON_SM),
             OPEN_AS_MAP,
             on_click=(
-                S.finish_proposal_on_map(_PHONE) if soft else S.open_map(ORIGIN_GUIDED, _PHONE)
+                S.finish_proposal_on_map(UNDER_LG_NOW)
+                if soft
+                else S.open_map(ORIGIN_GUIDED, UNDER_LG_NOW)
             ),
             type="button",
             variant="soft" if soft else "ghost",
@@ -225,6 +227,7 @@ def map_side(step: rx.Component, preview: rx.Component) -> rx.Component:
                     align="center",
                     spacing="3",
                     padding="0.25rem 0.25rem 0.75rem",
+                    class_name="q-map-step-head",
                 ),
                 step,
                 id=STEP_PANEL_ID,

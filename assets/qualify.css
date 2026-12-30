@@ -2351,7 +2351,20 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     padding: max(0.5rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right))
       max(0.5rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
   }
-  .q-map-step.q-map-step { z-index: 61; }
+  /* The top padding goes to «‹ Mapa», which stays while the editor scrolls; a focused field
+     stops under it. */
+  .q-map-step.q-map-step {
+    z-index: 61;
+    padding-top: 0;
+    scroll-padding-top: calc(5rem + env(safe-area-inset-top));
+  }
+  .q-map-step .q-map-step-head {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    padding-top: calc(max(0.5rem, env(safe-area-inset-top)) + 0.25rem);
+    background: var(--color-background);
+  }
   .q-map-view { display: flex; }
   .q-map-view > .rt-Flex { gap: 0.5rem; }
   .q-map-view .rt-Flex:has(> .q-map-box) { flex: 1; min-height: 0; gap: 0.5rem; }

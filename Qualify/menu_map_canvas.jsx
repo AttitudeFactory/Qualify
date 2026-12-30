@@ -68,6 +68,8 @@ const WAYS = {
 };
 const KEYS_HINT = ". Suelta Mayús para dejarlo ahí o presiona Escape para devolverlo.";
 const ARROWS = "Usa las flechas para ir de un paso a otro y Entrar para cambiarlo.";
+const ARROWS_DOWN = "Elige un paso para cambiarlo. Con teclado, usa las flechas y Entrar.";
+const GROUPS_HINT = "Toca un grupo para acercarte y ver sus pasos.";
 const EDIT_H = 30; // «Editar» beside a mouse
 const FINGER = 44; // the least a finger hits: `--q-tap`
 const MOVE_KEYS = "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight";
@@ -158,7 +160,7 @@ const Step = memo(
                   {text.start && ` · ${text.start}`}
                 </span>
               )}
-              {text.notes.length > 0 && <Info />}
+              {!down && text.notes.length > 0 && <Info />}
             </div>
           </div>
         </div>
@@ -484,7 +486,7 @@ function Notes({ text, refused }) {
   return (
     <div className="qm-notes">
       {groups ? (
-        <p>Toca un grupo para acercarte y ver sus pasos.</p>
+        <p>{GROUPS_HINT}</p>
       ) : refused ? (
         <p>{refused}</p>
       ) : (
@@ -497,6 +499,11 @@ function Notes({ text, refused }) {
       )}
     </div>
   );
+}
+
+// A phone has no notes under the map: how to use the groups is written over the drawing.
+function GroupsHint() {
+  return far(useViewport().zoom) === "groups" ? <p className="qm-hint">{GROUPS_HINT}</p> : null;
 }
 
 function MenuMapView({
@@ -773,7 +780,8 @@ function MenuMapView({
     setStop(id);
     if (!node.matches(":focus-visible")) return; // a click: it is already in sight
     point.current("keyboard", id);
-    reveal(places.get(id));
+    // Back from the editor (`FOCUS_MAP`): the map stays where the person left it.
+    if (node.dataset.back === undefined) reveal(places.get(id));
   };
 
   const nodes = useMemo(() => {
@@ -964,7 +972,8 @@ function MenuMapView({
         >
           <Select.Trigger className="qm-tap" placeholder="Ir a un paso" aria-label="Ir a un paso" />
           <Select.Content
-            className="q-tap-phone"
+            // A phone on its side is wider than `.q-tap-phone` reaches.
+            className={down ? "q-tap-phone qm-list-down" : "q-tap-phone"}
             position="popper"
             onCloseAutoFocus={(event) => {
               if (jumped.current) event.preventDefault(); // the step takes the focus
@@ -1053,7 +1062,7 @@ function MenuMapView({
             maxZoom={1.6}
             ariaLabelConfig={ARIA}
             aria-label="Mapa de tu menú"
-            aria-description={ARROWS}
+            aria-description={down ? ARROWS_DOWN : ARROWS}
           >
             <Arrows />
             <Zoom box={box} />
@@ -1075,6 +1084,7 @@ function MenuMapView({
             down={down}
             onEdit={edit}
           />
+          {down && <GroupsHint />}
         </div>
       </div>
       <div className="qm-bar">
