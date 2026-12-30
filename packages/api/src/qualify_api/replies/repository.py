@@ -49,7 +49,7 @@ from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import Text, and_, column, false, func, or_, select, table, update
+from sqlalchemy import Text, and_, column, false, or_, select, table, update
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
@@ -59,7 +59,7 @@ from qualify_api.intent.models import CommentIntentResult
 from qualify_api.replies.failures import TRANSIENT_PREFIX
 from qualify_api.replies.models import DEAD_STATUSES, CommentReplyDraft
 from qualify_api.sentiment.models import CommentSentimentResult
-from qualify_api.sentiment.repository import AnalysisVersion
+from qualify_api.sentiment.repository import AnalysisVersion, version_clause
 
 _COMMENT_CHANNEL = "comment"
 _INBOUND = "inbound"
@@ -405,16 +405,6 @@ def _is_live_duplicate(exc: IntegrityError) -> bool:
     return constraint == _LIVE_INDEX
 
 
-def _version_match(model: Any, version: AnalysisVersion) -> Any:
-    """Same COALESCE as the results' unique indexes: a NULL revision equals NULL."""
-    return and_(
-        model.detector_version == version.detector_version,
-        model.pipeline_version == version.pipeline_version,
-        model.model_id == version.model_id,
-        func.coalesce(model.model_revision, "") == (version.model_revision or ""),
-    )
-
-
 def _candidate_select(
     *, sentiment_version: AnalysisVersion, intent_version: AnalysisVersion | None
 ) -> Any:
@@ -422,7 +412,7 @@ def _candidate_select(
     and Fase C followup status, all LEFT-joined (each is unique per comment and
     version, and `interaction_followups.origin_message_id` is UNIQUE)."""
     intent_on = (
-        _version_match(CommentIntentResult, intent_version)
+        version_clause(CommentIntentResult, intent_version)
         if intent_version is not None
         else false()
     )
@@ -449,7 +439,7 @@ def _candidate_select(
             CommentSentimentResult,
             and_(
                 CommentSentimentResult.message_id == Message.id,
-                _version_match(CommentSentimentResult, sentiment_version),
+                version_clause(CommentSentimentResult, sentiment_version),
             ),
         )
         .outerjoin(

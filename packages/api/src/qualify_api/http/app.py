@@ -125,11 +125,11 @@ def build_production_inbox_sync() -> SyncComments:
 
 
 def build_production_analyze_pending_comments() -> AnalyzePendingComments:
-    """Lazy import like `build_production_inbox_sync`: keeps importing this module
-    from requiring the sentiment stack (transformers) unless the route is actually
-    exercised."""
+    """Lazy import like `build_production_inbox_sync`."""
+    from qualify_api.replies.comment_sentiment import install  # noqa: PLC0415
     from qualify_api.sentiment.composition import analyze_pending_comments  # noqa: PLC0415
 
+    install()
     return analyze_pending_comments
 
 
@@ -156,11 +156,11 @@ def build_production_list_mentions() -> mentions_routes.ListMentions:
 
 
 def build_production_analyze_mention_sentiment() -> mentions_routes.AnalyzeMentionSentiment:
-    """Lazy import: keeps `qualify_models` (the `ml` group) out of this route's import
-    graph unless the trigger is actually exercised, same reasoning
-    `build_production_analyze_pending_comments` gives for the comments analogue."""
+    """Lazy import, like the comments analogue above."""
     from qualify_api.mentions.composition import analyze_pending_mentions  # noqa: PLC0415
+    from qualify_api.replies.comment_sentiment import install  # noqa: PLC0415
 
+    install()
     return analyze_pending_mentions
 
 

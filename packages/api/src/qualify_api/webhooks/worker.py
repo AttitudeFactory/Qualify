@@ -35,7 +35,7 @@ whatever database `QUALIFY_WEBHOOK_WORKER_DSN` names (by default the local devel
 `qualify`).
 
 Loop mode also sweeps mention sentiment still pending, once at start and then every
-`SENTIMENT_SWEEP_EVERY` (QUA-152; each mention is normally analyzed right after ingest).
+`SENTIMENT_SWEEP_EVERY` (QUA-152): that is when a new mention gets its label.
 
 Loop mode also prioritizes the comments of Interacciones on the same cadence
 (m-24852204): sentiment, commercial intent and the queries they open, a bounded batch per
@@ -43,8 +43,9 @@ Instagram connection (`comment_analysis.sweep_pending_comment_analysis`). Each c
 normally analyzed right after the sync that brought it; the sweep catches backlogs,
 failures and model outages. It never calls Meta and never sends anything.
 
-**Sentiment has no model configured** (m-24854498), so neither sweep nor the after-ingest
-pass of a mention analyzes it; commercial intent (Claude Haiku) and the queries it opens run.
+**Both sweeps pay for sentiment** (Claude Haiku, m-24854496) only with
+`QUALIFY_SENTIMENT_PROVIDER=haiku` and `QUALIFY_SENTIMENT_MAX_USD_PER_DAY`: at most that much
+per business and day. Without them it is skipped; commercial intent and its queries still run.
 
 Every `PREFILL_EVERY` in loop mode (and after the batch of `--once`) the worker also
 drains the Brand Kit prefill jobs of Meegle Altas (PB-4, m-24852198;
@@ -104,8 +105,7 @@ PURGE_EVERY = timedelta(hours=24)
 # With a 5 s tick it keeps that cadence on its own clock (a DB poll when idle; a job is
 # run once whatever the cadence, so the paid calls do not depend on it).
 PREFILL_EVERY = timedelta(seconds=30)
-# QUA-152: how often the loop re-tries mention sentiment still pending. Each mention is
-# normally analyzed right after ingest; the sweep catches failures and model outages.
+# QUA-152: how often the loop analyzes the mentions and comments still pending.
 SENTIMENT_SWEEP_EVERY = timedelta(minutes=10)
 
 
@@ -188,12 +188,14 @@ def _auto_purge(queue: WebhookQueue) -> None:
 async def _sentiment_sweep() -> None:
     """QUA-152: analyze mentions still pending (never analyzed, or failed below the
     attempt limit). The sweep itself never raises; this guard is belt and braces."""
+    from qualify_api.comment_analysis import install_sentiment_provider  # noqa: PLC0415
     from qualify_api.mentions.composition import (  # noqa: PLC0415
         sweep_pending_mention_sentiment,
     )
 
     started = time.monotonic()
     try:
+        install_sentiment_provider()
         report = await asyncio.to_thread(sweep_pending_mention_sentiment)
         if report.skipped:
             # No sentiment provider — nothing read.

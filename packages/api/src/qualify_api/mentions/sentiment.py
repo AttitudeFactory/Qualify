@@ -1,14 +1,14 @@
 """Sentiment analysis for `mentions` (QUA-49) — the architecturally-correct reuse the
-audit called for: SAME underlying model call `qualify_api.sentiment.service` already uses
-for comments (`qualify_models.social.ig_comments.analyze_text`, one function that takes
-raw text and returns a label/score — nothing about it is comment-shaped), over a
+audit called for: SAME model seam `qualify_api.sentiment.service` already uses for comments
+(`qualify_api.sentiment.provider`, raw texts in and labels out — nothing about it is
+comment-shaped), over a
 COMPLETELY SEPARATE persistence (`mention_sentiment_results`, `mentions/repository.py`).
 
 ## Why not just call `qualify_api.sentiment.service.analyze_pending_comments`
 
 That function is hard-wired to `messages`/`comment_sentiment_results` end to end — its
 repository protocol takes `message_id`, its versioning constant
-(`OWNED_COMMENTS_PIPELINE_VERSION`) names the comments pipeline specifically, and its
+(`COMMENTS_PIPELINE_VERSION`) names the comments pipeline specifically, and its
 `AnalyzedComment`/`ReelSummary` read shapes assume a `Thread`. Routing a mention through it
 would require either forging a `messages` row for something that is not a conversational
 message (no thread, no direction, no reply window — the exact conflation the audit
@@ -19,27 +19,24 @@ is "reuse" in any sense that keeps the schema honest.
 ## What IS reused, and why that is the right seam
 
 `AnalysisVersion` (`qualify_api.sentiment.repository`) and the model identity itself
-(`qualify_models.sentiment.DETECTOR_VERSION`/`MODEL_ID`) are genuinely generic — the same
+(`qualify_api.sentiment.versions`) are genuinely generic — the same
 model identity classifies any Spanish text, and
 "which detector/model produced this label" is a fact about the MODEL, not about comments.
 This module borrows both, mints its own `MENTIONS_PIPELINE_VERSION` (mentions are a
-distinct content pipeline from owned comments — same reason `OWNED_COMMENTS_PIPELINE_VERSION`
+distinct content pipeline from owned comments — same reason `COMMENTS_PIPELINE_VERSION`
 exists as its own named constant rather than a shared unnamed one), and writes to its own
-table. Bumping either the model constants or `MENTIONS_PIPELINE_VERSION` makes every
-previously-analyzed mention "pending" again, same mechanism `sentiment/composition.py`
-already documents for comments.
+table. A new model identity or `MENTIONS_PIPELINE_VERSION` makes a mention without a row
+under an accepted version "pending" (`sentiment.versions` says which ones count).
 
-## Automatic since QUA-152 — after ingest, plus a sweep
+## Automatic since QUA-152 — a sweep
 
-The webhook intake processor analyzes a mention right after storing it, and its worker
-sweeps every tenant's still-pending mentions periodically (`composition.
-analyze_mention_after_ingest` / `sweep_pending_mention_sentiment`). The manual route
+The webhook worker sweeps every tenant's still-pending mentions periodically (`composition.
+sweep_pending_mention_sentiment`), so a mention gets its label minutes after it arrives. Not
+right after ingest (m-24854496): one call per mention costs several times what a batch does,
+and would hold the intake of messages while the model answers. The manual route
 (`POST /api/mentions/analyze-sentiment`) runs this same pass. Three rules hold everywhere:
 
-- **Never blocks ingestion.** Analysis runs only after the mention is committed; the
-  after-ingest caller swallows any error, so the mention and its intake event are
-  settled exactly as before.
-- **Bounded retries, per mention.** A model call that raises on ONE mention is recorded in
+- **Bounded retries, per mention.** An answer that is no use for a mention is recorded in
   `mention_sentiment_failures` (class name only) and the pass moves on; after
   `MAX_SENTIMENT_ATTEMPTS` failures under the current version the mention is `ERROR` and
   is no longer offered. Idempotent: a result is unique per (mention, version), and an
@@ -49,9 +46,9 @@ analyze_mention_after_ingest` / `sweep_pending_mention_sentiment`). The manual r
   stores an edited text, the old result stops counting, the mention is pending again and
   its attempts start from zero; an analysis still running on the old text is discarded
   at write time instead of passing for the new one.
-- **An environment failure is not a mention failure.** When the provider cannot run at all
-  (`ImportError`/`OSError`) the pass stops and records nothing — otherwise one bad
-  deployment would burn every mention's attempts and mark them all `ERROR`.
+- **An outage is not a mention failure.** When the model does not answer or the day's cap is
+  spent (`SentimentPaused`) the pass stops and records nothing — otherwise one bad hour would
+  burn every mention's attempts and mark them all `ERROR`.
 
 There is no default model (see `sentiment.service`): without a `provider` the pass raises
 `SentimentDisabled` before reading anything.
@@ -61,32 +58,22 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 from uuid import UUID
 
 from qualify_api.mentions.repository import MentionsRepository, PendingMentionSentiment
+from qualify_api.sentiment.provider import SentimentProvider, classify_pending, mention_ref
 from qualify_api.sentiment.repository import AnalysisVersion
 from qualify_api.sentiment.service import SentimentDisabled
 
-if TYPE_CHECKING:
-    # Same TYPE_CHECKING-only import `sentiment/service.py` uses for the identical
-    # reason: `qualify_models` is not installed by the default sync — this annotation is never
-    # evaluated at runtime (`from __future__ import annotations` is active).
-    from qualify_models.providers import SentimentProvider
-
 # Mentions are their own content pipeline, distinct from
-# `qualify_models.social.ig_comments.OWNED_COMMENTS_PIPELINE_VERSION` — bumping this
+# `sentiment.versions.COMMENTS_PIPELINE_VERSION` — bumping this
 # re-queues every mention as pending under the new version, independent of comments.
 MENTIONS_PIPELINE_VERSION = "mentions-text-1.0.0"
 
 logger = logging.getLogger(__name__)
 
-# Raised by the model call when the provider itself cannot run here (missing library): an
-# environment failure, never charged to the mention being analyzed.
-_ENVIRONMENT_ERRORS = (ImportError, OSError)
-# ...except these OSError subclasses: a timeout or a dropped connection is about THIS call,
-# so it is recorded against the mention (bounded retries) instead of stopping the pass.
-_CALL_ERRORS = (ConnectionError, TimeoutError)
+#: `error_class` of a mention the model answered without a usable label.
+UNUSABLE_ANSWER = "UnusableAnswer"
 
 
 @dataclass(frozen=True)
@@ -117,39 +104,22 @@ class MentionSentimentService:
         mention is recorded and the pass continues."""
         if self._provider is None:
             raise SentimentDisabled("no sentiment provider is configured")
-        # Lazy, same reason `SentimentService.analyze_pending_comments` defers this same
-        # import.
-        from qualify_models.social.ig_comments import analyze_text  # noqa: PLC0415
-
         pending = self._repository.list_pending_for_analysis(
             tenant_id=tenant_id, version=self._version, mention_id=mention_id, limit=limit
         )
-
-        checked = 0
-        new_results = 0
-        skipped = 0
-        failed = 0
-        for item in pending:
-            checked += 1
-            if not item.text.strip():
-                skipped += 1
-                continue
-            try:
-                result = analyze_text(
-                    item.text,
-                    source_id=str(item.mention_id),
-                    pipeline_version=self._version.pipeline_version,
-                    provider=self._provider,
-                )
-            except _CALL_ERRORS as exc:
+        written = [item for item in pending if item.text.strip()]
+        new_results = failed = 0
+        for item, result in classify_pending(
+            self._provider,
+            written,
+            tenant_id=tenant_id,
+            text=lambda m: m.text,
+            ref=lambda m: mention_ref(m.mention_id),
+            attempts=self._provider.failed_attempts(tenant_id=tenant_id) if written else {},
+        ):
+            if result is None:
                 failed += 1
-                self._record_failure(tenant_id, item, exc)
-                continue
-            except _ENVIRONMENT_ERRORS:
-                raise
-            except Exception as exc:  # noqa: BLE001 — one mention's failure, recorded
-                failed += 1
-                self._record_failure(tenant_id, item, exc)
+                self._record_failure(tenant_id, item)
                 continue
             inserted = self._repository.record_sentiment_result(
                 tenant_id=tenant_id,
@@ -158,28 +128,24 @@ class MentionSentimentService:
                 label=result.label,
                 score=result.score,
                 text_md5=item.text_md5,
+                model_revision=result.model_revision,
             )
             if inserted:
                 new_results += 1
 
         return MentionAnalysisSummary(
-            mentions_checked=checked,
+            mentions_checked=len(pending),
             new_results=new_results,
-            skipped_empty=skipped,
+            skipped_empty=len(pending) - len(written),
             failed=failed,
         )
 
-    def _record_failure(
-        self, tenant_id: UUID, item: PendingMentionSentiment, exc: Exception
-    ) -> None:
-        # Class name only: a message could echo the analyzed (user) text.
+    def _record_failure(self, tenant_id: UUID, item: PendingMentionSentiment) -> None:
         self._repository.record_sentiment_failure(
             tenant_id=tenant_id,
             mention_id=item.mention_id,
             version=self._version,
-            error_class=type(exc).__name__,
+            error_class=UNUSABLE_ANSWER,
             text_md5=item.text_md5,
         )
-        logger.warning(
-            "mention sentiment failed: mention=%s error=%s", item.mention_id, type(exc).__name__
-        )
+        logger.warning("mention sentiment failed: mention=%s", item.mention_id)

@@ -5,8 +5,8 @@ sweep).
 
 Reads `messages` rows QUA-20/88/89 already ingest (never re-parses a raw Meta
 payload — `messages` does not retain the full `IGComment` shape, so this module
-works with `text` + `source_id` directly, not a reconstructed comment object). The
-model/type layer is `qualify_models.social.ig_comments.analyze_text`.
+works with `text` + `source_id` directly, not a reconstructed comment object). The model is
+plugged in through `sentiment.provider`; which rows count is `sentiment.versions`.
 
 `analyze_pending_comments` is the published seam for HTTP (`http/sentiment_routes.py`)
 — a plain function over ids, no HTTP hop internally, same role

@@ -4,7 +4,7 @@ the «Quieren comprar» queries — one bounded pass per connection, never raisi
 Founder decision (2026-10-24): the owner opens Interacciones and finds the comments
 already prioritized; the manual «Ordenar por prioridad» button is gone. This module owns
 WHEN analysis runs; HOW stays where it was — `sentiment.analyze_pending_comments`
-(needs an injected provider), `intent.analyze_pending_intents` (Claude Haiku) and
+(Claude Haiku, when it is on), `intent.analyze_pending_intents` (Claude Haiku) and
 `followups.FollowupWorkspace.open_from_intents`, each unchanged in what it writes:
 versioned, append-only rows with provenance, unique per (comment, version).
 
@@ -43,8 +43,8 @@ from qualify_api.planner.locks import ExecutionLock
 logger = logging.getLogger("qualify_api.comment_analysis")
 
 #: Pending comments per connection per pass, for each analysis. Intent sends them to
-#: Claude 25 at a time (`intent.classifier.CLAUDE_INTENT_BATCH`), so a full batch is four
-#: calls; robertuito takes well under a second per comment on the server.
+#: Claude 25 at a time (`intent.classifier.CLAUDE_INTENT_BATCH`), and so does sentiment, so a
+#: full batch is four calls of each.
 DEFAULT_BATCH: Final = 100
 
 SKIP_NONE: Final = ""

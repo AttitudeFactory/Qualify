@@ -35,6 +35,8 @@ from qualify_api.sentiment.repository import AnalysisVersion, MemorySentimentRep
 from qualify_api.sentiment.service import SentimentDisabled, SentimentService
 from qualify_api.webhooks import worker as webhook_worker
 
+from .sentiment_fake import TextProvider
+
 TENANT = UUID("e0000000-0000-4000-8000-0000000000c1")
 CONNECTION = UUID("c0000000-0000-4000-8000-0000000000c1")
 
@@ -212,13 +214,6 @@ _VERSION = AnalysisVersion(
 )
 
 
-class _StubSentiment:
-    model_id = "stub/deterministic"
-
-    def classify(self, text: str) -> tuple[str, float]:
-        return ("POS", 0.9)
-
-
 def test_a_bounded_sentiment_pass_takes_the_newest_and_drains_over_passes() -> None:
     repo = MemorySentimentRepository()
     base = datetime(2026, 10, 24, 12, 0, tzinfo=UTC)
@@ -238,7 +233,7 @@ def test_a_bounded_sentiment_pass_takes_the_newest_and_drains_over_passes() -> N
     )
     assert [p.message_id for p in pending] == [ids[4], ids[3]]
 
-    service = SentimentService(repository=repo, version=_VERSION, provider=_StubSentiment())
+    service = SentimentService(repository=repo, version=_VERSION, provider=TextProvider())
     passes = [
         service.analyze_pending_comments(tenant_id=TENANT, connection_id=CONNECTION, limit=2)
         for _ in range(4)

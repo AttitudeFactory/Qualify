@@ -4,6 +4,7 @@ queries they open, run after every comment sync and on the webhook worker's swee
 
 from qualify_api.comment_analysis.composition import (
     analyze_after_sync,
+    install_sentiment_provider,
     sweep_pending_comment_analysis,
 )
 from qualify_api.comment_analysis.runner import (
@@ -19,5 +20,6 @@ __all__ = [
     "ConnectionAnalysisReport",
     "SweepReport",
     "analyze_after_sync",
+    "install_sentiment_provider",
     "sweep_pending_comment_analysis",
 ]

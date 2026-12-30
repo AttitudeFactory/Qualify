@@ -70,9 +70,10 @@ from qualify_api.mentions.sentiment import (
     MentionAnalysisSummary,
     MentionSentimentService,
 )
-from qualify_api.sentiment import service as sentiment_service
+from qualify_api.sentiment import provider as sentiment_provider
 from qualify_api.sentiment.repository import AnalysisVersion
 from qualify_api.sentiment.service import SentimentDisabled
+from qualify_api.sentiment.versions import current_version
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1031,55 +1032,27 @@ def summarize_mentions_for_tenant(
     )
 
 
-@cache
 def current_mention_analysis_version() -> AnalysisVersion:
-    """The version this deployment analyzes mentions under today. Lazy import, cached,
-    same posture `sentiment.composition.current_analysis_version` documents for the
-    identical reason."""
-    from qualify_models.sentiment import DETECTOR_VERSION, MODEL_ID  # noqa: PLC0415
-
-    return AnalysisVersion(
-        detector_version=DETECTOR_VERSION,
-        pipeline_version=MENTIONS_PIPELINE_VERSION,
-        model_id=MODEL_ID,
-        model_revision=None,
-    )
+    """The version mentions are analyzed under today, and the older one that still counts
+    (`sentiment.versions`)."""
+    return current_version(MENTIONS_PIPELINE_VERSION)
 
 
-@cache
 def _production_mention_sentiment_service() -> MentionSentimentService:
+    # Built per call: the provider is the one in force now (`sentiment.provider`).
     return MentionSentimentService(
         repository=production_mentions_repository(),
         version=current_mention_analysis_version(),
-        provider=sentiment_service.configured_sentiment_provider(),
+        provider=sentiment_provider.configured_sentiment_provider(),
     )
 
 
 def analyze_pending_mentions(*, tenant_id: UUID) -> MentionAnalysisSummary:
     """The published seam for the manual sentiment trigger — mirrors
     `sentiment.composition.analyze_pending_comments`'s role for its own module."""
-    if sentiment_service.configured_sentiment_provider() is None:
+    if sentiment_provider.configured_sentiment_provider() is None:
         raise SentimentDisabled("no sentiment provider is configured")
     return _production_mention_sentiment_service().analyze_pending_mentions(tenant_id=tenant_id)
-
-
-def analyze_mention_after_ingest(*, tenant_id: UUID, mention_id: UUID) -> None:
-    """Analyze the mention the intake processor just stored (QUA-152). NEVER raises: the
-    mention is already committed and its intake event must settle exactly as it would
-    without this call, so any failure is logged (class name only) and left to the worker's
-    sweep. Without a sentiment provider it does nothing: the mention stays pending."""
-    if sentiment_service.configured_sentiment_provider() is None:
-        _LOGGER.debug("mention sentiment after ingest skipped: mention=%s (disabled)", mention_id)
-        return
-    try:
-        service = _production_mention_sentiment_service()
-        service.analyze_pending_mentions(tenant_id=tenant_id, mention_id=mention_id)
-    except Exception as exc:  # noqa: BLE001 — sentiment must never fail an ingestion
-        _LOGGER.warning(
-            "mention sentiment after ingest skipped: mention=%s (%s)",
-            mention_id,
-            type(exc).__name__,
-        )
 
 
 # At most this many mentions per tenant per sweep. A model/pipeline version bump makes
@@ -1105,7 +1078,7 @@ def sweep_pending_mention_sentiment() -> SentimentSweepReport:
     still pending (never-analyzed, or failed below the attempt limit). One tenant's error
     never stops the others; nothing here raises. Without a sentiment provider it reads
     nothing and reports `skipped="disabled"`."""
-    if sentiment_service.configured_sentiment_provider() is None:
+    if sentiment_provider.configured_sentiment_provider() is None:
         return SentimentSweepReport(
             tenants=0, new_results=0, failed=0, tenants_errored=0, skipped=SWEEP_SKIPPED_DISABLED
         )

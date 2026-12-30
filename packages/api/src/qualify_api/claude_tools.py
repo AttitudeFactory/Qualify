@@ -39,12 +39,15 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from decimal import ROUND_FLOOR, ROUND_HALF_EVEN, Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from qualify_shared import observability
 
 from qualify_api.privacy import mask_phones
+
+if TYPE_CHECKING:
+    from qualify_api.consumption.daily_cap import DailySpend
 
 API_KEY_ENV = "QUALIFY_ANTHROPIC_API_KEY"
 
@@ -111,6 +114,11 @@ class ClaudeToolError(RuntimeError):
 class BudgetExhausted(ClaudeToolError):
     """The run's `DollarMeter` cannot pay for the next turn even with the least useful
     output: the turn is not made — nothing is sent."""
+
+
+class DailyCapReached(ClaudeToolError):
+    """The next call does not fit in what is left of today's cap (`CappedMessages`): nothing
+    is sent."""
 
 
 class MissingAPIKey(ClaudeToolError):
@@ -614,6 +622,86 @@ def default_client(api_key: str) -> Any:
     import anthropic  # lazy: optional dependency (`qualify-creative[llm]`)
 
     return anthropic.Anthropic(api_key=api_key)
+
+
+def not_billed(exc: Exception) -> bool:
+    """Claude never got the request, or refused it with an HTTP error that is no timeout."""
+    import anthropic  # noqa: PLC0415 — lazy, like `default_client`
+    import httpx2  # noqa: PLC0415 — the SDK's own HTTP stack: its errors are not `httpx`'s
+
+    if isinstance(exc, anthropic.APIStatusError):
+        return exc.status_code >= 400 and exc.status_code not in (408, 504)
+    return isinstance(exc, anthropic.APIConnectionError) and isinstance(
+        exc.__cause__, (httpx2.ConnectError, httpx2.ConnectTimeout)
+    )
+
+
+# --------------------------------------------------------------------------------------
+# The daily cap (m-24854496): automatic calls priced and reserved BEFORE they leave
+# --------------------------------------------------------------------------------------
+
+#: The longest prompt `PRICES` holds for: above it Haiku 5.5 bills another card, so a longer
+#: request has no known worst cost and is not sent under a cap.
+CAPPED_INPUT_TOKENS = 100_000
+
+
+def daily_spend(feature: str) -> DailySpend:
+    """Today's spend of `feature` per business, on the consumption ledger."""
+    from qualify_api.consumption.daily_cap import DailySpend  # noqa: PLC0415 — DB layer
+
+    return DailySpend(feature)
+
+
+class CappedMessages:
+    """`client.messages` whose every `create` first takes its worst cost from the day's cap
+    (`consumption.daily_cap`). Raises `DailyCapReached` or `BudgetExhausted` with nothing
+    sent. For ONE call: the attribution's `reserved_key` is that call's ledger row. The
+    client must not retry by itself, or a retry would spend money nobody reserved."""
+
+    def __init__(
+        self, messages: Any, *, spend: DailySpend, attribution: Attribution, cap_usd: Decimal
+    ) -> None:
+        if attribution.tenant_id is None or attribution.reserved_key is None:
+            raise ValueError("a capped call needs a business and a reserved_key")
+        self._messages, self._spend, self._cap_usd = messages, spend, cap_usd
+        self._tenant_id = attribution.tenant_id
+        self._key = attribution.reserved_key
+        self._prompt_version = attribution.prompt_version
+        #: Claude answered, so the call was billed whatever the answer is worth.
+        self.answered = False
+
+    def create(self, **kwargs: Any) -> Any:
+        model_id = kwargs["model"]
+        ceiling, _sent = turn_input_ceiling(
+            _system_text(kwargs.get("system") or ""), kwargs["messages"], kwargs.get("tools") or []
+        )
+        worst = worst_turn_usd(model_id, ceiling, kwargs["max_tokens"])
+        if worst is None or ceiling > CAPPED_INPUT_TOKENS:
+            raise BudgetExhausted(f"{model_id}: no known worst cost for this request")
+        if not self._spend.take(
+            tenant_id=self._tenant_id,
+            key=self._key,
+            provider="anthropic",
+            model_id=model_id,
+            worst_usd=worst,
+            cap_usd=self._cap_usd,
+            metadata={"prompt_version": self._prompt_version},
+        ):
+            raise DailyCapReached("the daily cap is reached")
+        try:
+            response = self._messages.create(**kwargs)
+        except Exception as exc:
+            if not_billed(exc):
+                self._give_back()
+            raise
+        self.answered = True
+        return response
+
+    def _give_back(self) -> None:
+        try:
+            self._spend.give_back(tenant_id=self._tenant_id, key=self._key)
+        except Exception as exc:  # noqa: BLE001 — stays reserved; Claude's error is the news
+            _logger.warning("daily cap: reservation not given back: %s", type(exc).__name__)
 
 
 @dataclass
