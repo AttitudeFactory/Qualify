@@ -353,7 +353,11 @@ def test_connecting_with_the_keyboard_and_a_long_list(chats_page: Page) -> None:
     page.keyboard.press("Enter")
     expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
     body = page.locator("#whatsapp-menu-step-panel textarea").first
+    page.set_viewport_size({"width": 1760, "height": 1000})
+    page.get_by_role("button", name="Alejar").click()  # room for another step
+    page.wait_for_timeout(700)
     body.fill("Abrimos a las 8 en punto")
+    canvas.evaluate("e => e.scrollIntoView({block: 'center', behavior: 'instant'})")
     _pull(page, after, _middle(_in_sight(page, ".qm-step", but="horario")))
     expect(said).to_contain_text("Ahora «")
     expect(_step(page, "horario")).to_contain_text("Abrimos a las 8 en punto")
