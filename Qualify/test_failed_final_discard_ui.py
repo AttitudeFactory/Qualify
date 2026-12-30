@@ -55,7 +55,7 @@ def test_only_the_failed_final_discard_has_its_own_dialog() -> None:
     )
     failed = (
         "se descarta y no se podrá publicar. Si en el video aún ves «Intentar de nuevo», puedes "
-        "usarlo gratis en vez de descartarla. Descartarla no te devuelve segundos."
+        "usarlo gratis en vez de descartarla."
     )
     assert creative_pages.DISCARD_FAILED_FINAL_TEXT == failed
     # the condition picks the new text first; the other two dialogs are its «else», unchanged

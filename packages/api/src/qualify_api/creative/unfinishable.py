@@ -207,25 +207,73 @@ def settle_unfinishable(tenant_id: UUID, parent_id: UUID, *, service: Any) -> in
             if cause is None:
                 return 0  # it was left: in doubt, taken or sent
         paid_videos = charged_videos(service, tenant_id, record)
-        for paid in paid_videos:
-            if paid.in_flight:
-                continue  # it gives back its own when it ends, well or badly
-            for revision, row in paid.rows:
-                if row.reason == VIDEO_INCOMPLETE and len(row.given_back) >= row.videos:
-                    continue
-                service._creations.refund_final(
-                    tenant_id=tenant_id,
-                    draft_id=paid.draft_id,
-                    revision=revision,
-                    reason=VIDEO_INCOMPLETE,
-                    asset_ids=paid.asset_ids,
-                )
-                closed += 1
+        closed = _give_back(service, tenant_id, paid_videos)
         if not any(paid.in_flight for paid in paid_videos):
             _mark_settled(session, parent_id)
     if closed:
         logger.info("creative.unfinishable.closed draft_id=%s rows=%s", parent_id, closed)
     return closed
+
+
+def _give_back(service: Any, tenant_id: UUID, paid_videos: Iterable[PaidVideo]) -> int:
+    """Give back every charge row of these videos that is not closed yet; how many."""
+    closed = 0
+    for paid in paid_videos:
+        if paid.in_flight:
+            continue  # it gives back its own when it ends, well or badly
+        for revision, row in paid.rows:
+            if row.reason == VIDEO_INCOMPLETE and len(row.given_back) >= row.videos:
+                continue
+            service._creations.refund_final(
+                tenant_id=tenant_id,
+                draft_id=paid.draft_id,
+                revision=revision,
+                reason=VIDEO_INCOMPLETE,
+                asset_ids=paid.asset_ids,
+            )
+            closed += 1
+    return closed
+
+
+def give_back_discarded(service: Any, tenant_id: UUID, record: Any) -> int:
+    """For the discard of a video whose final failed, in its transaction and with the
+    video locked: one made of parts gives back the seconds of all of them, as closing it
+    would, though a retry was still possible. The seconds the ledger has given back for
+    what the video shows, by this discard or before it (0 = none on record)."""
+    if service._creations is None:
+        return 0
+    if service.repository.parts_of(tenant_id=tenant_id, parent_id=record.id):
+        _give_back(service, tenant_id, charged_videos(service, tenant_id, record))
+    return _seconds_back(tenant_id, charged_videos(service, tenant_id, record))
+
+
+def closed_seconds(service: Any, tenant_id: UUID, record: Any) -> tuple[int, int] | None:
+    """(seconds given back, seconds still to come) of a CLOSED video; None otherwise."""
+    if service._creations is None:
+        return None
+    paid = charged_videos(service, tenant_id, record)
+    if not any(row.reason == VIDEO_INCOMPLETE for video in paid for _, row in video.rows):
+        return None
+    pending = sum(
+        row.video_seconds - refunded_seconds(row.video_seconds, row.videos, len(row.given_back))
+        for video in paid
+        if video.in_flight
+        for _, row in video.rows
+    )
+    return _seconds_back(tenant_id, paid), pending
+
+
+def _seconds_back(tenant_id: UUID, paid: Iterable[PaidVideo]) -> int:
+    """The ledger's sum of the seconds given back on these videos' rows."""
+    from qualify_api.creative.final_recovery import seconds_given_back  # noqa: PLC0415
+
+    given = 0
+    with tenant_session(tenant_id) as session:
+        for video in paid:
+            assets = {asset for _, row in video.rows for asset in row.given_back}
+            if assets:
+                given += seconds_given_back(session, video.draft_id, tuple(assets))
+    return given
 
 
 def _being_written(tenant_id: UUID, parent_id: UUID) -> bool:
@@ -334,27 +382,10 @@ def closed_words(service: Any, tenant_id: UUID, record: Any, cause: str) -> str 
     """What the owner of a CLOSED video reads, with the seconds the ledger gave back and
     those still to come; None while it is not closed or no seconds are on record (the
     screen keeps its words)."""
-    from qualify_api.creative.final_recovery import seconds_given_back  # noqa: PLC0415
-
-    if service._creations is None:
+    seconds = closed_seconds(service, tenant_id, record)
+    if seconds is None or seconds[0] <= 0:
         return None
-    paid = charged_videos(service, tenant_id, record)
-    if not any(row.reason == VIDEO_INCOMPLETE for video in paid for _, row in video.rows):
-        return None
-    given = pending = 0
-    with tenant_session(tenant_id) as session:
-        for video in paid:
-            assets = {asset for _, row in video.rows for asset in row.given_back}
-            if assets:
-                given += seconds_given_back(session, video.draft_id, tuple(assets))
-            if video.in_flight:
-                pending += sum(
-                    row.video_seconds
-                    - refunded_seconds(row.video_seconds, row.videos, len(row.given_back))
-                    for _, row in video.rows
-                )
-    if given <= 0:
-        return None
+    given, pending = seconds
     return closed_video_text(cause, seconds=given, pending=pending)
 
 
@@ -416,7 +447,9 @@ def _take(session: Session, sql: str, draft_id: UUID, mode: str = "UPDATE") -> b
 __all__ = [
     "PaidVideo",
     "charged_videos",
+    "closed_seconds",
     "closed_words",
+    "give_back_discarded",
     "settle_unfinishable",
     "settle_unfinished",
 ]

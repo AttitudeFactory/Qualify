@@ -33,7 +33,6 @@ from qualify_api.creative.draft_mode import (
     closed_video_text,
 )
 from qualify_api.creative.failed_final_discard import (
-    FailedFinalNotDiscardable,
     discard_failed_final,
 )
 from qualify_api.creative.final_video import FinalVideoReader
@@ -92,6 +91,19 @@ def _job_is(tenant: UUID, draft: UUID, status: str, error: str | None = None) ->
                 "WHERE kind = 'final' AND draft_id = :d"
             ),
             {"d": draft, "s": status, "e": error},
+        )
+
+
+def _jobs_done(tenant: UUID, parent: UUID) -> None:
+    """The parts whose final is kept: their jobs end, as the real worker leaves them."""
+    with tenant_session(tenant) as session:
+        session.execute(
+            text(
+                "UPDATE creative_jobs SET status = 'succeeded' WHERE kind = 'final' "
+                "AND status = 'queued' AND draft_id IN "
+                "(SELECT id FROM content_drafts WHERE parent_draft_id = :p)"
+            ),
+            {"p": parent},
         )
 
 
@@ -369,14 +381,14 @@ def test_a_pass_and_a_retry_at_once_order_it_again_and_give_nothing_back_db(
     assert byparts._seconds_left(brand, tenant) <= charged
 
 
-def test_a_pass_and_a_discard_at_once_give_back_at_most_once_db(
+def test_a_pass_and_a_discard_at_once_give_back_once_db(
     parts_world,  # noqa: ANN001
 ) -> None:
     service, _, _, tenant, brand, user, parent, ids = parts_world
     before = byparts._seconds_left(brand, tenant)
     _approved_parts(parts_world, failing=1)
     _dies(service, tenant, ids[1], "lost")
-    alone = byparts._seconds_left(brand, tenant)  # the lost part gave back its own
+    _jobs_done(tenant, parent)
     closed, discarded = _at_once(
         lambda: _settle(service, tenant, parent),
         lambda: discard_failed_final(
@@ -384,10 +396,10 @@ def test_a_pass_and_a_discard_at_once_give_back_at_most_once_db(
         ),
     )
     assert isinstance(closed, int), closed
-    assert discarded is None or isinstance(discarded, FailedFinalNotDiscardable), discarded
-    closed += _settle(service, tenant, parent)
-    assert closed in (0, len(ids))
-    assert byparts._seconds_left(brand, tenant) == (before if closed else alone)
+    assert isinstance(discarded, int), discarded
+    assert closed + _settle(service, tenant, parent) in (0, len(ids))
+    _all_closed_once(tenant, ids)
+    assert byparts._seconds_left(brand, tenant) == before
 
 
 def test_a_pass_and_another_version_at_once_give_back_at_most_once_db(

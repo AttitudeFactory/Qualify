@@ -54,7 +54,7 @@ from .creative_vm import (  # noqa: F401
     previews_short_text,
     videos_short_text,
 )
-from .discard_dialog import DISCARD_CHANGED, DISCARD_DONE
+from .discard_dialog import DISCARD_CHANGED, discard_done_text
 from .discard_dialog import REVIEW_FAILED as _REVIEW_FAILED
 from .nav_url import replace_url_script, with_query
 from .pending_state import PendingState
@@ -823,8 +823,9 @@ class GalleryState(rx.State):
             user_id = await asyncio.to_thread(acting_user_id, tenant_id)
             if user_id is None:
                 raise LookupError("no user")
+            seconds = 0
             if failed_final:
-                await asyncio.to_thread(
+                seconds = await asyncio.to_thread(
                     lambda: discard_failed_final(
                         tenant_id=tenant_id,
                         draft_id=UUID(post_id),
@@ -854,6 +855,6 @@ class GalleryState(rx.State):
             return
         async with self:
             self.busy_post_id = ""
-        yield rx.toast.success(DISCARD_DONE)
+        yield rx.toast.success(discard_done_text(seconds))
         yield GalleryState.reload
         yield PendingState.refresh_now  # m-24842963: the menu's count drops now

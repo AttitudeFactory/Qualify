@@ -12,7 +12,10 @@ A piece can go this way when Inicio warns of it (`pieces.final_failed_piece`) an
 - it is not a video of its own whose final is in doubt («En revisión»): that file may
   still appear. A Clip with AI children in doubt is terminal (m-25406905) and can go.
 
-Discarding charges and gives back nothing, and creates no job.
+Discarding charges nothing and creates no job. m-25434896: a video made of parts gives
+back the seconds of all of them, once, though a retry was still possible
+(`unfinishable.give_back_discarded`, in the same transaction); nothing is left in flight,
+since a video with a final on its way cannot go.
 
 The locks are the ones the other writers take: the final runs and jobs before the rows
 (`parts.lock_finals`), then the piece's row, which scheduling locks too
@@ -24,6 +27,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from typing import Any
 from uuid import UUID
 
 from qualify_creative.queue_errors import uncertain_error
@@ -31,7 +35,7 @@ from qualify_shared.db.session import tenant_session, tenant_unit_of_work
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from qualify_api.creative import review
+from qualify_api.creative import review, unfinishable
 from qualify_api.creative.fsm import DraftTrigger, apply_transition
 from qualify_api.creative.parts import lock_finals
 from qualify_api.creative.pieces import final_failed_piece, unplayed_parts_sql
@@ -100,9 +104,13 @@ def failed_final_discardable(*, tenant_id: UUID, draft_ids: Sequence[UUID]) -> f
         return _discardable(session, draft_ids)
 
 
-def discard_failed_final(*, tenant_id: UUID, draft_id: UUID, user_id: UUID, reason: str) -> None:
+def discard_failed_final(
+    *, tenant_id: UUID, draft_id: UUID, user_id: UUID, reason: str, service: Any = None
+) -> int:
     """Reject the piece, checking again with it locked that it can still go
-    (`FailedFinalNotDiscardable` otherwise, a second tap included)."""
+    (`FailedFinalNotDiscardable` otherwise, a second tap included). The seconds of video
+    the ledger has given back for it (0 = none on record)."""
+    service = service or _service()
     repo = PostgresContentRepository()
     with tenant_unit_of_work(tenant_id) as session:
         parts = session.scalars(
@@ -128,6 +136,7 @@ def discard_failed_final(*, tenant_id: UUID, draft_id: UUID, user_id: UUID, reas
             raise FailedFinalNotDiscardable(str(draft_id))
         record = repo.get_draft(tenant_id=tenant_id, draft_id=draft_id)
         assert record is not None  # the rule just read it
+        seconds = unfinishable.give_back_discarded(service, tenant_id, record)
         repo.update_status(
             tenant_id=tenant_id,
             draft_id=draft_id,
@@ -136,6 +145,29 @@ def discard_failed_final(*, tenant_id: UUID, draft_id: UUID, user_id: UUID, reas
         )
     logger.info("draft %s rejected by user %s: %s", draft_id, user_id, reason)
     review.score_rejection(draft_id=draft_id, revision=record.revision, reason=reason)
+    return seconds
 
 
-__all__ = ["FailedFinalNotDiscardable", "discard_failed_final", "failed_final_discardable"]
+def discarded_seconds(*, tenant_id: UUID, draft_id: UUID) -> int:
+    """What a discarded piece still says it was given back: the seconds of a video that
+    was closed as impossible to complete (0 for any other). Reads only."""
+    service = _service()
+    record = service.repository.get_draft(tenant_id=tenant_id, draft_id=draft_id)
+    if record is None:
+        return 0
+    seconds = unfinishable.closed_seconds(service, tenant_id, record)
+    return 0 if seconds is None else seconds[0]
+
+
+def _service() -> Any:
+    from qualify_api.creative.composition import production_content_service  # noqa: PLC0415
+
+    return production_content_service()
+
+
+__all__ = [
+    "FailedFinalNotDiscardable",
+    "discard_failed_final",
+    "discarded_seconds",
+    "failed_final_discardable",
+]

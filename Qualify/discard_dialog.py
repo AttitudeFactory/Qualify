@@ -9,10 +9,21 @@ import reflex as rx
 from .ui import tokens as T
 
 DISCARD_DONE = "Publicación descartada."
+
+
+def discard_done_text(seconds: int) -> str:
+    """What is said after a discard, with the seconds of video the ledger gave back
+    (m-25434896: none on record says only the first sentence)."""
+    if seconds <= 0:
+        return DISCARD_DONE
+    unit = "segundo" if seconds == 1 else "segundos"
+    return f"{DISCARD_DONE} Te devolvimos {seconds} {unit}."
+
+
 #: An approved piece whose video final failed.
 DISCARD_FAILED_FINAL_TEXT = (
     "se descarta y no se podrá publicar. Si en el video aún ves «Intentar de nuevo», puedes "
-    "usarlo gratis en vez de descartarla. Descartarla no te devuelve segundos."
+    "usarlo gratis en vez de descartarla."
 )
 #: The server refused the discard because the piece changed since it was drawn.
 DISCARD_CHANGED = "Esta publicación cambió y no se descartó. Mira cómo está ahora."

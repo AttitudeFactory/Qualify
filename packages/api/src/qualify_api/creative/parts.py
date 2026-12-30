@@ -69,6 +69,7 @@ from qualify_api.creative.fsm import (
     APPROVED,
     DRAFTING,
     FAILED,
+    GENERATED,
     PUBLISHED,
     STAGED,
     DraftTrigger,
@@ -1144,7 +1145,24 @@ def open_parent_join(session: Session, parent_id: UUID) -> None:
     """VE-10a: a video by parts got a new version of its own (another text, a restored
     version): its parts did not change, but the joined preview lives on the parent's
     ACTIVE version — open (or dirty) the `join` run at its new revision so the worker
-    joins them again for it. Only for a parent that already has parts."""
+    joins them again for it. Only for a parent that already has parts.
+
+    m-25434896: a parent back at the gate whose join row is not a preview any more (it was
+    approved: restored after being discarded) forgets what it was built from, so the same
+    parts are joined into a preview again instead of being taken as already joined."""
+    session.execute(
+        text("""
+        UPDATE image_assets a SET params = jsonb_set(jsonb_set(jsonb_set(a.params,
+                '{draft,fingerprint}', 'null'), '{draft,approved_fingerprint}', 'null'),
+                '{draft,created_at}', 'null'), updated_at = now()
+        FROM content_drafts p
+        WHERE a.draft_id = p.id AND p.id = :parent AND p.status = :generated
+          AND a.version_id IS NOT DISTINCT FROM p.active_version_id
+          AND a.params->'draft'->>'finish' = 'join'
+          AND a.params->'draft'->>'status' <> 'join_preview'
+        """),
+        {"parent": parent_id, "generated": GENERATED},
+    )
     session.execute(
         text(f"""
         INSERT INTO creative_pipeline_runs AS r

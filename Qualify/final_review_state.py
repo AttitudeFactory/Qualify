@@ -20,7 +20,7 @@ from .auth_state import AuthState
 from .clip_refs_vm import focus_script
 from .connections_provider import acting_user_id
 from .creative_vm import VideoDraftVM, retry_response
-from .discard_dialog import DISCARD_CHANGED, DISCARD_DONE, REVIEW_FAILED
+from .discard_dialog import DISCARD_CHANGED, REVIEW_FAILED, discard_done_text
 from .final_review_provider import (
     candidate_ids,
     confirm_review,
@@ -427,7 +427,7 @@ class FinalReviewState(rx.State):
             user_id = await asyncio.to_thread(acting_user_id, ids[0])
             if user_id is None:
                 raise LookupError("no user")
-            await asyncio.to_thread(
+            seconds = await asyncio.to_thread(
                 lambda: discard_failed_final(
                     tenant_id=ids[0],
                     draft_id=piece,
@@ -461,7 +461,7 @@ class FinalReviewState(rx.State):
                         always_next=self.panel.always_next,
                     )
                     self._manifest = ()
-                    self.success = DISCARD_DONE
+                    self.success = discard_done_text(seconds)
                     focus = PANEL_SUCCESS_ID
         finally:
             if await self._identity() == ids:
