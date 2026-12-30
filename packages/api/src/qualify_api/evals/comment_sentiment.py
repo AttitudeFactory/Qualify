@@ -132,7 +132,10 @@ class SentimentItem:
 
     @property
     def origin(self) -> str:
-        """`real` (a tenant's comment) or `public` (the 408 of the intent set)."""
+        """`real` (a tenant's comment), `synthetic` (written for a stress set) or `public`
+        (the 408 of the intent set)."""
+        if self.source.startswith("synthetic"):
+            return "synthetic"
         return "real" if self.source.startswith("real") else "public"
 
     @property

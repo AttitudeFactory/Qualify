@@ -581,3 +581,10 @@ def test_candidate_prompt_only_adds_the_guide_rules_and_stays_out_of_production(
     assert known is None or known == prompt  # once moved to production, word for word
     with pytest.raises(ValueError, match="prompt changed"):
         candidates._with_guide_rules("otro texto")
+
+
+def test_the_synthetic_stress_set_never_passes_for_real_or_public_comments() -> None:
+    path = REPO / "packages/api/eval_data/sentiment_stress_v1.synthetic.jsonl"
+    items = cs.parse_sentiment_golden(path.read_text().splitlines())
+    assert len(items) == 60 and {it.origin for it in items} == {"synthetic"}
+    assert sum(it.sentiment == "neg" for it in items) == 40
