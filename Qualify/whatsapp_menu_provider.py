@@ -436,6 +436,8 @@ class MenuDetail:
     saved_version: int = 0
     #: Where a person put each step on the map (m-25434838): of the menu, not of a version.
     positions: StepPositions = field(default_factory=dict)
+    #: Version id → who wrote the AI change it holds; a version without one is not here.
+    ai: dict[str, AiSource] = field(default_factory=dict)
     read_at: float = 0.0  # just before the read: a move stored since is newer than `positions`
 
 
@@ -465,6 +467,7 @@ def menu_detail(
         payloads={str(v.id): v.definition.model_dump(mode="json") for v in versions},
         card=_card_input(menu, versions),
         positions=_positions(repo, tenant_id, menu_id),
+        ai={str(v.id): v.ai for v in versions if v.ai},
         read_at=read_at,
     )
 

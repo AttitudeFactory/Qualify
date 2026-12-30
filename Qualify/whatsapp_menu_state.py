@@ -1316,6 +1316,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
         self.answers_announce = ""
         self._ask_change_undone(undone)
         self._apply(unpack(before), record=False)
+        self._take_left()  # the toast tells this change
         nodes = [n.node_id for n in self.nodes]
         if selected in nodes:
             self.selected_node = nodes.index(selected)
@@ -1383,6 +1384,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
         self._map_shape, self._map_auto = None, ()
         self.map_said = {}
         self._ask_menu_replaced()
+        self._ai_source = self._version_ai.get(version_id)  # what is saved from it keeps its author
         self._apply(form, edited=False)
         self._clear_undo()
         self.dirty = False
@@ -1453,7 +1455,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
         if summary.menu_id == self.menu.menu_id:
             self.menu = summary
             self.versions = detail.versions
-            self._payloads = detail.payloads
+            self._payloads, self._version_ai = detail.payloads, detail.ai
         if detail.card is not None:
             self._cards = merge_card_input(self._cards, detail.card)
             self._rebuild_cards()
@@ -1477,7 +1479,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
                 self._map_places = dict(detail.positions)
         self.menu = detail.summary
         self.versions = detail.versions
-        self._payloads = detail.payloads
+        self._payloads, self._version_ai = detail.payloads, detail.ai
         self._absorb_detail(detail)
         if load_form:
             newest = detail.versions[0].version_id if detail.versions else ""
@@ -1524,7 +1526,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
         self._order_form_facts = {}
         self._order_form_read = fresh_mark()
         self.order_form_reading = False
-        self._payloads = {}
+        self._payloads, self._version_ai = {}, {}
         self.catalog_text = ""
         self.nodes = []
         self.step_lines = []
@@ -4128,7 +4130,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, MenuMapAsking, MenuMapV
         self._ask_menu_replaced()
         self.menu = EMPTY_MENU
         self.versions = []
-        self._payloads = {}
+        self._payloads, self._version_ai = {}, {}
         self.dirty = False
         self.editing_version_id = ""
         self.conflict_latest = self.seen_version = 0

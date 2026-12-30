@@ -3,15 +3,15 @@ changed, and the way of a `MenuEdit` into the editor's form. Pure."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Final
 
-from qualify_api.whatsapp.menus.edit import Pointing, Refusal, pointing_at
+from qualify_api.whatsapp.menus.edit import Pointing, Refusal, RemoveStep, pointing_at
 from qualify_api.whatsapp.menus.edit_ai import MAX_REQUEST_CHARS, MenuEdit, Why
 from qualify_api.whatsapp.menus.starter import _texts, find_gaps
 
-from .menu_map_vm import LOOSE_SHORT
+from .menu_map_vm import GO_PUBLISH, LOOSE_SHORT
 from .whatsapp_menu_edit_vm import (
     LOST_START,
     NOW_STARTS,
@@ -20,7 +20,6 @@ from .whatsapp_menu_edit_vm import (
     _listed,
     _ways,
 )
-from .whatsapp_menu_route import LOOSE_PUBLISHED
 from .whatsapp_menu_vm import (
     KIND_BUTTONS,
     KIND_TEXT,
@@ -50,7 +49,16 @@ WORKING: Final = "Haciendo el cambio. Puedes seguir mirando tu menú."
 WORKING_SLOW: Final = (
     "Está tardando más de lo normal. Puedes esperar o cancelar; lo que escribiste sigue aquí."
 )
-DONE: Final = "Listo, hicimos el cambio. Revísalo y guárdalo si te gusta."
+_UNSAVED: Final = "Hicimos el cambio, pero todavía no está guardado. "
+#: Nothing left; something in `[ ]`, which is saved but not published; an error, which is not saved.
+DONE: Final = _UNSAVED + f"Revísalo y toca «{GO_PUBLISH}»."
+DONE_GAPS: Final = _UNSAVED + "Completa lo que está entre [ ] para poder publicar."
+DONE_BLOCKED: Final = _UNSAVED + "Para guardarlo, completa lo que falta."
+TO_DO: Final = "Te falta completar:"
+#: Said by the reader after each change by hand; the list is on screen.
+LEFT_NONE: Final = "Ya no falta nada por completar."
+LEFT_ONE: Final = "Queda 1 cosa por completar."
+LEFT_MANY: Final = "Quedan {n} cosas por completar."
 UNDONE: Final = "Deshicimos el cambio. Tu menú quedó como estaba antes de pedirlo."
 CANCELLED: Final = "Cancelamos el cambio. Tu menú sigue igual."
 KEPT: Final = "No quitamos nada. Tu menú sigue igual."
@@ -116,32 +124,28 @@ _NOT_THEIRS: Final = frozenset(
     }
 )
 
-REMOVES_ONE: Final = "Este cambio quita {names}. " + LOOSE_PUBLISHED
-REMOVES_MANY: Final = (
-    "Este cambio quita {names}."
-    " Si los quitas, los botones de mensajes viejos de esos pasos dejan de funcionar."
+REMOVES_ONE: Final = (
+    "¿Quitamos {names}? Los botones de ese paso en mensajes viejos dejarán de funcionar."
 )
+REMOVES_MANY: Final = (
+    "¿Quitamos {names}? Los botones de esos pasos en mensajes viejos dejarán de funcionar."
+)
+#: With other changes in the same request: a no leaves them out too.
+OR_NOTHING_ONE: Final = " Si no lo quitas, no hacemos ningún cambio."
+OR_NOTHING_MANY: Final = " Si no los quitas, no hacemos ningún cambio."
 
 ROW_CHANGED: Final = "changed"
 ROW_ADDED: Final = "added"
 ROW_REMOVED: Final = "removed"
 ROW_START: Final = "start"
-ROW_GAP: Final = "gap"
-ROW_LOOSE: Final = "loose"
-ROW_UNREACHED: Final = "unreached"
-#: What is left for the owner to do.
-PENDING: Final = frozenset({ROW_GAP, ROW_LOOSE, ROW_UNREACHED})
-_WORD: Final = {
-    ROW_CHANGED: CHANGED,
-    ROW_ADDED: NEW,
-    ROW_REMOVED: "Quitado",
-    ROW_START: "Inicio",
-    ROW_GAP: "Falta un dato",
-    ROW_LOOSE: "Sin destino",
-    ROW_UNREACHED: LOOSE_SHORT,
-}
+ROW_PENDING: Final = "pending"  # what is left for the owner to do
+_REMOVED: Final = "Quitado"
+_START: Final = "Inicio"
 _WELCOME: Final = "la bienvenida"
-_TO_CHOOSE: Final = ("Falta elegir", "qué pasa si seguimos sin entender")
+_LEADS: Final = "Falta elegir a dónde lleva"
+_LEAD: Final = "Falta elegir a dónde llevan"
+_CHOOSE: Final = "Falta elegir"
+_FALLBACK: Final = "qué pasa si seguimos sin entender"
 _EXITS_SHOWN: Final = 3
 
 
@@ -150,17 +154,34 @@ class AskRowVM:
     kind: str
     word: str
     text: str
-    step: str = ""  # its id; "" is the menu, or the welcome
-    gap: str = ""
+
+
+@dataclass(frozen=True)
+class AskChange:
+    """What a change of the AI did, as it was: the list is made from it again for each draft, so
+    that what is undone comes back."""
+
+    summary: str
+    welcome: bool
+    start: str  # the new first step, or ""
+    changed: tuple[str, ...]
+    added: tuple[str, ...]
+    removed: Mapping[str, str]  # id → its name, which only the draft before has
+    loose: tuple[str, ...]  # removed steps that something led to
+    unreached: tuple[str, ...]
+    gaps: tuple[tuple[str, tuple[str, ...]], ...]  # (step, or "" for the welcome; names)
 
 
 @dataclass(frozen=True)
 class AskAnswerVM:
-    #: "" | "done" | "no" (nothing changed) | "ask" (a question) | "undone"
+    #: "" | "done" | "no" (it could not be done) | "kept" (nothing changed, and nothing is wrong)
+    #: | "ask" (a question) | "undone"
     state: str = ""
     text: str = ""
     summary: str = ""
+    pending: list[AskRowVM] = field(default_factory=list)
     rows: list[AskRowVM] = field(default_factory=list)
+    left: int = 0  # things in `pending`
     turn: int = 0  # of the question
 
 
@@ -183,6 +204,10 @@ def why_text(edit: MenuEdit) -> str:
     if edit.why is Why.NOT_APPLIED and refusal is not None and refusal not in _NOT_THEIRS:
         return REFUSED[refusal] + _SAME
     return WHY[edit.why or Why.NOT_APPLIED]
+
+
+def refused(edit: MenuEdit) -> AskAnswerVM:
+    return said(why_text(edit), "kept" if edit.why is Why.NO_CHANGE else "no")
 
 
 # -- the draft → the form ------------------------------------------------------------------
@@ -275,94 +300,127 @@ def marks(edit: MenuEdit) -> dict[str, str]:
     return {**dict.fromkeys(edit.changed, CHANGED), **dict.fromkeys(edit.added, NEW)}
 
 
-def question(form: MenuForm, removed: Sequence[str]) -> str:
+def question(form: MenuForm, warned: Sequence[str], edit: MenuEdit) -> str:
     """Before taking steps out that customers may still have in their chat."""
     names = _names(form)
-    said = REMOVES_ONE if len(removed) == 1 else REMOVES_MANY
-    return said.format(names=_listed([names[step] for step in removed]))
+    one = len(warned) == 1
+    text = (REMOVES_ONE if one else REMOVES_MANY).format(names=_listed([names[i] for i in warned]))
+    if all(isinstance(a, RemoveStep) and a.step_id in warned for a in edit.actions):
+        return text
+    return text + (OR_NOTHING_ONE if one else OR_NOTHING_MANY)
 
 
-def _loose(step: str, lost: Pointing, form: MenuForm) -> list[AskRowVM]:
-    def row(text: str) -> AskRowVM:
-        return AskRowVM(ROW_LOOSE, _WORD[ROW_LOOSE], text, step)
+def change_of(before: MenuForm, edit: MenuEdit) -> AskChange:
+    was = _names(before)
+    return AskChange(
+        summary=edit.summary,
+        welcome=edit.welcome_changed,
+        start=(edit.draft.get("start_node") or "") if edit.start_changed else "",
+        changed=edit.changed,
+        added=edit.added,
+        removed={i: was[i] for i in edit.removed},
+        loose=tuple(edit.loose),
+        unreached=edit.unreached,
+        gaps=tuple((gap.node_id or "", gap.names) for gap in edit.gaps),
+    )
 
-    names = _names(form)
+
+def _loose(lost: Pointing, form: MenuForm, names: Mapping[str, str]) -> tuple[list[AskRowVM], int]:
+    """What still leads to a removed step, and how many things that is."""
+
+    def row(word: str, text: str) -> AskRowVM:
+        return AskRowVM(ROW_PENDING, word, text)
+
     nodes = {n.node_id.strip(): n for n in reversed(form.nodes)}
-    rows = [row(f"«{_exit(nodes[at], exit_)[0]}», en {names[at]}") for at, exit_ in lost.exits]
-    if len(rows) > _EXITS_SHOWN:
-        rows = [row(f"{len(rows)} opciones")]
-    ways = [
-        _ways(way, found, len(found) <= _EXITS_SHOWN)
-        for way in ("keywords", "ice_breakers", "commands")
-        if (found := getattr(lost, way))
-    ]
+    exits = [f"«{_exit(nodes[at], exit_)[0]}», en {names[at]}" for at, exit_ in lost.exits]
+    if len(exits) > _EXITS_SHOWN:
+        rows = [row(_LEAD, f"{len(exits)} opciones")]
+    else:
+        rows = [row(_LEADS, text) for text in exits]
     if lost.start:
-        ways.insert(0, LOST_START)
-    if ways:
-        rows.append(row(_listed(ways)))
+        rows.append(row(_CHOOSE, LOST_START))
+    count = len(exits) + lost.start + lost.fallback
+    for way in ("keywords", "ice_breakers", "commands"):
+        if found := getattr(lost, way):
+            count += len(found)
+            text = _ways(way, found, len(found) <= _EXITS_SHOWN)
+            rows.append(row(_LEADS if len(found) == 1 else _LEAD, text))
     if lost.fallback:
-        rows.append(AskRowVM(ROW_LOOSE, *_TO_CHOOSE, step))
-    return rows
+        rows.append(row(_CHOOSE, _FALLBACK))
+    return rows, count
 
 
-def rows(before: MenuForm, after: MenuForm, edit: MenuEdit) -> list[AskRowVM]:
-    """What changed, by the names the owner sees, and then what is left to do."""
-    names, was = _names(after), _names(before)
+def done(
+    change: AskChange,
+    form: MenuForm,
+    unreached: Collection[str],
+    *,
+    blocked: bool,
+    gaps: bool,
+) -> AskAnswerVM:
+    """The list, for the draft on screen: first what is left to do, one line per step, and then
+    what changed, one line per kind. A step that is gone is not listed. `blocked`: the draft has
+    errors, so it cannot be saved; `gaps`: something in `[ ]`, so it cannot be published."""
+    names, draft = _names(form), form_to_payload(form)
+    pending: list[AskRowVM] = []
+    left = 0
+    for step, found in change.gaps:
+        shown = draft["nodes"].get(step) if step else form.welcome
+        still = {name for text in _texts(shown) for name in find_gaps(text)}
+        if missing := [f"[{name}]" for name in found if name in still]:
+            place = names[step] if step else _WELCOME.capitalize()
+            pending.append(AskRowVM(ROW_PENDING, place, _listed(missing)))
+            left += len(missing)
+    for step in change.loose:
+        rows, count = _loose(pointing_at(draft, step), form, names)
+        pending += rows
+        left += count
+    if alone := [names[i] for i in change.unreached if i in names and i in unreached]:
+        pending.append(AskRowVM(ROW_PENDING, LOOSE_SHORT, _listed(alone)))
+        left += len(alone)
 
-    def row(kind: str, text: str, step: str = "", gap: str = "") -> AskRowVM:
-        return AskRowVM(kind, _WORD[kind], text, step, gap)
-
-    start = after.start_node.strip()
-    out = [
-        *([row(ROW_CHANGED, _WELCOME)] if edit.welcome_changed else []),
-        *(row(ROW_CHANGED, names[i], i) for i in edit.changed),
-        *(row(ROW_ADDED, names[i], i) for i in edit.added),
-        *(row(ROW_REMOVED, was[i], i) for i in edit.removed),
-    ]
-    if edit.start_changed and start in names:
-        out.append(row(ROW_START, NOW_STARTS.format(step=names[start][1:-1]), start))
-    for step, lost in edit.loose.items():
-        out += _loose(step, lost, after)
-    out += [row(ROW_UNREACHED, names[i], i) for i in edit.unreached]
-    for gap in edit.gaps:
-        place = _WELCOME if gap.node_id is None else names[gap.node_id]
-        out += [
-            row(ROW_GAP, f"[{name}], en {place}", gap.node_id or "", name) for name in gap.names
-        ]
-    return out
+    changed = [_WELCOME] if change.welcome else []
+    changed += [names[i] for i in change.changed if i in names]
+    kinds = (
+        (ROW_CHANGED, CHANGED, changed),
+        (ROW_ADDED, NEW, [names[i] for i in change.added if i in names]),
+        (ROW_REMOVED, _REMOVED, [name for i, name in change.removed.items() if i not in names]),
+    )
+    rows = [AskRowVM(kind, word, _listed(found)) for kind, word, found in kinds if found]
+    if change.start and change.start in names and form.start_node.strip() == change.start:
+        rows.append(AskRowVM(ROW_START, _START, NOW_STARTS.format(step=names[change.start][1:-1])))
+    text = DONE_BLOCKED if blocked else DONE_GAPS if gaps else DONE
+    return AskAnswerVM("done", text, change.summary, pending, rows, left)
 
 
-def still_pending(
-    listed: Sequence[AskRowVM], form: MenuForm, unreached: Sequence[str]
-) -> list[AskRowVM]:
-    """`listed` without what the owner has already done in `form`."""
-    if not any(r.kind in PENDING for r in listed):
-        return list(listed)
-    draft = form_to_payload(form)
+def spoken(answer: AskAnswerVM) -> str:
+    """All of it, for the reader: once, when it arrives."""
 
-    def waits(row: AskRowVM) -> bool:
-        if row.kind == ROW_UNREACHED:
-            return row.step in unreached
-        if row.kind == ROW_LOOSE:
-            return pointing_at(draft, row.step) != Pointing()
-        if row.kind == ROW_GAP:
-            shown = draft["nodes"].get(row.step) if row.step else form.welcome
-            return any(row.gap in find_gaps(text) for text in _texts(shown))
-        return True
+    def lines(rows: Sequence[AskRowVM]) -> list[str]:
+        return [f"{row.word}: {row.text}".removesuffix(".") + "." for row in rows]
 
-    return [r for r in listed if waits(r)]
+    pending = [TO_DO, *lines(answer.pending)] if answer.pending else []
+    return " ".join(filter(None, [answer.text, answer.summary, *pending, *lines(answer.rows)]))
+
+
+def left_text(left: int) -> str:
+    return LEFT_MANY.format(n=left) if left > 1 else LEFT_ONE if left else LEFT_NONE
 
 
 __all__ = [
     "NO_ANSWER",
     "AskAnswerVM",
+    "AskChange",
     "AskRowVM",
     "asked_form",
+    "change_of",
+    "done",
+    "left_text",
     "marks",
     "question",
+    "refused",
     "refused_words",
-    "rows",
     "said",
-    "still_pending",
+    "spoken",
     "why_text",
 ]

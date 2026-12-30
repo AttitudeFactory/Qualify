@@ -39,8 +39,7 @@ from .test_whatsapp_menu_map import (  # noqa: F401 — fixtures
     store,
 )
 from .whatsapp_menu_edit_vm import REFUSED
-from .whatsapp_menu_map_state import ORIGIN_LIST
-from .whatsapp_menu_route import LOOSE_PUBLISHED
+from .whatsapp_menu_map_state import ORIGIN_GUIDED, ORIGIN_LIST
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import MenuForm, form_to_payload
 
@@ -126,6 +125,19 @@ def _reply(state: WhatsAppMenuState, yes: Any, turn: int | None = None) -> Any:
     return asyncio.run(WhatsAppMenuState.answer_ask.fn(state, turn, yes))
 
 
+def _pending(state: WhatsAppMenuState) -> list[tuple[str, str]]:
+    return [(r.word, r.text) for r in state.ask_answer.pending]
+
+
+def _rows(state: WhatsAppMenuState) -> list[tuple[str, str]]:
+    return [(r.word, r.text) for r in state.ask_answer.rows]
+
+
+def _write(state: WhatsAppMenuState, step: str, text: str) -> None:
+    state.selected_node = state._step_index(step)
+    state.set_node_field("body", text)
+
+
 def _marks(state: WhatsAppMenuState) -> dict[str, str]:
     return {k: text["mark"] for k, text in _seen(state).items() if text.get("mark")}
 
@@ -171,7 +183,9 @@ def test_the_form_holds_exactly_the_draft_and_the_rest_is_untouched(actions: Any
     touched = {*edit.changed, *edit.removed}
     assert all(id(n) in kept for n in form.nodes if n.node_id not in touched)
     assert after.keywords is form.keywords
-    assert all(r.word and r.text for r in vm.rows(form, after, edit))
+    listed = vm.done(vm.change_of(form, edit), after, edit.unreached, blocked=False, gaps=False)
+    assert listed.rows and all(r.word and r.text for r in (*listed.pending, *listed.rows))
+    assert (listed.left > 0) == bool(listed.pending)
 
 
 def test_what_is_typed_and_not_valid_stays_as_it_was() -> None:
@@ -215,12 +229,16 @@ def test_the_change_is_one_change_of_undo_with_its_marks_and_list(
     new = state.nodes[-1].node_id
     assert _marks(state) == {"info": vm.CHANGED, new: vm.NEW}
     answer = state.ask_answer
-    assert (answer.state, answer.text, answer.summary) == ("done", vm.DONE, "Cambié el menú.")
-    assert [(r.word, r.text) for r in answer.rows] == [
+    assert (answer.state, answer.text, answer.summary) == ("done", vm.DONE_GAPS, "Cambié el menú.")
+    assert _pending(state) == [("«Domicilios»", "[precio]")] and answer.left == 1
+    assert _rows(state) == [
         (vm.CHANGED, "«Horario y ubicación»"),
         (vm.NEW, "«Domicilios»"),
-        ("Falta un dato", "[precio], en «Domicilios»"),
     ]
+    assert state.ask_spoken == (
+        f"{vm.DONE_GAPS} Cambié el menú. Te falta completar: «Domicilios»: [precio]."
+        " Cambiado: «Horario y ubicación». Nuevo: «Domicilios»."
+    )
     assert state.dirty and state.can_undo_ask and state.ask_text == "" and not state.ask_busy
     assert len(state._undo_stack) == 1 and state._ai_source == SOURCE
     assert state.map_selected == new
@@ -273,13 +291,67 @@ def test_a_change_by_hand_keeps_the_list_and_takes_off_what_is_done(
 ) -> None:
     state = open_map
     _ask(state)
-    state.selected_node = len(state.nodes) - 1
-    state.set_node_field("body", "Vale $5.000.")
-    assert "Falta un dato" not in [r.word for r in state.ask_answer.rows]
-    assert vm.NEW in [r.word for r in state.ask_answer.rows]
+    listed = state.ask_answer
+    _write(state, state.nodes[-1].node_id, "Vale $5.000.")
+    assert _pending(state) == [] and _rows(state) == [(r.word, r.text) for r in listed.rows]
+    assert state.ask_answer.text == vm.DONE and state.ask_spoken == vm.LEFT_NONE
     assert not state.can_undo_ask and _marks(state)
     state.undo_change()
-    assert state.can_undo_ask
+    assert state.can_undo_ask and state.ask_answer == listed, "undone, it is left to do again"
+    assert state.ask_spoken == "", "the notice of «Deshacer» tells it"
+
+
+def test_the_reader_hears_the_list_once_and_then_only_what_is_left(
+    open_map: WhatsAppMenuState, ai: Ai
+) -> None:
+    state = open_map
+    add = _do("add_step", step="n", kind="text", name="Zonas", text="[zonas], [precio] y [hora].")
+    ai.answer = _answer(add, _do("connect", step="info", exit="ubicacion", to="n"))
+    _ask(state)
+    assert _pending(state) == [("«Zonas»", "[zonas], [precio] y [hora]")]
+    whole = state.ask_spoken
+    new = state.nodes[-1].node_id
+    state.set_welcome("Nada de lo que falta")
+    assert state.ask_spoken == whole, "it does not change, so it is not said again"
+    _write(state, new, "Centro, [precio] y [hora].")
+    assert state.ask_spoken == "Quedan 2 cosas por completar."
+    _write(state, new, "Centro, $1 y [hora].")
+    assert state.ask_spoken == "Queda 1 cosa por completar."
+    _write(state, new, "Centro, $1 y siempre.")
+    assert state.ask_spoken == "Ya no falta nada por completar."
+
+
+def test_each_loose_exit_goes_by_itself(open_map: WhatsAppMenuState, ai: Ai) -> None:
+    state = open_map
+    ai.answer = _answer(
+        _do("connect", step="info", exit="volver", to="ubicacion"),
+        *DROP,
+    )
+    _ask(state)
+    one, two, *ways = _pending(state)
+    assert one == ("Falta elegir a dónde lleva", "«Ubicación», en «Horario y ubicación»")
+    assert state.ask_answer.text == vm.DONE_BLOCKED and state.error_count
+    state.map_connect("info", "ubicacion", "horario")
+    assert _pending(state) == [two, *ways] and state.ask_answer.left == 1 + len(ways)
+    assert state.map_said["left"] == f"Quedan {1 + len(ways)} cosas por completar."
+    assert state.ask_spoken == "", "the message of the map tells both, once"
+    state.map_connect("info", "volver", "inicio")
+    assert _pending(state) == ways
+    state.undo_change()
+    assert _pending(state) == [two, *ways]
+
+
+def test_a_step_taken_out_by_hand_leaves_the_list(open_map: WhatsAppMenuState) -> None:
+    state = open_map
+    _ask(state)
+    new = state.nodes[-1].node_id
+    asyncio.run(WhatsAppMenuState.map_remove.fn(state, new))
+    assert vm.NEW not in dict(_rows(state)) and "«Domicilios»" not in dict(_pending(state))
+    asyncio.run(WhatsAppMenuState.map_remove.fn(state, "info"))
+    assert _rows(state) == []
+    state.undo_change()
+    state.undo_change()
+    assert _rows(state) == [(vm.CHANGED, "«Horario y ubicación»"), (vm.NEW, "«Domicilios»")]
 
 
 def _save(state: WhatsAppMenuState) -> None:
@@ -320,6 +392,43 @@ def test_the_version_says_who_wrote_it_and_nothing_when_it_was_undone(
     assert _stored(store, state) == [None, SOURCE, None]
 
 
+def test_a_version_opened_again_keeps_its_author(
+    open_map: WhatsAppMenuState, store: MemoryMenuRepository, ai: Ai
+) -> None:
+    state = open_map
+    state.seen_version = 0
+    state.set_welcome("A mano")
+    _save(state)
+    ai.answer = _answer(*TEXT)
+    _ask(state)
+    _save(state)
+    by_hand, by_ai = (v.version_id for v in reversed(state.versions))
+    state._open_version(by_hand)
+    assert state._ai_source is None
+    state._open_version(by_ai)
+    assert state._ai_source == SOURCE and not state.dirty
+    state.set_welcome("Otra bienvenida")
+    _save(state)
+    assert _stored(store, state) == [None, SOURCE, SOURCE]
+    state._open_version(by_hand)
+    state.set_welcome("Una más")
+    _save(state)
+    assert _stored(store, state)[-1] is None
+    # Another load of the page, and then the editor without a menu.
+    detail = provider.menu_detail(
+        UUID(state._scope["tenant_id"]),
+        state._scope_value(),
+        UUID(state.menu.menu_id),
+        repo=store,
+    )
+    state._show_detail(replace(detail, latest=None, versions=[]), load_form=True)
+    assert state._ai_source is None
+    state._show_detail(detail, load_form=True)
+    state._open_version(by_ai)
+    state._clear_open_menu()
+    assert state._ai_source is None and state._version_ai == {}
+
+
 # -- nothing changes -----------------------------------------------------------------------
 
 
@@ -341,6 +450,7 @@ def test_what_cannot_be_done_is_said_and_nothing_else(
     before = state._form()
     _ask(state)
     assert state.ask_answer == vm.said(said) and state.ask_text == WORDS
+    assert state.ask_spoken == said
     assert state._form() == before and not state.dirty and not state._undo_stack
     assert not state.ask_busy and state._ai_source is None and "secreto" not in caplog.text
 
@@ -438,6 +548,80 @@ def test_a_draft_that_changed_is_not_written_over(
     assert state.ask_text == WORDS and state._ai_source is None
 
 
+WAYS_OUT: dict[str, Callable[[WhatsAppMenuState], object]] = {
+    "list": lambda s: s.show_steps_as("list", True),
+    "back": lambda s: s.leave_map(False),
+    "publish": lambda s: s.publish_from_map(),
+    "entry": lambda s: s.map_entry(next(k for k in s.map_texts if k.startswith("entry:"))),
+    "page": lambda s: s._leave_page(),
+}
+
+
+@pytest.mark.parametrize("how", WAYS_OUT)
+@pytest.mark.parametrize("phone", [False, True])
+def test_leaving_the_map_drops_the_request(
+    open_map: WhatsAppMenuState, ai: Ai, how: str, phone: bool
+) -> None:
+    state = open_map
+    if how == "entry" and not phone:
+        return  # the card is under the map, which stays
+    state.leave_map(True)
+    state.open_map(ORIGIN_GUIDED if how == "back" else ORIGIN_LIST, phone)
+    before = state._form()
+
+    def out_and_back() -> None:
+        WAYS_OUT[how](state)
+        assert not state.map_shown and not state.ask_busy
+        state.open_map(ORIGIN_LIST, phone)
+
+    ai.meanwhile = out_and_back
+    _ask(state)
+    assert state._form() == before and not state._undo_stack
+    assert state.ask_answer == vm.said(vm.LEFT) and state.ask_text == WORDS
+
+
+@pytest.mark.parametrize("phone", [False, True])
+def test_the_editor_of_a_step_does_not_leave_the_map(
+    open_map: WhatsAppMenuState, ai: Ai, phone: bool
+) -> None:
+    state = open_map
+    state.leave_map(True)
+    state.open_map(ORIGIN_LIST, phone)
+
+    def look() -> None:
+        state.map_edit("horario")
+        assert state.ask_busy
+        state.map_close_step()
+
+    ai.meanwhile = look
+    _ask(state)
+    assert state.ask_answer.state == "done"
+
+
+def test_leaving_the_map_drops_the_question(
+    open_map: WhatsAppMenuState, store: MemoryMenuRepository, ai: Ai
+) -> None:
+    state, ai.answer = open_map, _answer(*DROP)
+    _publish(store, state)
+    _ask(state)
+    turn = state.ask_answer.turn
+    state.leave_map(True)
+    state.show_steps_as("map", False)
+    assert state.ask_answer == vm.said(vm.LEFT)
+    _reply(state, True, turn)
+    assert "ubicacion" in [n.node_id for n in state.nodes]
+
+
+def test_the_list_stays_when_the_map_is_left_with_nothing_asked(
+    open_map: WhatsAppMenuState,
+) -> None:
+    _ask(open_map)
+    listed = open_map.ask_answer
+    open_map.leave_map(True)
+    open_map.show_steps_as("map", False)
+    assert open_map.ask_answer == listed
+
+
 def test_another_number_forgets_what_was_written(open_map: WhatsAppMenuState) -> None:
     _ask(open_map)
     open_map.set_ask_text("algo")
@@ -450,7 +634,7 @@ def test_cancelling_drops_the_answer(open_map: WhatsAppMenuState, ai: Ai) -> Non
     state = open_map
     before, ai.meanwhile = state._form(), lambda: state.cancel_ask()
     _ask(state)
-    assert state._form() == before and state.ask_answer == vm.said(vm.CANCELLED)
+    assert state._form() == before and state.ask_answer == vm.said(vm.CANCELLED, "kept")
     assert state.ask_text == WORDS and not state.ask_busy
     ai.meanwhile = lambda: None
     _ask(state)
@@ -471,15 +655,39 @@ def test_a_published_step_asks_first_and_no_applies_nothing(
     _ask(state)
     answer = state.ask_answer
     assert answer.state == "ask" and "«Ubicación»" in answer.text
-    assert answer.text.endswith(LOOSE_PUBLISHED)
+    assert answer.text == (
+        "¿Quitamos «Ubicación»? Los botones de ese paso en mensajes viejos dejarán de funcionar."
+    )
     assert state._form() == before and not state.dirty
     _reply(state, True, answer.turn + 1)  # of another question
     assert state._form() == before and state.ask_answer == answer
     _reply(state, "yes")
-    assert state._form() == before and state.ask_answer == vm.said(vm.KEPT)
+    assert state._form() == before and state.ask_answer == vm.said(vm.KEPT, "kept")
     assert state.ask_text == WORDS
     _reply(state, True, answer.turn)
     assert state._form() == before
+
+
+def test_the_question_names_what_goes_and_what_a_no_leaves_out() -> None:
+    form = _demo_form()
+
+    def asks(*actions: dict[str, str], warned: tuple[str, ...]) -> str:
+        edit = _edited("x", form_to_payload(form), _answer(*actions))
+        assert edit.ok, edit.why
+        return vm.question(form, warned, edit)
+
+    both = (*DROP, _do("remove_step", step="horario"))
+    old = " en mensajes viejos dejarán de funcionar."
+    assert asks(*both, warned=("horario", "ubicacion")) == (
+        "¿Quitamos «Horario» y «Ubicación»? Los botones de esos pasos" + old
+    )
+    more = asks(*both, _do("set_welcome", text="Hola."), warned=("horario", "ubicacion"))
+    assert more.endswith(old + " Si no los quitas, no hacemos ningún cambio.")
+    assert asks(*DROP, *TEXT, warned=("ubicacion",)) == (
+        "¿Quitamos «Ubicación»? Los botones de ese paso"
+        + old
+        + " Si no lo quitas, no hacemos ningún cambio."
+    )
 
 
 def test_a_yes_applies_it_once(
@@ -493,9 +701,13 @@ def test_a_yes_applies_it_once(
     turn = state.ask_answer.turn
     _reply(state, True)
     assert "ubicacion" not in [n.node_id for n in state.nodes]
-    words = [(r.word, r.text) for r in state.ask_answer.rows]
-    assert ("Quitado", "«Ubicación»") in words
-    assert ("Sin destino", "«Ubicación», en «Horario y ubicación»") in words
+    assert _rows(state) == [("Quitado", "«Ubicación»")]
+    assert _pending(state) == [
+        ("Falta elegir a dónde lleva", "«Ubicación», en «Horario y ubicación»"),
+        ("Falta elegir a dónde lleva", "la palabra clave «ubicacion»"),
+        ("Falta elegir a dónde lleva", "la pregunta inicial «Ubicación»"),
+        ("Falta elegir a dónde lleva", "el comando «/ubicacion»"),
+    ]
     state.undo_change()
     _reply(state, True, turn)
     assert "ubicacion" in [n.node_id for n in state.nodes]

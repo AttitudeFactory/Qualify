@@ -41,6 +41,7 @@ ASK_CARD_ID: Final = "whatsapp-menu-ask-card"
 ASK_CANCEL_ID: Final = "whatsapp-menu-ask-cancel"
 ASK_UNDO_ID: Final = "whatsapp-menu-ask-undo"
 ASK_NO_ID: Final = "whatsapp-menu-ask-no"
+ASK_ANSWER_ID: Final = "whatsapp-menu-ask-answer"
 #: Seconds before it says that it is taking longer.
 SLOW_AFTER = 45.0
 #: What stays in the field over the limit, so that nobody loses the end of a long text.
@@ -56,20 +57,41 @@ def _focus_if_lost(element_id: str) -> rx.event.EventSpec:
     )
 
 
+def _in_view(element_id: str, *, focus: bool = True, block: str = "nearest") -> rx.event.EventSpec:
+    """On a phone, where the card starts at the foot of the window: what matters now comes into
+    view. Beside the map on a computer nothing moves."""
+    take = (
+        "const at=document.activeElement;if(!at||at===document.body)el.focus({preventScroll:true});"
+    )
+    return _after_paint(
+        f"const el=document.getElementById('{element_id}');if(!el)return;"
+        + (take if focus else "")
+        + "if(!window.matchMedia('(min-width: 80em)').matches)"
+        + f"el.scrollIntoView({{block:'{block}'}});"
+    )
+
+
 class MenuMapAsking(rx.State, mixin=True):
     map_ai_on: bool = False  # whether the screen offers it
     ask_text: str = ""  # it stays until its change is on the draft, whatever fails
     ask_busy: bool = False
     ask_slow: bool = False
     ask_answer: vm.AskAnswerVM = vm.NO_ANSWER
+    ask_spoken: str = ""  # for the reader: each answer once and whole, then only what is left
     #: Of the call under way: with another one, its answer is dropped.
     _ask_epoch: int = mark_field()
     #: The change that waits for a yes: {"turn", "edit", "seen", "store"}.
     _ask_pending: dict[str, Any] = {}
     #: Step id → «Nuevo» or «Cambiado», on the map.
     _ai_marks: dict[str, str] = {}
-    #: Who wrote the last AI change that the draft on screen still holds.
+    #: Who wrote the last AI change that the draft on screen still holds, or the version it was
+    #: opened from. Rewriting by hand all that the AI wrote does not clear it: accepted.
     _ai_source: AiSource | None = None
+    #: Version id → who wrote it, of the open menu's versions. Goes with `_payloads`.
+    _version_ai: dict[str, AiSource] = {}
+    #: What the change listed did: the list is made from it for each draft.
+    _ask_done: vm.AskChange | None = None
+    _ask_left_new: bool = False  # the last edit changed how much of it is left
     #: Serial in `_undo_stack` → (`_ai_source` before it, how many actions, what was asked).
     _ai_changes: dict[int, tuple[AiSource | None, int, str]] = {}
 
@@ -95,6 +117,34 @@ class MenuMapAsking(rx.State, mixin=True):
         """What the owner has on screen: another one is not the menu that was sent."""
         return self._editor_mark, pack(self._form())
 
+    def _answer(self, answer: vm.AskAnswerVM) -> None:
+        self.ask_answer = answer
+        self.ask_spoken = vm.spoken(answer)
+        if answer.state != "done":
+            self._ask_done = None
+
+    def _listed_now(self, change: vm.AskChange) -> vm.AskAnswerVM:
+        unreached = {
+            n.node_id.strip() for n, at in zip(self.nodes, self.step_lines) if at.is_unused
+        }
+        blocked, gaps = self.error_count > 0, self.gap_count > 0
+        return vm.done(change, self._form(), unreached, blocked=blocked, gaps=gaps)
+
+    def _take_left(self) -> str:
+        """What is left to do, when this change is the one that changed it, for whoever tells the
+        change: it is heard once."""
+        left = self.ask_spoken if self._ask_done and self._ask_left_new else ""
+        if left:
+            self.ask_spoken, self._ask_left_new = "", False
+        return left
+
+    def _leave_ask(self) -> None:
+        """Called when the map closes, whatever the way: what was asked for by the map is not done
+        behind it. The editor of a step on a phone is over the map, which stays open."""
+        if self.ask_busy or self._ask_pending:
+            self._stop_ask()
+            self._answer(vm.said(vm.LEFT))
+
     def _stop_ask(self) -> None:
         self._ask_epoch = fresh_mark()
         self.ask_busy = self.ask_slow = False
@@ -103,13 +153,14 @@ class MenuMapAsking(rx.State, mixin=True):
     def _forget_ask(self) -> None:
         """Another number or business: nothing of this one stays."""
         self._ask_menu_replaced()
-        self.ask_text, self.ask_answer = "", vm.NO_ANSWER
+        self.ask_text = ""
+        self._answer(vm.NO_ANSWER)
 
     def _ask_menu_replaced(self) -> None:
         """Another menu or version is coming to the editor. What was written stays."""
         waiting = self.ask_busy or bool(self._ask_pending)
         self._stop_ask()
-        self.ask_answer = vm.said(vm.STALE) if waiting else vm.NO_ANSWER
+        self._answer(vm.said(vm.STALE) if waiting else vm.NO_ANSWER)
         self._ai_marks, self._ai_changes, self._ai_source = {}, {}, None
 
     def _ask_draft_edited(self) -> None:
@@ -117,14 +168,14 @@ class MenuMapAsking(rx.State, mixin=True):
         nothing to answer, and what was left to do may be done."""
         if self._ask_pending:
             self._ask_pending = {}
-            self.ask_answer = vm.said(vm.STALE)
-        elif self.ask_answer.rows:
-            unreached = [
-                n.node_id.strip() for n, at in zip(self.nodes, self.step_lines) if at.is_unused
-            ]
-            rows = vm.still_pending(self.ask_answer.rows, self._form(), unreached)
-            if rows != self.ask_answer.rows:
-                self.ask_answer = replace(self.ask_answer, rows=rows)
+            self._answer(vm.said(vm.STALE))
+        elif self._ask_done:
+            before, now = self.ask_answer, self._listed_now(self._ask_done)
+            if now != before:
+                self.ask_answer = now
+            self._ask_left_new = now.left != before.left
+            if self._ask_left_new:
+                self.ask_spoken = vm.left_text(now.left)
 
     def _ask_change_undone(self, serial: int) -> None:
         """Called by `undo_change`, whichever its button, before the draft goes back."""
@@ -133,25 +184,25 @@ class MenuMapAsking(rx.State, mixin=True):
         self._ai_source, actions, words = self._ai_changes[serial]
         self._ai_changes = {k: v for k, v in self._ai_changes.items() if k != serial}
         self._ai_marks = {}
-        self.ask_answer = vm.NO_ANSWER
+        self._answer(vm.NO_ANSWER)
         self.ask_text = self.ask_text or words  # to say it better
         log_map_ai_edit(self._scope.get("tenant_id", ""), actions=actions, undone=True)
 
     def _ask_change_saved(self) -> None:
         """The version has it: it is no longer news. A later save still says who wrote it."""
         if self.ask_answer.state == "done":
-            self.ask_answer = vm.NO_ANSWER
+            self._answer(vm.NO_ANSWER)
         if self._ai_marks:
             self._ai_marks = {}
             self._refresh_map(self._route(self._form()))
 
-    def _apply_ask(self, edit: MenuEdit) -> rx.event.EventSpec:
+    def _apply_ask(self, edit: MenuEdit) -> Any:
         """The change on the draft, as one change of «Deshacer»; or nothing of it."""
         form = self._form()
         changed = vm.asked_form(form, edit)
         if changed is None:
             logger.error("whatsapp menu ask: the form does not hold the draft")
-            self.ask_answer = vm.said(vm.FAILED)
+            self._answer(vm.said(vm.FAILED))
             return _focus_if_lost(ASK_FIELD_ID)
         # One new step goes beside the one that leads to it; several, or on a phone, whose map
         # nobody ordered, in the automatic order.
@@ -162,6 +213,7 @@ class MenuMapAsking(rx.State, mixin=True):
         words, before = self.ask_text.strip(), self._ai_source
         in_panel = self.nodes[self.selected_node].node_id.strip() if self.has_selected else ""
         self._ai_marks, self._ai_source = vm.marks(edit), edit.source
+        self._ask_done = None  # the list of the change before
         self._apply(changed, group=f"ask:{self._undo_serial + 1}")
         kept = {serial for serial, _form in self._undo_stack}
         self._ai_changes = {
@@ -174,11 +226,10 @@ class MenuMapAsking(rx.State, mixin=True):
         if show and not self.map_editing:
             self.map_selected = show
         self.ask_text = ""
-        self.ask_answer = vm.AskAnswerVM(
-            "done", vm.DONE, edit.summary, vm.rows(form, self._form(), edit)
-        )
+        self._ask_done = vm.change_of(form, edit)
+        self._answer(self._listed_now(self._ask_done))
         log_map_ai_edit(self._scope.get("tenant_id", ""), actions=len(edit.actions), undone=False)
-        return _focus_if_lost(ASK_UNDO_ID)
+        return [_focus_if_lost(ASK_UNDO_ID), _in_view(ASK_ANSWER_ID, focus=False, block="start")]
 
     # -- events -------------------------------------------------------------------------
 
@@ -202,22 +253,26 @@ class MenuMapAsking(rx.State, mixin=True):
                 form, seen = self._form(), self._ask_seen()
                 taken = self._ids_used()
                 self.ask_busy, self.ask_slow = True, False
-                self.ask_answer = vm.NO_ANSWER
+                self._answer(vm.NO_ANSWER)
+                self.ask_spoken = vm.WORKING
                 epoch = self._ask_epoch = fresh_mark()
             else:
-                self.ask_answer = vm.said(refused)
+                self._answer(vm.said(refused))
         if refused or store is None:
             yield _focus_if_lost(ASK_FIELD_ID)
             return
-        yield _focus_if_lost(ASK_CANCEL_ID)
+        yield _in_view(ASK_CANCEL_ID)
         task = asyncio.ensure_future(
             asyncio.to_thread(ask_menu_change, *store, words, form_to_payload(form), taken=taken)
         )
         done, _pending = await asyncio.wait({task}, timeout=SLOW_AFTER)
         if not done:
             async with self:
-                if epoch == self._ask_epoch:
-                    self.ask_slow = True
+                slow = epoch == self._ask_epoch
+                if slow:
+                    self.ask_slow, self.ask_spoken = True, vm.WORKING_SLOW
+            if slow:  # two more lines push the button down
+                yield _in_view(ASK_CANCEL_ID, focus=False)
         edit: MenuEdit | None = None
         published: frozenset[str] = frozenset()
         failed = ""
@@ -235,24 +290,24 @@ class MenuMapAsking(rx.State, mixin=True):
             if epoch != self._ask_epoch:
                 return  # cancelled, or another menu, version or number is on screen
             self._stop_ask()
-            focus = _focus_if_lost(ASK_FIELD_ID)
+            focus: Any = _focus_if_lost(ASK_FIELD_ID)
             here = await self._map_store() == store and await self._connection_id() == connection
             if edit is None:
-                self.ask_answer = vm.said(failed)
+                self._answer(vm.said(failed))
             elif not self._takes_ask():
-                self.ask_answer = vm.said(vm.LEFT)
+                self._answer(vm.said(vm.LEFT))
             elif not here or self._ask_seen() != seen:
-                self.ask_answer = vm.said(vm.STALE)
+                self._answer(vm.said(vm.STALE))
             elif not edit.ok:
-                self.ask_answer = vm.said(vm.why_text(edit))
+                self._answer(vm.refused(edit))
             elif warned := [
                 i for i in edit.removed if i in published or i in self.published_step_ids
             ]:
                 turn = fresh_mark()
                 self._ask_pending = {"turn": turn, "edit": edit, "seen": seen, "store": store}
-                text = vm.question(self._form(), warned)
-                self.ask_answer = replace(vm.said(text, "ask"), turn=turn)
-                focus = _focus_if_lost(ASK_NO_ID)
+                text = vm.question(self._form(), warned, edit)
+                self._answer(replace(vm.said(text, "ask"), turn=turn))
+                focus = _in_view(ASK_NO_ID)
             else:
                 focus = self._apply_ask(edit)
         yield focus
@@ -263,11 +318,11 @@ class MenuMapAsking(rx.State, mixin=True):
         if not self.ask_busy:
             return None
         self._stop_ask()
-        self.ask_answer = vm.said(vm.CANCELLED)
+        self._answer(vm.said(vm.CANCELLED, "kept"))
         return _focus_if_lost(ASK_FIELD_ID)
 
     @rx.event
-    async def answer_ask(self, turn: int, yes: bool) -> rx.event.EventSpec | None:
+    async def answer_ask(self, turn: int, yes: bool) -> Any:
         """«Quitar» or «No quitar». A yes counts once, for the question on screen and over the
         same menu; the change it accepts never left the server."""
         pending = self._ask_pending
@@ -276,11 +331,11 @@ class MenuMapAsking(rx.State, mixin=True):
         edit, seen, store = pending["edit"], pending["seen"], pending["store"]
         self._ask_pending = {}
         if yes is not True:
-            self.ask_answer = vm.said(vm.KEPT)
+            self._answer(vm.said(vm.KEPT, "kept"))
         elif not self._takes_ask():
-            self.ask_answer = vm.said(vm.LEFT)
+            self._answer(vm.said(vm.LEFT))
         elif await self._map_store() != store or self._ask_seen() != seen:
-            self.ask_answer = vm.said(vm.STALE)
+            self._answer(vm.said(vm.STALE))
         else:
             return self._apply_ask(edit)
         return _focus_if_lost(ASK_FIELD_ID)
@@ -291,7 +346,7 @@ class MenuMapAsking(rx.State, mixin=True):
         if not self.can_undo_ask:
             return None
         self.undo_change(self._undo_stack[-1][0])
-        self.ask_answer = vm.said(vm.UNDONE, "undone")
+        self._answer(vm.said(vm.UNDONE, "undone"))
         return _focus_if_lost(ASK_FIELD_ID)
 
 
@@ -302,6 +357,7 @@ def _leads(node: Any) -> set[str]:
 
 
 __all__ = [
+    "ASK_ANSWER_ID",
     "ASK_CANCEL_ID",
     "ASK_CARD_ID",
     "ASK_FIELD_ID",

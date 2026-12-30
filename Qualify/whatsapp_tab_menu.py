@@ -52,6 +52,7 @@ from .catalog_group_vm import NAME_HELP as CATEGORY_NAME_HELP
 from .catalog_group_vm import NAME_LABEL as CATEGORY_NAME_LABEL
 from .catalog_group_vm import NAME_PLACEHOLDER as CATEGORY_NAME_PLACEHOLDER
 from .close_guard import MENU_GUARD, close_guard
+from .menu_map_vm import GO_PUBLISH
 from .ui import (
     DragCard,
     asset_script,
@@ -86,7 +87,6 @@ from .whatsapp_menu_map_state import (
     TOOLBAR_ELEMENT_ID,
 )
 from .whatsapp_menu_map_ui import (
-    GO_PUBLISH,
     MAP_TITLE,
     MAP_VIEW_CLASS,
     UNDER_LG_NOW,
@@ -2154,6 +2154,12 @@ def _steps_card() -> rx.Component:
                     _undo_button(),
                     _add_step_menu(),
                     display=rx.breakpoints(initial=rx.cond(whole, "none", "flex"), lg="flex"),
+                ),
+                # With «¿Qué quieres cambiar?» a phone changes the menu from its map too.
+                rx.cond(
+                    whole & S.map_ai_on,
+                    rx.box(_undo_button(), display=rx.breakpoints(initial="block", lg="none")),
+                    rx.fragment(),
                 ),
                 heading_id=STEPS_CARD_ID,
                 wrap="wrap",

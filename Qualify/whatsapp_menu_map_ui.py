@@ -9,6 +9,7 @@ from __future__ import annotations
 import reflex as rx
 
 from .menu_map import MenuMap
+from .menu_map_vm import GO_PUBLISH
 from .ui import back_link, callout, card
 from .ui import tokens as T
 from .whatsapp_menu_ask_ui import ask_card
@@ -30,7 +31,6 @@ MAP_HELP = (
 )
 ONE_STEP = "Agrega otro paso para ver el recorrido."
 OPEN_AS_MAP = "Ver mi menú como mapa"
-GO_PUBLISH = "Listo, ir a publicar"
 TO_LIST = "Ir a la lista"
 BACK_TO_MAP = "Mapa"
 
@@ -140,7 +140,8 @@ def menu_map() -> rx.Component:
                     ],
                     callout(S.map_line[0], "info", live=False),
                 ),
-                role="status",
+                # One voice at a time: with an answer of «¿Qué quieres cambiar?», that one tells it.
+                role=rx.cond(S.ask_busy | (S.ask_answer.state != ""), "none", "status"),
                 flex="1 1 18rem",
                 min_width="0",
             ),

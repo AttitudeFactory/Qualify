@@ -82,6 +82,8 @@ MORE_OPTIONS: Final = "y {n} más"
 LOOSE_SHORT: Final = "Nadie llega aquí"
 NOTICE_ERROR: Final = "Revisar"
 NOTICE_PENDING: Final = "Falta completar"
+#: The way out of the map, also named by the answer of «¿Qué quieres cambiar?».
+GO_PUBLISH: Final = "Listo, ir a publicar"
 
 #: The fixed line above the map: the first that holds (`live_line`).
 LINE_OLDER_LIVE: Final = (

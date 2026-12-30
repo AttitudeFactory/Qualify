@@ -8,6 +8,7 @@ from . import whatsapp_menu_ask_vm as vm
 from .ui import card, loading_spinner
 from .ui import tokens as T
 from .whatsapp_menu_ask_state import (
+    ASK_ANSWER_ID,
     ASK_CANCEL_ID,
     ASK_CARD_ID,
     ASK_FIELD_ID,
@@ -18,8 +19,6 @@ from .whatsapp_menu_state import WhatsAppMenuState as S
 
 _HELP_ID = "whatsapp-menu-ask-help"
 _QUIET = {"variant": "soft", **T.tone_scheme("neutral")}
-#: What came of it scrolls by itself: a long list does not push the step out of sight.
-_LIST_MAX_HEIGHT = "11rem"
 
 _ROW_ICONS = {
     vm.ROW_CHANGED: "pencil",
@@ -27,6 +26,7 @@ _ROW_ICONS = {
     vm.ROW_REMOVED: "trash-2",
     vm.ROW_START: "flag",
 }
+_WARN = {"color": T.tone_color("warn", 11)}
 
 
 def _button(text: str, on_click: object, **props: object) -> rx.Component:
@@ -39,7 +39,7 @@ def _row(row: rx.Var) -> rx.Component:
             rx.match(
                 row.kind,
                 *[(kind, rx.icon(icon, size=T.ICON_SM)) for kind, icon in _ROW_ICONS.items()],
-                rx.icon("triangle-alert", size=T.ICON_SM),
+                rx.icon("triangle-alert", size=T.ICON_SM, **_WARN),
             ),
             aria_hidden="true",
             flex="none",
@@ -57,8 +57,20 @@ def _row(row: rx.Var) -> rx.Component:
     )
 
 
+def _rows(rows: rx.Var) -> rx.Component:
+    return rx.el.ul(
+        rx.foreach(rows, _row),
+        role="list",
+        display="grid",
+        gap="0.25rem",
+        list_style="none",
+        padding="0",
+        margin="0",
+    )
+
+
 def _answer() -> rx.Component:
-    """Said once, whole: the buttons stay out of it."""
+    """What came of it: what is left to do first. Not a live region: `ask_spoken` is."""
     answer = S.ask_answer
     return rx.box(
         rx.cond(
@@ -72,32 +84,44 @@ def _answer() -> rx.Component:
             rx.cond(
                 answer.state != "",
                 rx.vstack(
-                    rx.text(answer.text, size="2", weight="medium"),
-                    rx.cond(answer.summary != "", rx.text(answer.summary, size="2"), None),
+                    rx.flex(
+                        rx.match(
+                            answer.state,
+                            ("no", rx.icon("triangle-alert", size=T.ICON_SM, flex="none", **_WARN)),
+                            (
+                                "done",
+                                rx.icon(
+                                    "circle-check",
+                                    size=T.ICON_SM,
+                                    flex="none",
+                                    color=T.tone_color("ok", 11),
+                                ),
+                            ),
+                            rx.fragment(),
+                        ),
+                        rx.text(answer.text, size="2", weight="medium"),
+                        gap="0.5rem",
+                    ),
                     rx.cond(
-                        answer.rows.length() > 0,
-                        rx.el.ul(
-                            rx.foreach(answer.rows, _row),
-                            role="list",
-                            display="grid",
-                            gap="0.25rem",
-                            list_style="none",
-                            padding="0",
-                            margin="0",
+                        answer.pending.length() > 0,
+                        rx.box(
+                            rx.text(vm.TO_DO, size="2", weight="medium"),
+                            _rows(answer.pending),
+                            width="100%",
                         ),
                         None,
                     ),
+                    rx.cond(answer.summary != "", rx.text(answer.summary, size="2"), None),
+                    rx.cond(answer.rows.length() > 0, _rows(answer.rows), None),
                     spacing="2",
                     width="100%",
                 ),
                 None,
             ),
         ),
-        role="status",
-        aria_atomic="true",
+        id=ASK_ANSWER_ID,
+        scroll_margin_top="0.5rem",
         width="100%",
-        max_height=rx.breakpoints(initial="none", lg=_LIST_MAX_HEIGHT),
-        overflow_y="auto",
     )
 
 
@@ -124,6 +148,7 @@ def ask_card() -> rx.Component:
                 aria_describedby=_HELP_ID,
             ),
             _answer(),
+            rx.text(S.ask_spoken, class_name="q-order-live q-ask-spoken", role="status"),
             rx.flex(
                 rx.cond(
                     S.ask_busy,

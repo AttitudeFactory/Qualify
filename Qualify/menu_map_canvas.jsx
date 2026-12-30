@@ -216,7 +216,7 @@ const Step = memo(
               {text.title}
             </div>
             <div className="qm-kind">
-              {text.mark && !moving && !hint && <Mark word={text.mark} />}
+              {text.mark && !moving && !hint && (!editing || text.loose) && <Mark word={text.mark} />}
               {moving ? (
                 <span className={moving === NO_ROOM ? "qm-loose" : "qm-editing"}>
                   {moving === NO_ROOM ? <TriangleAlert /> : <Move />}
@@ -637,8 +637,9 @@ function Notes({ text, refused }) {
 }
 
 // Beside the map, always as tall: what the last change did, what to know before doing it, or how to
-// finish the connection begun. It is the live region, so a screen reader says it too.
-function Strip({ said, prompt, onEscape, children }) {
+// finish the connection begun. It is the live region, so a screen reader says it too, with how much
+// is `left` to do of what was asked by «¿Qué quieres cambiar?».
+function Strip({ said, left, prompt, onEscape, children }) {
   const text = prompt || said;
   return (
     <div
@@ -646,7 +647,10 @@ function Strip({ said, prompt, onEscape, children }) {
       onKeyDown={onEscape && ((event) => event.key === "Escape" && onEscape())}
     >
       <div className="qm-strip-text">
-        <p role="status">{text}</p>
+        <p role="status">
+          {text}
+          {left && !prompt && <span className="qm-spoken"> {left}</span>}
+        </p>
         {!text && <p className="qm-strip-help">{CONNECT_HELP}</p>}
       </div>
       {children}
@@ -1572,6 +1576,7 @@ function MenuMapView({
       {edits && (
         <Strip
           said={answer?.ask ? question?.text : answer?.text}
+          left={answer?.left}
           prompt={prompt}
           onEscape={question && question !== accepted ? sayNo : undefined}
         >
