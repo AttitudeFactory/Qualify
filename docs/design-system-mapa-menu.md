@@ -286,7 +286,7 @@ limitarlo:
 
 | Variable | Valores | Si falta o está vacía |
 | --- | --- | --- |
-| `QUALIFY_MENU_MAP` | `off`, `view` (ver el mapa y editar los textos de un paso) o `edit` (en el computador, también conectar, agregar y quitar pasos). Cualquier otro valor cuenta como `off` | `view` |
+| `QUALIFY_MENU_MAP` | `off`, `view` (ver el mapa y editar un paso con el mismo editor de la lista, que también cambia «Lleva a» y quita opciones; en el computador, «Agregar paso» sigue arriba) o `edit` (en el computador, también conectar, agregar y quitar pasos sobre el dibujo). Cualquier otro valor cuenta como `off` | `view` |
 | `QUALIFY_MENU_MAP_TENANTS` | `all`, o UUID de negocios separados por comas. Una sola entrada inválida, o solo comas, apaga todas; la entrada inválida deja un aviso en el registro sin el valor | Todos los negocios |
 
 Un negocio ve el mapa solo si el modo es `view` o `edit` **y** está en la lista. Los demás no ven el botón
@@ -311,8 +311,8 @@ just env-push qualify-prod QUALIFY_MENU_MAP QUALIFY_MENU_MAP_TENANTS
   repositorio. Para volver a todos: `all`.
 - **Apagarlo:** poner `QUALIFY_MENU_MAP=off` en el `.env` local y hacer `env-push` de esa clave. El mapa
   sigue a la vista hasta que la app se reinicia. `env-push` no acepta un valor vacío.
-- **Apagarlo sin variables:** revertir el PR que lo encendió para todos. El cambio se despliega solo y,
-  sin variables, el mapa vuelve a quedar apagado.
+- **Apagarlo sin variables:** revertir el PR que lo encendió para todos. Cuando ese cambio se despliegue
+  (solo, si `QUALIFY_AUTO_DEPLOY` lo permite), y sin variables, el mapa vuelve a quedar apagado.
 
 Al apagarlo no se pierde ningún menú: el mapa es otra vista del mismo borrador y de las mismas
 versiones, y el lugar de cada paso queda guardado para cuando se vuelva a encender.

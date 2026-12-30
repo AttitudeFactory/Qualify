@@ -539,8 +539,7 @@ def test_with_no_switches_a_phone_has_the_map_to_view(chats_page: Page) -> None:
 
     def only_to_view() -> None:
         expect(page.locator("#whatsapp-menu-ask-card")).to_have_count(0)
-        expect(page.get_by_role("button", name="Agregar paso")).to_have_count(0)
-        expect(page.get_by_role("button", name="Quitar paso")).to_have_count(0)
+        expect(page.locator(".qm-exit")).to_have_count(0)  # nothing to connect on the drawing
 
     try:
         for switch in switches:
@@ -549,7 +548,8 @@ def test_with_no_switches_a_phone_has_the_map_to_view(chats_page: Page) -> None:
         page.get_by_role("radio", name="Mapa", exact=True).click()
         _canvas(page)
         expect(page).to_have_url(re.compile("flujo=mapa&paso=1"))
-        expect(page.locator(".qm-edit")).to_have_count(1)  # the text of a step can be changed
+        expect(page.locator(".qm-edit")).to_have_count(1)  # opens the same editor as the list
+        expect(page.get_by_role("button", name="Agregar paso")).to_have_count(0)
         only_to_view()
 
         # On a computer, where `edit` would show its controls.
@@ -557,6 +557,7 @@ def test_with_no_switches_a_phone_has_the_map_to_view(chats_page: Page) -> None:
         _canvas(page)
         page.wait_for_timeout(1_500)
         only_to_view()
+        expect(page.get_by_role("button", name="Agregar paso")).to_be_visible()  # as in the list
     finally:
         for switch in switches:
             switch.unlink(missing_ok=True)
