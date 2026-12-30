@@ -42,6 +42,7 @@ from qualify_api.creative.clip_ai_parts import (
     ClipAiPartsRefused,
     has_ai_part_blocks,
 )
+from qualify_api.creative.clip_avatar import AVATAR_EFFECT_CODE, joined_avatar_effect_problems
 from qualify_api.creative.clip_final import CLIP_FINAL_FAILED, CLIP_FINAL_PENDING
 from qualify_api.creative.draft_mode import (
     DRAFT_FINAL,
@@ -439,11 +440,8 @@ def changed(clip: MadeClip) -> bool:
 
 def problems(clip: MadeClip, tenant_id: UUID | None = None) -> tuple[str, ...]:
     """The codes of every rule the recipe breaks as it is now (the server's checks of
-    `rearrange`: length, joins, overlaps, counts); () when it can be saved.
-
-    Not yet: an effect over an avatar. It joins here with the server's
-    `joined_avatar_effect_problems(effects, segments, avatar block indexes)`, on the
-    arguments of `save_args`, once the branch that adds it is in."""
+    `rearrange`: length, joins, overlaps, counts, no smoke, embers or steam over an
+    avatar); () when it can be saved."""
     media = clip.brief.media
     args = save_args(clip)
     try:
@@ -464,7 +462,11 @@ def problems(clip: MadeClip, tenant_id: UUID | None = None) -> tuple[str, ...]:
         *validate_brief_recipe(fresh, tenant_id=tenant_id),
         *unbuilt_recipe_problems(fresh),
     )
-    return tuple(problem.code for problem in found)
+    codes = tuple(problem.code for problem in found)
+    avatars = [at for at, block in enumerate(clip.blocks) if block.kind == "avatar"]
+    if joined_avatar_effect_problems(args["effects"], args["segments"], avatars):
+        codes = (*codes, AVATAR_EFFECT_CODE)
+    return codes
 
 
 # -- the operations ------------------------------------------------------------------------

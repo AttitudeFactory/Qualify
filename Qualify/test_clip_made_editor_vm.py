@@ -58,7 +58,7 @@ def _full() -> vm.MadeClip:
             VideoTextLayer(text="Final", start_s=12, place="middle"),
         ),
         effects=(
-            EffectUse(effect_id="vapor_capa", version=1),
+            EffectUse(effect_id="texto", version=1),
             EffectUse(
                 effect_id="humo_capa",
                 version=1,
@@ -576,3 +576,67 @@ def test_the_stored_trim_comes_back_even_off_the_half_second() -> None:
 
     assert (cut.problem, back.problem) == ("", "")
     assert vm.save_args(back.clip)["segments"][0] is brief.media.segments[0]
+
+
+def _beside_avatar(effect: tuple[float, float] | None = None, *, join: bool = False) -> vm.MadeClip:
+    """A block of 3 s, one of 4 s, an avatar of 3 s and one of 4 s; `join` blends the
+    second into the first (0.5 s), so the avatar shows that much before the lengths say."""
+    brief = _brief(
+        (
+            SourceSegment(key=OWN, start_s=0, end_s=3),
+            SourceSegment(key=OWN, start_s=3, end_s=7, transition_in=FADE if join else None),
+            SourceSegment(key=AVATAR, start_s=0, end_s=3),
+            SourceSegment(key=OWN, start_s=7, end_s=11),
+        ),
+        effects=()
+        if effect is None
+        else (EffectUse(effect_id="humo_capa", version=1, start_s=effect[0], end_s=effect[1]),),
+    )
+    return vm.load(brief, avatar_keys={AVATAR})
+
+
+def test_smoke_left_crossing_an_avatar_by_a_move_is_refused() -> None:
+    clip = _beside_avatar((2, 4))  # from the first block into the second
+    assert vm.problems(clip, TENANT) == ()
+
+    moved = vm.move_block(clip, "block-1", 1).clip  # now the avatar follows it
+
+    assert vm.problems(moved, TENANT) == ("avatar_block_effect",)
+
+
+def test_an_effect_added_or_changed_over_an_avatar_is_refused() -> None:
+    clip = _beside_avatar((1, 2))
+    over = EffectUse(effect_id="brasas_capa", version=1, start_s=8, end_s=9)
+
+    added = vm.add_effect(clip, over).clip
+    changed = vm.change_effect(
+        clip, "effect-1", clip.effects[0].value.model_copy(update={"start_s": 8, "end_s": 9})
+    ).clip
+
+    assert vm.problems(added, TENANT) == ("avatar_block_effect",)
+    assert vm.problems(changed, TENANT) == ("avatar_block_effect",)
+
+
+@pytest.mark.parametrize("effect", [(6.0, 7.0), (10.0, 11.0)])
+def test_an_effect_that_only_touches_an_avatar_is_fine(effect: tuple[float, float]) -> None:
+    assert vm.problems(_beside_avatar(effect), TENANT) == ()
+
+
+@pytest.mark.parametrize(
+    ("effect", "refused"),
+    [
+        ((9.6, 10.0), False),  # over it by the lengths (7-10) alone
+        ((6.6, 6.9), False),  # over it on the joined video (6.5-9.5) alone
+        ((8.0, 9.0), True),  # over it on both
+    ],
+)
+def test_beside_a_join_the_avatar_rule_is_the_servers(
+    effect: tuple[float, float], refused: bool
+) -> None:
+    found = vm.problems(_beside_avatar(effect, join=True), TENANT)
+
+    assert ("avatar_block_effect" in found) is refused
+
+
+def test_the_whole_recipe_of_these_tests_has_nothing_over_its_avatar() -> None:
+    assert "avatar_block_effect" not in vm.problems(_full(), TENANT)
