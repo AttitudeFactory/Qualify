@@ -758,10 +758,10 @@ textarea.q-reply-field::placeholder,
    messages scroll in the middle and take what is left, the reply box rests at the
    bottom of the pane — visible without scrolling the page on any window tall enough
    for header + 14rem of messages + reply box; a shorter one scrolls the page (the
-   messages never go under 14rem). `--q-chat-pane-top` is where the pane starts:
-   panel edge, page header, tabs and their gaps, measured at 1024, 1280 and 1512 in
-   «Por responder» with a chat open (the list's extras step aside then). The page no
-   longer scrolls with a chat open, so nothing pins under the page header any more.
+   messages never go under 14rem). No arithmetic: `page_body` already reaches the panel's
+   foot, and every box between it and the chat passes that height down, so a taller page
+   header or tab strip only takes room from the messages. The page does not scroll with
+   a chat open, so nothing pins under the page header.
 
    The header is one compact grid: avatar (the list rows' size) · name over number /
    handle · the channel's own action («Tomar el control» / «Devolver al menú») · «⋯»;
@@ -770,29 +770,45 @@ textarea.q-reply-field::placeholder,
    list's rows and its chips come before the chat). Same rules for both channels — the
    header is the shared `chat_thread.thread_header`. Nothing here applies on a phone. */
 @media (min-width: 1024px) {
-  /* the pane's top (panel edge 10px + page header + tabs + gaps = 197px measured) plus
-     what is left under it (the page body's bottom padding, trimmed below, and the
-     panel's edge): 13.75rem. A MIN height, not a height: when the window is too short
-     for header + 14rem of messages + reply box the chat grows and the page scrolls —
-     nothing is squeezed or spills out of the card. */
   .q-page-body:has(.q-wa-chats--open .q-chat-thread) {
-    padding-bottom: 0.75rem;
+    padding-block: 0.75rem;
   }
+  /* The boxes from the page body to the chat's card. They grow and never shrink: when
+     the window is too short for header + 14rem of messages + reply box the chat grows and
+     the page scrolls — nothing is squeezed or spills out of the card. */
+  .q-page-body :has(.q-wa-chats--open .q-chat-thread),
+  .q-wa-chats--open > .q-wa-chats__conv:has(.q-chat-thread),
+  .q-wa-chats--open > .q-wa-chats__conv :has(.q-chat-thread),
   .q-wa-chats--open .q-chat-thread {
-    --q-chat-pane-top: 13.75rem;
     display: flex;
     flex-direction: column;
-    min-height: calc(100vh - var(--q-chat-pane-top));
-    min-height: calc(100dvh - var(--q-chat-pane-top));
+    flex: 1 0 auto;
   }
-  /* m-25418730: the open «Qualify te sugiere» column can wrap the page header's subtitle
-     (18px more), so the pane starts lower. Same condition as §11.12-d (the list hides):
-     only where the panel is a column, under 1440px. */
-  @media (min-width: 900px) and (max-width: 1439px) and (hover: hover),
-         (min-width: 1280px) and (max-width: 1439px) {
-    .q-ground:has(.q-assist[data-open="true"]) .q-wa-chats--open .q-chat-thread {
-      --q-chat-pane-top: 14.875rem;
-    }
+  .q-page-body .q-wa-chats--open:has(.q-chat-thread) {
+    flex: 1 0 auto;
+  }
+  .q-wa-chats--open > .q-wa-chats__conv:has(.q-chat-thread) {
+    align-self: stretch;
+  }
+  /* The list never sets the chat's height: it takes the chat's, and its rows scroll. */
+  .q-wa-chats--open:has(.q-chat-thread) > .q-wa-chats__list {
+    height: 0;
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .q-wa-chats--open:has(.q-chat-thread) > .q-wa-chats__list :has(.q-wa-scroll--list) {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+  .q-wa-chats--open:has(.q-chat-thread) > .q-wa-chats__list :has(> .q-wa-scroll--list) > * {
+    flex-shrink: 0;
+  }
+  .q-wa-chats--open:has(.q-chat-thread) > .q-wa-chats__list .q-wa-scroll--list {
+    flex: 0 1 auto;
+    min-height: 0;
   }
   .q-wa-chats--open .q-chat-thread > .rx-Stack {
     flex: 1 1 auto;
@@ -874,6 +890,14 @@ textarea.q-reply-field::placeholder,
     grid-column: 2 / 6;
     grid-row: 2;
     row-gap: 0.125rem;
+  }
+}
+/* A short window (at 1280×800 with «Qualify te sugiere» open the page still scrolled):
+   with a chat open the page header also gives up its subtitle, as it does on a phone. The
+   h1 keeps naming it (`aria-describedby` reads hidden text). */
+@media (min-width: 1024px) and (max-height: 850px) {
+  .q-panel:has(.q-wa-chats--open .q-chat-thread) .q-page-head-desc {
+    display: none;
   }
 }
 /* Between 1024 and 1279 px the pane is too narrow for the name and «Tomar el control»
