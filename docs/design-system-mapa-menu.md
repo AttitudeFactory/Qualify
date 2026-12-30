@@ -70,6 +70,12 @@ El mapa abre en 0.95, para que un solo «Alejar» no quite los textos ni «Edita
 simple la elige y se acerca a ella. El grupo cuenta los pasos «por revisar» o, si no hay, los que están
 «por completar»; los sueltos no cuentan.
 
+**En el celular** (m-25434831). «‹ Mapa» se queda arriba mientras el editor se desplaza. En cada opción,
+el nombre del botón tiene prioridad y el destino se corta primero. La tarjeta no lleva el ícono de
+información. En la vista de grupos, «Toca un grupo para acercarte y ver sus pasos.» va sobre el dibujo,
+abajo a la izquierda. Las opciones de «Ir a un paso» miden 44 px, también con el celular acostado.
+Volver del editor deja el mapa en el mismo lugar y acercamiento.
+
 **Tokens.** Son las variables `--q-map-*` de `react-flow-src/src/tokens.css`. Copia esas y **no** la
 lista de colores en hexadecimal del mismo archivo: Qualify ya carga esos colores (Radix). Dos cuidados:
 
@@ -96,6 +102,7 @@ La base está en `main` desde el PR #1280, apagada con `QUALIFY_MENU_MAP=off`.
 | `Qualify/menu_map_canvas.jsx` | Reemplazar `PlainStep` por la tarjeta: `Paso` en `react-flow-src/src/mapa.jsx`. Agregar carriles (`Carriles`, `Franja`) y líneas (`Linea`). Conservar `isConnectable` en cada punto y los estilos de la librería con `?inline` |
 | `Qualify/menu_map_vm.py` | Hoy manda nombre, tipo, posición y regresos. Faltan: el texto (está en el borrador, `NodeForm`), las opciones y el final (salidas de `menu_route`), el aviso, el carril (sale del tipo), las entradas y, en cada línea, la opción de la que sale (`sourceHandle`). El navegador no calcula recorridos |
 | `Qualify/menu_map_layout.py` | Hoy todos los pasos miden lo mismo y no hay carriles. Necesita **un alto por paso** y **un carril por paso**, el lugar de las entradas a la izquierda y los pasos sueltos abajo |
+| `Qualify/menu_map_layout.py`, de arriba abajo | En el celular (m-25434831): **una sola columna** en el orden de la conversación, sin carriles, con las entradas arriba y los sueltos al final. Las líneas salen y entran por la derecha, en un margen propio, y nunca pasan por debajo de una tarjeta. El tipo de cada paso ya está escrito en su tarjeta |
 | `Qualify/menu_map_moves.mjs` | Pone en ese orden los pasos que alguien movió (m-25434838). Corre en el navegador para que arrastrar no mande nada |
 | `assets/qualify.css` | Declarar ahí los `--q-map-*`, en claro y oscuro |
 
@@ -142,7 +149,7 @@ Portarlo a Python **no se ha probado**.
 | --- | --- | --- |
 | m-25434829 · Ver en el computador | Tarjeta, carriles, líneas, estados de elegido, foco y aviso, tarjeta simple y grupos al alejar (`grupos.jsx`), `--q-map-*` | Alto y carril por paso en `menu_map_layout.py`. La rueda mueve la página |
 | m-25434838 · Guardar posiciones | Estados «Moviendo» y «Aquí no cabe», «Ordenar automáticamente» solo si algo se movió | Regla 12. La línea de un paso movido puede pasar por debajo de otra tarjeta |
-| m-25434831 · Celular, teclado y lector | Lista en el orden de la conversación, con el carril de cada paso, hoja «Editar», foco por fuera del anillo, «Lleva a» con búsqueda (`elegir.jsx`) | La maqueta mueve el mapa con dos dedos; el ticket pide el mapa a pantalla completa con un dedo y de arriba abajo: **manda el ticket**. Los carriles de arriba abajo no están diseñados |
+| m-25434831 · Celular, teclado y lector | Lista en el orden de la conversación, con el carril de cada paso, hoja «Editar», foco por fuera del anillo, «Lleva a» con búsqueda (`elegir.jsx`) | La maqueta mueve el mapa con dos dedos; el ticket pide el mapa a pantalla completa con un dedo y de arriba abajo: **manda el ticket**. De arriba abajo va en una columna, sin carriles |
 | m-25434832 · Formulario y pago | Aviso y final del paso | Las notas del pago dentro del paso no están diseñadas; usa el renglón de final y no agregues pasos |
 | m-25434835 · Conectar | Punto de salida por opción, línea cortada, «Suelta aquí», motivo cuando no se puede, mensaje con «Deshacer» | Los textos finales son los del ticket |
 | m-25434836 · Agregar y quitar | Paso nuevo con «Falta completar»; pasos sueltos abajo | El paso nuevo no mueve los que ya estaban |
@@ -176,8 +183,8 @@ construya cada historia decide si los corrige al pasarlos al producto.
 | Palabras | «Nadie llega aquí», «sin llegada» y «suelto» nombran lo mismo. Hay códigos como `{total}` a la vista y «sin configurar», que no se usa con clientes | m-25434829 |
 | Avisos | No hay un resumen de cuántos pasos dicen «Falta completar» o «Revisar». Un mensaje viejo puede seguir a la vista | m-25434829 |
 | Deshacer | Si se deshace mientras el mapa se ordena, el orden se cancela sin decirlo. No hay «Rehacer» | m-25434838 |
-| Flechas | Siguen la conversación, no la posición: a veces van al lado contrario del que apuntan. Hacia adelante solo siguen la primera opción | m-25434831 |
-| Celular | La franja del carril se corta, la lista es larga con 60 pasos y se muestran instrucciones de teclado | m-25434831 |
+| Flechas | Resuelto en m-25434831: ← y → recorren todos los pasos en el orden de la conversación; ↑ y ↓ van al paso más cercano de ese lado | — |
+| Celular | El mapa va en una columna, sin franja ni instrucciones de teclado (m-25434831). Falta: la lista es larga con 60 pasos | Sin ticket |
 | Lector de pantalla | El mensaje dentro de la hoja «Editar» aparece ya escrito, y algunos lectores no lo anuncian | m-25434831 |
 | Lector de pantalla | El formulario se anuncia como «Aquí termina» y un paso suelto, con el carril de su tipo | m-25434831 |
 | Entradas | Al alejar el mapa pierden su texto y queda el ícono | m-25434829 |
