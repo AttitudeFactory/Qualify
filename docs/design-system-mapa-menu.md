@@ -90,9 +90,28 @@ el resto.
   ayuda, la franja dice en una línea cómo se usa, y Mayús con las flechas queda en la descripción
   accesible. Los botones del mapa son de tamaño 2 (32 px) y no pasan a otra fila: «Ordenar
   automáticamente» va sin borde, y con menos de 680 px de ancho «Alejar» y «Acercar» son íconos.
-- **El orden automático no se calcula de nuevo al conectar**, ni si un paso queda sin llegada. Se
-  calcula al agregar o quitar pasos, opciones o entradas, al abrir otra vez el mapa, o con «Ordenar
-  automáticamente», que por eso aparece después de conectar.
+- **El orden automático no se calcula de nuevo al conectar, agregar o quitar pasos**, ni si un paso
+  queda sin llegada. Se calcula al cambiar las opciones o las entradas, al abrir otra vez el mapa, o
+  con «Ordenar automáticamente», que por eso aparece después de esos cambios.
+
+**Agregar y quitar pasos** (m-25434836; solo en el computador y con `QUALIFY_MENU_MAP=edit`).
+
+- **«Agregar paso»** ofrece los mismos 8 tipos que la lista y deja el paso suelto. **«Agregar un paso
+  aquí»** sale en la franja al tocar el punto de una opción, y conecta esa opción con el paso nuevo.
+- **En medio de una conexión**, la primera salida del paso nuevo sigue al destino que había; las demás
+  quedan por elegir. Si el paso nuevo termina la conversación, la franja lo avisa antes y pregunta
+  «Agregar» o «No agregar».
+- **El paso nuevo** queda elegido, a la vista, con el foco en su texto y con «Falta completar». Se
+  dibuja cerca de donde se agregó, sin tapar a otros y sin mover ninguno.
+- **«Quitar este paso»** está en la franja; Suprimir o Retroceso hacen lo mismo solo con el foco en el
+  paso, nunca en una opción ni al escribir. El último paso no se quita.
+- **Si el paso estuvo en alguna versión publicada**, primero se avisa que los botones de mensajes viejos
+  dejan de funcionar. Si no se puede saber, también se avisa. El foco empieza en «No quitar».
+- **El mensaje dice qué quedó sin destino:** cuántas opciones y, por su nombre, el inicio, las palabras
+  clave, las preguntas iniciales y los comandos. El foco pasa a un paso cercano.
+- **Cada acción es un solo «Deshacer»**, con sus conexiones; el paso quitado vuelve a su lugar.
+- **Con menos de 680 px de ancho**, «Empezar por este paso» es siempre un ícono; con un mensaje y menos
+  de 900 px, también «Quitar este paso». Conservan su nombre accesible.
 
 **Al alejar.** Por debajo de un acercamiento de 0.78 la tarjeta completa se cambia por una simple:
 ícono, nombre legible y marca de aviso. Por debajo de 0.3 se ven grupos: un nombre y cuántos pasos
@@ -155,7 +174,7 @@ Portarlo a Python **no se ha probado**.
 
 ## 4. Reglas que no se rompen
 
-1. **Conectar no mueve ningún paso.** Solo el botón de ordenar los cambia de lugar.
+1. **Conectar, agregar o quitar no mueve ningún paso.** Solo el botón de ordenar los cambia de lugar.
 2. **Arrastrar y acercar no mandan nada al servidor.** Soltar, conectar, ordenar o deshacer manda un
    mensaje.
 3. **Todo cambio dice qué pasó** y qué pasa con los clientes, junto al mapa y con «Deshacer».
@@ -183,7 +202,7 @@ Portarlo a Python **no se ha probado**.
 | m-25434831 · Celular, teclado y lector | Lista en el orden de la conversación, con el carril de cada paso, hoja «Editar», foco por fuera del anillo, «Lleva a» con búsqueda (`elegir.jsx`) | La maqueta mueve el mapa con dos dedos; el ticket pide el mapa a pantalla completa con un dedo y de arriba abajo: **manda el ticket**. De arriba abajo va en una columna, sin carriles |
 | m-25434832 · Formulario y pago | Aviso y final del paso | Las notas del pago dentro del paso no están diseñadas; usa el renglón de final y no agregues pasos |
 | m-25434835 · Conectar | Punto de salida por opción, línea cortada, «Suelta aquí», motivo cuando no se puede, mensaje con «Deshacer» | Los textos finales son los del ticket. La acción es `qualify_api.whatsapp.menus.edit`: la pantalla solo la llama |
-| m-25434836 · Agregar y quitar | Paso nuevo con «Falta completar»; pasos sueltos abajo | El paso nuevo no mueve los que ya estaban |
+| m-25434836 · Agregar y quitar | Paso nuevo con «Falta completar»; pasos sueltos abajo; aviso antes de cortar una conexión o de quitar un paso publicado | Las acciones son `AddStep` y `RemoveStep` de `qualify_api.whatsapp.menus.edit` |
 | m-25434833 · Encender para todos | Esta guía, para revisar claro, oscuro y 360 px | Los pendientes de la sección 7 |
 | m-25434965 · Cambios con la IA | El mismo mensaje con «Deshacer» | La marca de «cambiado por la IA» no está diseñada |
 | m-25434837 · Conversación de prueba | La línea del tipo, para «Vas por aquí» | Ese estado no está diseñado; no uses el anillo de elegido |
