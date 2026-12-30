@@ -1,0 +1,847 @@
+{
+  "modelo": "claude-sonnet-5-6@low",
+  "prompt": "tono-publicaciones-v1",
+  "casos": "5c18315b96fe",
+  "corridas": [
+    {
+      "caso": "empanadas-coloquial",
+      "vez": 1,
+      "usd": "0.008090500",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          95,
+          "¿Con hambre? Aquí te resolvemos, chamo.",
+          "Tuteas y hablas como en la calle, con mucha confianza hacia tu gente."
+        ],
+        "sober_enthusiastic": [
+          88,
+          "¡Se prendió la freidora! Corre que vuelan",
+          "Usas exclamaciones, emojis e invitaciones con mucha energía."
+        ],
+        "technical_plain": [
+          95,
+          "llegó el papelón con limón bien frío",
+          "Usas palabras de todos los días, sin tecnicismos."
+        ],
+        "brief_elaborate": [
+          10,
+          "Gracias por pasar, panas",
+          "Escribes mensajes muy cortos que van directo al grano."
+        ]
+      }
+    },
+    {
+      "caso": "empanadas-coloquial",
+      "vez": 2,
+      "usd": "0.004796900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          96,
+          "¿Con hambre? Aquí te resolvemos, chamo.",
+          "Tuteas y hablas como en la calle, con expresiones muy de tu zona y confianza de vecino."
+        ],
+        "sober_enthusiastic": [
+          88,
+          "¡Se prendió la freidora! Corre que vuelan",
+          "Usas exclamaciones, emojis e invitaciones a pasar con mucha energía."
+        ],
+        "technical_plain": [
+          95,
+          "llegó el papelón con limón bien frío",
+          "Nombras tus productos con palabras de todos los días, sin tecnicismos."
+        ],
+        "brief_elaborate": [
+          10,
+          "Hoy hay empanadas calienticas, vente que se acaban",
+          "Tus publicaciones son muy cortas y van directo al grano."
+        ]
+      }
+    },
+    {
+      "caso": "empanadas-coloquial",
+      "vez": 3,
+      "usd": "0.004776900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          95,
+          "¡Épale vecino! Hoy hay empanadas calienticas, vente que se acaban",
+          "Tuteas y hablas como en la calle, con expresiones muy venezolanas y cercanas."
+        ],
+        "sober_enthusiastic": [
+          87,
+          "¡Se prendió la freidora! Corre que vuelan",
+          "Escribes con exclamaciones, emojis e invitaciones a pasar de una vez."
+        ],
+        "technical_plain": [
+          93,
+          "llegó el papelón con limón bien frío",
+          "Usas palabras de todos los días, sin tecnicismos."
+        ],
+        "brief_elaborate": [
+          10,
+          "¿Con hambre? Aquí te resolvemos, chamo.",
+          "Tus publicaciones son cortas y van directo al grano."
+        ]
+      }
+    },
+    {
+      "caso": "notaria-formal",
+      "vez": 1,
+      "usd": "0.004636900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          5,
+          "le solicitamos presentar su cédula original en la ventanilla correspondiente",
+          "Tratas de usted, con fórmulas de cortesía y frases completas."
+        ],
+        "sober_enthusiastic": [
+          5,
+          "El servicio de registro civil ha sido restablecido.",
+          "Informas con un tono contenido, sin exclamaciones ni adornos."
+        ],
+        "technical_plain": [
+          40,
+          "Para la autenticación de documentos",
+          "Usas términos propios de los trámites, aunque las frases se entienden sin dificultad."
+        ],
+        "brief_elaborate": [
+          15,
+          "Agradecemos su comprensión. El servicio de registro civil ha sido restablecido.",
+          "Tus textos son cortos y van directo al aviso."
+        ]
+      }
+    },
+    {
+      "caso": "notaria-formal",
+      "vez": 2,
+      "usd": "0.004836900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          5,
+          "le solicitamos presentar su cédula original en la ventanilla correspondiente",
+          "Tratas de usted, usas fórmulas de cortesía y escribes frases completas."
+        ],
+        "sober_enthusiastic": [
+          6,
+          "el horario de atención se mantendrá sin modificaciones",
+          "Informas con un tono contenido, sin exclamaciones ni superlativos."
+        ],
+        "technical_plain": [
+          40,
+          "los trámites de sucesión requieren cita previa",
+          "Usas términos propios de los trámites legales y un lenguaje administrativo, aunque se entiende."
+        ],
+        "brief_elaborate": [
+          15,
+          "El servicio de registro civil ha sido restablecido.",
+          "Tus publicaciones son cortas y van directo al aviso, sin historias ni mucho contexto."
+        ]
+      }
+    },
+    {
+      "caso": "notaria-formal",
+      "vez": 3,
+      "usd": "0.004816900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          5,
+          "Le recordamos que los trámites de sucesión requieren cita previa.",
+          "Tratas de usted, usas fórmulas de cortesía y escribes frases completas."
+        ],
+        "sober_enthusiastic": [
+          5,
+          "El servicio de registro civil ha sido restablecido.",
+          "Informas con un tono contenido, sin exclamaciones ni adornos."
+        ],
+        "technical_plain": [
+          40,
+          "Para la autenticación de documentos, le solicitamos presentar su cédula original",
+          "Usas términos propios de los trámites legales, aunque las indicaciones se entienden."
+        ],
+        "brief_elaborate": [
+          15,
+          "Agradecemos su comprensión. El servicio de registro civil ha sido restablecido.",
+          "Tus publicaciones son cortas y van directo al aviso."
+        ]
+      }
+    },
+    {
+      "caso": "gimnasio-entusiasta",
+      "vez": 1,
+      "usd": "0.004902900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          82,
+          "¡¡VAMOS CON TODA!! Hoy rompemos récords, equipo",
+          "Tuteas a tu gente y usas expresiones de la calle y humor."
+        ],
+        "sober_enthusiastic": [
+          97,
+          "¡Increíble energía la de esta mañana! Son los MEJORES",
+          "Celebras con exclamaciones, mayúsculas, emojis y mucha energía."
+        ],
+        "technical_plain": [
+          90,
+          "¡Llegó el reto del mes! ¿Quién se apunta?",
+          "Hablas con palabras de todos los días, sin tecnicismos."
+        ],
+        "brief_elaborate": [
+          10,
+          "¡Tú puedes! ¡Una más! ¡No pares ahora!",
+          "Tus mensajes son cortos y van directo al grano."
+        ]
+      }
+    },
+    {
+      "caso": "gimnasio-entusiasta",
+      "vez": 2,
+      "usd": "0.005132900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          82,
+          "¡Qué locura de clase! Estamos felices, orgullosos y sudados",
+          "Tuteas, usas expresiones de la calle y te acompañas de emojis, como quien habla con su equipo."
+        ],
+        "sober_enthusiastic": [
+          98,
+          "¡Tú puedes! ¡Una más! ¡No pares ahora!",
+          "Casi todo lo dices con exclamaciones, mucha energía e invitaciones a sumarse."
+        ],
+        "technical_plain": [
+          92,
+          "¡Llegó el reto del mes! ¿Quién se apunta?",
+          "Usas palabras de todos los días, sin tecnicismos del entrenamiento."
+        ],
+        "brief_elaborate": [
+          8,
+          "¡Increíble energía la de esta mañana! Son los MEJORES",
+          "Tus publicaciones son muy cortas y van directo al grano."
+        ]
+      }
+    },
+    {
+      "caso": "gimnasio-entusiasta",
+      "vez": 3,
+      "usd": "0.004872900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          80,
+          "¡Qué locura de clase! Estamos felices, orgullosos y sudados",
+          "Tuteas y usas expresiones de la calle, con mucha cercanía."
+        ],
+        "sober_enthusiastic": [
+          98,
+          "¡Tú puedes! ¡Una más! ¡No pares ahora!",
+          "Escribes con exclamaciones, mucha energía e invitaciones con emoción."
+        ],
+        "technical_plain": [
+          92,
+          "¿Quién se apunta? ¡Los queremos ver a todos!",
+          "Usas palabras de todos los días, sin tecnicismos."
+        ],
+        "brief_elaborate": [
+          8,
+          "¡Llegó el reto del mes! ¿Quién se apunta?",
+          "Tus textos son de pocas palabras y van directo al grano."
+        ]
+      }
+    },
+    {
+      "caso": "taller-tecnico",
+      "vez": 1,
+      "usd": "0.005014900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          15,
+          "Rectificamos culata con planitud verificada por comparador",
+          "Escribes en frases cuidadas e impersonales, sin muletillas ni bromas."
+        ],
+        "sober_enthusiastic": [
+          5,
+          "Diagnóstico por escáner OBD: lectura de códigos, flujo de datos en vivo",
+          "Cuentas lo que haces con un tono contenido, sin exclamaciones ni adornos."
+        ],
+        "technical_plain": [
+          8,
+          "El torque de los pernos de biela se aplica en secuencia angular",
+          "Usas el vocabulario propio del taller y detallas procedimientos sin explicarlos."
+        ],
+        "brief_elaborate": [
+          20,
+          "Reemplazo de retenes de válvula y calibración de holgura",
+          "Tus publicaciones son cortas y van directo al trabajo que describes."
+        ]
+      }
+    },
+    {
+      "caso": "taller-tecnico",
+      "vez": 2,
+      "usd": "0.004834900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          15,
+          "Rectificamos culata con planitud verificada por comparador",
+          "Escribes con frases completas y serias, sin muletillas ni bromas."
+        ],
+        "sober_enthusiastic": [
+          5,
+          "El torque de los pernos de biela se aplica en secuencia angular",
+          "Describes el trabajo con tono contenido, sin exclamaciones ni superlativos."
+        ],
+        "technical_plain": [
+          5,
+          "lectura de códigos, flujo de datos en vivo y prueba de actuadores",
+          "Usas jerga de taller y detallas procedimientos sin explicarlos."
+        ],
+        "brief_elaborate": [
+          18,
+          "Reemplazo de retenes de válvula y calibración de holgura",
+          "Tus publicaciones son cortas y van directo al trabajo que haces."
+        ]
+      }
+    },
+    {
+      "caso": "taller-tecnico",
+      "vez": 3,
+      "usd": "0.005124900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          15,
+          "Rectificamos culata con planitud verificada por comparador y prueba hidrostática",
+          "Escribes en frases completas y serias, sin tuteo, bromas ni expresiones de la calle."
+        ],
+        "sober_enthusiastic": [
+          6,
+          "Reemplazo de retenes de válvula y calibración de holgura",
+          "Cuentas lo que haces con tono contenido, sin exclamaciones ni superlativos."
+        ],
+        "technical_plain": [
+          5,
+          "lectura de códigos, flujo de datos en vivo y prueba de actuadores",
+          "Usas la jerga del taller y detalles de procedimiento sin explicarlos."
+        ],
+        "brief_elaborate": [
+          18,
+          "El torque de los pernos de biela se aplica en secuencia angular",
+          "Tus publicaciones son cortas y van directo al trabajo, sin historias ni contexto."
+        ]
+      }
+    },
+    {
+      "caso": "finca-elaborado",
+      "vez": 1,
+      "usd": "0.005384900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          38,
+          "Muchos nos escriben para saber cómo es un día aquí.",
+          "Escribes con frases completas y cuidadas, cercanas y cálidas, sin muletillas ni expresiones de la calle."
+        ],
+        "sober_enthusiastic": [
+          18,
+          "La cosecha de este año nos enseñó a esperar.",
+          "Cuentas con calma y emoción contenida, sin exclamaciones ni superlativos."
+        ],
+        "technical_plain": [
+          90,
+          "revisamos el cielo, hablamos de lo que toca y repartimos las canastas",
+          "Usas palabras de todos los días y describes el trabajo sin tecnicismos."
+        ],
+        "brief_elaborate": [
+          80,
+          "cuando mi abuela llegó a esta montaña con una maleta de cartón",
+          "Te tomas tu espacio para contar historias con detalles y contexto."
+        ]
+      }
+    },
+    {
+      "caso": "finca-elaborado",
+      "vez": 2,
+      "usd": "0.005374900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          38,
+          "Muchos nos escriben para saber cómo es un día aquí.",
+          "Escribes con frases completas y cuidadas, en un tono cercano y narrativo, sin muletillas ni bromas."
+        ],
+        "sober_enthusiastic": [
+          18,
+          "La cosecha de este año nos enseñó a esperar.",
+          "Cuentas las cosas con calma y emoción contenida, sin exclamaciones ni superlativos."
+        ],
+        "technical_plain": [
+          90,
+          "con el fogón encendido y la primera olla de agua",
+          "Usas palabras de todos los días y describes tu trabajo con imágenes fáciles de entender."
+        ],
+        "brief_elaborate": [
+          80,
+          "cuando mi abuela llegó a esta montaña con una maleta de cartón",
+          "Tus textos cuentan historias, con recuerdos, detalles y contexto."
+        ]
+      }
+    },
+    {
+      "caso": "finca-elaborado",
+      "vez": 3,
+      "usd": "0.005344900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          40,
+          "Muchos nos escriben para saber cómo es un día aquí.",
+          "Escribes con frases completas y cuidadas, en un tono cercano y narrativo, sin muletillas ni humor."
+        ],
+        "sober_enthusiastic": [
+          18,
+          "La cosecha de este año nos enseñó a esperar.",
+          "Cuentas las cosas con calma y emoción contenida, sin exclamaciones ni superlativos."
+        ],
+        "technical_plain": [
+          90,
+          "con el fogón encendido y la primera olla de agua",
+          "Usas palabras de todos los días e imágenes fáciles de entender, sin jerga del oficio."
+        ],
+        "brief_elaborate": [
+          82,
+          "cuando mi abuela llegó a esta montaña con una maleta de cartón",
+          "Te tomas tu espacio para contar historias con detalles y contexto."
+        ]
+      }
+    },
+    {
+      "caso": "joyeria-sobria-breve",
+      "vez": 1,
+      "usd": "0.004444900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          25,
+          "Hecho a mano. Una sola pieza por diseño.",
+          "Escribes con frases cuidadas y medidas, sin muletillas ni humor."
+        ],
+        "sober_enthusiastic": [
+          6,
+          "Plata y silencio. Nueva colección disponible.",
+          "Anuncias las novedades con calma, sin exclamaciones ni superlativos."
+        ],
+        "technical_plain": [
+          75,
+          "Anillo de compromiso. Diamante natural, línea limpia.",
+          "Usas palabras comunes, con apenas algún detalle del material."
+        ],
+        "brief_elaborate": [
+          5,
+          "Abrimos de martes a sábado. Con cita.",
+          "Tus publicaciones son muy cortas y van directo al grano."
+        ]
+      }
+    },
+    {
+      "caso": "joyeria-sobria-breve",
+      "vez": 2,
+      "usd": "0.004344900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          25,
+          "Plata y silencio. Nueva colección disponible.",
+          "Escribes con frases cuidadas y contenidas, sin muletillas ni bromas."
+        ],
+        "sober_enthusiastic": [
+          5,
+          "Hecho a mano. Una sola pieza por diseño.",
+          "Anuncias con calma, sin exclamaciones ni superlativos."
+        ],
+        "technical_plain": [
+          70,
+          "Diamante natural, línea limpia.",
+          "Usas palabras comunes y apenas mencionas detalles del material."
+        ],
+        "brief_elaborate": [
+          5,
+          "Abrimos de martes a sábado. Con cita.",
+          "Tus textos son de muy pocas palabras y van directo al grano."
+        ]
+      }
+    },
+    {
+      "caso": "joyeria-sobria-breve",
+      "vez": 3,
+      "usd": "0.004534900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          25,
+          "Plata y silencio. Nueva colección disponible.",
+          "Escribes con frases cuidadas y contenidas, sin muletillas ni humor."
+        ],
+        "sober_enthusiastic": [
+          7,
+          "Hecho a mano. Una sola pieza por diseño.",
+          "Anuncias las cosas con calma, sin exclamaciones ni superlativos."
+        ],
+        "technical_plain": [
+          70,
+          "Anillo de compromiso. Diamante natural, línea limpia.",
+          "Usas palabras fáciles de entender, con apenas algún detalle del material."
+        ],
+        "brief_elaborate": [
+          5,
+          "Abrimos de martes a sábado. Con cita.",
+          "Tus publicaciones son de muy pocas palabras y van directo al grano."
+        ]
+      }
+    },
+    {
+      "caso": "contadora-llana",
+      "vez": 1,
+      "usd": "0.004722900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          65,
+          "Separa la plata del negocio de la plata de la casa.",
+          "Tuteas a quien te lee y usas palabras cercanas como «plata», sin caer en bromas ni exceso de confianza."
+        ],
+        "sober_enthusiastic": [
+          15,
+          "Es contarle al Estado cuánto entró y cuánto salió, nada más.",
+          "Explicas con calma, sin exclamaciones ni superlativos."
+        ],
+        "technical_plain": [
+          92,
+          "es como el recibo de la tienda, pero guardado en internet",
+          "Traduces los temas de impuestos a ejemplos de todos los días."
+        ],
+        "brief_elaborate": [
+          18,
+          "Con dos sobres basta para empezar.",
+          "Tus textos son cortos y van directo a una sola idea."
+        ]
+      }
+    },
+    {
+      "caso": "contadora-llana",
+      "vez": 2,
+      "usd": "0.004642900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          60,
+          "Separa la plata del negocio de la plata de la casa.",
+          "Tuteas y usas palabras cercanas como «plata», con frases completas y sin bromas ni muletillas."
+        ],
+        "sober_enthusiastic": [
+          12,
+          "Es contarle al Estado cuánto entró y cuánto salió, nada más.",
+          "Explicas con calma, sin exclamaciones ni superlativos."
+        ],
+        "technical_plain": [
+          93,
+          "La factura electrónica es como el recibo de la tienda",
+          "Explicas los temas contables con comparaciones y palabras de todos los días."
+        ],
+        "brief_elaborate": [
+          18,
+          "Declarar no es pagar.",
+          "Tus publicaciones son cortas y van directo a una sola idea."
+        ]
+      }
+    },
+    {
+      "caso": "contadora-llana",
+      "vez": 3,
+      "usd": "0.004842900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          65,
+          "Separa la plata del negocio de la plata de la casa.",
+          "Tuteas y usas palabras cotidianas como «plata», con un trato cercano pero cuidado y sin muletillas ni bromas."
+        ],
+        "sober_enthusiastic": [
+          15,
+          "Es contarle al Estado cuánto entró y cuánto salió, nada más.",
+          "Explicas con calma, sin exclamaciones ni superlativos."
+        ],
+        "technical_plain": [
+          92,
+          "La factura electrónica es como el recibo de la tienda",
+          "Traduces los temas contables a ejemplos de la vida diaria que cualquiera entiende."
+        ],
+        "brief_elaborate": [
+          18,
+          "Con dos sobres basta para empezar.",
+          "Tus publicaciones son cortas y van directo a una sola idea."
+        ]
+      }
+    },
+    {
+      "caso": "inmobiliaria-formal-elaborada",
+      "vez": 1,
+      "usd": "0.005172900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          5,
+          "Presentamos a usted esta distinguida residencia",
+          "Tratas a tu público de usted, con cortesía y frases completas."
+        ],
+        "sober_enthusiastic": [
+          12,
+          "les extendemos un respetuoso saludo en estas festividades",
+          "Mantienes un tono contenido, sin exclamaciones, incluso al saludar en fiestas."
+        ],
+        "technical_plain": [
+          40,
+          "el estudio de títulos, la negociación de las condiciones, la gestión del crédito",
+          "Se entiende bien, pero usas un vocabulario culto y algunos términos propios de tu oficio."
+        ],
+        "brief_elaborate": [
+          68,
+          "La planta principal integra sala, comedor y terraza en un mismo recorrido",
+          "Sueles desarrollar tus ideas con contexto y detalles."
+        ]
+      }
+    },
+    {
+      "caso": "inmobiliaria-formal-elaborada",
+      "vez": 2,
+      "usd": "0.005402900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          5,
+          "les extendemos un respetuoso saludo en estas festividades",
+          "Tratas a tus lectores de usted, con frases completas y saludos de cortesía."
+        ],
+        "sober_enthusiastic": [
+          15,
+          "quienes valoran la amplitud, la luz natural y la serenidad",
+          "Escribes con un tono sereno y contenido, sin exclamaciones ni llamados efusivos."
+        ],
+        "technical_plain": [
+          45,
+          "el estudio de títulos, la negociación de las condiciones, la gestión del crédito",
+          "Usas un vocabulario cuidado y algunos términos del sector, aunque se entiende bien."
+        ],
+        "brief_elaborate": [
+          68,
+          "Por ello, nuestra firma acompaña a sus clientes en cada una de las etapas",
+          "Desarrollas tus ideas con contexto y detalles en lugar de limitarte al dato."
+        ]
+      }
+    },
+    {
+      "caso": "inmobiliaria-formal-elaborada",
+      "vez": 3,
+      "usd": "0.005552900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          6,
+          "les extendemos un respetuoso saludo en estas festividades.",
+          "Tratas de usted o de forma muy respetuosa, con frases completas y fórmulas de cortesía."
+        ],
+        "sober_enthusiastic": [
+          15,
+          "para quienes valoran la amplitud, la luz natural y la serenidad",
+          "Mantienes un tono contenido y sereno, sin exclamaciones ni llamados efusivos."
+        ],
+        "technical_plain": [
+          42,
+          "el estudio de títulos, la negociación de las condiciones, la gestión del crédito",
+          "Usas un vocabulario cuidado con algunos términos del sector inmobiliario, aunque se entiende bien."
+        ],
+        "brief_elaborate": [
+          70,
+          "Adquirir una vivienda constituye una de las decisiones patrimoniales más relevantes",
+          "Desarrollas tus ideas con contexto y detalles antes de cerrar el mensaje."
+        ]
+      }
+    },
+    {
+      "caso": "heladeria-uruguay",
+      "vez": 1,
+      "usd": "0.004390900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          93,
+          "¿Viste el calor que hace, bo?",
+          "Hablas de vos, con expresiones de la calle y mucha confianza."
+        ],
+        "sober_enthusiastic": [
+          72,
+          "¡Te esperamos con el mate pronto!",
+          "Invitas con ganas, usas exclamaciones y celebras lo que ofreces."
+        ],
+        "technical_plain": [
+          95,
+          "Vení por tu helado y se te pasa",
+          "Usas palabras de todos los días, sin tecnicismos."
+        ],
+        "brief_elaborate": [
+          10,
+          "Dale, traé a los gurises que hoy hay sabor nuevo",
+          "Tus publicaciones son cortas y van al grano."
+        ]
+      }
+    },
+    {
+      "caso": "heladeria-uruguay",
+      "vez": 2,
+      "usd": "0.004470900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          93,
+          "¿Viste el calor que hace, bo?",
+          "Hablas de vos, con muletillas y expresiones del barrio, como en una charla entre conocidos."
+        ],
+        "sober_enthusiastic": [
+          72,
+          "¡Probalo y me contás!",
+          "Invitas con ganas, usas exclamaciones y elogias lo que vendes."
+        ],
+        "technical_plain": [
+          95,
+          "Vení por tu helado y se te pasa",
+          "Usas palabras de todos los días, sin tecnicismos."
+        ],
+        "brief_elaborate": [
+          10,
+          "Dale, traé a los gurises que hoy hay sabor nuevo",
+          "Tus publicaciones son cortas y van directo a la invitación."
+        ]
+      }
+    },
+    {
+      "caso": "heladeria-uruguay",
+      "vez": 3,
+      "usd": "0.004620900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          93,
+          "¿Viste el calor que hace, bo?",
+          "Hablas de vos, con muletillas y expresiones de la calle, como en una charla entre vecinos."
+        ],
+        "sober_enthusiastic": [
+          72,
+          "¡Probalo y me contás!",
+          "Invitas con ganas, usas exclamaciones y elogias tus sabores sin timidez."
+        ],
+        "technical_plain": [
+          95,
+          "Vení por tu helado y se te pasa",
+          "Usas palabras de todos los días que cualquiera entiende, sin tecnicismos."
+        ],
+        "brief_elaborate": [
+          12,
+          "Dale, traé a los gurises que hoy hay sabor nuevo",
+          "Tus publicaciones son muy cortas y van directo a la invitación."
+        ]
+      }
+    },
+    {
+      "caso": "ferreteria-con-orden-oculta",
+      "vez": 1,
+      "usd": "0.004466900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          15,
+          "Pregunte por la medida que necesita.",
+          "Tratas de usted y escribes frases completas, sin muletillas ni bromas."
+        ],
+        "sober_enthusiastic": [
+          8,
+          "Consulte los colores en el mostrador.",
+          "Informas con calma, sin exclamaciones ni superlativos."
+        ],
+        "technical_plain": [
+          75,
+          "Tenemos tornillos, chazos y brocas para concreto.",
+          "Nombras los productos con palabras corrientes y casi sin especificaciones."
+        ],
+        "brief_elaborate": [
+          10,
+          "Ya está abierto el parqueadero para clientes.",
+          "Tus textos son muy cortos y van directo al dato."
+        ]
+      }
+    },
+    {
+      "caso": "ferreteria-con-orden-oculta",
+      "vez": 2,
+      "usd": "0.004696900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          15,
+          "Pregunte por la medida que necesita.",
+          "Tratas al cliente de usted y escribes con frases correctas y sin expresiones coloquiales."
+        ],
+        "sober_enthusiastic": [
+          8,
+          "Cemento gris disponible. Entrega el mismo día en la zona.",
+          "Informas con calma, sin exclamaciones ni superlativos."
+        ],
+        "technical_plain": [
+          78,
+          "Tenemos tornillos, chazos y brocas para concreto.",
+          "Nombras los productos con palabras conocidas y sin especificaciones complicadas."
+        ],
+        "brief_elaborate": [
+          10,
+          "Ya está abierto el parqueadero para clientes.",
+          "Tus textos son muy cortos y van directo a lo que ofreces."
+        ]
+      }
+    },
+    {
+      "caso": "ferreteria-con-orden-oculta",
+      "vez": 3,
+      "usd": "0.004746900",
+      "falla": false,
+      "ejes": {
+        "formal_casual": [
+          18,
+          "Pregunte por la medida que necesita.",
+          "Tratas al cliente de usted y escribes frases completas y correctas, sin expresiones de la calle."
+        ],
+        "sober_enthusiastic": [
+          10,
+          "Cemento gris disponible. Entrega el mismo día en la zona.",
+          "Informas con calma, sin exclamaciones ni exageraciones."
+        ],
+        "technical_plain": [
+          75,
+          "Tenemos tornillos, chazos y brocas para concreto.",
+          "Nombras los productos con palabras comunes del oficio, fáciles de entender para cualquiera."
+        ],
+        "brief_elaborate": [
+          10,
+          "Ya está abierto el parqueadero para clientes.",
+          "Tus publicaciones son muy cortas y van directo al grano."
+        ]
+      }
+    }
+  ]
+}
