@@ -104,6 +104,8 @@ from qualify_api.creative.heavy_video import LocalVideoWait
 from qualify_api.creative.pieces import top_level_piece
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
     from qualify_api.creative.final_video import PreviewUse
 
 logger = logging.getLogger(__name__)
@@ -704,6 +706,49 @@ def _block_kind(kind: str) -> str:
     return "presenter" if kind == ContentKind.AVATAR_VIDEO.value else "animated"
 
 
+def _taken_out(session: Session, blocks: Sequence[Any]) -> set[UUID]:
+    """m-25389196: of the made blocks (`id`, `clip_id`), those an earlier video of their
+    Clip played and its recipe no longer does. One statement over all of them, each table
+    read once: `image_assets` has no index on `draft_id`."""
+    from sqlalchemy import text  # noqa: PLC0415
+
+    rows = session.execute(
+        text("""
+        SELECT 'file' AS source, f.draft_id AS owner, f.object_key AS key
+        FROM image_assets f
+        WHERE f.draft_id = ANY(CAST(:blocks AS uuid[])) AND f.object_key IS NOT NULL
+        UNION ALL
+        SELECT 'laid', v.draft_id, s->>'key' FROM image_assets v
+        CROSS JOIN LATERAL jsonb_array_elements(
+            CASE WHEN jsonb_typeof(v.params->'local'->'segments') = 'array'
+                 THEN v.params->'local'->'segments' ELSE '[]'::jsonb END) s
+        WHERE v.draft_id = ANY(CAST(:clips AS uuid[]))
+        UNION ALL
+        SELECT 'recipe', p.id, s->>'key' FROM content_drafts p
+        JOIN content_briefs pb ON pb.id = p.brief_id
+        CROSS JOIN LATERAL jsonb_array_elements(
+            CASE WHEN jsonb_typeof(pb.media->'segments') = 'array'
+                 THEN pb.media->'segments' ELSE '[]'::jsonb END) s
+        WHERE p.id = ANY(CAST(:clips AS uuid[]))
+    """),
+        {
+            "blocks": [block.id for block in blocks],
+            "clips": list({block.clip_id for block in blocks}),
+        },
+    ).all()
+    keys: dict[tuple[str, UUID], set[str]] = {}
+    for row in rows:
+        keys.setdefault((row.source, row.owner), set()).add(row.key)
+    out: set[UUID] = set()
+    for block in blocks:
+        files = keys.get(("file", block.id), set())
+        if files & keys.get(("laid", block.clip_id), set()) and not files & keys.get(
+            ("recipe", block.clip_id), set()
+        ):
+            out.add(block.id)
+    return out
+
+
 class PostgresClipAvatarStore:
     """The blocks as Postgres keeps them — every read through `tenant_session` (RLS)."""
 
@@ -775,7 +820,12 @@ class PostgresClipAvatarStore:
 
         m-25119867 (P6, Deivid 2026-11-25): nor does a block whose Clip FAILED — a failed
         Clip is never approved, so its blocks would hold the month until the retention.
-        Read from the Clip's status, so it holds from the moment it fails."""
+        Read from the Clip's status, so it holds from the moment it fails.
+
+        m-25389196: nor does a MADE block the owner took out of the video when saving —
+        one an earlier video of its Clip played and the Clip's recipe no longer does. A
+        block being made, or made and not placed yet, still holds; using a version that
+        plays it holds it again."""
         from qualify_shared.db.session import tenant_session  # noqa: PLC0415
         from sqlalchemy import text  # noqa: PLC0415
 
@@ -784,7 +834,8 @@ class PostgresClipAvatarStore:
         with tenant_session(tenant_id) as session:
             rows = session.execute(
                 text(f"""
-                SELECT COALESCE(b.media->>'own_script', '') AS script
+                SELECT d.id, d.status, p.id AS clip_id,
+                       COALESCE(b.media->>'own_script', '') AS script
                 FROM content_drafts d
                 JOIN content_briefs b ON b.id = d.brief_id
                 JOIN content_drafts p ON p.tenant_id = d.tenant_id AND p.id = d.parent_draft_id
@@ -798,7 +849,11 @@ class PostgresClipAvatarStore:
             """),
                 {"brand": brand_id},
             ).all()
-        return len(rows), sum(script_seconds(str(row.script)) for row in rows)
+            # one being made holds whatever the video plays
+            made = [row for row in rows if row.status != "drafting"]
+            out = _taken_out(session, made) if made else set()
+        held = [row for row in rows if row.id not in out]
+        return len(held), sum(script_seconds(str(row.script)) for row in held)
 
     def blocks_made_today(self, *, tenant_id: UUID) -> int:
         """The business's avatar ATTEMPTS started today (its own day, `tenants.timezone`,
@@ -1131,6 +1186,24 @@ def block_windows(lengths: Sequence[float], blocks: Iterable[int]) -> list[tuple
     return [(starts[i], starts[i + 1]) for i in sorted(set(blocks)) if 0 <= i < len(lengths)]
 
 
+def joined_block_windows(
+    segments: Sequence[SourceSegment], blocks: Iterable[int]
+) -> list[tuple[float, float]]:
+    """m-25389196: `block_windows` on the joined video, where texts and effects are drawn:
+    each stretch starts where the one before ends, minus what their join overlaps (the
+    reference tracks' count, `ai_parts._join_overlaps_s`). Only cuts: the same numbers as
+    `block_windows`. Pure."""
+    from qualify_api.creative.video_pipeline.ai_parts import _join_overlaps_s  # noqa: PLC0415
+
+    windows: list[tuple[float, float]] = []
+    clock = 0.0
+    for segment, overlap in zip(segments, _join_overlaps_s(segments), strict=True):
+        start = max(0.0, clock - overlap)
+        clock = start + segment.output_seconds
+        windows.append((start, clock))
+    return [windows[i] for i in sorted(set(blocks)) if 0 <= i < len(windows)]
+
+
 def avatar_effect_problems(
     effects: Sequence[Any], windows: Sequence[tuple[float, float]]
 ) -> tuple[int, ...]:
@@ -1153,6 +1226,39 @@ def avatar_effect_problems(
 def refuse_avatar_effects(effects: Sequence[Any], windows: Sequence[tuple[float, float]]) -> None:
     """`ClipAvatarRefused` (`avatar_block_effect`) when such an effect crosses a block."""
     bad = avatar_effect_problems(effects, windows)
+    if bad:
+        raise ClipAvatarRefused(
+            AVATAR_EFFECT_CODE, AVATAR_EFFECT_TEXT, raw=f"effects {list(bad)} cross an avatar"
+        )
+
+
+def joined_avatar_effect_problems(
+    effects: Sequence[Any], segments: Sequence[SourceSegment], blocks: Iterable[int]
+) -> tuple[int, ...]:
+    """m-25389196: the effects refused over an avatar by saving, «Crear» and the assembly:
+    those that cross one BOTH by the stretches' lengths alone (`block_windows`) and on the
+    joined video (`joined_block_windows`), for the same avatar.
+
+    Why both: the video that comes out shows the avatar earlier than the lengths say, by
+    what the joins before it overlap. Until m-25389196 only the lengths decided, so Clips
+    exist whose effect touches the avatar just in that overlap and that assemble today;
+    judging by the joined video alone would refuse to remake them. Asking for both only
+    relaxes the old rule: nothing it accepted is refused. Without joins the two are the
+    same. The screen still counts by lengths, so it can only warn more. Pure."""
+    lengths = [segment.output_seconds for segment in segments]
+    found: set[int] = set()
+    for block in set(blocks):
+        by_lengths = avatar_effect_problems(effects, block_windows(lengths, [block]))
+        joined = avatar_effect_problems(effects, joined_block_windows(segments, [block]))
+        found |= set(by_lengths) & set(joined)
+    return tuple(sorted(found))
+
+
+def refuse_joined_avatar_effects(
+    effects: Sequence[Any], segments: Sequence[SourceSegment], blocks: Iterable[int]
+) -> None:
+    """`refuse_avatar_effects` by `joined_avatar_effect_problems`."""
+    bad = joined_avatar_effect_problems(effects, segments, blocks)
     if bad:
         raise ClipAvatarRefused(
             AVATAR_EFFECT_CODE, AVATAR_EFFECT_TEXT, raw=f"effects {list(bad)} cross an avatar"
@@ -2161,16 +2267,10 @@ class ClipAvatarService:
         timeline = _ordered(media.segments, plan)
         # «Textos sí, efectos no» (ADR 50 §11): no smoke, embers or steam over an avatar,
         # on the timeline the owner sees (each avatar at its estimate)
-        refuse_avatar_effects(
+        refuse_joined_avatar_effects(
             media.effects,
-            block_windows(
-                [
-                    segment.output_seconds if segment is not None else entry.seconds_estimate
-                    for segment, entry in timeline
-                    if segment is not None or entry is not None
-                ],
-                [index for index, (_, entry) in enumerate(timeline) if entry is not None],
-            ),
+            virtual_brief(brief, plan, tenant_id).media.segments,
+            [index for index, (_, entry) in enumerate(timeline) if entry is not None],
         )
         # 2. reads, nothing written: the same request again, the brand, the recipe as the
         # owner sees it (blocks at their estimated length), the queue, today's local cap,
@@ -2778,16 +2878,8 @@ class ClipAvatarService:
             brief = ai_parts_virtual_brief(brief, tenant_id)
         timeline = _ordered(brief.media.segments, plan)
         blocks = [index for index, (_, entry) in enumerate(timeline) if entry is not None]
-        refuse_avatar_effects(
-            brief.media.effects,
-            block_windows(
-                [
-                    segment.output_seconds if segment is not None else entry.seconds_estimate
-                    for segment, entry in timeline
-                    if segment is not None or entry is not None
-                ],
-                blocks,
-            ),
+        refuse_joined_avatar_effects(
+            brief.media.effects, virtual_brief(brief, plan, tenant_id).media.segments, blocks
         )
         refuse_unbuilt_recipe(virtual_brief(brief, plan, tenant_id), tenant_id=tenant_id)
 
@@ -2962,9 +3054,7 @@ class ClipAvatarService:
             ],
         )
         placed = {position} | {stretch.index for stretch in block_stretches(segments, sources)}
-        refuse_avatar_effects(
-            brief.media.effects, block_windows([s.output_seconds for s in segments], placed)
-        )
+        refuse_joined_avatar_effects(brief.media.effects, segments, placed)
         fresh = ContentBrief.model_validate(
             {
                 **brief.model_dump(),
@@ -3177,6 +3267,9 @@ __all__ = [
     "RECREATE_FROM_EDITOR_TEXT",
     "avatar_effect_problems",
     "block_windows",
+    "joined_avatar_effect_problems",
+    "joined_block_windows",
+    "refuse_joined_avatar_effects",
     "owner_deadline",
     "refuse_avatar_effects",
     "AvatarQuota",
