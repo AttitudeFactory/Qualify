@@ -140,7 +140,7 @@ def test_what_nobody_said_is_a_gap_also_in_the_summary() -> None:
     )
     (new,) = result.added
     assert result.draft["nodes"][new]["body"] == "Llevamos a [nombre]. El envío cuesta [precio]."
-    assert result.gaps == (Gap(new, ("nombre", "precio")),)
+    assert result.gaps == (Gap(new, ("nombre", "precio")),) and result.withheld == 2
     assert result.summary == "El envío vale [precio]."
 
 

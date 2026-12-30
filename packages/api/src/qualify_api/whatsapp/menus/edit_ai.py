@@ -142,6 +142,7 @@ class MenuEdit:
     loose: Mapping[str, Pointing] = field(default_factory=dict)
     #: The new `[…]` to fill in, by step (None: the welcome).
     gaps: tuple[Gap, ...] = ()
+    withheld: int = 0  # how many of them the code put in place of what the AI had made up
     model_id: str = ""
     prompt_version: str = PROMPT_VERSION
     input_tokens: int = 0
@@ -285,14 +286,17 @@ def _request(request: str, menu: str) -> str:
 # --- The answer → the actions ------------------------------------------------------------
 
 
-def _action(raw: object, known: Known) -> Action | None:
-    """One action of the answer, its texts with nothing invented; None when it is none."""
+def _action(raw: object, known: Known, withheld: list[str]) -> Action | None:
+    """One action of the answer, its texts with nothing invented (what was, to `withheld`); None
+    when it is none."""
     raw = raw if isinstance(raw, dict) else {}
     step, exit_id, to, kind, name, text = (
         value.strip() if isinstance(value := raw.get(key), str) else ""
         for key in ("step", "exit", "to", "kind", "name", "text")
     )
-    said = ground(text, known).text
+    clean = ground(text, known)
+    said = clean.text
+    withheld += clean.gaps
     match raw.get("do"):
         case "add_step" if kind in NEW_KINDS and step:
             title = _line(ground(name, known).text, STEP_TITLE_MAX_LEN)
@@ -390,7 +394,8 @@ def _result(
         return MenuEdit(draft, Why(outcome) if outcome in _ANSWERS else Why.NOT_UNDERSTOOD)
     raw = answer.get("actions")
     raw = raw if isinstance(raw, list) else []
-    actions = [_action(item, known) for item in raw]
+    withheld: list[str] = []
+    actions = [_action(item, known, withheld) for item in raw]
     wanted = [a for a in actions if a is not None]
     if len(wanted) < len(actions) or len(wanted) > MAX_ACTIONS:
         return MenuEdit(draft, Why.NOT_APPLIED)
@@ -420,6 +425,7 @@ def _result(
         start_changed=draft.get("start_node") != edited.draft.get("start_node"),
         loose={i: lost for i, lost in pointing.items() if lost != Pointing()},
         gaps=_new_gaps(draft, edited.draft, (*changed, *added)),
+        withheld=len(withheld),
     )
 
 
@@ -463,7 +469,7 @@ def edit_menu(
     result = _result(draft, answer, Known.of([request, *_texts(draft)]), taken)
     logger.info(
         "whatsapp menu edit: why=%s refusal=%s model=%s prompt=%s turns=%s in=%s out=%s "
-        "actions=%s gaps=%s",
+        "actions=%s gaps=%s withheld=%s",
         result.why or "none",
         result.refusal or "none",
         stats.model_id,
@@ -473,6 +479,7 @@ def edit_menu(
         stats.output_tokens,
         len(result.actions),
         len(result.gaps),
+        result.withheld,
     )
     return replace(
         result,
