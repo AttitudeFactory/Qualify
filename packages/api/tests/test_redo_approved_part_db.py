@@ -11,7 +11,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from qualify_creative.schemas import CopyPayload
+from qualify_creative.schemas import ClipLogo, CopyPayload
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
@@ -213,6 +213,30 @@ def test_a_part_of_a_discarded_and_restored_clip_is_made_again_db(
     clip.made_again()
     clip.approve_as_said()
     assert _used(clip.world) == clip.total
+
+
+def test_making_a_part_again_keeps_the_clips_logo_db(monkeypatch: pytest.MonkeyPatch) -> None:
+    clip = _Clip(monkeypatch)
+    clip.edit_text()
+    repo = clip.content.repository
+
+    def brief() -> Any:
+        record = repo.get_draft(tenant_id=clip.tenant, draft_id=clip.clip)
+        return repo.get_brief(tenant_id=clip.tenant, brief_id=record.brief_id)
+
+    before = brief()
+    key = f"brand/{clip.tenant}/logo.png"
+    place = ClipLogo(x=0.8, y=0.1, width=0.2)
+    media = before.media.model_copy(update={"brand_logo_key": key, "clip_logo": place})
+    repo.replace_brief(
+        tenant_id=clip.tenant,
+        draft_id=clip.clip,
+        user_id=clip.user,
+        brief=before.model_copy(update={"media": media}),
+    )
+    clip.redo()
+    after = brief().media
+    assert (after.brand_logo_key, after.clip_logo) == (key, place)
 
 
 def test_a_part_cancelled_by_the_close_is_made_again_giving_nothing_twice_db(
