@@ -12,7 +12,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from qualify_creative.schemas import CopyPayload
+from qualify_creative.schemas import CopyPayload, VideoTextLayer
 from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
@@ -587,3 +587,47 @@ def test_a_withdrawn_final_uses_up_no_try_db(
         assert len(_jobs(tenant, second)) == asked + bool(tries)
     attempts = [job[1] for job in _jobs(tenant, second)]
     assert len(set(attempts)) == len(attempts)  # no identity used twice
+
+
+def test_the_version_before_a_text_change_keeps_its_queued_final_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing taken out: the same job waits, the worker asks for it, nothing is charged."""
+    world = mixed._made(monkeypatch)
+    _, variant = mixed._assembled(world)
+    tenant, user, content = world["tenant"], world["user"], world["content"]
+    clip, (_, second) = world["made"].clip_id, world["made"].part_ids
+    content.approve(tenant_id=tenant, draft_id=clip, variant_id=variant.id, user_id=user)
+    before = content.repository.get_draft(tenant_id=tenant, draft_id=clip).active_version_id
+    queued, used = _last_job(tenant, second).id, _used(world)
+
+    _edit_text(content, tenant, clip, user)  # back at «Por aprobar»
+    record = content.repository.get_draft(tenant_id=tenant, draft_id=clip)
+    segments = content.repository.get_brief(
+        tenant_id=tenant, brief_id=record.brief_id
+    ).media.segments
+    # «Editar video»: a text over it, every block kept — a new version
+    ClipAiPartActions(content).rearrange(
+        tenant_id=tenant,
+        user_id=user,
+        clip_id=clip,
+        segments=segments,
+        text_layers=[VideoTextLayer(text="Hoy 2x1")],
+    )
+    content.run_generation(tenant_id=tenant, draft_id=clip)
+    record = content.repository.get_draft(tenant_id=tenant, draft_id=clip)
+    assert (record.status, record.active_version_id != before) == ("generated", True)
+    content.restore_version(tenant_id=tenant, draft_id=clip, version_id=before)
+    record = content.repository.get_draft(tenant_id=tenant, draft_id=clip)
+    assert record.active_version_id == before
+    assert (_last_job(tenant, second).id, _jobs(tenant, second)) == (
+        queued,
+        [("queued", 0, None)],
+    )
+
+    _claim_last(tenant, second)
+    assert len(_submit(monkeypatch, tenant, second, world["brand"])) == 1
+    assert _used(world) == used
+    _approve_as_said(content, tenant, clip, user, world)
+    assert _used(world) == used
+    assert (_last_job(tenant, second).id, len(_jobs(tenant, second))) == (queued, 1)
