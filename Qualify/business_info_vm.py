@@ -30,6 +30,7 @@ from qualify_api.business_info import (
 )
 
 from .catalog_vm import CREATE_RETURN_PATH
+from .chat_settings_vm import SETTINGS_CLOSED_ROUTE
 from .nav_url import with_query
 
 ROUTE = "/brand/negocio"
@@ -538,8 +539,10 @@ def payments_summary(methods: Sequence[tuple[str, bool]]) -> str:
 
 
 def returns_to_post(return_to: str) -> bool:
-    """«Guardar y volver»: only Crear and the data publications (an allow-list)."""
-    return return_to.split("?")[0] == CREATE_RETURN_PATH or return_to in DATA_RETURN_PATHS
+    """«Guardar y volver»: only Crear, the data publications and «Cuando estás cerrado»
+    (an allow-list)."""
+    path = return_to.split("?")[0]
+    return path in (CREATE_RETURN_PATH, SETTINGS_CLOSED_ROUTE) or return_to in DATA_RETURN_PATHS
 
 
 def address_for(view: str, step: int = 0, return_to: str = "") -> str:
