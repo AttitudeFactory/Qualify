@@ -3,8 +3,11 @@
 `[MEDIDO 2026-12-31 · código en 0a80dc68 · sin cambios en el producto]`
 
 **Una sola propuesta pasó la prueba:** que el Planificador deje de leer dos veces la misma lista. Son
-14 líneas y baja la espera un 37 %. Dividir `creative_state.py` no hace la app más lenta, pero
-todavía no sabemos si hace más rápidos a los agentes. En lo demás, los datos no justifican un cambio.
+14 líneas y, con 200 piezas, el servidor carga esa pantalla un 37 % más rápido en los casos lentos
+(p95). Lo que nota una persona es menos: la mediana en el navegador baja de 126 a 103 ms.
+
+Al dividir `creative_state.py` no se detectó diferencia de rendimiento, y todavía no sabemos si hace
+más rápidos a los agentes. En lo demás, los datos no justifican un cambio.
 
 Los datos y los programas para repetir todo están en [`auditoria-codigo/`](auditoria-codigo/README.md).
 
@@ -13,7 +16,7 @@ Los datos y los programas para repetir todo están en [`auditoria-codigo/`](audi
 1. **Hacer H12, el Planificador.** Es la única con ganancia demostrada.
 2. **Probar H01, dividir `creative_state.py` por temas, antes de decidir.** Primero 2 corridas de
    agentes y, si el costo es razonable, 24. No conviene dividirlo solo porque es grande.
-3. **No optimizar las variables de «Crear pieza» (RL-22).** Ni quitando su costo por completo la
+3. **No optimizar las variables de «Crear pieza» (RL-22).** Ni quitando casi todo su costo la
    mejora superó el ruido.
 
 ## 2. Tabla ordenada
@@ -30,7 +33,7 @@ El retorno es la mejora ÷ (líneas × riesgo). El riesgo, de 1 a 3, es un juici
 
 | Propuesta | Lo que se sabe | Líneas | Riesgo | Estado |
 |---|---|---|---|---|
-| H01 · dividir `CreativeState` con mixins | Archivo 50 % más corto (mediana de 5 PR); rendimiento igual, dentro del ruido | 8.626 movidas | 2 | falta medir agentes |
+| H01 · dividir `CreativeState` con mixins | Dividir todos los temas grandes dejaría 50 % menos de archivo por PR (mediana de 5). El prototipo solo movió `clip`: archivo 43 % más corto, sin diferencia de rendimiento detectada (ruido 48 %) | 8.626 movidas solo por `clip` | 2 | falta medir agentes |
 | H04 · separar `MediaProducer` por tipo de pieza | Archivo 32 % más corto (mediana de 5 PR) | sin prototipo | — | falta medir agentes |
 
 Las 15 opciones están en `opciones.csv`.
@@ -45,23 +48,26 @@ Las 15 opciones están en `opciones.csv`.
 
 | | Antes | Después | Cambio | Vueltas que mejoran | Ruido (antes / después) |
 |---|---|---|---|---|---|
-| Cargar el Planificador, p95 (**criterio fijado antes**) | 574 ms | 362 ms | **−37 %** | 5 de 5 | 26 % / 21 % |
+| Cargar el Planificador en el servidor, p95 (**criterio**) | 574 ms | 362 ms | **−37 %** | 5 de 5 | 26 % / 21 % |
 | Cargar el Planificador, mediana | 323 ms | 189 ms | −42 % | — | — |
-| Actualizar la semana, p95 | 506 ms | 291 ms | −42 % | 5 de 5 | 31 % / 45 % |
-| Ver el Planificador en el navegador, p95 | 803 ms | 557 ms | −31 % | 4 de 5 | 25 % / 51 % |
+| Actualizar la semana en el servidor, p95 | 506 ms | 291 ms | −42 % | 5 de 5 | 31 % / 45 % |
+| Ver el Planificador en el navegador, p95 | 803 ms | 557 ms | −31 %, no supera el ruido | 4 de 5 | 25 % / 51 % |
+| Ver el Planificador en el navegador, mediana | 126 ms | 103 ms | −18 % | — | — |
 | Consultas al cargar | 57 | 42 | −15 | — | — |
 | Memoria del servidor | 399,9 MB | 400,2 MB | igual | — | — |
 
 - **Lo que no se cumplió.** Con 60 piezas también mejoró en las 5 vueltas (381 a 227 ms), pero el
   ruido llegó a 96 %: por sí sola, esa prueba no alcanza. Un primer intento con 200 piezas dio −33 %
   con ruido de hasta 73 % y tampoco pasó. Por eso se repitió con grabaciones más largas y el
-  criterio escrito de antemano.
-- **Con la máquina saturada** la espera en el navegador no mejora (+2 %).
+  criterio elegido antes de esa última tanda.
+- **Con la máquina saturada** la carga en el servidor solo baja 12 % (ruido 38 %) y el navegador no
+  mejora (+2 %).
+- **La lista repetida trae como máximo 100 piezas**, aunque el negocio tenga 200.
 - **Opciones.** Dejar como está, o pasar la lista ya leída. No hace falta caché ni un patrón nuevo.
 - **Esfuerzo.** 11 líneas agregadas y 3 quitadas, en 2 archivos. El prototipo da el mismo resultado
   que el código actual en 4.760 pruebas, 868 de ellas con base de datos.
 - **Riesgo: bajo.** No cambia la regla que decide qué está pendiente ni nada que publique. Las dos
-  listas salen ahora de una sola lectura.
+  listas salen ahora de una sola lectura. Todavía no hay una prueba que cuente las lecturas.
 - **Para volver atrás:** revertir el commit.
 - **Para que no regrese:** una prueba que cuente cuántas veces se lee la lista en una carga.
 
@@ -75,18 +81,19 @@ Las 15 opciones están en `opciones.csv`.
 |---|---|
 | Dejarlo | Referencia |
 | Guardar variables en caché | No pasa: ver H02 |
-| Dividir en archivos con mixins | Rendimiento igual, dentro del ruido. **Falta medir agentes** |
+| Dividir en archivos con mixins | No se detectó diferencia de rendimiento. **Falta medir agentes** |
 | Estados independientes y servicios | Poca base: solo `kit` se separa fácil (273 líneas). `clip`, el tema grande, comparte el 83 % de sus campos |
 
 - **Prototipo.** Movió el tema `clip` (8.626 líneas) a otro archivo, con el mismo contenido. Las
   variables, los eventos y las dependencias quedaron idénticos.
-- **Rendimiento.** Abrir y usar «Crear pieza»: p95 de 106 a 141 ms, con 48 % de ruido y 3 de 5
-  vueltas mejores. No hay ganancia ni pérdida demostrada. La memoria no cambia.
+- **Rendimiento.** El p95 de todos los eventos del recorrido por «Crear pieza» pasó de 106 a
+  141 ms, con 48 % de ruido y 3 de 5 vueltas mejores. No hay ganancia ni pérdida demostrada, pero
+  **con ese ruido no se puede descartar una pérdida moderada**. La memoria no cambia.
 - **Costo que no estaba previsto.** Fallan 92 de 5.309 pruebas. En 91, la prueba reemplaza funciones
   por su ubicación vieja; con la ubicación nueva pasan. La otra es una lista de archivos permitidos.
   Hay que ajustar 9 archivos de pruebas.
-- **La duda importante.** Dividir acorta el archivo, pero no el código que hay que entender: ese
-  bajó 0 % en los 5 PR revisados. Si los agentes ya leen solo la parte que necesitan, la ganancia
+- **La duda importante.** Dividir acorta el archivo, pero no el código que hay que entender: por
+  definición, ese es el mismo. Si los agentes ya leen solo la parte que necesitan, la ganancia
   puede ser cero. Solo se sabe con el experimento de la sección 6.
 - **Se paga en:** no se puede calcular hasta medir a los agentes. Hay que sumar los conflictos con
   los PR abiertos: el archivo recibe unos 2 al día.
@@ -96,19 +103,23 @@ Las 15 opciones están en `opciones.csv`.
 ### H04 · `MediaProducer` y su función `_clip`
 
 - **Problema.** 6.088 líneas. `_clip` tiene 661 y es la función más compleja de estos archivos (149).
-- **Dividir `_clip` en pasos: descartada.** Ninguno de los 5 PR se ahorraba leer líneas.
+- **Dividir `_clip` en pasos: descartada.** Ninguno de los 5 PR se ahorraba leer líneas,
+  porque ninguno tocó esa función. Con estos PR no se sabe si ayudaría a los que sí la cambian.
 - **Separar por tipo de pieza:** pasa el filtro (−32 % del archivo en 4 de 5 PR), con la misma duda
   que H01. No tiene prototipo, así que va después de H01.
 - **Riesgo, si se hace:** este código genera piezas que cuestan dinero. Necesita más cuidado que H01.
 
 ### H02 · Variables que se recalculan siempre (RL-22, m-25398481)
 
-- **Medido.** Las 34 suman unos 0,3 ms en cada cambio de pantalla. Las 5 más costosas suman 0,12 ms:
+- **Medido.** Las 36 que se recalculan (34 propias y 2 más) suman unos 0,3 ms en cada cambio de pantalla. Las 5 más costosas suman 0,12 ms:
   `reel_edit_preview`, `gen_exhausted`, `reel_merge_shown`, `video_seconds_notice` y
   `reel_edit_index`.
-- **Límite de la mejora.** Se probó no recalcular ninguna, algo que no se puede publicar porque la
-  pantalla dejaría de actualizarse. Abrir «Crear pieza» bajó 21 % con 44 % de ruido. No pasa.
-- **Conclusión:** no hay datos que justifiquen RL-22. Guardar solo 5 tendría que ganar menos.
+- **Límite de la mejora.** Se probó no recalcular ninguna salvo las 3 del botón de avanzar, algo que no
+  se puede publicar porque la pantalla dejaría de actualizarse. Cargar «Crear pieza» en el servidor
+  bajó 21 % (5 de 5 vueltas) con 44 % de ruido, y entrar en el navegador subió 6 %. No pasa.
+- **Límite.** El recorrido fue el de imagen: no abre el editor de reels, y varias de estas variables
+  son de reels.
+- **Conclusión:** por ahora no hay datos que justifiquen RL-22. Guardar solo 5 tendría que ganar menos.
 
 ### H09 y H10 · Demoras que ya no aparecen
 
@@ -128,14 +139,14 @@ lecturas mejoran y otras empeoran. Descartada.
 | Lo escrito | Resultado |
 |---|---|
 | Los hilos no son el límite (`medicion-rendimiento-usuarios-simulados.md`) | **Confirmado** en esta prueba: más hilos no ayudan de forma clara |
-| Se sospecha de los 6 hilos (`epica-rendimiento-entorno-local.md`) | **Refutado** para 10 personas |
+| Los 6 hilos eran una sospecha ya descartada (`epica-rendimiento-entorno-local.md`) | **Confirmado** para 10 personas |
 | RL-25 corrigió la demora con 200 piezas | **Confirmado**: de hasta 5 s a 0,4 s. Los equipos son distintos, así que no es una resta exacta |
 | Abrir un chat tarda 3,1 a 5,2 s con 10 personas | **No se repite** en Linux con 2 núcleos |
-| RL-22: conviene atacar las 34 variables | **Sin respaldo**: el límite de la mejora no supera el ruido |
+| RL-22: revisar las 34 variables | **Revisado, sin respaldo para cambiarlas**: el límite de la mejora no supera el ruido |
 | Un mixin divide el archivo, pero conserva sus variables (`qualify-reflex`) | **Confirmado**: el estado queda idéntico |
 | Un estado separado no evita bloqueos (`qualify-reflex`) | **Sin validar**: no se hizo ese prototipo |
-| `CreativeState` no debe crecer | **Sin validar** como mejora para agentes; en rendimiento no hay diferencia |
-| `gc.freeze` no tiene ganancia demostrada | **Sin validar** aquí |
+| `CreativeState` no debe crecer | **Sin validar** como mejora para agentes; en rendimiento no se detectó diferencia |
+| `gc.freeze` acorta las pausas, sin ganancia demostrada en el tiempo total | **Sin validar** aquí |
 | Un proceso alcanza; para más hace falta Redis (`docker-compose.prod.yml`) | **Sin validar**: solo se probó con uno |
 
 No hay un ADR que explique por qué `CreativeState` tiene esta forma. Tampoco había una medición de
@@ -160,8 +171,8 @@ conectado cerró en 2. No se buscó la causa ni se comprobó si pasa en producci
 - Son 1 navegador real y 9 personas grabadas.
 - Dos clics de «Crear pieza» no respondieron en 15 s, uno en cada versión. No se encontró la causa.
 - No se midió crear una pieza de principio a fin: eso usa proveedores pagados.
-- `main` tenía 18 commits más que el código medido. Antes de hacer H12 hay que ver si esas líneas
-  cambiaron.
+- `main` ya tiene 35 commits más que el código medido. Ninguno toca los dos archivos de H12, pero las
+  demás cifras son del código medido.
 - Los límites de 20 %, 25 %, 30 % y 400 líneas son acuerdos, no datos.
 
 ## 6. Experimento con agentes: preparado, sin correr
