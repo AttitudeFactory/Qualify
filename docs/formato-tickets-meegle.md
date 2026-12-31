@@ -66,7 +66,7 @@ Si ya se conoce, con la evidencia (log, respuesta de la API, línea de código).
 - …
 
 **Criterios de aceptación**
-- [ ] …
+- [ ] … (si cobra, envía o publica: los casos de «Qué pasa si falla»)
 
 **Fuera de alcance**
 - …
@@ -85,7 +85,7 @@ Como <rol> quiero <capacidad> para <resultado>.
 - …
 
 **Criterios de aceptación**
-- [ ] …
+- [ ] … (si cobra, envía o publica: los casos de «Qué pasa si falla»)
 
 **Fuera de alcance**
 - …
@@ -107,11 +107,30 @@ Qué problema causa hoy no hacerlo (lentitud, riesgo, costo, deuda que frena otr
 El comando, test o medición que demuestra que quedó hecho y que no rompió nada.
 
 **Criterios de aceptación**
-- [ ] …
+- [ ] … (si cobra, envía o publica: los casos de «Qué pasa si falla»)
 
 **Fuera de alcance**
 - …
 ```
+
+### Qué pasa si falla
+
+Obligatorio en todo Bug, Feature o tarea que **cobra, envía o publica** (creaciones y segundos,
+mensajes, publicaciones). Cada caso que aplique se escribe como criterio de aceptación, con lo que
+debe pasar; los demás se nombran en una sola línea: `No aplica: …`.
+
+1. **Falla** el proveedor, Meta o la red: el dueño lo ve en la pantalla donde está y tiene una
+   salida que sí funciona.
+2. **Tarda o no llega:** hay un plazo; nada se queda en «Estamos preparando…» para siempre.
+3. **Se cancela, se edita o cambia a la mitad:** qué pasa con lo que ya estaba aprobado, en cola o
+   en marcha.
+4. **Doble toque, reintento o dos pestañas:** no se cobra, envía ni publica dos veces.
+5. **Falta algo** (cuenta desconectada, sesión vencida, permiso quitado, dato vacío o llave sin
+   configurar): se avisa antes de cobrar o encolar.
+6. **Dinero:** si algo no se entrega, qué pasa con lo cobrado, y el mensaje coincide con el registro
+   de cobros.
+7. **Salir y volver** (recargar, atrás, cambiar de chat): no se pierde lo escrito ni queda en
+   pantalla algo viejo.
 
 ## 5. Del ticket al PR
 
