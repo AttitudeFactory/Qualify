@@ -3,6 +3,7 @@ and every other prop handed to Radix untouched. Pure construction, offline."""
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -93,6 +94,21 @@ def test_the_name_is_copied_onto_the_element_with_the_slider_role() -> None:
 @pytest.mark.skipif(_NODE is None, reason="node is not installed")
 def test_the_observer_leaves_with_the_last_slider_and_comes_back_with_the_next() -> None:
     subprocess.run([_NODE, "-e", _FAKE_DOM, str(_SCRIPT)], check=True, timeout=30)
+
+
+def test_on_a_phone_only_the_thumb_takes_the_finger() -> None:
+    """The timeline's scrubber is a native input that needs taps on its whole track, so the
+    rule must stay on Radix's classes."""
+    css = (_SCRIPT.parent / "qualify.css").read_text(encoding="utf-8")
+    pattern = r"@media \(pointer: coarse\) \{\n  \.radix-themes \.rt-Slider.*?\n\}"
+    block = re.search(pattern, css, re.S)
+    assert block is not None
+    rules = block.group(0)
+    assert "pan-y" in rules and "pointer-events: none" in rules
+    assert ":not([data-disabled]) .rt-SliderThumb" in rules
+    assert "q-tl__scrub" not in rules and "input" not in rules
+    timeline = (Path(__file__).parent / "ui" / "timeline.py").read_text(encoding="utf-8")
+    assert 'rx.el.input(\n        type="range"' in timeline
 
 
 def test_the_editor_sliders_go_through_the_primitive() -> None:

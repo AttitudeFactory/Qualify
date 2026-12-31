@@ -2914,6 +2914,22 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   }
 }
 
+/* On a phone a swipe that starts on the track scrolls the page and changes nothing: only the
+   thumb takes the finger (its events still bubble to the root, which Radix listens on), so a
+   tap on the track no longer jumps. `pointer`, not `any-pointer`: a touch laptop with a mouse
+   keeps clicking the track. A disabled thumb stays inert. The timeline's scrubber is a native
+   input, not a Radix slider: it keeps its whole track. */
+@media (pointer: coarse) {
+  .radix-themes .rt-SliderRoot {
+    touch-action: pan-y;
+    pointer-events: none;
+  }
+  .radix-themes .rt-SliderRoot:not([data-disabled]) .rt-SliderThumb {
+    pointer-events: auto;
+    touch-action: none;
+  }
+}
+
 /* `.lq-segmented` → SegmentedControl: a sunken track, a glass tab. */
 .radix-themes .rt-SegmentedControlRoot {
   --segmented-control-border-radius: 11px;
