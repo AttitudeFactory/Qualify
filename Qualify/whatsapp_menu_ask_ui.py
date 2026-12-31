@@ -122,6 +122,7 @@ def _answer() -> rx.Component:
             ),
         ),
         id=ASK_ANSWER_ID,
+        tab_index=-1,  # a question that opens the panel is read from here
         scroll_margin_top="0.5rem",
         width="100%",
     )

@@ -32,7 +32,11 @@ from .menu_map_vm import (
     ENTRY_TITLES,
     beside,
     changed_texts,
-    entry_kinds_wrong,
+    entry_key,
+    entry_row,
+    entry_rows,
+    first_to_fix,
+    follow_row,
     held_picture,
     live_line,
     map_draft,
@@ -142,6 +146,18 @@ SHOW_STEP: Final = _after_paint(
     + "if(title){title.scrollIntoView({block:'nearest'});title.focus({preventScroll:true});}"
 )
 
+WAY_ROW_ID: Final = "whatsapp-menu-way-"  # and its number, in the panel
+
+
+def _show_way(row: int) -> rx.event.EventSpec:
+    """The panel of a way in, with the row of the one tapped in view."""
+    return _after_paint(
+        _STEP_TO_TOP
+        + "if(title){title.scrollIntoView({block:'nearest'});title.focus({preventScroll:true});}"
+        f"document.getElementById('{WAY_ROW_ID}{row}')?.scrollIntoView({{block:'nearest'}});"
+    )
+
+
 #: The text of a step just added, once the menu it was chosen in is gone: that menu gives the focus
 #: back to its button when it closes.
 FOCUS_STEP_TEXT: Final = _after_paint(
@@ -181,6 +197,10 @@ class MenuMapView(rx.State, mixin=True):
     #: What the editor holds: a step, a way in (`ENTRY_*`) or neither. It stays under the preview.
     map_editing: str = ""
     map_entry_kind: str = ""
+    #: The one tapped of that kind, as the map names it now, or "": reached another way, or its
+    #: row leads nowhere yet.
+    map_entry_key: str = ""
+    _entry_at: tuple[int, tuple[Any, ...]] = (-1, ())  # (its row, what the table had)
     _panel_from: str = ""  # the button that opened it, or "": the map
     _panel_last: tuple[str, str] = ("", "")  # (panel, way in) when it closed, for «adelante»
     map_broken: bool = False  # the browser could not draw it: the list shows under the notice
@@ -251,10 +271,10 @@ class MenuMapView(rx.State, mixin=True):
         return node_labels(self.nodes)[index] if index >= 0 else ""
 
     @rx.var
-    def map_entry_fix(self) -> str:
-        """The first way in with something in red, or ""."""
-        form = replace(self._form(), entry_errors=self.entry_errors)
-        return next(iter(entry_kinds_wrong(form)), "")
+    def map_fix(self) -> list[str]:
+        """[step id, kind of way in, name of the button] of the first thing the fixed line asks to
+        complete, or three ""."""
+        return list(first_to_fix(replace(self._form(), entry_errors=self.entry_errors)))
 
     # -- inside -------------------------------------------------------------------------
 
@@ -383,6 +403,7 @@ class MenuMapView(rx.State, mixin=True):
             self.map_editing = ""
             if self.map_panel == PANEL_EDIT:
                 self._shut_panel()
+        self._follow_entry(route)
         try:
 
             def drawn(plain: frozenset[str] = frozenset()) -> Any:
@@ -558,17 +579,34 @@ class MenuMapView(rx.State, mixin=True):
         self.selected_node = self._step_index(step_id)
         self.map_selected = self.map_editing = step_id
         self.map_panel, self.map_entry_kind = PANEL_EDIT, ""
+        self.map_entry_key, self._entry_at = "", (-1, ())
         self._step_closed = False
 
-    def _entry_on_map(self, kind: str) -> None:
+    def _entry_on_map(self, kind: str, row: int = -1) -> None:
         self.map_selected = self.map_editing = ""
         self.map_panel, self.map_entry_kind = PANEL_EDIT, kind
+        self._entry_at = (row, entry_rows(self._form(), kind))
+        self._follow_entry(self._route(self._form()))
         self._step_closed = False
+
+    def _follow_entry(self, route: MenuRoute) -> None:
+        """The row tapped is another one after a change above it, and its key another one when it
+        leads to another step."""
+        if not self.map_entry_kind:
+            return
+        row, before = self._entry_at
+        now = entry_rows(self._form(), self.map_entry_kind)
+        row = follow_row(before, row, now)
+        self._entry_at = (row, now)
+        key = entry_key(route, self.map_entry_kind, row)
+        if key != self.map_entry_key:
+            self.map_entry_key = key
 
     def _shut_panel(self) -> None:
         if self.map_panel:
             self._panel_last = (self.map_panel, self.map_entry_kind)
-        self.map_panel = self.map_editing = self.map_entry_kind = ""
+        self.map_panel = self.map_editing = self.map_entry_kind = self.map_entry_key = ""
+        self._entry_at = (-1, ())
 
     def _focus_opener(self) -> rx.event.EventSpec:
         """After closing the panel: the step or the way in, or the button it was opened with."""
@@ -861,15 +899,15 @@ class MenuMapView(rx.State, mixin=True):
             return rx.toast.info(UNTIDIED_MOVED if lost else UNTIDIED)
         return None
 
-    def _open_entry(self, kind: str) -> rx.event.EventSpec | None:
+    def _open_entry(self, kind: str, row: int = -1) -> rx.event.EventSpec | None:
         if kind not in ENTRY_TITLES:
             return None
         opening = not self.map_panel
-        self._entry_on_map(kind)
+        self._entry_on_map(kind, row)
         self._panel_from = ""
         self._panel_opened(opening)
         self._log_map("map_entry_open", f" kind={kind}")
-        return SHOW_STEP
+        return SHOW_STEP if row < 0 else _show_way(row)
 
     @rx.event
     def map_edit(self, step_id: str) -> rx.event.EventSpec | None:
@@ -884,21 +922,24 @@ class MenuMapView(rx.State, mixin=True):
 
     @rx.event
     def map_entry(self, key: str) -> Any:
-        """A way in was tapped: the panel edits all those of its kind."""
+        """A way in was tapped: the panel edits all those of its kind, with its row in view."""
         if self._map_mode() == "off":
             return self._turned_off()
         if not self.map_shown:
             return None
         if not isinstance(key, str) or not key.startswith("entry:") or key not in self.map_texts:
             return None
-        return self._open_entry(key.split(":")[1])
+        return self._open_entry(key.split(":")[1], entry_row(self._route(self._form()), key))
 
     @rx.event
-    def map_entry_to_fix(self) -> Any:
-        """The button beside the fixed line, when it names a way in."""
+    def map_to_fix(self) -> Any:
+        """The button beside the fixed line: the first thing it names."""
         if self._map_mode() == "off":
             return self._turned_off()
-        return self._open_entry(self.map_entry_fix) if self.map_shown else None
+        if not self.map_shown:
+            return None
+        step, kind, _name = self.map_fix
+        return self.map_edit(step) if step else self._open_entry(kind)
 
     @rx.event
     def map_failed(self) -> None:
@@ -906,6 +947,7 @@ class MenuMapView(rx.State, mixin=True):
         if self.map_shown and not self.map_broken:
             self.map_broken = True
             self._shut_panel()
+            self._leave_ask()  # its card goes with the map: no change is made unseen
             self._log_map("map_failed", " where=browser")
 
     @rx.event
@@ -933,5 +975,6 @@ __all__ = [
     "STEP_PANEL_ID",
     "STEP_TITLE_ID",
     "TOOLBAR_ELEMENT_ID",
+    "WAY_ROW_ID",
     "MenuMapView",
 ]

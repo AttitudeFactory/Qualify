@@ -99,7 +99,7 @@ const NO_ENTRY = "No se puede: por aquí entran tus clientes. Elige un paso.";
 const START_HERE = "Empezar por este paso";
 const REMOVE = "Quitar este paso";
 const CONNECT_HELP =
-  "Toca el punto de una opción para agregar un paso ahí o cambiar a dónde lleva. Arrastra un paso para acomodar el mapa.";
+  "Toca el punto de una opción para agregar un paso ahí o cambiar a dónde lleva. Toca una entrada para cambiarla. Arrastra un paso para acomodar el mapa.";
 
 const KINDS = {
   text: [MessageSquareText, "answers"],
@@ -758,6 +758,7 @@ function MenuMapView({
   selected = "",
   editing = "",
   entry = "",
+  entryKey = "",
   testing = false,
   moves,
   place: { step: here = "", asks = "", turn = 0, landing = 0 } = {},
@@ -835,8 +836,14 @@ function MenuMapView({
     () => new Map([...picture.entries, ...picture.steps].map((p) => [p.id, p])),
     [picture],
   );
-  // The id of a way in has the step it leads to: when that changes, it is the one of its kind.
-  const wayIn = entry && (places.has(stop) && kindOf(stop) === entry ? stop : entryOf(picture, entry));
+  // The way in being edited: the one tapped or, reached another way, the last one that was. The
+  // id has the step it leads to: when that changes and nobody says which one it is, the first of
+  // its kind. Only the one tapped is marked, or the only one there is.
+  const lastWay = useRef("");
+  const isOf = (kind) => (id) => places.has(id) && kindOf(id) === kind;
+  const wayIn = entry && ([entryKey, lastWay.current].find(isOf(entry)) ?? entryOf(picture, entry));
+  const ofKind = picture.entries.filter((e) => entry && kindOf(e.id) === entry);
+  const marked = ofKind.length === 1 ? ofKind[0].id : places.has(entryKey) && entry ? entryKey : "";
   const tab = [stop, wayIn, current, picture.start].find((id) => places.has(id));
   const source = begun && edits ? exitsOf(texts[begun.step])[begun.i] : null;
   const link = source && source.id === begun.id && places.has(begun.step) ? begun : null;
@@ -894,6 +901,12 @@ function MenuMapView({
     setStop(selected);
     center(selected, Math.max(flow.getZoom(), READABLE));
   }, [selected]);
+  // Closing the panel gives the focus back to its way in, however it was opened. After the one
+  // above, which has no step to stop at.
+  useEffect(() => {
+    lastWay.current = wayIn || "";
+    if (wayIn) setStop(wayIn);
+  }, [wayIn]);
 
   // Each answer of the test conversation brings its step into view, when it is not there: no step is
   // chosen and the focus stays in the chat. The name of the step has to be seen, and the note of
@@ -1422,13 +1435,13 @@ function MenuMapView({
           "entry",
           e,
           [port("source", "0", PORT_IN - 5)],
-          { text, refuses: link?.over === e.id, editing: kindOf(e.id) === entry },
+          { text, refuses: link?.over === e.id, editing: e.id === marked },
           {
             draggable: false,
             ariaLabel: sentences(
               text.title,
               choosing && NOT_HERE,
-              kindOf(e.id) === entry && "Editando ahora",
+              e.id === marked && "Editando ahora",
               text.broken,
             ),
             domAttributes: { "aria-description": sentences(...text.notes) },
@@ -1493,7 +1506,7 @@ function MenuMapView({
         );
       });
     return [...entries, ...cards];
-  }, [still, texts, current, editing, entry, tab, all, few, down, edits, link, here, asks]);
+  }, [still, texts, current, editing, marked, tab, all, few, down, edits, link, here, asks]);
   // While a step moves, only what moves is made again.
   const shown = !lift
     ? nodes
@@ -1510,7 +1523,7 @@ function MenuMapView({
     // While connecting, only the exit and where it would lead stand out.
     const own = (e) =>
       !link &&
-      (e.source === current || e.target === current || (!!entry && kindOf(e.source) === entry));
+      (e.source === current || e.target === current || (!!marked && e.source === marked));
     const some = !!link || still.edges.some(own);
     const entries = new Set(still.entries.map((e) => e.id));
     const near = (e) => [link?.step, answer?.step].includes(e.source) || e.source === current;
@@ -1541,7 +1554,7 @@ function MenuMapView({
         interactionWidth: 0,
         domAttributes: { "aria-hidden": true }, // each option says where it leads
       }));
-  }, [still, current, entry, all, few, link, answer, texts, places]);
+  }, [still, current, marked, all, few, link, answer, texts, places]);
   const ways = lift && new Map(picture.edges.map((e) => [e.id, e.points]));
   const lines = !lift
     ? edges
@@ -1618,7 +1631,15 @@ function MenuMapView({
         ? `Suelta ${linkName} sobre el paso al que debe llevar.`
         : link.how === "keys"
           ? `¿A dónde lleva ${linkName}? Ve a un paso con las flechas y presiona Entrar.`
-          : `¿A dónde lleva ${linkName}? Toca el paso o búscalo en «Ir a un paso».`;
+          : `¿A dónde lleva ${linkName}? Toca el paso o búscalo en «Ir a…».`;
+
+  const choice = ({ id }) => (
+    <Select.Item key={id} value={id}>
+      {texts[id].title}
+      {(texts[id].notice?.text || texts[id].broken) &&
+        ` · ${texts[id].notice?.text || texts[id].broken}`}
+    </Select.Item>
+  );
 
   // On a phone, over the map; on a computer in the one row of buttons, at its foot.
   const tools = (
@@ -1629,11 +1650,11 @@ function MenuMapView({
         onValueChange={(id) => {
           jumped.current = true;
           if (link) hover(id); // connecting: it is where the exit may lead
-          else select(id);
+          else if (steps.has(id)) select(id);
           enter(id, true);
         }}
       >
-        <Select.Trigger className="qm-tap" placeholder="Ir a un paso" aria-label="Ir a un paso" />
+        <Select.Trigger className="qm-tap" placeholder="Ir a…" aria-label="Ir a…" />
         <Select.Content
           // A phone on its side is wider than `.q-tap-phone` reaches.
           className={down ? "q-tap-phone qm-list-down" : "q-tap-phone"}
@@ -1643,14 +1664,16 @@ function MenuMapView({
             jumped.current = false;
           }}
         >
-          {picture.steps
-            .filter((s) => texts[s.id])
-            .map((s) => (
-              <Select.Item key={s.id} value={s.id}>
-                {texts[s.id].title}
-                {texts[s.id].notice && ` · ${texts[s.id].notice.text}`}
-              </Select.Item>
-            ))}
+          {!link && (
+            <Select.Group>
+              <Select.Label>Entrada</Select.Label>
+              {picture.entries.filter((e) => texts[e.id]).map(choice)}
+            </Select.Group>
+          )}
+          <Select.Group>
+            <Select.Label>Pasos</Select.Label>
+            {picture.steps.filter((s) => texts[s.id]).map(choice)}
+          </Select.Group>
         </Select.Content>
       </Select.Root>
       {!few && !down && (

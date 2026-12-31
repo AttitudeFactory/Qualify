@@ -41,6 +41,7 @@ from .whatsapp_menu_vm import (
     UNDO_LABEL,
     UNDONE,
     UNDONE_ON_MAP,
+    validate_form,
 )
 from .whatsapp_state import WhatsAppState
 
@@ -767,14 +768,73 @@ def test_forward_opens_again_what_the_panel_had(state: WhatsAppMenuState, way: s
     assert state.map_editing == (ids[2] if way == "step" else "")
 
 
-def test_what_is_wrong_in_a_way_in_names_it_and_leads_there(state: WhatsAppMenuState) -> None:
+def test_the_button_of_the_fixed_line_opens_the_first_thing_it_names(
+    state: WhatsAppMenuState,
+) -> None:
     state.open_map(ORIGIN_LIST)
-    assert state.map_entry_fix == "" and state.map_entry_to_fix() is None
+    assert state.map_fix == ["", "", ""] and state.map_to_fix() is None
     state.add_entry_row("commands")
-    assert state.map_entry_fix == "command"
+    assert state.map_fix == ["", "command", "Completar comandos"]
     assert "«Comandos», al inicio del mapa" in state.map_line[0]
-    state.map_entry_to_fix()
-    assert (state.map_panel, state.map_entry_kind) == ("edit", "command")
+    state.map_to_fix()
+    assert (state.map_panel, state.map_entry_kind, state.map_entry_key) == ("edit", "command", "")
+    # The line names the steps first, and so does the button.
+    second = _ids(state)[1]
+    state.selected_node = 1
+    state.set_node_field("title", "Horario de atención en los días festivos")
+    state.set_node_field("body", "")
+    assert state.map_line[0].startswith("Para guardar, completa «Horario de atención en los días")
+    step, kind, name = state.map_fix
+    assert (step, kind) == (second, "")
+    assert name.startswith("Completar «Horario de") and name.endswith("…»") and len(name) <= 36
+    state.map_to_fix()
+    assert (state.map_editing, state.map_entry_kind) == (second, "")
+
+
+def test_the_way_in_tapped_is_followed(state: WhatsAppMenuState) -> None:
+    """Its row comes into view and only it is marked, though its step or its place change."""
+    state.open_map(ORIGIN_LIST)
+    ids = _ids(state)
+    while state.keywords:
+        state.remove_entry_row("keywords", 0)
+    for word, step in (("uno", 0), ("dos", 1), ("tres", 1), ("cuatro", 2)):
+        state.add_entry_row("keywords")
+        last = len(state.keywords) - 1
+        state.set_entry_row("keywords", last, "word", word)
+        state.set_entry_row("keywords", last, "node", ids[step])
+    key = "entry:keyword:{}".format
+    assert "whatsapp-menu-way-3" in str(state.map_entry(key(ids[2])))
+    assert state.map_entry_key == key(ids[2])
+    state.remove_entry_row("keywords", 0)
+    assert state.map_entry_key == key(ids[2]) and state._entry_at[0] == 2
+    state.undo_change()
+    assert state.map_entry_key == key(ids[2]) and state._entry_at[0] == 3
+    state.set_entry_row("keywords", 3, "node", ids[0])
+    assert state.map_entry_key == key(ids[0]), "it leads to another step"
+    state.set_entry_row("keywords", 3, "word", "")
+    assert state.map_entry_key == ""  # not on the map while it has no word
+    state.set_entry_row("keywords", 3, "word", "cinco")
+    assert state.map_entry_key == key(ids[0])
+    assert "whatsapp-menu-way-1" in str(state.map_entry(key(ids[1])))  # two words, one place
+    state.remove_entry_row("keywords", 1)
+    assert (state.map_entry_kind, state.map_entry_key) == ("keyword", "")
+    state.map_edit(ids[0])
+    assert state.map_entry_key == ""
+
+
+@pytest.mark.parametrize("way", ["preview", "entry", "step"])
+def test_another_version_comes_with_the_panel_closed(state: WhatsAppMenuState, way: str) -> None:
+    """The address may still be the one of the panel: it is not opened again."""
+    state.open_map(ORIGIN_LIST)
+    if way == "preview":
+        state.map_open_preview()
+    elif way == "entry":
+        state.map_entry(next(k for k in state.map_texts if k.startswith("entry:start")))
+    else:
+        state.map_edit(_ids(state)[1])
+    state._load_definition(validate_form(state._form()).definition)
+    state._restore_map(2)
+    assert (state.map_panel, state.map_editing, state.map_entry_kind) == ("", "", "")
 
 
 def test_on_a_phone_publish_leaves_the_map(state: WhatsAppMenuState) -> None:

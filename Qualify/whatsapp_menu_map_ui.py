@@ -11,7 +11,7 @@ import reflex as rx
 
 from .menu_map import MenuMap
 from .menu_map_vm import GO_PUBLISH
-from .ui import back_link, callout
+from .ui import back_link, callout, loading_spinner
 from .ui import tokens as T
 from .whatsapp_menu_ask_ui import ask_card
 from .whatsapp_menu_map_state import (
@@ -29,10 +29,9 @@ from .whatsapp_menu_vm import KIND_FLOW, NODE_KINDS
 
 MAP_TITLE = "El mapa de tu menú"
 MAP_HELP = (
-    "Elige un paso y toca «Editar» para cambiarlo."
-    " Arrástralo o usa Mayús y las flechas para acomodar el mapa: tu menú no cambia."
+    "Toca una entrada para cambiarla. En un paso, toca «Editar»."
+    " Arrastra un paso, o usa Mayús y las flechas, para acomodar el mapa: tu menú no cambia."
 )
-FIX_ENTRY = "Ir a completarlo"
 ONE_STEP = "Agrega otro paso para ver el recorrido."
 #: On a phone «Agregar paso» is not on the map.
 ONE_STEP_PHONE = "Tu menú tiene un solo paso. Para agregar otro, toca «Lista»."
@@ -45,6 +44,7 @@ ORDER_FORM_MISSING_SUFFIX = " (todavía no lo tienes)"
 
 OPEN_PREVIEW = "Vista previa"
 OPEN_ASK = "Pedir un cambio"
+OPEN_ASK_BUSY = "Haciendo el cambio…"
 CLOSE_PANEL = "Cerrar panel"
 CHOOSE_ONE = "O toca un paso o una entrada del mapa para cambiarlo tú."
 
@@ -163,6 +163,22 @@ def _preview_button(**props: object) -> rx.Component:
     return _opener(OPEN_PREVIEW, "message-circle", S.map_open_preview, id=OPEN_PREVIEW_ID, **props)
 
 
+def _ask_button() -> rx.Component:
+    """A change goes on with the panel closed: here is where it is seen."""
+    return rx.button(
+        rx.cond(
+            S.ask_busy,
+            rx.fragment(loading_spinner("sm", decorative=True), OPEN_ASK_BUSY),
+            rx.fragment(rx.icon("sparkles", size=T.ICON_SM), OPEN_ASK),
+        ),
+        on_click=S.map_open_ask,
+        id=OPEN_ASK_ID,
+        variant="outline",
+        size="2",
+        **_NEUTRAL,
+    )
+
+
 def menu_map() -> rx.Component:
     # A phone has room for one text: that a menu of one step needs another.
     one_step = S.nodes.length() == 1
@@ -194,52 +210,60 @@ def menu_map() -> rx.Component:
                 flex="1 1 18rem",
                 min_width="0",
             ),
-            rx.cond(
-                S.map_broken,
-                rx.fragment(),
-                # On a phone «Lista» is right above: this one shows when the keyboard gets to it.
-                rx.button(
-                    TO_LIST,
-                    on_click=S.leave_map(True),
-                    variant="ghost",
-                    size="2",
-                    class_name="q-map-skip",
-                    **_NEUTRAL,
-                ),
-            ),
-            rx.cond(
-                (S.map_entry_fix != "") & ~S.map_broken,
-                rx.button(
-                    FIX_ENTRY,
-                    on_click=S.map_entry_to_fix,
-                    variant="soft",
-                    size="2",
-                    min_height=T.TAP,
-                ),
-                rx.fragment(),
-            ),
-            rx.cond(
-                S.map_broken | (S.map_panel != ""),
-                rx.fragment(),
-                rx.flex(
-                    rx.cond(
-                        S.map_ai_on,
-                        _opener(OPEN_ASK, "sparkles", S.map_open_ask, id=OPEN_ASK_ID),
-                        rx.fragment(),
-                    ),
-                    rx.cond(S.map_phone, rx.fragment(), _preview_button()),
-                    gap="0.5rem",
-                    display=rx.breakpoints(initial="none", lg="flex"),
-                ),
-            ),
-            _go_publish(
+            # The buttons go down together: beside the panel none is left in a row of its own.
+            rx.flex(
                 rx.cond(
-                    S.map_origin == ORIGIN_GUIDED,
-                    S.leave_map(False),
-                    rx.scroll_to(TOOLBAR_ELEMENT_ID),
+                    S.map_broken,
+                    rx.fragment(),
+                    # On a phone «Lista» is right above: this shows when the keyboard gets to it.
+                    rx.button(
+                        TO_LIST,
+                        on_click=S.leave_map(True),
+                        variant="ghost",
+                        size="2",
+                        class_name="q-map-skip",
+                        **_NEUTRAL,
+                    ),
                 ),
-                rx.breakpoints(initial=rx.cond(S.map_broken, "flex", "none"), lg="flex"),
-                size="2",
+                rx.cond(
+                    (S.map_fix[2] != "") & ~S.map_broken,
+                    rx.button(
+                        S.map_fix[2],
+                        on_click=S.map_to_fix,
+                        variant="soft",
+                        size="2",
+                        min_height=T.TAP,
+                    ),
+                    rx.fragment(),
+                ),
+                rx.cond(
+                    S.map_broken | (S.map_panel != ""),
+                    rx.fragment(),
+                    rx.flex(
+                        rx.cond(
+                            S.map_ai_on,
+                            _ask_button(),
+                            rx.fragment(),
+                        ),
+                        rx.cond(S.map_phone, rx.fragment(), _preview_button()),
+                        gap="0.5rem",
+                        display=rx.breakpoints(initial="none", lg="flex"),
+                    ),
+                ),
+                _go_publish(
+                    rx.cond(
+                        S.map_origin == ORIGIN_GUIDED,
+                        S.leave_map(False),
+                        rx.scroll_to(TOOLBAR_ELEMENT_ID),
+                    ),
+                    rx.breakpoints(initial=rx.cond(S.map_broken, "flex", "none"), lg="flex"),
+                    size="2",
+                ),
+                gap="0.75rem",
+                align="center",
+                wrap="wrap",
+                margin_left="auto",
+                display=rx.breakpoints(initial="contents", lg="flex"),
             ),
             spacing="3",
             align="center",
@@ -254,6 +278,7 @@ def menu_map() -> rx.Component:
                 selected=S.map_selected,
                 editing=rx.cond(S.map_panel == PANEL_EDIT, S.map_editing, ""),
                 entry=rx.cond(S.map_panel == PANEL_EDIT, S.map_entry_kind, ""),
+                entry_key=S.map_entry_key,
                 testing=S.map_panel == PANEL_PREVIEW,
                 moves=S.map_moves,
                 edits=S.map_edits,

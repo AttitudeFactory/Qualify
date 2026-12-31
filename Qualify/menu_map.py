@@ -31,6 +31,7 @@ class MenuMap(rx.Component):
 
     editing: rx.Var[str]  # the step open in the editor, or ""
     entry: rx.Var[str]  # the kind of way in open in the editor, or ""
+    entry_key: rx.Var[str]  # the one of that kind that was tapped, or ""
     testing: rx.Var[bool]  # whether the test conversation is beside the map
     moves: rx.Var[dict[str, Any]]  # `map_moves`: where the steps were left, and the last answer
 

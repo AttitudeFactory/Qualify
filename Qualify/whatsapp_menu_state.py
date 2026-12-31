@@ -1389,6 +1389,7 @@ class WhatsAppMenuState(
         self.selected_node = 0
         self.map_selected = ""
         self._shut_panel()
+        self._panel_last = ("", "")  # «adelante» does not open a panel of the menu before
         self.map_key += 1
         # Another menu, or version: its own order, even with the same shape, and no old message.
         self._map_shape, self._map_auto = None, ()

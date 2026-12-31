@@ -322,7 +322,7 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     assert page.evaluate(_AT) != at
 
     # Enter opens the editor; choosing another step does not change what is being edited.
-    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("combobox", name="Ir a…").click()
     page.get_by_role("option", name="Horario").click()
     expect(horario).to_be_focused()
     page.keyboard.press("Enter")
@@ -335,7 +335,7 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     _shot(page, "editor")
     page.set_viewport_size({"width": 1440, "height": 900})
     pagos = page.locator(_CARD.format("pagos"))
-    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("combobox", name="Ir a…").click()
     page.get_by_role("option", name="Formas de pago").click()
     expect(pagos).to_have_attribute("aria-current", "true")
     expect(horario).to_contain_text("Editando ahora")
@@ -377,7 +377,7 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     assert not leaves
 
     # A step with something to fix: marked in the card and said above.
-    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("combobox", name="Ir a…").click()
     page.get_by_role("option", name="Horario").click()
     expect(horario).to_be_focused()
     page.locator(".qm-edit").click()
@@ -388,14 +388,14 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     expect(horario).to_contain_text("Revisar")
     _looks_right(page)
     _foot_in_view(page, "with the error line")
-    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("combobox", name="Ir a…").click()
     expect(page.get_by_role("option", name="Horario · Revisar")).to_be_visible()
     page.keyboard.press("Escape")
     # «Ver todo el menú» counts it in its group.
     page.get_by_role("button", name="Ver todo el menú").click()
     expect(page.locator(".qm-group", has_text="1 por revisar")).to_be_visible()
     expect(page.get_by_text("Toca un grupo para acercarte y ver sus pasos.")).to_be_visible()
-    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("combobox", name="Ir a…").click()
     page.get_by_role("option", name="Horario").click()
     expect(horario).to_be_focused()
     _shot(page, "error")

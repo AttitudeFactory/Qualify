@@ -464,8 +464,33 @@ def test_the_loose_lane_and_what_is_missing(chats_page: Page) -> None:
     line = page.get_by_role("status").filter(has_text=where).first
     expect(line).to_be_visible()
     print(line.inner_text())
-    page.get_by_role("button", name="Ir a completarlo").click()
-    expect(page.locator("#whatsapp-menu-step-title")).to_have_text("Palabras clave")
+    # Its button goes to the first thing the line names, beside «Listo, ir a publicar».
+    named = re.search(r"completa «([^»]+)»", line.inner_text())
+    fix = page.get_by_role("button", name=re.compile("^Completar "))
+    if named:
+        expect(fix).to_contain_text(f"Completar «{named[1][:20].rstrip()}")
+    done = page.get_by_role("button", name="Listo, ir a publicar")
+    for width in (1280, 1440):
+        page.set_viewport_size({"width": width, "height": 800})
+        page.wait_for_timeout(300)
+        if _SHOTS:
+            page.screenshot(path=f"{_SHOTS}/falta-fila-{width}.png")
+        assert abs(fix.bounding_box()["y"] - done.bounding_box()["y"]) < 8
+    page.set_viewport_size({"width": 1280, "height": 800})
+    _shot(page, "falta-boton")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    fix.click()
+    title = page.locator("#whatsapp-menu-step-title")
+    expect(title).to_be_focused()
+    if named:
+        expect(title).to_have_text(named[1])
+        page.get_by_role("button", name="Cerrar panel").click()
+        # Closed, the focus goes back to the step first.
+        expect(title).to_have_count(0)
+        expect(page.locator('.react-flow__node[data-id="inicio"]')).to_be_focused()
+        page.locator('.react-flow__node[data-id^="entry:keyword:"]').first.focus()
+        page.keyboard.press("Enter")
+    expect(title).to_have_text("Palabras clave")
     expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
     expect(page.get_by_text("Elige un paso que exista.").first).to_be_visible()
     _shot(page, "falta-entrada-y-pasos")

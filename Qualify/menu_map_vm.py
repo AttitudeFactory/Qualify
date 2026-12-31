@@ -107,6 +107,7 @@ LINE_OLDER_LIVE: Final = (
 LINE_NOTHING_LIVE: Final = "Tus clientes todavía no ven este menú."
 LINE_SEEN: Final = "Esto es lo que ven tus clientes."
 SAVE_FIX: Final = "Para guardar, completa {what}."
+FIX_THIS: Final = "Completar {what}"
 SAVE_ENTRY: Final = "lo marcado en rojo en {where}"
 ENTRY_CARD: Final = "«Entrada»"  # the list's card
 #: At the left on a computer, on top on a phone.
@@ -205,6 +206,27 @@ def entry_kinds_wrong(form: MenuForm) -> list[str]:
     if others - {"_entry"} or (others and not wrong):
         wrong.add(ENTRY_START)
     return [kind for kind in ENTRY_TITLES if kind in wrong]
+
+
+#: On its button, which has one line.
+_TO_FIX_SHOWN: Final = 24
+
+
+def first_to_fix(form: MenuForm) -> tuple[str, str, str]:
+    """(step id, kind of way in, what its button says) of the first thing `save_line` names in an
+    annotated form that the panel can open: one of the first two, or neither."""
+    ids = [n.node_id.strip() for n in form.nodes]
+    for i, node in enumerate(form.nodes):
+        if node.has_issue:
+            if ids[i] and ids.index(ids[i]) == i:
+                return ids[i], "", FIX_THIS.format(what=f"«{excerpt(node.label, _TO_FIX_SHOWN)}»")
+            break  # the panel would open another one
+    kind = next(iter(entry_kinds_wrong(form)), "")
+    if not kind:
+        return "", "", ""
+    title = ENTRY_TITLES[kind]
+    named = title[:1].lower() + title[1:] if kind in _ENTRY_EMPTY else f"«{title}»"
+    return "", kind, FIX_THIS.format(what=named)
 
 
 def save_entry(form: MenuForm, *, on_map: bool) -> str:
@@ -641,6 +663,40 @@ def _unfinished(node: NodeForm, steps: Collection[str]) -> bool:
     waits = node.kind != KIND_TEXT and len(chosen) < len(leads)
     unnamed = has_options and not all(o.label.strip() for o in node.options)
     return waits or unnamed or not node.body.strip() or (has_options and not node.options)
+
+
+def entry_row(route: MenuRoute, key: str) -> int:
+    """The row of its table that a way in on the map is; of several keywords, the first. Or -1."""
+    return next((entry.row for pill, _, entry in _entry_pills(route) if pill == key), -1)
+
+
+def entry_key(route: MenuRoute, kind: str, row: int) -> str:
+    """The way in on the map that has that row, or "": an empty or repeated word leads nowhere."""
+    found = next((e for e in route.entries if e.kind == kind and e.row == row >= 0), None)
+    for key, _, entry in _entry_pills(route) if found else ():
+        if entry is found or (kind == entry.kind == ENTRY_KEYWORD and entry.target == found.target):
+            return key
+    return ""
+
+
+def entry_rows(form: MenuForm, kind: str) -> tuple[Any, ...]:
+    """What is written in the table of a kind of way in."""
+    rows = {
+        ENTRY_KEYWORD: [(k.word, k.node) for k in form.keywords],
+        ENTRY_ICE_BREAKER: [(i.text, i.node) for i in form.ice_breakers],
+        ENTRY_COMMAND: [(c.name, c.hint, c.node) for c in form.commands],
+    }
+    return tuple(rows.get(kind, ()))
+
+
+def follow_row(before: Sequence[Any], row: int, now: Sequence[Any]) -> int:
+    """Where the row `row` of `before` is after a change, or -1 when it is gone."""
+    if not 0 <= row < len(before):
+        return -1
+    if len(now) == len(before):  # it was written in, or another one was
+        return row
+    same = [i for i, written in enumerate(now) if written == before[row]]
+    return min(same, key=lambda i: abs(i - row), default=-1)
 
 
 def _entry_pills(route: MenuRoute) -> list[tuple[str, str, RouteEntry]]:

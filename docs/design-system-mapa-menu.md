@@ -80,7 +80,8 @@ el resto.
   descripción accesible. El foco vuelve a la opción, y el mapa se corre para
   que la opción enfocada siempre se vea. Las opciones no son otra parada del tabulador. Mientras se
   elige, el nombre accesible de cada paso dice «Llevar aquí», «Ya lleva aquí» o «No se puede».
-- **Para un paso lejos:** «Ir a un paso» lo busca sin soltar la opción. Al arrastrar, el mapa se corre
+- **Para un paso lejos:** «Ir a…» lo busca sin soltar la opción. Fuera de una conexión también
+  lista las entradas («Entrada» y «Pasos»); elegir una la trae a la vista y le da el foco. Al arrastrar, el mapa se corre
   solo con la mano a menos de 24 px del borde, y a 6 px por cuadro como máximo.
 - **La franja de arriba del mapa** mide siempre 54 px. Dice qué hacer, qué cambió y «Deshacer», y el
   lector de pantalla la anuncia. El mensaje dura hasta el siguiente cambio del menú, también si se
@@ -102,7 +103,8 @@ el resto.
   que siguen sin llegada lo dicen en su tarjeta.
 - **El aviso de arriba del mapa nombra lo que falta para guardar:** «Para guardar, completa «Botones» y 1
   paso más.» Si falta algo en las entradas: «Para guardar, completa lo marcado en rojo en
-  «Palabras clave», al inicio del mapa.», con «Ir a completarlo», que abre esa entrada. Si no hay ningún paso ni entrada marcados, el aviso dice el error del menú (por
+  «Palabras clave», al inicio del mapa.» Su botón nombra lo primero que dice el aviso y lo abre:
+  «Completar «Saludo»» o «Completar palabras clave». Si no hay ningún paso ni entrada marcados, el aviso dice el error del menú (por
   ejemplo, dos pasos «Resumen del pedido»). La lista conserva su aviso.
 
 **Mapa grande y panel** (m-25434833; con `QUALIFY_MENU_MAP` en `view` o en `edit`).
@@ -119,7 +121,8 @@ el resto.
   escrito ni la conversación de prueba. «Editar» sin nada elegido abre el paso inicial.
 - **Las entradas se editan como un paso:** «Cuando te escriben», «Palabras clave», «Preguntas iniciales»,
   «Comandos» y «Si seguimos sin entender». Cada una abre solo lo suyo. La que no tiene nada sale con
-  borde punteado y «Agregar …». En la lista, la tarjeta «Entrada» sigue en su lugar.
+  borde punteado y «Agregar …». La que se tocó queda marcada, solo ella, y su renglón se trae a la
+  vista; si cambia a dónde lleva, sigue siendo la misma y el foco vuelve a ella. En la lista, la tarjeta «Entrada» sigue en su lugar.
 - **En el celular** el panel es la misma hoja del paso, a pantalla completa, con «‹ Mapa».
 - **Con movimiento reducido** el panel aparece de una vez.
 
@@ -155,6 +158,8 @@ el resto.
   borrador, el menú, la versión o el número, no se aplica nada y se dice. **Salir del mapa** (a la lista,
   «‹ Pasos», «Listo, ir a publicar» o atrás) descarta el pedido o la pregunta, y al volver se dice. Abrir
   un paso no es salir: en el celular su hoja va sobre el mapa y el pedido sigue.
+- **Con el panel cerrado o en «Vista previa»**, el pedido sigue: «Pedir un cambio» dice «Haciendo el
+  cambio…», la franja del mapa cuenta el resultado o el error, y una pregunta abre el panel.
 - **Lo que escribió el dueño no se pierde:** el campo se vacía solo cuando el cambio ya está en el
   borrador, y al deshacer vuelve.
 - **El resultado queda sin guardar**, como un solo «Deshacer» que devuelve el borrador exacto. El

@@ -186,7 +186,7 @@
 .is-down .react-flow__edge{pointer-events:none}
 /* Over the drawing, left of the «React Flow» mark: it takes no height from the map. */
 .qm-hint{position:absolute;z-index:5;left:8px;bottom:3px;max-width:calc(100% - 100px);margin:0;pointer-events:none;font-size:12px;line-height:16px;color:var(--gray-11);background:var(--gray-2)}
-/* The list of «Ir a un paso» opens outside the map. */
+/* The list of «Ir a…» opens outside the map. */
 .radix-themes.qm-list-down .rt-SelectItem{height:auto;min-height:var(--q-tap)}
 /* Turned on its side there is no height for the bars: they go beside the map. */
 @media (max-height:500px){

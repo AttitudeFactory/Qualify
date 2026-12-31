@@ -115,7 +115,7 @@ def test_the_map_takes_the_page(
     for name in names:
         role = "radio" if name in ("Lista", "Mapa") else "button"
         expect(page.get_by_role(role, name=name, exact=True)).to_be_in_viewport(ratio=1)
-    expect(page.get_by_role("combobox", name="Ir a un paso")).to_be_in_viewport(ratio=1)
+    expect(page.get_by_role("combobox", name="Ir a…")).to_be_in_viewport(ratio=1)
     expect(page.locator(".q-page-header")).not_to_be_in_viewport()
     expect(page.get_by_text("Vista previa", exact=True)).to_have_count(1)
     expect(page.locator("#whatsapp-menu-entry")).to_have_count(0)
@@ -292,7 +292,7 @@ def test_a_way_in_with_the_mouse(chats_page: Page) -> None:
     entry = _node(page, "entry:start:")
     page.get_by_role("button", name="Ver todo el menú").click()
     page.wait_for_timeout(700)
-    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("combobox", name="Ir a…").click()
     page.get_by_role("option", name="Saludo").click()
     page.wait_for_timeout(700)
     entry.evaluate("e => e.focus({preventScroll: true})")
@@ -401,3 +401,77 @@ def test_the_conversation_on_the_map_of_a_phone(chats_page: Page) -> None:
     expect(_panel(page)).to_have_count(0)
     expect(page.locator(".qm-canvas")).to_have_count(1)
     assert _versions(tenant) == versions
+
+
+def test_the_focus_comes_back_to_a_way_in_that_leads_elsewhere(chats_page: Page) -> None:
+    page = chats_page
+    _start(page, COMPUTER)
+    start = _node(page, "entry:start:")
+    _open(page, start, "Cuando te escriben")
+    was = start.get_attribute("data-id")
+    page.locator(".q-map-step").get_by_role("combobox").first.click()
+    page.get_by_role("option", name="Horario", exact=True).click()
+    expect(start).not_to_have_attribute("data-id", was)
+    _close(page)
+    expect(start).to_be_focused()
+
+
+def test_one_of_several_ways_in(chats_page: Page) -> None:
+    """Only the one tapped is marked, with its row in sight; «Ir a…» takes to it."""
+    page = chats_page
+    _start(page, (1366, 640))
+    panel, marked = _panel(page), page.locator(".qm-entry.is-selected")
+    _open(page, _node(page, "entry:keyword:"), "Palabras clave")
+    for word in ("domicilio", "promos", "tortas", "eventos", "parqueadero"):
+        rows = panel.locator(".q-map-way")
+        had = rows.count()
+        panel.get_by_role("button", name="Agregar palabra").click()
+        expect(rows).to_have_count(had + 1)
+        row = rows.last
+        row.locator("input").fill(word)
+        row.locator("input").blur()
+    row.get_by_role("combobox").click()
+    page.get_by_role("option", name="Pedido cancelado", exact=True).click()
+    _close(page)
+
+    page.get_by_role("combobox", name="Ir a…").click()
+    listed = page.get_by_role("listbox")
+    for group in ("Entrada", "Pasos"):
+        expect(listed.get_by_text(group, exact=True)).to_be_visible()
+    if _SHOTS:
+        _both_themes(page, "entrada-ir-a-1366")
+    last = page.get_by_role("option", name=re.compile("parqueadero»"))
+    last.click()
+    node = page.locator(".react-flow__node:has(.qm-entry)", has_text="«parqueadero»")
+    expect(node).to_be_focused()
+    page.wait_for_timeout(700)
+    assert _inside(page, node)
+    page.keyboard.press("Enter")
+    expect(page.locator(TITLE)).to_be_focused()
+    expect(marked).to_have_count(1)
+    expect(marked).to_contain_text("«parqueadero»")
+    expect(panel.locator(".q-map-way").last.locator("input")).to_be_in_viewport(ratio=1)
+    if _SHOTS:
+        _both_themes(page, "entrada-una-1366")
+    _close(page)
+    expect(node).to_be_focused()
+
+
+def test_the_fields_of_a_way_in_are_big_enough_for_a_finger(chats_page: Page) -> None:
+    page = chats_page
+    _start(page, PHONE)
+    for start, title, add in (
+        ("entry:keyword:", "Palabras clave", "Agregar palabra"),
+        ("entry:ice_breaker:", "Preguntas iniciales", "Agregar pregunta"),
+        ("entry:command:", "Comandos", "Agregar comando"),
+    ):
+        _open(page, _node(page, start), title)
+        _panel(page).get_by_role("button", name=add).click()
+        row = _panel(page).locator(".q-map-way").last
+        expect(row).to_be_visible()
+        for target in row.locator(".rt-TextFieldRoot, button").all():
+            box = target.bounding_box()
+            assert box["height"] >= 44 and box["width"] >= 44, (title, box)
+        if _SHOTS:
+            _both_themes(page, f"entrada-fila-{start.split(':')[1]}-360")
+        _close(page)

@@ -45,6 +45,8 @@ Talks to `WhatsAppMenuState` only — never to the provider, Graph or Postgres.
 
 from __future__ import annotations
 
+from typing import Any
+
 import reflex as rx
 
 from .catalog_group_vm import GROUP_BUTTON
@@ -85,6 +87,7 @@ from .whatsapp_menu_map_state import (
     ORIGIN_GUIDED,
     STEPS_CARD_ID,
     TOOLBAR_ELEMENT_ID,
+    WAY_ROW_ID,
 )
 from .whatsapp_menu_map_ui import (
     MAP_PAGE_CLASS,
@@ -1397,6 +1400,13 @@ def _publish_area() -> rx.Component:
 # ======================================================================================
 
 
+def _way_in_panel(index: rx.Var[int], narrow: bool) -> dict[str, Any]:
+    """In the panel of the map: the row of the way in tapped comes into view."""
+    if not narrow:
+        return {}
+    return {"id": f"{WAY_ROW_ID}{index}", "class_name": "q-map-way", "scroll_margin_bottom": "2rem"}
+
+
 def _way_row(
     text: rx.Component, node: rx.Component, remove: rx.Component, narrow: bool
 ) -> rx.Component:
@@ -1431,6 +1441,7 @@ def _keyword_row(row: KeywordForm, index: rx.Var[int], narrow: bool = False) -> 
         _err(row.errors, "node"),
         spacing="1",
         width="100%",
+        **_way_in_panel(index, narrow),
     )
 
 
@@ -1451,6 +1462,7 @@ def _ice_breaker_row(row: IceBreakerForm, index: rx.Var[int], narrow: bool = Fal
         _err(row.errors, "node"),
         spacing="1",
         width="100%",
+        **_way_in_panel(index, narrow),
     )
 
 
@@ -1494,6 +1506,7 @@ def _command_row(row: CommandForm, index: rx.Var[int], narrow: bool = False) -> 
         _err(row.errors, "node"),
         spacing="1",
         width="100%",
+        **_way_in_panel(index, narrow),
     )
 
 
@@ -1509,7 +1522,7 @@ def _add_row_button(label: str, table: str, disabled: rx.Var[bool] | bool = Fals
     )
 
 
-def _start_fields() -> list[rx.Component]:
+def _start_fields(rows: str = "2") -> list[rx.Component]:
     return [
         _field(
             "Bienvenida",
@@ -1518,7 +1531,7 @@ def _start_fields() -> list[rx.Component]:
                 on_change=S.set_welcome,
                 placeholder="Ej.: ¡Hola! Soy el asistente de tu negocio.",
                 width="100%",
-                rows="2",
+                rows=rows,
             ),
             _err(S.entry_errors, "welcome"),
             _hint("Se envía antes del paso inicial en el primer mensaje de cada cliente."),
@@ -1618,7 +1631,11 @@ def _entry_group() -> rx.Component:
     """The ways in of the kind tapped on the map, in its panel. The list has them all together, in
     `_entry_card`."""
     groups = {
-        ENTRY_START: [*_start_fields(), _start_node_field(), _err(S.entry_errors, "_entry")],
+        ENTRY_START: [
+            *_start_fields(rows="4"),
+            _start_node_field(),
+            _err(S.entry_errors, "_entry"),
+        ],
         ENTRY_KEYWORD: _keyword_fields(narrow=True),
         ENTRY_ICE_BREAKER: _ice_breaker_fields(narrow=True),
         ENTRY_COMMAND: _command_fields(narrow=True),

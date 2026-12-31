@@ -103,15 +103,33 @@ class MenuMapAsking(rx.State, mixin=True):
 
     @rx.var
     def ask_heard(self) -> bool:
-        """The card is on screen with an answer: it is the one that tells the change."""
-        card = self.map_shown and self.map_ai_on and not self.map_broken
-        return (
-            card
-            and (self.map_phone or self.map_panel == PANEL_EDIT)
-            and self.ask_answer.state != ""
-        )
+        """The card, on screen with an answer, or the strip of the map without the card: it is the
+        one that tells the change."""
+        if self.map_said.get("by_ask") and not self._ask_card_shown():
+            return self.map_shown and not self.map_broken
+        return self._ask_card_shown() and self.ask_answer.state != ""
 
     # -- inside -------------------------------------------------------------------------
+
+    def _ask_card_shown(self) -> bool:
+        card = self.map_shown and self.map_ai_on and not self.map_broken
+        return card and (self.map_phone or self.map_panel == PANEL_EDIT)
+
+    def _tell_ask(self, focus: Any) -> Any:
+        """The answer that just came, when its card is not on screen: on a computer the panel was
+        closed or shows the preview. A question opens it; the rest is told by the strip."""
+        if self._ask_card_shown() or not self.map_shown:
+            return focus
+        answer = self.ask_answer
+        self.ask_spoken, self._ask_left_new = "", False  # told once, by whoever tells it here
+        if answer.state == "ask":
+            self.map_open_ask()
+            return _go_to(ASK_ANSWER_ID, "nearest")
+        if not self.map_edits:  # the switch went off meanwhile, and the strip with it
+            return rx.toast.info(answer.text)
+        done = {"step": self.map_selected, "exit": ""} if answer.state == "done" else {}
+        self._say(answer.text, undo=self.can_undo_ask, by_ask=True, **done)
+        return None
 
     def _offer_ask(self, mode: str) -> None:
         on = mode == "edit" and menu_map_ai_enabled()
@@ -246,7 +264,7 @@ class MenuMapAsking(rx.State, mixin=True):
         if (index := self._step_index(in_panel)) >= 0:
             self.selected_node = index
         show = next(iter((*edit.added, *edit.changed)), "")
-        if show and not self.map_editing:
+        if show and not (self.map_editing or self.map_entry_kind):  # only one is marked
             self.map_selected = show
         self.ask_text = ""
         self._ask_done = vm.change_of(form, edit)
@@ -346,6 +364,7 @@ class MenuMapAsking(rx.State, mixin=True):
                 focus = _in_view(ASK_NO_ID)
             else:
                 focus = self._apply_ask(edit)
+            focus = self._tell_ask(focus)
         yield focus
 
     @rx.event

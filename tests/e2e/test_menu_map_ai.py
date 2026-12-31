@@ -524,3 +524,44 @@ def test_without_its_switch_there_is_no_field(chats_page: Page) -> None:
     expect(page.get_by_role("button", name="Vista previa", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Pedir un cambio")).to_have_count(0)
     expect(_field(page)).to_have_count(0)
+
+
+def test_the_panel_left_while_it_works(chats_page: Page) -> None:
+    """Closed or in the preview, the strip of the map tells it; a question opens the card."""
+    page = chats_page
+    tenant = page._qualify_e2e_tenant_id
+    _seed(tenant, two_buttons=False)
+    _publish(tenant)
+    exits = [o["id"] for o in _menu(14)["nodes"]["inicio"]["options"]]
+    _open(page, width=1280, height=800)
+    strip = page.locator(".qm-strip [role=status]")
+    opener = page.locator("#whatsapp-menu-open-ask")
+
+    _answers(*_delivery(exits[0], "Entregamos en [zonas]."), seconds=5)
+    _ask(page)
+    expect(_button(page, "Cancelar")).to_be_visible()
+    page.get_by_role("button", name="Cerrar panel").click()
+    expect(opener).to_contain_text("Haciendo el cambio…")
+    _both_themes(page, "panel-ia-trabajando-1280")
+    expect(strip).to_contain_text("Hicimos el cambio, pero todavía no está guardado.")
+    expect(opener).to_have_text("Pedir un cambio")
+    assert len(_voices(page)) == 1, _voices(page)
+    _both_themes(page, "panel-ia-hecho-1280")
+    page.locator(".qm-strip").get_by_role("button", name="Deshacer").click()
+    expect(strip).to_contain_text("Deshicimos")
+    assert _marked(page) == {}
+
+    # A question, with the preview in the place of the card.
+    _panel_open(page)
+    _answers(_do("remove_step", step="horario"), seconds=4)
+    _ask(page, "Quita el horario")
+    expect(_button(page, "Cancelar")).to_be_visible()
+    page.get_by_role("radio", name="Vista previa", exact=True).click()
+    expect(_said(page)).to_have_count(0)
+    expect(_said(page)).to_contain_text("¿Quitamos «Horario»?", timeout=20_000)
+    expect(_said(page)).to_be_focused()
+    expect(_step(page, "horario")).to_have_count(1)
+    _both_themes(page, "panel-ia-pregunta-1280")
+    _off_the_edge(page)
+    _button(page, "No quitar").click()
+    expect(_said(page)).to_contain_text("No quitamos nada.")

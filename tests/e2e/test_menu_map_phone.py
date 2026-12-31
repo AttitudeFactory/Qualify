@@ -134,7 +134,7 @@ def _back_stays(page: Page) -> None:
 
 
 def _go_to(page: Page, name: str) -> None:
-    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("combobox", name="Ir a…").click()
     # After the name, what the step still needs: «Horario · Falta completar».
     page.get_by_role("option", name=re.compile(f"^{re.escape(name)}( ·|$)")).click()
     page.wait_for_timeout(700)
@@ -168,7 +168,7 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     assert page.evaluate("document.querySelector('.q-map-view').scrollWidth") <= 360
     expect(page.get_by_role("navigation")).to_have_count(0)  # hidden: out of the reader's tree
     _uncovered(page)
-    _big_enough(page.get_by_role("combobox", name="Ir a un paso"))
+    _big_enough(page.get_by_role("combobox", name="Ir a…"))
 
     # The start is there to be read, in one column, with every line in its place.
     start = page.locator(_CARD.format("inicio"))
@@ -206,7 +206,7 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     expect(edit).to_have_count(0)
     expect(page).to_have_url(re.compile("flujo=mapa&paso=1"))
 
-    # «Ir a un paso» finds one far away, chooses it, and its «Editar» is in sight.
+    # «Ir a…» finds one far away, chooses it, and its «Editar» is in sight.
     _go_to(page, "Duda 1.7")
     far = page.locator(_CARD.format("duda_1_7"))
     expect(far).to_have_attribute("aria-current", "true")
@@ -240,7 +240,7 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
         expect(page).to_have_url(re.compile("flujo=mapa&paso=2"))
         expect(page.locator(TITLE)).to_be_focused()
         assert page.locator(".q-map-step").bounding_box() == {"x": 0, "y": 0, **PHONE}
-        expect(page.get_by_role("combobox", name="Ir a un paso")).to_have_count(0)
+        expect(page.get_by_role("combobox", name="Ir a…")).to_have_count(0)
         field = _panel(page).locator("textarea").first
         field.click()
         page.keyboard.press("Control+A")
