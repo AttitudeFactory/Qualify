@@ -137,6 +137,7 @@ class MenuMapPlace(rx.State, mixin=True):
 
     def _preview_in_panel(self) -> None:
         self.map_panel, self._step_closed = PANEL_PREVIEW, False
+        self._tell_missing()
         self.preview_said = ""  # what it said is not news
 
     def _forget_place(self) -> None:
@@ -193,7 +194,7 @@ class MenuMapPlace(rx.State, mixin=True):
         """«‹ Vista previa»: the conversation is as it was left."""
         if not self.map_shown:
             return None
-        return [self.leave_map(), SHOW_PREVIEW]
+        return [self._leave_to_steps(), SHOW_PREVIEW]
 
 
 __all__ = [

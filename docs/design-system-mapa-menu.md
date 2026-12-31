@@ -89,7 +89,7 @@ el resto.
   elige, el nombre accesible de cada paso dice «Llevar aquí», «Ya lleva aquí» o «No se puede».
 - **Para un paso lejos:** «Ir a…» lo busca sin soltar la opción. Fuera de una conexión también
   lista las entradas («Entrada» y «Pasos»); elegir una la trae a la vista y le da el foco. Cada entrada dice a dónde
-  lleva («3 palabras clave → Saludo»): nunca hay dos nombres iguales. Al arrastrar, el mapa se corre
+  lleva («Palabras clave «menu», «pedido» y 1 más → Saludo»): nunca hay dos nombres iguales. Al arrastrar, el mapa se corre
   solo con la mano a menos de 24 px del borde, y a 6 px por cuadro como máximo.
 - **La franja, debajo del dibujo,** solo ocupa sitio cuando tiene algo que decir o hay un paso elegido; mide
   54 px, y el dibujo toma ese alto el resto del tiempo. Dice qué hacer, qué cambió y «Deshacer», y el
@@ -133,7 +133,8 @@ el resto.
   «Comandos» y «Si seguimos sin entender». Cada una abre solo lo suyo. La que no tiene nada sale con
   borde punteado y «Agregar …»; al abrirla dice para qué sirve, con un botón de agregar a todo el ancho y
   sin contador en cero. La que se tocó queda marcada, solo ella, y su renglón se trae a la
-  vista; si cambia a dónde lleva, sigue siendo la misma y el foco vuelve a ella.
+  vista, con un borde. Las palabras clave que llevan al mismo paso van juntas: se nombran dos y se cuentan las
+  demás, y tocar una abre su renglón («y 1 más», el de la tercera); si cambia a dónde lleva, sigue siendo la misma y el foco vuelve a ella.
 - **En el celular** el panel es la misma hoja del paso, a pantalla completa, con «‹ Mapa». Lo que se
   escribió se guarda en el borrador al volver, aunque enseguida se abra otro paso. «‹ …» en el mapa vuelve a
   donde se entró: el paso guiado o la página de menús.
@@ -142,10 +143,15 @@ el resto.
   un aviso corto.
 - **Con movimiento reducido** el panel aparece de una vez.
 
+**Al abrir** se ve cómo empieza la conversación: «Cuando te escriben» y, si caben con letra legible, también
+el paso inicial. Si no caben, manda la entrada. Salir del mapa pone el foco en el título del paso guiado.
+
+**En el celular, un aviso a la vez,** encima de los botones de abajo, con «Deshacer» y la X de 44 px.
+
 **Sin el dibujo** (m-25434833; con `QUALIFY_MENU_MAP=off`, o si el mapa no carga). No es la lista de antes:
 un mensaje, «Intentar de nuevo» (no sale con `off`) y el selector «Qué quieres cambiar», con las entradas y
 los pasos. Cada uno abre el mismo panel, o la misma hoja en el celular. También se agrega, se quita, se
-deshace, se prueba, se guarda y se publica.
+deshace, se prueba, se guarda y se publica. El panel sube a la vista y su título toma el foco.
 
 **Agregar y quitar pasos** (m-25434836). Se puede en el computador y en el celular, en `view` y en `edit`.
 En `view`, «Lleva a» conecta los pasos; hacerlo sobre el dibujo pide `edit` y un computador.
@@ -156,7 +162,9 @@ En `view`, «Lleva a» conecta los pasos; hacerlo sobre el dibujo pide `edit` y 
 - **En medio de una conexión**, la primera salida del paso nuevo sigue al destino que había; las demás
   quedan por elegir. Si el paso nuevo termina la conversación, la franja lo avisa antes y pregunta
   «Agregar» o «No agregar».
-- **El paso nuevo** queda elegido, a la vista, con el foco en su texto y con «Falta completar». Se
+- **El paso nuevo** queda elegido, a la vista, con el foco en su texto y sin reclamar nada. Lo que le falta sale en
+  cada campo al dejarlo, y todo al cerrar el paso, abrir otro o ir a publicar («Falta completar»); mientras
+  tanto tampoco se puede guardar ni publicar. Se
   dibuja cerca de donde se agregó, sin tapar a otros y sin mover ninguno.
 - **«Quitar este paso»** está en la franja; en el celular y sin el dibujo, al final del paso abierto. Suprimir
   o Retroceso hacen lo mismo solo con el foco en el
@@ -273,7 +281,7 @@ qué paso va la vista previa. Solo lee: no elige el paso, no envía nada y no mu
 | m-25434831 · Celular, teclado y lector | Lista en el orden de la conversación, con el carril de cada paso, hoja «Editar», foco por fuera del anillo, «Lleva a» con búsqueda (`elegir.jsx`) | La maqueta mueve el mapa con dos dedos; el ticket pide el mapa a pantalla completa con un dedo y de arriba abajo: **manda el ticket**. De arriba abajo va en una columna, sin carriles |
 | m-25434832 · Formulario y pago | Aviso y final del paso | Las notas del pago dentro del paso no están diseñadas; usa el renglón de final y no agregues pasos |
 | m-25434835 · Conectar | Punto de salida por opción, línea cortada, «Suelta aquí», motivo cuando no se puede, mensaje con «Deshacer» | Los textos finales son los del ticket. La acción es `qualify_api.whatsapp.menus.edit`: la pantalla solo la llama |
-| m-25434836 · Agregar y quitar | Paso nuevo con «Falta completar»; pasos sueltos abajo; aviso antes de cortar una conexión o de quitar un paso publicado | Las acciones son `AddStep` y `RemoveStep` de `qualify_api.whatsapp.menus.edit` |
+| m-25434836 · Agregar y quitar | Paso nuevo que dice lo que le falta al dejarlo; pasos sueltos abajo; aviso antes de cortar una conexión o de quitar un paso publicado | Las acciones son `AddStep` y `RemoveStep` de `qualify_api.whatsapp.menus.edit` |
 | m-25434833 · Encender para todos | Esta guía, para revisar claro, oscuro y 360 px | Los pendientes de la sección 7 |
 | m-25434965 · Cambios con la IA | La etiqueta «Nuevo» o «Cambiado» y la lista de la sección 2 | La etiqueta va con palabra e ícono, nunca solo con color |
 | m-25434837 · Conversación de prueba | «Conversación de prueba», en la sección 2 | «Vas por aquí» no es el anillo de elegido: son independientes |

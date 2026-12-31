@@ -1,5 +1,5 @@
-"""What the open step says about the order form and about ordering (m-25434832), in the list
-and beside the map. The words are in `whatsapp_order_form_vm.py`."""
+"""What the open step says about the order form and about ordering (m-25434832), in the
+panel of the map. The words are in `whatsapp_order_form_vm.py`."""
 
 from __future__ import annotations
 

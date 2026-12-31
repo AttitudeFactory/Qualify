@@ -94,15 +94,14 @@ NOTE_FALLBACK: Final = "Llega aquí si, después de dos ayudas, seguimos sin ent
 FALLBACK_UNSET: Final = (
     "Después de dos ayudas, si seguimos sin entender, el chat pasa a una persona."
 )
-#: The field that picks the fallback step.
-FALLBACK_FIELD: Final = "Después de dos ayudas, si seguimos sin entender"
 
 #: The lines of the open step (m-25434825).
 LEADS_TO: Final = "Lleva a: {names}"
 COMES_FROM: Final = "Llegan desde: {names}"
 KEYWORDS_LABEL: Final = "palabras clave {words}"
-KEYWORDS_COUNT: Final = "{n} palabras clave"
-KEYWORDS_SHOWN: Final = 2  # more of them are counted in a box of the map
+KEYWORDS_MORE: Final = "{words} y {n} más"
+KEYWORDS_SHOWN: Final = 2  # by name in a box of the map; the rest are counted
+_WORD_CHARS: Final = 16
 LOOSE_STEP: Final = (
     "Ningún cliente nuevo llega a este paso. Para usarlo, abre el paso que quieres poner "
     "antes y elige este como el siguiente."
@@ -453,8 +452,9 @@ def _names(template: str, names: Sequence[str]) -> str:
 
 def _sources(entries: Sequence[RouteEntry], *, full: bool = True) -> list[str]:
     """The entries into one step as names, the keywords grouped. Without `full`, for a small box
-    of the map: many keywords are counted and a long question is cut."""
-    words = [f"«{e.word}»" for e in entries if e.kind == ENTRY_KEYWORD]
+    of the map: the first keywords are named, and what is long is cut."""
+    typed = [e.word for e in entries if e.kind == ENTRY_KEYWORD]
+    words = [f"«{w if full else excerpt(w, _WORD_CHARS)}»" for w in typed]
     out: list[str] = []
     for e in entries:
         if e.kind == ENTRY_ICE_BREAKER and e.word and not full:
@@ -462,9 +462,10 @@ def _sources(entries: Sequence[RouteEntry], *, full: bool = True) -> list[str]:
         elif e.kind != ENTRY_KEYWORD or len(words) == 1:
             out.append(e.label)
         elif words:
-            some = full or len(words) <= KEYWORDS_SHOWN
-            named = KEYWORDS_LABEL.format(words=", ".join(words))
-            out.append(named if some else KEYWORDS_COUNT.format(n=len(words)))
+            shown = words if full else words[:KEYWORDS_SHOWN]
+            named, more = ", ".join(shown), len(words) - len(shown)
+            named = KEYWORDS_MORE.format(words=named, n=more) if more else named
+            out.append(KEYWORDS_LABEL.format(words=named))
             words = []  # said once
     return out
 

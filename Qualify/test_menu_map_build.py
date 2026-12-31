@@ -376,6 +376,7 @@ def test_the_line_above_names_what_stops_saving(edit: WhatsAppMenuState) -> None
 
 def test_the_line_of_the_open_map_follows_the_draft(edit: WhatsAppMenuState) -> None:  # noqa: F811
     edit.add_node(KIND_BUTTONS)
+    edit._tell_missing()
     assert edit.map_line == ["Para guardar, completa «Botones».", "error"]
     edit._apply(replace(edit._form(), start_node="no"))
     named = "y lo marcado en rojo en «Cuando te escriben», al inicio del mapa."

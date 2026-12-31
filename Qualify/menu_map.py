@@ -46,7 +46,7 @@ class MenuMap(rx.Component):
     # One message per finished action. Moving around, zooming and hovering send none.
     on_select: rx.EventHandler[passthrough_event_spec(str)]  # a step id
     on_edit: rx.EventHandler[passthrough_event_spec(str)]  # a step id, which is selected too
-    on_entry: rx.EventHandler[passthrough_event_spec(str)]  # an entry key
+    on_entry: rx.EventHandler[passthrough_event_spec(str, int)]  # an entry key, its row or -1
     #: On release: {step id: [x, y]} of all that moved, the number of the message and `moves.menu`.
     on_move: rx.EventHandler[passthrough_event_spec(dict[str, Any], int, str)]
     #: «Ordenar automáticamente»: its number, counted with those of `on_move`, and `moves.menu`.

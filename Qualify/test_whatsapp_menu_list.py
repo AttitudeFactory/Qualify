@@ -91,7 +91,7 @@ def test_a_way_back_and_a_step_without_an_id() -> None:
 
 
 def test_no_screen_text_counts_twice_or_promises_payment_data() -> None:
-    texts = [r.FALLBACK_FIELD, r.NOTE_FALLBACK, r.FALLBACK_UNSET]
+    texts = [r.NOTE_FALLBACK, r.FALLBACK_UNSET]
     assert not any("dos veces" in text or "datos" in text for text in texts)
 
 

@@ -116,7 +116,6 @@ from .whatsapp_menu_route import (
     ENTRY_ICE_BREAKER,
     ENTRY_KEYWORD,
     ENTRY_START,
-    FALLBACK_FIELD,
     FORM_SPARE,
     LOOSE_FORM,
     LOOSE_STEP,
@@ -1012,7 +1011,7 @@ def _menus_card() -> rx.Component:
                     order_form_dialog(),
                     rx.cond(S.advanced_open & S.has_menu, _publish_area(), rx.fragment()),
                     rx.cond(
-                        S.has_menu & (S.error_count > 0),
+                        S.has_menu & (S.issues_text != ""),
                         callout(S.issues_text, "warn"),
                         rx.fragment(),
                     ),
@@ -1276,7 +1275,7 @@ def _way(index: rx.Var[int], *fields: rx.Component) -> rx.Component:
     return rx.vstack(
         *fields,
         id=f"{WAY_ROW_ID}{index}",
-        class_name="q-map-way",
+        class_name=rx.cond(S.map_entry_row == index, "q-map-way is-tapped", "q-map-way"),
         scroll_margin_bottom="2rem",
         spacing="1",
         width="100%",
@@ -1426,13 +1425,14 @@ def _start_node_field() -> rx.Component:
 
 def _fallback_field() -> rx.Component:
     return _field(
-        FALLBACK_FIELD,
+        "Qué le respondemos",
         _node_select(
             S.fallback_node,
             S.set_fallback_node,
             none_label="Pasar a una persona (mensaje de Qualify)",
             handoffs_only=True,
         ),
+        _hint("Lo usamos después de dos ayudas."),
         _err(S.entry_errors, "fallback_node"),
     )
 
@@ -1592,6 +1592,7 @@ def _flow_fields() -> rx.Component:
             rx.input(
                 value=node.button_label,
                 on_change=lambda v: S.set_node_field("button_label", v),
+                on_blur=S.step_field_left("button_label"),
                 placeholder="Ej.: Hacer pedido",
                 width="100%",
             ),
@@ -1617,6 +1618,7 @@ def _node_input(label: str, field: str, value: rx.Var[str], placeholder: str = "
         rx.input(
             value=value,
             on_change=lambda v: S.set_node_field(field, v),
+            on_blur=S.step_field_left(field),
             placeholder=placeholder,
             width="100%",
         ),
@@ -1647,6 +1649,7 @@ def _option_row(option: OptionForm, index: rx.Var[int]) -> rx.Component:
                         rx.input(
                             value=option.section,
                             on_change=lambda v: S.set_option_field(index, "section", v),
+                            on_blur=S.step_option_left(index, "section"),
                             width="100%",
                         ),
                         _err(option.errors, "section"),
@@ -1658,6 +1661,7 @@ def _option_row(option: OptionForm, index: rx.Var[int]) -> rx.Component:
                     rx.input(
                         value=option.label,
                         on_change=lambda v: S.set_option_field(index, "label", v),
+                        on_blur=S.step_option_left(index, "label"),
                         width="100%",
                     ),
                     _err(option.errors, "label"),
@@ -1669,6 +1673,7 @@ def _option_row(option: OptionForm, index: rx.Var[int]) -> rx.Component:
                         rx.input(
                             value=option.description,
                             on_change=lambda v: S.set_option_field(index, "description", v),
+                            on_blur=S.step_option_left(index, "description"),
                             width="100%",
                         ),
                         _err(option.errors, "description"),
@@ -1791,6 +1796,7 @@ def _kind_fields() -> rx.Component:
                     rx.text_area(
                         value=node.empty_body,
                         on_change=lambda v: S.set_node_field("empty_body", v),
+                        on_blur=S.step_field_left("empty_body"),
                         width="100%",
                         rows="2",
                     ),
@@ -1938,6 +1944,7 @@ def _step_detail() -> rx.Component:
                 rx.text_area(
                     value=node.body,
                     on_change=lambda v: S.set_node_field("body", v),
+                    on_blur=S.step_field_left("body"),
                     width="100%",
                     rows="3",
                 ),

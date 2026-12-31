@@ -49,6 +49,7 @@ from .whatsapp_menu_route import (
     ENTRY_START,
     EXIT_AFTER,
     FORM_SPARE,
+    KEYWORDS_SHOWN,
     LOOSE_FORM,
     LOOSE_STEP,
     RETURN_TO,
@@ -426,6 +427,9 @@ def map_draft(
             "broken": BROKEN_TARGET if entry.broken else "",
             "notes": list(entry.notes),
         }
+        same = [e for e in route.entries if e.kind == entry.kind and e.target == entry.target]
+        if entry.kind == ENTRY_KEYWORD and len(same) > 1:  # each one opens its own row
+            texts[key]["rows"] = [e.row for e in same[: KEYWORDS_SHOWN + 1]]
     shown = {e.id.split(":")[1] for e in entries}
     rows = (form.keywords, form.ice_breakers, form.commands)
     for (kind, title), written in zip(_ENTRY_EMPTY.items(), rows, strict=True):
@@ -700,9 +704,13 @@ def _unfinished(node: NodeForm, steps: Collection[str]) -> bool:
     return waits or unnamed or not node.body.strip() or (has_options and not node.options)
 
 
-def entry_row(route: MenuRoute, key: str) -> int:
-    """The row of its table that a way in on the map is; of several keywords, the first. Or -1."""
-    return next((entry.row for pill, _, entry in _entry_pills(route) if pill == key), -1)
+def entry_row(route: MenuRoute, key: str, row: int = -1) -> int:
+    """The row of its table that a way in on the map is; of several keywords, `row` when it is one
+    of them and else the first. Or -1."""
+    first = next((entry for pill, _, entry in _entry_pills(route) if pill == key), None)
+    if first is None:
+        return -1
+    return row if row >= 0 and entry_key(route, first.kind, row) == key else first.row
 
 
 def entry_key(route: MenuRoute, kind: str, row: int) -> str:

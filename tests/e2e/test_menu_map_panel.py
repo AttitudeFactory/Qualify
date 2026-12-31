@@ -227,7 +227,7 @@ def test_each_way_in_is_edited_from_its_place(chats_page: Page, size: tuple[int,
         ("entry:keyword:", "Palabras clave", "Agregar palabra"),
         ("entry:ice_breaker:", "Preguntas iniciales", "Agregar pregunta"),
         ("entry:command:", "Comandos", "Agregar comando"),
-        ("entry:fallback:", "Si seguimos sin entender", "sin entender"),
+        ("entry:fallback:", "Si seguimos sin entender", "Qué le respondemos"),
     ):
         _open(page, _node(page, start), title)
         expect(panel.get_by_text(re.compile(has, re.I)).first).to_be_visible()

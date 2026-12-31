@@ -28,6 +28,7 @@ from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
 
 from . import whatsapp_menu_ask_state as ask_state
 from . import whatsapp_menu_ask_vm as vm
+from . import whatsapp_menu_map_state as map_module
 from . import whatsapp_menu_provider as provider
 from .menu_map_vm import MENU_MAP_SWITCH, MENU_MAP_TENANTS
 from .test_menu_map_connect import _every_kind
@@ -606,6 +607,29 @@ def test_without_the_drawing_nothing_is_done_unseen(
     ai.answer = _answer(*DROP)
     _ask(state)
     state.map_failed()
+    assert not state._ask_pending and state.ask_answer.text == vm.LEFT
+
+
+@pytest.mark.parametrize("asks", [False, True])
+def test_a_drawing_the_server_loses_meanwhile_leaves_the_request(
+    open_map: WhatsAppMenuState,
+    store: MemoryMenuRepository,
+    ai: Ai,
+    monkeypatch: pytest.MonkeyPatch,
+    asks: bool,
+) -> None:
+    state = open_map
+    _publish(store, state)
+
+    def fails() -> None:
+        monkeypatch.setattr(map_module, "map_draft", lambda *a, **k: 1 / 0)
+        state._refresh_map(state._route(state._form()))
+
+    ai.answer = _answer(*(DROP if asks else TEXT))
+    ai.meanwhile = fails
+    before = state._form()
+    _ask(state, card=False)
+    assert state.map_undrawn and state._form() == before
     assert not state._ask_pending and state.ask_answer.text == vm.LEFT
 
 

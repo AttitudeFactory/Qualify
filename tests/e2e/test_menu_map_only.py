@@ -18,7 +18,14 @@ from .conftest import SWITCHES_DIR, expect  # noqa: E402
 from .test_menu_map import _CARD, _canvas, _errors, _menu, _panel, _save, _versions  # noqa: E402
 from .test_menu_map_ai import _both_themes  # noqa: E402
 from .test_menu_map_build import _real  # noqa: E402
-from .test_menu_map_phone import TITLE, _big_enough, _fingers, _go_to, _open_editor  # noqa: E402
+from .test_menu_map_phone import (  # noqa: E402
+    TITLE,
+    _big_enough,
+    _fingers,
+    _go_to,
+    _inside,
+    _open_editor,
+)
 from .test_menu_order_form_upgrade import _seed  # noqa: E402
 
 pytestmark = pytest.mark.e2e
@@ -182,6 +189,12 @@ def test_without_the_drawing_the_menu_is_edited_the_same(
         choose.click()
         page.get_by_role("option", name=re.compile(f"^{re.escape(name)}")).click()
         expect(page.locator(TITLE)).to_be_focused()
+        page.wait_for_timeout(500)
+        expect(page.locator(TITLE)).to_be_focused()  # the list does not take it back
+        # At the top, or as high as the page goes.
+        box = _panel(page).bounding_box()
+        assert box["y"] < 200 or box["y"] + box["height"] <= size[1], box
+        assert not page.locator(TITLE).evaluate(_COVERED)
 
     pick("Cuando te escriben")
     expect(_panel(page).get_by_text("Responder al primer mensaje")).to_be_visible()
@@ -254,3 +267,93 @@ def test_an_empty_way_in_says_what_it_is_for(chats_page: Page, size: tuple[int, 
         _both_themes(page, f"entrada-vacia-{kind}-{size[0]}")
         page.get_by_role("button", name="Volver al mapa" if phone else "Cerrar panel").click()
         expect(panel).to_have_count(0)
+
+
+_START = ".react-flow__node-entry[data-id^='entry:start:']"
+_WORDS = {"keywords": {"menu": "inicio", "pedido": "inicio", "ayuda": "inicio", "hola": "inicio"}}
+_COVERED = """e => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2;
+  return ![r.top + 3, r.bottom - 3].every(y => e.contains(document.elementFromPoint(x, y))); }"""
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_the_map_opens_on_how_a_conversation_starts(
+    chats_page: Page, size: tuple[int, int]
+) -> None:
+    page, phone = chats_page, size[0] < 1280
+    _start(page, size, _WORDS)
+    _canvas(page)
+    page.wait_for_timeout(700)
+    _both_themes(page, f"abre-{size[0]}")
+    start, first = page.locator(_START), page.locator(_CARD.format("inicio"))
+    expect(start).to_contain_text("Cuando te escriben")
+    assert _inside(page, start), start.bounding_box()
+    if size[1] > 640:  # there the five ways in and the step are not read at once
+        assert _inside(page, first), first.bounding_box()
+    zoom = "new DOMMatrix(document.querySelector('.react-flow__viewport').style.transform).a"
+    assert page.evaluate(zoom) >= 0.78
+
+    # Each keyword of a way in opens its own row; what is counted, the first one not named.
+    ways = page.locator(".qm-entry", has_text="Palabras clave")
+    expect(ways).to_contain_text("Palabras clave «ayuda», «hola» y 2 más")
+    rows = page.locator(".q-map-way")
+    for said, row in (("«hola»", 1), ("y 2 más", 2), ("«ayuda»", 0)):
+        ways.locator("[data-row]", has_text=said).click()
+        expect(page.locator(TITLE)).to_have_text("Palabras clave")
+        expect(rows.nth(row)).to_have_class(re.compile("is-tapped"))
+        expect(page.locator(".q-map-way.is-tapped")).to_have_count(1)
+        expect(rows.nth(row)).to_be_in_viewport()
+        _both_themes(page, f"palabra-{size[0]}-{row}")
+        close = "Volver al mapa" if phone else "Cerrar panel"
+        page.get_by_role("button", name=close).click()
+        expect(_panel(page)).to_have_count(0)
+
+    # Out of the map, the focus is on the title of the guided step.
+    page.get_by_role("button", name="Listo, ir a publicar").filter(visible=True).click()
+    expect(page.locator(".q-step-title")).to_be_focused()
+
+
+@pytest.mark.parametrize("size", [(360, 800), (1366, 640)])
+def test_a_new_step_says_what_it_lacks_when_it_is_left(
+    chats_page: Page, size: tuple[int, int]
+) -> None:
+    page, phone = chats_page, size[0] < 1280
+    _start(page, size)
+    _canvas(page)
+    _add(page, "Texto")
+    text, missing = _panel(page).locator("textarea").first, page.get_by_text("Obligatorio.")
+    expect(text).to_be_focused()
+    page.wait_for_timeout(700)
+    expect(missing).to_have_count(0)
+    expect(page.get_by_text(re.compile("^Para guardar, completa (lo|«)"))).to_have_count(0)
+    _both_themes(page, f"nuevo-{size[0]}")
+    if phone:
+        for one in _panel(page).locator(".rt-TextFieldRoot").filter(visible=True).all():
+            _big_enough(one)
+    _name(page).click()
+    expect(missing.filter(visible=True)).to_have_count(1)
+    text.fill("Hoy, dos arepas por una.")
+    expect(missing).to_have_count(0)
+    if not phone:
+        return
+
+    # One notice at a time, over the buttons at the foot, for a finger.
+    _panel(page).get_by_role("button", name="Quitar este paso").click()
+    toasts = page.locator("[data-sonner-toast]").filter(visible=True)
+    expect(toasts).to_have_count(1)
+    page.wait_for_timeout(700)
+    _both_themes(page, "aviso-360")
+    _big_enough(toasts.get_by_role("button", name="Deshacer"))
+    close = toasts.locator("[data-close-button]")
+    assert close.evaluate(
+        """e => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2;
+          const y = r.top + r.height / 2;
+          return [[x, y], [x + 20, y], [x, y - 20], [x, y + 20]].every(
+            ([a, b]) => e.contains(document.elementFromPoint(a, b))); }"""
+    )
+    for name in ("Vista previa", "Listo, ir a publicar"):
+        assert not page.get_by_role("button", name=name, exact=True).evaluate(_COVERED), name
+    toasts.get_by_role("button", name="Deshacer").click()
+    expect(toasts.filter(has_text="Deshicimos")).to_have_count(1)
+    page.wait_for_timeout(700)
+    expect(toasts).to_have_count(1)
+    _both_themes(page, "aviso-360-deshecho")

@@ -2447,7 +2447,12 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-map-row > .q-map-step.is-preview::after { display: none; }
   /* Without the drawing the page is any other one: both grow with what they have. */
   .q-map-row.is-plain { align-items: flex-start; }
-  .q-map-row.is-plain > .q-map-step { flex: 1; height: auto; overflow: visible; }
+  .q-map-row.is-plain > .q-map-step {
+    flex: 1;
+    height: auto;
+    overflow: visible;
+    scroll-margin-top: 10rem; /* the title of the page stays over it */
+  }
   .q-map-row.is-plain > .q-map-step > .q-map-step-head { position: static; }
   .q-map-row.is-plain > .q-map-step::after { display: none; }
   .q-map-row.is-plain > .q-map-step #whatsapp-menu-preview-chat { flex: none; height: 480px; }
@@ -2457,6 +2462,12 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 @keyframes q-map-panel {
   from { opacity: 0; transform: translateX(1rem); }
+}
+/* The row of the way in tapped on the map. */
+.q-map-way.is-tapped {
+  border-radius: var(--radius-3);
+  outline: 1px solid var(--teal-a8);
+  outline-offset: 4px;
 }
 /* The title of what is edited takes the focus: its ring is inside its own box, or the buttons over
    it and the fields under it would cut it. */
@@ -2510,8 +2521,24 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     padding-top: calc(max(0.5rem, env(safe-area-inset-top)) + 0.25rem);
     background: var(--color-background);
   }
-  /* A row of the ways in, for a finger. A ghost button takes its padding back with its margin. */
-  .q-map-way :is(.rt-TextFieldRoot, .rt-IconButton) { min-height: 44px; }
+  /* One notice at a time, over the buttons at the foot, with its own ones for a finger. */
+  body:has(.q-map-view, .q-map-step) [data-sonner-toaster] {
+    bottom: calc(44px + 1.25rem + env(safe-area-inset-bottom)) !important;
+  }
+  body:has(.q-map-view, .q-map-step) [data-sonner-toast]:not([data-front="true"]) { display: none; }
+  body:has(.q-map-view, .q-map-step) [data-sonner-toast] [data-button] {
+    height: 44px;
+    min-width: 44px;
+    padding-inline: 0.75rem;
+  }
+  body:has(.q-map-view, .q-map-step) [data-sonner-toast] [data-close-button]::after {
+    content: "";
+    position: absolute;
+    inset: -12px;
+  }
+  /* The fields of a step and a row of the ways in, for a finger. A ghost button
+     takes its padding back with its margin. */
+  .q-map-step .rt-TextFieldRoot, .q-map-way .rt-IconButton { min-height: 44px; }
   .q-map-way .rt-IconButton { min-width: 44px; margin: 0; }
   .q-map-view { display: flex; }
   .q-map-view > .rt-Flex { gap: 0.5rem; }

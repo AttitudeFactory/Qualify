@@ -204,7 +204,7 @@ def test_a_step_on_a_connection_and_what_is_asked_first(chats_page: Page) -> Non
     new = _new(page, before)
     expect(_said(page)).to_have_text(COMPLETE)
     expect(_text(page)).to_be_focused()
-    expect(_step(page, new)).to_contain_text("Falta completar")
+    expect(_step(page, new)).not_to_contain_text("Falta completar")  # nothing typed yet
     page.wait_for_timeout(700)
     expect(_step(page, new)).to_be_in_viewport(ratio=0.9)
     now = page.evaluate(_LINES)

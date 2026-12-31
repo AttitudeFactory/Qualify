@@ -35,15 +35,21 @@ from .whatsapp_menu_map_state import (
     UNTIDIED,
     UNTIDY_FAILED,
     UNTIDY_GONE,
+    WAY_ROW_ID,
 )
 from .whatsapp_menu_route import LOOSE_PUBLISHED
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import (
     EMPTY_MENU,
+    KIND_BUTTONS,
     KIND_TEXT,
+    REQUIRED,
+    SAVE_NEEDS_FIX,
+    SAVE_NEEDS_NEW_STEP,
     UNDO_LABEL,
     UNDONE,
     UNDONE_ON_MAP,
+    KeywordForm,
     validate_form,
 )
 from .whatsapp_state import WhatsAppState
@@ -198,6 +204,8 @@ def test_without_the_drawing_everything_is_still_edited(
     assert state.add_node(KIND_TEXT) is FOCUS_STEP_TEXT
     added = _ids(state)[-1]
     assert state.map_chosen == f"step:{added}"
+    assert not state.map_choices[-1].label.endswith(" · Revisar")  # just added
+    state.step_field_left("body")
     assert state.map_choices[-1].label.endswith(" · Revisar")  # its text is empty
     state.set_node_field("body", "Abrimos a las 9")
     assert state.map_choices[-1].label.endswith(f" · {LOOSE_SHORT}")
@@ -238,9 +246,69 @@ def test_a_question_before_removing_is_asked_in_the_panel_of_a_phone(
     state.map_edit(ids[1])
     assert state.map_asks_remove == ""  # another step was opened: it is not asked again
     _remove(state, ids[1])
-    toast, focus = _remove(state, ids[1], True)
-    assert UNDO_LABEL in str(toast) and focus is FOCUS_MAP
+    old, toast, focus = _remove(state, ids[1], True)
+    assert "dismiss" in str(old) and UNDO_LABEL in str(toast) and focus is FOCUS_MAP
     assert ids[1] not in _ids(state) and state.map_panel == "" and state.map_said == {}
+
+
+def test_a_step_just_added_says_what_it_lacks_when_a_field_is_left(
+    state: WhatsAppMenuState,
+) -> None:
+    state.open_map()
+    state.add_node(KIND_BUTTONS)
+    node = lambda: state.nodes[state.selected_node]  # noqa: E731
+    count = state.error_count
+    assert count > 0 and not state.can_save  # it does not save nor publish all the same
+    assert state.publish_block_reason == SAVE_NEEDS_NEW_STEP
+    assert not node().has_issue and state.issues_text == "" and state.map_line[1] != "error"
+    state.step_field_left("title")
+    assert not node().errors
+    state.step_field_left("body")
+    assert node().errors == {"body": REQUIRED} and state.error_count == count
+    state.add_option()
+    state.set_option_field(0, "label", "")
+    assert not node().options[0].errors
+    state.step_option_left(0, "label")
+    assert node().options[0].errors["label"] == REQUIRED
+    assert "«" in state.map_line[0] and state.map_line[1] == "error"
+
+
+@pytest.mark.parametrize("how", ["close", "other", "entry", "preview", "leave"])
+def test_leaving_a_step_just_added_says_all_it_lacks(state: WhatsAppMenuState, how: str) -> None:
+    state.open_map()
+    first = _ids(state)[0]
+    state.add_node(KIND_TEXT)
+    assert not state.nodes[-1].errors
+    {
+        "close": state.map_close_step,
+        "other": lambda: state.map_edit(first),
+        "entry": lambda: state.map_choose("entry:command"),
+        "preview": state.map_open_preview,
+        "leave": state.leave_map,
+    }[how]()
+    assert state.nodes[-1].errors == {"body": REQUIRED}
+    assert state.issues_text and state.map_line[1] == "error"
+    assert state.publish_block_reason == SAVE_NEEDS_FIX
+
+
+def test_the_keyword_tapped_is_the_row_marked(state: WhatsAppMenuState) -> None:
+    state.open_map()
+    first = _ids(state)[0]
+    state._apply(replace(state._form(), keywords=[KeywordForm(w, first) for w in "abc"]))
+    key = next(k for k in state.map_texts if k.startswith("entry:keyword"))
+    assert f"{WAY_ROW_ID}2" in str(state.map_entry(key, 2)) and state.map_entry_row == 2
+    state.map_entry(key, 7)
+    assert state.map_entry_row == 0
+    state.map_close_step()
+    assert state.map_entry_row == -1
+
+
+def test_leaving_the_map_focuses_the_title_of_the_guided_step(state: WhatsAppMenuState) -> None:
+    state.open_map()
+    gone, focus = state.leave_map()
+    assert "q-menu-guided-panel" in str(focus) and not state.map_shown
+    assert "q-menu-guided-panel" not in str(gone)
+    assert state.leave_map() is None
 
 
 def test_the_only_step_is_not_removed(state: WhatsAppMenuState) -> None:

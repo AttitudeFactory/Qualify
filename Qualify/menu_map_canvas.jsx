@@ -66,6 +66,7 @@ const PUSH = 20; // what Shift and an arrow move a step
 const MOVING = "Moviendo";
 const NO_ROOM = "Aquí no cabe";
 const HERE = "Vas por aquí"; // the step of the test conversation
+const AIR = 20; // around what the map opens on
 const HEAD_H = 52; // the name and the line of the type
 const WAYS = {
   ArrowRight: "a la derecha",
@@ -371,6 +372,12 @@ const Step = memo(
     a.data.editing === b.data.editing,
 );
 
+// Several keywords in one way in: a click on one, or on «y {n} más», is told by its row.
+const wordsOf = ({ title, rows }) =>
+  title
+    .split(/(«[^»]*»| y \d+ más$)/)
+    .map((part, i) => (i % 2 ? <span key={i} data-row={rows[(i - 1) / 2]}>{part}</span> : part));
+
 // A way in. `empty`: there is none of its kind yet, and here the first one is added.
 function Entry({ data: { text, refuses, editing } }) {
   const Icon = editing ? Pencil : text.empty ? Plus : LogIn;
@@ -379,7 +386,7 @@ function Entry({ data: { text, refuses, editing } }) {
     <div className={`qm-entry${tone}${text.empty ? " is-empty" : ""}`}>
       <Icon />
       <span>
-        {text.title}
+        {text.rows ? wordsOf(text) : text.title}
         {(refuses || text.broken) && <em>{refuses ? NOT_HERE : text.broken}</em>}
       </span>
       <Handle
@@ -951,13 +958,13 @@ function MenuMapView({
     setRefused("");
     onEdit?.(id);
   };
-  const openEntry = (id) => {
+  const openEntry = (id, row = -1) => {
     if (current) waiting.current.push("");
     setDeclined(answer);
     setCurrent("");
     setStop(id);
     setRefused("");
-    onEntry?.(id);
+    onEntry?.(id, row);
   };
 
   // `way`, only with the keyboard: who does not see the map hears where the step goes.
@@ -1045,7 +1052,9 @@ function MenuMapView({
       begin(node.id, Number(exit.dataset.exit), event.detail === 0 ? "keys" : "point");
       return;
     }
-    if (node.type === "entry") openEntry(node.id);
+    if (node.type === "entry") {
+      openEntry(node.id, Number(event.target.closest?.("[data-row]")?.dataset.row ?? -1));
+    }
     else if (event.detail === 0) edit(node.id); // a screen reader, which was told «Editar»
     else {
       select(node.id);
@@ -1610,18 +1619,25 @@ function MenuMapView({
       center(here, OPENS_AT, 0);
       setStop(here);
       requestAnimationFrame(() => requestAnimationFrame(() => focus(here)));
-    } else if (down) center(places.has(current) ? current : picture.start, OPENS_AT, 0);
-    else if (current && current !== picture.start && places.has(current)) {
+    } else if (current && current !== picture.start && places.has(current)) {
       center(current, OPENS_AT, 0);
     } else if (places.has(picture.start)) {
+      // On how the conversation starts: «Cuando te escriben», and the step it leads to when both
+      // fit and are read.
       const { clientHeight, clientWidth } = frame();
       const { x, y, h } = places.get(picture.start);
+      const way = picture.entries.find((e) => kindOf(e.id) === "start");
+      const [top, foot] = way ? [Math.min(way.y, y), Math.max(way.y + way.h, y + h)] : [y, y + h];
+      const room = clientHeight - 2 * AIR - (down ? FINGER : 0);
+      const wide = (x + STEP_W + AIR) * OPENS_AT;
+      const zoom = Math.min(OPENS_AT, room / (foot - top), (OPENS_AT * clientWidth) / wide);
+      const both = zoom >= READABLE;
+      const at = both ? zoom : OPENS_AT;
+      const slack = both ? (clientHeight - (foot - top) * at) / 2 : AIR;
       flow.setViewport({
-        // The entries are at the left end. A frame too narrow for them and the step gives them up,
-        // so that the next steps show at the right.
-        x: (x + STEP_W) * OPENS_AT + 24 > clientWidth ? 20 - x * OPENS_AT : 0,
-        y: clientHeight / 2 - (y + h / 2) * OPENS_AT,
-        zoom: OPENS_AT,
+        x: down ? Math.max(0, (clientWidth - picture.width * at) / 2) : 0,
+        y: slack - (both ? top : (way?.y ?? y)) * at,
+        zoom: at,
       });
     }
   };

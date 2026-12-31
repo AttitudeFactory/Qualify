@@ -201,6 +201,7 @@ from .whatsapp_menu_vm import (
     REPLY_LIST,
     RESUMED_TOAST,
     SAVE_NEEDS_FIX,
+    SAVE_NEEDS_NEW_STEP,
     SUGGEST_ANSWER,
     SUGGEST_FAILED,
     SUGGEST_GREETING,
@@ -289,6 +290,7 @@ from .whatsapp_menu_vm import (
     guided_step_label,
     guided_use_buttons,
     guided_view,
+    hush_new_step,
     import_empty_text,
     import_view,
     issues_summary,
@@ -297,6 +299,7 @@ from .whatsapp_menu_vm import (
     new_node,
     new_option,
     node_choices,
+    option_field,
     order_lines,
     order_menu_cards,
     picker_target,
@@ -895,7 +898,7 @@ class WhatsAppMenuState(
         if self.conflict_latest:
             return PUBLISH_CHOOSE_FIRST
         if self.error_count > 0:
-            return SAVE_NEEDS_FIX
+            return SAVE_NEEDS_FIX if self.error_count > self._hushed else SAVE_NEEDS_NEW_STEP
         if self.needs_order_form:
             return MenuNeedsOrderFlow.message
         if self.gap_count > 0:
@@ -1034,7 +1037,7 @@ class WhatsAppMenuState(
 
     @rx.var
     def issues_text(self) -> str:
-        return issues_summary(self.error_count)
+        return issues_summary(self.error_count - self._hushed)
 
     @rx.var
     def can_save(self) -> bool:
@@ -1178,7 +1181,7 @@ class WhatsAppMenuState(
             self._lift_form = None
             self._lift_order = []
         result = validate_form(form)
-        annotated = result.form
+        annotated, self._hushed = hush_new_step(result.form, self._new_step, self._new_left)
         # A session stored before «Deshacer» has its menu on screen and no packed copy.
         if edited and record and not self._undo_last and self.nodes:
             self._undo_last = pack(self._form())
@@ -1296,7 +1299,7 @@ class WhatsAppMenuState(
         return rx.toast.info(text, duration=_ANSWERS_UNDO_MS, **undo)
 
     @rx.event
-    def undo_change(self, serial: int = 0, removed_step: bool = False) -> rx.event.EventSpec | None:
+    def undo_change(self, serial: int = 0, removed_step: bool = False) -> Any:
         """«Deshacer» and Ctrl/Cmd+Z: the form from before the newest change, as unsaved
         edits — never a saved version nor what is published. `serial` (a toast's) undoes
         only while that change is still the newest one, and says so when it is not, in the
@@ -1334,7 +1337,10 @@ class WhatsAppMenuState(
             and not self.map_plain
             and any(n.node_id.strip() in self._map_places for n in self.nodes)
         )
-        return rx.toast.info(UNDONE_ON_MAP if moved else UNDONE, description=UNDONE_HINT)
+        told = rx.toast.info(UNDONE_ON_MAP if moved else UNDONE, description=UNDONE_HINT)
+        if self.map_shown and self._told_by_toast():
+            return [rx.toast.dismiss(), told]  # the notice of the change it undid goes
+        return told
 
     def _prune_suggestions(self) -> None:
         """A field that no longer holds its proposal loses the proposal's own «Deshacer»."""
@@ -1379,6 +1385,7 @@ class WhatsAppMenuState(
 
     def _load_definition(self, definition: MenuDefinition | None, version_id: str = "") -> None:
         self._editor_mark = fresh_mark()
+        self._new_step, self._hushed = "", 0
         self.review_answers = {}
         form = definition_to_form(definition) if definition is not None else empty_form()
         self.selected_node = 0
@@ -1546,7 +1553,7 @@ class WhatsAppMenuState(
         self.commands = []
         self.entry_errors = {}
         self.menu_errors = []
-        self.error_count = 0
+        self.error_count = self._hushed = 0
         self._valid_payload = {}
         self.answers = EMPTY_ANSWERS
         self.gap_count = 0
@@ -1965,6 +1972,19 @@ class WhatsAppMenuState(
         self._apply(replace(form, nodes=nodes))
 
     @rx.event
+    def step_field_left(self, field: str) -> None:
+        """The cursor left a field of the step just added."""
+        if self.map_editing != self._new_step or not self._new_step or field in self._new_left:
+            return
+        self._new_left = (*self._new_left, str(field))
+        if self._hushed:
+            self._apply(self._form(), edited=False)
+
+    @rx.event
+    def step_option_left(self, option: int, field: str) -> None:
+        self.step_field_left(option_field(int(option), field))
+
+    @rx.event
     def set_node_kind(self, kind: str) -> None:
         index = self.selected_node
         if kind not in KIND_KEYS or not 0 <= index < len(self.nodes):
@@ -2098,14 +2118,15 @@ class WhatsAppMenuState(
                 return None
             if wanted != self.menu.menu_id:
                 return WhatsAppMenuState.open_menu(wanted)
-        old, panel = self.guided_step, self.map_panel
-        from_preview = self.map_shown and self.back_is_preview
+        old, panel, map_was = self.guided_step, self.map_panel, self.map_shown
+        from_preview = map_was and self.back_is_preview
         self._restore_flow_step()
         if from_preview and not self.map_shown:
             return SHOW_PREVIEW
         if panel and self.map_shown and not self.map_panel:
             return self._focus_opener()  # the panel that had the focus is gone
-        return self._guided_settle() if self.guided_step != old else None
+        left = map_was and not self.map_shown
+        return self._guided_settle() if left or self.guided_step != old else None
 
     @rx.var
     def resume_href(self) -> str:
@@ -3328,6 +3349,7 @@ class WhatsAppMenuState(
                 return
             invalid = self.error_count > 0
             if invalid:
+                self._tell_missing()
                 self.banner, self.banner_tone = SAVE_NEEDS_FIX, "warn"
             else:
                 self.seen_version, self.conflict_latest = self.conflict_latest, 0
@@ -4006,6 +4028,7 @@ class WhatsAppMenuState(
                 self.banner, self.banner_tone = SWITCH_GONE, "warn"
                 return
             if self.dirty and self.error_count > 0:
+                self._tell_missing()
                 self.banner, self.banner_tone = SAVE_NEEDS_FIX, "warn"
                 return
             needs_save = self.dirty

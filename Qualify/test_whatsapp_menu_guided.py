@@ -264,17 +264,17 @@ def test_a_dangling_button_never_shows_the_missing_steps_id() -> None:
         assert "info_7a3f" not in message, message
 
 
-def test_dangling_message_names_the_source_step_or_says_a_button() -> None:
+def test_dangling_message_names_the_field_in_front() -> None:
     errors = vm._Errors()
-    locmap = vm._LocMap({"inicio": 0}, {}, {}, {"inicio": "Bienvenida"})
+    locmap = vm._LocMap({"inicio": 0}, {}, {}, {"inicio": "Después"})
     vm._place_structural(errors, locmap, "dangling node references: inicio -> 'x_1a2b'")
     assert errors.nodes[0]["_node"] == (
-        "El paso «Bienvenida» lleva a un paso que ya no existe. Elige otro en "
-        "«Más opciones (avanzado)»."
+        "Este paso lleva a otro que ya no existe. Elige uno en «Después»."
     )
     errors = vm._Errors()
     vm._place_structural(errors, locmap, "dangling node references: entry -> 'x_1a2b'")
-    assert errors.entry["_entry"] == vm.DANGLING_STEP
+    assert errors.entry["_entry"] == vm.DANGLING_ENTRY
+    assert "avanzado" not in vm.DANGLING_ENTRY + vm.DANGLING_EXIT
 
 
 def test_steps_nothing_leads_to_are_loose() -> None:
