@@ -11,21 +11,20 @@ one forbids; this one freezes what the app already has, per file, in `design_deb
 * **title** — `title_size=` in a call.
 * **link** — `rx.link(...)` / `rx.el.a(...)` with a button as a direct positional child.
 * **indirect** — a size property that **size** does not count and that still ends in a
-  hand-written measure: through a name (module or local assignment, parameter default, import
-  from another page module), a style dict held in a variable or joined with `|`, a `**` spread,
-  a subscript, `.get` or class attribute, a helper whose body is one `return`, arithmetic on
-  numbers, or a unit written next to an interpolated or concatenated value (`f"{n}px"`,
-  whatever `n` is). What counts is the place where the measure is written, once per file,
-  however many properties use it. Names from `Qualify/ui` are not debt.
+  hand-written measure: through a name (module or local assignment, parameter default, argument
+  given to a function of the same file, import from another page module), a style dict held in a
+  variable or joined with `|`, a `**` spread, a subscript, `.get` or class attribute, what a
+  function returns, arithmetic on numbers, or a unit written next to an interpolated or
+  concatenated value (`f"{n}px"`, whatever `n` is). Each place where a measure is written counts
+  once in the whole app, in its own file (in the first page that uses it, when that file is not
+  a page), however many properties and pages use it. Names from `Qualify/ui` are not debt.
 
 A count must equal its cap, and a cap may not rise compared with `main`.
 
 Not detected: copies of a shared piece, a link built by another function or with the button
-nested deeper, sizes in `assets/*.css`, percentages; and a measure that reaches the page
-through an argument of the page's own function, a loop or comprehension variable, a dict
-filled after it is written (`d["width"] = ...`, `.update`, `+=`), a helper with more than one
-statement, a lambda call, an instance or a class with bases, `%` or `.format`, `join`, any
-other call, or a module outside the page modules.
+nested deeper, sizes in `assets/*.css`, percentages; and measures that arrive through lambdas,
+methods, arguments to another file's function, loops, dicts filled later, class instances or
+other calls (`%`, `.format`, `join`).
 
 `just architecture-guard` also runs this file on a PR combined with today's `main`, from an
 exported tree with no git and only pytest: keep its imports to the standard library.
@@ -43,7 +42,7 @@ from pathlib import Path
 
 import pytest
 
-from .test_design_system_guard import _page_modules
+from .test_design_system_guard import _SANCTIONED_FILES, _page_modules
 
 _APP_ROOT = Path(__file__).resolve().parent
 _REPO_ROOT = _APP_ROOT.parent
@@ -135,6 +134,15 @@ def _style_measures(node: ast.expr) -> list[ast.expr]:
     return measures
 
 
+def _returns(node: ast.AST) -> Iterator[ast.expr]:
+    """What a function returns, leaving out the functions defined inside it."""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.Return) and child.value:
+            yield child.value
+        elif not isinstance(child, ast.FunctionDef | ast.Lambda | ast.ClassDef):
+            yield from _returns(child)
+
+
 def _dotted(node: ast.expr) -> str:
     if isinstance(node, ast.Attribute):
         return f"{_dotted(node.value)}.{node.attr}"
@@ -167,8 +175,10 @@ class _Scope:
 class _Pages:
     """The page modules, parsed and indexed on demand, to follow a name to its measure."""
 
-    def __init__(self, sources: Mapping[str, str]) -> None:
+    def __init__(self, sources: Mapping[str, str], outside: frozenset[str] = frozenset()) -> None:
         self.sources = sources  # module name -> source
+        self.outside = outside  # followed, but not pages: their measures go to who imports them
+        self.bodies: dict[int, _Scope] = {}  # id of a function -> its scope
         self.scopes: dict[int, _Scope] = {}  # id of a node -> the scope it is read in
         self.modules: dict[str, tuple[ast.Module, _Scope]] = {}
 
@@ -178,7 +188,33 @@ class _Pages:
             scope = _Scope(f"{name}.py", None)
             self.modules[name] = tree, scope
             self._index(tree, scope)
+            self._bind_arguments(tree)
         return self.modules[name]
+
+    def _bind_arguments(self, tree: ast.Module) -> None:
+        """What each call gives to a function of the same file, added to its parameters."""
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
+                continue
+            for held in self._held(node.func):
+                if not isinstance(held, ast.FunctionDef):
+                    continue
+                args, body = held.args, self.bodies[id(held)]
+                for arg, value in zip([*args.posonlyargs, *args.args], node.args):
+                    if isinstance(value, ast.Starred):
+                        break
+                    body.bind(arg.arg, value)
+                named = {arg.arg for arg in [*args.args, *args.kwonlyargs]}
+                for keyword in node.keywords:
+                    if keyword.arg in named:
+                        body.bind(keyword.arg, keyword.value)
+
+    def _held(self, node: ast.Name) -> list[object]:
+        """What the name may hold where it is read."""
+        scope = self.scopes.get(id(node))
+        while scope and node.id not in scope.names:
+            scope = scope.parent
+        return scope.names[node.id] if scope else []
 
     def _index(self, node: ast.AST, scope: _Scope) -> None:
         self.scopes[id(node)] = scope
@@ -186,7 +222,7 @@ class _Pages:
         match node:
             case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.Lambda():
                 outer = scope.parent if scope.is_class and scope.parent else scope
-                inner = _Scope(scope.file, outer)
+                inner = self.bodies[id(node)] = _Scope(scope.file, outer)
                 if not isinstance(node, ast.Lambda):
                     scope.bind(node.name, node)
                 args = node.args
@@ -262,11 +298,8 @@ class _Pages:
             return
         seen |= {id(node)}
         match node:
-            case ast.Name(id=name):
-                scope = self.scopes.get(id(node))
-                while scope and name not in scope.names:
-                    scope = scope.parent
-                for held in scope.names[name] if scope else []:
+            case ast.Name():
+                for held in self._held(node):
                     yield from self._follow(held, seen)
             case ast.NamedExpr(value=value):
                 yield from self._expand(value, seen)
@@ -288,10 +321,8 @@ class _Pages:
                             yield from self._expand(item, path)
                 for held, path in self._expand(func, seen):
                     if isinstance(held, ast.FunctionDef):
-                        body = held.body[1:] if ast.get_docstring(held) else held.body
-                        match body:
-                            case [ast.Return(value=ast.expr() as returned)]:
-                                yield from self._expand(returned, path)
+                        for returned in _returns(held):
+                            yield from self._expand(returned, path)
                 yield node, seen  # `rx.cond`, `dict(...)` and the like
             case _:
                 yield node, seen
@@ -352,7 +383,11 @@ class _Pages:
                     if not strings_only:
                         numbers = self._numbers(held, path - {id(held)})
                         if any(value for value, _ in numbers):
-                            sites |= {site for _, site in numbers}
+                            # The numbers typed into the sum are one measure with it.
+                            own = {
+                                self._site(n) for n in ast.walk(held) if isinstance(n, ast.Constant)
+                            }
+                            sites |= {site for _, site in numbers} - own or {self._site(held)}
                 case ast.UnaryOp(operand=operand):
                     sites |= self.measures(operand, path, strings_only)
                 case ast.expr():
@@ -416,8 +451,9 @@ class _Pages:
             else:
                 yield from self.style(value, path)
 
-    def offences(self, name: str) -> Offences:
-        """The offences of one module, in `_RULES` order."""
+    def _scan(self, name: str) -> tuple[list[ast.expr], list[int], list[int], set[Site]]:
+        """One module's hand-written sizes, title and link lines, and the places where the
+        measures its other size values reach are written."""
         sizes: list[ast.expr] = []
         titles: list[int] = []
         links: list[int] = []
@@ -445,34 +481,57 @@ class _Pages:
                     titles.append(keyword.value.lineno)
             if _dotted(node.func) in {"rx.link", "rx.el.a"} and any(map(_is_button, node.args)):
                 links.append(node.lineno)
-        # A property counts once: what `size` took is left out of `indirect`.
+        # A property `size` took is not looked into again.
         counted = {id(child) for value in sizes for child in ast.walk(value)}
-        indirect = {
-            min(sites)
-            for value, path in reached
-            if id(value) not in counted and (sites := self.measures(value, path))
-        }
+        sites: set[Site] = set()
+        for value, path in reached:
+            if id(value) not in counted:
+                sites |= self.measures(value, path)
+        return sizes, titles, links, sites
 
-        def where(lines: list[int]) -> list[str]:
+    def offences(self) -> dict[str, Offences]:
+        """Each page's offences, in `_RULES` order."""
+        pages = sorted(set(self.sources) - self.outside)
+        found = {name: self._scan(name) for name in pages}
+        # A written measure is charged once: not again if `size` has it, in whatever file.
+        charged = {
+            self._site(child)
+            for sizes, *_ in found.values()
+            for value in sizes
+            for child in ast.walk(value)
+            if isinstance(child, ast.expr)
+        }
+        indirect: dict[str, list[Site]] = {name: [] for name in pages}
+        for name in pages:
+            for site in sorted(found[name][3] - charged):
+                home = site[0].removesuffix(".py")
+                indirect[home if home in indirect else name].append(site)
+                charged.add(site)
+
+        def where(name: str, lines: list[int]) -> list[str]:
             return [f"{name}.py:{line}" for line in sorted(lines)]
 
-        return (
-            where([value.lineno for value in sizes]),
-            where(titles),
-            where(links),
-            [f"{file}:{line}" for file, line, _ in sorted(indirect)],
-        )
+        return {
+            f"{name}.py": (
+                where(name, [value.lineno for value in sizes]),
+                where(name, titles),
+                where(name, links),
+                [f"{file}:{line}" for file, line, _ in sorted(indirect[name])],
+            )
+            for name, (sizes, titles, links, _) in found.items()
+        }
 
 
-def _offences(source: str, others: Mapping[str, str] | None = None) -> Offences:
-    """The offences of `source`, as the page module `page.py` next to `others`."""
-    return _Pages({**(others or {}), "page": source}).offences("page")
+def _offences(source: str) -> Offences:
+    """The offences of `source`, as a page module on its own."""
+    return _Pages({"page": source}).offences()["page.py"]
 
 
 @cache
 def _app_offences() -> dict[str, Offences]:
-    pages = _Pages({path.stem: path.read_text(encoding="utf-8") for path in _page_modules()})
-    return {f"{name}.py": pages.offences(name) for name in pages.sources}
+    outside = [_APP_ROOT / name for name in _SANCTIONED_FILES]
+    sources = {p.stem: p.read_text(encoding="utf-8") for p in [*_page_modules(), *outside]}
+    return _Pages(sources, frozenset(p.stem for p in outside)).offences()
 
 
 def _parse_caps(source: str) -> Caps:
@@ -719,6 +778,13 @@ def test_link_detector_ignores(call: str) -> None:
         "_N = 8\nrx.box(width=-_N)",
         'def _w():\n    return "1px"\nrx.box(width=_w())',
         'def _p():\n    """Doc."""\n    return {"width": "1px"}\nrx.box(**_p())',
+        'def _w(x):\n    if x:\n        return "1px"\n    return "auto"\nrx.box(width=_w(a))',
+        '_t("1px")\ndef _t(w):\n    return rx.box(width=w)\n',
+        '_t(x, size="1px")\ndef _t(a, *, size):\n    return rx.box(width=size)\n',
+        '_a("1px")\ndef _a(s):\n    return _b(s)\ndef _b(w):\n    return rx.box(width=w)\n',
+        '_t("1px")\ndef _t(w):\n    _t(w)\n    return rx.box(width=w)\n',
+        'def _r(most):\n    def h():\n        return f"max({most}, 0)"\n    return h()\n'
+        'rx.box(height=_r("1px"))',
     ],
 )
 def test_indirect_detector_sees(source: str) -> None:
@@ -736,6 +802,9 @@ def test_indirect_detector_sees(source: str) -> None:
         '_W = "1px"\ndef f(_W):\n    return rx.box(width=_W)\n',
         '_W = "1px"\nrx.box(*[rx.box(width=_W) for _W in widths])',
         "def f(**props):\n    return rx.box(**props)\n",
+        'def _t(w):\n    return rx.box(width=w)\n_t(State.w)\n_t(*["1px"])\n_t(T.TAP)',
+        'def _t(label, w=T.TAP):\n    return rx.box(label, width=w)\n_t("1px")',
+        "def _t(w):\n    return rx.box(width=w)\ndef _u(w):\n    _t(w)\n    _u(w)\n",
         '_W = "100%"\nrx.box(width=_W)',
         "_N = 0\nrx.box(width=_N, height=_N * _N)",
         '_W = "auto"\nrx.box(width=_W, **{"height": "0px"})',
@@ -762,6 +831,7 @@ def test_indirect_detector_ignores(source: str) -> None:
         '_W = "2px"\nrx.box(width=rx.cond(x, "1px", _W))',
         'rx.box(style={"width": "1px"})',
         'rx.box(width=f"calc({T.X} - 2rem)")',
+        'def _t(min_height):\n    return rx.box(min_height=min_height)\n_t(min_height="2.75rem")',
     ],
 )
 def test_a_property_counted_by_size_is_not_counted_twice(source: str) -> None:
@@ -769,7 +839,7 @@ def test_a_property_counted_by_size_is_not_counted_twice(source: str) -> None:
     assert len(size) == 1 and indirect == []
 
 
-def test_indirect_counts_where_the_measure_is_written_once() -> None:
+def test_indirect_counts_each_written_measure_once() -> None:
     source = """_W = "1px"
 _CARD = {"width": "2px",
          "height": "3px"}
@@ -777,8 +847,17 @@ rx.box(width=_W, height=_W, style=_CARD)
 rx.box(min_width=_W, style={**_CARD, "max_width": _W}, **_CARD)
 """
     assert _offences(source)[3] == ["page.py:1", "page.py:2", "page.py:3"]
-    either = '_A = "1px"\n_B = "2px"\nrx.box(width=rx.cond(x, _A, _B))'
-    assert _offences(either)[3] == ["page.py:1"]
+
+
+def test_indirect_counts_every_measure_of_a_property_in_any_order() -> None:
+    use = "rx.box(width=rx.cond(x, _A, _B))\nrx.box(height=_B)"
+    assert len(_offences(f'_A = "1px"\n_B = "2px"\n{use}')[3]) == 2
+    assert len(_offences(f'_B = "2px"\n_A = "1px"\n{use}')[3]) == 2
+
+
+def _indirect(outside: frozenset[str] = frozenset(), **sources: str) -> dict[str, list[str]]:
+    found = _Pages(sources, outside).offences()
+    return {name: offences[3] for name, offences in found.items() if offences[3]}
 
 
 @pytest.mark.parametrize(
@@ -792,17 +871,33 @@ rx.box(min_width=_W, style={**_CARD, "max_width": _W}, **_CARD)
         "from .again import _W\nrx.box(width=_W)",
     ],
 )
-def test_indirect_follows_other_page_modules(source: str) -> None:
-    others = {
-        "other": '_W = "1px"\n_CARD = {"width": _W}\ndef _w():\n    return _W\n',
-        "again": "from .other import _W\n",
-    }
-    assert _offences(source, others) == ([], [], [], ["other.py:1"])
+def test_indirect_charges_an_imported_measure_to_its_file(source: str) -> None:
+    other = '_W = "1px"\n_CARD = {"width": _W}\ndef _w():\n    return _W\n'
+    found = _indirect(page=source, other=other, again="from .other import _W\n")
+    assert found == {"other.py": ["other.py:1"]}
+
+
+def test_splitting_a_page_does_not_raise_the_total() -> None:
+    one = '_T = "44px"\nrx.box(width=_T)\nrx.box(height=_T)'
+    assert _indirect(a=one) == {"a.py": ["a.py:1"]}
+    split = _indirect(a='_T = "44px"\nrx.box(width=_T)', b="from .a import _T\nrx.box(height=_T)")
+    assert split == {"a.py": ["a.py:1"]}
+
+
+def test_a_measure_size_counts_in_its_file_is_not_charged_to_an_importer() -> None:
+    a = '_P = dict(width="1px")'
+    assert _indirect(a=a, b="from .a import _P\nrx.box(**_P)") == {}
+
+
+def test_a_measure_outside_the_pages_goes_to_the_first_page_that_uses_it() -> None:
+    use = "from .guide import _W\nrx.box(width=_W)"
+    found = _indirect(frozenset({"guide"}), c=use, b=use, guide='_W = "1px"')
+    assert found == {"b.py": ["guide.py:1"]}
 
 
 def test_indirect_stops_at_a_cycle_of_imports() -> None:
-    others = {"other": "from .page import _W\n"}
-    assert _offences("from .other import _W\nrx.box(width=_W)", others)[3] == []
+    other = "from .page import _W\n"
+    assert _indirect(page="from .other import _W\nrx.box(width=_W)", other=other) == {}
 
 
 def test_cap_problems() -> None:
