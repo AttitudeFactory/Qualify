@@ -84,6 +84,9 @@ Como <rol> quiero <capacidad> para <resultado>.
 **Propuesta**
 - …
 
+**Dibujo de pantalla**
+(Solo si crea una pantalla o un flujo; ver «Dibujo de pantalla» abajo. Si no, se borra.)
+
 **Criterios de aceptación**
 - [ ] … (si cobra, envía o publica: los casos de «Qué pasa si falla»)
 
@@ -132,6 +135,35 @@ aceptación, con lo que debe pasar; los demás se nombran en una sola línea: `N
    de cobros.
 7. **Salir y volver** (recargar, atrás, cambiar de chat): no se pierde lo escrito ni queda en
    pantalla algo viejo.
+
+### Dibujo de pantalla
+
+Obligatorio **antes de programar** en toda épica, historia o Issue que crea una **pantalla o un
+flujo nuevo** (una pantalla, un paso o un recorrido que hoy no existe). Textos, colores, tamaños,
+mejoras de una pantalla que ya existe y arreglos no lo necesitan. Va en la descripción del ticket
+(en una épica, el diagrama general va en la Feature), como texto dentro de un bloque de código:
+
+```text
+CASO DE USO
+Dueño ── (Aprobar publicación)
+Salidas: atrás · falta un dato · error
+
+WIREFRAME (teléfono)
+┌────────────────────────────┐
+│ ‹ Por aprobar              │
+│ [ foto del producto ]      │
+│ «Hoy 2x1 en shawarma»      │
+│ [======= Aprobar =======]  │
+│ Cambiar texto · Descartar  │
+└────────────────────────────┘
+Casos difíciles: vacío · error · teclado o panel abierto · texto largo
+```
+
+- **Aprueba quien pide el trabajo**, y se escribe debajo: `Dibujo aprobado por: <nombre>, <fecha>`.
+  Un agente no aprueba.
+- Cada caso difícil dibujado pasa a ser un criterio de aceptación.
+- El ticket puede crearse sin dibujo, con la línea `Dibujo: pendiente`; no se programa así.
+- Los tickets ya abiertos se dibujan al tomarlos; lo que ya tiene código queda igual.
 
 ## 5. Del ticket al PR
 

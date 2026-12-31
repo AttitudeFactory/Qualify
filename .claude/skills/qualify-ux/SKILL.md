@@ -143,6 +143,9 @@ The UX review runs **locally, before the PR is opened** (never in GitHub Actions
 for a PR with UI/UX changes, and defines what counts as one (founder, 2026-12-24).
 
 - **Suggest, never block.** No approve/request-changes; the founder decides.
+- **Compare with the drawing.** If the ticket carries a drawing («Dibujo de pantalla»,
+  `docs/formato-tickets-meegle.md`), compare the running app at 360 px with it and report the
+  differences; a new screen or flow without one is itself a suggestion to report.
 - **Return the suggestions to the caller**, who shows them to the founder in the same turn and
   pastes them into the PR description under a **«Sugerencias de UX»** section, each marked
   **aplicada** or **pendiente** (with the reason). You do not post PR comments.
