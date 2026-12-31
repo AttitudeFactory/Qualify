@@ -283,11 +283,7 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     expect(page.locator(".qm-canvas")).to_have_count(0)
     expect(page.get_by_text("Cambios sin guardar").first).to_be_visible()
 
-    # An entry, and the foot, leave the map for what they name.
-    as_map.click()
-    _canvas(page)
-    page.locator(".react-flow__node[data-id^='entry:']").first.dispatch_event("click")
-    expect(page.locator("#whatsapp-menu-entry")).to_be_focused()
+    # The foot leaves the map for what it names.
     as_map.click()
     _canvas(page)
     page.get_by_role("button", name="Listo, ir a publicar").click()

@@ -441,7 +441,7 @@ def test_many_steps_the_entry_and_the_errors_of_the_menu() -> None:
     nodes += [new_node(KIND_TEXT, f"n{i}", f"Paso {i}") for i in range(5)]
     listed = _listed_after(form, nodes=nodes, start_node="no")
     (row,) = listed.pending
-    marked = "lo marcado en rojo en «Entrada», debajo del mapa"
+    marked = "lo marcado en rojo en «Cuando te escriben», al inicio del mapa"
     empty = len([n for n in nodes if n.kind == KIND_TEXT])
     assert row.word == vm.ONLY and listed.left == empty + 1
     assert row.text.endswith(f", {empty - 3} pasos más y {marked}") and row.text.count("«") == 4
@@ -507,11 +507,18 @@ def test_the_order_form_and_a_newer_version_also_hold_it(
 def test_the_card_tells_the_change_only_where_it_is_on_screen(open_map: WhatsAppMenuState) -> None:
     state = open_map
     assert not state.ask_heard
+    state.map_open_ask()
     _ask(state)
     assert state.ask_heard
     state.leave_map(True)
     assert state.ask_answer.state == "done" and not state.ask_heard, "the list has no card"
     state.show_steps_as("map", False)
+    assert not state.ask_heard, "the panel is closed"
+    state.map_edit("horario")
+    assert state.ask_heard
+    state.set_map_panel("preview")
+    assert not state.ask_heard, "the preview took its place"
+    state.set_map_panel("edit")
     assert state.ask_heard
     state.map_phone = state.map_broken = True
     assert not state.ask_heard
@@ -720,7 +727,6 @@ WAYS_OUT: dict[str, Callable[[WhatsAppMenuState], object]] = {
     "list": lambda s: s.show_steps_as("list", True),
     "back": lambda s: s.leave_map(False),
     "publish": lambda s: s.publish_from_map(),
-    "entry": lambda s: s.map_entry(next(k for k in s.map_texts if k.startswith("entry:"))),
     "page": lambda s: s._leave_page(),
 }
 
@@ -731,8 +737,6 @@ def test_leaving_the_map_drops_the_request(
     open_map: WhatsAppMenuState, ai: Ai, how: str, phone: bool
 ) -> None:
     state = open_map
-    if how == "entry" and not phone:
-        return  # the card is under the map, which stays
     state.leave_map(True)
     state.open_map(ORIGIN_GUIDED if how == "back" else ORIGIN_LIST, phone)
     before = state._form()

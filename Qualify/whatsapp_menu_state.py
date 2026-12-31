@@ -111,7 +111,7 @@ from .upload_names import safe_upload_name
 from .whatsapp_form_provider import order_form_facts
 from .whatsapp_menu_ask_state import MenuMapAsking
 from .whatsapp_menu_edit_vm import EXIT_FIELDS, Connect, Disconnect, SetStart
-from .whatsapp_menu_map_state import FOCUS_MAP, MAP_FLOW, ORIGIN_LIST, MenuMapView
+from .whatsapp_menu_map_state import MAP_FLOW, ORIGIN_LIST, MenuMapView
 from .whatsapp_menu_place_state import SHOW_ANSWER, SHOW_PREVIEW, MenuMapPlace
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_state import MenuProposing
@@ -1387,7 +1387,8 @@ class WhatsAppMenuState(
         self.review_answers = {}
         form = definition_to_form(definition) if definition is not None else empty_form()
         self.selected_node = 0
-        self.map_selected = self.map_editing = ""
+        self.map_selected = ""
+        self._shut_panel()
         self.map_key += 1
         # Another menu, or version: its own order, even with the same shape, and no old message.
         self._map_shape, self._map_auto = None, ()
@@ -1505,7 +1506,8 @@ class WhatsAppMenuState(
         self.publish_confirm_open = False
         self.map_open = self._just_moved = False
         self.map_on = self.map_edits = self.map_ai_on = False  # another business may not have it
-        self.map_selected = self.map_editing = self._map_leaving_to = ""
+        self.map_selected = self._map_leaving_to = ""
+        self._shut_panel()
         self._map_places, self._map_tidied = {}, ()
         self._drop_map_data()
         self.menus = []
@@ -2129,13 +2131,13 @@ class WhatsAppMenuState(
                 return None
             if wanted != self.menu.menu_id:
                 return WhatsAppMenuState.open_menu(wanted)
-        old, editing = self.guided_step, self.map_editing
+        old, panel = self.guided_step, self.map_panel
         from_preview = self.map_shown and self.back_is_preview
         self._restore_flow_step()
         if from_preview and not self.map_shown:
             return SHOW_PREVIEW
-        if editing and self.map_shown and not self.map_editing:
-            return FOCUS_MAP  # the editor that had the focus is gone
+        if panel and self.map_shown and not self.map_panel:
+            return self._focus_opener()  # the panel that had the focus is gone
         return self._guided_settle() if self.guided_step != old else None
 
     @rx.var

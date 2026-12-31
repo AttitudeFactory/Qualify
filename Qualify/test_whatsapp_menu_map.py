@@ -17,12 +17,13 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from . import whatsapp_menu_map_state as map_module
 from . import whatsapp_menu_provider as provider
-from .menu_map_vm import LINE_NOTHING_LIVE, MENU_MAP_SWITCH
+from .menu_map_vm import ENTRY_TITLES, LINE_NOTHING_LIVE, MENU_MAP_SWITCH
 from .test_whatsapp_menu_guided import MENU_ID, TENANT, V1, V2, _detail, _state, _version
 from .whatsapp_menu_map_state import (
     FOCUS_MAP,
     MAP_FAILED,
     MAP_OFF,
+    OPEN_PREVIEW_ID,
     ORDER_FAILED,
     ORIGIN_GUIDED,
     ORIGIN_LIST,
@@ -147,9 +148,9 @@ def test_the_switch_is_read_again_by_every_event(
     assert state.map_selected == first
     state.set_node_field("body", "Sigue la edición")  # the draft goes on; the map closes itself
     assert not state.map_open and not state.map_on and state.map_texts == {}
-    assert state.map_edit(second) is None and state.set_map_panel("step") is None
+    assert state.map_edit(second) is None and state.set_map_panel("edit") is None
     assert state.open_map(ORIGIN_LIST) is None and not state.map_open
-    for name, argument in (("map_edit", second), ("set_map_panel", "step")):  # no edit between
+    for name, argument in (("map_edit", second), ("set_map_panel", "edit")):  # no edit between
         monkeypatch.setenv(MENU_MAP_SWITCH, "view")
         state.open_map(ORIGIN_LIST)
         monkeypatch.setenv(MENU_MAP_SWITCH, "off")
@@ -656,13 +657,12 @@ def test_turning_the_phone_keeps_the_draft_the_step_and_the_address(
     state.open_map(ORIGIN_LIST, False)
     ids = _ids(state)
     state.map_edit(ids[1])
-    state.set_map_panel("preview")
     state.set_node_field("body", "Sin guardar")
     form, opening = state._form(), state.flow_move
     for phone in (True, False, True):
         state.map_width(phone)
         assert state.map_picture["direction"] == ("TB" if phone else "LR")
-        assert _seen_step(state) == (ids[1], ids[1], "step")
+        assert _seen_step(state) == (ids[1], ids[1], "edit")
         assert (state._form(), state.flow_move, state.dirty) == (form, opening, True)
     assert state.map_texts[ids[1]]["text"] == "Sin guardar" and state.map_patch == {}
     for sent in (None, "1", 1):
@@ -680,18 +680,104 @@ def test_the_background_takes_the_choice_off_and_back_to_the_map_keeps_it(
     assert state.map_selected == ""
     opened = state.map_edit(ids[2])
     assert STEP_TITLE_ID in str(opened)
-    assert state.map_step_name and _seen_step(state) == (ids[2], ids[2], "step")
+    assert state.map_step_name and _seen_step(state) == (ids[2], ids[2], "edit")
     assert state.map_close_step() is FOCUS_MAP
-    assert _seen_step(state) == (ids[2], "", "preview") and state.map_shown
+    assert _seen_step(state) == (ids[2], "", "") and state.map_shown
     assert state.map_close_step() is None and state.map_step_name == ""
 
 
-def test_on_a_phone_the_entries_and_publish_leave_the_map(state: WhatsAppMenuState) -> None:
-    state.open_map(ORIGIN_LIST, False)
-    entry = next(k for k in state.map_texts if k.startswith("entry:"))
-    assert not isinstance(state.map_entry(entry), list) and state.map_shown
-    state.map_width(True)
-    assert len(state.map_entry(entry)) == 2 and not state.map_shown and state.advanced_open
+@pytest.mark.parametrize("phone", [False, True])
+def test_a_way_in_opens_the_panel_with_those_of_its_kind(
+    state: WhatsAppMenuState, phone: bool
+) -> None:
+    state.open_map(ORIGIN_LIST, phone)
+    ids, move = _ids(state), state.flow_move
+    kinds = {key.split(":")[1] for key in state.map_texts if key.startswith("entry:")}
+    assert kinds == set(ENTRY_TITLES)  # each kind has a place, also the ones with none yet
+    state.map_edit(ids[1])
+    for kind, title in ENTRY_TITLES.items():
+        key = next(k for k in state.map_texts if k.startswith(f"entry:{kind}:"))
+        assert STEP_TITLE_ID in str(state.map_entry(key))
+        assert (state.map_entry_kind, state.map_step_name) == (kind, title)
+        assert _seen_step(state) == ("", "", "edit") and state.map_shown
+    assert state.flow_move == move + 1  # the panel was open: no more history
+    state.map_edit(ids[2])
+    assert state.map_entry_kind == "" and _seen_step(state) == (ids[2], ids[2], "edit")
+
+
+def test_an_empty_way_in_takes_its_first_one_and_gives_it_back(state: WhatsAppMenuState) -> None:
+    state.open_map(ORIGIN_LIST)
+    for index in reversed(range(len(state.keywords))):
+        state.remove_entry_row("keywords", index)
+    empty = "entry:keyword:"
+    assert state.map_texts[empty]["empty"] and state.map_texts[empty]["broken"] == ""
+    state.map_entry(empty)
+    first = _ids(state)[0]
+    state.add_entry_row("keywords")
+    assert _seen(state)[empty]["title"] == "Palabras clave"  # a row with no word yet
+    state.set_entry_row("keywords", 0, "word", "catálogo")
+    state.set_entry_row("keywords", 0, "node", first)
+    assert empty not in state.map_texts and f"{empty}{first}" in state.map_texts
+    assert state.map_entry_kind == "keyword" and state.map_panel == "edit"
+    while state.can_undo and state.keywords:
+        state.undo_change()
+    assert _seen(state)[empty]["empty"]
+
+
+def test_the_preview_keeps_what_was_being_edited(state: WhatsAppMenuState) -> None:
+    state.open_map(ORIGIN_LIST)
+    ids = _ids(state)
+    assert state.map_panel == "" and state.set_map_panel("edit") is None  # closed by default
+    state.map_open_preview()
+    assert state.map_panel == "preview"
+    assert STEP_TITLE_ID in str(state.set_map_panel("edit"))  # nothing yet: the chosen step
+    assert _seen_step(state) == (ids[0], ids[0], "edit")
+    state.map_entry(next(k for k in state.map_texts if k.startswith("entry:command")))
+    state.set_map_panel("preview")
+    state.set_map_panel("edit")
+    assert state.map_entry_kind == "command" and state.map_editing == ""
+
+
+def test_closing_the_panel_gives_the_focus_to_what_opened_it(state: WhatsAppMenuState) -> None:
+    state.open_map(ORIGIN_LIST)
+    state.map_open_preview()
+    state.set_map_panel("edit")
+    assert OPEN_PREVIEW_ID in str(state.map_close_step())
+    state.map_open_preview()
+    state.map_edit(_ids(state)[1])
+    assert state.map_close_step() is FOCUS_MAP
+
+
+@pytest.mark.parametrize("way", ["preview", "entry", "step"])
+def test_forward_opens_again_what_the_panel_had(state: WhatsAppMenuState, way: str) -> None:
+    state.open_map(ORIGIN_LIST)
+    ids = _ids(state)
+    if way == "preview":
+        state.map_open_preview()
+    else:
+        state.map_entry(next(k for k in state.map_texts if k.startswith("entry:start")))
+    opened = state.map_panel, state.map_entry_kind
+    state._restore_map(1)
+    assert state.map_panel == state.map_entry_kind == ""
+    if way == "step":  # chosen since
+        state.map_select(ids[2])
+        opened = "edit", ""
+    state._restore_map(2)
+    assert (state.map_panel, state.map_entry_kind) == opened
+    assert state.map_editing == (ids[2] if way == "step" else "")
+
+
+def test_what_is_wrong_in_a_way_in_names_it_and_leads_there(state: WhatsAppMenuState) -> None:
+    state.open_map(ORIGIN_LIST)
+    assert state.map_entry_fix == "" and state.map_entry_to_fix() is None
+    state.add_entry_row("commands")
+    assert state.map_entry_fix == "command"
+    assert "«Comandos», al inicio del mapa" in state.map_line[0]
+    state.map_entry_to_fix()
+    assert (state.map_panel, state.map_entry_kind) == ("edit", "command")
+
+
+def test_on_a_phone_publish_leaves_the_map(state: WhatsAppMenuState) -> None:
     state.open_map(ORIGIN_LIST, True)
     assert TOOLBAR_ELEMENT_ID in str(state.publish_from_map()[-1]) and not state.map_shown
 

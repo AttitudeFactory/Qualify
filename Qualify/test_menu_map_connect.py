@@ -235,9 +235,15 @@ def test_a_change_inside_a_step_is_ordered_again() -> None:
     picture = vm.map_picture(before)
     kind = replace(form, nodes=[*form.nodes[:-1], _node(KIND_COLLECT, "fin")])
     option = replace(form, nodes=[_buttons("a", "b", "", "b"), *form.nodes[1:]])
-    keyword = replace(form, keywords=[KeywordForm("hora", "b")])
-    for changed in (kind, option, keyword):
+    first = [KeywordForm("hora", "b")]
+    another = replace(form, keywords=[*first, KeywordForm("menu", "a")])
+    for changed in (kind, option, another):
         assert vm.held_picture(before, picture, _draft(changed, edits=True).shape) is None
+    # The first one goes where the map said there was none.
+    after = _draft(replace(form, keywords=first), edits=True).shape
+    held = vm.held_picture(before, picture, after)
+    places = [{e["id"]: (e["x"], e["y"]) for e in p["entries"]} for p in (held or {}, picture)]
+    assert places[0]["entry:keyword:b"] == places[1]["entry:keyword:"]
 
 
 # -- the events ------------------------------------------------------------------------

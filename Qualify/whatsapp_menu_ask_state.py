@@ -29,7 +29,7 @@ from qualify_api.whatsapp.menus.edit_ai import MenuEdit
 
 from . import whatsapp_menu_ask_vm as vm
 from .fresh_mark import fresh_mark, mark_field
-from .whatsapp_menu_map_state import _after_paint
+from .whatsapp_menu_map_state import OPEN_ASK_ID, PANEL_EDIT, _after_paint, _go_to
 from .whatsapp_menu_provider import MenuNotFound, ask_menu_change
 from .whatsapp_menu_undo import pack
 from .whatsapp_menu_vm import form_to_payload
@@ -104,8 +104,12 @@ class MenuMapAsking(rx.State, mixin=True):
     @rx.var
     def ask_heard(self) -> bool:
         """The card is on screen with an answer: it is the one that tells the change."""
-        card = self.map_shown and self.map_ai_on and not (self.map_phone and self.map_broken)
-        return card and self.ask_answer.state != ""
+        card = self.map_shown and self.map_ai_on and not self.map_broken
+        return (
+            card
+            and (self.map_phone or self.map_panel == PANEL_EDIT)
+            and self.ask_answer.state != ""
+        )
 
     # -- inside -------------------------------------------------------------------------
 
@@ -140,7 +144,7 @@ class MenuMapAsking(rx.State, mixin=True):
             blocked=self.error_count > 0,
             gaps=self._gap_places,
             held=self.publish_held,
-            below=not (self.map_phone or self.map_broken),
+            on_map=not self.map_broken,
         )
 
     def _list_again(self) -> None:
@@ -251,6 +255,19 @@ class MenuMapAsking(rx.State, mixin=True):
         return [_focus_if_lost(ASK_UNDO_ID), _in_view(ASK_ANSWER_ID, focus=False, block="start")]
 
     # -- events -------------------------------------------------------------------------
+
+    @rx.event
+    def map_open_ask(self) -> Any:
+        """«Pedir un cambio»: the panel with nothing but «¿Qué quieres cambiar?»."""
+        if self._map_mode() == "off":
+            return self._turned_off()
+        if not self.map_shown or not self.map_ai_on or self.map_phone:
+            return None
+        opening = not self.map_panel
+        self.map_panel, self._step_closed = PANEL_EDIT, False
+        self._panel_from = OPEN_ASK_ID
+        self._panel_opened(opening)
+        return _go_to(ASK_FIELD_ID, "nearest")
 
     @rx.event
     def set_ask_text(self, value: str) -> None:

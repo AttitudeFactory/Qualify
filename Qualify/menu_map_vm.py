@@ -19,6 +19,7 @@ from uuid import UUID
 
 from qualify_api.whatsapp.menus.starter import _texts, find_gaps, is_payment_answer
 
+from .chat_settings_vm import STARTER_QUESTIONS_TITLE
 from .menu_map_layout import (
     _LANE_BOTTOM,
     _LANE_GAP,
@@ -41,12 +42,17 @@ from .whatsapp_menu_edit_vm import exit_id
 from .whatsapp_menu_route import (
     BROKEN_TARGET,
     END_HERE,
+    ENTRY_COMMAND,
+    ENTRY_FALLBACK,
+    ENTRY_ICE_BREAKER,
     ENTRY_KEYWORD,
+    ENTRY_START,
     EXIT_AFTER,
     FORM_SPARE,
     LOOSE_FORM,
     LOOSE_STEP,
     RETURN_TO,
+    START_LABEL,
     START_STEP,
     MenuRoute,
     RouteEntry,
@@ -101,8 +107,24 @@ LINE_OLDER_LIVE: Final = (
 LINE_NOTHING_LIVE: Final = "Tus clientes todavía no ven este menú."
 LINE_SEEN: Final = "Esto es lo que ven tus clientes."
 SAVE_FIX: Final = "Para guardar, completa {what}."
-SAVE_ENTRY: Final = "lo marcado en rojo en «Entrada»"
-SAVE_ENTRY_BELOW: Final = ", debajo del mapa"
+SAVE_ENTRY: Final = "lo marcado en rojo en {where}"
+ENTRY_CARD: Final = "«Entrada»"  # the list's card
+#: At the left on a computer, on top on a phone.
+AT_MAP_START: Final = ", al inicio del mapa"
+
+#: The panel of each kind of way in. Each has a place on the map, also when there is none yet.
+ENTRY_TITLES: Final[dict[str, str]] = {
+    ENTRY_START: START_LABEL,
+    ENTRY_KEYWORD: "Palabras clave",
+    ENTRY_ICE_BREAKER: STARTER_QUESTIONS_TITLE,
+    ENTRY_COMMAND: "Comandos",
+    ENTRY_FALLBACK: "Si seguimos sin entender",
+}
+_ENTRY_EMPTY: Final[dict[str, str]] = {
+    ENTRY_KEYWORD: "Agregar palabras clave",
+    ENTRY_ICE_BREAKER: "Agregar preguntas iniciales",
+    ENTRY_COMMAND: "Agregar comandos",
+}
 
 OPTIONS_SHOWN: Final = 3
 TEXT_SHOWN: Final = 90  # what fits in the two lines of the card
@@ -168,13 +190,39 @@ def steps_named(names: Sequence[str], shown: int) -> list[str]:
     return [*names[:shown], *rest]
 
 
-def save_line(form: MenuForm, *, below: bool = True) -> str:
+def entry_kinds_wrong(form: MenuForm) -> list[str]:
+    """The kinds of way in with something in red, in an annotated form."""
+    rows = {
+        ENTRY_KEYWORD: ("keywords", form.keywords),
+        ENTRY_ICE_BREAKER: ("ice_breakers", form.ice_breakers),
+        ENTRY_COMMAND: ("commands", form.commands),
+    }
+    named = {ENTRY_FALLBACK: "fallback_node"} | {kind: key for kind, (key, _) in rows.items()}
+    wrong = {kind for kind, key in named.items() if key in form.entry_errors}
+    wrong |= {kind for kind, (_, ways) in rows.items() if any(way.errors for way in ways)}
+    others = form.entry_errors.keys() - set(named.values())
+    # "_entry" (a way in to a step that is gone) comes with the kind that has it, when it is known.
+    if others - {"_entry"} or (others and not wrong):
+        wrong.add(ENTRY_START)
+    return [kind for kind in ENTRY_TITLES if kind in wrong]
+
+
+def save_entry(form: MenuForm, *, on_map: bool) -> str:
+    """Where what is in red is: by its name on the map, or in the card of the list."""
+    kinds = entry_kinds_wrong(form) if on_map else []
+    if not kinds:
+        return SAVE_ENTRY.format(where=ENTRY_CARD)
+    *others, last = [f"«{ENTRY_TITLES[kind]}»" for kind in kinds]
+    where = f"{', '.join(others)} y {last}" if others else last
+    return SAVE_ENTRY.format(where=where) + AT_MAP_START
+
+
+def save_line(form: MenuForm, *, on_map: bool = True) -> str:
     """What to complete before saving an annotated form, or "". With no step or entry marked, the
-    menu's own errors say it. `below`: «Entrada» is under the map."""
+    menu's own errors say it. `on_map`: the ways in are edited from the map."""
     parts = steps_named([f"«{n.label}»" for n in form.nodes if n.has_issue], 1)
-    ways = [*form.keywords, *form.ice_breakers, *form.commands]
-    if form.entry_errors or any(way.errors for way in ways):
-        parts.append(SAVE_ENTRY + (SAVE_ENTRY_BELOW if below else ""))
+    if entry_kinds_wrong(form):
+        parts.append(save_entry(form, on_map=on_map))
     if not parts:
         return " ".join(form.menu_errors)
     *others, last = parts
@@ -336,6 +384,14 @@ def map_draft(
             "broken": BROKEN_TARGET if entry.broken else "",
             "notes": list(entry.notes),
         }
+    shown = {e.id.split(":")[1] for e in entries}
+    rows = (form.keywords, form.ice_breakers, form.commands)
+    for (kind, title), written in zip(_ENTRY_EMPTY.items(), rows, strict=True):
+        if kind not in shown:  # to add the first one, or to reach those that lead nowhere yet
+            entries.append(EntryBox(key := f"entry:{kind}:", _ENTRY_H, None))
+            texts[key] = {"title": ENTRY_TITLES[kind], "broken": "", "notes": []}
+            if not written:
+                texts[key] |= {"title": title, "empty": True}
     return MapDraft(MapShape(tuple(boxes), tuple(links), tuple(entries), len(LANES)), texts)
 
 

@@ -370,7 +370,7 @@ def test_connecting_with_the_keyboard_and_a_long_list(chats_page: Page) -> None:
     # What was being typed is not lost by a connection made at once.
     page.keyboard.press("Enter")
     expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
-    body = page.locator("#whatsapp-menu-step-panel textarea").first
+    body = page.locator("#whatsapp-menu-step-panel textarea:not(#whatsapp-menu-ask)").first
     page.set_viewport_size({"width": 1760, "height": 1000})
     page.get_by_role("button", name="Alejar").click()  # room for another step
     page.wait_for_timeout(700)

@@ -301,18 +301,18 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     expect(horario).to_have_attribute("aria-current", "true")
     assert canvas.locator("[tabindex='0']").count() == 1
 
-    # The wheel moves the page; with Ctrl, the zoom.
+    # The wheel moves the page, up to its header: nothing is under the map. With Ctrl, the zoom.
     page.locator("#whatsapp-menu-steps").evaluate("e => e.scrollIntoView()")
     box = canvas.bounding_box()
     at = page.evaluate(_AT)
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    page.mouse.wheel(0, 200)
+    page.mouse.wheel(0, -200)
     page.wait_for_timeout(500)
     assert page.evaluate(_AT) == at
     now = canvas.bounding_box()
-    assert now["y"] < box["y"] - 100
+    assert now["y"] > box["y"] + 100
     # The page moved under the pointer: put it back on what is in view of the map.
-    page.mouse.move(now["x"] + now["width"] / 2, now["y"] + now["height"] - 60)
+    page.mouse.move(now["x"] + now["width"] / 2, now["y"] + 60)
     page.keyboard.down("Control")
     page.mouse.wheel(0, 200)
     page.keyboard.up("Control")
@@ -401,12 +401,13 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     body.fill("Abrimos de martes a domingo.")
     expect(horario).not_to_contain_text("Revisar")
 
-    # An entry leads to its card.
+    # An entry is edited in the same panel (`test_menu_map_panel.py`).
     _shot(page, "seleccionado")
     page.set_viewport_size({"width": 1440, "height": 900})
-    entry = page.locator(".react-flow__node[data-id^='entry:']").first
+    entry = page.locator(".react-flow__node[data-id^='entry:start:']").first
     entry.dispatch_event("click")
-    expect(page.locator("#whatsapp-menu-entry")).to_be_focused()
+    expect(page.locator("#whatsapp-menu-step-title")).to_have_text("Cuando te escriben")
+    expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
 
     # Leaving for real still asks; the address brings the map back.
     page.reload()
