@@ -1288,3 +1288,4 @@ def test_a_save_that_gave_seconds_back_says_so_once(
     monkeypatch.setattr(editor, "save_made_clip", lambda *_a: done)
     said = [event for event in _save(state) if "Te devolvimos" in event]
     assert len(said) == (1 if seconds else 0)
+    assert all("8000" in event for event in said)

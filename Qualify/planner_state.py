@@ -42,7 +42,7 @@ from .campaign_provider import (
 )
 from .creative_provider import acting_user_id
 from .creative_state import _show_action_error
-from .discard_dialog import discard_done_text
+from .discard_dialog import rejected_text, seconds_notice
 from .gallery_state import GalleryState
 from .nav_url import (
     back_url_script,
@@ -1522,9 +1522,7 @@ class PlannerState(rx.State):
             return
         async with self:
             self.review_busy = False
-        yield rx.toast.success(
-            discard_done_text(seconds) if seconds else "Publicación rechazada: no saldrá."
-        )
+        yield rx.toast.success(rejected_text(seconds), **seconds_notice(seconds))
         yield PlannerState.load
         yield PlannerState.open_detail(event_id)
 
