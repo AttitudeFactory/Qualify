@@ -1650,13 +1650,16 @@ def _live_composer() -> rx.Component:
             ),
             rx.cond(
                 S.parts_hint != "",
-                rx.text(S.parts_hint, size="1", color=T.tone_color("warn", 11), role="status"),
+                rx.text(
+                    S.parts_hint,
+                    size="1",
+                    color=T.tone_color("warn", 11),
+                    role="status",
+                    class_name="q-reply-error q-reply-parts",
+                ),
             ),
         ),
-        note=rx.cond(
-            S.parts_hint == "",
-            rx.text(S.reply_as, size="1", color=T.TEXT_MUTED),
-        ),
+        note=rx.text(S.reply_as, size="1", color=T.TEXT_MUTED),
     )
 
 
