@@ -11,8 +11,9 @@
   de 200 a 500 ms; el objetivo es menos de 100 ms. La causa principal es el recolector de memoria
   de Python: suma el 89,7 % del tiempo en pausas de 100 ms o más. Con el equipo ocupado en otras
   cosas su parte baja mucho. RL-28 corrigió lo que más lo disparaba. Ver «Qué pausa el servidor».
-- **Más piezas, pantallas más lentas.** La lista de piezas hace tres consultas por pieza. Con 200
-  piezas, los datos de Inicio tardan hasta 5 s.
+- **Más piezas, pantallas más lentas.** La lista de piezas hacía tres consultas por pieza: con 200
+  piezas, los datos de Inicio tardaban hasta 5 s. RL-25 lo corrigió el 2026-12-25 (commit
+  `c4d0d989`): ahora usa un número fijo de consultas. Falta repetir la medición con ese cambio.
 - **Algunos toques en un chat no abrían los mensajes.** Fallaba la app: al volver a «Por responder»
   la lista bajaba de golpe y el toque caía en otra cosa. Corregido en RL-27: 460 de 460 toques
   abrieron su chat. Ver «Chats que no abrían».
@@ -97,7 +98,7 @@ anterior.
 Trabajo nuevo, en este orden:
 
 1. **RL-25** ([m-25408088](https://project.larksuite.com/5h2wsx/issue/detail/25408088)): leer las
-   piezas en pocas consultas y no tres por pieza.
+   piezas en pocas consultas y no tres por pieza. Hecha; falta repetir la medición.
 2. **RL-26** ([m-25408094](https://project.larksuite.com/5h2wsx/issue/detail/25408094)): encontrar
    qué pausa el servidor. Hecha: el resultado está en «Qué pausa el servidor», y sus dos arreglos
    son RL-28 y RL-29.
