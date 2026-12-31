@@ -8,9 +8,9 @@ number switch.
 
 Layout (docs/design-system.md §9.1 — tones only, the system's primitives, one solid
 action): «Tu menú de bienvenida», then, for the open menu, the four guided steps (or the
-structured editor of «Más opciones»: Entrada → Pasos — a form, not a graph canvas, plan
-§5.3) next to a phone-style preview that runs the real engine over the brand's real
-catalog. Every field shows its Spanish validation message under it.
+map of «Más opciones» (m-25434833), where each step and each way in is edited in a panel)
+with a phone-style preview that runs the real engine over the brand's real catalog. Every
+field shows its Spanish validation message under it.
 
 «Tu menú de bienvenida» (m-25142807, option A) is ONE card: «Nuevo menú» and «⋯»
 («Eliminar este menú», or why it cannot go yet); ONE select, «Menú y versión», with every
@@ -45,8 +45,6 @@ Talks to `WhatsAppMenuState` only — never to the provider, Graph or Postgres.
 
 from __future__ import annotations
 
-from typing import Any
-
 import reflex as rx
 
 from .catalog_group_vm import GROUP_BUTTON
@@ -54,7 +52,7 @@ from .catalog_group_vm import NAME_HELP as CATEGORY_NAME_HELP
 from .catalog_group_vm import NAME_LABEL as CATEGORY_NAME_LABEL
 from .catalog_group_vm import NAME_PLACEHOLDER as CATEGORY_NAME_PLACEHOLDER
 from .close_guard import MENU_GUARD, close_guard
-from .menu_map_vm import ENTRY_TITLES, GO_PUBLISH
+from .menu_map_vm import GO_PUBLISH
 from .ui import (
     DragCard,
     asset_script,
@@ -89,9 +87,7 @@ from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_ui import form_editor
 from .whatsapp_form_vm import KEEP_MINE, USE_THEIRS
 from .whatsapp_menu_map_state import (
-    ENTRY_CARD_ID,
     MAP_FLOW,
-    ORIGIN_GUIDED,
     STEPS_CARD_ID,
     TOOLBAR_ELEMENT_ID,
     WAY_ROW_ID,
@@ -100,12 +96,13 @@ from .whatsapp_menu_map_ui import (
     MAP_PAGE_CLASS,
     MAP_TITLE,
     MAP_VIEW_CLASS,
+    PLAIN_TITLE,
     UNDER_LG_NOW,
     kind_label,
     map_side,
     menu_map,
     open_as_map,
-    view_switch,
+    remove_step,
 )
 from .whatsapp_menu_place_state import PREVIEW_CHAT_ID, PREVIEW_ELEMENT_ID, SEE_ON_MAP_ID
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
@@ -119,12 +116,9 @@ from .whatsapp_menu_route import (
     ENTRY_ICE_BREAKER,
     ENTRY_KEYWORD,
     ENTRY_START,
-    FALLBACK_FIELD,
     FORM_SPARE,
     LOOSE_FORM,
-    LOOSE_PUBLISHED,
     LOOSE_STEP,
-    START_STEP,
 )
 from .whatsapp_menu_state import (
     _NO_SESSION,
@@ -262,7 +256,6 @@ from .whatsapp_menu_vm import (
     ImportProductVM,
     KeywordForm,
     NodeChoiceVM,
-    NodeForm,
     OptionForm,
     PickerGroupVM,
     PickerOptionVM,
@@ -273,7 +266,6 @@ from .whatsapp_menu_vm import (
 )
 from .whatsapp_order_form_ui import (
     exit_note,
-    form_button,
     form_status,
     note,
     ordering_notes,
@@ -282,8 +274,21 @@ from .whatsapp_state import WhatsAppState
 from .whatsapp_vm import (
     CHAT_SETTINGS_TITLE,
     STARTER_QUESTIONS_LINE,
-    STARTER_QUESTIONS_TITLE,
     TAB_QR,
+)
+
+KEYWORDS_HELP = (
+    "Si tu cliente escribe una de estas palabras, le respondemos con el paso que elijas. "
+    "Da igual si lleva tildes o mayúsculas."
+)
+# m-25017861 (D5): the same line in both channels.
+ICE_BREAKERS_HELP = (
+    f"{STARTER_QUESTIONS_LINE}. Hasta 4, de máximo 80 caracteres y sin emojis. "
+    "Se publican en WhatsApp con tu menú."
+)
+COMMANDS_HELP = (
+    "Tu cliente escribe «/» y elige de una lista. Ej.: /horario. Hasta 30. "
+    "Se publican en WhatsApp con tu menú."
 )
 
 PREVIEW_FIX = "Corrige lo marcado en el editor para probar el menú."
@@ -306,7 +311,7 @@ _UNDER_HEADER = f"calc({T.SCROLL_MARGIN_TOP} + 1rem)"
 #: The rows' pointer script (`ui.asset_script`, guarded against running twice).
 _RANK_DRAG_JS = asset_script("rank-drag.js")
 
-#: m-25434821: Ctrl/Cmd+Z presses this hidden button, in the list and the guided view.
+#: m-25434821: Ctrl/Cmd+Z presses this hidden button, in the map and the guided view.
 UNDO_KEY_ID = "q-menu-undo-key"
 # In a text field the browser's own undo rules; behind a dialog or a menu, nothing.
 _UNDO_KEY_ARM = (
@@ -1006,7 +1011,7 @@ def _menus_card() -> rx.Component:
                     order_form_dialog(),
                     rx.cond(S.advanced_open & S.has_menu, _publish_area(), rx.fragment()),
                     rx.cond(
-                        S.has_menu & (S.error_count > 0),
+                        S.has_menu & (S.issues_text != ""),
                         callout(S.issues_text, "warn"),
                         rx.fragment(),
                     ),
@@ -1120,7 +1125,8 @@ def _actions() -> rx.Component:
             on_click=rx.scroll_to(PREVIEW_ELEMENT_ID),
             variant="soft",
             size="3",
-            display=rx.breakpoints(initial="inline-flex", lg="none"),
+            # «Más opciones» has its own «Vista previa».
+            display=rx.breakpoints(initial=rx.cond(S.map_shown, "none", "inline-flex"), lg="none"),
             min_height=TARGET_MIN,
         ),
         rx.button(
@@ -1264,32 +1270,31 @@ def _publish_area() -> rx.Component:
 # ======================================================================================
 
 
-def _way_in_panel(index: rx.Var[int], narrow: bool) -> dict[str, Any]:
-    """In the panel of the map: the row of the way in tapped comes into view."""
-    if not narrow:
-        return {}
-    return {"id": f"{WAY_ROW_ID}{index}", "class_name": "q-map-way", "scroll_margin_bottom": "2rem"}
-
-
-def _way_row(
-    text: rx.Component, node: rx.Component, remove: rx.Component, narrow: bool
-) -> rx.Component:
-    """What the customer writes or taps, where it leads and its «Quitar»: in one row or, `narrow`,
-    with where it leads under them."""
-    if narrow:
-        return rx.vstack(
-            rx.hstack(text, remove, spacing="2", width="100%", align="center"),
-            node,
-            spacing="2",
-            width="100%",
-        )
-    return rx.hstack(
-        text, rx.box(node, width="100%"), remove, spacing="2", width="100%", align="center"
+def _way(index: rx.Var[int], *fields: rx.Component) -> rx.Component:
+    """One way in, with its errors. The one tapped on the map comes into view by its id."""
+    return rx.vstack(
+        *fields,
+        id=f"{WAY_ROW_ID}{index}",
+        class_name=rx.cond(S.map_entry_row == index, "q-map-way is-tapped", "q-map-way"),
+        scroll_margin_bottom="2rem",
+        spacing="1",
+        width="100%",
     )
 
 
-def _keyword_row(row: KeywordForm, index: rx.Var[int], narrow: bool = False) -> rx.Component:
+def _way_row(text: rx.Component, node: rx.Component, remove: rx.Component) -> rx.Component:
+    """What the customer writes or taps with its «Quitar», and where it leads under them."""
     return rx.vstack(
+        rx.hstack(text, remove, spacing="2", width="100%", align="center"),
+        node,
+        spacing="2",
+        width="100%",
+    )
+
+
+def _keyword_row(row: KeywordForm, index: rx.Var[int]) -> rx.Component:
+    return _way(
+        index,
         _way_row(
             rx.input(
                 value=row.word,
@@ -1299,18 +1304,15 @@ def _keyword_row(row: KeywordForm, index: rx.Var[int], narrow: bool = False) -> 
             ),
             _node_select(row.node, lambda v: S.set_entry_row("keywords", index, "node", v)),
             _icon_button("trash-2", "Quitar palabra", S.remove_entry_row("keywords", index)),
-            narrow,
         ),
         _err(row.errors, "word"),
         _err(row.errors, "node"),
-        spacing="1",
-        width="100%",
-        **_way_in_panel(index, narrow),
     )
 
 
-def _ice_breaker_row(row: IceBreakerForm, index: rx.Var[int], narrow: bool = False) -> rx.Component:
-    return rx.vstack(
+def _ice_breaker_row(row: IceBreakerForm, index: rx.Var[int]) -> rx.Component:
+    return _way(
+        index,
         _way_row(
             rx.input(
                 value=row.text,
@@ -1320,19 +1322,16 @@ def _ice_breaker_row(row: IceBreakerForm, index: rx.Var[int], narrow: bool = Fal
             ),
             _node_select(row.node, lambda v: S.set_entry_row("ice_breakers", index, "node", v)),
             _icon_button("trash-2", "Quitar pregunta", S.remove_entry_row("ice_breakers", index)),
-            narrow,
         ),
         _err(row.errors, "text"),
         _err(row.errors, "node"),
-        spacing="1",
-        width="100%",
-        **_way_in_panel(index, narrow),
     )
 
 
-def _command_row(row: CommandForm, index: rx.Var[int], narrow: bool = False) -> rx.Component:
-    return rx.vstack(
-        rx.grid(
+def _command_row(row: CommandForm, index: rx.Var[int]) -> rx.Component:
+    return _way(
+        index,
+        rx.vstack(
             rx.hstack(
                 mono("/", color=T.TEXT_MUTED),
                 rx.input(
@@ -1361,16 +1360,12 @@ def _command_row(row: CommandForm, index: rx.Var[int], narrow: bool = False) -> 
                 align="center",
                 width="100%",
             ),
-            columns="1" if narrow else rx.breakpoints(initial="1", md="3"),
             spacing="2",
             width="100%",
         ),
         _err(row.errors, "name"),
         _err(row.errors, "hint"),
         _err(row.errors, "node"),
-        spacing="1",
-        width="100%",
-        **_way_in_panel(index, narrow),
     )
 
 
@@ -1380,13 +1375,14 @@ def _add_row_button(label: str, table: str, disabled: rx.Var[bool] | bool = Fals
         label,
         on_click=S.add_entry_row(table),
         disabled=disabled,
-        variant="ghost",
-        size="1",
+        variant="soft",
+        size="3",
+        width="100%",
         min_height=TARGET_MIN,
     )
 
 
-def _start_fields(rows: str = "2") -> list[rx.Component]:
+def _start_fields() -> list[rx.Component]:
     return [
         _field(
             "Bienvenida",
@@ -1395,7 +1391,7 @@ def _start_fields(rows: str = "2") -> list[rx.Component]:
                 on_change=S.set_welcome,
                 placeholder="Ej.: ¡Hola! Soy el asistente de tu negocio.",
                 width="100%",
-                rows=rows,
+                rows="4",
             ),
             _err(S.entry_errors, "welcome"),
             _hint("Se envía antes del paso inicial en el primer mensaje de cada cliente."),
@@ -1429,80 +1425,63 @@ def _start_node_field() -> rx.Component:
 
 def _fallback_field() -> rx.Component:
     return _field(
-        FALLBACK_FIELD,
+        "Qué le respondemos",
         _node_select(
             S.fallback_node,
             S.set_fallback_node,
             none_label="Pasar a una persona (mensaje de Qualify)",
             handoffs_only=True,
         ),
+        _hint("Lo usamos después de dos ayudas."),
         _err(S.entry_errors, "fallback_node"),
     )
 
 
-def _ways_title(title: str, *extra: rx.Component, narrow: bool) -> rx.Component:
-    """`narrow`: the panel of the map already has the title."""
-    if narrow:
-        return rx.hstack(*extra, width="100%", align="center", justify="between")
-    return _section_title(title, *extra)
+def _ways_count(rows: rx.Var[list], count: rx.Var[str]) -> rx.Component:
+    """How many there are of the ones that fit; nothing to count before the first."""
+    return rx.cond(
+        rows.length() > 0,
+        rx.text(count, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
+        rx.fragment(),
+    )
 
 
-def _keyword_fields(narrow: bool = False) -> list[rx.Component]:
+def _keyword_fields() -> list[rx.Component]:
     return [
-        _ways_title(
-            ENTRY_TITLES[ENTRY_KEYWORD],
-            _add_row_button("Agregar palabra", "keywords"),
-            narrow=narrow,
-        ),
-        _hint(
-            "Si el cliente escribe la palabra (sin importar tildes ni mayúsculas), salta al paso."
-        ),
-        rx.foreach(S.keywords, lambda row, i: _keyword_row(row, i, narrow)),
+        note(KEYWORDS_HELP),
+        rx.foreach(S.keywords, _keyword_row),
         _err(S.entry_errors, "keywords"),
+        _add_row_button("Agregar palabra", "keywords"),
     ]
 
 
-def _ice_breaker_fields(narrow: bool = False) -> list[rx.Component]:
+def _ice_breaker_fields() -> list[rx.Component]:
     return [
-        _ways_title(
-            # m-25017861 (D5): one name in both channels, with the same line.
-            STARTER_QUESTIONS_TITLE,
-            rx.text(S.ice_breaker_count, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
-            _add_row_button("Agregar pregunta", "ice_breakers", S.ice_breakers_full),
-            narrow=narrow,
-        ),
-        _hint(f"{STARTER_QUESTIONS_LINE}. Hasta 4, de máximo 80 caracteres y sin emojis."),
-        rx.foreach(S.ice_breakers, lambda row, i: _ice_breaker_row(row, i, narrow)),
+        note(ICE_BREAKERS_HELP),
+        _ways_count(S.ice_breakers, S.ice_breaker_count),
+        rx.foreach(S.ice_breakers, _ice_breaker_row),
         _err(S.entry_errors, "ice_breakers"),
+        _add_row_button("Agregar pregunta", "ice_breakers", S.ice_breakers_full),
     ]
 
 
-def _command_fields(narrow: bool = False) -> list[rx.Component]:
+def _command_fields() -> list[rx.Component]:
     return [
-        _ways_title(
-            ENTRY_TITLES[ENTRY_COMMAND],
-            rx.text(S.command_count, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
-            _add_row_button("Agregar comando", "commands", S.commands_full),
-            narrow=narrow,
-        ),
-        _hint("Hasta 30. El cliente escribe «/» y elige; la descripción es lo que ve."),
-        rx.foreach(S.commands, lambda row, i: _command_row(row, i, narrow)),
+        note(COMMANDS_HELP),
+        _ways_count(S.commands, S.command_count),
+        rx.foreach(S.commands, _command_row),
         _err(S.entry_errors, "commands"),
+        _add_row_button("Agregar comando", "commands", S.commands_full),
     ]
 
 
 def _entry_group() -> rx.Component:
-    """The ways in of the kind tapped on the map, in its panel. The list has them all together, in
-    `_entry_card`."""
+    """The ways in of the kind tapped on the map, in its panel."""
     groups = {
-        ENTRY_START: [
-            *_start_fields(rows="4"),
-            _start_node_field(),
-            _err(S.entry_errors, "_entry"),
-        ],
-        ENTRY_KEYWORD: _keyword_fields(narrow=True),
-        ENTRY_ICE_BREAKER: _ice_breaker_fields(narrow=True),
-        ENTRY_COMMAND: _command_fields(narrow=True),
+        ENTRY_START: [*_start_fields(), _start_node_field(), _err(S.entry_errors, "_entry")],
+        ENTRY_KEYWORD: _keyword_fields(),
+        ENTRY_ICE_BREAKER: _ice_breaker_fields(),
+        ENTRY_COMMAND: _command_fields(),
         ENTRY_FALLBACK: [_fallback_field()],
     }
     return card(
@@ -1515,39 +1494,6 @@ def _entry_group() -> rx.Component:
             rx.fragment(),
         ),
         padding="1rem",
-    )
-
-
-def _entry_card() -> rx.Component:
-    return card(
-        rx.vstack(
-            _section_title("Entrada", heading_id=ENTRY_CARD_ID),
-            rx.text(
-                "Cómo empieza la conversación. Las preguntas iniciales y los comandos también "
-                "se publican en WhatsApp: el cliente los ve al abrir el chat.",
-                size="2",
-                color=T.TEXT_MUTED,
-            ),
-            *_start_fields(),
-            rx.grid(
-                _start_node_field(),
-                _fallback_field(),
-                columns=rx.breakpoints(initial="1", md="2"),
-                spacing="3",
-                width="100%",
-            ),
-            _err(S.entry_errors, "_entry"),
-            rx.divider(),
-            *_keyword_fields(),
-            rx.divider(),
-            *_ice_breaker_fields(),
-            rx.divider(),
-            *_command_fields(),
-            spacing="3",
-            width="100%",
-            align_items="start",
-        ),
-        padding="1.25rem 1.5rem",
     )
 
 
@@ -1572,108 +1518,30 @@ def _line(text: rx.Var[str], *, warn: bool = False, back: bool = False) -> rx.Co
     )
 
 
-def _step_row(node: NodeForm, index: rx.Var[int]) -> rx.Component:
-    selected = index == S.selected_node
-    lines = S.step_lines[index]
-    row = rx.hstack(
-        choice_card(
-            rx.vstack(
-                rx.hstack(
-                    rx.text(node.label, size="2", weight="medium"),
-                    rx.cond(
-                        node.node_id == S.start_node,
-                        tag(START_STEP),
-                        rx.fragment(),
-                    ),
-                    spacing="2",
-                    align="center",
-                    wrap="wrap",
-                ),
-                _line(lines.kind_line),
-                _line(lines.leads_to),
-                _line(lines.returns, back=True),
-                _line(lines.comes_from),
-                _line(lines.broken, warn=True),
-                rx.cond(node.kind == KIND_FLOW, _line(S.order_form_status.text), rx.fragment()),
-                rx.cond(
-                    node.has_issue | ((node.kind == KIND_FLOW) & S.order_form_status.warns),
-                    signal_pill("Revisar", "warn"),
-                    rx.fragment(),
-                ),
-                spacing="1",
-                align_items="start",
-                width="100%",
-            ),
-            selected=selected,
-            on_select=S.select_node(index),
-            padding="0.5rem 0.75rem",
-            flex="1",
-            min_width="0",
-        ),
-        _icon_button("trash-2", "Quitar paso", S.remove_node(index)),
-        spacing="1",
-        align="center",
-        width="100%",
-    )
-    return rx.vstack(
-        row,
-        rx.cond(lines.is_loose & ~lines.is_unused, _loose_notice(node, index), rx.fragment()),
-        spacing="0",
-        width="100%",
-    )
-
-
-def _loose_notice(node: NodeForm, index: rx.Var[int]) -> rx.Component:
-    """What to do with a step no new customer gets to. A form is connected, not removed."""
+def _loose_notice() -> rx.Component:
+    """What to do with the open step when no new customer gets to it. A form is connected, not
+    removed; how it is, when it is not ready, is already said with its fields."""
+    node, lines = S.selected, S.step_lines[S.selected_node]
     return rx.cond(
-        S.step_lines[index].is_loose_form,
-        rx.vstack(
+        lines.is_loose & ~lines.is_unused,
+        rx.cond(
+            lines.is_loose_form,
             rx.cond(
                 S.order_form_ready,
                 rx.vstack(
-                    rx.cond(  # else the row says it
-                        S.order_form_status.says_loose,
-                        rx.fragment(),
-                        rx.text(LOOSE_FORM, size="1", color=T.TEXT_MUTED),
+                    rx.cond(  # else its status says it
+                        S.order_form_status.says_loose, rx.fragment(), note(LOOSE_FORM)
                     ),
                     loose_form_action(node.has_issue),
-                    spacing="1",
+                    spacing="2",
                     align_items="start",
-                ),
-                form_button(),  # the row says how the form is
-            ),
-            padding_left="0.75rem",
-            padding_top="0.5rem",
-            width="100%",
-            align_items="start",
-        ),
-        rx.vstack(
-            rx.cond(
-                S.step_lines[index].is_spare_form,
-                rx.text(FORM_SPARE, size="1", color=T.TEXT_MUTED),
-                rx.text(LOOSE_STEP, size="1", color=T.TEXT_MUTED),
-            ),
-            rx.cond(
-                S.step_lines[index].can_remove & S.published_step_ids.contains(node.node_id),
-                rx.text(LOOSE_PUBLISHED, size="1", color=T.TEXT_MUTED),
-                rx.fragment(),
-            ),
-            rx.cond(
-                S.step_lines[index].can_remove,
-                rx.button(
-                    "Quitar",
-                    on_click=S.remove_node(index),
-                    variant="ghost",
-                    size="3",
-                    min_height=TARGET_MIN,
-                    **T.tone_scheme("neutral"),
+                    width="100%",
                 ),
                 rx.fragment(),
             ),
-            spacing="1",
-            align_items="start",
-            padding_left="0.75rem",
+            rx.cond(lines.is_spare_form, note(FORM_SPARE), note(LOOSE_STEP)),
         ),
+        rx.fragment(),
     )
 
 
@@ -1681,10 +1549,10 @@ def _step_route() -> rx.Component:
     """The open step's route with every name, and what the engine adds."""
     lines = S.step_lines[S.selected_node]
     return rx.vstack(
-        _line(lines.all_leads_to),
-        _line(lines.all_returns, back=True),
+        _line(lines.leads_to),
+        _line(lines.returns, back=True),
         _line(lines.ending),
-        _line(lines.all_comes_from),
+        _line(lines.comes_from),
         _line(lines.broken, warn=True),
         _line(lines.unused_note),
         rx.foreach(lines.notes, _hint),
@@ -1724,6 +1592,7 @@ def _flow_fields() -> rx.Component:
             rx.input(
                 value=node.button_label,
                 on_change=lambda v: S.set_node_field("button_label", v),
+                on_blur=S.step_field_left("button_label"),
                 placeholder="Ej.: Hacer pedido",
                 width="100%",
             ),
@@ -1749,6 +1618,7 @@ def _node_input(label: str, field: str, value: rx.Var[str], placeholder: str = "
         rx.input(
             value=value,
             on_change=lambda v: S.set_node_field(field, v),
+            on_blur=S.step_field_left(field),
             placeholder=placeholder,
             width="100%",
         ),
@@ -1779,6 +1649,7 @@ def _option_row(option: OptionForm, index: rx.Var[int]) -> rx.Component:
                         rx.input(
                             value=option.section,
                             on_change=lambda v: S.set_option_field(index, "section", v),
+                            on_blur=S.step_option_left(index, "section"),
                             width="100%",
                         ),
                         _err(option.errors, "section"),
@@ -1790,6 +1661,7 @@ def _option_row(option: OptionForm, index: rx.Var[int]) -> rx.Component:
                     rx.input(
                         value=option.label,
                         on_change=lambda v: S.set_option_field(index, "label", v),
+                        on_blur=S.step_option_left(index, "label"),
                         width="100%",
                     ),
                     _err(option.errors, "label"),
@@ -1801,6 +1673,7 @@ def _option_row(option: OptionForm, index: rx.Var[int]) -> rx.Component:
                         rx.input(
                             value=option.description,
                             on_change=lambda v: S.set_option_field(index, "description", v),
+                            on_blur=S.step_option_left(index, "description"),
                             width="100%",
                         ),
                         _err(option.errors, "description"),
@@ -1923,6 +1796,7 @@ def _kind_fields() -> rx.Component:
                     rx.text_area(
                         value=node.empty_body,
                         on_change=lambda v: S.set_node_field("empty_body", v),
+                        on_blur=S.step_field_left("empty_body"),
                         width="100%",
                         rows="2",
                     ),
@@ -2031,8 +1905,8 @@ def _kind_fields() -> rx.Component:
     )
 
 
-def _step_detail(*, narrow: bool = False) -> rx.Component:
-    """The open step. `narrow`: the right column of the map, one field per row."""
+def _step_detail() -> rx.Component:
+    """The open step, in the panel of the map: one field per row."""
     node = S.selected
     return card(
         rx.vstack(
@@ -2050,12 +1924,13 @@ def _step_detail(*, narrow: bool = False) -> rx.Component:
                         on_change=S.set_node_kind,
                     ),
                 ),
-                columns="1" if narrow else rx.breakpoints(initial="1", md="2"),
+                columns="1",
                 spacing="3",
                 width="100%",
             ),
             _hint("Solo lo ves tú. Cambiarlo no cambia nada en tu WhatsApp."),
             _step_route(),
+            _loose_notice(),
             _err(node.errors, "node_id"),
             _err(node.errors, "_node"),
             _field(
@@ -2069,6 +1944,7 @@ def _step_detail(*, narrow: bool = False) -> rx.Component:
                 rx.text_area(
                     value=node.body,
                     on_change=lambda v: S.set_node_field("body", v),
+                    on_blur=S.step_field_left("body"),
                     width="100%",
                     rows="3",
                 ),
@@ -2076,6 +1952,7 @@ def _step_detail(*, narrow: bool = False) -> rx.Component:
                 _err(node.errors, "body"),
             ),
             _kind_fields(),
+            remove_step(),
             spacing="3",
             width="100%",
             align_items="start",
@@ -2108,76 +1985,33 @@ def _undo_button() -> rx.Component:
     )
 
 
-def _steps_card() -> rx.Component:
-    whole = S.map_shown & ~S.map_broken  # under `lg` the map takes the whole view
+#: The drawing is on screen: under `lg` it takes the whole view, over it the width of the page.
+_DRAWN = S.map_shown & ~S.map_plain
+
+
+def _map_card() -> rx.Component:
     return card(
         rx.vstack(
             # Two buttons do not fit beside the title on a phone: they go below, together.
             _section_title(
-                rx.cond(S.map_shown, MAP_TITLE, "Pasos"),
-                view_switch(),
-                rx.hstack(
-                    _undo_button(),
-                    _add_step_menu(),
-                    display=rx.breakpoints(initial=rx.cond(whole, "none", "flex"), lg="flex"),
-                ),
-                # With «¿Qué quieres cambiar?» a phone changes the menu from its map too.
-                rx.cond(
-                    whole & S.map_ai_on,
-                    rx.box(_undo_button(), display=rx.breakpoints(initial="block", lg="none")),
-                    rx.fragment(),
-                ),
+                rx.cond(S.map_plain, PLAIN_TITLE, MAP_TITLE),
+                rx.hstack(_undo_button(), _add_step_menu(), spacing="2"),
                 heading_id=STEPS_CARD_ID,
                 wrap="wrap",
                 # The page's header, which has it, is not behind the map there.
                 before=rx.cond(
-                    whole,
+                    _DRAWN,
                     rx.box(back_from_map(), display=rx.breakpoints(initial="block", lg="none")),
                     rx.fragment(),
                 ),
             ),
-            rx.cond(S.map_shown, menu_map(), rx.fragment()),
-            rx.cond(~S.map_shown | S.map_broken, _steps_list(), rx.fragment()),
+            menu_map(),
             spacing="3",
             width="100%",
             align_items="start",
         ),
         padding="1.25rem 1.5rem",
-        class_name=rx.cond(whole, f"q-card {MAP_VIEW_CLASS}", "q-card"),
-    )
-
-
-def _steps_list() -> rx.Component:
-    return rx.vstack(
-        rx.text(
-            "Cada paso es un mensaje: texto, botones, una lista, el catálogo, el resumen "
-            "del pedido, una pregunta, un formulario de pedido o pasar a una persona. "
-            "Elige uno para editarlo.",
-            size="2",
-            color=T.TEXT_MUTED,
-        ),
-        rx.cond(
-            S.unused_steps_notice != "",
-            rx.text(S.unused_steps_notice, size="2", color=T.TEXT_MUTED),
-            rx.fragment(),
-        ),
-        rx.grid(
-            rx.vstack(
-                rx.foreach(S.nodes, _step_row),
-                spacing="1",
-                width="100%",
-            ),
-            rx.cond(S.has_selected, _step_detail(), rx.fragment()),
-            grid_template_columns=rx.breakpoints(
-                initial="minmax(0, 1fr)", md="minmax(0, 15rem) minmax(0, 1fr)"
-            ),
-            gap="1rem",
-            width="100%",
-            align_items="start",
-        ),
-        spacing="3",
-        width="100%",
-        align_items="start",
+        class_name=rx.cond(_DRAWN, f"q-card {MAP_VIEW_CLASS}", "q-card"),
     )
 
 
@@ -3260,7 +3094,7 @@ def _publish_gaps() -> rx.Component:
                 callout(gaps.elsewhere_text, "warn"),
                 rx.button(
                     "Revisar en «Más opciones»",
-                    on_click=S.set_advanced(True, UNDER_LG_NOW),
+                    on_click=S.open_map(UNDER_LG_NOW),
                     variant="soft",
                     size="3",
                     min_height=TARGET_MIN,
@@ -3583,7 +3417,7 @@ def _guided_publish() -> rx.Component:
                 ),
                 rx.button(
                     "Revisar en «Más opciones»",
-                    on_click=S.set_advanced(True, UNDER_LG_NOW),
+                    on_click=S.open_map(UNDER_LG_NOW),
                     variant="soft",
                     size="3",
                     min_height=TARGET_MIN,
@@ -3618,7 +3452,7 @@ def _guided_card() -> rx.Component:
             rx.button(
                 rx.icon("settings-2", size=T.ICON_SM),
                 "Más opciones (avanzado)",
-                on_click=S.set_advanced(True, UNDER_LG_NOW),
+                on_click=S.open_map(UNDER_LG_NOW),
                 variant="ghost",
                 size="3",
                 min_height=TARGET_MIN,
@@ -4261,57 +4095,38 @@ def _import_link() -> rx.Component:
 # ======================================================================================
 
 
-def back_to_guided() -> rx.Component:
-    """Mounted in the module's existing sticky header while the long editor is open."""
-    return back_link(
-        "Los 4 pasos",
-        on_click=S.set_advanced(False, UNDER_LG_NOW),
-        aria_label="Volver a los 4 pasos",
-    )
-
-
 def back_from_map() -> rx.Component:
-    """In the same header, while the map is on screen: where it was opened from."""
+    """In the module's sticky header while «Más opciones» is open: where it was opened from."""
     return rx.cond(
         S.back_is_preview,
         back_link(
             "Vista previa", on_click=S.back_to_preview, aria_label="Volver a la vista previa"
         ),
         back_link(
-            rx.cond(S.map_origin == ORIGIN_GUIDED, "Paso 4", "Pasos"), on_click=S.leave_map(False)
+            rx.cond(S.map_from_step > 0, f"Paso {S.map_from_step}", "Los 4 pasos"),
+            on_click=S.leave_map,
+            aria_label=rx.cond(
+                S.map_from_step > 0,
+                f"Volver al paso {S.map_from_step}",
+                "Volver a los 4 pasos",
+            ),
         ),
     )
 
 
-#: The map on screen: it takes the page, and the preview goes to its panel.
-MAP_ALONE = S.map_shown & ~S.map_broken
-
-
 def _advanced() -> rx.Component:
-    return rx.vstack(
-        rx.cond(S.map_shown, rx.fragment(), _entry_card()),
-        rx.box(
-            _steps_card(),
-            rx.cond(
-                MAP_ALONE,
-                map_side(_step_detail(narrow=True), _entry_group(), _preview_card()),
-                rx.fragment(),
-            ),
-            class_name="q-map-row",
-            width="100%",
-        ),
-        # On the map each way in is edited from its own place.
-        rx.cond(S.map_shown & S.map_broken, _entry_card(), rx.fragment()),
-        spacing="4",
+    return rx.box(
+        _map_card(),
+        map_side(_step_detail(), _entry_group(), _preview_card()),
+        class_name=rx.cond(S.map_plain, "q-map-row is-plain", "q-map-row"),
         width="100%",
-        min_width="0",
     )
 
 
 def _editor() -> rx.Component:
     return rx.grid(
         rx.vstack(
-            rx.cond(S.advanced_open, _advanced(), _guided_card()),
+            rx.cond(S.map_shown, _advanced(), _guided_card()),
             _import_dialog(),
             _publish_dialog(),
             form_editor(),
@@ -4319,15 +4134,15 @@ def _editor() -> rx.Component:
             width="100%",
             min_width="0",
         ),
-        rx.cond(MAP_ALONE, rx.fragment(), _preview_beside()),
+        rx.cond(S.map_shown, rx.fragment(), _preview_beside()),
         grid_template_columns=rx.breakpoints(
             initial="minmax(0, 1fr)",
-            lg=rx.cond(MAP_ALONE, "minmax(0, 1fr)", "minmax(0, 1fr) minmax(0, 22rem)"),
+            lg=rx.cond(S.map_shown, "minmax(0, 1fr)", "minmax(0, 1fr) minmax(0, 22rem)"),
         ),
         gap="1rem",
         width="100%",
         align_items="start",
-        class_name=rx.cond(MAP_ALONE, MAP_PAGE_CLASS, ""),
+        class_name=rx.cond(_DRAWN, MAP_PAGE_CLASS, ""),
     )
 
 
@@ -4337,12 +4152,9 @@ def _preview_beside() -> rx.Component:
         id=PREVIEW_ELEMENT_ID,
         tab_index=-1,
         outline="none",
-        # On the phone the preview waits for step 4 «Pruébalo y publícalo» (or the
-        # advanced editor), so steps 1-3 are one decision with nothing below.
-        display=rx.breakpoints(
-            initial=rx.cond(S.advanced_open | (S.guided_step == 4), "block", "none"),
-            lg="block",
-        ),
+        # On the phone the preview waits for step 4 «Pruébalo y publícalo», so steps 1-3 are
+        # one decision with nothing below. The map has it in its panel.
+        display=rx.breakpoints(initial=rx.cond(S.guided_step == 4, "block", "none"), lg="block"),
         position=rx.breakpoints(initial="static", lg="sticky"),
         top="1rem",
         # Back from the map «Reiniciar» is seen whole; without the map, as always.

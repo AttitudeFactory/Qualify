@@ -28,6 +28,7 @@ from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
 
 from . import whatsapp_menu_ask_state as ask_state
 from . import whatsapp_menu_ask_vm as vm
+from . import whatsapp_menu_map_state as map_module
 from . import whatsapp_menu_provider as provider
 from .menu_map_vm import MENU_MAP_SWITCH, MENU_MAP_TENANTS
 from .test_menu_map_connect import _every_kind
@@ -40,7 +41,6 @@ from .test_whatsapp_menu_map import (  # noqa: F401 — fixtures
     store,
 )
 from .whatsapp_menu_edit_vm import REFUSED
-from .whatsapp_menu_map_state import ORIGIN_GUIDED, ORIGIN_LIST
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import (
     KIND_FLOW,
@@ -507,15 +507,34 @@ def test_the_order_form_and_a_newer_version_also_hold_it(
     assert state.ask_answer.text == vm.DONE_CHECK and not state.can_publish
 
 
+def test_what_the_page_says_of_a_save_is_not_left_behind_the_map(
+    open_map: WhatsAppMenuState,
+) -> None:
+    state = open_map
+    state.banner, state.banner_tone = "Guardamos la versión 2.", "ok"
+    assert state._told_over_map() is None, "on a computer the notice is above the map"
+    state._show_conflict()
+    assert state.map_shown
+    state.leave_map()
+    state.open_map(True)
+    assert "Guardamos la versión 2." in str(state._told_over_map())
+    state.map_broken = True
+    assert state.map_plain and state._told_over_map() is None
+    state.map_choose("step:horario")
+    assert state._told_over_map(), "the step covers the page also without the drawing"
+    state._show_conflict()
+    assert not state.map_shown and state.guided_step == 4, "the choice is where a menu is saved"
+
+
 def test_the_card_tells_the_change_only_where_it_is_on_screen(open_map: WhatsAppMenuState) -> None:
     state = open_map
     assert not state.ask_heard
     state.map_open_ask()
     _ask(state)
     assert state.ask_heard
-    state.leave_map(True)
-    assert state.ask_answer.state == "done" and not state.ask_heard, "the list has no card"
-    state.show_steps_as("map", False)
+    state.leave_map()
+    assert state.ask_answer.state == "done" and not state.ask_heard, "the four steps have no card"
+    state.open_map(False)
     assert not state.ask_heard, "the panel is closed"
     state.map_edit("horario")
     assert state.ask_heard
@@ -589,6 +608,62 @@ def test_without_the_drawing_nothing_is_done_unseen(
     _ask(state)
     state.map_failed()
     assert not state._ask_pending and state.ask_answer.text == vm.LEFT
+
+
+@pytest.mark.parametrize("asks", [False, True])
+def test_a_drawing_the_server_loses_meanwhile_leaves_the_request(
+    open_map: WhatsAppMenuState,
+    store: MemoryMenuRepository,
+    ai: Ai,
+    monkeypatch: pytest.MonkeyPatch,
+    asks: bool,
+) -> None:
+    state = open_map
+    _publish(store, state)
+
+    def fails() -> None:
+        monkeypatch.setattr(map_module, "map_draft", lambda *a, **k: 1 / 0)
+        state._refresh_map(state._route(state._form()))
+
+    ai.answer = _answer(*(DROP if asks else TEXT))
+    ai.meanwhile = fails
+    before = state._form()
+    _ask(state, card=False)
+    assert state.map_undrawn and state._form() == before
+    assert not state._ask_pending and state.ask_answer.text == vm.LEFT
+
+
+@pytest.mark.parametrize("asks", [False, True])
+@pytest.mark.parametrize("phone", [False, True])
+def test_a_change_that_cannot_be_drawn_is_told_by_a_notice(
+    open_map: WhatsAppMenuState,
+    store: MemoryMenuRepository,
+    ai: Ai,
+    monkeypatch: pytest.MonkeyPatch,
+    phone: bool,
+    asks: bool,
+) -> None:
+    state = open_map
+    _publish(store, state)
+    state.map_width(phone)
+    before = state._form()
+    real = map_module.map_draft
+
+    def draws(form: MenuForm, *args: Any, **kwargs: Any) -> Any:
+        if form != before:
+            raise ZeroDivisionError
+        return real(form, *args, **kwargs)
+
+    monkeypatch.setattr(map_module, "map_draft", draws)
+    ai.answer = _answer(*(DROP if asks else TEXT))
+    [*_, last] = _ask(state, card=False)
+    if asks:
+        assert state._form() == before and not state.map_undrawn
+        last = _reply(state, True)
+    assert state.map_undrawn and state._form() != before
+    assert state.ask_answer.text in str(last) and "Deshacer" in str(last)
+    state.undo_change(state._newest_change())
+    assert state._form() == before
 
 
 def _save(state: WhatsAppMenuState) -> None:
@@ -746,8 +821,8 @@ def test_a_phone_may_ask_with_a_map_that_is_not_changed_by_hand(
     open_map: WhatsAppMenuState, ai: Ai
 ) -> None:
     state = open_map
-    state.leave_map(True)
-    state.show_steps_as("map", True)
+    state.leave_map()
+    state.open_map(True)
     assert state.map_ai_on and not state.map_edits
     _ask(state)
     assert state.ask_answer.state == "done" and len(_marks(state)) == 2
@@ -785,7 +860,7 @@ def test_a_draft_that_changed_is_not_written_over(
             MenuDefinition.model_validate(form_to_payload(other)), "v9"
         ),
         "menu": state._clear_open_menu,
-        "map": lambda: state.leave_map(True),
+        "map": lambda: state.leave_map(),
     }
     seen: list[MenuForm] = []
 
@@ -801,8 +876,7 @@ def test_a_draft_that_changed_is_not_written_over(
 
 
 WAYS_OUT: dict[str, Callable[[WhatsAppMenuState], object]] = {
-    "list": lambda s: s.show_steps_as("list", True),
-    "back": lambda s: s.leave_map(False),
+    "back": lambda s: s.leave_map(),
     "publish": lambda s: s.publish_from_map(),
     "page": lambda s: s._leave_page(),
 }
@@ -814,14 +888,14 @@ def test_leaving_the_map_drops_the_request(
     open_map: WhatsAppMenuState, ai: Ai, how: str, phone: bool
 ) -> None:
     state = open_map
-    state.leave_map(True)
-    state.open_map(ORIGIN_GUIDED if how == "back" else ORIGIN_LIST, phone)
+    state.leave_map()
+    state.open_map(phone)
     before = state._form()
 
     def out_and_back() -> None:
         WAYS_OUT[how](state)
         assert not state.map_shown and not state.ask_busy
-        state.open_map(ORIGIN_LIST, phone)
+        state.open_map(phone)
 
     ai.meanwhile = out_and_back
     _ask(state)
@@ -834,8 +908,8 @@ def test_the_editor_of_a_step_does_not_leave_the_map(
     open_map: WhatsAppMenuState, ai: Ai, phone: bool
 ) -> None:
     state = open_map
-    state.leave_map(True)
-    state.open_map(ORIGIN_LIST, phone)
+    state.leave_map()
+    state.open_map(phone)
 
     def look() -> None:
         state.map_edit("horario")
@@ -854,20 +928,20 @@ def test_leaving_the_map_drops_the_question(
     _publish(store, state)
     _ask(state)
     turn = state.ask_answer.turn
-    state.leave_map(True)
-    state.show_steps_as("map", False)
+    state.leave_map()
+    state.open_map(False)
     assert state.ask_answer == vm.said(vm.LEFT)
     _reply(state, True, turn)
     assert "ubicacion" in [n.node_id for n in state.nodes]
 
 
-def test_the_list_stays_when_the_map_is_left_with_nothing_asked(
+def test_the_answer_stays_when_the_map_is_left_with_nothing_asked(
     open_map: WhatsAppMenuState,
 ) -> None:
     _ask(open_map)
     listed = open_map.ask_answer
-    open_map.leave_map(True)
-    open_map.show_steps_as("map", False)
+    open_map.leave_map()
+    open_map.open_map(False)
     assert open_map.ask_answer == listed
 
 
@@ -1009,7 +1083,7 @@ def test_with_the_switch_off_the_map_is_the_same(
 ) -> None:
     monkeypatch.setenv(MENU_MAP_SWITCH, "edit")
     monkeypatch.setenv(MENU_MAP_AI_SWITCH, "off")
-    state.open_map(ORIGIN_LIST)
+    state.open_map()
     assert not state.map_ai_on and state.map_edits
     assert not any("mark" in text for text in _seen(state).values())
 

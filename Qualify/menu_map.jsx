@@ -11,12 +11,18 @@ function Notice({ onFail, onRetry }) {
   useEffect(() => onFail?.(), []);
   return h(
     "div",
-    { role: "alert" },
-    h("p", null, "No pudimos mostrar el mapa. Tus cambios siguen aquí: puedes continuar en la lista."),
-    // Outlined: the theme's reset would leave it looking like plain text.
+    { role: "alert", style: { display: "grid", gap: 12, justifyItems: "start" } },
+    h("p", { className: "rt-Text rt-r-size-2" }, "No pudimos mostrar el mapa. Tus cambios siguen aquí: puedes seguir editando tu menú abajo."),
+    // The theme's own classes: this file travels with the page, without its components.
     h(
       "button",
-      { type: "button", onClick: onRetry, style: { minHeight: 44, padding: "0 16px", border: "1px solid" } },
+      {
+        type: "button",
+        onClick: onRetry,
+        className: "rt-reset rt-BaseButton rt-Button rt-r-size-2 rt-variant-soft",
+        "data-accent-color": "gray",
+        style: { minHeight: 44 },
+      },
       "Intentar de nuevo",
     ),
   );

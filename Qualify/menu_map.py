@@ -39,14 +39,14 @@ class MenuMap(rx.Component):
     #: view when it is out of sight; a new `landing` opens the map there, with the focus.
     place: rx.Var[dict[str, Any]]
 
-    edits: rx.Var[bool]  # whether the menu is changed here: `texts` made with `edits`
+    edits: rx.Var[bool]  # whether steps are connected here: `texts` made with `edits`
     said: rx.Var[dict[str, Any]]  # `map_said`: what the last change did, or a question
     kinds: rx.Var[list[list[str]]]  # [kind, name] of the steps that can be added
 
     # One message per finished action. Moving around, zooming and hovering send none.
     on_select: rx.EventHandler[passthrough_event_spec(str)]  # a step id
     on_edit: rx.EventHandler[passthrough_event_spec(str)]  # a step id, which is selected too
-    on_entry: rx.EventHandler[passthrough_event_spec(str)]  # an entry key
+    on_entry: rx.EventHandler[passthrough_event_spec(str, int)]  # an entry key, its row or -1
     #: On release: {step id: [x, y]} of all that moved, the number of the message and `moves.menu`.
     on_move: rx.EventHandler[passthrough_event_spec(dict[str, Any], int, str)]
     #: «Ordenar automáticamente»: its number, counted with those of `on_move`, and `moves.menu`.
@@ -55,9 +55,10 @@ class MenuMap(rx.Component):
     on_connect: rx.EventHandler[passthrough_event_spec(str, str, str)]
     on_disconnect: rx.EventHandler[passthrough_event_spec(str, str)]
     on_start: rx.EventHandler[passthrough_event_spec(str)]
-    #: The kind of the new step, and the step and the exit that lead to it; a step. The last one:
-    #: whether the owner said yes to the question of `said`.
+    #: The kind of the new step, and the step and the exit that lead to it. The last one: whether
+    #: the owner said yes to the question of `said`.
     on_add: rx.EventHandler[passthrough_event_spec(str, str, str, bool)]
+    #: On a computer, with or without `edits`: a step, and that same yes.
     on_remove: rx.EventHandler[passthrough_event_spec(str, bool)]
     on_undo: rx.EventHandler[passthrough_event_spec(int)]  # `said.serial`
     on_fail: rx.EventHandler[rx.event.no_args_event_spec]  # its notice is on screen

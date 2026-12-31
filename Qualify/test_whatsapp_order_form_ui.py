@@ -127,6 +127,7 @@ def test_the_preview_shows_the_button_and_what_happens_next() -> None:
 def _with_flow_step(monkeypatch: pytest.MonkeyPatch, *, ready: bool) -> WhatsAppMenuState:
     state = _state(monkeypatch)
     state.order_form_ready = ready
+    state.open_map()
     state.add_node(KIND_FLOW)
     state.set_node_field("body", "Llena el formulario y te lo preparamos.")
     assert state.error_count == 0

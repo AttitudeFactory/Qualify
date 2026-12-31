@@ -113,8 +113,9 @@
 .qm-link circle{fill:var(--q-map-edge-on)}
 .qm-link path.refused{stroke:var(--q-map-error-ink)}
 .qm-link circle.refused{fill:var(--q-map-error-ink)}
-/* Always as tall, so that no message moves the map. */
+/* Under the drawing, and always as tall: showing it moves no step. Idle it is only the live region. */
 .qm-strip{flex:none;display:flex;align-items:center;gap:8px;height:54px;padding:0 4px 0 12px;border-radius:12px;background:var(--gray-3)}
+.qm-strip.is-idle{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%)}
 .qm-strip-text{flex:1;min-width:0;max-height:54px;overflow:auto;font-size:14px;line-height:18px}
 .qm-strip p{margin:0;overflow-wrap:anywhere}
 .qm-strip .qm-strip-help{color:var(--gray-11)}

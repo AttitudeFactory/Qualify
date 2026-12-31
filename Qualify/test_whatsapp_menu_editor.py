@@ -559,11 +559,9 @@ def test_the_menu_tab_renders_its_sections() -> None:
         "Listo, ir a publicar",
         "Sí, publicar",
         "Responder al primer mensaje",
-        "Palabras clave",
-        "Preguntas iniciales",
         "Lo que tu cliente puede tocar al abrir el chat",
-        "Comandos",
-        "Pasos",
+        "Agregar paso",
+        "Quitar este paso",
         # m-25142807: one card, one select over every menu and version, one switch.
         "Menú y versión",
         "Sí, pausar",

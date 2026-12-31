@@ -34,7 +34,6 @@ from .whatsapp_menu_edit_vm import (
     edit_said,
 )
 from .whatsapp_menu_map_state import (
-    ORIGIN_LIST,
     TIDIED,
     UNTIDIED,
     UNTIDIED_MOVED,
@@ -255,7 +254,7 @@ def edit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> WhatsAppMenuState:
     monkeypatch.setenv(MENU_MAP_SWITCH, "edit")
-    state.open_map(ORIGIN_LIST)
+    state.open_map()
     assert state.map_edits
     return state
 
@@ -321,7 +320,7 @@ def test_the_message_goes_with_another_change(edit: WhatsAppMenuState) -> None:
     edit.undo_change(0)
     assert edit.map_said == {}
     edit.map_connect(step, exit_, step)
-    edit.leave_map(True)
+    edit.leave_map()
     assert edit.map_said == {}
 
 
@@ -365,7 +364,7 @@ def test_a_phone_and_a_closed_map_do_not_connect(edit: WhatsAppMenuState) -> Non
     edit.map_connect(step, exit_, other)
     edit.map_start(other)
     edit.map_width(False)
-    edit.leave_map(True)
+    edit.leave_map()
     edit.map_connect(step, exit_, other)
     edit.map_start(other)
     assert edit._form() == form and not edit.can_undo
@@ -456,7 +455,7 @@ def test_undoing_an_order_of_other_steps_does_not_say_they_went_back(
 @pytest.mark.parametrize(
     ("meanwhile", "said"),
     [
-        (lambda s: s.leave_map(True), UNTIDIED),
+        (lambda s: s.leave_map(), UNTIDIED),
         (lambda s: s.map_width(True), UNTIDIED),
         (lambda s: s.add_node(KIND_TEXT), UNTIDIED_MOVED),
     ],
@@ -555,44 +554,41 @@ def test_only_the_answer_of_an_undo_says_which_one(edit: WhatsAppMenuState) -> N
     assert "undone" not in edit.map_said
 
 
-# -- the list, which is in production ---------------------------------------------------
+# -- without the points of the lines: «Lleva a» in the panel, which is in production --------
 
 
-@pytest.fixture(params=["off", "view", "edit", "open"])
-def listed(
+@pytest.fixture(params=["off", "view", "phone"])
+def chosen(
     state: WhatsAppMenuState,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
 ) -> WhatsAppMenuState:
-    """The list with each switch, and «Lleva a» beside a map that only looks."""
-    looking = request.param == "open"
-    monkeypatch.setenv(MENU_MAP_SWITCH, "view" if looking else request.param)
-    if looking:
-        state.open_map(ORIGIN_LIST)
+    monkeypatch.setenv(MENU_MAP_SWITCH, "off" if request.param == "off" else "view")
+    state.open_map(request.param == "phone")
     return state
 
 
-def test_the_list_groups_the_changes_of_one_field(listed: WhatsAppMenuState) -> None:
-    step, exit_, was, other = _exit(listed)
-    listed.selected_node = [n.node_id for n in listed.nodes].index(step)
-    listed.set_option_field(0, "next", other)
-    listed.set_option_field(0, "next", step)
-    assert len(listed._undo_stack) == 1
-    listed.set_option_field(0, "next", was)
-    assert listed._undo_stack == []
-    start = listed.start_node
-    listed.set_start_node(other)
-    listed.set_start_node(next(n.node_id for n in listed.nodes if n.node_id not in (start, other)))
-    assert len(listed._undo_stack) == 1
-    listed.set_start_node(start)
-    assert listed._undo_stack == [] and listed.map_said == {}
+def test_the_panel_groups_the_changes_of_one_field(chosen: WhatsAppMenuState) -> None:
+    step, exit_, was, other = _exit(chosen)
+    chosen.map_edit(step)
+    chosen.set_option_field(0, "next", other)
+    chosen.set_option_field(0, "next", step)
+    assert len(chosen._undo_stack) == 1
+    chosen.set_option_field(0, "next", was)
+    assert chosen._undo_stack == []
+    start = chosen.start_node
+    chosen.set_start_node(other)
+    chosen.set_start_node(next(n.node_id for n in chosen.nodes if n.node_id not in (start, other)))
+    assert len(chosen._undo_stack) == 1
+    chosen.set_start_node(start)
+    assert chosen._undo_stack == [] and chosen.map_said == {}
 
 
-def test_a_new_text_ends_here_when_it_is_chosen(listed: WhatsAppMenuState) -> None:
-    listed.add_node(KIND_TEXT)
-    assert listed.nodes[listed.selected_node].next == ""
-    listed.set_node_field("next", NONE_VALUE)
-    assert listed.nodes[listed.selected_node].next == NONE_VALUE
+def test_a_new_text_ends_here_when_it_is_chosen(chosen: WhatsAppMenuState) -> None:
+    chosen.add_node(KIND_TEXT)
+    assert chosen.nodes[chosen.selected_node].next == ""
+    chosen.set_node_field("next", NONE_VALUE)
+    assert chosen.nodes[chosen.selected_node].next == NONE_VALUE
 
 
 def test_what_the_draft_does_not_tell_apart_is_written_from_the_map(

@@ -13,7 +13,7 @@ pytest.importorskip("playwright")
 from playwright.sync_api import Locator, Page  # noqa: E402
 
 from .conftest import SWITCHES_DIR, expect  # noqa: E402
-from .test_menu_map import _SHOTS, _errors, _menu, _save, _shot, _versions  # noqa: E402
+from .test_menu_map import _SHOTS, _errors, _leave, _menu, _save, _shot, _versions  # noqa: E402
 from .test_menu_map_build import _real  # noqa: E402
 from .test_menu_map_connect import (  # noqa: E402
     _ROOM,
@@ -125,7 +125,6 @@ def _phone(page: Page, width: int, height: int) -> None:
     page.set_viewport_size({"width": width, "height": height})
     page.goto(re.match(r"https?://[^/]+", page.url)[0] + "/chats/ajustes/whatsapp")
     page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
-    page.get_by_role("radio", name="Mapa", exact=True).click()
     expect(_field(page)).to_have_count(1)
     page.wait_for_timeout(1_000)
 
@@ -315,12 +314,12 @@ def test_a_published_step_asks_before(chats_page: Page) -> None:
     assert len(_voices(page)) == 1, _voices(page)
     expect(_step(page, "horario")).to_have_count(0)
     _shot(page, "ia-quitado")
-    # In the list there is no card: the notice of the preview is heard again.
+    # Out of the map there is no card: the notice of the preview is heard again.
     notice = page.get_by_role("status").filter(has_text="Corrige lo marcado en el editor")
     expect(notice).to_have_count(0)
-    page.get_by_role("radio", name="Lista", exact=True).click()
+    _leave(page)
     expect(notice).to_have_count(1)
-    page.get_by_role("radio", name="Mapa", exact=True).click()
+    page.get_by_role("button", name="Más opciones (avanzado)").click()
     expect(notice).to_have_count(0)
     _panel_open(page)
     _button(page, "Deshacer").click()
@@ -486,13 +485,13 @@ def test_waiting_and_going_back_on_a_phone(chats_page: Page, width: int, height:
     page.mouse.move(5, 5)  # the notice of «Deshacer», at the foot, stays under the pointer
     expect(page.locator("[data-sonner-toast]")).to_have_count(0, timeout=20_000)
 
-    # Going to the list drops the request, and it is said on the way back.
+    # Leaving the map drops the request, and it is said on the way back.
     _button(page, "Deshacer").click()
     _button(page, "Hacer el cambio").click()
     expect(_button(page, "Cancelar")).to_be_visible()
-    page.get_by_role("radio", name="Lista", exact=True).click()
+    _leave(page)
     page.wait_for_timeout(6_000)
-    page.get_by_role("radio", name="Mapa", exact=True).click()
+    page.get_by_role("button", name="Más opciones (avanzado)").click()
     expect(_said(page)).to_contain_text("Saliste del mapa y no hicimos el cambio.")
     assert _marked(page) == {}
     _said(page).scroll_into_view_if_needed()

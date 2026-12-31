@@ -204,7 +204,7 @@ def test_a_step_on_a_connection_and_what_is_asked_first(chats_page: Page) -> Non
     new = _new(page, before)
     expect(_said(page)).to_have_text(COMPLETE)
     expect(_text(page)).to_be_focused()
-    expect(_step(page, new)).to_contain_text("Falta completar")
+    expect(_step(page, new)).not_to_contain_text("Falta completar")  # nothing typed yet
     page.wait_for_timeout(700)
     expect(_step(page, new)).to_be_in_viewport(ratio=0.9)
     now = page.evaluate(_LINES)
@@ -411,8 +411,8 @@ def test_the_loose_lane_and_what_is_missing(chats_page: Page) -> None:
         expect(_said(page)).to_have_text(COMPLETE)
         if kind == "Texto":
             text = _new(page, before)
-            _notice(page, "Para guardar, completa «Texto».")
-    _notice(page, "Para guardar, completa «Texto» y 1 paso más.")
+    # The one just added does not say yet what it lacks; the one before it does.
+    _notice(page, "Para guardar, completa «Texto».")
     expect(rail).to_contain_text("Pasos sueltos")
     [buttons] = set(_places(page)) - set(before) - {text}
 

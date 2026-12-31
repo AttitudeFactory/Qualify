@@ -36,7 +36,8 @@ STEP_GAP: Final = 60
 _LANE_TOP, _LANE_BOTTOM, _LANE_GAP, _LANE_MIN = 42, 22, 14, 60
 _SIDE = 28  # air at both ends of the lanes
 _TRACK_START, _TRACK, _TRACK_END = 24, 11, 32  # the corridor between two columns
-_EDGE, _ENTRY_GAP = 12, 16  # top to bottom: air at the sides, and between two entries
+_EDGE = 12  # top to bottom: air at the sides
+_ENTRY_GAP = 16  # one tap opens an entry, so there is no «Editar» between two
 _LOOPS = 6  # bound of every «until nothing improves»
 #: Pieces of line over which the crossings are no longer searched for: that search grows with
 #: their square, and it runs on the event loop (5 s with 60 lists of 10 options).
@@ -97,6 +98,7 @@ class _Item:
     lane: int
     height: int = 0
     card: bool = False
+    entry: bool = False
 
 
 @dataclass
@@ -200,7 +202,7 @@ def _graph(
     cap: int,
 ) -> _Graph:
     column = _columns(steps, links, 1 if entries else 0, cap)
-    items = {e.id: _Item(0, 0, e.height, True) for e in entries}
+    items = {e.id: _Item(0, 0, e.height, True, True) for e in entries}
     items |= {s.id: _Item(column[s.id], s.lane, s.height + NOTICE_H, True) for s in steps}
     lines = [(e.id, 0, e.target, PORT_IN) for e in entries if e.target]
     lines += [(e.source, e.row, e.target, PORT_OUT + ROW_H * e.row) for e in links]
@@ -330,6 +332,8 @@ def _sort(graph: _Graph) -> _Order:
 
 
 def _between(above: _Item, below: _Item) -> int:
+    if above.entry and below.entry:
+        return _ENTRY_GAP
     if above.card and below.card:
         return GAP
     return 24 if above.card or below.card else 14
