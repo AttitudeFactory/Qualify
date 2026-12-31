@@ -395,7 +395,8 @@ def test_switch_words_toggle(app_server: str, chats_page, width: int) -> None:  
     page.get_by_role("combobox", name="Ir a…").click(timeout=60_000)
     page.get_by_role("option", name="Cuando te escriben").click()
     if width == 360:
-        page.locator(".qm-edit").click()
+        page.get_by_role("button", name="Editar Cuando te escriben").click()
     else:
-        page.keyboard.press("Enter")  # the focus is on it
+        expect(page.locator(".react-flow__node-entry:focus")).to_have_count(1)
+        page.keyboard.press("Enter")
     _taps_once(page, "Responder al primer mensaje", "Responder al primer mensaje")

@@ -2402,6 +2402,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-map-row.is-plain > .q-map-step { flex: 1; height: auto; overflow: visible; }
   .q-map-row.is-plain > .q-map-step > .q-map-step-head { position: static; }
   .q-map-row.is-plain > .q-map-step::after { display: none; }
+  .q-map-row.is-plain > .q-map-step #whatsapp-menu-preview-chat { flex: none; height: 480px; }
   @media (prefers-reduced-motion: no-preference) {
     .q-map-row > .q-map-step { animation: q-map-panel 160ms ease-out; }
   }
@@ -2470,10 +2471,11 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-map-view.q-map-view .q-map-box { flex: 1; height: auto; min-height: 11rem; }
   /* With «¿Qué quieres cambiar?» under it, the view scrolls before the step that changed is cut. */
   .q-map-view:has(#whatsapp-menu-ask-card) .q-map-box { min-height: 22rem; }
-  /* An ancestor that is entering would be what `fixed` is measured from. The root theme gives it
-     the weight to win over `.q-settle.q-content-ready > *`, which comes later. */
-  .radix-themes .q-settle > :has(.q-map-view, .q-map-step) { animation: none; }
 }
+/* An ancestor that is entering would be what `fixed` is measured from on a phone, and on a computer
+   the page would go to where the map was a moment ago. The root theme gives it the weight to win
+   over `.q-settle.q-content-ready > *`, which comes later. */
+.radix-themes .q-settle > :has(.q-map-view, .q-map-step) { animation: none; }
 
 /* ── Text inks in light (m-25418609, m-25434917, design-system §10.20-6) ────────
    Step 11 of these scales stays under 4.5:1 on any tinted or gray ground, so in light the

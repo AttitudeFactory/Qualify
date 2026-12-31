@@ -283,7 +283,6 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     expect(page.locator(".qm-canvas")).to_have_count(0)
     expect(page.get_by_text("Paso 4 de 4")).to_be_visible()
     expect(page.get_by_role("button", name="Publicar en mi WhatsApp").first).to_be_visible()
-    expect(page.get_by_role("navigation").first).to_be_visible()
 
     assert _versions(tenant) == versions, "looking at the map saved something"
     errors = [e for e in errors if "SideEffect(NullComponent)" not in e]

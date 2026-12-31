@@ -24,7 +24,7 @@ from .test_menu_order_form_upgrade import _seed  # noqa: E402
 pytestmark = pytest.mark.e2e
 
 _MODE = SWITCHES_DIR / "menu-map"
-SIZES = [(360, 800), (1366, 640)]
+SIZES = [(360, 800), (1366, 640), (1920, 1080)]
 CHOOSE = "Qué quieres cambiar"
 
 
@@ -139,10 +139,10 @@ def test_add_connect_and_remove_a_step(chats_page: Page, size: tuple[int, int]) 
         _both_themes(page, "quitar-360-hecho")
         said.get_by_role("button", name="Deshacer").click()
     else:
-        _both_themes(page, "quitar-1366")
+        _both_themes(page, f"quitar-{size[0]}")
         page.locator(".qm").get_by_role("button", name=re.compile("^Quitar")).first.click()
         expect(steps).to_have_count(had)
-        _both_themes(page, "quitar-1366-hecho")
+        _both_themes(page, f"quitar-{size[0]}-hecho")
         undo.click()
     expect(steps).to_have_count(had + 1)
 

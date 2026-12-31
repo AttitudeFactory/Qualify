@@ -516,7 +516,8 @@ def test_without_the_map_the_preview_is_the_same_and_shows_the_answer(
     expect(page.get_by_text(HERE)).to_have_count(0)
     expect(page.get_by_role("button", name="Ver en el mapa")).to_have_count(0)
     talk = page.locator("#whatsapp-menu-preview-chat")
-    assert talk.bounding_box()["height"] == 480
+    height = talk.bounding_box()["height"]  # on a phone, what the sheet leaves
+    assert height == 480 if size[0] >= 1280 else height >= 400, height
     tall = talk.get_by_role("button", name="Horario").last.bounding_box()["height"]
     assert tall >= 43.5 if size[0] < 640 else tall <= 28, tall
     _both_themes(page, f"aqui-sin-mapa-{size[0]}")

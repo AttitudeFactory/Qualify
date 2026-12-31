@@ -455,8 +455,9 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
         assert peek, (nexts, frame)
         # One «Alejar» keeps the texts and «Editar»; from farther, a click brings them back.
         assert page.locator(".qm").get_attribute("data-far") == ""
-        height = canvas.bounding_box()["height"]
         start.click()
+        page.wait_for_timeout(300)  # with a step chosen, the strip takes its row
+        height = canvas.bounding_box()["height"]
         page.get_by_role("button", name="Alejar").click()
         page.wait_for_timeout(500)
         assert page.locator(".qm").get_attribute("data-far") == ""
