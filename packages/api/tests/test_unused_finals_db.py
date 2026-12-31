@@ -21,6 +21,7 @@ from qualify_api.creative import creations, job_queue, parts
 from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions
 from qualify_api.creative.failed_final_discard import discarded_seconds
 from qualify_api.creative.final_deadline import FinalNotUsed
+from qualify_api.creative.final_retries import FINAL_WITHDRAWN
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.pipeline import PipelineStore
 from qualify_api.creative.queue_visibility import cancel_queued
@@ -315,7 +316,7 @@ def test_the_worker_does_not_ask_for_a_final_the_video_no_longer_uses_db(
     if change in ("kept", "assembling"):
         assert len(sent) == 1 and _used(world) == after
         return
-    assert sent == [] and _jobs(tenant, second) == [("cancelled", 0, None)]
+    assert sent == [] and _jobs(tenant, second) == [("cancelled", 0, FINAL_WITHDRAWN)]
     assert _used(world) == after - _charged_seconds(tenant, second)
     _submit(monkeypatch, tenant, second, world["brand"])  # asked again: given back once
     assert _used(world) == after - _charged_seconds(tenant, second)
@@ -561,7 +562,9 @@ def test_a_withdrawn_final_uses_up_no_try_db(
     """Withdrawn twice and approved again, a failed final still has its two retries."""
     world, clip, (_, second) = _plain_clip(monkeypatch)
     tenant, user, content = world["tenant"], world["user"], world["content"]
-    for _ in range(2):
+    for cycle in range(2):
+        if cycle:  # back at «Por aprobar»
+            _edit_text(content, tenant, clip, user)
         shown = content.repository.get_draft(tenant_id=tenant, draft_id=clip).active_version_id
         if withdrawn_by == "the edit":
             _without(world, second)
