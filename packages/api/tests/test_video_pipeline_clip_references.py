@@ -35,6 +35,7 @@ from qualify_creative.schemas import (
     ai_part_key,
 )
 
+from qualify_api.creative import clip_ai_parts, clip_avatar
 from qualify_api.creative import media as media_module
 from qualify_api.creative.composition import SEEDANCE_REFERENCE_MODEL_ENV
 from qualify_api.creative.video_pipeline import validate_brief_recipe
@@ -574,3 +575,30 @@ def test_too_many_references_fall_on_the_part_under_them_after_an_avatar() -> No
     assert _codes(validate_brief_recipe(brief, tenant_id=TENANT_ID)) == [
         ("too_many_references", "ai_parts[0].references.photo")
     ]
+
+
+@pytest.mark.parametrize("came_out", [3.0, 7.0])
+def test_the_assembly_of_a_mixed_clip_has_no_tracks_left_to_refuse(came_out: float) -> None:
+    """An avatar estimated at 5 s comes out shorter or longer: the reference accepted at
+    «Crear» at the end of the Clip is not measured against the assembled one."""
+    asked = _after_an_avatar(_ref("photo", 15, 20))
+    assert validate_brief_recipe(asked, tenant_id=TENANT_ID) == ()
+
+    block = clip_avatar.BlockVideo(
+        asset_id=uuid4(),
+        object_key=f"t/{TENANT_ID}/generated/{uuid4()}/avatar.mp4",
+        seconds=came_out,
+    )
+    fit = clip_avatar.fit_plan(asked, {2: block}, keep=asked.media.clip_avatar_plan)
+    assert fit.brief is not None
+    part = clip_ai_parts.AiPartVideo(
+        asset_id=uuid4(),
+        object_key=f"t/{TENANT_ID}/generated/{uuid4()}/video.mp4",
+        seconds=5.0,
+        params={"duration_seconds": 5.0, "part": {"seconds": 5, "generation_seconds": 5}},
+    )
+    assembled = clip_ai_parts.resolve(fit.brief, {0: part}).brief
+
+    assert assembled.media.clip_references == ()
+    assert assembled.media.references_version == 0
+    assert validate_brief_recipe(assembled, tenant_id=TENANT_ID) == ()
