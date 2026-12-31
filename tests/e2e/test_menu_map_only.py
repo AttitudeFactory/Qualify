@@ -173,9 +173,10 @@ def test_without_the_drawing_the_menu_is_edited_the_same(
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     _both_themes(page, f"sin-mapa-{how}-{size[0]}")
 
-    def close() -> None:
+    def close(opener: Locator = choose) -> None:
         page.get_by_role("button", name="Volver a tu menú" if phone else "Cerrar panel").click()
         expect(_panel(page)).to_have_count(0)
+        expect(opener).to_be_focused()  # back where it was opened
 
     def pick(name: str) -> None:
         choose.click()
@@ -195,6 +196,7 @@ def test_without_the_drawing_the_menu_is_edited_the_same(
     _add(page, "Texto")
     expect(_panel(page).get_by_role("button", name="Quitar este paso")).to_be_visible()
     _name(page).fill("Promos")
+    expect(page.locator(TITLE)).to_have_text("Promos")
     _panel(page).get_by_role("button", name="Quitar este paso").click()
     expect(_panel(page)).to_have_count(0)
     said = page.locator("[data-sonner-toast]").filter(has_text="Quitamos el paso «Promos»")
@@ -211,9 +213,10 @@ def test_without_the_drawing_the_menu_is_edited_the_same(
     expect(page.get_by_role("option", name=re.compile("^(Promos|Texto)"))).to_have_count(0)
     page.keyboard.press("Escape")
 
-    page.get_by_role("button", name="Vista previa", exact=True).click()
+    preview = page.get_by_role("button", name="Vista previa", exact=True)
+    preview.click()
     expect(page.get_by_placeholder("Escribe como el cliente…")).to_be_visible()
-    close()
+    close(preview)
 
     page.get_by_role("button", name="Guardar sin publicar").filter(visible=True).first.click()
     expect(page.get_by_text("guardada sin publicar").first).to_be_visible(timeout=60_000)

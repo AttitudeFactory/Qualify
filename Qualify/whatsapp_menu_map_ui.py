@@ -320,8 +320,9 @@ def menu_map() -> rx.Component:
         # Side by side, as tall as the one there was.
         rx.flex(
             rx.cond(S.map_phone, _preview_button(size="3"), rx.fragment()),
-            _go_publish("flex", size="3", flex="1"),
+            _go_publish("flex", size="3", flex="1 0 auto"),
             gap="0.5rem",
+            wrap="wrap",
             width="100%",
             display=_UNDER_LG,
         ),
