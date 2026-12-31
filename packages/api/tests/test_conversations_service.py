@@ -22,6 +22,7 @@ from qualify_api.conversations.contracts import (
     SourceConnection,
     UnknownChannel,
 )
+from qualify_api.conversations.instagram_source import InstagramDirectSender
 from qualify_api.conversations.memory_source import (
     SHAPE_VERSION_MEMORY,
     MemoryConversationSender,
@@ -34,7 +35,7 @@ from qualify_api.conversations.outbox import (
 )
 from qualify_api.conversations.repository import MemoryConversationRepository, ThreadRecord
 from qualify_api.conversations.service import (
-    MAX_REPLY_CHARS,
+    MAX_REPLY_BYTES,
     AttentionState,
     ConversationService,
     ThreadNotFound,
@@ -183,7 +184,7 @@ def test_reply_text_limits(world) -> None:
         service.reply(
             tenant_id=TENANT,
             thread_id=thread_id,
-            text="x" * (MAX_REPLY_CHARS + 1),
+            text="x" * (MAX_REPLY_BYTES + 1),
             approval=_approval(clock.now),
         )
     assert outbox.rows == {}
@@ -369,3 +370,83 @@ def test_reply_sticker_is_a_queued_heart_with_approval(world) -> None:
         service.reply_sticker(
             tenant_id=TENANT, thread_id=thread_id, sticker="like_heart", approval=_approval(clock())
         )
+
+
+# --- Instagram counts UTF-8 bytes (m-25460582) -----------------------------------------------
+
+FAMILY = "\U0001f468\u200d\U0001f469\u200d\U0001f467"  # ZWJ sequence, 18 bytes
+CLUSTERS = [
+    "á",
+    "ñ",
+    "a\u0301",  # combining accent
+    "\U0001f600",
+    FAMILY,
+    "\U0001f1e8\U0001f1f4",  # flag: two regional indicators
+    "\U0001f44d\U0001f3fd",  # skin tone
+    "\u2764\ufe0f",  # variation selector
+    "1\ufe0f\u20e3",  # keycap
+    "\U0001f3f4\U000e0067\U000e0062\U000e007f",  # tag flag
+]
+
+
+@pytest.mark.parametrize("cluster", CLUSTERS)
+@pytest.mark.parametrize("offset", range(4))
+def test_a_hard_cut_never_splits_what_a_person_sees_as_one_character(
+    cluster: str, offset: int
+) -> None:
+    text = "x" * offset + cluster * 400
+    parts = split_reply(text)
+    assert "".join(parts) == text
+    assert all(len(p.encode()) <= 1000 for p in parts)
+    assert parts[0] == "x" * offset + cluster * ((len(parts[0]) - offset) // len(cluster))
+    assert all(p == cluster * (len(p) // len(cluster)) for p in parts[1:])
+
+
+def test_split_reply_counts_bytes_and_loses_nothing() -> None:
+    assert split_reply("á" * 500) == ["á" * 500]  # exactly 1000 bytes
+    assert split_reply("á" * 500 + "a") == ["á" * 500, "a"]  # 1001
+    words = ("mañana, café y piña \U0001f600. " * 100).strip()
+    parts = split_reply(words)
+    assert len(parts) > 1 and all(len(p.encode()) <= 1000 for p in parts)
+    assert "".join("".join(parts).split()) == "".join(words.split())
+
+
+def test_a_cluster_over_the_limit_still_makes_progress() -> None:
+    parts = split_reply(FAMILY * 2, limit=10)
+    assert "".join(parts) == FAMILY * 2 and all(len(p.encode()) <= 10 for p in parts)
+    assert split_reply("ññ", limit=1) == ["ñ", "ñ"]
+
+
+def test_the_instagram_sender_accepts_every_part() -> None:
+    sender = InstagramDirectSender(client_factory=None, graph_url="https://graph.invalid")
+    parts = split_reply(("Qué rico está el sándwich " + FAMILY + " ") * 90)
+    assert len(parts) > 1
+    for part in parts:
+        sender.build_payload(recipient_external_id="igsid", text=part)
+
+
+def test_reply_refuses_over_1000_bytes_before_writing(world) -> None:
+    clock, _repo, outbox, _sender, service, thread_id = world
+    with pytest.raises(ValueError, match="at most 1000 UTF-8 bytes"):
+        service.reply(
+            tenant_id=TENANT, thread_id=thread_id, text="á" * 500 + "a", approval=_approval(clock())
+        )
+    assert outbox.rows == {}
+    service.reply(
+        tenant_id=TENANT, thread_id=thread_id, text="á" * 500, approval=_approval(clock())
+    )
+    assert len(outbox.rows) == 1
+
+
+def test_retrying_a_split_accented_reply_queues_nothing_twice(world) -> None:
+    clock, _repo, outbox, _sender, service, thread_id = world
+    send = {
+        "tenant_id": TENANT,
+        "thread_id": thread_id,
+        "text": "canción " * 250,
+        "approval": _approval(clock()),
+        "request_key": "k1",
+    }
+    ids = service.reply_text(**send)
+    assert len(ids) > 1 and service.reply_text(**send) == ids
+    assert len(outbox.rows) == len(ids)

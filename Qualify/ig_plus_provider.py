@@ -21,11 +21,12 @@ gateway (`conversations_provider.ConversationsGateway`) queues through the servi
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 from uuid import UUID
 
+from qualify_api.conversations.text_limits import MAX_REPLY_BYTES, utf8_len
 from qualify_api.whatsapp.directions import NumberLocation, directions_sentence, maps_link
 
 from .whatsapp_chats_vm import map_href
@@ -133,9 +134,10 @@ def payment_text(method: Any) -> str:
     from qualify_api.whatsapp.menus.engine import payment_card_caption  # noqa: PLC0415
     from qualify_api.whatsapp.payments import as_option  # noqa: PLC0415
 
-    # one Instagram message (C2): the card's own budget at 1000 — only the instructions
-    # are clipped, «Cuando pagues, envíanos el comprobante…» always stays
-    return payment_card_caption(as_option(method), limit=IG_MAX_TEXT)
+    # one Instagram message (C2): the card's own budget, lowered until it fits — only the
+    # instructions are clipped, «Cuando pagues, envíanos el comprobante…» always stays
+    option = as_option(method)
+    return _within_bytes(lambda limit: payment_card_caption(option, limit=limit))
 
 
 def qr_content_type(key: str) -> str:
@@ -162,21 +164,30 @@ def directions_text(location: NumberLocation | None) -> str:
 
 #: What Instagram takes by URL (the public media linker serves the object as stored: no
 #: conversion here, house rule). Anything else goes as text alone.
-#: One Instagram text message (`conversations.service.MAX_REPLY_CHARS`, send-message.md:
-#: 1000). The «+» never splits its text (review C2): a split whose second part fails
-#: would re-send the first on «Reintentar».
-IG_MAX_TEXT = 1000
 #: Instagram messaging's video attachment limit (send-message.md «Limitations», as
 #: recorded in `conversations.contracts` and `conversations_vm.MAX_VIDEO_BYTES`).
 IG_MAX_VIDEO_BYTES = 25 * 1024 * 1024
 
 
+def _within_bytes(build: Callable[[int], str]) -> str:
+    """`build(characters)` with the budget lowered until the text fits one Instagram
+    message: WhatsApp's cutters count characters, Instagram counts bytes. The «+» never
+    splits its text (review C2): a split whose second part fails would re-send the first
+    on «Reintentar»."""
+    limit = MAX_REPLY_BYTES
+    text = build(limit)
+    while (excess := utf8_len(text) - MAX_REPLY_BYTES) > 0 and limit > 1:
+        limit = max(1, limit - max(1, excess // 4))  # a character is at most 4 bytes
+        text = build(limit)
+    return text
+
+
 def fit_text(text: str) -> str:
-    """The text within `IG_MAX_TEXT`, cut the way WhatsApp cuts its caption (at the last
-    sentence that fits, else a word)."""
+    """The text within one Instagram message, cut the way WhatsApp cuts its caption (at
+    the last sentence that fits, else a word)."""
     from qualify_api.whatsapp.attachments import fit_caption  # noqa: PLC0415
 
-    return fit_caption(text, IG_MAX_TEXT)[0]
+    return _within_bytes(lambda limit: fit_caption(text, limit)[0])
 
 
 IMAGE_TYPES: dict[str, str] = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png"}
@@ -207,7 +218,6 @@ __all__ = [
     "directions_text",
     "payment_text",
     "qr_content_type",
-    "IG_MAX_TEXT",
     "IG_MAX_VIDEO_BYTES",
     "fit_text",
     "sendable_media",

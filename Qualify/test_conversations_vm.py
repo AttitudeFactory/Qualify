@@ -32,7 +32,6 @@ from .conversations_vm import (
     MAX_AUDIO_BYTES,
     MAX_DOCUMENT_BYTES,
     MAX_IMAGE_BYTES,
-    MAX_REPLY_CHARS,
     MAX_VIDEO_BYTES,
     MEDIA_AUDIO,
     MEDIA_IMAGE,
@@ -623,12 +622,15 @@ def test_outbox_text_reads_the_messenger_platform_body() -> None:
 
 def test_reply_validation_and_the_parts_hint() -> None:
     assert validate_reply("   ") == "Escribe una respuesta."
-    assert validate_reply("a" * MAX_REPLY_CHARS) == ""
+    assert validate_reply("a" * 1000) == ""
     # Length is no longer a refusal: a long text is sent in consecutive messages.
-    assert validate_reply("a" * (MAX_REPLY_CHARS + 1)) == ""
-    assert reply_parts_hint("a" * MAX_REPLY_CHARS) == ""
+    assert validate_reply("a" * 1001) == ""
+    assert reply_parts_hint("a" * 1000) == ""
     hint = reply_parts_hint("palabra " * 200)  # 1600 chars → two messages
-    assert hint.startswith("Se enviará en 2 mensajes") and "1000" in hint
+    assert hint == ("Se enviará en 2 mensajes seguidos porque es largo para uno solo de Instagram.")
+    # under 1000 characters but over 1000 bytes: the hint follows the split
+    assert reply_parts_hint("á" * 500) == ""
+    assert reply_parts_hint("á" * 501).startswith("Se enviará en 2 mensajes")
     assert composer_enabled(True, True, True)
     assert not composer_enabled(False, True, True)
     assert not composer_enabled(True, False, True)

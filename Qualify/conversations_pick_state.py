@@ -44,6 +44,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import reflex as rx
 from qualify_api.auth.business import NotAMember
 from qualify_api.conversations.service import ThreadNotFound, WindowClosed
+from qualify_api.conversations.text_limits import MAX_REPLY_BYTES, utf8_len
 from qualify_api.inbox.dispatch import WindowClosed as DispatchWindowClosed
 from qualify_api.tenancy.acting import acting_login
 from qualify_api.whatsapp.attachments import PieceNotFound, ProductNotFound, product_text
@@ -65,7 +66,7 @@ from .conversations_vm import (
     reply_sent_message,
 )
 from .fresh_mark import fresh_mark, mark_field
-from .ig_plus_provider import IG_MAX_TEXT, DirectionsUnavailable, fit_text
+from .ig_plus_provider import DirectionsUnavailable, fit_text
 from .nav_url import close_flow_script, flow_param, inbox_chat_href
 from .pending_state import PendingState
 from .ui.primitives import ORBIT_FOCUS_SCRIPT
@@ -183,10 +184,16 @@ def ig_pick_can_send(
     return False
 
 
+_TEXT_TOO_LONG = (
+    "El texto es muy largo para un mensaje de Instagram. Acórtalo un poco: las tildes y los "
+    "emojis ocupan más."
+)
+
+
 def ig_caption_error(caption: str) -> str:
-    """WhatsApp's own words for a text over the limit, with Instagram's limit (C2)."""
-    if len(caption.strip()) > IG_MAX_TEXT:
-        return f"El texto admite hasta {IG_MAX_TEXT} caracteres."
+    """'' while the text fits one Instagram message (C2), which counts bytes."""
+    if utf8_len(caption.strip()) > MAX_REPLY_BYTES:
+        return _TEXT_TOO_LONG
     return ""
 
 
@@ -199,7 +206,7 @@ def ig_send_error(exc: BaseException, source: str) -> str:
     if isinstance(exc, MediaTooLarge):
         return VIDEO_TOO_LARGE_TEXT
     if isinstance(exc, TextTooLong):
-        return ig_caption_error("x" * (IG_MAX_TEXT + 1))
+        return _TEXT_TOO_LONG
     if isinstance(exc, ProductNotFound):
         return PRODUCT_GONE
     if isinstance(exc, PieceNotFound):
@@ -393,13 +400,16 @@ class InstagramPickState(rx.State):
         without a photo)."""
         if self.pick_source == PICK_PRODUCTS and self.pick_as_text:
             card = self.pick_selected_product
-            return product_text(card.name, card.price_label, card.description, self.pick_caption)
+            return fit_text(
+                product_text(card.name, card.price_label, card.description, self.pick_caption)
+            )
         return self.pick_caption.strip()
 
     @rx.var
     def pick_caption_count(self) -> str:
-        """Instagram's own count: one message holds 1000 characters (C2)."""
-        return f"{len(self.pick_caption.strip())}/{IG_MAX_TEXT}"
+        """Instagram's own count: one message holds 1000 UTF-8 bytes (C2), so an accented
+        letter or an emoji takes more than one."""
+        return f"{utf8_len(self.pick_caption.strip())}/{MAX_REPLY_BYTES}"
 
     @rx.var
     def pick_caption_error(self) -> str:
@@ -571,7 +581,7 @@ class InstagramPickState(rx.State):
         if self._busy():
             return
         # a little over the limit, so the count and the error can show it
-        self.pick_caption = value[: IG_MAX_TEXT + 200] if isinstance(value, str) else ""
+        self.pick_caption = value[: MAX_REPLY_BYTES + 200] if isinstance(value, str) else ""
 
     @rx.event
     def set_picker_open(self, is_open: bool) -> list[rx.event.EventSpec] | None:

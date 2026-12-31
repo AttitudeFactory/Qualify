@@ -354,7 +354,6 @@ def test_a_video_offer_over_instagrams_25_mb_queues_nothing(world) -> None:  # n
 
 def test_the_text_is_one_instagram_message_never_split(world) -> None:  # noqa: ANN001
     from .conversations_provider import TextTooLong
-    from .ig_plus_provider import IG_MAX_TEXT
 
     product = world.catalog.add(_product())
     thread = world.inbound()
@@ -367,7 +366,7 @@ def test_the_text_is_one_instagram_message_never_split(world) -> None:  # noqa: 
         ProductRow(**{**long_one.__dict__, "description": "Muy rico. " * 300}),
     )
     (only,) = world.gateway.send_product(TENANT, CONNECTION, thread, USER, long_one.id, "")
-    assert len(world.outbox.rows[only].payload["message"]["text"]) <= IG_MAX_TEXT
+    assert len(world.outbox.rows[only].payload["message"]["text"].encode()) <= 1000
 
 
 def test_nothing_to_send_is_never_reported_as_sent(world) -> None:  # noqa: ANN001
@@ -407,10 +406,10 @@ async def test_the_panel_counts_to_1000_and_trims_the_prewritten_text(monkeypatc
     pick._connection = h.conv.selected_connection_id
     await InstagramPickState.load_products.fn(pick)
     pick.choose_product(str(product.id))
-    assert len(pick.pick_caption) <= 1000 and pick.pick_caption_count.endswith("/1000")
+    assert len(pick.pick_caption.encode()) <= 1000 and pick.pick_caption_count.endswith("/1000")
     assert pick.pick_caption_error == ""
     pick.set_pick_caption("a" * 1001)
-    assert pick.pick_caption_error == "El texto admite hasta 1000 caracteres."
+    assert pick.pick_caption_error.startswith("El texto es muy largo para un mensaje de Instagram.")
     assert not pick.pick_can_send
 
 
@@ -508,7 +507,7 @@ def test_long_payment_instructions_never_lose_the_closing_line() -> None:
 
     from qualify_api.whatsapp.menus.engine import PAYMENT_CLOSING
 
-    from .ig_plus_provider import IG_MAX_TEXT, payment_text
+    from .ig_plus_provider import payment_text
     from .test_ig_plus import _method
 
     method = dataclasses.replace(
@@ -516,7 +515,7 @@ def test_long_payment_instructions_never_lose_the_closing_line() -> None:
     )  # ~960 characters
     assert len(method.instructions) > 950
     text = payment_text(method)
-    assert len(text) <= IG_MAX_TEXT
+    assert len(text.encode()) <= 1000
     assert text.endswith(PAYMENT_CLOSING)  # only the instructions were clipped
     assert text.startswith("Transferencia a la cuenta 123.")
 
@@ -560,3 +559,36 @@ def test_the_offer_listing_reads_sizes_without_warnings(world, caplog) -> None: 
         read = world.gateway.offer_for_chat(TENANT, CONNECTION)
     assert read.sendable and read.pieces[0].bytes == 1024
     assert "size_failed" not in caplog.text and "size failed" not in caplog.text
+
+
+# --- Instagram counts UTF-8 bytes (m-25460582) -----------------------------------------------
+
+
+def test_an_accented_plus_text_is_measured_in_bytes(world) -> None:  # noqa: ANN001
+    from .conversations_pick_state import ig_caption_error, ig_send_error
+    from .conversations_provider import TextTooLong
+
+    product = world.catalog.add(_product())
+    thread = world.inbound()
+    text = "á" * 500 + "a"  # 501 characters, 1001 bytes
+    with pytest.raises(TextTooLong) as refused:
+        world.gateway.send_product(TENANT, CONNECTION, thread, USER, product.id, text)
+    assert world.outbox.rows == {}
+    message = ig_send_error(refused.value, PICK_PRODUCTS)
+    assert message == ig_caption_error(text) and "las tildes y los emojis" in message
+    assert ig_caption_error("á" * 500) == ""
+
+
+@pytest.mark.parametrize("unit", ["Canción añeja y rica. ", "\U0001f600 ", "ñ"])
+def test_fitted_and_payment_texts_fit_in_bytes(unit: str) -> None:
+    import dataclasses
+
+    from qualify_api.whatsapp.menus.engine import PAYMENT_CLOSING
+
+    from .ig_plus_provider import fit_text, payment_text
+    from .test_ig_plus import _method
+
+    fitted = fit_text(unit * 600)
+    assert 900 < len(fitted.encode()) <= 1000
+    text = payment_text(dataclasses.replace(_method(), instructions=unit * 600))
+    assert len(text.encode()) <= 1000 and text.endswith(PAYMENT_CLOSING)

@@ -108,6 +108,7 @@ from qualify_api.conversations.templates import (
     ReplyTemplateNotFound,
     ReplyTemplateService,
 )
+from qualify_api.conversations.text_limits import MAX_REPLY_BYTES, utf8_len
 from qualify_api.inbox.dispatch import ChatDispatcher
 from qualify_api.inbox.models import Message
 from qualify_api.tenancy.models import Tenant, User
@@ -142,7 +143,6 @@ from .conversations_vm import (
     outbox_text,
 )
 from .ig_plus_provider import (
-    IG_MAX_TEXT,
     IG_MAX_VIDEO_BYTES,
     DirectionsUnavailable,
     PlusReader,
@@ -333,7 +333,7 @@ PaymentTextNotQueued = TextNotQueued
 
 
 class TextTooLong(ValueError):
-    """The «+» text is over one Instagram message (`IG_MAX_TEXT`): refused, never split."""
+    """The «+» text is over one Instagram message (`MAX_REPLY_BYTES`): refused, never split."""
 
 
 class NothingToSend(LookupError):
@@ -851,8 +851,8 @@ class ConversationsGateway:
         `TextNotQueued` with the object's key, and the retry passes it as `skip_key`:
         the same object is never queued twice; a REPLACED one (another key) still goes
         (m-25143229, review C2). `WindowClosed` refuses before anything is written."""
-        if len(text.strip()) > IG_MAX_TEXT:
-            raise TextTooLong(str(len(text.strip())))  # before anything is written
+        if utf8_len(text.strip()) > MAX_REPLY_BYTES:
+            raise TextTooLong(str(utf8_len(text.strip())))  # before anything is written
         sends_media = bool(key and content_type and key != skip_key)
         if not sends_media and not text.strip() and not (key and key == skip_key):
             raise NothingToSend(key or "")  # C5: never «sale en unos segundos» for nothing

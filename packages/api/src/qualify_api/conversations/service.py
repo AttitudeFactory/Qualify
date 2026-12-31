@@ -57,6 +57,7 @@ from qualify_api.conversations.repository import (
     MessageRecord,
     ThreadRecord,
 )
+from qualify_api.conversations.text_limits import MAX_REPLY_BYTES, can_cut, utf8_len
 from qualify_api.conversations.window import WindowState, window_state
 
 if TYPE_CHECKING:
@@ -64,8 +65,6 @@ if TYPE_CHECKING:
     from qualify_api.followups.capabilities import Availability, Capabilities, Capability
 
 logger = logging.getLogger("qualify_api.conversations.service")
-
-MAX_REPLY_CHARS: Final = 1000  # Instagram Messaging's text limit (send-message.md: 1000 UTF-8)
 
 
 class AttentionState(StrEnum):
@@ -156,16 +155,19 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-def split_reply(text: str, limit: int = MAX_REPLY_CHARS) -> list[str]:
-    """Cut `text` into chunks of at most `limit` characters, preferring (in order) a blank
-    line, a line break, the end of a sentence, a space — and only then a hard cut. Each
-    chunk is stripped; empty chunks vanish."""
+def split_reply(text: str, limit: int = MAX_REPLY_BYTES) -> list[str]:
+    """Cut `text` into chunks of at most `limit` UTF-8 bytes, preferring (in order) a blank
+    line, a line break, the end of a sentence, a space — and only then a hard cut, which
+    never splits a visible character (`text_limits.can_cut`) unless that one alone is over
+    the limit. Each chunk is stripped; empty chunks vanish."""
     body = text.strip()
     if not body:
         return []
     parts: list[str] = []
-    while len(body) > limit:
-        window = body[: limit + 1]
+    while utf8_len(body) > limit:
+        # How many characters fit in `limit` bytes (a code point is never halved).
+        fits = len(body[:limit].encode("utf-8")[:limit].decode("utf-8", "ignore"))
+        window = body[: fits + 1]
         cut = -1
         for marker in ("\n\n", "\n", ". ", "! ", "? ", "; ", ", ", " "):
             idx = window.rfind(marker)
@@ -173,7 +175,10 @@ def split_reply(text: str, limit: int = MAX_REPLY_CHARS) -> list[str]:
                 cut = idx + len(marker.rstrip())
                 break
         if cut <= 0:
-            cut = limit
+            cut = fits
+            while cut > 0 and not can_cut(body, cut):
+                cut -= 1
+            cut = cut or max(fits, 1)  # one cluster over the limit: still make progress
         parts.append(body[:cut].strip())
         body = body[cut:].strip()
     if body:
@@ -346,8 +351,8 @@ class ConversationService:
         body = text.strip()
         if not body:
             raise ValueError("an empty reply cannot be sent")
-        if len(body) > MAX_REPLY_CHARS:
-            raise ValueError(f"a reply is at most {MAX_REPLY_CHARS} characters")
+        if utf8_len(body) > MAX_REPLY_BYTES:
+            raise ValueError(f"a reply is at most {MAX_REPLY_BYTES} UTF-8 bytes")
         replies = clean_quick_replies(quick_replies or ())
         if replies:
             self._require("quick_replies")
@@ -450,8 +455,8 @@ class ConversationService:
         request_key: str | None = None,
     ) -> list[UUID]:
         """`reply` for a text of any length: split into consecutive messages of at most
-        `MAX_REPLY_CHARS` (the channel's limit) at paragraph, sentence or word boundaries,
-        each queued with the same approval, in order. The window is checked once, before
+        `MAX_REPLY_BYTES` UTF-8 bytes (the channel's limit) at paragraph, sentence or word
+        boundaries, each queued with the same approval, in order. The window is checked once, before
         the first row is written (`reply` re-checks each, cheaply).
 
         `quick_replies` (m-24789472) attach to the LAST message only — Instagram shows
@@ -460,7 +465,7 @@ class ConversationService:
 
         Each part has its own key, `{request_key}:{index}`, so a retry after a failure
         midway queues only the parts that are missing."""
-        parts = split_reply(text)
+        parts = split_reply(text)  # every part fits `reply`, so none fails midway
         if not parts:
             raise ValueError("an empty reply cannot be sent")
         if not isinstance(approval, HumanApproval):

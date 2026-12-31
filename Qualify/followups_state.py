@@ -107,7 +107,9 @@ _ALREADY_REPLIED = (
 )
 _NO_ROUTE = "Ahora mismo no hay forma de escribirle a esta persona:"
 _EMPTY = "Escribe el mensaje antes de aprobarlo."
-_TOO_LONG = "El mensaje es demasiado largo (máximo 1000 caracteres)."
+_TOO_LONG = (
+    "El mensaje es muy largo para Instagram. Acórtalo un poco: las tildes y los emojis ocupan más."
+)
 _NOTICE_EMPTY = "Escribe lo que dejamos en su comentario o desmarca la casilla."
 _NOTICE_TOO_LONG = "Lo que dejamos en su comentario es demasiado largo (máximo 300 caracteres)."
 _SEND_FAILED = "No pudimos enviar el mensaje. Vuelve a intentarlo en un momento."
