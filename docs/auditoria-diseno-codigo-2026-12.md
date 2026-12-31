@@ -59,7 +59,8 @@ Las 15 opciones están en `opciones.csv`.
 - **Lo que no se cumplió.** Con 60 piezas también mejoró en las 5 vueltas (381 a 227 ms), pero el
   ruido llegó a 96 %: por sí sola, esa prueba no alcanza. Un primer intento con 200 piezas dio −33 %
   con ruido de hasta 73 % y tampoco pasó. Por eso se repitió con grabaciones más largas y el
-  criterio elegido antes de esa última tanda.
+  mismo indicador. El límite de
+  20 % sí estaba escrito antes; que el indicador fuera este se eligió al ver ese primer intento.
 - **Con la máquina saturada** la carga en el servidor solo baja 12 % (ruido 38 %) y el navegador no
   mejora (+2 %).
 - **La lista repetida trae como máximo 100 piezas**, aunque el negocio tenga 200.
