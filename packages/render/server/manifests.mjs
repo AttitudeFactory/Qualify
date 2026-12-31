@@ -52,6 +52,6 @@ export class ManifestStore {
   }
 
   summary() {
-    return this.list().map((m) => ({id: m.id, version: m.version}));
+    return this.list().map((m) => ({id: m.id, version: m.version, ...(m.features ? {features: m.features} : {})}));
   }
 }

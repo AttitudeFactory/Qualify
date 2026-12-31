@@ -334,3 +334,55 @@ def test_refit_with_no_parts_is_a_clear_error() -> None:
     recipe = VideoRecipe(parts=(PartRecipe(index=1, seconds=5.0),))
     with pytest.raises(ValueError, match="at least one part"):
         refit_video_recipe(recipe, ())
+
+
+# -- a text the owner moved ------------------------------------------------------
+
+
+def _moved(x: float = 0.5, y: float = 0.5, **over: Any) -> schemas.VideoTextLayer:
+    return schemas.VideoTextLayer(text="Hoy", position={"x": x, "y": y}, **over)
+
+
+def test_a_text_not_moved_keeps_its_shape_and_a_moved_one_is_rounded() -> None:
+    still = schemas.VideoTextLayer(text="Hoy")
+    assert "position" not in still.model_dump(mode="json")
+    explicit = schemas.VideoTextLayer(text="Hoy", position=None)
+    assert explicit.model_dump_json() == still.model_dump_json()
+    moved = _moved(0.123456, 1)
+    assert moved.model_dump(mode="json")["position"] == {"x": 0.1235, "y": 1.0}
+    assert schemas.VideoTextLayer.model_validate(moved.model_dump(mode="json")) == moved
+    assert moved.place == still.place == "bottom"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"x": -0.1, "y": 0.5},
+        {"x": 0.5, "y": 1.1},
+        {"x": float("nan"), "y": 0.5},
+        {"x": 0.5, "y": float("inf")},
+        {"x": 0.5},
+        {"x": 0.5, "y": 0.5, "z": 1},
+    ],
+)
+def test_a_bad_position_is_refused(bad: dict[str, float]) -> None:
+    with pytest.raises(ValidationError):
+        schemas.VideoTextLayer(text="Hoy", position=bad)
+
+
+def test_franja_only_goes_up_and_down_and_the_nearest_place_follows_the_position() -> None:
+    band = _moved(0.2, 0.7, layout_id="band", layout_version=3)
+    assert band.effective_position == schemas.VideoTextPosition(x=0.5, y=0.7)
+    assert band.position == schemas.VideoTextPosition(x=0.2, y=0.7)
+    assert _moved(0.2, 0.7).effective_position == _moved(0.2, 0.7).position
+    assert schemas.VideoTextLayer(text="Hoy").effective_position is None
+    assert schemas.VideoTextLayer(text="Hoy", place="top").nearest_place == "top"
+    for y, place in ((0.1, "top"), (0.5, "middle"), (0.9, "bottom")):
+        assert _moved(y=y).nearest_place == place
+
+
+def test_a_moved_text_neither_clashes_nor_makes_others_clash() -> None:
+    still = schemas.VideoTextLayer(text="Ya")
+    assert text_layers_problems((still, _moved()), part=None) == ()
+    assert text_layers_problems((_moved(), _moved()), part=None) == ()
+    assert _codes(text_layers_problems((still, still, _moved()), part=None)) == ["texts_overlap"]

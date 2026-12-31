@@ -2487,6 +2487,40 @@ def _unplayed_parts(tenant_id: UUID, clip_id: UUID, brief_id: UUID | None = None
         return frozenset()
 
 
+def _taken_out(tenant_id: UUID, clip_id: UUID, clip: Any, brief: Any, waiting: bool) -> Any:
+    """The AI parts a Clip being made no longer plays. While it waits for a part its owner
+    added the server's rule cannot tell (`unplayed_parts_sql`: nothing of a recipe with AI
+    blocks still to assemble), so here, for this list only: a made part no stretch plays and
+    nobody waits for. Not knowing, it stays; waiting for its first ones, they all do."""
+    from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+        entry_slots,
+        is_added_part_brief,
+    )
+
+    if not waiting:
+        return _unplayed_parts(tenant_id, clip_id, clip.brief_id)
+    made = clip.active_version_id is not None
+    if brief is None or not is_added_part_brief(brief, made=made):
+        return frozenset()
+    store = _plain_parts()
+    try:
+        rows = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
+        awaited = set(entry_slots(brief, rows, made=made).values())
+        keys = [s.key for s in brief.media.segments if s.kind == "video"]
+        played = set(store.played(tenant_id=tenant_id, clip_id=clip_id, keys=keys).values())
+        return frozenset(
+            row.id
+            for row in rows
+            if row.slot not in awaited
+            and row.id not in played
+            and not any(f"/generated/{row.id}/" in key for key in keys)
+            and store.part_video(tenant_id=tenant_id, part_id=row.id) is not None
+        )
+    except Exception as exc:  # noqa: BLE001 — not knowing, every part is listed
+        logger.warning("the clip's parts taken out were not read (%s)", type(exc).__name__)
+        return frozenset()
+
+
 def _clip_children(tenant_id: UUID, clip_id: UUID, media: Sequence[Any]) -> list[UUID]:
     """The AI parts a Clip plays, and the character scenes its video (`media`) plays."""
     rows = _plain_parts().parts_of(tenant_id=tenant_id, clip_id=clip_id)
@@ -3338,13 +3372,13 @@ def clip_parts_wait_read(tenant_id: UUID, clip_id: UUID) -> ClipPartsWait | None
     if view is None:
         return None
     clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
-    if clip is not None and not view.waiting:
-        # m-25389196: assembled again after «Editar video», without the parts taken out of it
-        out = _unplayed_parts(tenant_id, clip_id, clip.brief_id)
+    brief = None if clip is None else repo.get_brief(tenant_id=tenant_id, brief_id=clip.brief_id)
+    if clip is not None:
+        # m-25389196: not the parts taken out of it in «Editar video»
+        out = _taken_out(tenant_id, clip_id, clip, brief, view.waiting)
         view = dataclasses.replace(view, parts=tuple(p for p in view.parts if p.part_id not in out))
         if not view.parts:
             return None
-    brief = None if clip is None else repo.get_brief(tenant_id=tenant_id, brief_id=clip.brief_id)
     rows, briefs = (), {}
     # only a failed part or a «Sigue a la anterior» needs what each part is made from
     asks = any(p.state == "failed" or p.mode == "extend" for p in view.parts)

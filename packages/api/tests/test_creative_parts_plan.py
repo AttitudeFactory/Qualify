@@ -16,6 +16,7 @@ from qualify_creative.schemas import (
     PARTS_REMOVED_MAX,
     MediaInputs,
     VideoPartPlan,
+    VideoTextLayer,
 )
 
 from qualify_api.creative.parts import (
@@ -39,6 +40,7 @@ from qualify_api.creative.parts_plan import (
     PLAN_UNKNOWN_CUT,
     PartsPlanRefused,
     _same_entries,
+    _same_text,
     check_edited_plan,
     mark_owner_mode_changes,
     merge_short_part,
@@ -601,3 +603,14 @@ def test_joining_still_matches_its_candidate_and_its_provenance_is_held() -> Non
     assert _same_entries((merged,), saved, reel, **kw)
     for forged in ({"mode_reason": "reel_no_people"}, {"mode_rule_version": 1}):
         assert not _same_entries((merged.model_copy(update=forged),), saved, reel, **kw)
+
+
+def test_moved_texts_are_the_same_when_they_are_drawn_at_the_same_point() -> None:
+    def text(layout_id: str, x: float, y: float = 0.4) -> VideoTextLayer:
+        return VideoTextLayer(
+            text="Hoy", layout_id=layout_id, layout_version=3, position={"x": x, "y": y}
+        )
+
+    assert _same_text(text("band", 0.2), text("band", 0.7))
+    assert not _same_text(text("band", 0.2), text("band", 0.2, y=0.6))
+    assert not _same_text(text("scrim", 0.2), text("scrim", 0.7))

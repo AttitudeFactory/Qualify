@@ -10,11 +10,15 @@ from zoneinfo import ZoneInfo
 
 from qualify_api.creative.composition import production_content_service
 from qualify_api.creative.draft_mode import draft_state, draft_summary, final_retryable
-from qualify_api.creative.failed_final_discard import failed_final_discardable
+from qualify_api.creative.failed_final_discard import (
+    discarded_seconds,
+    failed_final_discardable,
+    made_of_parts,
+)
 from qualify_api.creative.final_orders import shown_blocks, with_shown_block
 from qualify_api.creative.final_review import FinalIdentity, final_confirmed, review_candidates
 from qualify_api.creative.models import ContentDraft, ImageAsset
-from qualify_api.creative.part_final import JOIN_PARTS_CHANGED_TEXT
+from qualify_api.creative.part_final import JOIN_FINAL_PENDING, JOIN_PARTS_CHANGED_TEXT
 from qualify_api.creative.pieces import final_failed_piece
 from qualify_api.planner.composition import tenant_timezone
 from qualify_api.planner.models import CalendarEvent
@@ -34,7 +38,7 @@ from .creative_vm import (
     previews_short_text,
     renewal_day_label,
 )
-from .discard_dialog import DISCARD_DONE
+from .discard_dialog import discard_done_text
 from .final_review_vm import (
     PANEL_DISCARDED,
     PARTS_CHANGED_REVIEW_TEXT,
@@ -168,7 +172,7 @@ def load_final_panel(
         return FinalPanelVM(
             title=title,
             state=PANEL_DISCARDED,
-            note=DISCARD_DONE,
+            note=discard_done_text(*_discarded_seconds(tenant_id, piece_id)),
             date_note="",
             next_count=len(others),
             next_label=next_label(len(others)),
@@ -249,6 +253,7 @@ def load_final_panel(
         dates=len(dates),
     )
     date_note = f"Sale el {day} a las {hour.rstrip(chr(46))}." if earliest else "Todavía sin fecha"
+    can_discard = _can_discard(tenant_id, piece_id, status, params, clip)
     return FinalPanelVM(
         piece_id=str(piece_id),
         title=title,
@@ -268,12 +273,16 @@ def load_final_panel(
             else state == "failed"
             and any(
                 final_retryable(draft_state(param), at.timestamp(), approved=True)
+                # m-25434896: a video by parts with a failed part says nothing of it in
+                # its own block; no `clip` here means the piece's page offers the retry
+                or (draft_state(param) or {}).get("status") == JOIN_FINAL_PENDING
                 for param in params
             )
         ),
         failed_parts=clip.failed_parts if clip is not None else "",
         can_another=can_another,
-        can_discard=_can_discard(tenant_id, piece_id, status, params, clip),
+        can_discard=can_discard,
+        discard_gives_back=can_discard and _made_of_parts(tenant_id, piece_id),
         another_note=(
             another_version_use(
                 left,
@@ -321,8 +330,11 @@ def _can_discard(
 ) -> bool:
     """m-25406906: the card's own rule (`failed_final_discardable`), asked only when a
     final failed. A failed read offers nothing."""
+    # a video by parts waiting for its join says nothing of a part that failed: the
+    # server's rule is asked for it too (m-25434896)
     failed = (clip is not None and clip.state == VIDEO_FAILED) or any(
-        (draft_state(param) or {}).get("status") in ("failed", "clip_final_failed")
+        (draft_state(param) or {}).get("status")
+        in ("failed", "clip_final_failed", JOIN_FINAL_PENDING)
         for param in params
     )
     if status != "approved" or not failed:
@@ -332,6 +344,22 @@ def _can_discard(
     except Exception as exc:  # noqa: BLE001 — the panel still opens, without «Descartar»
         logger.warning("final panel discard not read (%s)", type(exc).__name__)
         return False
+
+
+def _made_of_parts(tenant_id: UUID, piece_id: UUID) -> bool:
+    try:
+        return piece_id in made_of_parts(tenant_id=tenant_id, draft_ids=[piece_id])
+    except Exception as exc:  # noqa: BLE001 — the dialog only says less
+        logger.warning("parts of a video not read (%s)", type(exc).__name__)
+        return False
+
+
+def _discarded_seconds(tenant_id: UUID, piece_id: UUID) -> tuple[int, int]:
+    try:
+        return discarded_seconds(tenant_id=tenant_id, draft_id=piece_id)
+    except Exception as exc:  # noqa: BLE001 — the panel still says it was discarded
+        logger.warning("discarded seconds not read (%s)", type(exc).__name__)
+        return 0, 0
 
 
 def _another_seconds(service: Any, tenant_id: UUID, piece_id: UUID) -> int:

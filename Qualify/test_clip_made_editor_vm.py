@@ -678,6 +678,33 @@ def _two_texts(first: tuple[float, float], second: tuple[float, float]) -> vm.Ma
     )
 
 
+def test_a_text_being_typed_leaves_with_its_last_letter_and_comes_back_whole() -> None:
+    clip = _full()
+    text = clip.texts[1]
+    empty = vm.type_text(clip, "text-2", "  ", text.value).clip
+    assert [t.text for t in vm.save_args(empty)["text_layers"]] == ["Todo", "Final"]
+    moved = vm.move_block(empty, "block-3", 0).clip
+    back = vm.move_block(moved, "block-3", 2).clip
+
+    written = vm.type_text(back, "text-2", "Parte ", back.texts[1].value).clip
+    assert not vm.changed(written)
+    assert vm.drop_blank(empty).texts == (clip.texts[0], clip.texts[2])
+
+
+def test_the_ai_mark_of_a_text_goes_with_its_words_and_comes_back_with_them() -> None:
+    marks = {"suggested": True, "prompt_version": "v1", "model_id": "m"}
+    clip = vm.load(
+        _brief(
+            (SourceSegment(key=OWN, start_s=0, end_s=5),),
+            text_layers=(VideoTextLayer(text="Hoy", **marks),),
+        )
+    )
+    other = vm.type_text(clip, "text-1", "Hoy no", clip.texts[0].value).clip
+    value = other.texts[0].value
+    assert (value.suggested, value.prompt_version, value.model_id) == (False, None, None)
+    assert not vm.changed(vm.type_text(other, "text-1", "Hoy", value).clip)
+
+
 def test_a_trim_with_no_room_for_two_texts_names_them() -> None:
     edit = vm.trim_block(_two_texts((3, 4), (4, 5)), "block-1", 0, 4)
 

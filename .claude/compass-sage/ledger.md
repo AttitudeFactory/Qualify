@@ -646,12 +646,14 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | revisor | review-agent | m-25434835 | success | model=opus; design=none; escalated=no; two rounds: six defects and five doubts, all real; the second left one silent notice |
 | 2026-12-30 | ux-designer | qualify-ux | m-25434835 | success | model=opus; design=none; escalated=no; eight suggestions, seven applied and one in part; measured the map height |
 | 2026-12-30 | programador | — | m-25434835 | success | model=sonnet; design=none; escalated=no; one silent notice, three tests |
+| 2026-12-30 | reflex-ui-engineer | qualify-reflex, qualify-copy-es | m-25389196 (PR 4) | success | model=opus; design=none; escalated=no; texts, effects and «Deshacer» in «Editar video»; the browser found a lost tap on «Listo» with the keyboard open that no unit test could |
 | 2026-12-30 | revisor | review-agent | m-25434896 automatic closing, three review rounds | success | model=opus; design=none; escalated=no; the first blocked it: a brief database failure was read as a lost file; the next two cleared it |
 | 2026-12-30 | ux-designer | qualify-ux, qualify-copy-es | m-25434896 automatic closing, UX review | success | model=opus; design=none; escalated=no; found the closing missing on the parts page and a false calendar text on approve |
 | 2026-12-30 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434836 | success | model=opus; design=open; escalated=no; adding and removing steps over pure actions of the API; ten review fixes in a second round |
 | 2026-12-30 | revisor | review-agent | m-25434836 | success | model=opus; design=none; escalated=no; three rounds: a yes counted twice or late, a notice pointing at nothing; the last one clean |
 | 2026-12-30 | ux-designer | qualify-ux | m-25434836 | success | model=opus; design=none; escalated=no; seven suggestions, six applied, one left to the owner |
 | 2026-12-30 | programador | — | m-25434836 | success | model=sonnet; design=none; escalated=no; the menu's own error on the map notice, three tests |
+| 2026-12-30 | programador | - | m-25434896 discarding a failed video gives back all its seconds | success | model=sonnet; design=none; escalated=no; a restored video by parts was never joined into a preview again, fixed here |
 | 2026-12-30 | lector | — | m-25434965 | success | model=haiku; design=none; escalated=no; read the existing menu proposal flow before designing |
 | 2026-12-30 | backend-engineer | qualify-measure, qualify-migration | m-25434965 | success | model=opus; design=open; escalated=no; asked-for menu changes, daily places, provenance and the eval; the real model never called, no key here |
 | 2026-12-30 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434965 | success | model=opus; design=open; escalated=no; the field by the map and the list of changes; two rounds of review fixes |
@@ -671,3 +673,14 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | programador | qualify-reflex | m-25434833 | partial | model=sonnet; design=none; escalated=no; the menu map on for every business by default; its new browser test expected `view` to hide «Agregar paso», which it does not |
 | 2026-12-31 | revisor | review-agent | m-25434833 | success | model=opus; design=none; escalated=no; no blockers; the docs understated what `view` allows and the switched-off notice misses some paths |
 | 2026-12-31 | ux-designer | qualify-ux | m-25434833 | success | model=opus; design=none; escalated=no; code only; a phone was asked for a button its map does not have |
+| 2026-12-30 | programador | - | m-25434896 discard review fixes: both ways out in the panel, one seconds figure, discarded video by parts closed | success | model=sonnet |
+| 2026-12-30 | revisor | review-agent | m-25434896 discarding a failed video, two review rounds | success | model=opus; design=none; escalated=no; found the panel without either way out and two seconds figures; cleared it on the second round |
+| 2026-12-30 | ux-designer | qualify-ux, qualify-copy-es | m-25434896 discarding a failed video, UX review | success | model=opus; design=none; escalated=no; a panel telling to retry with no button, and a discarded video still offering to spend |
+| 2026-12-30 | programador | - | m-25434896 no part is created for a discarded video | success | model=sonnet; design=none; escalated=no |
+| 2026-12-30 | lector | - | - | success | model=haiku; design=none; escalated=no; plan to move texts and logo by dragging: how the editor, the preview and the recipe place them today |
+| 2026-12-30 | lector | - | - | success | model=haiku; design=none; escalated=no; same plan: how the final video draws texts and logo, and what tests compare |
+| 2026-12-30 | tickets | - | m-25026566 | success | model=haiku; design=none; escalated=no; read only; no ticket covers dragging in the preview, ED-01 left it out of scope |
+| 2026-12-30 | lector | - | - | success | model=haiku; design=none; escalated=no; same plan: texts and logo in AI videos and videos by parts; the server takes texts there, no screen writes them |
+| 2026-12-30 | programador | - | m-25454613 server and render: a text goes where it was moved | success | model=sonnet; design=none; escalated=no |
+| 2026-12-30 | tickets | - | m-25454613 moved to In Progress | success | model=haiku; design=none; escalated=no |
+| 2026-12-30 | revisor | review-agent | m-25454613 server and render of a moved text | success | model=opus; design=none; escalated=no; no blockers; a moved band compared by a sideways position nobody draws |

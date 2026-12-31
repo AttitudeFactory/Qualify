@@ -20,6 +20,7 @@ import pytest
 from qualify_creative.render.video_text import BrandText, TextFont
 from qualify_creative.schemas import VideoTextLayer
 
+from qualify_api.creative.parts_plan import _same_text
 from qualify_api.creative.video_pipeline import recompose
 from qualify_api.creative.video_pipeline.recompose import (
     ClipComposer,
@@ -326,3 +327,15 @@ def test_a_final_without_its_file_redraws_in_the_family_never_failing(tmp_path: 
     (layer,) = made.params["text_layers"]["layers"]
     assert layer["font_source"] == "family" and layer["font_file_rejected"] is True
     assert made.params["recipe_sha256"] == frozen.digest()
+
+
+def test_a_moved_text_survives_the_frozen_recipe_and_counts_as_a_change() -> None:
+    still = VideoTextLayer(text="Hoy")
+    moved = VideoTextLayer(text="Hoy", position={"x": 0.3, "y": 0.4})
+    plain = ComposeRecipe(text_layers=(still,)).to_params()
+    frozen = ComposeRecipe(text_layers=(moved,)).to_params()
+    assert "position" not in plain["text_layers"][0]
+    assert frozen["text_layers"][0]["position"] == {"x": 0.3, "y": 0.4}
+    assert ComposeRecipe.from_params(frozen).text_layers == (moved,)
+    assert not _same_text(still, moved)
+    assert _same_text(moved, moved.model_copy(update={"end_s": 2.0}))

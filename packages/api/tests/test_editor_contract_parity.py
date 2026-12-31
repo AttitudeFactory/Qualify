@@ -20,6 +20,7 @@ from typing import get_args
 import pytest
 from pydantic import ValidationError
 from qualify_creative import schemas
+from qualify_creative.effects import text_layers_problems
 
 CONTRACT = Path(__file__).parents[3] / "Qualify" / "editor_preview_contract.py"
 #: ED-13: the render's `boxInk` vectors (`layout.ts`), which the screen's mirror must meet.
@@ -221,18 +222,20 @@ def test_the_screens_text_backgrounds_and_motions_are_the_backends(screen: Modul
     at = schemas.RECIPE_REFUSALS.index(codes[0])
     assert schemas.RECIPE_REFUSALS[at : at + 6] == codes
     # the text's new fields close the list, in this order
-    assert list(schemas.VideoTextLayer.model_fields)[-6:] == [
+    assert list(schemas.VideoTextLayer.model_fields)[-7:] == [
         "fade_s",
         "motion_in",
         "motion_out",
         "box_color",
         "text_color",
         "text_size",
+        "position",
     ]
-    assert [f.name for f in dataclasses.fields(screen.VideoTextLayer)][-3:] == [
+    assert [f.name for f in dataclasses.fields(screen.VideoTextLayer)][-4:] == [
         "box_color",
         "text_color",
         "text_size",
+        "position",
     ]
     # ED-13 round 4: the sizes, their scales (copied by the render's `layout.ts`) and
     # «Grande»'s limit
@@ -364,6 +367,35 @@ def test_a_text_size_the_screen_writes_reads_the_same_in_the_backend(
     assert [e["type"] for e in caught.value.errors()] == ["unknown_text_size"]
 
 
+def test_a_moved_text_the_screen_writes_reads_the_same_in_the_backend(screen: ModuleType) -> None:
+    """a position travels as `{"x", "y"}` and back; a text not moved writes none;
+    a bad one reads as not moved; a moved text is out of `texts_overlap` on both sides."""
+    moved = screen.VideoTextLayer("Hoy", position=(0.25, 0.5))
+    still = screen.VideoTextLayer("Ya")
+    raw = screen.to_dict(screen.PartRecipe(text_layers=(moved, still)))["text_layers"]
+    assert raw[0]["position"] == {"x": 0.25, "y": 0.5}
+    assert "position" not in raw[1]
+    back = [schemas.VideoTextLayer.model_validate(item) for item in raw]
+    assert back[0].position == schemas.VideoTextPosition(x=0.25, y=0.5)
+    assert back[0].model_dump(mode="json")["position"] == raw[0]["position"]
+    stored = {"text_layers": [layer.model_dump(mode="json") for layer in back]}
+    assert screen.from_dict(stored).text_layers == (moved, still)
+    for bad in ({"x": 2, "y": 0}, {"x": 0.5}, {"x": "no", "y": 0}, {"x": float("nan"), "y": 0}, 3):
+        read = screen.from_dict({"text_layers": [{"text": "Hoy", "position": bad}]})
+        assert read.text_layers[0].position is None, bad
+    both = (screen.VideoTextLayer("Ya"), moved)
+    assert "texts_overlap" not in screen.recipe_problems(screen.PartRecipe(text_layers=both))
+    assert text_layers_problems(tuple(back), part=None) == ()
+
+
+def test_the_moved_shade_is_the_renders() -> None:
+    layout_ts = (
+        Path(__file__).resolve().parents[3] / "packages/render/src/templates/video_text/layout.ts"
+    ).read_text(encoding="utf-8")
+    assert f"SHADE_SPREAD = {schemas.VIDEO_TEXT_SHADE_SPREAD_PX};" in layout_ts
+    assert f"SHADE_BLUR = {schemas.VIDEO_TEXT_SHADE_BLUR_PX};" in layout_ts
+
+
 def test_a_text_fade_the_screen_writes_reads_the_same_in_the_backend(screen: ModuleType) -> None:
     """EF-05: the fade the owner chose travels in the text dict; a dict without it reads
     as the default on both sides."""
@@ -410,7 +442,8 @@ def _css_block(css: str, selector: str) -> str:
 def test_the_preview_and_the_final_video_both_centre_the_text() -> None:
     """ED-13 (Deivid 2026-11-24, «que siempre esté centrado»): the preview centres every line
     and the box (`assets/qualify-creative.css`) as the render does (`layout.ts` `centred` on
-    every v2 text), and every text the app sends is drawn by v2."""
+    every v2 text), and every text the app sends is drawn by v2. A moved text (`position`) is
+    centred within its own block, which goes where the owner put it."""
     from qualify_creative.render.video_text import TEMPLATE_VERSION_V2, VideoTextRequest
 
     root = Path(__file__).resolve().parents[3]

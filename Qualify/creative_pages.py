@@ -69,7 +69,11 @@ from .creative_vm import (
     SourceVM,
     ToneRowVM,
 )
-from .discard_dialog import DISCARD_FAILED_FINAL_TEXT, discard_dialog
+from .discard_dialog import (
+    DISCARD_FAILED_FINAL_TEXT,
+    DISCARD_PARTS_SECONDS_TEXT,
+    discard_dialog,
+)
 from .download_buttons import piece_download_button
 from .gallery_state import GalleryState
 from .media_carousel import media_carousel
@@ -1272,7 +1276,11 @@ def _gallery_reject_dialog() -> rx.Component:
         open_=GalleryState.reject_post_id != "",
         description=rx.cond(
             GalleryState.reject_post_failed_final,
-            "«" + GalleryState.reject_post_title + "» " + DISCARD_FAILED_FINAL_TEXT,
+            "«"
+            + GalleryState.reject_post_title
+            + "» "
+            + DISCARD_FAILED_FINAL_TEXT
+            + rx.cond(GalleryState.reject_post_gives_back, DISCARD_PARTS_SECONDS_TEXT, ""),
             rx.cond(
                 GalleryState.reject_post_own,
                 # m-25019224: an own upload — nothing is deleted from Instagram
@@ -3083,6 +3091,8 @@ def _source_reel_section(draft: rx.Component) -> rx.Component:
 
 
 def _review_panel() -> rx.Component:
+    from .clip_made_editor_view import edit_video_entry  # noqa: PLC0415
+
     draft = CreativeState.draft
     return _card(
         rx.hstack(
@@ -3124,6 +3134,7 @@ def _review_panel() -> rx.Component:
             rx.box(
                 rx.box(
                     _media_column(),
+                    edit_video_entry(),
                     _image_text_editor(),
                     # founder 2026-11-26: a historia's «Abrir en Instagram» (Android) or how
                     # to finish it from «Descargar» (iPhone), right under its picture
@@ -3363,6 +3374,8 @@ def _approved_schedule_next() -> rx.Component:
 def _contact_sheet() -> rx.Component:
     """«Revisa tu video antes de aprobarlo» (EF-18, m-25026598): only while the piece
     still waits for a decision and shows a video; nothing at all without a sheet."""
+    from .clip_made_editor_view import edited_here  # noqa: PLC0415
+
     draft = CreativeState.draft
     deciding = draft.can_reject | draft.can_regenerate | draft.can_approve
     return rx.cond(
@@ -3374,7 +3387,11 @@ def _contact_sheet() -> rx.Component:
             framed=True,
             # «Editar texto» edits the publication's copy, not the words on the video:
             # the way is «Pedir otra versión», while the draft offers it
-            fix=rx.cond(draft.can_regenerate, contact_sheet_vm.FIX_CLIP, ""),
+            fix=rx.cond(
+                edited_here(),
+                contact_sheet_vm.FIX_EDIT,
+                rx.cond(draft.can_regenerate, contact_sheet_vm.FIX_CLIP, ""),
+            ),
         ),
     )
 
@@ -4224,7 +4241,7 @@ def _single_piece_detail() -> rx.Component:
         made_trim_section,
         redo_open,
     )
-    from .clip_made_editor_view import edit_video_entry, saved_wait_over  # noqa: PLC0415
+    from .clip_made_editor_view import saved_wait_over  # noqa: PLC0415
     from .offer_mark_ui import offer_mark_control  # noqa: PLC0415
     from .queue_notice import queue_notice  # noqa: PLC0415
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
@@ -4294,7 +4311,6 @@ def _single_piece_detail() -> rx.Component:
                         callout(CreativeState.draft.failure_detail, "warn"),
                     ),
                     _review_panel(),
-                    edit_video_entry(),
                     # EF-18 (m-25026598): the video's frames with its texts and
                     # effects, right before the decision; informative, never blocking
                     _contact_sheet(),

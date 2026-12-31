@@ -288,10 +288,11 @@ async def _open_discard(monkeypatch: pytest.MonkeyPatch, *, error: Exception | N
 
     calls: list[dict[str, object]] = []
 
-    def discard(**kw: object) -> None:
+    def discard(**kw: object) -> tuple[int, int]:
         calls.append(kw)
         if error is not None:
             raise error
+        return 0, 0
 
     monkeypatch.setattr(module.FinalReviewState, "_identity", _ids)
     monkeypatch.setattr(module, "acting_user_id", lambda tenant_id: USER)
@@ -349,7 +350,9 @@ async def test_two_confirmations_at_once_discard_once(monkeypatch) -> None:
     state, _calls = await _open_discard(monkeypatch)
     hold, started, release = _gate()
     calls: list[object] = []
-    monkeypatch.setattr(module, "discard_failed_final", lambda **kw: (calls.append(kw), hold()))
+    monkeypatch.setattr(
+        module, "discard_failed_final", lambda **kw: (calls.append(kw), hold()) and (0, 0)
+    )
     first = asyncio.create_task(_confirm(state))
     assert await asyncio.to_thread(started.wait, 5)
     assert state.discarding and state.busy  # the spinner is on «Descartar»

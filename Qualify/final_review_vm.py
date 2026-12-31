@@ -54,6 +54,8 @@ class FinalPanelVM:
     can_another: bool = False
     #: m-25406906: the server says this piece can be thrown out for its failed final.
     can_discard: bool = False
+    #: the dialog also says the seconds come back (a video made of parts)
+    discard_gives_back: bool = False
     #: Among the failed videos, the way to the next one is offered before any action.
     always_next: bool = False
     another_note: str = ""
