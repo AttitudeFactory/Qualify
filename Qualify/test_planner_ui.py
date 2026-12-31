@@ -1393,36 +1393,32 @@ def _drawer_state(*posts: PostOptionVM) -> PlannerState:
 
 
 def test_series_preview_reads_the_recurrence_controls() -> None:
-    off = series_preview("2026-10-12", repeat=False, mode="count", count_text="4", until_iso="")
+    off = series_preview("2026-10-12", repeat=False, mode="count", count=4, until_iso="")
     assert (off.enabled, off.count, off.error) == (False, 1, "")
-    by_count = series_preview("2026-10-12", repeat=True, mode="count", count_text="3", until_iso="")
+    by_count = series_preview("2026-10-12", repeat=True, mode="count", count=3, until_iso="")
     assert by_count.count == 3 and by_count.error == ""
     assert by_count.dates == ["lun 12 oct", "lun 19 oct", "lun 26 oct"]
     assert by_count.summary == "Semanal · 3 veces · del lun 12 oct al lun 26 oct"
     by_date = series_preview(
-        "2026-10-12", repeat=True, mode="until", count_text="", until_iso="2026-10-28"
+        "2026-10-12", repeat=True, mode="until", count=0, until_iso="2026-10-28"
     )
     assert by_date.count == 3 and by_date.dates[-1] == "lun 26 oct"
-    one = series_preview("2026-10-12", repeat=True, mode="count", count_text="1", until_iso="")
+    one = series_preview("2026-10-12", repeat=True, mode="count", count=1, until_iso="")
     assert one.count == 1 and one.summary == "Semanal · 1 vez · el lun 12 oct"
 
 
 def test_series_preview_refuses_the_same_way_the_service_does() -> None:
-    too_many = series_preview(
-        "2026-10-12", repeat=True, mode="count", count_text="13", until_iso=""
-    )
+    too_many = series_preview("2026-10-12", repeat=True, mode="count", count=13, until_iso="")
     assert too_many.count == 0 and too_many.error == "Una serie admite como máximo 12 ocurrencias."
-    zero = series_preview("2026-10-12", repeat=True, mode="count", count_text="0", until_iso="")
+    zero = series_preview("2026-10-12", repeat=True, mode="count", count=0, until_iso="")
     assert zero.error == "La serie necesita al menos una ocurrencia."
-    junk = series_preview("2026-10-12", repeat=True, mode="count", count_text="x", until_iso="")
-    assert junk.error == "La serie necesita al menos una ocurrencia."
     before = series_preview(
-        "2026-10-12", repeat=True, mode="until", count_text="", until_iso="2026-10-05"
+        "2026-10-12", repeat=True, mode="until", count=0, until_iso="2026-10-05"
     )
     assert before.error.startswith("La fecha de fin de la serie es anterior")
-    no_until = series_preview("2026-10-12", repeat=True, mode="until", count_text="", until_iso="")
+    no_until = series_preview("2026-10-12", repeat=True, mode="until", count=0, until_iso="")
     assert no_until.error == "Elige la fecha de fin."
-    no_day = series_preview("", repeat=True, mode="count", count_text="2", until_iso="")
+    no_day = series_preview("", repeat=True, mode="count", count=2, until_iso="")
     assert no_day.error == "Elige primero la fecha."
 
 
@@ -1550,16 +1546,44 @@ def test_a_package_needs_a_publishable_output_before_its_programming_is_done() -
     assert state.plan_rows[0].error == "Elige qué formato programar (reel, publicación o historia)."
 
 
+def _step_weeks(state: PlannerState, post_id: str, weeks: int) -> None:
+    """Tap − or + until the piece's series lasts `weeks`."""
+    while (now := state._item(post_id).repeat_count) != weeks:
+        state.step_item_repeat_count(post_id, 1 if weeks > now else -1)
+
+
+def test_the_weeks_stepper_counts_from_the_state_and_stays_within_its_limits() -> None:
+    state = _drawer_state()
+    state.open_assign_for_post("p1")
+    assert state.plan_items[0].repeat_count == 4
+    for _ in range(5):  # quick taps: every one counts
+        state.step_item_repeat_count("p1", 1)
+    assert state.plan_items[0].repeat_count == 9
+    for _ in range(20):
+        state.step_item_repeat_count("p1", 1)
+    assert state.plan_items[0].repeat_count == 12
+    state.step_item_repeat_count("p1", 500)  # only the sign is read
+    state.step_item_repeat_count("p1", -500)
+    assert state.plan_items[0].repeat_count == 11
+    for _ in range(20):
+        state.step_item_repeat_count("p1", -1)
+    assert state.plan_items[0].repeat_count == 1
+    state.step_item_repeat_count("nope", 1)  # an unknown piece is ignored
+    assert state.plan_items[0].repeat_count == 1
+
+
 def test_the_programming_step_validates_dates_and_the_series_cap() -> None:
     state = _drawer_state()
     state.open_assign_for_post("p1")
     state.set_item_date("p1", "2026-10-12")
     assert state.form_when_ok and state.plan_rows[0].series.enabled is False
     state.set_item_repeat("p1", True)
-    state.set_item_repeat_count("p1", "13")
+    state.toggle_item_repeat_day("p1", 3)  # two days × 7 weeks passes the series cap
+    _step_weeks(state, "p1", 7)
     assert state.form_step_error == "«Promo»: Una serie admite como máximo 12 ocurrencias."
     assert not state.form_can_advance and state.form_steps_done[1] is False
-    state.set_item_repeat_count("p1", "4")
+    state.toggle_item_repeat_day("p1", 3)
+    _step_weeks(state, "p1", 4)
     assert state.form_can_advance and state.plan_rows[0].series.count == 4
     assert state.plan_rows[0].event_count == 4
     state.set_item_date("p1", "")
@@ -1611,7 +1635,7 @@ def test_a_plan_holds_several_posts_each_with_its_own_time_and_channels() -> Non
     state.set_item_time("p2", "10:00")
     state.set_item_time("p3", "11:00")
     state.set_item_repeat("p2", True)
-    state.set_item_repeat_count("p2", "3")
+    _step_weeks(state, "p2", 3)
     state.toggle_item_connection("p3", "c2")
     state.next_step()
     assert state.form_step == 2 and state.form_is_last_step
@@ -2052,7 +2076,7 @@ def test_a_weekly_series_picks_its_days_time_and_weeks() -> None:
     state.set_item_repeat("p1", True)
     assert state.plan_items[0].repeat_days == [1]  # the date's own weekday
     state.toggle_item_repeat_day("p1", 3)  # + Thursday
-    state.set_item_repeat_count("p1", "2")
+    _step_weeks(state, "p1", 2)
     row = state.plan_rows[0]
     assert row.repeat_days == [1, 3]
     assert row.series.dates == ["mar 6 oct", "jue 8 oct", "mar 13 oct", "jue 15 oct"]
@@ -2060,7 +2084,8 @@ def test_a_weekly_series_picks_its_days_time_and_weeks() -> None:
     state.toggle_item_repeat_day("p1", 1)
     state.toggle_item_repeat_day("p1", 3)  # the last day stays: a series needs one
     assert state.plan_items[0].repeat_days == [3]
-    state.set_item_repeat_count("p1", "13")
+    state.toggle_item_repeat_day("p1", 1)  # two days × 7 weeks passes the series cap
+    _step_weeks(state, "p1", 7)
     assert state.plan_rows[0].error == "Una serie admite como máximo 12 ocurrencias."
 
 

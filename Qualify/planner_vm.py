@@ -2420,7 +2420,7 @@ def series_preview(
     *,
     repeat: bool,
     mode: str,
-    count_text: str,
+    count: int,
     until_iso: str,
     weekdays: list[int] | None = None,
 ) -> SeriesPreviewVM:
@@ -2435,22 +2435,14 @@ def series_preview(
         return SeriesPreviewVM(enabled=True, count=0, error="Elige primero la fecha.")
     try:
         if weekdays is not None:
-            # QUA-118 v2: several weekdays, `count_text` weeks each
+            # QUA-118 v2: several weekdays, `count` weeks each
             # (`recurrence.weekly_days_on`); no weekday chosen → the start date's own.
-            try:
-                weeks = int(count_text.strip() or "0")
-            except ValueError:
-                weeks = 0
-            days = weekly_days_on(first_day, weekdays or [first_day.weekday()], weeks)
+            days = weekly_days_on(first_day, weekdays or [first_day.weekday()], count)
         elif mode == REPEAT_BY_UNTIL:
             if not until_iso:
                 return SeriesPreviewVM(enabled=True, count=0, error="Elige la fecha de fin.")
             days = weekly_days(first_day, until=date.fromisoformat(until_iso))
         else:
-            try:
-                count = int(count_text.strip() or "0")
-            except ValueError:
-                count = 0
             days = weekly_days(first_day, count=count)
     except ValueError as exc:  # InvalidRecurrence is a ValueError; a bad until_iso too
         code = exc.code if isinstance(exc, InvalidRecurrence) else ""
@@ -2853,7 +2845,7 @@ class PlanItem:
     tag_ids: list[str] = field(default_factory=list)
     output_port: str = ""
     repeat: bool = False
-    repeat_count: str = "4"  # weeks
+    repeat_count: int = 4  # weeks
     destination: str = ""  # post / reel / story — where this piece goes out
     # The weekdays of a weekly series (0 = Monday); empty → the date's own weekday.
     repeat_days: list[int] = field(default_factory=list)
@@ -2919,7 +2911,7 @@ class PlanRowVM:
     outputs: list[OutputChipVM]
     has_outputs: bool
     repeat: bool
-    repeat_count: str
+    repeat_count: int
     series: SeriesPreviewVM
     event_count: int
     note: str  # it will be scheduled but not published yet: why ("" when ready)
@@ -3149,7 +3141,7 @@ def build_plan_row(
         item.date,
         repeat=repeats,
         mode=REPEAT_BY_COUNT,
-        count_text=item.repeat_count,
+        count=int(item.repeat_count),
         until_iso="",
         weekdays=list(item.repeat_days),
     )

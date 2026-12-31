@@ -35,6 +35,7 @@ from typing import Any
 
 import reflex as rx
 from qualify_api.planner.publishable import STORY_CAPTION_NOTE
+from qualify_api.planner.recurrence import SERIES_CAP
 
 from .campaign_provider import COLOR_LABELS
 from .offer_mark_ui import offer_mark_control
@@ -138,6 +139,7 @@ from .ui import (
     loading_spinner,
     media_thumb,
     more_options,
+    quantity_stepper,
     signal_pill,
     skeleton_card,
     stepper,
@@ -923,22 +925,16 @@ def _repeat(row) -> rx.Component:
                         rx.box(_label("Hora"), _time_picker(row)),
                         rx.box(
                             _label("Durante"),
-                            rx.hstack(
-                                rx.input(
-                                    type="number",
-                                    min="1",
-                                    max="12",
-                                    value=row.repeat_count,
-                                    on_change=lambda v: PlannerState.set_item_repeat_count(
-                                        row.post_id, v
-                                    ),
-                                    width="4.5rem",
-                                    size="2",
-                                    aria_label="Semanas",
-                                ),
-                                rx.text("semanas", size="2", color=T.TEXT_MUTED),
-                                align="center",
-                                spacing="2",
+                            quantity_stepper(
+                                row.repeat_count,
+                                min_value=1,
+                                max_value=SERIES_CAP,
+                                label="Cuántas semanas se repite",
+                                decrement_label="Una semana menos",
+                                increment_label="Una semana más",
+                                unit=rx.cond(row.repeat_count == 1, "semana", "semanas"),
+                                on_decrement=PlannerState.step_item_repeat_count(row.post_id, -1),
+                                on_increment=PlannerState.step_item_repeat_count(row.post_id, 1),
                             ),
                         ),
                         class_name="q-repeat-row",

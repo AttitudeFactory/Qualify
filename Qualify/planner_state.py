@@ -24,6 +24,7 @@ from qualify_api.auth import NotAMember
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
 from qualify_api.creative.image_pipeline.text_edit import HELD_TEXT, ApprovalUnseen
 from qualify_api.creative.own_upload import OwnUpload, OwnUploadRefused
+from qualify_api.planner.recurrence import SERIES_CAP
 from qualify_api.planner.service import PlannerError
 from qualify_api.publishing.client import IMAGE_MAX_BYTES
 from qualify_creative.video import VideoStill
@@ -330,13 +331,6 @@ def shift_week(monday_iso: str, weeks: int) -> str:
     return (date.fromisoformat(monday_iso) + timedelta(weeks=weeks)).isoformat()
 
 
-def _weeks(text: str) -> int:
-    try:
-        return max(int(text.strip() or "0"), 0)
-    except ValueError:
-        return 0
-
-
 def _starting_destination(post: PostOptionVM, output_port: str) -> str:
     """Where a piece starts: its output's default for a package, else the POST's."""
     if output_port:
@@ -416,7 +410,7 @@ async def schedule_plan_rows(
                         accounts,
                         "",
                         # A weekly series: its weeks and weekdays (`weekly_days_on`).
-                        _weeks(row.repeat_count) if row.series.enabled else 0,
+                        int(row.repeat_count) if row.series.enabled else 0,
                         row.destination,
                         tuple(row.repeat_days) if row.series.enabled else (),
                         goals,
@@ -2628,8 +2622,14 @@ class PlannerState(rx.State):
         self._update_item(post_id, repeat_days=sorted(days))
 
     @rx.event
-    def set_item_repeat_count(self, post_id: str, value: str) -> None:
-        self._update_item(post_id, repeat_count=value)
+    def step_item_repeat_count(self, post_id: str, step: int) -> None:
+        """One week more or less, counted from what the state holds (quick taps never
+        lose one) and kept within 1..`SERIES_CAP`; only the sign of `step` is read."""
+        item = self._item(post_id)
+        if item is None:
+            return
+        weeks = int(item.repeat_count) + (1 if step > 0 else -1)
+        self._update_item(post_id, repeat_count=min(max(weeks, 1), SERIES_CAP))
 
     @rx.event
     def apply_to_all(self, post_id: str) -> None:
