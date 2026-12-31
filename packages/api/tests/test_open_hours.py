@@ -10,6 +10,7 @@ import pytest
 from qualify_api.open_hours import (
     Shift,
     is_open,
+    last_closed_period,
     last_closing,
     next_closing,
     next_opening,
@@ -50,6 +51,17 @@ def test_no_hours_is_unknown_never_closed() -> None:
 def test_open_has_no_next_opening_nor_last_closing() -> None:
     assert next_opening(BIANKI, _dt(28, "18:00")) is None
     assert last_closing(BIANKI, _dt(28, "18:00")) is None
+
+
+def test_the_last_closed_period_ends_now_or_when_it_opened() -> None:
+    assert last_closed_period(BIANKI, _dt(29, "10:00")) == (_dt(28, "23:00"), _dt(29, "10:00"))
+    for now in ("16:00", "18:00"):
+        assert last_closed_period(BIANKI, _dt(29, now)) == (_dt(28, "23:00"), _dt(29, "16:00"))
+    # One shift a week, over the week's edge: Sunday 22:00 to Monday 02:00.
+    sunday = _week("22:00", "02:00", (7,))
+    assert last_closed_period(sunday, _dt(28, "01:00")) == (_dt(21, "02:00"), _dt(27, "22:00"))
+    assert last_closed_period([], _dt(28, "18:00")) is None
+    assert last_closed_period(_week("00:00", "00:00"), _dt(28, "18:00")) is None
 
 
 def test_the_closed_period_is_the_same_before_and_after_midnight() -> None:

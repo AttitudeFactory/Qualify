@@ -24,10 +24,20 @@ DEFAULT_NOTICE_NO_ORDERS: Final = (
 )
 #: In place of the products, the order and its form while the owner takes no orders.
 NO_ORDERS_TEXT: Final = "Ahora estamos cerrados y no estamos tomando pedidos. Abrimos {apertura}."
+#: In place of the owner's notice when the customer had already confirmed an order and still has
+#: steps to answer: «no estamos tomando pedidos» before «¿Cómo quieres pagar?» contradicts it.
+FINISH_ORDER_TEXT: Final = (
+    "Ahora estamos cerrados. Abrimos {apertura}. Puedes terminar el pedido que ya empezaste y "
+    "te lo confirmamos cuando abramos."
+)
 #: An order that arrived anyway (WhatsApp's own cart, a form opened before closing).
 ORDER_ARRIVED_TEXT: Final = (
     "Recibimos tu pedido, pero ahora estamos cerrados y todavía no está confirmado. "
     "Abrimos {apertura}. Una persona del equipo te responde cuando abramos."
+)
+#: The same when nothing in it could be read: a person looks at it.
+UNREADABLE_ORDER_TEXT: Final = (
+    "Ahora estamos cerrados. Abrimos {apertura}. Una persona del equipo te responde cuando abramos."
 )
 
 
@@ -45,8 +55,11 @@ class ClosedNow:
         return fill_opening(NO_ORDERS_TEXT, self.opening)
 
     @property
-    def order_arrived(self) -> str:
-        return fill_opening(ORDER_ARRIVED_TEXT, self.opening)
+    def finish_order(self) -> str:
+        return fill_opening(FINISH_ORDER_TEXT, self.opening)
+
+    def order_arrived(self, *, recorded: bool) -> str:
+        return fill_opening(ORDER_ARRIVED_TEXT if recorded else UNREADABLE_ORDER_TEXT, self.opening)
 
     def instead_of(self, text: str, variants: Mapping[str, str]) -> str:
         """`text`, or its closed variant when it is EXACTLY one of Qualify's own."""

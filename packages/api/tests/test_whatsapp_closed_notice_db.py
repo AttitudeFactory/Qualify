@@ -39,6 +39,7 @@ from qualify_api.tenancy.models import Brand, User
 from qualify_api.whatsapp.closed_hours import (
     ClosedHoursService,
     ClosedNoticeSettings,
+    NoticeNeedsBusiness,
     NoticeNumberNotFound,
     PostgresClosedNoticeStore,
     load_closed_rules,
@@ -151,6 +152,17 @@ def test_another_business_cannot_read_or_save_it(business) -> None:
     assert _service().get(tenant_id=TENANT, connection_id=business["connection"]).enabled
 
 
+def test_a_number_without_a_business_says_so(business) -> None:
+    with tenant_session(TENANT) as session:
+        session.execute(
+            update(WhatsAppPhoneNumber)
+            .where(WhatsAppPhoneNumber.connection_id == business["connection"])
+            .values(brand_id=None)
+        )
+    with pytest.raises(NoticeNeedsBusiness):
+        _save(business)
+
+
 @pytest.mark.parametrize("bad", ["", "   ", "x" * 501])
 def test_the_database_refuses_a_bad_text(business, bad: str) -> None:
     with pytest.raises(IntegrityError), tenant_session(TENANT) as session:
@@ -202,6 +214,33 @@ async def test_the_index_holds_without_the_lock(business) -> None:
 
     with ThreadPoolExecutor(6) as pool:
         assert sorted(pool.map(send, range(6))) == [False] * 5 + [True]
+
+
+async def test_a_closing_moved_mid_period_sends_no_second_notice(business) -> None:
+    wa_id = _wa_id()
+    await _handler(None)(_event(business, wa_id, "Hola"))
+    thread_id = _thread_id(business, wa_id)
+    with tenant_session(TENANT) as session:
+        since, created = session.execute(
+            text(
+                "SELECT closed_since, created_at FROM whatsapp_outbox "
+                "WHERE thread_id = :t AND closed_since IS NOT NULL"
+            ),
+            {"t": thread_id},
+        ).one()
+
+    def notice(closed_since: datetime) -> bool:
+        return PostgresWhatsAppInboxRepository().enqueue_closed_notice(
+            tenant_id=TENANT,
+            connection_id=business["connection"],
+            thread_id=thread_id,
+            payload={"type": "text"},
+            closed_since=closed_since,
+        )
+
+    assert not notice(since - timedelta(hours=1))  # moved earlier
+    assert not notice(created - timedelta(seconds=1))  # moved later, before the notice went
+    assert notice(created + timedelta(seconds=1))  # open in between: another period
 
 
 @pytest.mark.parametrize("how", ["sent", "from_the_phone", "queued"])

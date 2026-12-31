@@ -130,6 +130,22 @@ def last_closing(shifts: Sequence[Shift], local_dt: datetime) -> datetime | None
     return _at_week_minute(local_dt, max(b for _, b in _open_spans(shifts) if b <= now))
 
 
+def last_closed_period(
+    shifts: Sequence[Shift], local_dt: datetime
+) -> tuple[datetime, datetime] | None:
+    """(closing, opening) of the latest closed period; the current one ends at `local_dt`.
+    None when no hours are set or it never closes."""
+    if not shifts:
+        return None
+    closing = last_closing(shifts, local_dt)
+    if closing is not None:
+        return closing, local_dt
+    now = _week_minute(local_dt)
+    opening = _at_week_minute(local_dt, max(a for a, _ in _open_spans(shifts) if a <= now))
+    closing = last_closing(shifts, opening - timedelta(minutes=1))
+    return None if closing is None else (closing, opening)
+
+
 def next_closing(shifts: Sequence[Shift], local_dt: datetime) -> datetime | None:
     """When it closes next (after `local_dt`); None when no hours are set or it never
     closes."""

@@ -785,6 +785,7 @@ def expire_stale_order(
     now: datetime,
     last_activity: datetime | None = None,
     idle: timedelta = CART_IDLE_TTL,
+    paused: tuple[datetime, datetime] | None = None,
 ) -> ThreadMenuState:
     """An unfinished cart (lines, or «Confirmar» pressed and the address never sent) is
     dropped after `idle` without a customer message: the state comes back with the cart
@@ -794,12 +795,19 @@ def expire_stale_order(
     (the row's `updated_at`, written by every save — in production always set). With
     neither the cart is kept: nothing is dropped that cannot be dated. A recorded order
     (`_order`) is never touched. `CTX_ORDER_EXPIRED` is set so `step` tells the customer,
-    once, before answering (`ORDER_EXPIRED_NOTICE`)."""
+    once, before answering (`ORDER_EXPIRED_NOTICE`).
+
+    `paused` (m-25460500): the latest period in which no orders were taken (start, end). The
+    part of it after the last activity is not idle time, and nothing else is discounted: a
+    cart already stale when it began, or left through several of them, still expires."""
     if not _has_cart(state.context):
         return state
     touched = _when(state.context.get(CTX_ORDER_TOUCHED_AT)) or last_activity
     try:
-        fresh = touched is None or now - touched < idle
+        waited = timedelta(0)
+        if touched is not None and paused is not None:
+            waited = max(waited, paused[1] - max(paused[0], touched))
+        fresh = touched is None or now - touched - waited < idle
     except TypeError:  # a naive stored instant: not comparable, treat as stale
         fresh = False
     if fresh:

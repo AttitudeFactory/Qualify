@@ -4,10 +4,12 @@ handler, offline."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from packages.api.tests.test_whatsapp_cart_handler import _value as _cart_value
@@ -33,6 +35,7 @@ from qualify_api.whatsapp.closed_hours import (
     ClosedNoticeSettings,
     ClosedRules,
     MemoryClosedNoticeStore,
+    NoticeNeedsBusiness,
     NoticeNeedsHours,
     NoticeNeedsZone,
     NoticeNeverCloses,
@@ -43,7 +46,12 @@ from qualify_api.whatsapp.closed_hours import (
 from qualify_api.whatsapp.closed_texts import DEFAULT_NOTICE, DEFAULT_NOTICE_NO_ORDERS
 from qualify_api.whatsapp.flow_token import SECRET_ENV, sign_flow_token
 from qualify_api.whatsapp.handler import CTX_HANDOFF, PublishedMenu, whatsapp_messages_handler
-from qualify_api.whatsapp.menus.engine import CTX_ORDER, CatalogItem
+from qualify_api.whatsapp.menus.engine import (
+    CTX_ORDER,
+    CTX_ORDER_CONFIRMED,
+    ORDER_CONFIRM_ID,
+    CatalogItem,
+)
 from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
 from qualify_api.whatsapp.orders import CTX_ORDER_RECORD, CartProduct
 from qualify_api.whatsapp.repository import MemoryWhatsAppInboxRepository, StoredThreadState
@@ -79,6 +87,7 @@ class Chat:
     ) -> None:
         self.now = CLOSED_AT
         self.repo = repo or MemoryWhatsAppInboxRepository()
+        self.repo.clock = lambda: self.now
         rules = ClosedRules(ClosedNoticeSettings(enabled, message, takes_orders), clock)
         self.loads = 0
 
@@ -142,8 +151,11 @@ class Chat:
         source = _cart_value()["messages"][0]
         await self.deliver(self.message({"type": "order", "order": source["order"]}))
 
-    async def flow(self, *, token: str | None = None) -> None:
-        source = _value(token=token or _token(self.thread_id), response=LIVE)["messages"][0]
+    async def flow(
+        self, *, token: str | None = None, response: dict[str, Any] | None = None
+    ) -> None:
+        answer = LIVE if response is None else response
+        source = _value(token=token or _token(self.thread_id), response=answer)["messages"][0]
         await self.deliver(
             self.message({"type": "interactive", "interactive": source["interactive"]})
         )
@@ -407,17 +419,178 @@ async def test_no_orders_is_said_once_when_the_notice_already_says_it() -> None:
     assert own.said[0] == "Volvemos hoy a las 4 p. m." and own.said[-1].endswith(NO_ORDERS)
 
 
-async def test_an_open_cart_waits_for_the_opening_however_long() -> None:
-    chat = Chat(takes_orders=False)
-    chat.now = OPEN_AT
-    await chat.tap("prod:p1")
-    order = chat.context()[CTX_ORDER]
-    assert order
+LATE = OPEN_AT + timedelta(hours=5)  # 22:00 there, an hour before closing
+REOPENED = OPEN_AT + timedelta(days=1)
+IN_PROGRESS = (
+    "Ahora estamos cerrados. Abrimos hoy a las 4 p. m. Puedes terminar el pedido que ya "
+    "empezaste y te lo confirmamos cuando abramos."
+)
 
+
+async def _ordering(at: datetime, *, confirm: bool = False, **settings: Any) -> Chat:
+    """A chat with a cart (confirmed: waiting for its address), last written to at `at`."""
+    chat = Chat(**{"takes_orders": False, **settings})
+    chat.now = at
+    await chat.tap("prod:p1")
+    if confirm:
+        await chat.tap(ORDER_CONFIRM_ID)  # shows the summary
+        await chat.tap(ORDER_CONFIRM_ID)
+        assert chat.context()[CTX_ORDER_CONFIRMED]
+    chat.repo.outbox.clear()
+    return chat
+
+
+async def test_an_open_cart_waits_for_the_opening_however_long() -> None:
+    chat = await _ordering(LATE)
+    order = chat.context()[CTX_ORDER]
+    chat.now = REOPENED
+    await chat.say("menú")
+    assert chat.context()[CTX_ORDER] == order
+
+    chat = await _ordering(LATE)
     chat.now = CLOSED_AT + timedelta(days=1)
     await chat.say("menú")
-
     assert chat.context()[CTX_ORDER] == order
+    chat.now = REOPENED + timedelta(hours=1)
+    await chat.say("menú")
+    assert chat.context()[CTX_ORDER] == order
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+@pytest.mark.parametrize(
+    "now",
+    [CLOSED_AT + timedelta(days=5), REOPENED + timedelta(days=4), CLOSED_AT + timedelta(days=1)],
+    ids=["closed", "open", "stale-when-it-closed"],
+)
+async def test_an_order_left_long_ago_expires(confirm: bool, now: datetime) -> None:
+    chat = await _ordering(OPEN_AT, confirm=confirm)
+    chat.now = now
+    await chat.say("Buenas, a que hora abren hoy")
+
+    context = chat.context()
+    assert CTX_ORDER not in context and CTX_ORDER_RECORD not in context
+    assert not context.get("collected")
+    assert IN_PROGRESS not in chat.said
+
+
+@pytest.mark.parametrize("settings", [{"takes_orders": True}, {"enabled": False}])
+@pytest.mark.parametrize("now", [CLOSED_AT + timedelta(days=1), REOPENED])
+async def test_with_orders_on_the_cart_expires_as_always(
+    settings: dict[str, bool], now: datetime
+) -> None:
+    chat = await _ordering(LATE, **settings)
+    chat.now = now
+    await chat.say("menú")
+    assert CTX_ORDER not in chat.context()
+
+
+async def test_a_confirmed_order_is_told_it_can_finish() -> None:
+    chat = await _ordering(LATE, confirm=True, message="Volvemos {apertura}")
+    chat.now = LATE + timedelta(hours=3)
+    await chat.say("Calle 5, casa 10")
+
+    assert chat.said[0] == IN_PROGRESS and len(chat.notices) == 1
+    assert not any("no estamos tomando pedidos" in text for text in chat.said)
+    assert "¿Cómo quieres pagar?" in chat.said[-1]
+
+    await chat.say("menú")
+    assert len(chat.notices) == 1
+
+
+async def test_an_order_not_confirmed_gets_the_owners_notice() -> None:
+    chat = await _ordering(LATE, message="Volvemos {apertura}")
+    chat.now = LATE + timedelta(hours=3)
+    await chat.say()
+    assert chat.said[0] == "Volvemos hoy a las 4 p. m."
+
+
+async def test_a_paused_chat_is_not_told_it_can_finish() -> None:
+    chat = await _ordering(LATE, confirm=True)
+    state = chat.repo.get_thread_state(chat.thread_id)
+    assert state is not None
+    chat.repo.save_thread_state(
+        tenant_id=TENANT, thread_id=chat.thread_id, state=replace(state, paused_at=LATE)
+    )
+    chat.now = LATE + timedelta(hours=3)
+    await chat.say()
+    assert chat.said == ["¡Hola! " + NO_ORDERS]
+
+
+async def test_paying_a_form_order_sent_before_closing_is_not_refused() -> None:
+    chat = Chat(takes_orders=False)
+    chat.now = LATE
+    await chat.say()
+    chat.repo.outbox.clear()
+    await chat.flow()
+    question = chat.repo.outbox[0]["payload"]["interactive"]["action"]
+    rows = question.get("buttons") or question["sections"][0]["rows"]
+    option = rows[0].get("reply", rows[0])["id"]
+    chat.repo.outbox.clear()
+
+    chat.now = LATE + timedelta(hours=3)
+    await chat.tap(option)
+    assert chat.said[0] == IN_PROGRESS and len(chat.said) == 2
+
+
+async def test_an_unreadable_order_is_not_called_received() -> None:
+    cart = Chat(takes_orders=False)
+    await cart.deliver(
+        cart.message({"type": "order", "order": {"catalog_id": "1", "product_items": []}})
+    )
+    form = Chat(takes_orders=False)
+    form.now = LATE
+    await form.say()
+    form.repo.outbox.clear()
+    form.now = LATE + timedelta(hours=3)
+    await form.flow(response={"cantidad": "0"})
+
+    for chat in (cart, form):
+        assert CTX_ORDER_RECORD not in chat.context()
+        assert chat.said[1] == (
+            "Ahora estamos cerrados. Abrimos hoy a las 4 p. m. "
+            "Una persona del equipo te responde cuando abramos."
+        )
+        state = chat.repo.get_thread_state(chat.thread_id)
+        assert state is not None and state.paused_at is not None
+
+
+async def test_the_hours_are_not_read_for_a_replay_or_an_opt_out() -> None:
+    chat = Chat()
+    message = chat.message(_text("hola"))
+    await chat.deliver(message)
+    await chat.deliver(message)
+    assert chat.loads == 1
+
+
+@pytest.mark.parametrize(
+    ("closes", "wrote", "moved_to", "again"),
+    [
+        (time(22), time(23, 30), time(23), time(23, 35)),
+        (time(23), time(23, 30), time(22), time(23, 35)),
+    ],
+    ids=["later", "earlier"],
+)
+async def test_moving_the_closing_time_sends_no_second_notice(
+    closes: time, wrote: time, moved_to: time, again: time
+) -> None:
+    def clock(at: time) -> BusinessClock:
+        week = tuple(Shift(day, time(16), at) for day in range(1, 8))
+        return BusinessClock(week, "America/Caracas", "VE")
+
+    def there(at: time) -> datetime:
+        return datetime(2026, 11, 13, at.hour, at.minute, tzinfo=ZoneInfo("America/Caracas"))
+
+    chat = Chat(clock=clock(closes))
+    chat.now = there(wrote)
+    await chat.say()
+    moved = Chat(clock=clock(moved_to), repo=chat.repo)
+    moved.now = there(again)
+    await moved.say()
+    assert len(chat.notices) == 1
+
+    moved.now += timedelta(days=1)
+    await moved.say()
+    assert len(chat.notices) == 2
 
 
 # --- Settings ------------------------------------------------------------------------------
@@ -493,6 +666,16 @@ def test_turning_it_on_needs_hours_that_close(clock: BusinessClock, error: type[
     service, _ = _service(clock)
     with pytest.raises(error):
         _save(service)
+    assert _save(service, enabled=False).enabled is False
+
+
+def test_a_number_without_a_business_is_not_told_to_save_its_hours() -> None:
+    service, store = _service()
+    store.add_number(tenant_id=TENANT, connection_id=CONN, has_business=False)
+    with pytest.raises(NoticeNeedsBusiness):
+        _save(service)
+    with pytest.raises(NoticeNeedsBusiness):
+        _preview(service, None)
     assert _save(service, enabled=False).enabled is False
 
 

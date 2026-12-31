@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from qualify_api.open_hours import (
     Shift,
+    last_closed_period,
     last_closing,
     next_closing,
     next_opening,
@@ -63,6 +64,13 @@ class ClosedNoticeError(ValueError):
 
 class NoticeNumberNotFound(ClosedNoticeError):
     message = "No encontramos este número de WhatsApp. Revisa tus cuentas conectadas."
+
+
+class NoticeNeedsBusiness(ClosedNoticeError):
+    message = (
+        "Este número no está unido a tu negocio, así que no sabemos tu horario. Escríbenos y "
+        "lo arreglamos."
+    )
 
 
 class NoticeNeedsHours(ClosedNoticeError):
@@ -134,6 +142,8 @@ class BusinessClock:
 class StoredClosedNotice:
     settings: ClosedNoticeSettings
     clock: BusinessClock
+    #: The number belongs to a business (`brand_id`); without one there are no hours to read.
+    has_business: bool = True
 
 
 def default_notice(*, takes_orders: bool) -> str:
@@ -199,7 +209,7 @@ class ClosedHoursService:
             updated_by=user_id,
         )
         if enabled:
-            _closed_moment(stored.clock, self._clock())
+            _closed_moment(stored, self._clock())
         if not self._store.save(
             tenant_id=tenant_id, connection_id=connection_id, settings=settings
         ):
@@ -216,14 +226,18 @@ class ClosedHoursService:
     ) -> str:
         """The exact text a customer would get for these (maybe unsaved) choices: right now
         when the business is closed, or just after it next closes."""
-        clock = self._stored(tenant_id, connection_id).clock
+        stored = self._stored(tenant_id, connection_id)
+        clock = stored.clock
         settings = ClosedNoticeSettings(message=clean_notice(message), takes_orders=takes_orders)
-        local_now, opening = _closed_moment(clock, self._clock())
+        local_now, opening = _closed_moment(stored, self._clock())
         return fill_opening(settings.template, clock.opening_text(opening, local_now))
 
 
-def _closed_moment(clock: BusinessClock, now: datetime) -> tuple[datetime, datetime]:
+def _closed_moment(stored: StoredClosedNotice, now: datetime) -> tuple[datetime, datetime]:
     """(a moment it is closed: now or its next closing, the opening after it), local."""
+    if not stored.has_business:
+        raise NoticeNeedsBusiness()
+    clock = stored.clock
     if not clock.shifts:
         raise NoticeNeedsHours()
     zone = clock.zone
@@ -283,6 +297,16 @@ class ClosedRules:
             says_no_orders=not self.settings.takes_orders and self.settings.message is None,
         )
 
+    def orders_paused(self, now: datetime) -> tuple[datetime, datetime] | None:
+        """The latest closed period (UTC; the current one ends `now`) when the owner takes no
+        orders while closed: a cart could not move then, so it does not count as idle time.
+        None with orders on, off, or without hours or zone."""
+        zone = self.clock.zone
+        if not self.settings.enabled or self.settings.takes_orders or zone is None:
+            return None
+        period = last_closed_period(self.clock.shifts, now.astimezone(zone))
+        return None if period is None else (period[0].astimezone(UTC), period[1].astimezone(UTC))
+
 
 #: `whatsapp_phone_numbers.id` → its rules, or None when the notice is off.
 ClosedRulesLoader = Callable[[UUID], ClosedRules | None]
@@ -336,10 +360,15 @@ class MemoryClosedNoticeStore:
         self.rows: dict[tuple[UUID, UUID], StoredClosedNotice] = {}
 
     def add_number(
-        self, *, tenant_id: UUID, connection_id: UUID, clock: BusinessClock | None = None
+        self,
+        *,
+        tenant_id: UUID,
+        connection_id: UUID,
+        clock: BusinessClock | None = None,
+        has_business: bool = True,
     ) -> None:
         self.rows[(tenant_id, connection_id)] = StoredClosedNotice(
-            ClosedNoticeSettings(), clock or BusinessClock()
+            ClosedNoticeSettings(), clock or BusinessClock(), has_business
         )
 
     def get(self, *, tenant_id: UUID, connection_id: UUID) -> StoredClosedNotice | None:
@@ -380,8 +409,13 @@ class PostgresClosedNoticeStore:
             ).first()
             if row is None:
                 return None
-            shifts = read_shifts(session, tenant_id=tenant_id, brand_id=row.brand_id)
+            shifts = (
+                read_shifts(session, tenant_id=tenant_id, brand_id=row.brand_id)
+                if row.brand_id is not None
+                else ()
+            )
         return StoredClosedNotice(
+            has_business=row.brand_id is not None,
             settings=ClosedNoticeSettings(
                 enabled=row.closed_notice_enabled,
                 message=row.closed_notice_text,
@@ -428,6 +462,7 @@ __all__ = [
     "ClosedRulesLoader",
     "Closure",
     "MemoryClosedNoticeStore",
+    "NoticeNeedsBusiness",
     "NoticeNeedsHours",
     "NoticeNeedsZone",
     "NoticeNeverCloses",

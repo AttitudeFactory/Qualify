@@ -57,7 +57,7 @@ import json
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
@@ -451,7 +451,8 @@ _ENQUEUE_OUTBOX = text(
     """
 )
 
-# m-25460500: `>=` and not `=`, so hours edited mid-period do not send a second notice. A
+# m-25460500: hours edited mid-period do not send a second notice: a closing moved earlier is
+# caught by `closed_since >=`, one moved later by the notice's own `created_at`. A
 # person's message is an outbound one no automatic row sent (typed in Qualify, or on the
 # phone), or a reply still queued. Concurrency: the handler holds the conversation's lock,
 # and `uq_wa_outbox_closed_notice` is behind it.
@@ -463,7 +464,9 @@ _ENQUEUE_CLOSED_NOTICE = text(
            CAST(:payload AS jsonb), :closed_since
      WHERE NOT EXISTS (
                SELECT 1 FROM whatsapp_outbox AS notice
-                WHERE notice.thread_id = :thread_id AND notice.closed_since >= :closed_since)
+                WHERE notice.thread_id = :thread_id AND notice.closed_since IS NOT NULL
+                  AND (notice.closed_since >= :closed_since
+                       OR notice.created_at >= :closed_since))
        AND NOT EXISTS (
                SELECT 1 FROM messages AS m
                 WHERE m.thread_id = :thread_id AND m.direction = 'outbound'
@@ -888,6 +891,8 @@ class MemoryWhatsAppInboxRepository:
         self.first_checks: list[UUID] = []  # m-25362558: threads `is_first_inbound` judged
         #: m-25379649: unspent `(tenant_id, phone_number_row_id, code)` → its Flow.
         self.flow_tests: dict[tuple[UUID, UUID, str], FlowTestRef] = {}
+        #: m-25460500: the closed notice's `created_at` (Postgres: `now()`).
+        self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)
 
     @contextmanager
     def transaction(self) -> Iterator[MemoryWhatsAppInboxRepository]:
@@ -1157,7 +1162,11 @@ class MemoryWhatsAppInboxRepository:
             for r in rows
             if r["kind"] in ("automation", "campaign_send") and r.get("wamid")
         }
-        noticed = any(r.get("closed_since") and r["closed_since"] >= closed_since for r in rows)
+        noticed = any(
+            r.get("closed_since")
+            and (r["closed_since"] >= closed_since or r["created_at"] >= closed_since)
+            for r in rows
+        )
         # Only a message a test dated counts: `seed_outbound_message` leaves None.
         written = any(
             m["thread_id"] == thread_id
@@ -1183,7 +1192,7 @@ class MemoryWhatsAppInboxRepository:
             kind="automation",
             payload=payload,
         )
-        self.outbox[-1]["closed_since"] = closed_since
+        self.outbox[-1].update(closed_since=closed_since, created_at=self.clock())
         return True
 
     def mark_payment_review(
