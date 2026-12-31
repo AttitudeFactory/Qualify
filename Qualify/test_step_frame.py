@@ -518,7 +518,7 @@ def test_an_empty_reason_takes_no_room_and_stays_mounted() -> None:
     # Every rule that makes room for a reason asks for one with text.
     css = re.sub(r"/\*.*?\*/", "", _CSS, flags=re.S)
     selectors = re.findall(r":has\([^{},]*\.q-step-reason(?::not\(:empty\))?\)", css)
-    assert len(selectors) == 7  # the step foot's and the decision foot's (m-25418622)
+    assert len(selectors) == 10  # step foot (3 of them for `secondary`) and decision foot
     assert all(".q-step-reason:not(:empty)" in selector for selector in selectors)
 
 
@@ -533,6 +533,16 @@ _NO_REASON: set[tuple[str, str]] = {
     ("whatsapp_form_ui.py", "vm.PUBLISH_BUTTON"),
     # the unticked confirmation and the failed checks sit in the body, above the button
     ("promotion_page.py", "S.charge_button"),
+    # busy (sending, loading the payment), or what is missing is told in the body (the
+    # caption's error, the video too large, the empty menu or directions)
+    (
+        "conversations_pick_ui.py",
+        "rx.cond((P.pick_send_error != '') & ~P.pick_sending, RETRY_LABEL, P.pick_send_label)",
+    ),
+    (
+        "whatsapp_tab_chats.py",
+        "rx.cond(S.pick_send_failed & ~S.pick_sending, RETRY_LABEL, S.pick_send_label)",
+    ),
 }
 
 

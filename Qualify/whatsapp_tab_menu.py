@@ -64,6 +64,7 @@ from .ui import (
     chat_bubble,
     choice_card,
     choice_card_check,
+    confirm_dialog,
     dropzone,
     empty_state,
     mono,
@@ -74,10 +75,16 @@ from .ui import (
     sort_handle,
     tag,
     tone_badge,
+    unsaved_dialog,
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
-from .ui.steps import step_foot, step_frame, step_head
+from .ui.steps import (
+    step_back_button,
+    step_foot,
+    step_frame,
+    step_head,
+)
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_ui import form_editor
 from .whatsapp_form_vm import KEEP_MINE, USE_THEIRS
@@ -603,7 +610,7 @@ def _card_button(
 
 def _confirm(
     trigger: rx.Component,
-    title: rx.Var[str],
+    title: rx.Var[str] | str,
     text: rx.Var[str] | str,
     yes: str,
     on_yes: rx.EventHandler,
@@ -613,38 +620,15 @@ def _confirm(
     """A card's confirmation: Radix moves focus into it (to «Cancelar», the safe
     choice), keeps it there, and gives it back to the button that opened it. `tone`
     "error" is the destructive verb (design system §6.2)."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.trigger(trigger),
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(title),
-            rx.alert_dialog.description(text, size="2"),
-            *extra,
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        CANCEL_BUTTON,
-                        variant="soft",
-                        size="3",
-                        min_height=TARGET_MIN,
-                        **T.tone_scheme("neutral"),
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        yes,
-                        on_click=on_yes,
-                        size="3",
-                        min_height=TARGET_MIN,
-                        **(T.tone_scheme(tone) if tone else {}),
-                    ),
-                ),
-                spacing="3",
-                margin_top="1rem",
-                justify="end",
-                wrap="wrap",
-            ),
-            max_width="28rem",
-        ),
+    return confirm_dialog(
+        title,
+        text,
+        *extra,
+        confirm=yes,
+        on_confirm=on_yes,
+        cancel=CANCEL_BUTTON,
+        tone=tone or "accent",
+        trigger=trigger,
     )
 
 
@@ -851,35 +835,12 @@ def _answering_switch() -> rx.Component:
 
 
 def _pause_dialog() -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(S.picker.pause_title),
-            rx.alert_dialog.description(PAUSE_CONFIRM, size="2"),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        CANCEL_BUTTON,
-                        variant="soft",
-                        size="3",
-                        min_height=TARGET_MIN,
-                        **T.tone_scheme("neutral"),
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        PAUSE_YES,
-                        on_click=S.confirm_pause,
-                        size="3",
-                        min_height=TARGET_MIN,
-                    ),
-                ),
-                spacing="3",
-                margin_top="1rem",
-                justify="end",
-                wrap="wrap",
-            ),
-            max_width="28rem",
-        ),
+    return confirm_dialog(
+        S.picker.pause_title,
+        PAUSE_CONFIRM,
+        confirm=PAUSE_YES,
+        on_confirm=S.confirm_pause,
+        cancel=CANCEL_BUTTON,
         open=S.pause_confirm_open,
         on_open_change=S.set_pause_confirm_open,
     )
@@ -889,46 +850,20 @@ def _delete_dialog() -> rx.Component:
     """«¿Eliminar este menú?» — opened from «⋯» (a menu item cannot hold the dialog's
     trigger: it unmounts when the menu closes)."""
     p = S.picker
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(DELETE_TITLE),
-            rx.alert_dialog.description(
-                rx.text("Se borra ", rx.text.strong(p.name), p.delete_tail, size="2"),
-                size="2",
-            ),
-            rx.text(p.delete_case, size="2", color=T.TEXT_MUTED, margin_top="0.5rem"),
-            rx.cond(
-                S.dirty,
-                rx.text(DELETE_UNSAVED, size="2", color=T.TEXT_MUTED, margin_top="0.5rem"),
-                rx.fragment(),
-            ),
-            rx.text(DELETE_UNDO, size="2", weight="medium", margin_top="0.5rem"),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        CANCEL_BUTTON,
-                        variant="soft",
-                        size="3",
-                        min_height=TARGET_MIN,
-                        **T.tone_scheme("neutral"),
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        DELETE_YES,
-                        on_click=S.delete_card(p.menu_id),
-                        size="3",
-                        min_height=TARGET_MIN,
-                        **T.tone_scheme("error"),
-                    ),
-                ),
-                spacing="3",
-                margin_top="1rem",
-                justify="end",
-                wrap="wrap",
-            ),
-            max_width="28rem",
+    return confirm_dialog(
+        DELETE_TITLE,
+        rx.el.span("Se borra ", rx.text.strong(p.name), p.delete_tail),
+        rx.text(p.delete_case, size="2", color=T.TEXT_MUTED),
+        rx.cond(
+            S.dirty,
+            rx.text(DELETE_UNSAVED, size="2", color=T.TEXT_MUTED),
+            rx.fragment(),
         ),
+        rx.text(DELETE_UNDO, size="2", weight="medium"),
+        confirm=DELETE_YES,
+        on_confirm=S.delete_card(p.menu_id),
+        cancel=CANCEL_BUTTON,
+        tone="error",
         open=S.delete_confirm_open,
         on_open_change=S.set_delete_confirm_open,
     )
@@ -990,60 +925,18 @@ def _more_menu() -> rx.Component:
     )
 
 
-_DIALOG_BUTTON_WIDTH = rx.breakpoints(initial="100%", md="auto")
-
-
 def _switch_dialog() -> rx.Component:
     """«¿Cambiar de menú?» / «¿Abrir otra versión?» — only with unsaved changes."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(S.switch_title),
-            rx.alert_dialog.description(S.switch_text, size="2"),
-            # Phone: stacked full width, save first and «Cancelar» last. From md up the
-            # same order reversed into one row, «Cancelar» on the left. DOM order is the
-            # phone's, so focus follows what the eye reads first there.
-            rx.flex(
-                rx.alert_dialog.action(
-                    rx.button(
-                        S.switch_yes,
-                        on_click=S.save_and_switch,
-                        size="3",
-                        min_height=TARGET_MIN,
-                        width=_DIALOG_BUTTON_WIDTH,
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        S.switch_discard,
-                        on_click=S.discard_and_switch,
-                        variant="soft",
-                        size="3",
-                        min_height=TARGET_MIN,
-                        width=_DIALOG_BUTTON_WIDTH,
-                        **T.tone_scheme("neutral"),
-                    ),
-                ),
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        CANCEL_BUTTON,
-                        variant="soft",
-                        size="3",
-                        min_height=TARGET_MIN,
-                        width=_DIALOG_BUTTON_WIDTH,
-                        **T.tone_scheme("neutral"),
-                    ),
-                ),
-                direction=rx.breakpoints(initial="column", md="row-reverse"),
-                spacing="3",
-                margin_top="1rem",
-                # row-reverse: «start» packs the row to the right edge.
-                justify="start",
-                wrap="wrap",
-            ),
-            max_width="28rem",
-        ),
+    return unsaved_dialog(
+        S.switch_title,
+        S.switch_text,
+        stay=CANCEL_BUTTON,
+        discard=S.switch_discard,
+        save=S.switch_yes,
         open=S.switch_open,
         on_open_change=S.set_switch_open,
+        on_discard=S.discard_and_switch,
+        on_save=S.save_and_switch,
     )
 
 
@@ -1185,49 +1078,20 @@ def _publish_dialog() -> rx.Component:
     """The confirmation of «Publicar en mi WhatsApp»: saves the changes (if any) and
     publishes what the editor shows. Mounted once (`_editor`) and opened from every
     place that offers the button: «Más opciones», step 4's footer, and the card."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(PUBLISH_BUTTON),
-            rx.alert_dialog.description(PUBLISH_CONFIRM, size="2"),
-            rx.vstack(
-                rx.vstack(
-                    rx.foreach(
-                        S.publish_confirm_lines,
-                        lambda line: rx.text(line, size="2", color=T.TEXT_MUTED),
-                    ),
-                    spacing="1",
-                    align_items="start",
-                ),
-                rx.cond(S.has_loose_form, callout(LOOSE_FORM, "warn", live=False), rx.fragment()),
-                spacing="3",
-                align_items="start",
-                margin_top="0.5rem",
+    return confirm_dialog(
+        PUBLISH_BUTTON,
+        PUBLISH_CONFIRM,
+        rx.vstack(
+            rx.foreach(
+                S.publish_confirm_lines,
+                lambda line: rx.text(line, size="2", color=T.TEXT_MUTED),
             ),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        "Cancelar",
-                        variant="soft",
-                        size="3",
-                        **T.tone_scheme("neutral"),
-                        min_height=TARGET_MIN,
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        PUBLISH_CONFIRM_BUTTON,
-                        on_click=S.publish_current,
-                        size="3",
-                        min_height=TARGET_MIN,
-                    ),
-                ),
-                spacing="3",
-                margin_top="1rem",
-                justify="end",
-                wrap="wrap",
-            ),
-            max_width="28rem",
+            spacing="1",
+            align_items="start",
         ),
+        rx.cond(S.has_loose_form, callout(LOOSE_FORM, "warn", live=False), rx.fragment()),
+        confirm=PUBLISH_CONFIRM_BUTTON,
+        on_confirm=S.publish_current,
         open=S.publish_confirm_open,
         on_open_change=S.set_publish_confirm_open,
     )
@@ -3072,14 +2936,10 @@ def _answer_panel() -> rx.Component:
     return rx.dialog.root(
         rx.dialog.content(
             rx.vstack(
-                rx.button(
-                    rx.icon("chevron-left", size=T.ICON_SM),
-                    "Volver a tus respuestas",
+                back_link(
+                    "Tus respuestas",
                     on_click=S.close_answer_panel,
-                    variant="ghost",
-                    size="2",
-                    min_height=TARGET_MIN,
-                    **T.tone_scheme("neutral"),
+                    aria_label="Volver a tus respuestas",
                 ),
                 rx.dialog.title(rx.cond(a.label != "", a.label, "Tu respuesta"), margin="0"),
                 rx.cond(a.review_note != "", callout(a.review_note, "warn"), rx.fragment()),
@@ -3306,35 +3166,11 @@ def _add_answer_suggestions_only() -> rx.Component:
 
 def _strip_dialog() -> rx.Component:
     """«Quitar las que faltan y publicar» names what goes; nothing is removed before «Sí»."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title("Quitar las que faltan y publicar"),
-            rx.alert_dialog.description(S.publish_gaps.strip_text, size="2"),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        "Cancelar",
-                        variant="soft",
-                        size="3",
-                        **T.tone_scheme("neutral"),
-                        min_height=TARGET_MIN,
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        "Sí, publicar sin ellas",
-                        on_click=S.confirm_strip_and_publish,
-                        size="3",
-                        min_height=TARGET_MIN,
-                    ),
-                ),
-                spacing="3",
-                margin_top="1rem",
-                justify="end",
-                wrap="wrap",
-            ),
-            max_width="28rem",
-        ),
+    return confirm_dialog(
+        "Quitar las que faltan y publicar",
+        S.publish_gaps.strip_text,
+        confirm="Sí, publicar sin ellas",
+        on_confirm=S.confirm_strip_and_publish,
         open=S.strip_confirm_open,
         on_open_change=S.set_strip_confirm_open,
     )
@@ -3632,7 +3468,6 @@ def _guided_products() -> rx.Component:
                     size="2",
                 ),
                 rx.button(
-                    rx.icon("arrow-left", size=T.ICON_SM),
                     "Ir a tus respuestas",
                     on_click=S.guided_go(2),
                     variant="soft",
@@ -3829,15 +3664,7 @@ def _import_heading(text: str | rx.Var, *below: rx.Component, heading_id: str = 
 
 
 def _import_back() -> rx.Component:
-    return rx.button(
-        rx.icon("chevron-left", size=T.ICON_SM),
-        "Atrás",
-        on_click=S.import_back,
-        variant="ghost",
-        size="2",
-        min_height=TARGET_MIN,
-        **T.tone_scheme("neutral"),
-    )
+    return step_back_button(S.import_back)
 
 
 def _import_source_card(source: str, icon: str, title: str, help_text: str) -> rx.Component:

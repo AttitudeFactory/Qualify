@@ -157,7 +157,6 @@ UNAVAILABLE_TITLE = "Aún no pudimos preparar tus ideas"
 #: The screen could not read what is stored (Postgres down); its button reads again at
 #: once (UX review: no «en unos minutos»).
 LOAD_ERROR = "No pudimos abrir tus ideas ahora. Inténtalo de nuevo."
-RETRY = "Intentar de nuevo"
 
 #: A card whose video is not kept (its download failed, or the copy was purged after 30
 #: days) shows this instead of «Hacer uno parecido» (UX re-check: it can still be
@@ -687,7 +686,6 @@ __all__ = [
     "PREPARING_BODY",
     "PREPARING_LIMIT",
     "PREPARING_TITLE",
-    "RETRY",
     "RETRY_MONDAY",
     "RETRY_SOON",
     "SCREEN_CHECK_FAILED",

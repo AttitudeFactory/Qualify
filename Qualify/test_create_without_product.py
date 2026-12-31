@@ -333,7 +333,7 @@ def test_with_parts_planned_a_product_change_asks_first() -> None:
     before = state.selected_product_id
     state.pick_catalog_product("other")
     assert state.product_confirm == "other" and state.selected_product_id == before
-    state.set_product_confirm_open(False)  # «Dejar como está»
+    state.set_product_confirm_open(False)  # «Cancelar»
     assert state.product_confirm == "" and state.selected_product_id == before
     state.pick_catalog_product("other")
     state.confirm_product_change()  # «Cambiar producto»
@@ -348,7 +348,7 @@ def test_with_parts_planned_a_product_change_asks_first() -> None:
         "¿Quitar el producto?",
         "Las partes de tu video se borran y las vuelves a pedir sin producto.",
         "Quitar producto",
-        "Dejar como está",
+        "Cancelar",
     ):
         assert _has(dialog, text), text
 

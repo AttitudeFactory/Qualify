@@ -51,7 +51,6 @@ EMPTY_TEXT = "Cuando apruebes una, aparece aquí lista para elegir día y hora."
 EMPTY_ACTION = "Ver lo que espera tu aprobación"
 FILTER_EMPTY_TITLE = "Nada de ese tipo todavía"
 FILTER_EMPTY_ACTION = "Quitar filtros"
-RETRY = "Reintentar"
 
 _KIND_ID = "approved-posts-kind"
 
@@ -125,7 +124,7 @@ def _approved_card(post) -> rx.Component:
 def _posts() -> rx.Component:
     return list_panel(
         VIEW_POSTS,
-        load_error(RETRY),
+        load_error(),
         rx.cond(
             GalleryState.approved_count > 0,
             _kind_filter(),

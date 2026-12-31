@@ -633,7 +633,7 @@ class ClipMadeEditorState(rx.State):
 
     @rx.event
     def set_leave_open(self, value: bool) -> None:
-        """The question's own close (Esc) is «Volver»."""
+        """The question's own close (Esc) is «Seguir editando»."""
         self.leave_open = bool(value)
 
     @rx.event

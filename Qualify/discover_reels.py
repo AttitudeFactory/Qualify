@@ -110,6 +110,7 @@ from .ui import (
     drawer,
     empty_state,
     loading_spinner,
+    retry_callout,
     signal_pill,
     skeleton_card,
     tone_badge,
@@ -2382,18 +2383,7 @@ def _empty_lists() -> rx.Component:
         ),
         (
             EMPTY_FILTERS,
-            rx.center(
-                rx.vstack(
-                    rx.icon("search-x", size=T.ICON_LG, color=T.TEXT_FAINT, aria_hidden="true"),
-                    rx.text(reels_filters_vm.EMPTY_FILTERED, size="3", text_align="center"),
-                    reset,
-                    spacing="3",
-                    align="center",
-                ),
-                padding=T.PAD_EMPTY,
-                width="100%",
-                class_name="q-empty",
-            ),
+            empty_state("search-x", reels_filters_vm.EMPTY_FILTERED, None, reset),
         ),
         (EMPTY_NO_IDEAS, _no_ideas_left()),
         rx.fragment(),
@@ -2786,18 +2776,7 @@ def _loading() -> rx.Component:
 def _load_failed() -> rx.Component:
     """The stored ideas could not be read: the error replaces the list, with the button
     that reads them again (a database read — it never searches nor pays)."""
-    return rx.vstack(
-        callout(DiscoverReelsState.load_error, "error"),
-        rx.button(
-            rx.icon("refresh-cw", size=14),
-            reels_ideas_vm.RETRY,
-            variant="soft",
-            on_click=DiscoverReelsState.load,
-        ),
-        spacing="3",
-        width="100%",
-        align_items="start",
-    )
+    return retry_callout(DiscoverReelsState.load_error, DiscoverReelsState.load)
 
 
 def _body() -> rx.Component:

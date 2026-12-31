@@ -108,7 +108,10 @@ from .ui import (
     callout,
     card,
     chat_bubble,
+    choice_chip,
     empty_state,
+    filter_row,
+    fold,
     loading_spinner,
     media_thumb,
     page_body,
@@ -360,18 +363,12 @@ def _review_choice_section() -> rx.Component:
 
 def _more_options() -> rx.Component:
     """m-24842989 (qualify-ux §6, N6): the advanced settings behind «Más opciones» —
-    same folded `rx.accordion` the Clarity screen uses for its configuration. Closed by
-    default: the switches only appear when the owner opens it."""
-    return rx.accordion.root(
-        rx.accordion.item(
-            header="Más opciones: qué publicaciones revisar",
-            content=_review_choice_section(),
-            value="more",
-        ),
-        collapsible=True,
-        type="single",
-        variant="ghost",
-        width="100%",
+    same fold the Clarity screen uses for its configuration. Closed by default: the
+    switches only appear when the owner opens it."""
+    return fold(
+        "Más opciones: qué publicaciones revisar",
+        _review_choice_section(),
+        value="more",
         class_name="q-inbox-more",
     )
 
@@ -962,25 +959,17 @@ _SENTIMENT_FILTER_OPTIONS = [
 ]
 
 
-def _sentiment_filter_item(value: str, label: str) -> rx.Component:
-    return rx.select.item(label, value=value)
-
-
-def _sentiment_filter_select() -> rx.Component:
-    return rx.select.root(
-        rx.select.trigger(
-            width="100%",
-            max_width="220px",
-            class_name="q-inbox-tap",
-            aria_label="Filtrar por tono",
-        ),
-        rx.select.content(
-            *[_sentiment_filter_item(value, label) for value, label in _SENTIMENT_FILTER_OPTIONS],
-            class_name="q-tap-phone",
-        ),
-        value=InboxState.sentiment_filter,
-        on_change=InboxState.set_sentiment_filter,
-        size="2",
+def _sentiment_filter_chips() -> rx.Component:
+    return filter_row(
+        *[
+            choice_chip(
+                label,
+                selected=InboxState.sentiment_filter == value,
+                on_click=InboxState.set_sentiment_filter(value),
+            )
+            for value, label in _SENTIMENT_FILTER_OPTIONS
+        ],
+        label="Filtrar por tono",
     )
 
 
@@ -992,20 +981,17 @@ _INTENT_FILTER_OPTIONS = [
 ]
 
 
-def _intent_filter_select() -> rx.Component:
-    return rx.select.root(
-        rx.select.trigger(
-            width="100%",
-            max_width="240px",
-            class_name="q-inbox-tap",
-            aria_label="Filtrar por interés en comprar",
-        ),
-        rx.select.content(
-            *[_sentiment_filter_item(value, label) for value, label in _INTENT_FILTER_OPTIONS]
-        ),
-        value=InboxState.intent_filter,
-        on_change=InboxState.set_intent_filter,
-        size="2",
+def _intent_filter_chips() -> rx.Component:
+    return filter_row(
+        *[
+            choice_chip(
+                label,
+                selected=InboxState.intent_filter == value,
+                on_click=InboxState.set_intent_filter(value),
+            )
+            for value, label in _INTENT_FILTER_OPTIONS
+        ],
+        label="Filtrar por interés en comprar",
     )
 
 
@@ -1101,8 +1087,8 @@ def _reel_detail_view() -> rx.Component:
     return rx.vstack(
         _reel_detail_header(),
         rx.hstack(
-            _sentiment_filter_select(),
-            _intent_filter_select(),
+            _sentiment_filter_chips(),
+            _intent_filter_chips(),
             _comment_search_input(),
             spacing="3",
             align="center",
@@ -1410,15 +1396,10 @@ def _draft_sources(draft: DraftVM) -> rx.Component:
         ),
         rx.cond(
             draft.sources_rest.length() > 0,
-            rx.accordion.root(
-                rx.accordion.item(
-                    header=rx.text(draft.sources_more_label, size="1"),
-                    content=rx.vstack(rx.foreach(draft.sources_rest, _source_row), spacing="0"),
-                    value="more",
-                ),
-                collapsible=True,
-                variant="ghost",
-                width="100%",
+            fold(
+                rx.text(draft.sources_more_label, size="1"),
+                rx.vstack(rx.foreach(draft.sources_rest, _source_row), spacing="0"),
+                value="more",
             ),
             rx.fragment(),
         ),

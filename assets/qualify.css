@@ -1086,6 +1086,26 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
       "back . later primary";
   }
 }
+/* `step_foot(above=…)`: as wide as the foot, on a row of its own before the grid's named
+   rows, whichever template is on. */
+.q-step-above { grid-column: 1 / -1; grid-row: auto / 1; min-width: 0; margin-bottom: var(--space-2); }
+/* `step_foot(secondary=…)`: one more column, before the main button. Stacked (below), a row
+   of its own under «Atrás» and the main button. */
+/* nothing to say over the buttons: no empty row, no margin */
+.q-step-above:empty,
+.q-step-above:has(> .rt-Flex:only-child:empty) { display: none; }
+.q-step-secondary { grid-area: secondary; min-height: 44px; }
+@media (min-width: 641px) {
+  .q-step-foot:has(> .q-step-secondary) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "back reason later secondary primary";
+  }
+  .q-step-foot:has(> .q-step-secondary):has(> .q-step-reason:not(:empty)) {
+    grid-template-areas:
+      "reason reason reason reason reason"
+      "back . later secondary primary";
+  }
+}
 /* 44 px in all: Radix pads a ghost button outside its height. */
 .q-step-later { grid-area: later; box-sizing: border-box; min-height: 44px; }
 /* What a step leaves for the end on a very low phone (360 × 640), where the rest would not
@@ -1177,7 +1197,21 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-step-reason:not(:empty) { margin-bottom: 4px; }
   .q-step-primary { min-width: 0; width: 100%; }
   .q-step-later { justify-self: center; }
-  .q-step-foot--even:not(:has(> .q-step-back)) { column-gap: 0; }
+  /* without «Atrás» the empty first column takes no gap: the primary lines up with a
+     secondary under it */
+  .q-step-foot:where(:not(.q-decision-foot)):not(:has(> .q-step-back)) { column-gap: 0; }
+  /* two buttons stacked stay apart, so a thumb never takes the wrong one */
+  .q-step-foot:has(> .q-step-secondary) { row-gap: 8px; }
+  .q-step-foot:where(:not(.q-decision-foot)):has(> .q-step-secondary),
+  .q-step-foot:where(:not(.q-decision-foot)):has(> .q-step-secondary):has(> .q-step-reason:not(:empty)) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "reason reason"
+      "back primary"
+      "secondary secondary"
+      "later later";
+  }
+  .q-step-secondary { width: 100%; }
 }
 
 @media (max-width: 640px) {
@@ -1193,7 +1227,21 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-step-reason:not(:empty) { margin-bottom: 4px; }
   .q-step-primary { min-width: 0; width: 100%; }
   .q-step-later { justify-self: center; }
-  .q-step-foot--even:not(:has(> .q-step-back)) { column-gap: 0; }
+  /* without «Atrás» the empty first column takes no gap: the primary lines up with a
+     secondary under it */
+  .q-step-foot:where(:not(.q-decision-foot)):not(:has(> .q-step-back)) { column-gap: 0; }
+  /* two buttons stacked stay apart, so a thumb never takes the wrong one */
+  .q-step-foot:has(> .q-step-secondary) { row-gap: 8px; }
+  .q-step-foot:where(:not(.q-decision-foot)):has(> .q-step-secondary),
+  .q-step-foot:where(:not(.q-decision-foot)):has(> .q-step-secondary):has(> .q-step-reason:not(:empty)) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "reason reason"
+      "back primary"
+      "secondary secondary"
+      "later later";
+  }
+  .q-step-secondary { width: 100%; }
   .q-step-head-below { display: none; }
   /* The way back shares its row with «Paso N de M»: at 14 px the longest place
      («Horario, menú y más») fits whole in 360 px. */
@@ -3060,6 +3108,23 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   box-shadow: inset 0 0 0 1px var(--accent-a7), inset 0 1px 0 var(--q-control-hi), var(--q-control-shadow);
 }
 
+/* «Salir sin guardar» (`unsaved_dialog`): red on the solid panel, not on the glass, so
+   it reads at 4.5:1 or more in both themes. */
+.radix-themes .rt-BaseButton.rt-variant-soft.q-danger-quiet[data-accent-color]:not(:disabled) {
+  background-color: var(--color-panel-solid);
+}
+
+/* `ui.fold`: page text and no side indent. `clip` keeps the height animation and lets a
+   card's hover shadow out (where `overflow-clip-margin` is unknown, it stays clipped). */
+.q-fold > .AccordionItem > .AccordionContent {
+  color: var(--gray-12);
+  padding-inline: 0;
+  overflow: clip;
+  overflow-clip-margin: 6px;
+}
+/* the chat's order strip is a card of its own: what it holds keeps off its edges */
+.q-chat-order.q-fold > .AccordionItem > .AccordionContent { padding-inline: var(--space-4); }
+
 /* Callout: a card-material band in its tone. */
 .radix-themes .rt-CalloutRoot.rt-variant-surface {
   border-radius: 16px;
@@ -3528,16 +3593,6 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     transform: translate(-50%, -50%);
     min-height: 44px;
   }
-}
-
-/* m-24986801: a folded list («Descartadas», «Archivadas») — the summary is a flex row, which
-   drops the browser's own disclosure triangle, so it carries a chevron that turns when open. */
-.q-fold > summary { list-style: none; }
-.q-fold > summary::-webkit-details-marker { display: none; }
-.q-fold-chevron { transition: transform 160ms ease; flex-shrink: 0; }
-.q-fold[open] > summary .q-fold-chevron { transform: rotate(90deg); }
-@media (prefers-reduced-motion: reduce) {
-  .q-fold-chevron { transition: none; }
 }
 
 /* ── Not found (m-24840374) ───────────────────────────────────────────────────
