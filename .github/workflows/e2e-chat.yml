@@ -12,7 +12,14 @@ on:
     branches: ["main"]
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
-      - 'Qualify/whatsapp_*'
+      # Only the chat files of WhatsApp: most `whatsapp_*` is menu, templates, campaigns, payments.
+      - 'Qualify/whatsapp_chats_*'
+      - 'Qualify/whatsapp_tab_chats.py'
+      - 'Qualify/whatsapp_page.py'
+      - 'Qualify/whatsapp_state.py'
+      - 'Qualify/whatsapp_provider.py'
+      - 'Qualify/whatsapp_vm.py'
+      - 'Qualify/whatsapp_send_doubts.py'
       - 'Qualify/conversations_*'
       - 'Qualify/chat_*'
       - 'Qualify/reply_*'
@@ -25,6 +32,11 @@ on:
       - 'assets/qualify.css'
       - 'assets/qualify-inbox*'
       - 'assets/inbox-chat*'
+      # How the app is built and the environment the harness boots it with.
+      - 'rxconfig.py'
+      - 'reflex.lock/**'
+      - 'dev/safe.env'
+      - 'tests/e2e/stubs/**'
       # The group (the list is the `e2e-chat` recipe of the justfile) and what it imports.
       - 'tests/e2e/test_reply_box.py'
       - 'tests/e2e/test_reply_box_width.py'
@@ -32,6 +44,7 @@ on:
       - 'tests/e2e/test_reply_box_font.py'
       - 'tests/e2e/test_reply_box_name.py'
       - 'tests/e2e/test_reply_box_buttons_tap.py'
+      - 'tests/e2e/test_reply_box_tools_tap.py'
       - 'tests/e2e/test_chat_thread.py'
       - 'tests/e2e/test_inbox_whatsapp_chat.py'
       - 'tests/e2e/test_chat_sent_previews.py'
@@ -60,8 +73,9 @@ jobs:
   e2e-chat:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    # The group alone took 17-29 min outside GitHub (2026-12-31): a timeout is not a red test.
-    timeout-minutes: 45
+    # The group took 17-29 min outside GitHub (2026-12-31), before test_reply_box_tools_tap was
+    # in it: a timeout is not a red test.
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:16
@@ -97,7 +111,8 @@ jobs:
       QUALIFY_REDIS_URL: redis://localhost:6379/15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Reflex needs Node (same line as deploy/Dockerfile); it downloads its own Bun.
+      # Reflex needs Node (same line as deploy/Dockerfile): npm installs the frontend packages
+      # of reflex.lock/. It downloads its own Bun.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22.22"
@@ -109,4 +124,22 @@ jobs:
       - name: Install Chromium
         run: uv run --no-sync --with pytest-playwright playwright install --with-deps chromium
       - name: just e2e-chat
-        run: uvx --from "rust-just==${JUST_VERSION}" just e2e-chat -v -rfEsxX --durations=10
+        # The harness writes the app's reflex.log to a new temp dir: TMPDIR makes it findable.
+        env:
+          TMPDIR: ${{ runner.temp }}/e2e-tmp
+        run: |
+          mkdir -p "$TMPDIR"
+          uvx --from "rust-just==${JUST_VERSION}" just e2e-chat -v -rfEsxX --durations=10 \
+            --screenshot=only-on-failure --output=test-results
+      # The repo is public, so only these two kinds of file: screenshots of seeded businesses
+      # and the log of an app running on the fake environment (this job has no secret).
+      - name: Upload what failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-chat-failure
+          path: |
+            test-results/**/*.png
+            ${{ runner.temp }}/e2e-tmp/qualify-e2e-logs-*/reflex.log
+          retention-days: 5
+          if-no-files-found: ignore

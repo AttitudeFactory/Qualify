@@ -1304,6 +1304,7 @@ e2e-chat *ARGS:
         tests/e2e/test_reply_box_font.py \
         tests/e2e/test_reply_box_name.py \
         tests/e2e/test_reply_box_buttons_tap.py \
+        tests/e2e/test_reply_box_tools_tap.py \
         tests/e2e/test_chat_thread.py \
         tests/e2e/test_inbox_whatsapp_chat.py \
         tests/e2e/test_chat_sent_previews.py \
