@@ -409,7 +409,7 @@ async def test_the_panel_counts_to_1000_and_trims_the_prewritten_text(monkeypatc
     assert len(pick.pick_caption.encode()) <= 1000 and pick.pick_caption_count.endswith("/1000")
     assert pick.pick_caption_error == ""
     pick.set_pick_caption("a" * 1001)
-    assert pick.pick_caption_error.startswith("El texto es muy largo para un mensaje de Instagram.")
+    assert pick.pick_caption_error.startswith("Acorta un poco el texto: no cabe")
     assert not pick.pick_can_send
 
 
@@ -575,7 +575,7 @@ def test_an_accented_plus_text_is_measured_in_bytes(world) -> None:  # noqa: ANN
         world.gateway.send_product(TENANT, CONNECTION, thread, USER, product.id, text)
     assert world.outbox.rows == {}
     message = ig_send_error(refused.value, PICK_PRODUCTS)
-    assert message == ig_caption_error(text) and "las tildes y los emojis" in message
+    assert message == ig_caption_error(text) and "Las tildes y los emojis" in message
     assert ig_caption_error("á" * 500) == ""
 
 
@@ -592,3 +592,59 @@ def test_fitted_and_payment_texts_fit_in_bytes(unit: str) -> None:
     assert 900 < len(fitted.encode()) <= 1000
     text = payment_text(dataclasses.replace(_method(), instructions=unit * 600))
     assert len(text.encode()) <= 1000 and text.endswith(PAYMENT_CLOSING)
+
+
+@pytest.mark.parametrize(
+    "emoji",
+    ["\U0001f468\u200d\U0001f469\u200d\U0001f467", "\U0001f1e8\U0001f1f4", "\U0001f44d\U0001f3fd"],
+)
+def test_a_clipped_text_never_ends_in_half_an_emoji(emoji: str) -> None:
+    import dataclasses
+
+    from qualify_api.conversations.text_limits import can_cut
+    from qualify_api.whatsapp.menus.engine import PAYMENT_CLOSING
+
+    from .ig_plus_provider import fit_text, payment_text
+    from .test_ig_plus import _method
+
+    def whole(cut: str, source: str) -> bool:
+        return cut != "" and source.startswith(cut) and can_cut(source, len(cut))
+
+    for pad in range(820, 900):
+        source = "a" * pad + emoji * 3 + " gracias" * 20
+        fitted = fit_text(source)
+        assert len(fitted.encode()) <= 1000 and whole(fitted, source), pad
+        text = payment_text(dataclasses.replace(_method(), instructions=source))
+        assert len(text.encode()) <= 1000 and text.endswith(PAYMENT_CLOSING)
+        head = text.removesuffix(PAYMENT_CLOSING).rstrip().removesuffix("\u2026")
+        assert whole(head, source), pad
+    only = fit_text(emoji * 400)
+    assert len(only.encode()) <= 1000 and whole(only, emoji * 400)
+
+
+async def test_a_product_without_photo_is_measured_as_it_will_be_sent(monkeypatch) -> None:  # noqa: ANN001
+    h, catalog = _harness(monkeypatch)
+    product = catalog.add(_product("Combo", photo=None))
+    pick = h.pick
+    pick.pick_open, pick.pick_source, pick.pick_thread = True, PICK_PRODUCTS, str(h.thread)
+    pick._connection = h.conv.selected_connection_id
+    await InstagramPickState.load_products.fn(pick)
+    pick.choose_product(str(product.id))
+    typed = "x" * 995  # fits alone; name and price on top do not
+    pick.set_pick_caption(typed)
+    assert pick.pick_preview_text.startswith("Combo") and pick.pick_preview_text.endswith(typed)
+    assert int(pick.pick_caption_count.split("/")[0]) > 1000
+    assert pick.pick_caption_error and not pick.pick_can_send
+    pick.set_pick_caption("y" * 5000)
+    assert pick.pick_caption == "y" * 5000 and pick.pick_caption_error
+
+
+def test_the_provider_refuses_what_name_and_price_push_over(world) -> None:  # noqa: ANN001
+    from .conversations_provider import TextTooLong
+
+    product = world.catalog.add(_product("Combo", photo=None))
+    thread = world.inbound()
+    for typed in ("x" * 995, "palabra " * 700, "a " + "x" * 5000):
+        with pytest.raises(TextTooLong):
+            world.gateway.send_product(TENANT, CONNECTION, thread, USER, product.id, typed)
+    assert world.outbox.rows == {}

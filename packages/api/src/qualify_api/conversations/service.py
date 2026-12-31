@@ -164,7 +164,8 @@ def split_reply(text: str, limit: int = MAX_REPLY_BYTES) -> list[str]:
     if not body:
         return []
     parts: list[str] = []
-    while utf8_len(body) > limit:
+    # `len` first: a long remainder is over the limit without encoding it
+    while len(body) > limit or utf8_len(body) > limit:
         # How many characters fit in `limit` bytes (a code point is never halved).
         fits = len(body[:limit].encode("utf-8")[:limit].decode("utf-8", "ignore"))
         window = body[: fits + 1]

@@ -348,7 +348,7 @@ class FollowupService:
         if not body:
             raise ValueError("an empty message cannot be sent")
         if utf8_len(body) > MAX_REPLY_BYTES:
-            raise ValueError(f"a message is at most {MAX_REPLY_BYTES} UTF-8 bytes")
+            raise ValueError(f"a follow-up message is at most {MAX_REPLY_BYTES} UTF-8 bytes")
         notice_body = (notice_text or "").strip()
         if notice_body:
             notice = self._capabilities.availability(Capability.PUBLIC_NOTICE)

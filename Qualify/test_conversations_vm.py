@@ -627,10 +627,10 @@ def test_reply_validation_and_the_parts_hint() -> None:
     assert validate_reply("a" * 1001) == ""
     assert reply_parts_hint("a" * 1000) == ""
     hint = reply_parts_hint("palabra " * 200)  # 1600 chars → two messages
-    assert hint == ("Se enviará en 2 mensajes seguidos porque es largo para uno solo de Instagram.")
+    assert hint == "Es largo para Instagram: se enviará en 2 mensajes seguidos."
     # under 1000 characters but over 1000 bytes: the hint follows the split
     assert reply_parts_hint("á" * 500) == ""
-    assert reply_parts_hint("á" * 501).startswith("Se enviará en 2 mensajes")
+    assert reply_parts_hint("á" * 501).endswith("se enviará en 2 mensajes seguidos.")
     assert composer_enabled(True, True, True)
     assert not composer_enabled(False, True, True)
     assert not composer_enabled(True, False, True)

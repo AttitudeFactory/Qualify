@@ -34,7 +34,7 @@ path `r2_media.issue_view_path` issues for THIS tenant — never a raw R2 URL. A
 (`reply_sticker`) has no object: it is the channel's own.
 
 **Text of any length.** `reply` goes through `ConversationService.reply_text`, which cuts
-the text into consecutive messages of at most 1000 characters (Instagram's limit), each
+the text into consecutive messages of at most 1000 UTF-8 bytes (Instagram's limit), each
 queued with the same approval. The screen says in how many before the person sends.
 
 **Presence.** `signal` is the one call that touches the channel inline: `mark_seen` when
@@ -120,7 +120,6 @@ from qualify_api.whatsapp.attachments import (
     ProductNotFound,
     ProductPick,
     product_price_label,
-    product_text,
 )
 from qualify_shared.db.session import tenant_session
 from qualify_shared.money import currency_words
@@ -149,8 +148,8 @@ from .ig_plus_provider import (
     PlusScope,
     PostgresPlusReader,
     directions_text,
-    fit_text,
     payment_text,
+    product_message,
     qr_content_type,
     sendable_media,
 )
@@ -662,7 +661,7 @@ class ConversationsGateway:
         quick_replies: Sequence[str] = (),
         request_key: str | None = None,
     ) -> list[UUID]:
-        """Queue a human-approved reply — one outbox row per ≤ 1000-char part. The
+        """Queue a human-approved reply — one outbox row per ≤ 1000-byte part. The
         approval is THIS user, NOW, carrying the draft it came from when it did.
         `quick_replies` (m-24789472) are titles; the service hangs them under the last
         part, after checking their capability and limits.
@@ -1053,14 +1052,12 @@ class ConversationsGateway:
         if content_type:
             text = caption.strip()
         else:
-            # WhatsApp's own text, within one Instagram message (C2)
-            text = fit_text(
-                product_text(
-                    product.name.strip(),
-                    product_price_label(product.price_amount, product.price_currency),
-                    product.description,
-                    caption,
-                )
+            # WhatsApp's own text; over one Instagram message it is refused (C2)
+            text = product_message(
+                product.name.strip(),
+                product_price_label(product.price_amount, product.price_currency),
+                product.description,
+                caption,
             )
         return self._media_then_text(
             tenant_id,

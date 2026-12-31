@@ -97,7 +97,8 @@ GENERATOR_VERSION: Final = f"qua226.1:{DRAFT_MODEL.model_id}"
 MAX_TOKENS: Final = 2048
 #: How much of the conversation the model sees: the newest messages, oldest first.
 CONTEXT_MESSAGES: Final = 12
-#: A reply longer than this is cut by the channel anyway (Instagram: 1000 chars).
+#: Characters a draft is cut at. Instagram's limit is in bytes (`text_limits`): a longer
+#: reply is split, a follow-up over it is refused until the owner shortens it.
 MAX_DRAFT_CHARS: Final = 1000
 
 # Gate reasons — stamped on the draft (`gate_reason`) or returned as the refusal.

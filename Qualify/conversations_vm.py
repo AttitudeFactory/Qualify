@@ -1161,7 +1161,7 @@ def reply_parts_hint(text: str) -> str:
     n = reply_parts(text)
     if n <= 1:
         return ""
-    return f"Se enviará en {n} mensajes seguidos porque es largo para uno solo de Instagram."
+    return f"Es largo para Instagram: se enviará en {n} mensajes seguidos."
 
 
 def composer_enabled(window_open: bool, has_thread: bool, account_ok: bool) -> bool:

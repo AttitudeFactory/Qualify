@@ -427,7 +427,7 @@ def test_the_instagram_sender_accepts_every_part() -> None:
 
 def test_reply_refuses_over_1000_bytes_before_writing(world) -> None:
     clock, _repo, outbox, _sender, service, thread_id = world
-    with pytest.raises(ValueError, match="at most 1000 UTF-8 bytes"):
+    with pytest.raises(ValueError, match="a reply is at most 1000 UTF-8 bytes"):
         service.reply(
             tenant_id=TENANT, thread_id=thread_id, text="á" * 500 + "a", approval=_approval(clock())
         )

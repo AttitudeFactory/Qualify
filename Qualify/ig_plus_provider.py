@@ -23,10 +23,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from os.path import commonprefix
 from typing import Any, Protocol
 from uuid import UUID
 
-from qualify_api.conversations.text_limits import MAX_REPLY_BYTES, utf8_len
+from qualify_api.conversations.text_limits import MAX_REPLY_BYTES, can_cut, utf8_len
 from qualify_api.whatsapp.directions import NumberLocation, directions_sentence, maps_link
 
 from .whatsapp_chats_vm import map_href
@@ -137,7 +138,8 @@ def payment_text(method: Any) -> str:
     # one Instagram message (C2): the card's own budget, lowered until it fits — only the
     # instructions are clipped, «Cuando pagues, envíanos el comprobante…» always stays
     option = as_option(method)
-    return _within_bytes(lambda limit: payment_card_caption(option, limit=limit))
+    text = _within_bytes(lambda limit: payment_card_caption(option, limit=limit))
+    return _whole_cut(text, option.instructions.strip())
 
 
 def qr_content_type(key: str) -> str:
@@ -187,7 +189,32 @@ def fit_text(text: str) -> str:
     the last sentence that fits, else a word)."""
     from qualify_api.whatsapp.attachments import fit_caption  # noqa: PLC0415
 
-    return _within_bytes(lambda limit: fit_caption(text, limit)[0])
+    fitted = _within_bytes(lambda limit: fit_caption(text, limit)[0])
+    return _whole_cut(fitted, text.strip()) or fitted  # one giant cluster: never empty
+
+
+def _whole_cut(built: str, source: str) -> str:
+    """`built` starts with a cut of `source`: take that cut back to a whole character
+    (WhatsApp's cutters can split an emoji), keeping whatever follows it."""
+    kept = len(commonprefix((built, source)))
+    safe = kept
+    while not can_cut(source, safe):
+        safe -= 1
+    return built if safe == kept else source[:safe].rstrip() + built[kept:]
+
+
+def product_message(name: str, price: str, description: str, caption: str) -> str:
+    """The text a product without a photo goes as, complete: the owner's own words are
+    never clipped here, so an over-long one shows and is refused. Only what Qualify writes
+    by itself (no caption) is fitted."""
+    from qualify_api.whatsapp.attachments import product_text  # noqa: PLC0415
+
+    caption = caption.strip()
+    text = product_text(name, price, description, caption)
+    if not caption:
+        return fit_text(text)
+    # `product_text` clips at WhatsApp's 4096: then the caption alone is already too long
+    return text if caption in text else caption
 
 
 IMAGE_TYPES: dict[str, str] = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png"}
@@ -220,5 +247,6 @@ __all__ = [
     "qr_content_type",
     "IG_MAX_VIDEO_BYTES",
     "fit_text",
+    "product_message",
     "sendable_media",
 ]

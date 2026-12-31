@@ -1412,8 +1412,9 @@ def payment_card_caption(
     """The card's text (spec §3): instructions, «Total: …» (when there is an order),
     «Te confirmamos el monto en …» when the method's currency is not the order's (never
     converted here), then what to do now. Within a caption's 1024 characters: only the
-    instructions are ever shortened. `limit`: another channel's budget (Instagram's
-    1000-character message, m-25143229) — the ending is kept, the instructions clipped.
+    instructions are ever shortened. `limit`: another channel's budget in characters
+    (Instagram's caller lowers it until the text fits its 1000 bytes, m-25143229) — the
+    ending is kept, the instructions clipped.
 
     `totals` (one amount per currency, `order_totals`) wins over `total` +
     `order_currency`. An order in several currencies shows every amount («Total: $58.000

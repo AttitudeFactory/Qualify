@@ -354,7 +354,7 @@ def test_an_empty_or_too_long_text_is_refused(text: str) -> None:
 def test_the_followup_limit_is_1000_utf8_bytes() -> None:
     world = World()
     followup = world.open().followup
-    with pytest.raises(ValueError, match="at most 1000 UTF-8 bytes"):
+    with pytest.raises(ValueError, match="a follow-up message is at most 1000 UTF-8 bytes"):
         world.approve(followup.id, text="á" * 500 + "a")
     assert world.outbox.rows == {}
 
