@@ -541,7 +541,7 @@ _NO_REASON: set[tuple[str, str]] = {
     ),
     (
         "whatsapp_tab_chats.py",
-        "rx.cond((S.pick_send_error != '') & ~S.pick_sending, RETRY_LABEL, S.pick_send_label)",
+        "rx.cond(S.pick_send_failed & ~S.pick_sending, RETRY_LABEL, S.pick_send_label)",
     ),
 }
 

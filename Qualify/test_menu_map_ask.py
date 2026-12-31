@@ -123,7 +123,10 @@ def open_map(
     return state
 
 
-def _ask(state: WhatsAppMenuState, words: str = WORDS) -> list[Any]:
+def _ask(state: WhatsAppMenuState, words: str = WORDS, *, card: bool = True) -> list[Any]:
+    """From its card in the panel; without `card`, as if the panel had been left meanwhile."""
+    if card and not state.map_panel:
+        state.map_open_ask()
     state.set_ask_text(words)
 
     async def run() -> list[Any]:
@@ -441,7 +444,7 @@ def test_many_steps_the_entry_and_the_errors_of_the_menu() -> None:
     nodes += [new_node(KIND_TEXT, f"n{i}", f"Paso {i}") for i in range(5)]
     listed = _listed_after(form, nodes=nodes, start_node="no")
     (row,) = listed.pending
-    marked = "lo marcado en rojo en «Entrada», debajo del mapa"
+    marked = "lo marcado en rojo en «Cuando te escriben», al inicio del mapa"
     empty = len([n for n in nodes if n.kind == KIND_TEXT])
     assert row.word == vm.ONLY and listed.left == empty + 1
     assert row.text.endswith(f", {empty - 3} pasos más y {marked}") and row.text.count("«") == 4
@@ -507,16 +510,85 @@ def test_the_order_form_and_a_newer_version_also_hold_it(
 def test_the_card_tells_the_change_only_where_it_is_on_screen(open_map: WhatsAppMenuState) -> None:
     state = open_map
     assert not state.ask_heard
+    state.map_open_ask()
     _ask(state)
     assert state.ask_heard
     state.leave_map(True)
     assert state.ask_answer.state == "done" and not state.ask_heard, "the list has no card"
     state.show_steps_as("map", False)
+    assert not state.ask_heard, "the panel is closed"
+    state.map_edit("horario")
+    assert state.ask_heard
+    state.set_map_panel("preview")
+    assert not state.ask_heard, "the preview took its place"
+    state.set_map_panel("edit")
     assert state.ask_heard
     state.map_phone = state.map_broken = True
     assert not state.ask_heard
     notice = str(_preview_notice(PREVIEW_STALE, "info"))
     assert "ask_heard" in notice and "ask_answer" not in notice
+
+
+@pytest.mark.parametrize("left", ["closed", "preview"])
+def test_with_its_card_away_the_strip_tells_what_came(
+    open_map: WhatsAppMenuState, ai: Ai, left: str
+) -> None:
+    state = open_map
+    before = state._form()
+    if left == "preview":
+        state.map_entry(next(k for k in state.map_texts if k.startswith("entry:start")))
+        state.set_map_panel("preview")
+    _ask(state, card=False)
+    assert state.map_panel == ("" if left == "closed" else "preview")
+    told = state.map_said
+    assert (told["text"], told["undo"], told["left"]) == (vm.DONE_GAPS, True, "")
+    assert state.ask_spoken == "" and state.ask_heard, "one voice"
+    state.map_open_ask()
+    assert state.ask_answer.state == "done" and state.ask_heard, "the list waits in the card"
+    state.map_undo(told["serial"])
+    assert state._form() == before and state.ask_text == WORDS
+
+    ai.answer = RuntimeError("down")
+    state.map_close_step()
+    _ask(state, card=False)
+    assert (state.map_said["text"], state.map_said["undo"]) == (vm.FAILED, False)
+    _write(state, "horario", "Otro")
+    assert state.map_said == {} and not state.ask_heard
+
+
+@pytest.mark.parametrize("left", ["closed", "preview"])
+def test_a_question_opens_its_card(
+    open_map: WhatsAppMenuState, store: MemoryMenuRepository, ai: Ai, left: str
+) -> None:
+    state = open_map
+    _publish(store, state)
+    ai.answer = _answer(*DROP)
+    if left == "preview":
+        state.map_open_preview()
+    [*_, last] = _ask(state, card=False)
+    assert state.ask_answer.state == "ask" and state.map_panel == "edit"
+    assert ask_state.ASK_ANSWER_ID in str(last) and state.ask_spoken == ""
+    _reply(state, False)
+    assert state.ask_answer.text == vm.KEPT and state.ask_spoken == vm.KEPT
+
+
+def test_an_open_way_in_stays_the_only_one_marked(open_map: WhatsAppMenuState, ai: Ai) -> None:
+    state = open_map
+    state.map_entry(next(k for k in state.map_texts if k.startswith("entry:command")))
+    _ask(state)
+    assert state.ask_answer.state == "done"
+    assert (state.map_selected, state.map_entry_kind) == ("", "command")
+
+
+def test_without_the_drawing_nothing_is_done_unseen(
+    open_map: WhatsAppMenuState, store: MemoryMenuRepository, ai: Ai
+) -> None:
+    state = open_map
+    _publish(store, state)
+    ai.answer = _answer(*DROP)
+    _ask(state)
+    state.map_failed()
+    assert not state._ask_pending and state.ask_answer.text == vm.LEFT
 
 
 def _save(state: WhatsAppMenuState) -> None:
@@ -532,6 +604,18 @@ def _stored(store: MemoryMenuRepository, state: WhatsAppMenuState) -> list[AiSou
         tenant_id=UUID(state._scope["tenant_id"]), menu_id=UUID(state.menu.menu_id)
     )
     return [v.ai for v in sorted(found, key=lambda v: v.version)]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_saving_ends_what_the_strip_said(open_map: WhatsAppMenuState, ai: Ai, fails: bool) -> None:
+    state = open_map
+    state.seen_version = 0
+    ai.answer = RuntimeError("down") if fails else _answer(*TEXT)
+    state.set_welcome("A mano")
+    _ask(state, card=False)
+    assert state.map_said and state.ask_heard
+    _save(state)
+    assert not state.dirty and state.map_said == {} and not state.ask_heard
 
 
 def test_the_version_says_who_wrote_it_and_nothing_when_it_was_undone(
@@ -720,7 +804,6 @@ WAYS_OUT: dict[str, Callable[[WhatsAppMenuState], object]] = {
     "list": lambda s: s.show_steps_as("list", True),
     "back": lambda s: s.leave_map(False),
     "publish": lambda s: s.publish_from_map(),
-    "entry": lambda s: s.map_entry(next(k for k in s.map_texts if k.startswith("entry:"))),
     "page": lambda s: s._leave_page(),
 }
 
@@ -731,8 +814,6 @@ def test_leaving_the_map_drops_the_request(
     open_map: WhatsAppMenuState, ai: Ai, how: str, phone: bool
 ) -> None:
     state = open_map
-    if how == "entry" and not phone:
-        return  # the card is under the map, which stays
     state.leave_map(True)
     state.open_map(ORIGIN_GUIDED if how == "back" else ORIGIN_LIST, phone)
     before = state._form()

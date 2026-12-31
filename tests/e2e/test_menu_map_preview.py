@@ -32,7 +32,8 @@ from .test_menu_map_ai import (  # noqa: E402
     _voices,
 )
 from .test_menu_map_build import _real  # noqa: E402
-from .test_menu_map_connect import _open, _step  # noqa: E402
+from .test_menu_map_connect import _open as _open_map  # noqa: E402
+from .test_menu_map_connect import _step  # noqa: E402
 from .test_menu_map_move import _rows  # noqa: E402
 from .test_menu_map_phone import TITLE, _big_enough, _fingers, _inside, _open_list  # noqa: E402
 from .test_menu_order_form_upgrade import _seed  # noqa: E402
@@ -66,6 +67,14 @@ def _mode() -> Iterator[None]:
     _MODE.unlink()
 
 
+# The free point of the drawing nearest to its lower right corner.
+_BLANK = """() => {
+  const r = document.querySelector('.qm-canvas').getBoundingClientRect();
+  for (let y = r.bottom - 34; y > r.top + 40; y -= 12)
+    for (let x = r.right - 8; x > r.left + r.width / 2; x -= 12)
+      if (document.elementFromPoint(x, y)?.matches('.react-flow__pane')) return [x, y];
+}"""
+
 # The name of a step from far: whole lines, inside its card.
 _WHOLE = """e => {
   const h = e.getBoundingClientRect().height, line = parseFloat(getComputedStyle(e).lineHeight);
@@ -98,6 +107,18 @@ def _outbox(tenant: Any) -> list[Any]:
 
 def _chat(page: Page) -> Locator:
     return page.get_by_placeholder("Escribe como el cliente…")
+
+
+def _open(page: Page, *, width: int, height: int) -> None:
+    """The map on a computer, with the conversation beside it."""
+    _open_map(page, width=width, height=height)
+    page.get_by_role("button", name="Vista previa", exact=True).click()
+    expect(_chat(page)).to_be_visible()
+    page.wait_for_timeout(500)
+
+
+def _side(page: Page, view: str) -> None:
+    page.get_by_role("radio", name=view, exact=True).click()
 
 
 def _say(page: Page, words: str) -> None:
@@ -151,8 +172,9 @@ def _new(page: Page, before: list[str]) -> list[str]:
 def _drag_away(page: Page) -> None:
     """The owner moves the map until the steps are out of it."""
     frame = page.locator(".qm-canvas").bounding_box()
-    x, y = frame["x"] + frame["width"] - 8, frame["y"] + frame["height"] - 34
     for _ in range(6):
+        # From where there is no step: that would move the step instead.
+        x, y = page.evaluate(_BLANK)
         page.mouse.move(x, y)
         page.mouse.down()
         page.mouse.move(frame["x"] + 6, frame["y"] + 6, steps=6)
@@ -257,11 +279,11 @@ def test_answer_by_answer_on_a_computer(chats_page: Page) -> None:
 def test_undoing_brings_the_mark_back_and_does_not_move_the_map(chats_page: Page) -> None:
     page = chats_page
     _start(page, title="Horario de atención en todas las sedes, también en festivos")
-    _open(page, width=1440, height=900)
+    _open_map(page, width=1440, height=900)
     _step(page, "inicio").focus()
     page.keyboard.press("Enter")
     expect(page.locator(TITLE)).to_be_focused()
-    page.get_by_role("radio", name="Vista previa", exact=True).click()
+    _side(page, "Vista previa")
     _say(page, "horario")
     _at(page, "horario")
 
@@ -277,10 +299,10 @@ def test_undoing_brings_the_mark_back_and_does_not_move_the_map(chats_page: Page
         page.get_by_role("button", name="Acercar").click()
         page.wait_for_timeout(500)
 
-    page.get_by_role("radio", name="Cambiar paso", exact=True).click()
+    _side(page, "Editar")
     _drag_away(page)
     at = page.evaluate(_AT)
-    words = page.locator("#whatsapp-menu-step-panel textarea").first
+    words = page.locator("#whatsapp-menu-step-panel textarea:not(#whatsapp-menu-ask)").first
     words.fill("¿Qué necesitas hoy?")
     words.blur()
     mark = _step(page, "horario").locator(".qm-kind .is-here")
@@ -291,7 +313,7 @@ def test_undoing_brings_the_mark_back_and_does_not_move_the_map(chats_page: Page
     assert page.evaluate(_AT) == at
 
     # A new test, though it says the same, does move it.
-    page.get_by_role("radio", name="Vista previa", exact=True).click()
+    _side(page, "Vista previa")
     page.get_by_role("button", name="Reiniciar", exact=True).click()
     expect(mark).to_have_count(0)
     _say(page, "horario")
@@ -304,11 +326,8 @@ def test_the_chat_and_the_map_fit_together(chats_page: Page, ai: str) -> None:
     (SWITCHES_DIR / "menu-map-ai").write_text(ai, encoding="utf-8")
     _start(page)
     _open(page, width=1280, height=800)
-    expect(page.get_by_text("¿Qué quieres cambiar?")).to_have_count(1 if ai == "on" else 0)
-    if ai == "on":  # under its card, the column scrolls to the field, and the map stays
-        _chat(page).evaluate(
-            "e => e.closest('.rt-TextFieldRoot').scrollIntoView({block: 'nearest'})"
-        )
+    expect(page.get_by_role("button", name="Pedir un cambio")).to_have_count(0)  # in «Editar»
+    expect(page.get_by_text("¿Qué quieres cambiar?")).to_have_count(0)
     scrolled = page.evaluate("window.scrollY")
     canvas = page.locator(".qm-canvas")
     for words in ("hola", "horario", "hola"):
@@ -330,7 +349,7 @@ def test_a_changed_menu_the_ai_and_restarting(chats_page: Page) -> None:
     _say(page, "horario")
     _at(page, "horario")
 
-    # Reading its editor changes nothing; it hides the preview, and the mark stays.
+    # Reading its editor changes nothing: it takes the place of the preview, and the mark stays.
     _step(page, "horario").focus()
     page.keyboard.press("Enter")
     expect(page.locator(TITLE)).to_be_focused()
@@ -342,11 +361,11 @@ def test_a_changed_menu_the_ai_and_restarting(chats_page: Page) -> None:
     _shot(page, "aqui-editando")
 
     # A change takes it off, and the notice of always says what to do.
-    words = page.locator("#whatsapp-menu-step-panel textarea").first
+    words = page.locator("#whatsapp-menu-step-panel textarea:not(#whatsapp-menu-ask)").first
     words.fill("Abrimos todos los días.")
     words.blur()
     expect(page.locator(".qm .is-here")).to_have_count(0)
-    page.get_by_role("radio", name="Vista previa", exact=True).click()
+    _side(page, "Vista previa")
     expect(page.get_by_text(STALE)).to_be_visible()
     _shot(page, "aqui-cambiado")
     page.get_by_role("button", name="Reiniciar", exact=True).click()
@@ -361,9 +380,11 @@ def test_a_changed_menu_the_ai_and_restarting(chats_page: Page) -> None:
     _say(page, "hola")
     _at(page, "inicio")
     _answers(_do("set_text", step="horario", text="Abrimos de martes a domingo."))
+    _side(page, "Editar")
     _ask(page, "Cambia el horario")
     expect(_said(page)).to_contain_text("Hicimos el cambio")
     expect(page.locator(".qm .is-here")).to_have_count(0)
+    _side(page, "Vista previa")
     expect(page.get_by_text(STALE)).to_have_count(1)
     page.get_by_role("button", name="Reiniciar", exact=True).click()
     _say(page, "horario")
@@ -373,6 +394,7 @@ def test_a_changed_menu_the_ai_and_restarting(chats_page: Page) -> None:
     expect(_step(page, "horario")).to_have_attribute("aria-label", re.compile("Cambiado"))
     assert [v for v in _voices(page) if HERE in v] == [f"{HERE}: «Horario»."]
     _shot(page, "aqui-ia")
+    _side(page, "Editar")
     _button(page, "Deshacer").click()
     expect(page.locator(".qm .is-here")).to_have_count(0)
     assert _outbox(tenant) == before

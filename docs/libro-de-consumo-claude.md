@@ -48,7 +48,7 @@ Un único interceptor, en el único punto por donde pasa toda llamada pagada a C
 | `brand-kit-rubro` | Rubro y etiquetas en el asistente del Kit de marca |
 | `brand-kit-documento` | Leer un brief o documento de marca |
 | `brand-kit-tipografia` | Detectar la tipografía del logo |
-| `brand-kit-tono` | «Proponer desde mis publicaciones» en Voz y tono (m-25446178), 3 al día por negocio, unos US$0,005 cada una (medido el 2026-12-30 con textos inventados: [TONO-PUB-001](modelos-generativos/pruebas.md); esa prueba anotó US$0,2481 y no está en este libro porque no es de ningún negocio); hasta el 2026-12-29, sugerir el tono a partir de una grabación (retirado) |
+| `brand-kit-tono` | «Proponer desde mis publicaciones» en Voz y tono (m-25446178), 3 al día por negocio, unos US$0,005 cada una (medido el 2026-12-30 con textos inventados: [TONO-PUB-001](modelos-generativos/pruebas.md); esa prueba anotó US$0,2481 y no está en este libro porque no es de ningún negocio), y US$0,010727 la única medida con un negocio real (TONO-PUB-002, 2026-12-31); hasta el 2026-12-29, sugerir el tono a partir de una grabación (retirado) |
 | `hashtags-catalogo` | Elegir etiquetas del catálogo |
 | `hashtags-clasificar` | Clasificar etiquetas pendientes del catálogo |
 | `hashtags-pie` | Etiquetas para el texto de una publicación |

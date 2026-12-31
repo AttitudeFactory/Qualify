@@ -100,6 +100,7 @@ from .reply_box_vm import (
     FIELD_PLACEHOLDER,
     MENU_PAUSE_NOTE,
     TOOL_BUTTONS,
+    UNCONFIRMED_NOTICE,
     WA_REPLY_FIELD_ID,
     WHATSAPP_BOX,
     draws,
@@ -132,6 +133,7 @@ from .whatsapp_chats_state import UNASSIGNED, WhatsAppChatsState
 from .whatsapp_chats_vm import (
     ADD_PHOTO_LABEL,
     ADD_PRODUCT_LABEL,
+    ALREADY_QUEUED_NOTICE,
     ASK_CONSENT_LABEL,
     COMPOSE_BUTTONS,
     CONFIRM_ORDER_LABEL,
@@ -1542,17 +1544,26 @@ def _templates_body() -> rx.Component:
     )
 
 
+def _send_notice(message: rx.Var) -> rx.Component:
+    """A send panel's notice: a doubt warns, a failure is an error (m-25453522)."""
+    return rx.cond(
+        (message == UNCONFIRMED_NOTICE) | (message == ALREADY_QUEUED_NOTICE),
+        callout(message, "warn"),
+        callout(message, "error"),
+    )
+
+
 def _templates_footer() -> rx.Component:
     def notices() -> list[rx.Component]:
         return [
             _account_blocked(),
-            rx.cond(S.tpl_error != "", callout(S.tpl_error, "error")),
+            rx.cond(S.tpl_error != "", _send_notice(S.tpl_error)),
         ]
 
     return rx.cond(
         (S.tpl_selected != "") & S.tpl_reviewing,
         step_foot(
-            "Enviar",
+            S.tpl_send_label,
             step=2,
             on_primary=S.send_template,
             on_back=S.back_to_templates,
@@ -2285,7 +2296,7 @@ def _pick_footer() -> rx.Component:
                     spacing="2",
                     width="100%",
                 ),
-                rx.cond(S.pick_send_error != "", callout(S.pick_send_error, "error")),
+                rx.cond(S.pick_send_error != "", _send_notice(S.pick_send_error)),
             ),
             rx.cond(
                 S.pick_reviewing & S.pick_selected_piece.unapproved,
@@ -2310,7 +2321,7 @@ def _pick_footer() -> rx.Component:
     return rx.cond(
         S.pick_reviewing & ~S.pick_window_closed,
         foot(
-            rx.cond((S.pick_send_error != "") & ~S.pick_sending, RETRY_LABEL, S.pick_send_label),
+            rx.cond(S.pick_send_failed & ~S.pick_sending, RETRY_LABEL, S.pick_send_label),
             primary_disabled=~S.pick_can_send,
             primary_icon="send",
             primary_props={"aria_busy": rx.cond(S.pick_sending, "true", "false")},
