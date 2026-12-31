@@ -34,7 +34,7 @@ CAPS: dict[str, tuple[int, int, int, int]] = {
     "chat_settings_page.py": (3, 0, 0, 2),
     "chat_thread.py": (2, 0, 0, 0),
     "clarity_page.py": (4, 0, 0, 0),
-    "clip_editor_view.py": (52, 0, 0, 3),
+    "clip_editor_view.py": (51, 0, 0, 3),
     "clip_made_edit_view.py": (2, 0, 0, 0),
     "clip_parts_wait_view.py": (10, 0, 0, 2),
     "clip_text_ai_view.py": (0, 0, 0, 2),

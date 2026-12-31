@@ -3510,16 +3510,6 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   }
 }
 
-/* m-24986801: a folded list («Descartadas», «Archivadas») — the summary is a flex row, which
-   drops the browser's own disclosure triangle, so it carries a chevron that turns when open. */
-.q-fold > summary { list-style: none; }
-.q-fold > summary::-webkit-details-marker { display: none; }
-.q-fold-chevron { transition: transform 160ms ease; flex-shrink: 0; }
-.q-fold[open] > summary .q-fold-chevron { transform: rotate(90deg); }
-@media (prefers-reduced-motion: reduce) {
-  .q-fold-chevron { transition: none; }
-}
-
 /* ── Not found (m-24840374) ───────────────────────────────────────────────────
    The landing's 404 (`404.astro` + `NotFoundLiquid.astro`, «puddle» only): glass digits
    with liquid inside — the text's own background clipped to the glyphs, a hard stop at
