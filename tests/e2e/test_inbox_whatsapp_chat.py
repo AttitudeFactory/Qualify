@@ -41,8 +41,9 @@ _WHERE = """
   const backs = [...document.querySelectorAll('button')]
     .filter((b) => shown(b) && b.textContent.trim() === 'Por responder'
       && b.querySelector('svg.lucide-chevron-left'));
+  // A menu entry's pending count ("14", "99+") loads later and is part of textContent.
   const lit = [...document.querySelectorAll('[aria-current="page"]')]
-    .filter(shown).map((el) => el.textContent.trim());
+    .filter(shown).map((el) => el.textContent.replace(/^[0-9]+[+]?/, '').trim());
   const h1 = document.querySelector('h1');
   return {
     url: location.pathname + location.search,
