@@ -209,7 +209,12 @@ def test_an_avatar_edited_is_charged_once_and_no_final_is_ordered_twice(
     _new_version_made(world)
     _approve(world)
 
-    assert _final_jobs(tenant, made) == {part: 1 for part in made.part_ids}
+    # m-25460119: the discard cancelled the finals still in line; only the new ones stand
+    cancelled = 1 if approved_before else 0
+    assert _final_jobs(tenant, made) == {part: 1 + cancelled for part in made.part_ids}
+    for part in made.part_ids:
+        live = "SELECT count(*) FROM creative_jobs WHERE draft_id = :d AND status <> 'cancelled'"
+        assert _count(tenant, f"{live} AND kind = 'final'", d=part) == 1
     if approved_before:
         assert {d: _rows_of(tenant, d) for d in children} == charged
         return
