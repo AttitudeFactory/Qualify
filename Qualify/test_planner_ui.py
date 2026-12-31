@@ -1594,9 +1594,7 @@ def test_the_programming_step_validates_dates_and_the_series_cap() -> None:
     state.set_item_repeat("p1", True)
     state.toggle_item_repeat_day("p1", 3)  # two days × 7 weeks passes the series cap
     _step_weeks(state, "p1", 7)
-    assert (
-        state.form_step_error == "«Promo»: Son 14 fechas y el máximo es 12. Quita días o semanas."
-    )
+    assert state.form_step_error == "«Promo»: Revisa cuántas semanas se repite."
     assert not state.form_can_advance and state.form_steps_done[1] is False
     state.toggle_item_repeat_day("p1", 3)
     _step_weeks(state, "p1", 4)

@@ -1288,6 +1288,7 @@ class SeriesPreviewVM:
     dates: list[str] = field(default_factory=list)  # "lun 12 oct", in order
     summary: str = ""  # "Semanal · 4 veces · del 12 oct al 2 nov"
     error: str = ""  # "" when valid
+    over_cap: bool = False  # `error` is the cap on dates, already written by the stepper
 
 
 @dataclass(frozen=True)
@@ -2461,7 +2462,7 @@ def series_preview(
         if code == "too_many" and weekdays is not None:
             total = len(set(weekdays or [first_day.weekday()])) * count
             message = f"Son {total} fechas y el máximo es {SERIES_CAP}. Quita días o semanas."
-        return SeriesPreviewVM(enabled=True, count=0, error=message)
+        return SeriesPreviewVM(enabled=True, count=0, error=message, over_cap=code == "too_many")
     n = len(days)
     times = "1 vez" if n == 1 else f"{n} veces"
     span = (

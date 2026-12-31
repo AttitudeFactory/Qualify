@@ -260,6 +260,7 @@ def _spooled_size(upload: Any) -> int:
     return int(size)
 
 
+_CHECK_WEEKS = "Revisa cuántas semanas se repite."
 _POST_REQUIRED = "Elige al menos una publicación."
 
 MODE_ASSIGN = "assign"
@@ -909,7 +910,10 @@ class PlannerState(rx.State):
             if not pending:
                 return ""
             if len(pending) == 1:
-                return f"«{pending[0].title}»: {pending[0].error}"
+                row = pending[0]
+                # The cap is written in full beside the stepper: here, only where to look.
+                over = row.series.over_cap and row.error == row.series.error
+                return f"«{row.title}»: {_CHECK_WEEKS if over else row.error}"
             return f"Revisa {len(pending)} publicaciones para seguir."
         return ""
 

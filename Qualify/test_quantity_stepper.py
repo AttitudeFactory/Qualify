@@ -65,3 +65,4 @@ def test_the_planner_writes_the_week_in_singular_and_plural() -> None:
     assert "step_item_repeat_count" in drawn
     group = drawn[drawn.index("Cu\\u00e1ntas semanas se repite") :][:200]
     assert "title" in group  # several pieces: each group names its own
+    assert 'role:"status"' in drawn  # the series notice is announced

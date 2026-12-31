@@ -939,26 +939,37 @@ def _repeat(row) -> rx.Component:
                         ),
                         class_name="q-repeat-row",
                     ),
-                    rx.cond(
-                        row.series.error != "",
-                        rx.text(row.series.error, size="1", color=T.tone_color("warn", 11)),
-                        rx.vstack(
-                            rx.text(
-                                row.series.summary,
-                                size="1",
-                                weight="bold",
-                                color=T.TEXT_MUTED,
+                    rx.box(
+                        # Always drawn: a live region that appears with its text is not read.
+                        rx.box(
+                            rx.cond(
+                                row.series.error != "",
+                                rx.text(row.series.error, size="1", color=T.tone_color("warn", 11)),
                             ),
-                            rx.flex(
-                                rx.foreach(
-                                    row.series.dates, lambda d: rx.box(d, class_name="q-date-chip")
-                                ),
-                                wrap="wrap",
-                                gap="0.25rem",
-                            ),
-                            spacing="1",
-                            width="100%",
+                            role="status",
                         ),
+                        rx.cond(
+                            row.series.error == "",
+                            rx.vstack(
+                                rx.text(
+                                    row.series.summary,
+                                    size="1",
+                                    weight="bold",
+                                    color=T.TEXT_MUTED,
+                                ),
+                                rx.flex(
+                                    rx.foreach(
+                                        row.series.dates,
+                                        lambda d: rx.box(d, class_name="q-date-chip"),
+                                    ),
+                                    wrap="wrap",
+                                    gap="0.25rem",
+                                ),
+                                spacing="1",
+                                width="100%",
+                            ),
+                        ),
+                        width="100%",
                     ),
                     class_name="q-repeat-box",
                 ),
