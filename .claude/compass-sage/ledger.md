@@ -676,3 +676,10 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-30 | revisor | review-agent | m-25434896 discarding a failed video, two review rounds | success | model=opus; design=none; escalated=no; found the panel without either way out and two seconds figures; cleared it on the second round |
 | 2026-12-30 | ux-designer | qualify-ux, qualify-copy-es | m-25434896 discarding a failed video, UX review | success | model=opus; design=none; escalated=no; a panel telling to retry with no button, and a discarded video still offering to spend |
 | 2026-12-30 | programador | - | m-25434896 no part is created for a discarded video | success | model=sonnet; design=none; escalated=no |
+| 2026-12-30 | lector | - | - | success | model=haiku; design=none; escalated=no; plan to move texts and logo by dragging: how the editor, the preview and the recipe place them today |
+| 2026-12-30 | lector | - | - | success | model=haiku; design=none; escalated=no; same plan: how the final video draws texts and logo, and what tests compare |
+| 2026-12-30 | tickets | - | m-25026566 | success | model=haiku; design=none; escalated=no; read only; no ticket covers dragging in the preview, ED-01 left it out of scope |
+| 2026-12-30 | lector | - | - | success | model=haiku; design=none; escalated=no; same plan: texts and logo in AI videos and videos by parts; the server takes texts there, no screen writes them |
+| 2026-12-30 | programador | - | m-25454613 server and render: a text goes where it was moved | success | model=sonnet; design=none; escalated=no |
+| 2026-12-30 | tickets | - | m-25454613 moved to In Progress | success | model=haiku; design=none; escalated=no |
+| 2026-12-30 | revisor | review-agent | m-25454613 server and render of a moved text | success | model=opus; design=none; escalated=no; no blockers; a moved band compared by a sideways position nobody draws |

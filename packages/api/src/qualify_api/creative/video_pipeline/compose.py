@@ -70,6 +70,7 @@ from qualify_creative.schemas import (
     VIDEO_TEXT_MOTION_MAX_SHARE,
     VIDEO_TEXT_TYPEWRITER_S_PER_CHAR,
     VideoTextLayer,
+    VideoTextPosition,
 )
 from qualify_creative.video.text_overlay import (
     OVERLAY_X264,
@@ -424,7 +425,20 @@ def _request(layer: VideoTextLayer, brand: Any) -> VideoTextRequest:
         text_color=layer.effective_text_color,
         # ED-13 round 4: the letters' size («Mediana» = what v1 draws)
         text_size=layer.text_size,
+        position=_xy(layer.effective_position),
     )
+
+
+def _xy(position: VideoTextPosition | None) -> tuple[float, float] | None:
+    return None if position is None else (position.x, position.y)
+
+
+def _moved_record(layer: VideoTextLayer, image: VideoTextImage) -> dict[str, Any]:
+    """What the piece records about a moved text, and nothing for one at its place."""
+    position = layer.effective_position
+    if position is None:
+        return {}
+    return {"position": position.model_dump(), "text_box": image.report.get("text_box")}
 
 
 def compose_text_layers(
@@ -522,6 +536,7 @@ def compose_text_layers(
                     "lines": list(image.report.get("lines") or []),
                     "size_px": image.report.get("size"),
                     "cover": image.report.get("cover"),
+                    **_moved_record(layer, image),
                     **_font_record(brand),
                 }
                 for layer, image, fade, fade_out in drawn

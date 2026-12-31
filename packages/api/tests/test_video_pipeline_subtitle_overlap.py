@@ -190,3 +190,10 @@ def test_a_stored_piece_with_both_still_reads() -> None:
     read = ContentBrief.model_validate(stored, context={"preserve_stored_logo_mode": True})
     assert read.media.clip_subtitles is True
     assert read.media.text_layers == (BOTTOM,)
+
+
+def test_a_moved_bottom_text_is_allowed_over_subtitles() -> None:
+    moved = VideoTextLayer(text="Pide hoy", position={"x": 0.5, "y": 0.75})
+    assert subtitle_overlap_problems(_clip(clip_subtitles=True, text_layers=(moved,))) == ()
+    both = _clip(clip_subtitles=True, text_layers=(moved, BOTTOM))
+    assert [p.code for p in subtitle_overlap_problems(both)] == ["text_bottom_with_subtitles"]

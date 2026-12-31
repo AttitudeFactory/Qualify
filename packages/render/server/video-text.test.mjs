@@ -11,7 +11,8 @@ import {validateProps} from './validate.mjs';
 import {refusalOf} from './jobs.mjs';
 import {contrast, resolveLayer, textColorOn} from '../src/templates/layer_still/engine.ts';
 import {fontWarnings} from './fonts.mjs';
-import {boxInk, resolveVideoText, SIZE_SCALE, sizeRange, TEXT_MAX} from '../src/templates/video_text/layout.ts';
+import {ManifestStore} from './manifests.mjs';
+import {boxInk, resolveVideoText, SHADE_BLUR, SHADE_SPREAD, SIZE_SCALE, sizeRange, TEXT_MAX} from '../src/templates/video_text/layout.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (...p) => JSON.parse(fs.readFileSync(path.join(here, '..', 'templates', ...p), 'utf8'));
@@ -548,6 +549,114 @@ test('v2: an unknown background is refused; v1 still refuses band and shadow', (
   const shadow = {brand: {}, texts: {text: 'Hola', place: 'top', layout_id: 'shadow', layout_version: 3}};
   assert.deepEqual(validateProps(manifestV2, shadow), []);
   assert.ok(validateProps(manifest, shadow).some((p) => p.includes('texts.layout_id')));
+});
+
+// -- a text the owner moved ------------------------------------------------------
+
+const CORNERS = [{x: 0, y: 0}, {x: 1, y: 0}, {x: 0, y: 1}, {x: 1, y: 1}, {x: 0.3, y: 0.62}];
+const LAYOUTS = ['scrim', 'band', 'brand_fill', 'shadow'];
+const SIZES = ['small', 'medium', 'large'];
+const texts9x16 = (r) => r.texts.flatMap((t) => t.lines.map((l) => ({size: t.size, text: l.spans.map((s) => s.text).join('')})));
+
+for (const place of ['top', 'middle', 'bottom']) {
+  test(`moved from ${place}: every background and size keeps its sizes and lines, inside the safe zone`, () => {
+    const [sx0, sy0, sx1, sy1] = catalog.formats['9:16'].safe;
+    for (const layout of LAYOUTS) {
+      for (const textSize of SIZES) {
+        const still = runV2('Pan recién horneado hoy', place, layout, {textSize});
+        for (const position of CORNERS) {
+          const r = runV2('Pan recién horneado hoy', place, layout, {textSize, position});
+          const where = `${layout}/${textSize} ${JSON.stringify(position)}`;
+          assert.deepEqual(texts9x16(r), texts9x16(still), where);
+          assert.equal(r.report.place, place);
+          assert.equal(r.report.cover, still.report.cover);
+          assert.deepEqual(r.report.position, position);
+          for (const b of lineRects(r)) {
+            assert.ok(b.x >= sx0 - 0.5 && b.x + b.w <= sx1 + 0.5 && b.y >= sy0 - 0.5 && b.y + b.h <= sy1 + 0.5, `${where}: ${JSON.stringify(b)}`);
+          }
+          const box = r.report.text_box;
+          const half = {x: box.w / 2, y: box.h / 2};
+          const wantX = layout === 'band' ? 540 : Math.min(Math.max(position.x * 1080, sx0 + half.x), sx1 - half.x);
+          const wantY = Math.min(Math.max(position.y * 1920, sy0 + half.y), sy1 - half.y);
+          assert.ok(Math.abs(box.x + half.x - wantX) <= 0.02, `${where}: centre x ${box.x + half.x}, wanted ${wantX}`);
+          assert.ok(Math.abs(box.y + half.y - wantY) <= 0.02, `${where}: centre y ${box.y + half.y}, wanted ${wantY}`);
+          // the backgrounds and the letter boxes go with the lines
+          if (layout === 'band') assert.equal(r.containers[0].rect.y, Math.round((box.y - 48) * 100) / 100);
+          if (layout === 'brand_fill') assert.equal(r.containers[0].rect.x, Math.round((box.x - 48) * 100) / 100);
+          assert.deepEqual(r.report.backdrop_box, r.containers[0]?.rect ?? null);
+          assert.equal(r.report.letter_boxes[0].y, lineRects(r)[0].y);
+        }
+      }
+    }
+  });
+}
+
+test('moved: a point inside the safe zone is the centre of the block', () => {
+  const box = runV2('Hola', 'bottom', 'shadow', {position: {x: 0.3, y: 0.4}}).report.text_box;
+  assert.ok(Math.abs(box.x + box.w / 2 - 324) <= 0.02 && Math.abs(box.y + box.h / 2 - 768) <= 0.02, JSON.stringify(box));
+});
+
+/** The standard normal's cumulative distribution (Abramowitz–Stegun 7.1.26). */
+const phi = (z) => {
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const erf = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return z >= 0 ? (1 + erf) / 2 : (1 - erf) / 2;
+};
+
+test('moved «Sombra»: no scrim, a blurred spot that keeps ≥ 60 % black under every line', () => {
+  for (const text of ['.', 'Ya', EIGHTY]) {
+    for (const textSize of SIZES) {
+      if (textSize === 'large' && text.length > 40) continue;
+      const r = runV2(text, 'bottom', 'scrim', {textSize, position: {x: 0.5, y: 0.5}});
+      assert.deepEqual(r.scrims, []);
+      assert.equal(r.shades.length, 1);
+      const [{rect, blur, alpha}] = r.shades;
+      const box = r.report.text_box;
+      assert.deepEqual([blur, alpha], [SHADE_BLUR, catalog.layouts.scrim.max_alpha ?? 0.75]);
+      assert.ok(Math.abs(rect.x - (box.x - SHADE_SPREAD)) <= 0.02 && Math.abs(rect.w - (box.w + 2 * SHADE_SPREAD)) <= 0.02);
+      assert.ok(Math.abs(rect.y - (box.y - SHADE_SPREAD)) <= 0.02 && Math.abs(rect.h - (box.h + 2 * SHADE_SPREAD)) <= 0.02);
+      const inside = (p, start, length) => phi((p - start) / blur) - phi((p - start - length) / blur);
+      for (const line of lineRects(r)) {
+        for (const x of [line.x, line.x + line.w]) {
+          for (const y of [line.y, line.y + line.h]) {
+            const black = alpha * inside(x, rect.x, rect.w) * inside(y, rect.y, rect.h);
+            assert.ok(black >= 0.6, `${text.length}/${textSize}: ${black}`);
+          }
+        }
+      }
+    }
+  }
+  for (const layout of ['band', 'brand_fill', 'shadow']) {
+    assert.equal(runV2('Hola', 'top', layout, {position: {x: 0.5, y: 0.5}}).shades, undefined, layout);
+  }
+});
+
+test('not moved: null and no position are the same result, with no new key', () => {
+  for (const place of ['top', 'middle', 'bottom']) {
+    for (const layout of LAYOUTS) {
+      const omitted = runV2(EIGHTY, place, layout);
+      assert.deepEqual(runV2(EIGHTY, place, layout, {position: null}), omitted);
+      assert.ok(!('shades' in omitted) && !('position' in omitted.report), `${place}/${layout}`);
+    }
+  }
+});
+
+test('moved: 0 is a position; one coordinate, a bad number and v1 are refused', () => {
+  assert.doesNotThrow(() => runV2('Hola', 'top', 'scrim', {position: {x: 0, y: 0}}));
+  for (const position of [{x: 0.5}, {y: 0.5}, {x: -0.1, y: 0.5}, {x: 0.5, y: 1.1}, {x: NaN, y: 0.5}, {x: 0.5, y: Infinity}, {x: '0.5', y: 0.5}]) {
+    assert.throws(() => runV2('Hola', 'top', 'scrim', {position}), /texts.position_/, JSON.stringify(position));
+  }
+  assert.throws(() => run('Hola', 'top', {position: {x: 0.5, y: 0.5}}), /this version moves no text/);
+});
+
+test('moved: the manifest takes the two numbers and /health says v2 draws a position', async () => {
+  const texts = {text: 'Hola', place: 'top', layout_id: 'scrim', layout_version: 3, position_x: 0, position_y: 1};
+  assert.deepEqual(validateProps(manifestV2, {brand: {}, texts}), []);
+  assert.ok(validateProps(manifestV2, {brand: {}, texts: {...texts, position_x: 1.2}}).some((p) => p.includes('texts.position_x')));
+  const summary = (await new ManifestStore(path.join(here, '..', 'templates')).load()).summary();
+  assert.deepEqual(summary.find((t) => t.id === 'video_text'), {id: 'video_text', version: 2, features: ['position']});
+  assert.deepEqual(summary.find((t) => t.id === 'layer_still'), {id: 'layer_still', version: 1});
 });
 
 test('v2: a brand font file is an asset reference, and silences the unknown-family warning', () => {

@@ -179,6 +179,9 @@ class TemplateManifest(BaseModel):
     #: `layer_still`'s catalog — its own `overlay_revision`, the title lines and scrim heights
     #: a video text may take, the centre of «middle». See `qualify_creative.render.video_text`.
     video_text: dict[str, Any] | None = None
+    #: What a version draws beyond its first publication (`video_text` v2: ``position``). The
+    #: service lists it in ``/health`` so Python can tell an older deploy apart.
+    features: tuple[str, ...] = ()
     #: `brand_still` (m-25042547): its ``engine_revision`` (part of the compose job id), the
     #: schema / font list / font bundle files it validates and draws with, and the render gate's
     #: ``min_text_scale``. See `qualify_creative.render.brand_still`.

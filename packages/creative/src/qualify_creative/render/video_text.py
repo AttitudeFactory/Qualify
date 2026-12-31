@@ -26,7 +26,9 @@ the text and the brand's fonts (the font file's sha256 included) and palette —
 «Letra por letra», the ports; and the colour the owner picked for ``band``/``brand_fill``
 (``box_color``, only when there is one: a text on its default keeps its job id), and the
 letters' colour picked for ``shadow`` (``text_color``, likewise only when it counts), and the
-letters' size when it is not «Mediana» (``text_size``, ED-13 round 4). Same
+letters' size when it is not «Mediana» (``text_size``, ED-13 round 4), and where a moved
+text was put (``position_x``/``position_y``, only when it was moved). A moved text also needs
+``position`` among the ``features`` of v2 in ``/health``. Same
 inputs → same job (a retry is idempotent on the service, and the PNGs are the same); any
 change → a new job, never «same key, different pixels».
 """
@@ -35,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import uuid
 from collections.abc import Mapping
@@ -220,6 +223,9 @@ class VideoTextRequest:
     text_color: str | None = None
     #: ED-13 round 4: the letters' size (``TEXT_SIZES``); ``medium`` = what v1 draws.
     text_size: str = "medium"
+    #: Where a moved text goes: the centre of its letters as fractions ``(x, y)`` of the
+    #: canvas (`schemas.VideoTextPosition`); None = at its ``place``.
+    position: tuple[float, float] | None = None
 
     @property
     def layout(self) -> str:
@@ -236,6 +242,13 @@ class VideoTextRequest:
         if self.text_color and self.layout in TEXT_COLOR_LAYOUTS:
             return self.text_color
         return None
+
+    @property
+    def effective_position(self) -> tuple[float, float] | None:
+        """``position``, with «Franja»'s x at the centre (it only goes up and down)."""
+        if self.position is None or self.layout != "band":
+            return self.position
+        return (0.5, self.position[1])
 
     @property
     def version(self) -> int:
@@ -280,6 +293,8 @@ class VideoTextRequest:
             texts["text_color"] = self.effective_text_color
         if self.text_size != "medium":  # likewise: «Mediana» keeps its digest
             texts["text_size"] = self.text_size
+        if self.effective_position is not None:  # likewise: a text not moved keeps its digest
+            texts["position_x"], texts["position_y"] = self.effective_position
         return texts
 
     def props(self) -> dict[str, Any]:
@@ -400,10 +415,12 @@ class VideoTextImage:
     letters_png: bytes | None = None
 
 
-def _check_ready(client: Any, version: int) -> None:
+def _check_ready(client: Any, version: int, *, positioned: bool = False) -> None:
     """Before a v2 job: the service must list ``video_text`` at that version. A service not
     yet deployed with it is a service down (503, the compose waits and retries as for an
-    outage), never «invalid parameters». A client without ``health`` (a test double) is
+    outage), never «invalid parameters». ``positioned``: the entry must also list
+    ``position`` in ``features`` — a service without it ignores the field, draws the text at
+    its place and keeps that job for up to a day. A client without ``health`` (a test double) is
     trusted; a transport error is raised as it is (the caller reads it as unreachable)."""
     health_of = getattr(client, "health", None)
     if not callable(health_of):
@@ -412,7 +429,9 @@ def _check_ready(client: Any, version: int) -> None:
     try:
         ready = bool(health.get("ok")) and bool(health.get("bundleReady"))
         has = any(
-            t.get("id") == TEMPLATE_ID and int(t.get("version") or 0) >= version
+            t.get("id") == TEMPLATE_ID
+            and int(t.get("version") or 0) >= version
+            and (not positioned or "position" in (t.get("features") or ()))
             for t in health.get("templates") or ()
             if isinstance(t, Mapping)
         )
@@ -422,8 +441,20 @@ def _check_ready(client: Any, version: int) -> None:
         raise RenderServiceError(
             "unavailable",
             503,
-            f"the render service is not ready or has no {TEMPLATE_ID} v{version}",
+            f"the render service is not ready or has no {TEMPLATE_ID} v{version}"
+            + (" with 'position'" if positioned else ""),
         )
+
+
+def _echoes(reported: Any, asked: tuple[float, float]) -> bool:
+    """Whether the report's ``position`` is the one asked for."""
+    if not isinstance(reported, Mapping):
+        return False
+    try:
+        got = (float(reported["x"]), float(reported["y"]))
+    except (KeyError, TypeError, ValueError):
+        return False
+    return all(abs(g - a) <= 1e-6 for g, a in zip(got, asked, strict=True))
 
 
 def render_video_text(
@@ -463,9 +494,17 @@ def render_video_text(
         raise RenderServiceError(
             "invalid_parameters", 422, "the brand's font file and its bytes disagree"
         )
+    if request.position is not None and not all(
+        math.isfinite(v) and 0 <= v <= 1 for v in request.position
+    ):
+        raise RenderServiceError(
+            "invalid_parameters",
+            422,
+            f"a text's position is two fractions of the canvas, not {request.position!r}",
+        )
     version = request.template_version
     if version >= TEMPLATE_VERSION_V2:
-        _check_ready(client, version)
+        _check_ready(client, version, positioned=request.position is not None)
     if request.font is not None:
         uploaded = client.upload_asset(
             request.font.data, filename="heading-font", content_type=font_type(request.font.data)
@@ -499,6 +538,14 @@ def render_video_text(
             500,
             f"video text job {job_id} reports {report.get('layout_rendered')!r}/"
             f"{report.get('place')!r}, asked {request.layout!r}/{request.place!r}",
+        )
+    position = request.effective_position
+    if position is not None and not _echoes(report.get("position"), position):
+        raise RenderServiceError(
+            "internal_error",
+            500,
+            f"video text job {job_id} reports position {report.get('position')!r}, "
+            f"asked {position!r}",
         )
     if request.letters and not isinstance(report.get("letter_boxes"), list):
         raise RenderServiceError(
@@ -541,6 +588,7 @@ def render_video_text(
                 else {}
             ),
             **({"text_size": request.text_size} if request.text_size != "medium" else {}),
+            **({"position": {"x": position[0], "y": position[1]}} if position is not None else {}),
         },
         backdrop_png=pngs.get(BACKDROP_PORT),
         letters_png=pngs.get(LETTERS_PORT),

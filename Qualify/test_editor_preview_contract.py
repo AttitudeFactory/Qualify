@@ -55,6 +55,7 @@ def test_field_names_are_ef02s() -> None:
         "box_color",  # ED-13 (round 2)
         "text_color",
         "text_size",  # ED-13 round 4  # ED-13 (round 3)
+        "position",  # moved by the owner
     ]
     assert list(c.EffectUse.__dataclass_fields__) == [
         "effect_id",
