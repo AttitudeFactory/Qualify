@@ -26,7 +26,9 @@ _FLOW_INSTALL_SCRIPT = r"""
         route.dataset.historyLease !== visit || route.dataset.historyAck !== visit) return;
     const mark = document.querySelector('.q-drawer[data-state="open"] .q-flow-sync')
       || document.querySelector('main.q-panel .q-flow-sync');
-    if (!mark) return;
+    // Its own «atrás» has not landed: a write now would be the one it goes back from. Its
+    // popstate starts another visit, which writes what is due.
+    if (!mark || window.__qFlowBackTarget) return;
     const flow = mark.dataset.flow;
     const n = String(Math.max(1, Number(mark.dataset.step) || 1));
     const u = new URL(window.location.href);
@@ -80,8 +82,9 @@ _FLOW_INSTALL_SCRIPT = r"""
     }
     if (same && Number(n) < Number(oldStep)) {
       if (st.qFlowPrevStep === n) {
-       if (window.__qFlowBackTarget === target) return;
        window.__qFlowBackTarget = target;
+       window.__qFlowBackOpening =
+         document.querySelector('main.q-panel .q-flow-sync')?.dataset.opening || '';
        window.addEventListener('popstate', () => { window.__qFlowBackTarget = null; }, {once:true});
        window.history.back(); return;
       }

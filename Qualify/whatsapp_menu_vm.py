@@ -28,10 +28,11 @@ that could carry a token or a credential (`test_whatsapp_menu_vm_has_no_credenti
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, tzinfo
 from decimal import Decimal, InvalidOperation
+from functools import partial
 from typing import Any, Final
 
 from pydantic import ValidationError
@@ -562,7 +563,7 @@ class _LocMap:
     node_index: dict[str, int]
     list_rows: dict[str, dict[tuple[int, int], int]]
     section_first_row: dict[str, dict[int, int]]
-    node_titles: dict[str, str] = field(default_factory=dict)  # id → the owner's name
+    node_exits: dict[str, str] = field(default_factory=dict)  # id → the field of its exits
 
 
 def _sections(options: Sequence[OptionForm]) -> tuple[list[dict[str, Any]], dict, dict]:
@@ -674,7 +675,7 @@ def _build_payload(form: MenuForm) -> tuple[dict[str, Any], _LocMap]:
     node_index: dict[str, int] = {}
     list_rows: dict[str, dict[tuple[int, int], int]] = {}
     section_first_row: dict[str, dict[int, int]] = {}
-    node_titles: dict[str, str] = {}
+    node_exits: dict[str, str] = {}
     for index, node in enumerate(form.nodes):
         node_id = node.node_id.strip()
         if not node_id or node_id in nodes:
@@ -684,7 +685,7 @@ def _build_payload(form: MenuForm) -> tuple[dict[str, Any], _LocMap]:
         node_index[node_id] = index
         list_rows[node_id] = rows_at
         section_first_row[node_id] = first_row
-        node_titles[node_id] = node.title.strip()
+        node_exits[node_id] = _EXIT_FIELD.get(node.kind, "Lleva a")
     payload = {
         "version": 1,
         "start_node": form.start_node,
@@ -698,7 +699,7 @@ def _build_payload(form: MenuForm) -> tuple[dict[str, Any], _LocMap]:
         },
         "nodes": nodes,
     }
-    return payload, _LocMap(node_index, list_rows, section_first_row, node_titles)
+    return payload, _LocMap(node_index, list_rows, section_first_row, node_exits)
 
 
 # --------------------------------------------------------------------------------------
@@ -707,6 +708,7 @@ def _build_payload(form: MenuForm) -> tuple[dict[str, Any], _LocMap]:
 
 REQUIRED = "Obligatorio."
 PICK_A_STEP = "Elige un paso que exista."
+ADD_ONE = "Agrega al menos una."
 NO_EMOJI = "Meta no admite emojis aquí."
 SLUG_RULE = "Solo minúsculas sin tildes, números y «_», empezando por una letra."
 NODE_ID_RULE = "Solo minúsculas sin tildes, números, «_» o «-» (máximo 64)."
@@ -772,7 +774,7 @@ def translate_error(error: Mapping[str, Any]) -> str:
         what = _LIST_WHAT.get(last, "elementos")
         return f"Máximo {ctx.get('max_length')} {what}."
     if kind == "too_short":
-        return "El menú necesita al menos un paso." if last == "nodes" else "Agrega al menos una."
+        return "El menú necesita al menos un paso." if last == "nodes" else ADD_ONE
     if kind == "string_pattern_mismatch":
         return SLUG_RULE
     if kind in ("int_parsing", "int_type", "int_from_float"):
@@ -951,6 +953,17 @@ def _place_node_error(
 DANGLING_STEP: Final = (
     "Un botón lleva a un paso que ya no existe. Elige a dónde lleva en «Más opciones (avanzado)»."
 )
+#: The two below are read in the panel of the map, with the field in front.
+DANGLING_ENTRY: Final = (
+    "Una entrada de tu menú lleva a un paso que ya no existe. Elige otro donde diga «Revisar»."
+)
+DANGLING_EXIT: Final = "Este paso lleva a otro que ya no existe. Elige uno en «{field}»."
+#: What its panel calls the field with the destination, when it is not «Lleva a».
+_EXIT_FIELD: Final[dict[str, str]] = {
+    KIND_TEXT: "Después",
+    KIND_COLLECT: "Después",
+    KIND_PRODUCTS: "Después de elegir",
+}
 
 
 def _place_structural(errors: _Errors, locmap: _LocMap, message: str) -> None:
@@ -961,19 +974,13 @@ def _place_structural(errors: _Errors, locmap: _LocMap, message: str) -> None:
     if message.startswith("dangling node references"):
         for source, _target in re.findall(r"(\S+) -> '([^']*)'", message):
             # Never the missing step's id: the owner only knows steps by their name.
-            name = locmap.node_titles.get(source, "")
-            text = (
-                f"El paso «{name}» lleva a un paso que ya no existe. Elige otro en "
-                "«Más opciones (avanzado)»."
-                if name
-                else DANGLING_STEP
-            )
             if source == "entry":
-                errors.entry_field("_entry", text)
+                errors.entry_field("_entry", DANGLING_ENTRY)
             elif source in locmap.node_index:
+                text = DANGLING_EXIT.format(field=locmap.node_exits[source])
                 errors.row(errors.nodes, locmap.node_index[source], "_node", text)
-            else:
-                errors.add_menu(text)
+            else:  # said over the guided steps too
+                errors.add_menu(DANGLING_STEP)
         return
     if "fallback_node" in message:
         errors.entry_field("fallback_node", "Debe ser un paso «Pasar a una persona».")
@@ -1116,6 +1123,43 @@ def _annotate(form: MenuForm, errors: _Errors) -> MenuForm:
         entry_errors=dict(errors.entry),
         menu_errors=list(errors.menu),
     )
+
+
+_NOT_YET: Final = frozenset({REQUIRED, PICK_A_STEP, ADD_ONE})
+
+
+def hush_new_step(form: MenuForm, step_id: str, left: Collection[str]) -> tuple[MenuForm, int]:
+    """An annotated form without what is only not filled in yet in a step just added, and how many
+    of those there are. `left`: its fields already left, which do say it (`option_field` names the
+    one of an option). What stops saving and publishing is counted before, in `validate_form`."""
+    index = next((i for i, n in enumerate(form.nodes) if n.node_id.strip() == step_id != ""), -1)
+    if index < 0:
+        return form, 0
+    node, hushed = form.nodes[index], 0
+
+    def said(errors: Mapping[str, str], name: Callable[[str], str] = str) -> dict[str, str]:
+        nonlocal hushed
+        kept = {
+            key: text
+            for key, text in errors.items()
+            if name(key) in left or (text not in _NOT_YET and key != "_node")
+        }
+        hushed += len(errors) - len(kept)
+        return kept
+
+    own = said(node.errors)
+    options = [
+        replace(o, errors=said(o.errors, partial(option_field, j)))
+        for j, o in enumerate(node.options)
+    ]
+    issue = bool(own) or any(o.errors for o in options)
+    nodes = list(form.nodes)
+    nodes[index] = replace(node, errors=own, options=options, has_issue=issue)
+    return replace(form, nodes=nodes), hushed
+
+
+def option_field(index: int, field_name: str) -> str:
+    return f"{index}.{field_name}"
 
 
 def issues_summary(count: int) -> str:
@@ -1266,6 +1310,8 @@ CATALOG_FIX_FIRST: Final = (
     "Corrige lo marcado en rojo antes de salir, o se pierde lo que escribiste."
 )
 SAVE_NEEDS_FIX: Final = "Para guardar, completa lo marcado en rojo."
+#: Nothing is marked yet in a step just added.
+SAVE_NEEDS_NEW_STEP: Final = "Para guardar, completa el paso que agregaste."
 PUBLISH_CHOOSE_FIRST: Final = "Antes de publicar, elige arriba con cuál menú te quedas."
 SAVE_CONFLICT: Final = (
     "Este menú se guardó desde otra pestaña u otro teléfono mientras lo cambiabas. Lo que "
@@ -1977,8 +2023,8 @@ UNDO_STALE: Final = (
 )
 STEP_REMOVED: Final = "Quitamos el paso «{name}»."
 UNDO_STEP_STALE: Final = (
-    "No lo deshicimos porque ya hiciste otro cambio después. Toca «Deshacer» en la lista de "
-    "pasos hasta que vuelva el paso."
+    "No lo deshicimos porque ya hiciste otro cambio después. Toca «Deshacer» hasta "
+    "que vuelva el paso."
 )
 
 #: m-24955644: step 2's help, above the list.

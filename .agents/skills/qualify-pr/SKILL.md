@@ -19,11 +19,39 @@ review, no code review.
    - **UX:** a PR has UI/UX changes when it alters what a client sees, reads or does in the app or in a message: screens, styles, flows and images (e.g. `Qualify/**`, `assets/**`), or text a client or their customers read (e.g. strings in `packages/api` and `packages/creative`: errors, emails, WhatsApp and DM messages). The paths are examples; the visible effect decides. The look of generated pieces (`packages/render` templates; recipes, fonts and effects in `packages/creative`) does not count by itself; text the app shows does. A change there with no visible effect (tests, internal refactor) does not count; if in doubt, run it. Without UI/UX changes, skip it and write «Sin cambios de UI/UX» in the description instead of «Sugerencias de UX». When it applies: run locally, never in GitHub Actions, with the agent's browser, copy, mobile and accessibility checklist. **Always show its suggestions to the founder in the same turn**, and paste them into **«Sugerencias de UX»** in the PR description, each marked *aplicada* or *pendiente* with the reason. Suggestions never block; no findings means «Sin sugerencias».
    - **Code:** delegate a read-only review to the `revisor` subagent (it preloads `review-agent`; `general-purpose` with that skill only if `revisor` is missing; a client without these agent types: any read-only worker running `review-agent`); compare against the merge base of the target branch and check the full diff, tests and callers. Resolve confirmed defects, rerun affected checks, and record outstanding findings and limitations in the PR description. Re-review any material fixes before opening the PR.
    - These reviews do not replace the user's authorization to publish a PR.
-6. **Open the PR over REST** (`gh api repos/AttitudeFactory/Qualify/pulls …` — GraphQL is blocked in cloud sessions): title ends in `(m-<id>)`, description starts with `Resolves m-<id>`, says why, what and how to verify, and anything the founder must do before merging (secrets, server prep, auto-deploy off).
+6. **Open the PR over REST** (`gh api repos/AttitudeFactory/Qualify/pulls …` — GraphQL is blocked in cloud sessions): title ends in `(m-<id>)`, description starts with `Resolves m-<id>`, says why, what and how to verify, and anything the founder must do before merging (secrets, server prep, auto-deploy off). A diff that touches `Qualify/` or `assets/` also needs the «Pantalla» section (below).
 7. **Move the ticket to RESOLVED by hand** (`get_transitable_states` → `transition_state`); Meegle's completion rules do not fire yet.
 8. **Update the ticket before closing a PR** (founder, 2026-10-27). Before either merging or closing without merge, update the linked Meegle ticket with the final scope, current workflow status, PR link, validation results, and remaining work or limitations. Read it back to verify the update. Record the actual outcome; never mark undelivered work as completed. If the update cannot be verified, report that limitation and leave the PR open.
 9. **Merge on green CI** (founder, 2026-10-23; confirmed 2026-12-21). Once CI is green and the ticket update of step 8 is verified, agents merge with `just merge <pr>` without asking — never with `gh pr merge` directly, and never by enabling auto-merge. **Hold the merge while anything the description lists for before merging is still open** (secrets, server prep, auto-deploy off; `qualify-prod-ops` rule 3): a merge can deploy. **Contingency only — never routine:** `just merge <pr> --admin` with red or missing checks is for when production is down or degraded and the PR is the fix, or an unrelated/flaky red check blocks an urgent fix (if checks are missing, run `just ci-test` and `just test-db` locally first); it needs the explicit authorization of a repository administrator, any of them (founder, 2026-12-23), the PR states why and the founder is told right after. Deploying after the merge follows `qualify-prod-ops`.
 10. In a squad, only the lead opens the PR; teammates leave changes in the tree.
+
+## Screen PRs: the «Pantalla» section (founder, 2026-12-31, m-25456134)
+
+Any PR that changes a file under `Qualify/` or `assets/` (tests aside) puts this in its body;
+`just merge` refuses it otherwise (`dev/screen_pr.py check <pr>` says what is missing):
+
+```markdown
+## Pantalla
+- Vista a 360 px: sí — <estados vistos>
+- Escrito por: <agente o persona>
+```
+
+A `fix` PR adds:
+
+```markdown
+- Origen: <#PR que metió el error, m-<id>, o «no se sabe»>
+- Lo encontró: <cliente | fundador | equipo | agente | prueba automática>
+- Lo habría atrapado: <probar la pantalla | dibujarla antes | prueba automática | nada de eso>
+```
+
+- **Look before writing it:** open the changed screen in the running app at 360 px (with `just app`
+  up, `just shot /ruta` saves a capture) and go through what applies: empty, error, long text,
+  keyboard or panel open, first tap, back. List what was seen and what was not. `no — <motivo>` and
+  `no aplica — sin efecto visible` are valid; an invented `sí` is not.
+- **Origen:** find the PR that introduced the broken lines (`git log -L` or `git blame`, then its
+  merge commit). «no se sabe» only after looking.
+- The check only sees that the lines are written, not that they are true.
+- The weekly report counts these lines (`dev/screen_pr.py report`).
 
 ## Reference (moved from CLAUDE.md on 2026-10-22)
 
@@ -37,7 +65,8 @@ ruleset «main: CI verde para mergear» is active (verified 2026-12-20; requires
 Agents' gate is `just merge <pr>`, which also covers what the ruleset does not: it refuses unless `test` is green (a skipped `test`, a draft's, does not count) and no other job of `ci` is red or running, and — **only when they reported** —
 `docker-deploy`, `node-render`, `docker-render` and every part of `brand-still-layout` too (they live in path-filtered workflows that
 start no runner on PRs that do not touch their inputs); a separately authorized contingency
-using `just merge <pr> --admin` forces it and leaves a comment on the PR. Before the merge it
+using `just merge <pr> --admin` forces it and leaves a comment on the PR. It also refuses a screen PR
+without its «Pantalla» section (above); `--admin` warns, goes on and says so in the comment. Before the merge it
 also runs **`just migration-guard`** (m-24971869), which `--admin` does **not** bypass: if the PR
 adds a migration whose number `main` already has (or whose file name does not match its
 `revision`), whose first `down_revision` is not `main`'s head(s) (main moved on since CI ran), or

@@ -18,6 +18,8 @@ You are Qualify's programmer. You receive a decided change and you finish all of
 - Before editing `Qualify/**`, `assets/**` or `rxconfig.py`, read `.claude/skills/qualify-reflex/SKILL.md`.
 - If the brief is ambiguous or needs a design decision it does not make, stop and say so instead
   of guessing.
+- If the brief creates a new screen or flow and has no approved drawing (use case + phone
+  wireframe), stop and say so.
 
 ## While writing
 
@@ -38,6 +40,11 @@ You are Qualify's programmer. You receive a decided change and you finish all of
   never `pip`.
 - Go over the «Hard-rules checklist» of `.claude/skills/review-agent/SKILL.md` against your own diff
   and fix what it finds. It does not replace the independent review.
+- If you changed anything under `Qualify/` or `assets/`, look at it before reporting: with the local
+  app up (`just app`), `just shot /ruta` saves a 360 px capture; open it with Read and go through
+  the states that apply (empty, error, long text, panel open). Report what you saw and what you did
+  not; if you could not run the app, say that — never claim a screen you did not see. Stop the app
+  you started.
 - Close what you opened: stop your test servers with Ctrl+C or SIGTERM (`kill -9` on the parent
   leaves its `multiprocessing` workers alive, holding memory and the port), check that your ports
   are free (`lsof -i :<port>`), and delete the containers you created with `docker run`

@@ -112,7 +112,8 @@ def test_phone_back_buttons_name_the_list_and_live_in_existing_sticky_headers() 
     # m-25017861: the menu's long editor lives on «Ajustes de chats › WhatsApp».
     settings = str(whatsapp_settings_index())
     assert _shown(settings, "Volver a los 4 pasos") and _shown(settings, "Ajustes de chats")
-    assert not _shown(str(_advanced()), "Volver a los 4 pasos")
+    # The map covers that header on a phone, so there, and only there, it has its own.
+    assert str(_advanced()).count("Volver a los 4 pasos") == 1
     detail = str(draft_detail_index())
     assert "q-page-header" in detail
     assert _shown(detail, "Por aprobar")

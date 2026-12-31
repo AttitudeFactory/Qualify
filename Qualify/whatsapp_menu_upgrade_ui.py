@@ -85,7 +85,7 @@ def order_form_offer() -> rx.Component:
     one. With unsaved changes, the way to save them: they are never saved for the owner nor
     lost."""
     return rx.cond(
-        S.offers_order_form & ~S.row_connects_form,
+        S.offers_order_form & ~S.step_connects_form,
         rx.vstack(
             rx.text(vm.OFFER_TITLE, size="2", weight="medium"),
             rx.text(
@@ -97,7 +97,7 @@ def order_form_offer() -> rx.Component:
             align_items="start",
         ),
         rx.cond(
-            S.has_menu & S.takes_order_form & ~S.order_form_ready & ~S.row_connects_form,
+            S.has_menu & S.takes_order_form & ~S.order_form_ready & ~S.step_connects_form,
             _button(OPEN_EDITOR, WhatsAppFormState.open_editor, variant="soft"),
             rx.fragment(),
         ),

@@ -44,10 +44,15 @@ def _executable(path: Path, script: str) -> None:
 
 
 def _gate(
-    tmp_path: Path, checks: dict[str, str], script: str = ""
+    tmp_path: Path, checks: dict[str, str], script: str = "", screen: int = 0
 ) -> subprocess.CompletedProcess[str]:
+    """`screen` is what `dev/screen_pr.py check` answers: a fake Python stands in for it."""
     rollup = "\n".join(f"{name}={state}" for name, state in checks.items())
     (tmp_path / "rollup").write_text(rollup + "\n", encoding="utf-8")
+    _executable(
+        tmp_path / "python3",
+        f'[ "$1" = -c ] && exit 0\necho "$*" >> "{tmp_path}/screen"\nexit {screen}\n',
+    )
     _executable(
         tmp_path / "gh",
         f'echo "$*" >> "{tmp_path}/calls"\n'
@@ -141,6 +146,7 @@ def _merge_with_guards(
     architecture: int = 0,
     interrupt: bool = False,
     checks: dict[str, str] = GREEN,
+    screen: int = 0,
 ) -> tuple[subprocess.CompletedProcess[str], list[str], str]:
     """`merge` with a fake `just`: the result, the guards it called and what it asked `gh`."""
     _executable(
@@ -150,7 +156,7 @@ def _merge_with_guards(
         + ('kill -INT "$PPID"\n' if interrupt else "")
         + f"exit {architecture}\n",
     )
-    done = _gate(tmp_path, checks, _merge_script(flags, str(tmp_path / "just")))
+    done = _gate(tmp_path, checks, _merge_script(flags, str(tmp_path / "just")), screen)
     guards, calls = tmp_path / "guards", tmp_path / "calls"
     return done, guards.read_text().split() if guards.exists() else [], calls.read_text()
 
@@ -220,6 +226,54 @@ def test_admin_check_only_says_the_gate_does_not_pass(tmp_path: Path) -> None:
     assert (
         "con --admin se mergearía igual" in done.stderr and "pasa la puerta en" not in done.stdout
     )
+
+
+@pytest.mark.parametrize("flags", ["", "--check-only", "--admin"])
+def test_the_screen_check_runs_on_the_pr(tmp_path: Path, flags: str) -> None:
+    done, _, calls = _merge_with_guards(tmp_path, flags)
+    assert done.returncode == 0 and "comments" not in calls
+    asked = (tmp_path / "screen").read_text()
+    assert asked == "dev/screen_pr.py check 7 --repo AttitudeFactory/Qualify\n"
+    assert (ROOT / asked.split()[0]).is_file()
+
+
+@pytest.mark.parametrize("code", [1, 2])
+def test_a_screen_pr_that_does_not_pass_the_check_stops_the_merge(
+    tmp_path: Path, code: int
+) -> None:
+    done, guards, calls = _merge_with_guards(tmp_path, "", screen=code)
+    assert done.returncode == code and "NO se mergea #7" in done.stderr
+    assert "«## Pantalla»" in done.stderr and not guards
+    assert "pulls/7/merge" not in calls and "comments" not in calls
+
+
+@pytest.mark.parametrize(
+    ("code", "why"),
+    [(1, "la sección «## Pantalla» incompleta"), (2, "la sección «## Pantalla» sin comprobar")],
+)
+def test_admin_passes_over_the_screen_check_with_a_warning(
+    tmp_path: Path, code: int, why: str
+) -> None:
+    done, guards, calls = _merge_with_guards(tmp_path, "--admin", screen=code, architecture=1)
+    assert done.returncode == 0 and f"AVISO — --admin sigue adelante con {why}" in done.stderr
+    assert guards == ["migration-guard", "architecture-guard"] and "pulls/7/merge" in calls
+    [comment] = [line for line in calls.splitlines() if "comments" in line]
+    assert f"{why}; y con la guarda de arquitectura en rojo" in comment
+
+
+def test_admin_check_only_says_the_screen_check_does_not_pass(tmp_path: Path) -> None:
+    done, _, calls = _merge_with_guards(tmp_path, "--admin --check-only", screen=1)
+    assert done.returncode == 1 and "comments" not in calls and "pulls/7/merge" not in calls
+    assert "#7 NO pasa la puerta (la sección «## Pantalla» incompleta)" in done.stderr
+
+
+@pytest.mark.parametrize("code", [130, 7])
+def test_a_code_that_is_no_result_of_the_screen_check_stops_the_merge(
+    tmp_path: Path, code: int
+) -> None:
+    done, guards, calls = _merge_with_guards(tmp_path, "--admin", screen=code)
+    assert done.returncode == code and not guards
+    assert "pulls/7/merge" not in calls and "comments" not in calls
 
 
 CYCLES = "packages/api/tests/test_module_cycles.py"
