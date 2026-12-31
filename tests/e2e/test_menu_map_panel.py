@@ -369,6 +369,7 @@ def test_going_from_a_field_straight_to_another_place(chats_page: Page) -> None:
     other.click()
     page.get_by_role("button", name="Editar Ver menú y pedir").click()
     expect(page.locator(TITLE)).to_have_text("Ver menú y pedir")
+    expect(page.locator(TITLE)).to_be_focused()
     _open(page, start, "Saludo")
     expect(field).to_have_value(f"{was} prueba")
 
