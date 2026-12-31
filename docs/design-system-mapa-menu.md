@@ -123,6 +123,11 @@ el resto.
   nada debajo. El encabezado de la página se va al desplazarse, y al abrir el mapa la tarjeta queda
   arriba. Medidas del dibujo sin nada abierto: 380 px de alto o más a 1366 × 640. Al salir del mapa, el
   encabezado vuelve a quedar fijo.
+- **El mapa abre en cómo empieza la conversación:** todas las entradas y el primer paso, o al menos su
+  nombre, con un zoom de 0,78 a 0,95. Si no caben, «Cuando te escriben» con ese paso; si tampoco, desde
+  esa entrada. Por eso las entradas van a 16 px una de otra, igual que en el celular. A 1366 × 640 caben
+  cinco con el nombre de «Saludo».
+- **Una entrada no muestra «Editar» encima:** se abre con un toque, y el botón taparía la de arriba.
 - **Todo se edita en un solo panel**, a la derecha, de 23rem, con «Editar» y «Vista previa». Viene
   cerrado. Lo abren un paso, una entrada y el botón «Vista previa». El mapa se angosta, sin fondo oscuro
   encima, conserva el zoom y deja a la vista lo elegido.

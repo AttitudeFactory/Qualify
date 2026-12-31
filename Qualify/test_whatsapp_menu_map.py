@@ -246,9 +246,16 @@ def test_a_question_before_removing_is_asked_in_the_panel_of_a_phone(
     state.map_edit(ids[1])
     assert state.map_asks_remove == ""  # another step was opened: it is not asked again
     _remove(state, ids[1])
-    old, toast, focus = _remove(state, ids[1], True)
-    assert "dismiss" in str(old) and UNDO_LABEL in str(toast) and focus is FOCUS_MAP
+    toast, focus = _remove(state, ids[1], True)
+    first = state._change_notice
+    assert UNDO_LABEL in str(toast) and first in str(toast) and focus is FOCUS_MAP
     assert ids[1] not in _ids(state) and state.map_panel == "" and state.map_said == {}
+
+    # One notice at a time, each closed by its name: one that is not of a change stays.
+    old, undone = state.undo_change()
+    second = state._change_notice
+    assert f'"dismiss"]("{first}")' in str(old)
+    assert second != first and second in str(undone) and "dismiss" not in str(undone)
 
 
 def test_a_step_just_added_says_what_it_lacks_when_a_field_is_left(
@@ -574,6 +581,34 @@ def test_a_late_pass_does_not_close_the_step_opened_right_after_the_map(
     visit(state.flow_move)
     state.restore_flow()
     assert state.map_shown and not state.map_editing
+
+
+def test_the_address_between_two_atras_does_not_reopen_the_map(
+    state: WhatsAppMenuState,
+    address: dict[str, Any],
+    visit: Callable[..., None],
+) -> None:
+    """«Cerrar panel» and at once «Listo, ir a publicar»: the panel's «atrás», then the map's."""
+    state.guided_go(4)
+    _go(address, STEP_4)
+    state.open_map()
+    _go(address, MAP)
+    state.map_edit(_ids(state)[1])
+    _go(address, EDITOR)
+    state.map_close_step()
+    state.publish_from_map()
+    _go(address, MAP)
+    for _ in range(2):  # the panel's, read twice
+        state.flow_ready = False
+        state.restore_flow()
+        assert (state.map_shown, state.guided_step, state.flow_ready) == (False, 4, False)
+    _go(address, STEP_4)
+    visit("")
+    state.restore_flow()
+    assert (state.map_shown, state.guided_step, state.flow_ready) == (False, 4, True)
+    _go(address, MAP)  # the browser's «adelante» still opens it, and so does a reload
+    state.restore_flow()
+    assert state.map_shown
 
 
 @pytest.mark.parametrize("passes", [1, 2])

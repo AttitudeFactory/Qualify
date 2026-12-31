@@ -783,6 +783,7 @@ class WhatsAppMenuState(
     _undo_serial: int = 0
     _undo_floor: int = 0  # the serial when the history was last cleared: older toasts are mute
     _undone: set[int] = set()  # changes already undone: their toast has nothing to say
+    _change_notice: str = ""  # id of the last notice of `_replace_notice`
     # The stored form on screen, with its version id: a later save under an edit moves the
     # id, so an older copy never passes for what is saved.
     _stored: tuple[str, tuple[bytes, ...]] = ("", ())
@@ -1287,7 +1288,9 @@ class WhatsAppMenuState(
         self._undo_floor = self._undo_serial
         self._undone = set()
 
-    def _undo_toast(self, text: str, *, removed_step: bool = False) -> rx.event.EventSpec:
+    def _undo_toast(
+        self, text: str, *, removed_step: bool = False, **props: Any
+    ) -> rx.event.EventSpec:
         """`text` with a «Deshacer» of the newest change only, when one was recorded."""
         undo: dict[str, Any] = {}
         if self._undo_stack:
@@ -1296,7 +1299,20 @@ class WhatsAppMenuState(
                 "label": UNDO_LABEL,
                 "on_click": WhatsAppMenuState.undo_change(serial, removed_step),
             }
-        return rx.toast.info(text, duration=_ANSWERS_UNDO_MS, **undo)
+        return rx.toast.info(text, duration=_ANSWERS_UNDO_MS, **undo, **props)
+
+    def _replace_notice(
+        self, text: str, *, undo: bool = False, removed_step: bool = False, **props: Any
+    ) -> list[rx.event.EventSpec]:
+        """What a change from the map did, in place of the notice of the one before; any other
+        notice, as an error, stays. Each has its own id: Sonner closes one a frame later, and with
+        the same id it would close the new one."""
+        gone = [rx.toast.dismiss(self._change_notice)] if self._change_notice else []
+        self._change_notice = f"menu-change-{fresh_mark()}"
+        props["id"] = self._change_notice
+        if undo:
+            return [*gone, self._undo_toast(text, removed_step=removed_step, **props)]
+        return [*gone, rx.toast.info(text, **props)]
 
     @rx.event
     def undo_change(self, serial: int = 0, removed_step: bool = False) -> Any:
@@ -1337,10 +1353,10 @@ class WhatsAppMenuState(
             and not self.map_plain
             and any(n.node_id.strip() in self._map_places for n in self.nodes)
         )
-        told = rx.toast.info(UNDONE_ON_MAP if moved else UNDONE, description=UNDONE_HINT)
+        text = UNDONE_ON_MAP if moved else UNDONE
         if self.map_shown and self._told_by_toast():
-            return [rx.toast.dismiss(), told]  # the notice of the change it undid goes
-        return told
+            return self._replace_notice(text, description=UNDONE_HINT)
+        return rx.toast.info(text, description=UNDONE_HINT)
 
     def _prune_suggestions(self) -> None:
         """A field that no longer holds its proposal loses the proposal's own «Deshacer»."""
@@ -1937,7 +1953,7 @@ class WhatsAppMenuState(
     # ==================================================================================
 
     @rx.event
-    def add_node(self, kind: str) -> rx.event.EventSpec | None:
+    def add_node(self, kind: str) -> Any:
         """«Agregar paso»: loose, and open in the editor."""
         if kind not in KIND_KEYS or not self.map_shown:
             return None
@@ -2110,6 +2126,10 @@ class WhatsAppMenuState(
             # first (`prepare_flow_address`). A button moved in between, before or after the
             # second lowering: this late one must not undo it, and its address is due.
             self.flow_ready = True
+            return None
+        if self._map_leaving and not self.map_shown and params.get("flujo") == MAP_FLOW:
+            # Two «atrás» in a row, the panel's and then the map's: this is the address between
+            # them. The one that lands next is where the button led.
             return None
         wanted = uuid_param(params, "objeto")
         if self._menu_address(params) and wanted:
@@ -2567,10 +2587,12 @@ class WhatsAppMenuState(
             return None
         note = button_swap_text(*swap)
         self.answers_announce = f"{place}. {note}"
+        if self.map_shown and self._told_by_toast():
+            return self._replace_notice(note, undo=True)
         return self._undo_toast(note)
 
     @rx.event
-    def move_answer_to(self, option_id: str, to: int) -> rx.event.EventSpec | None:
+    def move_answer_to(self, option_id: str, to: int) -> Any:
         """«⋯» → «Subir» / «Bajar» / «Mover al principio»."""
         self.answer_lifted = ""
         before = self._answer_ids()
@@ -2586,7 +2608,7 @@ class WhatsAppMenuState(
         self._answer_dragging = option_id
 
     @rx.event
-    def drop_answer(self, target_id: str) -> rx.event.EventSpec | None:
+    def drop_answer(self, target_id: str) -> Any:
         """…and released it over `target_id`'s place (`drop`). The drag script only
         animates: the move is computed here on the draft's order."""
         source, self._answer_dragging = self._answer_dragging, ""

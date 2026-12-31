@@ -271,8 +271,87 @@ def test_an_empty_way_in_says_what_it_is_for(chats_page: Page, size: tuple[int, 
 
 _START = ".react-flow__node-entry[data-id^='entry:start:']"
 _WORDS = {"keywords": {"menu": "inicio", "pedido": "inicio", "ayuda": "inicio", "hola": "inicio"}}
+_ZOOM = "new DOMMatrix(document.querySelector('.react-flow__viewport').style.transform).a"
 _COVERED = """e => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2;
   return ![r.top + 3, r.bottom - 3].every(y => e.contains(document.elementFromPoint(x, y))); }"""
+
+
+def _in_sight(page: Page, what: Locator, tall: float | None = None) -> bool:
+    """Its first `tall` px of the map (all of it, without one) are in the frame."""
+    zoom = page.evaluate(_ZOOM)
+    frame, box = page.locator(".qm-canvas").bounding_box(), what.bounding_box()
+    height = min(box["height"], tall * zoom) if tall else box["height"]
+    return (
+        frame["x"] <= box["x"]
+        and box["x"] + box["width"] <= frame["x"] + frame["width"]
+        and frame["y"] <= box["y"]
+        and box["y"] + height <= frame["y"] + frame["height"]
+    )
+
+
+@pytest.mark.parametrize("words", ["starter", "four", "many"])
+@pytest.mark.parametrize("size", [(1280, 640), (1366, 640), (1920, 1080)])
+def test_a_computer_opens_on_every_way_in_and_the_first_step(
+    chats_page: Page, size: tuple[int, int], words: str
+) -> None:
+    page = chats_page
+    many = {"keywords": {f"palabra{n}": step for n, step in enumerate(_menu(14)["nodes"])}}
+    _start(page, size, {"starter": None, "four": _WORDS, "many": many}[words])
+    _canvas(page)
+    page.wait_for_timeout(700)
+    _both_themes(page, f"abre-{size[0]}-{words}")
+    assert page.evaluate(_ZOOM) >= 0.78
+    ways = page.locator(".react-flow__node-entry")
+    seen = [_in_sight(page, way) for way in ways.all()]
+    first = _in_sight(page, page.locator(_CARD.format("inicio")), 52)
+    print("OPENS", size, words, ways.count(), seen, first, page.evaluate(_ZOOM))
+    assert _in_sight(page, page.locator(_START))
+    if words == "four":
+        assert ways.count() == 5 and all(seen) and first
+    elif words == "starter":  # seven of them: not all fit on a low screen
+        assert first and (size[1] == 640 or all(seen))
+
+
+# «Atrás» takes a while to land, and whether the drawing came back once it had gone.
+_SLOW_BACK = """() => {
+  const go = history.go.bind(history);
+  history.back = () => setTimeout(() => go(-1), 700);
+  history.go = n => setTimeout(() => go(n), 700);
+  window.__returned = 0; let gone = false;
+  new MutationObserver(() => {
+    const on = !!document.querySelector('.qm-canvas');
+    if (!on) gone = true; else if (gone) { window.__returned++; gone = false; }
+  }).observe(document.body, {childList: true, subtree: true});
+}"""
+
+
+def test_publishing_right_after_closing_the_panel_never_brings_the_map_back(
+    chats_page: Page,
+) -> None:
+    page = chats_page
+    _start(page, (1366, 640))
+    _canvas(page)
+    go = page.get_by_role("button", name="Listo, ir a publicar").filter(visible=True)
+    go.click()
+    expect(page.get_by_text("Paso 4 de 4")).to_be_visible()
+    page.wait_for_timeout(1_000)
+    there = page.url
+    assert "flujo=menu&paso=4" in there
+    page.get_by_role("button", name="Más opciones (avanzado)").click()
+    _canvas(page)
+    page.wait_for_timeout(700)
+    page.get_by_role("button", name="Vista previa").filter(visible=True).first.click()
+    expect(page.get_by_role("button", name="Cerrar panel")).to_be_visible()
+    expect(page).to_have_url(re.compile("flujo=mapa&paso=2"))
+    page.evaluate(_SLOW_BACK)
+    page.get_by_role("button", name="Cerrar panel").click()
+    page.wait_for_function("window.__qFlowBackTarget")
+    go.click()
+    expect(page.get_by_text("Paso 4 de 4")).to_be_visible()
+    page.wait_for_timeout(4_000)
+    assert page.url == there
+    assert page.evaluate("window.__returned") == 0
+    expect(page.get_by_text("Paso 4 de 4")).to_be_visible()
 
 
 @pytest.mark.parametrize("size", SIZES)
@@ -287,10 +366,8 @@ def test_the_map_opens_on_how_a_conversation_starts(
     start, first = page.locator(_START), page.locator(_CARD.format("inicio"))
     expect(start).to_contain_text("Cuando te escriben")
     assert _inside(page, start), start.bounding_box()
-    if size[1] > 640:  # there the five ways in and the step are not read at once
-        assert _inside(page, first), first.bounding_box()
-    zoom = "new DOMMatrix(document.querySelector('.react-flow__viewport').style.transform).a"
-    assert page.evaluate(zoom) >= 0.78
+    assert _in_sight(page, first, 52), first.bounding_box()
+    assert page.evaluate(_ZOOM) >= 0.78
 
     # Each keyword of a way in opens its own row; what is counted, the first one not named.
     ways = page.locator(".qm-entry", has_text="Palabras clave")

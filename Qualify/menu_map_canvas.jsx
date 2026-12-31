@@ -529,8 +529,8 @@ function Rail({ lanes }) {
 
 // «Editar», over the drawing and outside its zoom, in the free space above the card. Enter does
 // the same from the step, so it is not another tab stop. `point` lets the map say where the mouse
-// and the keyboard are without drawing itself again. On a phone it shows on the chosen step only: a
-// way in opens with one tap.
+// and the keyboard are without drawing itself again. A way in has none, as one
+// tap opens it; on a phone it shows on the chosen step only.
 function EditButton({ places, texts, selected, point, hidden, down, onEdit }) {
   // The chosen step with all its options is longer than its box.
   const longer = (id) =>
@@ -550,27 +550,27 @@ function EditButton({ places, texts, selected, point, hidden, down, onEdit }) {
     };
     return () => clearTimeout(leaving.current);
   }, [point]);
-  const near = down ? undefined : (places.get(at.mouse) ?? places.get(at.keyboard));
+  const pointed = [at.mouse, at.keyboard].find((id) => id && !kindOf(id) && places.has(id));
+  const near = down ? undefined : places.get(pointed);
   const step = near ?? places.get(selected);
   const tall = down ? FINGER : EDIT_H;
   if (hidden || !step || !texts[step.id] || zoom < READABLE) return null;
   const top = step.y * zoom + y;
   const bottom = (step.y + step.h + (longer(step.id) + !!texts[step.id].notice) * ROW_H) * zoom + y;
   if (bottom < 0) return null;
-  const word = texts[step.id].empty ? "Agregar" : "Editar";
   return (
     <button
       type="button"
       className="qm-edit"
       tabIndex={-1}
-      aria-label={texts[step.id].empty ? texts[step.id].title : `Editar ${texts[step.id].title}`}
+      aria-label={`Editar ${texts[step.id].title}`}
       style={{ left: (step.x + STEP_W) * zoom + x, top: top >= tall ? top - tall : bottom }}
       onMouseEnter={() => point.current("mouse", step.id)}
       onMouseLeave={() => point.current("mouse", "")}
       onClick={() => onEdit(step.id)}
     >
       <Pencil />
-      {word}
+      Editar
     </button>
   );
 }
@@ -1622,22 +1622,27 @@ function MenuMapView({
     } else if (current && current !== picture.start && places.has(current)) {
       center(current, OPENS_AT, 0);
     } else if (places.has(picture.start)) {
-      // On how the conversation starts: «Cuando te escriben», and the step it leads to, or at least
-      // its name, when both fit and are read.
+      // On how the conversation starts: every way in and the step it leads to, or at least the
+      // step's name; else only «Cuando te escriben» with it. When they fit and are read.
       const { clientHeight, clientWidth } = frame();
-      const { x, y, h } = places.get(picture.start);
-      const way = picture.entries.find((e) => kindOf(e.id) === "start") ?? { y, h };
-      const top = Math.min(way.y, y);
-      const room = clientHeight - 3 * AIR; // and React Flow's name, at the foot
+      const start = places.get(picture.start);
+      const { x, y, h } = start;
+      const way = picture.entries.find((e) => kindOf(e.id) === "start") ?? start;
+      const room = clientHeight - AIR;
       const across = clientWidth / (x + STEP_W + AIR);
-      const fit = [y + h, y + HEAD_H]
-        .map((foot) => Math.max(way.y + way.h, foot) - top)
-        .map((tall) => ({ tall, zoom: Math.min(OPENS_AT, room / tall, across) }))
+      const fit = [picture.entries, [way]]
+        .flatMap((ways) =>
+          [h, HEAD_H].map((shown) => {
+            const top = Math.min(y, ...ways.map((e) => e.y));
+            const tall = Math.max(y + shown, ...ways.map((e) => e.y + e.h)) - top;
+            return { top, tall, zoom: Math.min(OPENS_AT, room / tall, across) };
+          }),
+        )
         .find(({ zoom }) => zoom >= READABLE);
       const zoom = fit?.zoom ?? OPENS_AT;
       flow.setViewport({
         x: down ? Math.max(0, (clientWidth - picture.width * zoom) / 2) : 0,
-        y: (fit ? (clientHeight - AIR - fit.tall * zoom) / 2 : AIR) - (fit ? top : way.y) * zoom,
+        y: fit ? (clientHeight - fit.tall * zoom) / 2 - fit.top * zoom : AIR - way.y * zoom,
         zoom,
       });
     }
@@ -1869,7 +1874,7 @@ function MenuMapView({
             point={point}
             hidden={!!lift || !!link}
             down={down}
-            onEdit={(id) => (steps.has(id) ? edit(id) : openEntry(id))}
+            onEdit={edit}
           />
           {down && <GroupsHint />}
         </div>

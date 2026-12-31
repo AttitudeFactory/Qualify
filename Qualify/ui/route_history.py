@@ -18,8 +18,11 @@ from .steps_vm import DOCUMENT_JS
 _POP_SCRIPT = (
     # `__qFlowBackOpening`: the flow on screen when a button asked for this «atrás», which lands
     # later, maybe with another one on screen. The browser's own arrow has none.
+    # `__qFlowBackThen`: a close that waited for it (`nav_url.close_flow_script`). When it goes
+    # back again, that second «atrás» is the one to restore.
     "if (!window.__qRoutePop) { window.__qRoutePop = true;"
     " window.addEventListener('popstate', () => { window.__qFlowRouteNode = null;"
+    " const then = window.__qFlowBackThen; window.__qFlowBackThen = null; if (then?.()) return;"
     " window.__qFlowLeft = window.__qFlowBackOpening; window.__qFlowBackOpening = null;"
     " window.setTimeout(() => document.querySelector('main.q-panel .q-route-pop')?.click(), 0);"
     " }); }"

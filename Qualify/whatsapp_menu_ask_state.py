@@ -125,6 +125,8 @@ class MenuMapAsking(rx.State, mixin=True):
         if answer.state == "ask":
             self.map_open_ask()
             return _go_to(ASK_ANSWER_ID, "nearest")
+        if self.map_plain:  # the change is what failed to draw: no card and no strip to tell it
+            return self._replace_notice(answer.text, undo=self.can_undo_ask)
         if not self.map_edits:  # the switch went off meanwhile, and the strip with it
             return rx.toast.info(answer.text)
         done = {"step": self.map_selected, "exit": ""} if answer.state == "done" else {}

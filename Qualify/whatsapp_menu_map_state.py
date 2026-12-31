@@ -353,6 +353,8 @@ class MenuMapView(rx.State, mixin=True):
         """An «atrás» with this move on screen, or a reload, does leave it."""
         if reloaded or opening == str(self.flow_move):
             self._just_moved = False
+        if reloaded:
+            self._map_leaving = False  # the «atrás» on its way went with the page
 
     def _moved(self, left: dict[str, Any] | None = None) -> None:
         """A button changed the view. Of several in a row, a late pass brings the first address:
@@ -627,11 +629,11 @@ class MenuMapView(rx.State, mixin=True):
         self._log_map("map_edit", f" kind={kind}")
         return None
 
-    def _add_step(self, kind: str, after: tuple[str, str] | None) -> rx.event.EventSpec | None:
+    def _add_step(self, kind: str, after: tuple[str, str] | None) -> Any:
         """A new step, open in the editor. `after`: the exit that leads to it."""
         action = AddStep(kind, KIND_LABELS.get(kind, ""), after)
         if refusal := self._change_from_map("add", action):
-            return rx.toast.info(REFUSED[refusal]) if self._told_by_toast() else None
+            return self._replace_notice(REFUSED[refusal]) if self._told_by_toast() else None
         self._open_step(self.nodes[-1].node_id)
         return FOCUS_STEP_TEXT
 
@@ -858,9 +860,7 @@ class MenuMapView(rx.State, mixin=True):
             self._change_from_map("start", SetStart(str(step_id)))
 
     @rx.event
-    def map_add(
-        self, kind: str, step_id: str, exit_id: str, warned: bool = False
-    ) -> rx.event.EventSpec | None:
+    def map_add(self, kind: str, step_id: str, exit_id: str, warned: bool = False) -> Any:
         """«Agregar un paso aquí», from an exit. `warned`: a yes to what it cuts."""
         if not self._connects():
             return None
@@ -895,9 +895,9 @@ class MenuMapView(rx.State, mixin=True):
         if not by_toast:
             return None if refusal else SHOW_MAP
         if refusal:
-            return rx.toast.info(REFUSED[refusal])
-        told = self._undo_toast(STEP_REMOVED.format(name=name), removed_step=True)
-        return [rx.toast.dismiss(), told, FOCUS_MAP]
+            return self._replace_notice(REFUSED[refusal])
+        told = self._replace_notice(STEP_REMOVED.format(name=name), undo=True, removed_step=True)
+        return [*told, FOCUS_MAP]
 
     @rx.event
     def map_keep(self) -> rx.event.EventSpec | None:

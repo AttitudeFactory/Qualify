@@ -683,3 +683,17 @@ def test_each_keyword_of_a_way_in_opens_its_own_row() -> None:
     for other in (-1, 1, 9):  # none, one of another step, none there is
         assert vm.entry_row(route, key, other) == 0
     assert vm.entry_row(route, "entry:keyword:no", 2) == -1
+
+
+@pytest.mark.parametrize("words", [0, 3, 12])
+def test_the_ways_in_are_as_near_on_a_computer_as_on_a_phone(words: int) -> None:
+    form = _tree(12)
+    form = replace(
+        form,
+        keywords=[KeywordForm(f"palabra{n}", f"s{n % 5}", "") for n in range(words)],
+    )
+    shape = _draft(form).shape
+    for direction in ("LR", "TB"):
+        ways = sorted(vm.map_picture(shape, direction)["entries"], key=lambda e: e["y"])
+        apart = [b["y"] - a["y"] - a["h"] for a, b in zip(ways, ways[1:])]
+        assert set(apart) == {16}, (direction, apart)

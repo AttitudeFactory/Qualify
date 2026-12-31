@@ -633,6 +633,29 @@ def test_a_drawing_the_server_loses_meanwhile_leaves_the_request(
     assert not state._ask_pending and state.ask_answer.text == vm.LEFT
 
 
+@pytest.mark.parametrize("phone", [False, True])
+def test_a_change_that_cannot_be_drawn_is_told_by_a_notice(
+    open_map: WhatsAppMenuState, ai: Ai, monkeypatch: pytest.MonkeyPatch, phone: bool
+) -> None:
+    state = open_map
+    state.map_width(phone)
+    before = state._form()
+    real = map_module.map_draft
+
+    def draws(form: MenuForm, *args: Any, **kwargs: Any) -> Any:
+        if form != before:
+            raise ZeroDivisionError
+        return real(form, *args, **kwargs)
+
+    monkeypatch.setattr(map_module, "map_draft", draws)
+    ai.answer = _answer(*TEXT)
+    [*_, last] = _ask(state, card=False)
+    assert state.map_undrawn and state._form() != before
+    assert state.ask_answer.text in str(last) and "Deshacer" in str(last)
+    state.undo_change(state._newest_change())
+    assert state._form() == before
+
+
 def _save(state: WhatsAppMenuState) -> None:
     async def run() -> None:
         proxy = _Proxy(state)

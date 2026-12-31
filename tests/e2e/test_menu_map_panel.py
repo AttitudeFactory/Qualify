@@ -291,9 +291,11 @@ def test_a_way_in_with_the_mouse(chats_page: Page) -> None:
     page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowUp")
     page.wait_for_timeout(700)
-    # The same «Editar» as a step, with the mouse over it.
+    # One click opens it, so nothing shows over the way in above it.
     entry.hover()
-    page.get_by_role("button", name="Editar Cuando te escriben").click()
+    page.wait_for_timeout(200)
+    expect(page.get_by_role("button", name="Editar Cuando te escriben")).to_have_count(0)
+    entry.click()
     expect(page.locator(TITLE)).to_be_focused()
     page.wait_for_timeout(700)
     assert _inside(page, entry)

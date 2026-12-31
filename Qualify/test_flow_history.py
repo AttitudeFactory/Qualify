@@ -18,7 +18,10 @@ const entries=[{href:'/catalog?volver=%2Fcreate', state:{key:'router', idx:2}}];
 let pos=0, page=null, drawer=null;
 const routeNode={dataset:{historyLease:'1',historyAck:'1'},
  matches:selector=>selector==='.q-route-pop'};
-const window={requestAnimationFrame(fn){fn();}, addEventListener(){}};
+let onceBack=[];  // as a browser does: whoever waits for one «atrás» hears it
+const window={requestAnimationFrame(fn){fn();},
+ addEventListener(_, fn, options){if(options?.once) onceBack.push(fn);}};
+const landed=()=>{const due=onceBack;onceBack=[];due.forEach(fn=>fn());};
 function apply(){
  const url=new URL(entries[pos].href, 'https://qualify.test');
  window.location={href:url.href, pathname:url.pathname, search:url.search, hash:url.hash};
@@ -26,7 +29,7 @@ function apply(){
 window.history={get state(){return entries[pos].state;},
  pushState(state, _, href){entries.splice(pos+1);entries.push({state,href});pos++;apply();},
  replaceState(state, _, href){entries[pos]={state,href};apply();},
- back(){pos--;apply();}, go(delta){pos+=delta;apply();}
+ back(){pos--;apply();landed();}, go(delta){pos+=delta;apply();landed();}
 };
 window.__qFlowRouteNode=routeNode;
 const document={querySelector(selector){
@@ -746,3 +749,67 @@ console.log(JSON.stringify({{pushed,href,openings:leases.map(one=>one.opening)}}
     result = _node(script)
     assert result["openings"] == ["5", "6"]  # the second is the browser's own arrow
     assert result["pushed"] == 3 and "flujo=menu&paso=4" in result["href"]
+
+
+@pytest.mark.parametrize("steps", [2, 3])
+def test_a_close_asked_with_an_atras_on_its_way_goes_back_once_more_and_no_further(
+    steps: int,
+) -> None:
+    """«Cerrar panel» and at once «Listo, ir a publicar», on a map opened from step 4: only the
+    place it was opened from is restored, and never the entry before it."""
+    script = (
+        _HARNESS
+        + f"""
+const listeners=[], tasks=[];
+window.addEventListener=(_, fn, options)=>listeners.push({{fn, once:options?.once}});
+window.setTimeout=fn=>tasks.push(fn);
+const travel=delta=>tasks.push(()=>{{
+ pos=Math.max(0,pos+delta);apply();
+ for(const one of [...listeners]) {{
+  one.fn(); if(one.once) listeners.splice(listeners.indexOf(one),1);
+ }}
+}});
+window.history.back=()=>travel(-1); window.history.go=travel;
+const performance={{timeOrigin:1, now:()=>1}};
+const restored=[];
+routeNode.click=()=>{{
+ const {{opening}}={_LEASE_SCRIPT};restored.push([entries[pos].href,opening]);
+}};
+const land=()=>{{while(tasks.length) tasks.shift()();}};
+entries.unshift({{href:'/chats/ajustes/whatsapp?flujo=menu&paso=3',state:{{}}}});pos=1;
+entries[1].href='/chats/ajustes/whatsapp?flujo=menu&paso=4';apply();
+{_POP_SCRIPT}{_FLOW_INSTALL_SCRIPT}
+for(let n=1;n<={steps};n++) {{
+ page={{dataset:{{flow:'mapa',step:String(n),opening:'4'}}}}; window.__qFlowSync();
+}}
+page={{dataset:{{flow:'mapa',step:'{steps - 1}',opening:'4'}}}}; window.__qFlowSync();
+{close_flow_script("mapa")}
+page=null;
+land();
+console.log(JSON.stringify({{pos,restored,waits:!!window.__qFlowBackThen,
+ target:window.__qFlowBackTarget}}));
+"""
+    )
+    assert _node(script) == {
+        "pos": 1,
+        "restored": [["/chats/ajustes/whatsapp?flujo=menu&paso=4", "4"]],
+        "waits": False,
+        "target": None,
+    }
+
+
+def test_a_close_that_waited_and_finds_its_flow_gone_still_restores_the_address() -> None:
+    script = (
+        _HARNESS
+        + f"""
+const listeners=[], clicks=[];
+window.addEventListener=(_, fn)=>listeners.push(fn); window.setTimeout=fn=>fn();
+routeNode.click=()=>clicks.push(entries[pos].href);
+{_POP_SCRIPT}
+window.__qFlowBackTarget='/x';
+{close_flow_script("mapa")}
+listeners.forEach(fn=>fn());
+console.log(JSON.stringify({{pos,clicks}}));
+"""
+    )
+    assert _node(script) == {"pos": 0, "clicks": ["/catalog?volver=%2Fcreate"]}
