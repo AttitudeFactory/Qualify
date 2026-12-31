@@ -288,10 +288,13 @@ def validate_recipe(
 
     m-25435740, m-25460092: `timeline` — a normal Clip's blocks as the owner sees them,
     when it still waits for avatar blocks (`ai_parts.reference_timeline`); None: the
-    part's own. What is measured in time or by neighbour is read on them: the Clip's
-    length, its texts and effects, its block transitions (so a `segments[i]` of theirs
-    is a position there) and its reference tracks. Files, their owner and the AI parts
-    are read on the part's own blocks: an avatar still to make has no file. The parts of
+    part's own. Its texts and effects, its block transitions (a `segments[i]` of
+    theirs is a position there) and its reference tracks are read on them. The Clip must
+    also hold without those avatars, which may be removed or fail: its length is
+    measured on the part's own blocks (the total with the avatars is checked on
+    `clip_avatar.virtual_brief`, `refuse_unbuilt_recipe`), and so is the room of its
+    block transitions, besides the timeline. Files, their owner and the AI parts are
+    read on the part's own blocks too: an avatar still to make has no file. The parts of
     a video by parts ignore it.
 
     `video_by_parts`: the parts of a video by parts (a transition is allowed between
@@ -324,7 +327,7 @@ def validate_recipe(
         number = None if in_clip else part.index
         if part.mode == "local" and not part.has_own_video:
             found.append(RecipeProblem(code="local_needs_own_video", part=number, field="mode"))
-        found.extend(_length_problems(clock, number, in_clip=in_clip))
+        found.extend(_length_problems(part, number, in_clip=in_clip))
         found.extend(_source_problems(part, number))
         found.extend(
             part_effect_problems(
@@ -345,7 +348,7 @@ def validate_recipe(
         # m-25114465: how each block blends with the one before it (a Clip's transitions)
         found.extend(block_transition_problems(clock.segments, library, part=number))
         if in_clip:
-            found.extend(block_transition_room_problems(clock, library))
+            found.extend(_timeline_room_problems(part, clock, library))
         found.extend(text_layers_problems(part.text_layers, part=number, window=window))
         if tenant_id is not None:
             found.extend(
@@ -794,15 +797,38 @@ def block_transitions_seconds(part: PartRecipe, library: EffectsLibrary | None =
     return sum(block_overlaps(part, library)) / SPEED_FPS
 
 
+def _timeline_room_problems(
+    part: PartRecipe, clock: PartRecipe, library: EffectsLibrary
+) -> tuple[RecipeProblem, ...]:
+    """m-25460092: `block_transition_room_problems` on the timeline the owner sees
+    (`clock`) and, when avatars are still to make, on the blocks left without them
+    (`part`'s, in `clock` in the same order). A problem of theirs is named by the block's
+    place on the timeline, once. Pure."""
+    found = block_transition_room_problems(clock, library)
+    if clock is part:
+        return found
+    places: dict[str, str] = {}
+    at = 0
+    for index, segment in enumerate(part.segments):
+        while clock.segments[at] != segment:
+            at += 1
+        places[f"segments[{index}]"] = f"segments[{at}]"
+        at += 1
+    named = {problem.field for problem in found}
+    return found + tuple(
+        problem.model_copy(update={"field": places[problem.field]})
+        for problem in block_transition_room_problems(part, library)
+        if places[problem.field] not in named
+    )
+
+
 def joined_end_s(segments: Sequence[SourceSegment], laid_s: float) -> float:
     """m-25460092: where a Clip's blocks really end: `laid_s` (the blocks end to end) less
     what their transitions overlap (`block_transitions_seconds`, as `clip_seconds` counts
-    it), down to the millisecond so that a time cut there never falls past it. With only
-    cuts, `laid_s` as given. Pure."""
+    it), down to the millisecond so that a time cut there never falls past it (a speed or
+    a join may leave a length like 11.6667 s). Pure."""
     part = PartRecipe.model_construct(segments=tuple(segments))
     overlap = block_transitions_seconds(part)
-    if not overlap:
-        return laid_s
     return math.floor((laid_s - overlap) * 1000 + 1e-6) / 1000
 
 

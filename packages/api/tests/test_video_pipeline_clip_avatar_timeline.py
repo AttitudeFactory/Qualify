@@ -6,6 +6,7 @@ file is read, no database, no vendor, nothing paid."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
 
@@ -22,6 +23,7 @@ from qualify_api.creative import clip_ai_parts, clip_avatar
 from qualify_api.creative.video_pipeline import validate_brief_recipe
 from qualify_api.creative.video_pipeline.recipe import (
     CLIP_BLOCK_TRANSITIONS_SWITCH,
+    RecipeRefused,
     clip_seconds,
     recipe_of,
     validate_recipe,
@@ -140,9 +142,51 @@ def test_a_block_too_short_for_its_join_is_named_by_its_place_with_the_avatar() 
     assert _codes(brief) == [("transitions_longer_than_block", "segments[1]")]
 
 
-def test_the_length_limit_counts_the_avatar() -> None:
-    brief = _clip((_own(26.0), _block(0, 5)), (_entry(5),), clip_avatar_plan=_avatar(0, 30))
+def _create(
+    segments: tuple[SourceSegment, ...], seconds: int, at: int, script: str | None = None
+) -> Any:
+    """«Crear» of these blocks, an AI part of `seconds` and an avatar at `at`."""
+    world = _world(env=BOTH_ON)
+    brief = _clip(segments, (_entry(seconds),))
+    block = _presenter() if script is None else _presenter(script=script)
+    return world.service.create_clip_with_ai_parts(
+        tenant_id=TENANT_ID,
+        brand_id=brief.brand_id,
+        user_id=uuid4(),
+        brief=brief,
+        avatar_blocks=(clip_avatar.ClipAvatarPlacement(block=block, at=at),),
+    )
+
+
+def _refused(create: Callable[[], Any]) -> list[tuple[str, str]]:
+    with pytest.raises(RecipeRefused) as refused:
+        create()
+    return [(p.code, p.field) for p in refused.value.problems]
+
+
+def test_a_clip_too_short_without_its_avatar_is_refused() -> None:
+    segments = (_own(1.0), _faded(_block(0, 2)))
+    assert _refused(lambda: _create(segments, 2, 2)) == [("local_length_out_of_range", "segments")]
+    brief = _clip(segments, (_entry(2),), clip_avatar_plan=_avatar(2))
     assert _codes(brief) == [("local_length_out_of_range", "segments")]
+
+
+def test_a_join_that_only_fits_with_the_avatar_is_refused() -> None:
+    segments = (_own(0.6), _faded(_block(0, 5)))
+    expected = [("transitions_longer_than_block", "segments[0]")]
+    assert _refused(lambda: _create(segments, 5, 1)) == expected
+
+
+def test_a_block_too_short_with_and_without_the_avatar_is_named_once() -> None:
+    brief = _asked(2, (_own(0.4), _faded(_block(0, 5))))
+    assert _codes(brief) == [("transitions_longer_than_block", "segments[0]")]
+
+
+def test_the_length_limit_counts_the_avatar() -> None:
+    segments = (_own(26.0), _block(0, 5))
+    assert _refused(lambda: _create(segments, 5, 0, "hola " * 89)) == [
+        ("local_length_out_of_range", "segments")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -253,6 +297,8 @@ def test_a_removed_first_avatar_leaves_no_join_on_the_first_block() -> None:
     brief = _assembled(asked, None)
 
     assert [s.transition_in for s in brief.media.segments] == [None, None]
+    (part,) = recipe_of(brief)
+    assert clip_seconds(part) == 15.0
     assert _codes(brief) == []
 
 
@@ -263,10 +309,23 @@ def _ends(brief: ContentBrief) -> tuple[float, float, float]:
     return text.end_s, effect.end_s, clip_seconds(part)
 
 
-@pytest.mark.parametrize("at", [0, 1, 2])
-@pytest.mark.parametrize("came_out", [3.0, 7.0, None])
+@pytest.mark.parametrize(
+    ("at", "came_out", "start", "end", "length"),
+    [
+        (0, 3.0, 6.0, 17.5, 17.5),
+        (1, 3.0, 8.0, 17.5, 17.5),
+        (2, 3.0, 8.0, 17.5, 17.5),
+        (0, 7.0, 10.0, 21.5, 21.5),
+        (1, 7.0, 8.0, 21.5, 21.5),
+        (2, 7.0, 8.0, 21.3, 21.5),
+        # removed, avatar first: the start is not asserted (its seconds are not taken off)
+        (0, None, None, 14.5, 14.5),
+        (1, None, 8.0, 14.5, 14.5),
+        (2, None, 8.0, 14.5, 14.5),
+    ],
+)
 def test_a_text_and_an_effect_to_the_end_fit_the_joined_clip(
-    at: int, came_out: float | None
+    at: int, came_out: float | None, start: float | None, end: float, length: float
 ) -> None:
     asked = _asked(
         at,
@@ -279,10 +338,31 @@ def test_a_text_and_an_effect_to_the_end_fit_the_joined_clip(
     brief = _assembled(asked, came_out)
 
     assert _codes(brief) == []
-    text_end, effect_end, clip_end = _ends(brief)
-    assert text_end == effect_end <= clip_end
-    if came_out is None or came_out < 5:
-        assert text_end == clip_end
+    assert _ends(brief) == (end, end, length)
+    (text,), (effect,) = brief.media.text_layers, brief.media.effects
+    assert text.start_s == effect.start_s
+    if start is not None:
+        assert text.start_s == start
+
+
+@pytest.mark.parametrize("at", [0, 1, 2])
+@pytest.mark.parametrize(("seconds", "speed"), [(10.0, 1.5), (20.0, 3)])
+def test_an_end_that_is_not_a_whole_millisecond_is_cut_below_it(
+    seconds: float, speed: float, at: int
+) -> None:
+    asked = _asked(
+        at,
+        (_own(seconds, speed=speed), _block(0, 5)),
+        text_layers=(_text(8, 16),),
+        effects=(_layer(8, 16),),
+    )
+    assert _codes(asked) == []
+
+    brief = _assembled(asked, None)
+
+    assert _codes(brief) == []
+    (text,), (effect,) = brief.media.text_layers, brief.media.effects
+    assert text.end_s == effect.end_s == 11.666
 
 
 def test_what_starts_past_the_joined_end_is_dropped() -> None:
