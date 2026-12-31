@@ -127,14 +127,16 @@ def _offences(path: Path) -> list[str]:
     return found
 
 
-def test_no_stylesheet_targets_radix_themes_accordion_classes() -> None:
+def test_nothing_targets_radix_themes_accordion_classes() -> None:
     """Reflex's accordion renders `.AccordionTrigger` and siblings, without `rt-`: a
-    `.rt-Accordion…` selector matches nothing."""
-    offenders = [
-        sheet.name
-        for sheet in sorted((_APP_ROOT.parent / "assets").glob("*.css"))
-        if ".rt-Accordion" in re.sub(r"/\*.*?\*/", "", sheet.read_text("utf-8"), flags=re.S)
-    ]
+    `.rt-Accordion…` selector, in a stylesheet or a `style={}`, matches nothing."""
+    sources = [*(_APP_ROOT.parent / "assets").rglob("*.css"), *_APP_ROOT.rglob("*.py")]
+    offenders = sorted(
+        str(path.relative_to(_APP_ROOT.parent))
+        for path in sources
+        if path != Path(__file__).resolve()
+        and ".rt-Accordion" in re.sub(r"/\*.*?\*/", "", path.read_text("utf-8"), flags=re.S)
+    )
     assert not offenders, f"use .Accordion… without the rt- prefix in {offenders}"
 
 

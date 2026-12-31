@@ -3169,6 +3169,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   min-height: var(--q-tap);
   padding: var(--space-2) var(--space-3);
   gap: var(--space-3);
+  border-radius: var(--q-radius-card);
   color: var(--gray-12);
   background: transparent;
   box-shadow: none;
