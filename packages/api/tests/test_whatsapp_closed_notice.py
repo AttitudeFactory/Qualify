@@ -63,7 +63,7 @@ CLOCK = BusinessClock(BIANKI, "America/Caracas", "VE")
 CLOSED_AT = datetime(2026, 11, 13, 14, 0, tzinfo=UTC)  # Friday, 10:00 there
 OPEN_AT = datetime(2026, 11, 13, 21, 0, tzinfo=UTC)  # 17:00 there
 NOTICE = (
-    "¡Hola! Ahora estamos cerrados. Abrimos hoy a las 4 p. m. "
+    "Ahora estamos cerrados. Abrimos hoy a las 4 p. m. "
     "Puedes dejar tu pedido y te lo confirmamos cuando abramos."
 )
 NO_ORDERS = "Ahora estamos cerrados y no estamos tomando pedidos. Abrimos hoy a las 4 p. m."
@@ -526,7 +526,7 @@ async def test_a_confirmed_order_does_not_wait_for_the_opening(
         assert chat.said[0] == ORDER_EXPIRED_NOTICE and not chat.notices
         return
     assert chat.said[:2] == [
-        f"¡Hola! Ahora estamos cerrados y no estamos tomando pedidos. Abrimos {opens}",
+        f"Ahora estamos cerrados y no estamos tomando pedidos. Abrimos {opens}",
         "Tu pedido anterior se borró porque pasaron varias horas. Puedes armarlo de nuevo "
         "cuando abramos.",
     ]
@@ -563,7 +563,7 @@ async def test_a_paused_chat_is_not_told_it_can_finish() -> None:
     )
     chat.now = LATE + timedelta(hours=3)
     await chat.say()
-    assert chat.said == ["¡Hola! " + NO_ORDERS]
+    assert chat.said == [NO_ORDERS]
 
 
 async def test_paying_a_form_order_sent_before_closing_is_not_refused() -> None:

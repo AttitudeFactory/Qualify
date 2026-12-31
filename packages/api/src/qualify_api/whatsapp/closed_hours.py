@@ -94,8 +94,7 @@ class NoticeTooLong(ClosedNoticeError):
 
 class NoticeUnknownPlaceholder(ClosedNoticeError):
     message = (
-        "En el aviso solo puedes usar {apertura}, que se cambia por la hora en que abres. "
-        "Quita las otras llaves { }."
+        "Borra lo que pusiste entre llaves { }. Solo funciona {apertura}, que muestra cuándo abres."
     )
 
 

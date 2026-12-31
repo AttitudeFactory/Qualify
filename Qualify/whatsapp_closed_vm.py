@@ -47,9 +47,10 @@ NO_BRAND: Final = (
 ORDERS_TITLE: Final = "¿Te pueden dejar pedidos mientras estás cerrado?"
 ORDERS_YES: Final = "Sí, y los confirmo cuando abra"
 ORDERS_YES_HELP: Final = "Tus clientes pueden elegir sus productos y dejar el pedido listo."
-ORDERS_NO: Final = "No, solo responder dudas"
+ORDERS_NO: Final = "No, solo cuando esté abierto"
 ORDERS_NO_HELP: Final = (
-    "En lugar de tus productos, leen que no estás tomando pedidos y cuándo abres."
+    "Mientras tanto no ven tus productos ni precios: leen que no estás tomando pedidos y cuándo "
+    "abres."
 )
 ORDERS_IDLE: Final = (
     "Esto funciona solo con el aviso encendido y tu horario guardado. Mientras tanto, tus "
@@ -59,6 +60,7 @@ ORDERS_OWN_TEXT: Final = "Tu mensaje lo escribiste tú: revisa que diga lo mismo
 
 MESSAGE_LABEL: Final = "Tu mensaje"
 INSERT_OPENING: Final = "Agregar cuándo abres"
+NO_OPENING_HELP: Final = f"Tu mensaje no dice cuándo abres. Toca «{INSERT_OPENING}»."
 RESTORE: Final = "Volver al texto sugerido"
 PREVIEW_LABEL: Final = "Así lo lee tu cliente"
 PREVIEW_NO_HOURS: Final = "Cuando tu horario esté listo, aquí ves el mensaje como le llega."
@@ -73,8 +75,8 @@ LOAD_FAILED: Final = "No pudimos cargar tu mensaje. Toca «Reintentar» en un mo
 NO_SESSION: Final = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
 
 MENU_TIP: Final = (
-    "Si en tu menú escribiste frases como «te respondemos en un momento», cámbialas tú. Qualify "
-    "no toca lo que escribiste."
+    "Revisa los textos de tu menú. Si dicen «haces tu pedido» o «te respondemos en un momento», "
+    "cámbialos si no se cumplen cuando estás cerrado."
 )
 MENU_TIP_ACTION: Final = "Ver mi menú"
 

@@ -11,7 +11,6 @@ from functools import cache
 from uuid import UUID
 
 from qualify_api.business_info import BusinessInfoService, PostgresBusinessInfoRepository
-from qualify_api.business_info.stale import has_published_menu
 from qualify_api.tenancy.locale import read_business_locale
 from qualify_api.whatsapp.closed_hours import (
     ClosedHoursService,
@@ -27,7 +26,7 @@ from qualify_api.whatsapp.closed_hours import (
 from . import whatsapp_closed_vm as vm
 from .business_info_vm import hours_summary
 from .creative_provider import acting_user_id
-from .whatsapp_menu_provider import number_scope
+from .whatsapp_menu_provider import default_repository, number_scope
 from .whatsapp_provider import UnknownWhatsAppNumber
 
 __all__ = ["ClosedNoticeError", "NoticeNumberNotFound", "blocker_of", "load", "preview", "save"]
@@ -50,11 +49,12 @@ def _service() -> ClosedHoursService:
 
 
 def _brand_facts(tenant_id: UUID, connection_id: UUID) -> tuple[bool, str, bool]:
-    """(the number has a business, its hours in words, it has a published menu)."""
+    """(the number has a business, its hours in words, that number has a published menu)."""
     try:
-        brand_id = number_scope(tenant_id, connection_id).brand_id
+        scope = number_scope(tenant_id, connection_id)
     except UnknownWhatsAppNumber:
         raise NoticeNumberNotFound() from None
+    brand_id = scope.brand_id
     if brand_id is None:
         return False, "", False
     info = BusinessInfoService(PostgresBusinessInfoRepository()).get(
@@ -62,7 +62,10 @@ def _brand_facts(tenant_id: UUID, connection_id: UUID) -> tuple[bool, str, bool]
     )
     locale = read_business_locale(tenant_id)
     hours = hours_summary(info.shifts, locale is not None and locale.country == "UY")
-    return True, hours, has_published_menu(tenant_id, brand_id)
+    menus = default_repository().list_menus(
+        tenant_id=tenant_id, phone_number_row_id=scope.phone_row_id
+    )
+    return True, hours, any(m.published_version_id is not None for m in menus)
 
 
 def load(tenant_id: UUID, connection_id: UUID) -> vm.ClosedView:

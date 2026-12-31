@@ -15,15 +15,16 @@ from typing import Final
 #: The notice's one placeholder: «hoy a las 4 p. m.» (`open_hours.opening_text`).
 OPENING_PLACEHOLDER: Final = "{apertura}"
 
+#: No greeting in either: the menu greets right after.
 DEFAULT_NOTICE: Final = (
-    "¡Hola! Ahora estamos cerrados. Abrimos {apertura}. "
+    "Ahora estamos cerrados. Abrimos {apertura}. "
     "Puedes dejar tu pedido y te lo confirmamos cuando abramos."
 )
 DEFAULT_NOTICE_NO_ORDERS: Final = (
-    "¡Hola! Ahora estamos cerrados y no estamos tomando pedidos. Abrimos {apertura}."
+    "Ahora estamos cerrados y no estamos tomando pedidos. Abrimos {apertura}."
 )
 #: In place of the products, the order and its form while the owner takes no orders.
-NO_ORDERS_TEXT: Final = "Ahora estamos cerrados y no estamos tomando pedidos. Abrimos {apertura}."
+NO_ORDERS_TEXT: Final = DEFAULT_NOTICE_NO_ORDERS
 #: In place of the owner's notice when the customer had already confirmed an order and still has
 #: steps to answer: «no estamos tomando pedidos» before «¿Cómo quieres pagar?» contradicts it.
 FINISH_ORDER_TEXT: Final = (

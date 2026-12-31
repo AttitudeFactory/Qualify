@@ -5,7 +5,9 @@ WhatsApp number, saved together.
   tenant door refuses any other. A result that lands after the owner changed number or
   business is dropped.
 - Entering always reads again: the hours may have just changed on «Datos de tu negocio».
-- With unsaved changes, a link of the app or another number asks first (`leave_open`).
+- With unsaved changes, a link of the app or another number asks first (`leave_open`). The
+  browser's «atrás» cannot ask: the draft waits in `_drafts`, one per number, and comes back
+  with it. It lives as long as the session's state (logout and another business drop it).
 """
 
 from __future__ import annotations
@@ -48,6 +50,10 @@ class WhatsAppClosedState(rx.State):
     saved_enabled: bool = False
     _saved_takes_orders: bool = True
     _saved_text: str = ""
+    #: What was not saved, by `_draft_key`: (enabled, takes_orders, text).
+    _drafts: dict[str, tuple[bool, bool, str]] = {}
+    #: business:number of what is on screen.
+    _draft_key: str = ""
 
     hours: str = ""
     opening: str = ""
@@ -59,6 +65,8 @@ class WhatsAppClosedState(rx.State):
 
     leave_open: bool = False
     _leave_target: str = ""
+    #: «Guardar y salir» tapped while a save was running: where to go when it succeeds.
+    _after_save: str = ""
     _read_mark: int = mark_field()
     _preview_mark: int = mark_field()
 
@@ -89,7 +97,7 @@ class WhatsAppClosedState(rx.State):
 
     @rx.var
     def help_text(self) -> str:
-        return vm.message_help(self.opening)
+        return vm.message_help(self.opening) if self.has_opening else vm.NO_OPENING_HELP
 
     @rx.var
     def hours_href(self) -> str:
@@ -140,16 +148,19 @@ class WhatsAppClosedState(rx.State):
     # -- load -----------------------------------------------------------------------------
 
     @rx.event(background=True)
-    async def ensure_loaded(self) -> None:
+    async def ensure_loaded(self) -> AsyncIterator[rx.event.EventHandler]:
         """The panel mounted, the number changed, or «Reintentar»."""
         async with self:
             self._preview_mark = fresh_mark()
             read_mark = self._read_mark = fresh_mark()
             tenant_id, connection_id = await self._ids()
+            if self.dirty:
+                draft = (self.enabled, self.takes_orders, self.text)
+                self._drafts = {**self._drafts, self._draft_key: draft}
             self.loaded_for = ""
             self.load_error = self.save_error = self.preview_error = ""
             self.leave_open = False
-            self._leave_target = ""
+            self._leave_target = self._after_save = ""
             self.saving = False
             self.loading = True
         view, error = None, ""
@@ -182,6 +193,13 @@ class WhatsAppClosedState(rx.State):
             self.blocker, self.blocker_text = view.blocker, view.blocker_text
             self.has_menu = view.has_menu
             self.loaded_for = connection_id
+            self._draft_key = f"{tenant_id}:{connection_id}"
+            kept = self._drafts.get(self._draft_key)
+            if kept is None:
+                return
+            self._drafts = {k: v for k, v in self._drafts.items() if k != self._draft_key}
+            self.enabled, self.takes_orders, self.text = kept
+        yield WhatsAppClosedState.refresh_preview
 
     # -- the draft ------------------------------------------------------------------------
 
@@ -206,10 +224,11 @@ class WhatsAppClosedState(rx.State):
         return WhatsAppClosedState.refresh_preview
 
     @rx.event
-    def restore_text(self) -> rx.event.EventHandler:
+    def restore_text(self) -> list[rx.event.EventSpec | rx.event.EventHandler]:
         self.text = vm.suggested(self.takes_orders)
         self.save_error = ""
-        return WhatsAppClosedState.refresh_preview
+        # Its button goes away with the owner's text: the focus would be lost.
+        return [WhatsAppClosedState.refresh_preview, rx.call_script(_FOCUS_JS)]
 
     @rx.event
     def ask_insert_opening(self) -> rx.event.EventSpec:
@@ -265,7 +284,10 @@ class WhatsAppClosedState(rx.State):
             target, self._leave_target = self._leave_target, ""
             self.leave_open = False
             tenant_id, connection_id = await self._ids()
-            if self.saving or not self.loaded_for or connection_id != self.loaded_for:
+            if self.saving:
+                self._after_save = target or self._after_save
+                return
+            if not self.loaded_for or connection_id != self.loaded_for:
                 return
             draft = (self.enabled, self.takes_orders, self.text)
             self.save_error = vm.text_problem(self.text)
@@ -273,7 +295,7 @@ class WhatsAppClosedState(rx.State):
                 self.save_error = vm.NO_SESSION
             if self.save_error:
                 return
-            self.saving = True
+            self.saving, self._after_save = True, target
             read_mark = self._read_mark
         enabled, takes_orders, text = draft
         stored, error, blocker = None, "", ""
@@ -297,6 +319,7 @@ class WhatsAppClosedState(rx.State):
             if read_mark != self._read_mark or (tenant_id, connection_id) != await self._ids():
                 return  # another number or business is on screen
             self.saving = False
+            target, self._after_save = self._after_save, ""
             if stored is None:
                 self.save_error = error
                 if blocker:
@@ -307,8 +330,12 @@ class WhatsAppClosedState(rx.State):
             self._saved_text = stored.template
             if self.text == text:  # typed nothing meanwhile
                 self.text = stored.template
+            if again := target != "" and self.dirty:
+                self._leave_target = target  # typed meanwhile: saved too, then it leaves
         yield rx.toast.success(vm.SAVED_ON if stored.enabled else vm.SAVED_OFF, duration=_TOAST_MS)
-        if target:
+        if again:
+            yield WhatsAppClosedState.save_notice
+        elif target:
             yield _go(target)
 
     # -- leaving --------------------------------------------------------------------------
@@ -316,7 +343,7 @@ class WhatsAppClosedState(rx.State):
     def _ask_leave(self, target: str) -> rx.event.EventSpec | rx.event.EventHandler | None:
         if not self.dirty:
             return _go(target)
-        self._leave_target = target
+        self._leave_target, self._after_save = target, ""
         self.leave_open = True
         return None
 

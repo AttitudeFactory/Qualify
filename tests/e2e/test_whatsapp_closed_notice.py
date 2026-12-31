@@ -25,7 +25,7 @@ pytestmark = pytest.mark.e2e
 PHONE = {"width": 360, "height": 780}
 DESKTOP = {"width": 1280, "height": 800}
 ADDRESS = "/chats/ajustes/whatsapp/cuando-estas-cerrado"
-SUGGESTED = re.compile(r"^¡Hola! Ahora estamos cerrados\. Abrimos (?!\{).+ Puedes dejar tu pedido")
+SUGGESTED = re.compile(r"^Ahora estamos cerrados\. Abrimos (?!\{).+ Puedes dejar tu pedido")
 OWN = "Hola vecino, ya cerramos. Volvemos {apertura}. ¡Buenas noches!"
 
 
@@ -164,13 +164,15 @@ def test_from_no_hours_to_a_saved_message(chats_page: Any, size: dict[str, int])
     _shot(page, f"encendido-{width}")
 
     # No orders: the suggested text and what the customer reads follow.
-    page.get_by_role("radio", name=re.compile("No, solo responder dudas")).click()
+    page.get_by_role("radio", name=re.compile("No, solo cuando esté abierto")).click()
     expect(_box(page)).to_have_value(re.compile("no estamos tomando pedidos"))
     expect(_preview(page)).to_contain_text("no estamos tomando pedidos", timeout=15_000)
     _shot(page, f"sin-pedidos-{width}")
 
     # The owner's own text: written without the opening, inserted by the button.
     _box(page).fill("Hola vecino, ya cerramos. Volvemos ")
+    expect(page.get_by_text("Tu mensaje no dice cuándo abres.")).to_be_visible()
+    _shot(page, f"sin-apertura-{width}")
     page.get_by_role("button", name="Agregar cuándo abres").click()
     expect(_box(page)).to_have_value("Hola vecino, ya cerramos. Volvemos {apertura}")
     expect(_box(page)).to_be_focused()
@@ -188,6 +190,7 @@ def test_from_no_hours_to_a_saved_message(chats_page: Any, size: dict[str, int])
     _shot(page, f"error-texto-{width}")
     page.get_by_role("button", name="Volver al texto sugerido").click()
     expect(_box(page)).to_have_value(re.compile("Puedes dejar tu pedido"))
+    expect(_box(page)).to_be_focused()
 
     # The hours disappear while the owner writes: the save is refused, the draft stays.
     _box(page).fill(OWN)
@@ -252,6 +255,49 @@ def test_unsaved_changes_are_asked_about(chats_page: Any, size: dict[str, int]) 
     dialog.get_by_role("button", name="Salir sin guardar").click()
     expect(page).to_have_url(re.compile(r"/chats/ajustes$"), timeout=30_000)
     assert _stored(tenant, second).message is None
+
+
+def test_the_phones_back_keeps_what_was_written(chats_page: Any) -> None:
+    from .chat_fixtures import seed_second_number
+
+    page = chats_page
+    tenant, user = page._qualify_e2e_tenant_id, page._qualify_e2e_user_id  # noqa: SLF001
+    connection = page._qualify_e2e_chats["whatsapp_connection"]  # noqa: SLF001
+    page.set_viewport_size(PHONE)
+    _set_hours(tenant, user, days=7)
+    page.goto(_origin(page) + "/chats/ajustes")
+    page.locator('[data-setting="cerrado"]').click(timeout=60_000)
+    expect(_box(page)).to_be_visible(timeout=60_000)
+    _box(page).fill(OWN)
+    expect(_preview(page)).to_contain_text("Hola vecino", timeout=15_000)
+
+    page.go_back()
+    expect(page.locator('[data-setting="cerrado"]')).to_be_visible(timeout=30_000)
+    page.locator('[data-setting="cerrado"]').click()
+    expect(_box(page)).to_have_value(OWN, timeout=30_000)
+    expect(_preview(page)).to_contain_text("Hola vecino", timeout=15_000)
+    expect(_save(page)).to_be_enabled()
+    _shot(page, "volver-360")
+    assert _stored(tenant, connection).message is None
+
+    # Two numbers: «atrás» goes to the other one, and each keeps what was written on it.
+    second = seed_second_number(tenant, user)["connection"]
+    page.goto(_origin(page) + f"{ADDRESS}?cuenta={connection}")
+    expect(_box(page)).to_be_visible(timeout=60_000)
+    page.locator(".q-page-header [role=combobox]").click()
+    page.get_by_role("option", name=re.compile("Sede Norte")).click()
+    # A reload keeps it as well, so this asks; discarded, it never comes back.
+    page.get_by_role("alertdialog").get_by_role("button", name="Salir sin guardar").click()
+    expect(page).to_have_url(re.compile(second), timeout=30_000)
+    expect(_box(page)).to_have_value(re.compile("Puedes dejar tu pedido"), timeout=30_000)
+    _box(page).fill(OWN)
+    expect(_save(page)).to_be_enabled()
+    page.go_back()
+    expect(page).to_have_url(re.compile(connection), timeout=30_000)
+    expect(_box(page)).to_have_value(re.compile("Puedes dejar tu pedido"), timeout=30_000)
+    page.go_forward()
+    expect(page).to_have_url(re.compile(second), timeout=30_000)
+    expect(_box(page)).to_have_value(OWN, timeout=30_000)
 
 
 @pytest.mark.skipif(not os.environ.get("QUALIFY_E2E_SHOTS"), reason="QUALIFY_E2E_SHOTS not set")

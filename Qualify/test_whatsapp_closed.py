@@ -166,6 +166,30 @@ def test_a_number_without_a_business_says_so(
     assert provider.load(TENANT, UUID(CONN)).blocker == vm.BLOCK_BRAND
 
 
+def test_the_menu_tip_is_about_the_number_on_screen(monkeypatch: pytest.MonkeyPatch) -> None:
+    """U3: the brand's other number has a published menu; this one does not."""
+    published = {UUID(CONN): None, UUID(CONN_2): UUID(CONN_2)}
+    asked: list[UUID] = []
+
+    def list_menus(*, tenant_id: UUID, phone_number_row_id: UUID) -> list[Any]:
+        asked.append(phone_number_row_id)
+        return [SimpleNamespace(published_version_id=published[phone_number_row_id])]
+
+    info = SimpleNamespace(get=lambda **_: SimpleNamespace(shifts=OPEN_WEEK))
+    monkeypatch.setattr(
+        provider, "number_scope", lambda _t, c: SimpleNamespace(brand_id=OTHER, phone_row_id=c)
+    )
+    monkeypatch.setattr(
+        provider, "default_repository", lambda: SimpleNamespace(list_menus=list_menus)
+    )
+    monkeypatch.setattr(provider, "PostgresBusinessInfoRepository", lambda: None)
+    monkeypatch.setattr(provider, "BusinessInfoService", lambda _r: info)
+    monkeypatch.setattr(provider, "read_business_locale", lambda _t: None)
+    assert provider._brand_facts(TENANT, UUID(CONN))[2] is False
+    assert provider._brand_facts(TENANT, UUID(CONN_2))[2] is True
+    assert asked == [UUID(CONN), UUID(CONN_2)]
+
+
 def test_another_business_cannot_read_or_save_the_number(store: MemoryClosedNoticeStore) -> None:
     _number(store, OPEN_WEEK, "America/Bogota")
     with pytest.raises(NoticeNumberNotFound):
@@ -231,9 +255,13 @@ def box(monkeypatch: pytest.MonkeyPatch) -> _Box:
     return box
 
 
+async def _enter(state: WhatsAppClosedState) -> list[Any]:
+    return [e async for e in WhatsAppClosedState.ensure_loaded.fn(state)]
+
+
 async def _loaded(box: _Box) -> WhatsAppClosedState:
     state = WhatsAppClosedState()
-    await WhatsAppClosedState.ensure_loaded.fn(state)
+    await _enter(state)
     return state
 
 
@@ -361,6 +389,126 @@ async def test_leaving_with_changes_asks_first(box: _Box) -> None:
     state.choose_number(CONN_2)
     assert "select_connection" in str(state.discard_and_leave())  # «Salir sin guardar»
     assert state.text == OWN and not state.dirty
+
+
+async def test_coming_back_keeps_what_was_not_saved(box: _Box) -> None:
+    """U1: the phone's «atrás» leaves without asking; the text waits in the same session."""
+    state = await _loaded(box)
+    state.set_enabled(True)
+    state.set_text(OWN)
+    box.view = vm.ClosedView(
+        text=vm.suggested(True), hours="Lunes", opening="el lunes", preview="x", has_menu=True
+    )
+    events = await _enter(state)
+    assert state.enabled and state.text == OWN and state.dirty
+    assert (state.hours, state.opening, state.has_menu) == ("Lunes", "el lunes", True)
+    assert "refresh_preview" in str(events)  # the preview is of the draft, not of what is saved
+    state.discard_and_leave()  # «Salir sin guardar» leaves nothing behind
+    assert await _enter(state) == [] and state.text == vm.suggested(True) and not state.dirty
+
+
+async def test_a_failed_read_on_the_way_back_keeps_the_draft(box: _Box) -> None:
+    state = await _loaded(box)
+    state.set_text(OWN)
+    box.error = RuntimeError("db")
+    await _enter(state)
+    assert state.load_error == vm.LOAD_FAILED
+    box.error = None
+    await _enter(state)  # «Reintentar»
+    assert state.text == OWN and state.dirty and state.load_error == ""
+
+
+async def test_each_number_keeps_its_own_draft(box: _Box) -> None:
+    state = await _loaded(box)
+    state.set_text(OWN)
+    box.selected = CONN_2  # «atrás» between two numbers never asks
+    await _enter(state)
+    assert state.loaded_for == CONN_2 and state.text == vm.suggested(True) and not state.dirty
+    box.selected = CONN
+    await _enter(state)
+    assert state.text == OWN and state.dirty
+    await _save(state)
+    box.view = vm.ClosedView(text=OWN)
+    assert await _enter(state) == [] and not state.dirty
+
+
+async def test_the_draft_of_another_business_is_never_shown(box: _Box) -> None:
+    state = await _loaded(box)
+    state.set_text(OWN)
+    box.tenant = str(OTHER)
+    await _enter(state)
+    assert state.text == vm.suggested(True) and not state.dirty
+
+
+async def _save_while_saving(
+    box: _Box, state: WhatsAppClosedState, monkeypatch: pytest.MonkeyPatch, typed: str = ""
+) -> list[Any]:
+    """«Guardar», and «Guardar y salir» to the catalog before it ends."""
+    running = _save(state)
+    real_save = state_module.save
+
+    async def to_thread(fn: Any, *args: Any, **kwargs: Any) -> Any:
+        if fn is real_save and len(asked) == 0:
+            asked.append(True)
+            if typed:
+                state.set_text(typed)
+            state.leave_to("/catalog")
+            assert await _save(state) == []
+            state.set_leave_open(False)  # the dialog closes itself after its button
+        return fn(*args, **kwargs)
+
+    asked: list[bool] = []
+    monkeypatch.setattr(state_module.asyncio, "to_thread", to_thread)
+    return await running
+
+
+async def test_save_and_leave_during_a_save_leaves_when_it_ends(
+    box: _Box, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = await _loaded(box)
+    state.set_text(OWN)
+    events = await _save_while_saving(box, state, monkeypatch)
+    assert len(box.saves) == 1 and "/catalog" in str(events[-1])
+
+
+async def test_what_was_typed_during_the_save_is_saved_before_leaving(
+    box: _Box, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = await _loaded(box)
+    state.set_text(OWN)
+    events = await _save_while_saving(box, state, monkeypatch, typed="Otro {apertura}")
+    assert "save_notice" in str(events[-1]) and "/catalog" not in str(events)
+    events = await _save(state)
+    assert [s["text"] for s in box.saves] == [OWN, "Otro {apertura}"]
+    assert "/catalog" in str(events[-1]) and not state.dirty
+
+
+async def test_save_and_leave_stays_when_the_running_save_fails(
+    box: _Box, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = await _loaded(box)
+    state.set_text(OWN)
+    box.error = RuntimeError("db")
+    assert await _save_while_saving(box, state, monkeypatch) == []
+    assert state.save_error == vm.SAVE_FAILED and state.text == OWN
+    box.error = None
+    assert "/catalog" not in str(await _save(state))  # a later «Guardar» does not leave
+
+
+async def test_the_suggested_text_comes_back_with_the_cursor_in_the_box(box: _Box) -> None:
+    state = await _loaded(box)
+    state.set_text(OWN)
+    events = str(state.restore_text())
+    assert state.text == vm.suggested(True)
+    assert "refresh_preview" in events and state_module.MESSAGE_ID in events
+
+
+async def test_a_text_without_the_opening_says_how_to_add_it(box: _Box) -> None:
+    state = await _loaded(box)
+    assert state.has_opening and vm.OPENING in state.help_text and "mañana" in state.help_text
+    state.set_text("Ya cerramos.")
+    assert not state.has_opening and state.help_text == vm.NO_OPENING_HELP
+    assert vm.INSERT_OPENING in vm.NO_OPENING_HELP
 
 
 async def test_a_refused_save_does_not_leave(box: _Box) -> None:
