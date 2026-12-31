@@ -697,3 +697,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | programador | — | m-25455919: batches 0, A, B, C, D1, D2 and two fix rounds | success | model=sonnet; design=none; escalated=no |
 | 2026-12-31 | revisor | review-agent | m-25455919: review in two halves and a re-review | success | model=opus; design=none; escalated=no; a 0-based step lost its «Atrás» |
 | 2026-12-31 | ux-designer | qualify-ux | m-25455919: two on-screen passes | partial | model=opus; design=none; escalated=no; ads radius fold and discover notices seen only as loose pieces |
+| 2026-12-30 | tickets | - | m-25454613 link of the PR; m-25454614 moved to In Progress | success | model=haiku; design=none; escalated=no |
+| 2026-12-30 | lector | - | m-25454614: how a Clip is assembled and who carries its logo (two reads) | success | model=haiku; design=none; escalated=no |
+| 2026-12-31 | programador | - | m-25454614 a Clip draws the logo its owner placed, and the review's fixes | partial | model=sonnet; design=none; escalated=no; cut by a network error with the fixes written, checked by the main thread |
+| 2026-12-31 | revisor | review-agent | m-25454614 review and a re-review of the fixes | success | model=opus; design=none; escalated=no; no blockers; a huge logo could take the worker's memory |

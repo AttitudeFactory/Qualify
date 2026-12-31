@@ -84,6 +84,7 @@ from qualify_creative.schemas import (
     CLIP_MODE_OF_PART,
     LOCAL_TOTAL_MAX_S,
     SEGMENTS_MAX,
+    ClipLogo,
     ClipReference,
     ContentBrief,
     EffectUse,
@@ -244,6 +245,9 @@ CANNOT_EDIT_TEXT = "Este tipo de video no se puede editar."
 FILE_MISSING_TEXT = "Ya no encontramos {name}. Quita ese bloque para guardar tus cambios."
 ALL_FILES_MISSING_TEXT = "Ya no encontramos los archivos de este video, así que no se puede editar."
 
+#: m-25454614: the Clip's logo is gone when its owner saves.
+LOGO_MISSING_TEXT = "Ya no encontramos tu logo. Elige otro o quítalo para guardar tus cambios."
+
 #: m-25389196: how long saving waits for all the files to be asked for.
 FILES_CHECK_SECONDS = 6.0
 
@@ -327,6 +331,17 @@ class ClipFilesMissing(ClipAiPartsRefused):
     def __init__(self, blocks: tuple[int, ...], owner_message: str) -> None:
         super().__init__("files_missing", owner_message, raw=f"blocks {list(blocks)}")
         self.blocks = blocks
+
+
+@dataclass(frozen=True)
+class LogoEdit:
+    """m-25454614: what «Editar video» does with the Clip's logo (`rearrange`). `placement`
+    None takes it off the video; else it goes there, with `key` another variant of the Brand
+    Kit's logo (None: the file it has). The service only requires `key` to be a file of the
+    brand's folder: offering only the Brand Kit's logos is the screen's job."""
+
+    placement: ClipLogo | None
+    key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1053,6 +1068,7 @@ class ClipAiPartActions(ClipAiPartsService):
         text_layers: Sequence[VideoTextLayer] | None = None,
         effects: Sequence[EffectUse] | None = None,
         expected_revision: int | None = None,
+        logo: LogoEdit | None = None,
     ) -> UUID:
         """A made Clip assembled again with its blocks (`segments`: their order, cuts and
         joins; one taken out), texts or effects changed (None keeps them) — every AI part
@@ -1074,7 +1090,12 @@ class ClipAiPartActions(ClipAiPartsService):
         (`avatar_block_speed`); an effect crosses an avatar (`avatar_block_effect`); a file is gone
         (`ClipFilesMissing`) or cannot be asked for now (`files_unchecked`); today's
         local cap is spent (`LocalDailyCapReached`) or the Clip moved meanwhile
-        (`clip_moved`)."""
+        (`clip_moved`).
+
+        `logo` (m-25454614, `LogoEdit`): None leaves it as it is — a Clip whose brief names
+        a logo file and no `clip_logo` gains none. Taking it off keeps `brand_logo_key`. A
+        logo to draw whose file is gone is `logo_missing` (the blocks' own notice first);
+        one that is not this brand's is `RecipeRefused`."""
         from qualify_api.creative.video_pipeline.ai_parts import (  # noqa: PLC0415
             ai_part_blocks,
         )
@@ -1125,11 +1146,23 @@ class ClipAiPartActions(ClipAiPartsService):
         if any(key not in known and (key not in played or played[key] in removed) for key in keys):
             raise ClipAiPartsRefused("stretch_not_of_clip", STRETCH_NOT_OF_CLIP_TEXT)
         media = current.media
+        logo_change: dict[str, Any] = {}
+        if logo is not None:
+            logo_change["clip_logo"] = (
+                None if logo.placement is None else logo.placement.model_dump()
+            )
+            if logo.placement is not None and logo.key is not None:
+                logo_change["brand_logo_key"] = logo.key
+                # never both the Clip's logo and an extra reference (`MediaInputs`)
+                logo_change["brand_logo_reference_keys"] = tuple(
+                    k for k in media.brand_logo_reference_keys if k != logo.key
+                )
         fresh = ContentBrief.model_validate(
             {
                 **current.model_dump(),
                 "media": {
                     **media.model_dump(),
+                    **logo_change,
                     "segments": tuple(s.model_dump() for s in segments),
                     "text_layers": tuple(
                         t.model_dump()
@@ -1148,7 +1181,11 @@ class ClipAiPartActions(ClipAiPartsService):
         self._refuse_cuts_not_made(tenant_id, clip_id, current, fresh)
         self._refuse_avatar_rules(tenant_id, clip_id, fresh)
         # asks the file store: before any lock or transaction
-        self._refuse_missing_files(tenant_id, fresh.media.segments)
+        self._refuse_missing_files(
+            tenant_id,
+            fresh.media.segments,
+            logo_key=fresh.media.brand_logo_key if fresh.media.clip_logo is not None else None,
+        )
         row = ClipRow(
             id=clip.id,
             brand_id=clip.brand_id,
@@ -1239,13 +1276,18 @@ class ClipAiPartActions(ClipAiPartsService):
                 raise ClipAiPartsRefused(*problem, block=stretch.index)
         refuse_joined_avatar_effects(fresh.media.effects, segments, [b.index for b in blocks])
 
-    def _refuse_missing_files(self, tenant_id: UUID, segments: Sequence[SourceSegment]) -> None:
+    def _refuse_missing_files(
+        self, tenant_id: UUID, segments: Sequence[SourceSegment], *, logo_key: str | None = None
+    ) -> None:
         """m-25389196: every file the new recipe plays is still there. «Gone» (which ones,
-        `ClipFilesMissing`) is not «could not ask» (`files_unchecked`, temporary)."""
+        `ClipFilesMissing`) is not «could not ask» (`files_unchecked`, temporary).
+        m-25454614: `logo_key`, the logo it draws, is asked in the same batch."""
         gone_of = getattr(getattr(self._content, "_media", None), "file_gone", None)
         if not callable(gone_of):
             return
         keys = {s.key for s in segments}
+        if logo_key:
+            keys.add(logo_key)
         pool = ThreadPoolExecutor(max_workers=len(keys) or 1)
         try:
             asked = {key: pool.submit(gone_of, tenant_id, key) for key in keys}
@@ -1262,6 +1304,8 @@ class ClipAiPartActions(ClipAiPartsService):
             pool.shutdown(wait=False, cancel_futures=True)
         missing = tuple(at for at, s in enumerate(segments) if gone[s.key])
         if not missing:
+            if logo_key and gone[logo_key]:
+                raise ClipAiPartsRefused("logo_missing", LOGO_MISSING_TEXT)
             return
         if len(missing) == len(segments):
             raise ClipFilesMissing(missing, ALL_FILES_MISSING_TEXT)
@@ -2517,6 +2561,7 @@ __all__ = [
     "FOLLOWS_OLD_VERSION",
     "FOLLOWS_OLD_VERSION_TEXT",
     "LAST_BLOCK_TEXT",
+    "LOGO_MISSING_TEXT",
     "MODE_UNCHANGED_TEXT",
     "NO_PLACE_LEFT_TEXT",
     "PART_BEING_MADE_TEXT",
@@ -2544,6 +2589,7 @@ __all__ = [
     "ClipAiPartActions",
     "ClipAiPartsView",
     "ClipFilesMissing",
+    "LogoEdit",
     "extend_problem",
     "kept_brief",
     "mode_change_problem",

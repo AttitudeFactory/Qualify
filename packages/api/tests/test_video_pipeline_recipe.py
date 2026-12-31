@@ -17,6 +17,7 @@ import pytest
 from qualify_creative.enums import ContentFormat, ContentKind, FailureReason
 from qualify_creative.layer_spec import LAYOUT_VERSION
 from qualify_creative.schemas import (
+    ClipLogo,
     ContentBrief,
     EffectUse,
     MediaInputs,
@@ -1181,3 +1182,68 @@ def test_a_text_that_meets_itself_with_another_fade_is_one_text_with_the_first_f
     merged = merge_short_part(_cut(0, 2, text_layer=WORDS), _cut(1, 3, text_layer=slow), REEL)
     assert merged.text_layers == (WORDS.model_copy(update={"start_s": 0.0, "end_s": 5.0}),)
     assert merged.text_layers[0].fade_s == 0.5
+
+
+# ---------------------------------------------------------------------------
+# m-25454614: a new Clip's logo
+
+
+@pytest.mark.parametrize(
+    ("key", "code"),
+    [
+        (f"t/{TENANT_ID}/brand/{BRAND_ID}/logo.png", None),
+        (None, "logo_without_file"),
+        ("logo.png", "malformed_key"),
+        (f"t/{uuid4()}/brand/{BRAND_ID}/logo.png", "foreign_key"),
+        (f"t/{TENANT_ID}/brand/{uuid4()}/logo.png", "logo_not_of_brand"),
+    ],
+)
+def test_the_logo_of_a_new_clip_is_this_brands(key: str | None, code: str | None) -> None:
+    logo = ClipLogo(x=0.5, y=0.5, width=0.3)
+    brief = _clip(
+        clip_reference_mode="local",
+        segments=(_stretch(),),
+        brand_logo_key=key,
+        clip_logo=logo,
+    )
+    found = [
+        (p.code, p.field)
+        for p in validate_brief_recipe(brief, tenant_id=TENANT_ID)
+        if p.field == "clip_logo"
+    ]
+    assert found == ([] if code is None else [(code, "clip_logo")])
+
+
+def test_a_clip_that_is_not_assembled_here_takes_no_logo() -> None:
+    key = f"t/{TENANT_ID}/brand/{BRAND_ID}/logo.png"
+    ai = _clip(brand_logo_key=key, clip_logo=ClipLogo(x=0.5, y=0.5, width=0.3))
+    assert "recipe_unavailable" in _codes(validate_brief_recipe(ai, tenant_id=TENANT_ID))
+    # without `clip_logo` the file alone adds nothing
+    plain = _clip(brand_logo_key=key)
+    assert validate_brief_recipe(plain, tenant_id=TENANT_ID) == validate_brief_recipe(
+        _clip(), tenant_id=TENANT_ID
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [
+        *(
+            (f"logo{suffix}", "logo_unreadable")
+            for suffix in (".svg", ".SVGZ", ".ttf", ".Otf", ".woff", ".woff2")
+        ),
+        ("logo", None),
+        ("logo.webp", None),
+    ],
+)
+def test_a_logo_that_cannot_be_drawn_is_refused_by_its_name(name: str, code: str | None) -> None:
+    brief = _clip(
+        clip_reference_mode="local",
+        segments=(_stretch(),),
+        brand_logo_key=f"t/{TENANT_ID}/brand/{BRAND_ID}/{name}",
+        clip_logo=ClipLogo(x=0.5, y=0.5, width=0.3),
+    )
+    found = [
+        p.code for p in validate_brief_recipe(brief, tenant_id=TENANT_ID) if p.field == "clip_logo"
+    ]
+    assert found == ([] if code is None else [code])

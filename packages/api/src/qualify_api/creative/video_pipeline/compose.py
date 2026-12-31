@@ -12,14 +12,18 @@ at most a third of its time on screen, on one of four backgrounds (`layout_id`),
 Kit's own font file when the producer hands one (`render.video_text.BrandText`; a file that
 is not a usable font was already dropped for its family, recorded as `font_file_rejected`).
 
+m-25454614: a Clip's logo (`video.logo_layer.DrawnLogo`) goes in the same pass, still for the
+whole video, over the effects and under the texts; with a logo and no text the stage runs and
+the render service is asked for nothing.
+
 Public API (EF-06 calls it at its `# EF-05` hook)::
 
     result = compose_text_layers(
         video_path, out_path, text_layers, brand, render_client=client_or_factory
     )
     result.path      # the video to keep: `out_path` when composed, `video_path` when not
-    result.composed  # False when there is no text: nothing was rendered nor written
-    result.params    # provenance to merge into the piece's params (`text_layers` key)
+    result.composed  # False with no text and no logo: nothing was rendered nor written
+    result.params    # provenance to merge into the piece's params (`text_layers`, `logo`)
 
 - `text_layers`: the part's (or Clip's) `VideoTextLayer`s, times in SECONDS OF THE ASSEMBLED
   VIDEO'S OUTPUT from its first frame (speed already applied) — the recipe's own times. An
@@ -72,6 +76,7 @@ from qualify_creative.schemas import (
     VideoTextLayer,
     VideoTextPosition,
 )
+from qualify_creative.video.logo_layer import LOGO_LAYER_VERSION, DrawnLogo
 from qualify_creative.video.text_overlay import (
     OVERLAY_X264,
     LetterReveal,
@@ -451,21 +456,26 @@ def compose_text_layers(
     timeout_seconds: float = RENDER_TIMEOUT_SECONDS,
     effect_layers: Sequence[Any] = (),
     drawn_images: Sequence[VideoTextImage] | None = None,
+    logo: DrawnLogo | None = None,
 ) -> ComposeResult:
     """The texts over `video_path`, written to `out_path` (see the module's docstring).
     Every text is drawn BEFORE anything is encoded: a render failure writes nothing.
 
     `effect_layers` (EF-08): the library's layers (`layer_overlay.TimedEffectLayer`) laid
     UNDER the texts in the same single pass (`overlay_layers_and_texts`: one decode, one
-    encode). Only with texts: with no text nothing runs here and the caller lays the
-    layers itself. A layer problem raises `LayerOverlayError` as it is.
+    encode). Only with texts or a logo: with neither, nothing runs here and the caller lays
+    the layers itself. A layer problem raises `LayerOverlayError` as it is.
 
     `drawn_images` (EF-14): the texts already drawn by `draw_text_layers`, one per text
-    in the same order; nothing is asked of the render service again."""
+    in the same order; nothing is asked of the render service again.
+
+    `logo` (m-25454614): a still layer for the whole video, under the texts; its provenance
+    is `params["logo"]`, with the pass's own (source, encoder, frames) when there is no
+    text."""
     video_path, out_path = Path(video_path), Path(out_path)
     layers = tuple(text_layers)
-    if not layers:
-        # no text: the stage does not run (the output is exactly the input)
+    if not layers and logo is None:
+        # nothing to lay: the stage does not run (the output is exactly the input)
         return ComposeResult(path=video_path, composed=False, params={})
     images = (
         tuple(drawn_images)
@@ -500,6 +510,9 @@ def compose_text_layers(
         for layer, image, _in, _out in drawn
         for timed_layer in _timed_layers(layer, image, seconds)
     ]
+    if logo is not None:
+        # first in the list: under every text
+        timed.insert(0, TimedLayer(png=logo.png, start_s=0.0, end_s=None, fade_in_s=0.0))
     if effect_layers:
         from qualify_creative.video import layer_overlay  # noqa: PLC0415
 
@@ -508,16 +521,29 @@ def compose_text_layers(
         )
     else:
         result = overlay_text_layers(video_path, out_path, timed)
-    params = {
-        "text_layers": {
-            "compose_version": COMPOSE_VERSION,
-            "source_sha256": source_sha256,
-            "fade_default_s": FADE_IN_SECONDS,
-            "x264": dict(OVERLAY_X264),
+    pass_record: dict[str, Any] = {
+        "source_sha256": source_sha256,
+        "x264": dict(OVERLAY_X264),
+        "frames": result.frames,
+        "fps": result.fps,
+        "size": [result.width, result.height],
+    }
+    params: dict[str, Any] = {}
+    if logo is not None:
+        params["logo"] = {
+            "version": LOGO_LAYER_VERSION,
+            "png_sha256": hashlib.sha256(logo.png).hexdigest(),
+            "box": list(logo.box),
+            "source_size": list(logo.source_size),
             "cost_usd": "0",
-            "frames": result.frames,
-            "fps": result.fps,
-            "size": [result.width, result.height],
+            **({} if layers else pass_record),
+        }
+    if layers:
+        params["text_layers"] = {
+            "compose_version": COMPOSE_VERSION,
+            "fade_default_s": FADE_IN_SECONDS,
+            "cost_usd": "0",
+            **pass_record,
             "layers": [
                 {
                     **dict(image.provenance),
@@ -542,7 +568,6 @@ def compose_text_layers(
                 for layer, image, fade, fade_out in drawn
             ],
         }
-    }
     return ComposeResult(path=result.path, composed=True, params=params)
 
 
