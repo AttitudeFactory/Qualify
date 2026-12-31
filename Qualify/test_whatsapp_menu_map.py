@@ -22,6 +22,7 @@ from .test_whatsapp_menu_guided import MENU_ID, TENANT, V1, V2, _detail, _state,
 from .whatsapp_menu_map_state import (
     FOCUS_MAP,
     MAP_FAILED,
+    MAP_OFF,
     ORDER_FAILED,
     ORIGIN_GUIDED,
     ORIGIN_LIST,
@@ -143,12 +144,17 @@ def test_the_switch_is_read_again_by_every_event(
     first, second, *_ = _ids(state)
     monkeypatch.setenv(MENU_MAP_SWITCH, "off")
     state.map_select(second)
-    assert state.map_edit(second) is None
-    assert state.set_map_panel("step") is None
-    assert state.map_selected == first and not state.map_editing
+    assert state.map_selected == first
     state.set_node_field("body", "Sigue la edición")  # the draft goes on; the map closes itself
     assert not state.map_open and not state.map_on and state.map_texts == {}
+    assert state.map_edit(second) is None and state.set_map_panel("step") is None
     assert state.open_map(ORIGIN_LIST) is None and not state.map_open
+    for name, argument in (("map_edit", second), ("set_map_panel", "step")):  # no edit between
+        monkeypatch.setenv(MENU_MAP_SWITCH, "view")
+        state.open_map(ORIGIN_LIST)
+        monkeypatch.setenv(MENU_MAP_SWITCH, "off")
+        assert MAP_OFF in str(getattr(state, name)(argument))
+        assert not state.map_open and not state.map_editing
 
 
 def test_closed_it_computes_nothing_and_open_it_sends_only_what_changed(

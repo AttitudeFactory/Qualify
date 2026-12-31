@@ -11,7 +11,7 @@
 And three for the whole app: the files `menu-map`, `menu-map-ai` and `menu-map-tenants` hold the
 `QUALIFY_MENU_MAP`, the `QUALIFY_MENU_MAP_AI` and the `QUALIFY_MENU_MAP_TENANTS` of the moment, so
 that the files of one session can ask for different modes and businesses (m-25434835,
-m-25434965, m-25434833).
+m-25434965, m-25434833). A file that says `<unset>` takes its variable away.
 """
 
 from __future__ import annotations
@@ -41,7 +41,10 @@ class _Environ(type(os.environ)):  # type: ignore[misc]
         if key in _FILES:
             asked = Path(super().__getitem__("QUALIFY_E2E_SWITCHES")) / _FILES[key]
             if asked.exists():
-                return asked.read_text(encoding="utf-8")
+                value = asked.read_text(encoding="utf-8")
+                if value == "<unset>":
+                    raise KeyError(key)
+                return value
         return super().__getitem__(key)
 
 

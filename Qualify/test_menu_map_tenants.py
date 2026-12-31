@@ -1,4 +1,5 @@
-"""m-25434833: the menu map only for the businesses of `QUALIFY_MENU_MAP_TENANTS`."""
+"""m-25434833: the menu map is on for every business by default; `QUALIFY_MENU_MAP_TENANTS`
+restricts it and `QUALIFY_MENU_MAP` turns it off."""
 
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from . import menu_map_vm as vm
 from . import whatsapp_menu_map_state as map_module
 from . import whatsapp_menu_provider as provider
 from .test_whatsapp_menu_guided import MENU_ID, TENANT, V1, _detail, _state, _version
-from .whatsapp_menu_map_state import ORDER_FAILED, ORIGIN_GUIDED, ORIGIN_LIST
+from .whatsapp_menu_map_state import MAP_OFF, ORDER_FAILED, ORIGIN_GUIDED, ORIGIN_LIST
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import KIND_TEXT
 
@@ -40,9 +41,9 @@ def _edit(monkeypatch: pytest.MonkeyPatch) -> None:
         ("all", "edit"),
         (" ALL ", "edit"),
         (str(_OTHER), "off"),
-        (None, "off"),
-        ("", "off"),
-        ("  ", "off"),
+        (None, "edit"),
+        ("", "edit"),
+        ("  ", "edit"),
         (",", "off"),
         ("bianki", "off"),
         (f"{OURS},nope", "off"),
@@ -50,7 +51,7 @@ def _edit(monkeypatch: pytest.MonkeyPatch) -> None:
         (f"{OURS};{_OTHER}", "off"),
     ],
 )
-def test_the_map_is_on_only_for_a_listed_business(
+def test_a_list_restricts_the_map_to_its_businesses(
     monkeypatch: pytest.MonkeyPatch, listed: str | None, mode: str
 ) -> None:
     monkeypatch.delenv(vm.MENU_MAP_TENANTS)
@@ -64,10 +65,70 @@ def test_without_a_business_it_is_off_even_for_all(business: Any) -> None:
     assert vm.menu_map_mode(business) == "off"
 
 
-@pytest.mark.parametrize("switch", ["", "off", "on"])
+@pytest.mark.parametrize("switch", ["off", "on"])
 def test_the_list_alone_turns_nothing_on(monkeypatch: pytest.MonkeyPatch, switch: str) -> None:
     monkeypatch.setenv(vm.MENU_MAP_SWITCH, switch)
     assert vm.menu_map_mode(OURS) == "off"
+
+
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_with_no_switches_every_business_gets_the_map_to_view(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    for name in (vm.MENU_MAP_SWITCH, vm.MENU_MAP_TENANTS):
+        monkeypatch.delenv(name)
+        if value is not None:
+            monkeypatch.setenv(name, value)
+    assert vm.menu_map_mode(OURS) == vm.menu_map_mode(TENANT) == "view"
+    assert vm.menu_map_mode(None) == "off"
+
+
+@pytest.mark.parametrize("listed", [None, "", "all", str(OURS)])
+@pytest.mark.parametrize("switch", ["off", " OFF ", "on", "vista"])
+def test_off_or_an_unknown_mode_beats_any_list(
+    monkeypatch: pytest.MonkeyPatch, switch: str, listed: str | None
+) -> None:
+    monkeypatch.setenv(vm.MENU_MAP_SWITCH, switch)
+    monkeypatch.delenv(vm.MENU_MAP_TENANTS)
+    if listed is not None:
+        monkeypatch.setenv(vm.MENU_MAP_TENANTS, listed)
+    assert vm.menu_map_mode(OURS) == "off"
+
+
+def test_the_default_map_neither_edits_nor_offers_the_ai(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(vm.MENU_MAP_SWITCH)
+    monkeypatch.delenv(vm.MENU_MAP_TENANTS)  # the AI switch is on: the mode alone withholds it
+    state = _state(monkeypatch)
+    _business(monkeypatch, state, TENANT)
+    state.advanced_open = True
+    state.open_map(ORIGIN_LIST)
+    assert state.map_shown and state.map_on
+    assert not (state.map_edits or state.map_ai_on)
+
+
+@pytest.mark.parametrize("event", ["map_edit", "map_entry", "set_map_panel"])
+def test_a_map_turned_off_while_open_closes_and_says_so(
+    monkeypatch: pytest.MonkeyPatch, event: str
+) -> None:
+    state = _state(monkeypatch)
+    _business(monkeypatch, state, TENANT)
+    state.advanced_open = True
+    state.open_map(ORIGIN_LIST)
+    state.set_node_field("body", "Sigue la edición")
+    before = state._form()
+    argument = {
+        "map_edit": state.nodes[1].node_id,
+        "map_entry": next(key for key in state.map_texts if key.startswith("entry:")),
+        "set_map_panel": "step",
+    }[event]
+    assert state.map_shown and state.map_on and state.map_edits and state.map_ai_on
+
+    monkeypatch.setenv(vm.MENU_MAP_SWITCH, "off")
+    said = getattr(state, event)(argument)
+    assert MAP_OFF in str(said)
+    _off(state)
+    assert state._form() == before and state.dirty
+    assert getattr(state, event)(argument) is None  # closed: nothing more to say
 
 
 def test_an_invalid_list_is_warned_once_and_without_its_value(

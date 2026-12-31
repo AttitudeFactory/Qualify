@@ -116,9 +116,18 @@ def _on(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize(
     ("value", "mode"),
-    [(None, "off"), ("", "off"), ("on", "off"), ("1", "off"), (" View ", "view"), ("edit", "edit")],
+    [
+        (None, "view"),
+        ("", "view"),
+        ("  ", "view"),
+        ("on", "off"),
+        ("1", "off"),
+        (" Off ", "off"),
+        (" View ", "view"),
+        ("edit", "edit"),
+    ],
 )
-def test_only_view_and_edit_turn_the_map_on(
+def test_the_map_is_view_unless_the_switch_says_otherwise(
     monkeypatch: pytest.MonkeyPatch, value: str | None, mode: str
 ) -> None:
     monkeypatch.delenv(vm.MENU_MAP_SWITCH)

@@ -30,6 +30,8 @@ MAP_HELP = (
     " Arrástralo o usa Mayús y las flechas para acomodar el mapa: tu menú no cambia."
 )
 ONE_STEP = "Agrega otro paso para ver el recorrido."
+#: On a phone «Agregar paso» is not on the map.
+ONE_STEP_PHONE = "Tu menú tiene un solo paso. Para agregar otro, toca «Lista»."
 OPEN_AS_MAP = "Ver mi menú como mapa"
 TO_LIST = "Ir a la lista"
 BACK_TO_MAP = "Mapa"
@@ -124,7 +126,7 @@ def menu_map() -> rx.Component:
             S.map_broken | no_help,  # broken: no map to look at, and the list is already below
             rx.fragment(),
             rx.text(
-                rx.cond(one_step, ONE_STEP, MAP_HELP),
+                rx.cond(one_step, rx.cond(S.map_phone, ONE_STEP_PHONE, ONE_STEP), MAP_HELP),
                 size="2",
                 color=T.TEXT_MUTED,
                 display=rx.breakpoints(initial=rx.cond(one_step, "block", "none"), lg="block"),
