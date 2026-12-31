@@ -62,7 +62,7 @@ def _jobs(tenant: UUID, draft: UUID) -> list[tuple[str, int, str | None]]:
             for row in session.execute(
                 text(
                     "SELECT status, final_attempt, last_error FROM creative_jobs "
-                    "WHERE kind = 'final' AND draft_id = :d ORDER BY final_attempt"
+                    "WHERE kind = 'final' AND draft_id = :d ORDER BY revision, final_attempt"
                 ),
                 {"d": draft},
             )

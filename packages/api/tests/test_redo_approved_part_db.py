@@ -396,6 +396,20 @@ def _cancelled(clip: _Clip) -> None:
     assert cancel_queued(tenant_id=clip.tenant, draft_id=clip.clip)
 
 
+def _attempts(clip: _Clip, draft: UUID) -> list[tuple[int, int, str]]:
+    with tenant_session(clip.tenant) as session:
+        return [
+            tuple(row)
+            for row in session.execute(
+                text(
+                    "SELECT revision, final_attempt, status FROM creative_jobs "
+                    "WHERE kind = 'final' AND draft_id = :d ORDER BY revision, final_attempt"
+                ),
+                {"d": draft},
+            )
+        ]
+
+
 @pytest.mark.parametrize("back", [_cancelled, _did_not_come_out], ids=["cancelled", "failed"])
 def test_a_final_in_doubt_is_not_asked_again_when_the_old_video_comes_back_db(
     monkeypatch: pytest.MonkeyPatch, back: Callable[[_Clip], None]
@@ -416,10 +430,13 @@ def test_a_part_in_doubt_made_again_is_asked_and_charged_once_db(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clip = _doubted(monkeypatch)
+    ((revision, *old),) = _attempts(clip, clip.part)
+    assert old == [0, "failed"]
     clip.made_again()
     clip.approve_as_said()
     assert _used(clip.world) == clip.total
-    assert _jobs(clip.tenant, clip.part)[-1][0] == "queued"
+    # the old one stays as it was; one more, at the new version's revision
+    assert _attempts(clip, clip.part) == [(revision, 0, "failed"), (revision + 1, 0, "queued")]
 
 
 @pytest.mark.parametrize("back", [_cancelled, _did_not_come_out], ids=["cancelled", "failed"])
