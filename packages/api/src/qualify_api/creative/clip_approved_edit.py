@@ -46,7 +46,7 @@ from qualify_api.creative.clip_copy import (
     plan_clip_copy,
 )
 from qualify_api.creative.clip_final import CLIP_FINAL_FAILED, child_final_state
-from qualify_api.creative.draft_mode import draft_state
+from qualify_api.creative.draft_mode import FINAL_UNSENT, draft_state
 from qualify_api.creative.final_orders import coming_blocks, with_shown_block
 from qualify_api.creative.fsm import APPROVED, DRAFTING, GENERATED, PUBLISHED, STAGED
 from qualify_api.creative.local_cap import LocalDailyCapReached, check_local_daily_cap
@@ -437,7 +437,7 @@ class ClipApprovedEdit(ClipAiPartActions):
         if not source.parts:
             raise _refused("no_parts")
         # the finals first: «on its way» and «failed» are told apart here
-        states = set()
+        found: list[tuple[UUID, str, bool]] = []  # part, state, cancelled unsent
         for part in source.parts:
             with tenant_session(tenant_id) as session:
                 # m-25406905: paid and done at the vendor: still on its way, no retry to tap
@@ -445,7 +445,21 @@ class ClipApprovedEdit(ClipAiPartActions):
             for asset in part.videos:
                 if draft_state(asset.params) is not None:  # without one it is final already
                     block = with_shown_block(asset.params, shown.get(asset.id))
-                    states.add(child_final_state(block))
+                    unsent = bool((draft_state(block) or {}).get(FINAL_UNSENT))
+                    found.append((part.draft.id, child_final_state(block), unsent))
+        # m-25434896: one cancelled because of the close says nothing while the detail's
+        # own rule finds another cause
+        view = (
+            self._content.clip_final_view(tenant_id=tenant_id, clip_id=source.clip.draft.id)
+            if any(unsent for _, _, unsent in found)
+            else None
+        )
+        causes = view.failed_children if view is not None and view.state == "expired" else None
+        states = {
+            state
+            for part_id, state, unsent in found
+            if not (unsent and causes is not None and part_id not in causes)
+        }
         block = (
             draft_state(source.clip.videos[0].params) if len(source.clip.videos) == 1 else None
         ) or {}

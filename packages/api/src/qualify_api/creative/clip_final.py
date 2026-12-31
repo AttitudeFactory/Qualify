@@ -61,6 +61,7 @@ from qualify_api.creative.draft_mode import (
     FINAL_LOST,
     FINAL_RECOVERING,
     FINAL_RECOVERING_TEXT,
+    FINAL_UNSENT,
     draft_expired,
     draft_state,
     final_retryable,
@@ -362,6 +363,13 @@ class ClipFinalView:
     cause: str | None = None
 
 
+def _explains(block: Mapping[str, Any], state: str) -> bool:
+    """Whether this video ends the Clip's final by itself (m-25434896)."""
+    if block.get(FINAL_UNSENT):
+        return False
+    return bool(block.get(FINAL_LOST)) or state == "expired" or state in _DEAD_FINAL_WORDS
+
+
 def final_view(
     clip_block: Mapping[str, Any] | None,
     children: Mapping[UUID, Sequence[Mapping[str, Any] | None]],
@@ -392,6 +400,13 @@ def final_view(
         states[child] = [
             (p, "exhausted" if st == "failed" else st) for p, st in states.get(child, ())
         ]
+    # m-25434896: what was cancelled unsent because of the close is not its cause while
+    # another part explains it
+    if any(_explains(draft_state(p) or {}, st) for found in states.values() for p, st in found):
+        states = {
+            child: [(p, st) for p, st in found if not (draft_state(p) or {}).get(FINAL_UNSENT)]
+            for child, found in states.items()
+        }
     expired = tuple(c for c, found in states.items() if any(st == "expired" for _, st in found))
     unsettled = any(
         st == "expired"

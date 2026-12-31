@@ -380,6 +380,8 @@ def _retry_failed(tenant_id: UUID, moment: datetime) -> int:
             SELECT a.draft_id,a.id FROM image_assets a JOIN content_drafts d ON d.id=a.draft_id
             WHERE d.status='approved' AND a.params->'draft'->>'status'='failed'
               AND a.params->'draft'->>'final_origin'='approval'
+              -- m-25434896: cancelled with its video closed; only approving orders it again
+              AND a.params->'draft'->>'final_unsent_incomplete' IS DISTINCT FROM 'true'
             ORDER BY a.draft_id,a.position LIMIT 100
         """)
         ).all()

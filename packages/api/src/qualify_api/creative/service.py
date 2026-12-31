@@ -127,6 +127,7 @@ from qualify_api.creative.draft_mode import (
     FINAL_FAILURE_DUE,
     FINAL_LOST,
     FINAL_NOT_ORDERED_TEXT,
+    FINAL_UNSENT,
     FINAL_USAGE_DUE,
     draft_expired,
     draft_state,
@@ -7472,6 +7473,8 @@ class ContentService:
         ):
             return None  # its final is made: nothing about its parts ends it
         found: dict[str, dict[UUID, list[tuple[UUID, Mapping[str, Any]]]]] = {}
+        #: m-25434896: cancelled unsent because of the close; a cause only when alone
+        unsent: list[tuple[str, UUID, UUID, Mapping[str, Any]]] = []
         for part in self._repo.parts_of(tenant_id=tenant_id, parent_id=parent_id):
             if part.status != APPROVED:
                 continue
@@ -7491,7 +7494,17 @@ class ContentService:
                     state = "closed"
                 elif state in ("failed", "kept", "waiting"):
                     continue
+                if block.get(FINAL_UNSENT):
+                    unsent.append((state, part.id, asset.id, block))
+                    continue
                 found.setdefault(state, {}).setdefault(part.id, []).append((asset.id, block))
+
+        snapshot = self._parts_store().read(tenant_id=tenant_id, parent_id=parent_id)
+        join = (snapshot.joined_block if snapshot is not None else None) or {}
+        parts_gone = join.get("status") == DRAFT_FAILED and bool(join.get("join_parts_gone"))
+        if not found and not parts_gone:
+            for state, part_id, asset_id, block in unsent:
+                found.setdefault(state, {}).setdefault(part_id, []).append((asset_id, block))
 
         def given_back(state: str) -> bool:
             return all(
@@ -7513,9 +7526,7 @@ class ContentService:
         for state, cause in (("cancelled", "cancelled"), ("closed", "stopped")):
             if state in found:
                 return cause, closed_final_text(given_back=given_back(state))
-        snapshot = self._parts_store().read(tenant_id=tenant_id, parent_id=parent_id)
-        join = (snapshot.joined_block if snapshot is not None else None) or {}
-        if join.get("status") == DRAFT_FAILED and join.get("join_parts_gone"):
+        if parts_gone:
             return "lost", lost_part_text(given_back=False)
         return None
 
@@ -7893,6 +7904,7 @@ class ContentService:
                     "failure_reason": None,
                     # charged again after it was lost: the new final is not lost (m-25419928)
                     **({FINAL_LOST: None} if source.get(FINAL_LOST) else {}),
+                    **({FINAL_UNSENT: None} if source.get(FINAL_UNSENT) else {}),
                     **(self._next_attempt(tenant_id, draft_id, asset) if again else {}),
                 },
             )
