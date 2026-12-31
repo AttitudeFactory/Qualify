@@ -50,6 +50,7 @@ from qualify_api.whatsapp.menus.engine import (
     CTX_ORDER,
     CTX_ORDER_CONFIRMED,
     ORDER_CONFIRM_ID,
+    ORDER_EXPIRED_NOTICE,
     CatalogItem,
 )
 from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
@@ -495,6 +496,55 @@ async def test_a_confirmed_order_is_told_it_can_finish() -> None:
 
     await chat.say("menú")
     assert len(chat.notices) == 1
+
+
+OFFICE = BusinessClock(
+    tuple(Shift(day, time(8), time(18)) for day in range(1, 6)), "America/Caracas", "VE"
+)
+FRIDAY = datetime(2026, 11, 13, 17, 50, tzinfo=ZoneInfo("America/Caracas"))
+
+
+@pytest.mark.parametrize(
+    ("now", "opens"),
+    [
+        (FRIDAY + timedelta(days=2), "mañana a las 8 a. m."),  # Sunday
+        (FRIDAY.replace(day=16, hour=9, minute=0), None),  # Monday, open
+    ],
+    ids=["sunday-closed", "monday-open"],
+)
+async def test_a_confirmed_order_does_not_wait_for_the_opening(
+    now: datetime, opens: str | None
+) -> None:
+    chat = await _ordering(FRIDAY, confirm=True, clock=OFFICE)
+    chat.now = now
+    await chat.say("Buenas, abren hoy?")
+
+    context = chat.context()
+    assert not context.get("collected") and CTX_ORDER_RECORD not in context
+    assert CTX_ORDER not in context and CTX_ORDER_CONFIRMED not in context
+    if opens is None:
+        assert chat.said[0] == ORDER_EXPIRED_NOTICE and not chat.notices
+        return
+    assert chat.said[:2] == [
+        f"¡Hola! Ahora estamos cerrados y no estamos tomando pedidos. Abrimos {opens}",
+        "Tu pedido anterior se borró porque pasaron varias horas. Puedes armarlo de nuevo "
+        "cuando abramos.",
+    ]
+
+
+async def test_a_confirmed_order_finishes_the_same_evening() -> None:
+    chat = await _ordering(FRIDAY, confirm=True, clock=OFFICE)
+    chat.now = FRIDAY.replace(hour=19, minute=0)
+    await chat.say("Calle 5, casa 10")
+    assert "Puedes terminar el pedido" in chat.said[0]
+    assert "¿Cómo quieres pagar?" in chat.said[-1]
+
+
+async def test_with_orders_on_an_expired_cart_is_told_as_always() -> None:
+    chat = await _ordering(FRIDAY, clock=OFFICE, takes_orders=True)
+    chat.now = FRIDAY + timedelta(days=2)
+    await chat.say()
+    assert chat.notices and chat.said[1] == ORDER_EXPIRED_NOTICE
 
 
 async def test_an_order_not_confirmed_gets_the_owners_notice() -> None:

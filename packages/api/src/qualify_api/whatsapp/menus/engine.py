@@ -240,6 +240,11 @@ ORDER_REPRICED_BELOW_MANY: Final = "Abajo van los precios de hoy."
 ORDER_EXPIRED_NOTICE: Final = (
     "Tu pedido anterior se cerró porque pasaron varias horas. Ármalo de nuevo aquí cuando quieras."
 )
+#: m-25460500: the same while closed and no orders are taken. The opening was already said.
+ORDER_EXPIRED_CLOSED_NOTICE: Final = (
+    "Tu pedido anterior se borró porque pasaron varias horas. Puedes armarlo de nuevo cuando "
+    "abramos."
+)
 # m-25192038: the product a customer just added (a typed number sets its quantity) and
 # the note they wrote on the order.
 CTX_LAST_ADDED: Final = "last_added"
@@ -797,15 +802,18 @@ def expire_stale_order(
     (`_order`) is never touched. `CTX_ORDER_EXPIRED` is set so `step` tells the customer,
     once, before answering (`ORDER_EXPIRED_NOTICE`).
 
-    `paused` (m-25460500): the latest period in which no orders were taken (start, end). The
-    part of it after the last activity is not idle time, and nothing else is discounted: a
-    cart already stale when it began, or left through several of them, still expires."""
+    `paused` (m-25460500): the latest period in which no orders were taken (start, end). For a
+    cart not confirmed yet, the part of it after the last activity is not idle time, and
+    nothing else is discounted: one already stale when it began, or left through several of
+    them, still expires. A confirmed order could be finished meanwhile, so it gets no
+    discount: days later, a greeting would be saved as its address."""
     if not _has_cart(state.context):
         return state
     touched = _when(state.context.get(CTX_ORDER_TOUCHED_AT)) or last_activity
+    confirmed = bool(state.context.get(CTX_ORDER_CONFIRMED))
     try:
         waited = timedelta(0)
-        if touched is not None and paused is not None:
+        if touched is not None and paused is not None and not confirmed:
             waited = max(waited, paused[1] - max(paused[0], touched))
         fresh = touched is None or now - touched - waited < idle
     except TypeError:  # a naive stored instant: not comparable, treat as stale
@@ -2656,7 +2664,8 @@ def _step(
     ):
         actions = _merge_welcome(_cart_changed_notice(definition, result.state.node_id), actions)
     if expired:  # told once, before the answer (review of m-25192036)
-        actions.insert(0, SendText(ORDER_EXPIRED_NOTICE))
+        gone = ORDER_EXPIRED_CLOSED_NOTICE if _orders_off() else ORDER_EXPIRED_NOTICE
+        actions.insert(0, SendText(gone))
     if result.state.context != before:
         actions.append(SetContext(copy.deepcopy(result.state.context)))
     handed_off = any(isinstance(a, Handoff) for a in actions)
@@ -2671,6 +2680,7 @@ __all__ = [
     "CATEGORIES_BACK_LABEL",
     "CTX_ORDER_EXPIRED",
     "CTX_ORDER_NOTICE",
+    "ORDER_EXPIRED_CLOSED_NOTICE",
     "ORDER_EXPIRED_NOTICE",
     "PAYMENT_MIXED_CLOSING",
     "CTX_ORDER_TOUCHED_AT",

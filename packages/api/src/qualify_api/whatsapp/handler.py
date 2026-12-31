@@ -223,9 +223,10 @@ message's transaction, and not when a person of the team already wrote in that p
 form test, an opt-out, a replay, a reaction and a system event never get it. A failure
 reading the hours or queueing it is logged and costs only the notice.
 With «no orders while closed» the engine starts, fills and confirms no order (`step(closed=…)`)
-and the closed time does not count towards the cart's expiry (`ClosedRules.orders_paused`). An
-order confirmed before closing can still be finished: that chat gets `finish_order` in place of
-the owner's notice, under the same mark. A catalog cart or a form that arrives anyway is
+and the closed time does not count towards the expiry of a cart not confirmed yet
+(`ClosedRules.orders_paused`). An order confirmed before closing can still be finished, within
+the usual `CART_IDLE_TTL`: that chat gets `finish_order` in place of the owner's notice, under
+the same mark. A catalog cart or a form that arrives anyway is
 recorded and handed to a person as always, the customer is told it is not confirmed yet (or,
 when nothing in it could be read, only that a person will answer), and the form's payment
 question is not asked.
