@@ -1748,6 +1748,7 @@ def _child_brief(
         clip_audio_keys=plan.clip_audio_keys,
         clip_subtitles=False,
         brand_logo_key=None,
+        clip_logo=None,
         brand_logo_reference_keys=(),
         brand_logo_placement=None,
         brand_logo_in_scene=True,

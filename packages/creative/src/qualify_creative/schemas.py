@@ -775,6 +775,10 @@ RecipeRefusal = Literal[
     "reference_audios_too_long",  # an AI part's audio references over the model's total
     # m-25188613: appended, never reordered — said by the producer before any spend
     "extend_own_video_past_end",  # «Sigue a la anterior» after an own video marked past its end
+    # m-25454614 (the Clip editor's logo): appended, never reordered
+    "logo_without_file",  # `clip_logo` with no `brand_logo_key` to draw
+    "logo_not_of_brand",  # the logo's file is not in this brand's Brand Kit folder
+    "logo_unreadable",  # the logo's file name says it cannot be drawn (SVG, a font)
 ]
 RECIPE_REFUSALS: tuple[str, ...] = get_args(RecipeRefusal)
 
@@ -981,6 +985,28 @@ class VideoTextPosition(BaseModel):
     y: float = Field(ge=0, le=1, allow_inf_nan=False)
 
     @field_validator("x", "y")
+    @classmethod
+    def _rounded(cls, value: float) -> float:
+        return round(value, 4)
+
+
+#: m-25454614: how narrow and how wide a Clip's logo may be, as fractions of the canvas width.
+CLIP_LOGO_WIDTH_MIN = 0.08
+CLIP_LOGO_WIDTH_MAX = 0.88
+
+
+class ClipLogo(BaseModel):
+    """m-25454614: where a Clip's logo sits and how big it is: its CENTRE and its width, as
+    fractions of the 1080×1920 canvas (as `VideoTextPosition`), to 4 decimals. The height
+    follows the file's own proportion (`video.logo_layer.logo_box`)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    x: float = Field(ge=0, le=1, allow_inf_nan=False)
+    y: float = Field(ge=0, le=1, allow_inf_nan=False)
+    width: float = Field(ge=CLIP_LOGO_WIDTH_MIN, le=CLIP_LOGO_WIDTH_MAX, allow_inf_nan=False)
+
+    @field_validator("x", "y", "width")
     @classmethod
     def _rounded(cls, value: float) -> float:
         return round(value, 4)
@@ -2142,6 +2168,10 @@ class MediaInputs(BaseModel):
     #: template's and the flyer's logo slot, a corner of the avatar's scene), and each
     #: element is used as its own usage note says. R2 keys of the brand's assets.
     brand_logo_key: str | None = None
+    #: m-25454614: the Clip editor's logo, drawn over the video from `brand_logo_key` where
+    #: and as wide as this says. Only when set: a Clip with the key alone is made as before.
+    #: Not serialized while unset.
+    clip_logo: ClipLogo | None = None
     #: Additional logo variants integrated into the scene, never extra local signatures.
     #: The shared resource allowance covers these plus `brand_element_keys`.
     brand_logo_reference_keys: tuple[str, ...] = ()
@@ -2246,6 +2276,7 @@ class MediaInputs(BaseModel):
                 "copied_from",
                 "own_script_prompt_version",
                 "own_script_model_id",
+                "clip_logo",
             ):
                 if getattr(self, name) is None:
                     data.pop(name, None)

@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from qualify_creative.schemas import (
+    ClipLogo,
     ContentBrief,
     ContentFormat,
     ContentKind,
@@ -458,3 +459,16 @@ def test_what_can_never_be_copied_is_said_before_what_has_to_be_waited_for() -> 
         _refused(replace(family, clip=replace(clip, brief=brief), parts=(unfinished,)))
         == cc.CopyRefusal.NOT_LOCAL_CLIP
     )
+
+
+def test_a_copy_keeps_the_clips_logo() -> None:
+    """m-25454614: the file is the Brand Kit's, not the piece's: named as it was."""
+    key = f"t/{TENANT_ID}/brand/{uuid4()}/logo.png"
+    logo = ClipLogo(x=0.5, y=0.2, width=0.3)
+    clip = _clip_piece()
+    media = clip.brief.media.model_copy(update={"brand_logo_key": key, "clip_logo": logo})
+    clip = replace(clip, brief=clip.brief.model_copy(update={"media": media}))
+    copy = _plan(_family(clip=clip))
+    assert copy.clip.brief.media.clip_logo == logo
+    assert copy.clip.brief.media.brand_logo_key == key
+    assert key not in {file.source for file in copy.files}
