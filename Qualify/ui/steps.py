@@ -45,7 +45,14 @@ from typing import Any, Literal
 import reflex as rx
 
 from . import tokens as T
-from .primitives import BodyWidth, back_link, body_class, loading_spinner, theme_toggle
+from .primitives import (
+    BodyWidth,
+    _either,
+    back_link,
+    body_class,
+    loading_spinner,
+    theme_toggle,
+)
 from .steps_vm import (
     BACK_LABEL,
     DIR_BACK,
@@ -219,6 +226,25 @@ def reason_region(
     )
 
 
+def _back_button(label: str | rx.Var, on_click: Any, **props: Any) -> rx.Component:
+    return rx.button(
+        label,
+        variant="soft",
+        color_scheme="gray",
+        size="3",
+        on_click=on_click,
+        **props,
+    )
+
+
+def step_back_button(on_click: Any, label: str | rx.Var = BACK_LABEL, **props: Any) -> rx.Component:
+    """The foot's «Atrás», for a step that draws its own row of buttons."""
+    props.setdefault("min_height", T.TAP)
+    props.setdefault("type", "button")
+    props["class_name"] = f"q-step-back {props.get('class_name', '')}".strip()
+    return _back_button(label, on_click, **props)
+
+
 def step_foot(
     primary_label: str | rx.Var | None,
     *,
@@ -234,6 +260,11 @@ def step_foot(
     in_drawer: bool = False,
     class_name: str = "",
     phone_later: tuple[str, Any] | None = None,
+    primary_icon: str | None = None,
+    back_label: str | rx.Var = BACK_LABEL,
+    back_disabled: rx.Var[bool] | bool = False,
+    above: rx.Component | None = None,
+    secondary: tuple[str | rx.Var, Any] | None = None,
 ) -> rx.Component:
     """The frame's fixed foot. «Atrás» (``on_back``: back one step, keeping what was
     written) is never rendered on step 1. The primary button carries the caller's verb
@@ -266,18 +297,20 @@ def step_foot(
 
     ``phone_later`` (label, event): on a phone, the step's second action takes the place of
     «Seguir después», which stays on a desktop. The caller's copy of that action in the body
-    carries ``q-step-wide`` (hidden on a phone); leaving is the head's «‹ destino»."""
+    carries ``q-step-wide`` (hidden on a phone); leaving is the head's «‹ destino».
+
+    ``primary_icon`` is a lucide name before the primary's text. ``back_label`` and
+    ``back_disabled`` (on top of ``primary_loading``) are «Atrás»'s. ``above`` goes over
+    the row of buttons, as wide as the foot (a callout). ``secondary`` (label, event) is
+    the step's other action, a soft button before the primary."""
     reason_id = REASON_ID_DRAWER if in_drawer else REASON_ID_PAGE
     has_reason = isinstance(reason, rx.Var) or bool(reason)
     described = {"aria_describedby": reason_id} if has_reason else {}
     look = {} if primary_variant is None else {"variant": primary_variant}
-    back_button = rx.button(
-        BACK_LABEL,
-        variant="soft",
-        color_scheme="gray",
-        size="3",
-        on_click=on_back,
-        disabled=primary_loading,
+    back_button = _back_button(
+        back_label,
+        on_back,
+        disabled=_either(primary_loading, back_disabled),
         class_name="q-step-back",
     )
     if on_back is None:
@@ -298,10 +331,12 @@ def step_foot(
         off = primary_loading
     else:
         off = primary_disabled | primary_loading
+    glyph = [] if primary_icon is None else [rx.icon(primary_icon, size=T.ICON_SM)]
     primary = (
         None
         if primary_label is None
         else rx.button(
+            *glyph,
             primary_label,
             size="3",
             on_click=on_primary,
@@ -315,6 +350,7 @@ def step_foot(
         if primary_busy is None
         else rx.button(
             rx.cond(primary_busy, loading_spinner("sm")),
+            *([rx.cond(~primary_busy, glyph[0])] if glyph else []),
             primary_label,
             size="3",
             on_click=on_primary,
@@ -345,11 +381,29 @@ def step_foot(
     if phone_later is not None:
         later.append(quiet(*phone_later, "q-step-phone", disabled=primary_loading))
     cells: list[rx.Component] = []
+    if above is not None:
+        cells.append(rx.box(above, class_name="q-step-above", width="100%"))
     if back is not None:
         cells.append(back)
     if has_reason:
         cells.append(reason_region(reason, reason_id=reason_id))
     cells.extend(later)
+    if secondary is not None:
+        label, on_secondary = secondary
+        busy = primary_loading if primary_busy is None else _either(primary_busy, primary_loading)
+        cells.append(
+            rx.button(
+                label,
+                variant="soft",
+                color_scheme="gray",
+                size="3",
+                min_height=T.TAP,
+                type="button",
+                on_click=on_secondary,
+                disabled=busy,
+                class_name="q-step-secondary",
+            )
+        )
     if primary is not None:
         cells.append(primary)
     island = rx.box(

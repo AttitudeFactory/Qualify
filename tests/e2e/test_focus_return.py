@@ -147,8 +147,8 @@ def test_a_closed_window_gives_the_focus_back(chats_page, app_server: str, size:
         ("/planner", re.compile("^Filtros"), "Ver mi semana"),
         ("/catalog", "Agregar producto", "Cerrar"),
         ("/chats/ajustes/formas-de-pago", re.compile("^Agregar forma de pago"), "Cerrar"),
-        ("/aprobados", "Descartar", "Volver"),
-        (f"/drafts/{draft}", "Descartar", "Volver"),
+        ("/aprobados", "Descartar", "Cancelar"),
+        (f"/drafts/{draft}", "Descartar", "Cancelar"),
         (f"/drafts/{draft}", "Pedir otra versión", "Volver"),
     ):
         page.goto(app_server + route)

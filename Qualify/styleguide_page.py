@@ -42,6 +42,7 @@ from .ui import (
     choice_card_number,
     choice_chip,
     clear_filters_button,
+    confirm_dialog,
     decision_foot,
     demo_notice,
     drawer,
@@ -86,6 +87,7 @@ from .ui import (
     sort_handle,
     stat_card,
     status_dot,
+    step_back_button,
     step_foot,
     step_frame,
     step_head,
@@ -97,6 +99,7 @@ from .ui import (
     tag,
     tone_badge,
     tone_notice,
+    unsaved_dialog,
 )
 from .ui import timeline_vm as tl_vm
 from .ui import tokens as T
@@ -144,12 +147,18 @@ class DrawerDemoState(rx.State):
     #: the option chosen in it.
     sheet_open: bool = False
     sheet_pick: str = "Todos"
+    #: `unsaved_dialog`'s sample.
+    unsaved_open: bool = False
     #: `expandable_text`'s sample: open or cut.
     expanded: bool = False
 
     @rx.event
     def set_open(self, value: bool) -> None:
         self.open = value
+
+    @rx.event
+    def set_unsaved_open(self, value: bool) -> None:
+        self.unsaved_open = value
 
     @rx.event
     def toggle_expanded(self) -> None:
@@ -2216,6 +2225,102 @@ def _fold_sample() -> rx.Component:
             "Más opciones",
             rx.text("Aquí va lo que casi nunca se cambia.", size="2", color=T.TEXT_MUTED),
         ),
+        fold(
+            rx.flex(
+                rx.text("Fotos", size="2"),
+                rx.badge("3", variant="soft", color_scheme="gray", radius="full"),
+                gap="0.5rem",
+                align="center",
+            ),
+            rx.text("Abierto desde el principio.", size="2", color=T.TEXT_MUTED),
+            value="fold-count",
+            default_open=True,
+        ),
+    )
+
+
+def _confirm_sample() -> rx.Component:
+    return _plain_sample(
+        "confirm_dialog",
+        "Confirmar (§6.2): «Cancelar» primero, con el foco y Esc; la acción, con su verbo.",
+        rx.flex(
+            confirm_dialog(
+                "¿Borrar este producto?",
+                "Se borra con sus fotos. No se puede deshacer.",
+                confirm="Sí, borrar",
+                on_confirm=rx.noop(),
+                tone="error",
+                icon="trash-2",
+                trigger=rx.button(
+                    "Borrar producto",
+                    variant="soft",
+                    size="3",
+                    min_height=T.TAP,
+                    **T.tone_scheme("error"),
+                ),
+            ),
+            confirm_dialog(
+                "¿Publicar ahora?",
+                "Sale en tu cuenta en este momento.",
+                rx.text("Instagram y Facebook.", size="2", color=T.TEXT_MUTED),
+                confirm="Publicar",
+                on_confirm=rx.noop(),
+                loading=True,
+                close_on_confirm=False,
+                trigger=rx.button("Publicar", variant="soft", size="3", min_height=T.TAP),
+            ),
+            gap="0.75rem",
+            wrap="wrap",
+        ),
+    )
+
+
+def _unsaved_sample() -> rx.Component:
+    return _plain_sample(
+        "unsaved_dialog",
+        "Salir con cambios sin guardar: tres respuestas, la segura primero.",
+        rx.box(
+            rx.button(
+                "Salir sin guardar",
+                on_click=DrawerDemoState.set_unsaved_open(True),
+                variant="soft",
+                size="3",
+                min_height=T.TAP,
+            ),
+            unsaved_dialog(
+                "¿Salir sin guardar?",
+                "Tienes cambios sin guardar.",
+                stay="Seguir editando",
+                discard="Salir sin guardar",
+                save="Guardar y salir",
+                open=DrawerDemoState.unsaved_open,
+                on_open_change=DrawerDemoState.set_unsaved_open,
+                on_discard=DrawerDemoState.set_unsaved_open(False),
+                on_save=DrawerDemoState.set_unsaved_open(False),
+            ),
+        ),
+    )
+
+
+def _drawer_foot_sample() -> rx.Component:
+    return _plain_sample(
+        "step_foot (above, secondary) · step_back_button",
+        "El pie de un cajón con un aviso encima y una segunda acción; y «Atrás» suelto.",
+        rx.vstack(
+            step_foot(
+                NEXT_LABEL,
+                step=2,
+                on_primary=rx.noop(),
+                on_back=rx.noop(),
+                in_drawer=True,
+                above=callout("Todavía no has puesto un código QR.", "warn", live=False),
+                secondary=("Seguir sin QR", rx.noop()),
+            ),
+            step_back_button(rx.noop()),
+            spacing="3",
+            width="100%",
+            align_items="start",
+        ),
     )
 
 
@@ -2302,6 +2407,16 @@ def _filters_sample() -> rx.Component:
                 value="all",
                 on_change=rx.noop(),
             ),
+            filter_select(
+                "Cuenta",
+                rx.select.item("Todas las cuentas", value="all"),
+                rx.select.item("@tu_negocio", value="one"),
+                select_id="design-account-filter",
+                value="all",
+                on_change=rx.noop(),
+                stacked=True,
+                popper=True,
+            ),
             filter_row(
                 choice_chip("Todas", selected=True, count=5, on_click=rx.noop()),
                 choice_chip("Por revisar", selected=False, count=3, on_click=rx.noop()),
@@ -2350,6 +2465,8 @@ def _group_fundamentos() -> list[rx.Component]:
 def _group_botones() -> list[rx.Component]:
     return [
         _buttons(),
+        _confirm_sample(),
+        _unsaved_sample(),
         _filters_sample(),
         _tabs_sample(),
         _signals_sample(),
@@ -2482,6 +2599,7 @@ def _group_navegacion() -> list[rx.Component]:
             "Hoja desde abajo para un filtro en el celular (RF-02/RF-13).",
             _bottom_sheet_sample(),
         ),
+        _drawer_foot_sample(),
         _orbit_sample(),
         _more_menu_sample(),
     ]

@@ -1086,6 +1086,23 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
       "back . later primary";
   }
 }
+/* `step_foot(above=…)`: as wide as the foot, on a row of its own before the grid's named
+   rows, whichever template is on. */
+.q-step-above { grid-column: 1 / -1; grid-row: auto / 1; min-width: 0; margin-bottom: var(--space-2); }
+/* `step_foot(secondary=…)`: one more column, before the main button. Stacked (below), a row
+   of its own under «Atrás» and the main button. */
+.q-step-secondary { grid-area: secondary; min-height: 44px; }
+@media (min-width: 641px) {
+  .q-step-foot:has(> .q-step-secondary) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "back reason later secondary primary";
+  }
+  .q-step-foot:has(> .q-step-secondary):has(> .q-step-reason:not(:empty)) {
+    grid-template-areas:
+      "reason reason reason reason reason"
+      "back . later secondary primary";
+  }
+}
 /* 44 px in all: Radix pads a ghost button outside its height. */
 .q-step-later { grid-area: later; box-sizing: border-box; min-height: 44px; }
 /* What a step leaves for the end on a very low phone (360 × 640), where the rest would not
@@ -1178,6 +1195,16 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-step-primary { min-width: 0; width: 100%; }
   .q-step-later { justify-self: center; }
   .q-step-foot--even:not(:has(> .q-step-back)) { column-gap: 0; }
+  .q-step-foot:where(:not(.q-decision-foot)):has(> .q-step-secondary),
+  .q-step-foot:where(:not(.q-decision-foot)):has(> .q-step-secondary):has(> .q-step-reason:not(:empty)) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "reason reason"
+      "back primary"
+      "secondary secondary"
+      "later later";
+  }
+  .q-step-secondary { width: 100%; }
 }
 
 @media (max-width: 640px) {
@@ -1194,6 +1221,16 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-step-primary { min-width: 0; width: 100%; }
   .q-step-later { justify-self: center; }
   .q-step-foot--even:not(:has(> .q-step-back)) { column-gap: 0; }
+  .q-step-foot:where(:not(.q-decision-foot)):has(> .q-step-secondary),
+  .q-step-foot:where(:not(.q-decision-foot)):has(> .q-step-secondary):has(> .q-step-reason:not(:empty)) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "reason reason"
+      "back primary"
+      "secondary secondary"
+      "later later";
+  }
+  .q-step-secondary { width: 100%; }
   .q-step-head-below { display: none; }
   /* The way back shares its row with «Paso N de M»: at 14 px the longest place
      («Horario, menú y más») fits whole in 360 px. */
