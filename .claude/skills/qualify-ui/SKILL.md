@@ -16,7 +16,8 @@ Look here before writing raw Reflex. Import from `Qualify/ui` (`from .ui import 
 2. Use a `ready` one. Read its docstring for the arguments.
 3. If a kit component in «Kit: pending to port» fits better, say so in the PR. Do not port it
    without the founder's approved batch.
-4. Never invent a component that is neither in the kit nor in our screens.
+4. Never invent a component that is neither in the kit nor in our screens. A new primitive needs
+   an approved kit batch and a real screen, or a recipe at least two of our screens repeat (§9.1-8).
 
 Buttons, inputs, selects, tables, dialogs and toasts are Radix directly (`rx.button`,
 `rx.input`, …): the CSS skin gives them the material, so do not wrap them (§5.5–5.8).
@@ -100,7 +101,7 @@ equivalent or the reason it was discarded: [references/kit.md](references/kit.md
 | Folded sections | accordion | pending (skin only; `fold` stays) → `pinterest_ui.py` |
 | Card that leans to the pointer | `lq-tilt` | pending, low value → `brand_style_choice_page.py` |
 | Small quantity | stepper − 1 + | pending → `planner_drawer.py` |
-| Check, radio, task list | `lq-check`, `lq-radio` | pending (skin; only the fill colour is ours) → `ad_forms_page.py`, `promotion_audience_ui.py` |
+| Check, radio, task list | `lq-check`, `lq-radio` | pending (skin; only the fill colour is ours) → `ad_forms_page.py`, `promotion_audience_ui.py`, `content_generator.py` |
 | Listen to an audio | audio controls | pending → `whatsapp_tab_chats.py`, `conversations_page.py`, `voice_lab.py` |
 
 ## Kit: discarded

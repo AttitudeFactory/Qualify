@@ -10,12 +10,12 @@
 
 1. Migrar el design system actual al kit **Liquid Glass UI Kit** (LiquidOS Studio 3.0, itch.io), **respetando nuestra paleta**.
 2. Migrar **cada componente**. Si una pantalla usa algo que hoy no está en el design system, **ese algo también se migra** para tener una sola fuente de la verdad.
-3. **NUNCA crear componentes nuevos.**
+3. ~~**NUNCA crear componentes nuevos.**~~ (Reemplazado el 2026-12-31: ver la nota de abajo.)
 4. **SIEMPRE** enforzar el uso del design system; se pueden **modificar o mutar** nuestros componentes.
 5. Trabajo **por lotes/dominios**, con varios equipos UX/UI + frontend **en paralelo**. Plan antes de empezar.
 6. Primer encargo concreto: el efecto de `real-liquid-glass-os-effect.html` en **nuestro menú**. **Hecho** (§7).
 
-> **Cambio de regla (fundador, 2026-12-31):** «Cambio la regla. Los componentes del kit se integran en Qualify/ui/. Sigue sin valer inventar componentes que no estén en el kit ni en nuestras pantallas.» Reemplaza al punto 3 y a las dos condiciones (a) y (b) del párrafo siguiente, que quedan como registro del 2026-10-08. Regla vigente: `docs/design-system.md` §9.1-8; catálogo: skill `qualify-ui`.
+> **Cambio de regla (fundador, 2026-12-31):** «Cambio la regla. Los componentes del kit se integran en Qualify/ui/. Sigue sin valer inventar componentes que no estén en el kit ni en nuestras pantallas.» Reemplaza al punto 3 y cambia las dos condiciones (a) y (b) del párrafo siguiente, que quedan como registro del 2026-10-08. Regla vigente: `docs/design-system.md` §9.1-8; catálogo: skill `qualify-ui`.
 
 **Cómo se interpretaban 2 y 3 juntas el 2026-10-08** (regla operativa de los lotes de la migración): un *widget* que ya se usa en páginas pero sin regla Qualify (p. ej. `rx.button` ×184, `rx.select` ×70, `rx.table` ×92, `rx.segmented_control` ×34 llamados directamente) **pasa a tener su regla y su skin en el sistema** — eso es migración, no creación. Lo que no existe ni en nuestras pantallas ni en el kit **no se crea**. Una primitiva nueva en `Qualify/ui/primitives.py` solo se admite si (a) ya hay ≥ 2 pantallas repitiendo esa receta a mano y (b) el kit la trae; si no se cumplen ambas, se usa Radix directo con el skin global.
 
