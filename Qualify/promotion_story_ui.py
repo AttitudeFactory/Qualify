@@ -41,14 +41,7 @@ from .promotion_vm import (
     WEBSITE_CTA_LABELS,
     AdMediaVM,
 )
-from .ui import (
-    button_link,
-    callout,
-    card,
-    choice_card,
-    page_body,
-    page_header,
-)
+from .ui import button_link, callout, card, choice_card, fold, page_body, page_header
 from .ui import tokens as T
 
 # Instagram covers the top ~14 % (account name) and the bottom ~20 % (the button) of a
@@ -169,11 +162,8 @@ def story_link() -> rx.Component:
                 ),
                 # Meta asks for a text and a title; the piece's own are already there.
                 # Open on its own only when one is missing, so the step's error is fixable.
-                rx.el.details(
-                    rx.el.summary(
-                        "Texto del anuncio (lo tomamos de la pieza)",
-                        style={"cursor": "pointer", "minHeight": "44px", "paddingTop": "0.6rem"},
-                    ),
+                fold(
+                    "Texto del anuncio (lo tomamos de la pieza)",
                     rx.vstack(
                         _text_field(
                             "Texto", "message", S.form.message, "Hasta 2.200 caracteres.", rows="4"
@@ -189,8 +179,7 @@ def story_link() -> rx.Component:
                         width="100%",
                         padding_top="0.5rem",
                     ),
-                    open=(S.form.message.strip() == "") | (S.form.headline.strip() == ""),
-                    width="100%",
+                    default_open=(S.form.message.strip() == "") | (S.form.headline.strip() == ""),
                 ),
                 spacing="4",
                 width="100%",

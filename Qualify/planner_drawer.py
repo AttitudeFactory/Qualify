@@ -48,6 +48,7 @@ from .planner_upload_vm import (
     ADD_TILE_LABEL,
     ADD_TILE_TITLE,
     BACK_TO_GRID,
+    BACK_TO_GRID_PLACE,
     CAPTION_LABEL,
     CAPTION_PLACEHOLDER,
     CHANGE_FILE,
@@ -125,12 +126,15 @@ from .promotion_vm import (
 from .r2_media import BACKEND_BASE
 from .story_mark_vm import STORY_MARK_LABEL
 from .ui import (
+    back_link,
     button_link,
     callout,
     choice_chip,
     drawer,
     dropzone,
+    empty_state,
     filter_row,
+    fold,
     loading_spinner,
     media_thumb,
     more_options,
@@ -649,14 +653,9 @@ def _own_upload_view() -> rx.Component:
     asks «¿Dónde quieres publicarlo?»."""
     has_file = PlannerState.own_upload_key != ""
     return rx.vstack(
-        rx.button(
-            rx.icon("chevron-left", size=16),
-            BACK_TO_GRID,
-            variant="ghost",
-            color_scheme="gray",
-            size="2",
-            # a 44 px tap target on the phone (the ghost button alone is ~32 px)
-            min_height="2.75rem",
+        back_link(
+            BACK_TO_GRID_PLACE,
+            aria_label=BACK_TO_GRID,
             disabled=PlannerState.own_upload_saving,
             on_click=PlannerState.close_own_upload,
         ),
@@ -708,20 +707,19 @@ def _own_upload_view() -> rx.Component:
 
 
 def _step_grid() -> rx.Component:
-    empty = rx.vstack(
-        rx.center(rx.icon("layout-grid", size=22), class_name="q-section-glyph q-glyph-lg"),
-        rx.text("No hay publicaciones para programar", size="3", weight="bold"),
-        rx.text(EMPTY_HINT, size="2", color=T.TEXT_MUTED, text_align="center"),
-        button_link(
-            rx.icon("sparkles", size=16),
-            "Crear una publicación",
-            variant="soft",
-            size="3",
-            href="/create",
+    empty = rx.box(
+        empty_state(
+            "layout-grid",
+            "No hay publicaciones para programar",
+            EMPTY_HINT,
+            button_link(
+                rx.icon("sparkles", size=16),
+                "Crear una publicación",
+                variant="soft",
+                size="3",
+                href="/create",
+            ),
         ),
-        align="center",
-        spacing="3",
-        padding="2.5rem 1rem",
         class_name="q-step-panel",
         width="100%",
     )
@@ -1860,14 +1858,7 @@ def _step_confirm() -> rx.Component:
         rx.box(rx.foreach(PlannerState.plan_rows_by_time, _timeline_item), class_name="q-tl"),
         rx.cond(
             ~PlannerState.form_is_reschedule,
-            rx.accordion.root(
-                rx.accordion.item(header=MORE_OPTIONS_GOALS, content=_goals(), value="goals"),
-                collapsible=True,
-                type="single",
-                variant="ghost",
-                width="100%",
-                class_name="q-plan-more",
-            ),
+            fold(MORE_OPTIONS_GOALS, _goals(), value="goals", class_name="q-plan-more"),
         ),
         rx.cond(
             PlannerState.form_story_too_long_note != "",
@@ -2381,7 +2372,7 @@ def _detail_body() -> rx.Component:
 
 
 def _confirm_bar(text: str, action_label: str, on_confirm) -> rx.Component:
-    """The panel asks before cancelling or removing: the question on top, then «Volver»
+    """The panel asks before cancelling or removing: the question on top, then «Cancelar»
     and the red confirmation side by side — same size and shape as the actions."""
     return rx.vstack(
         rx.hstack(
@@ -2393,8 +2384,7 @@ def _confirm_bar(text: str, action_label: str, on_confirm) -> rx.Component:
         ),
         rx.box(
             rx.button(
-                rx.icon("arrow-left", size=16),
-                "Volver",
+                "Cancelar",
                 variant="soft",
                 color_scheme="gray",
                 size="3",
@@ -2562,12 +2552,8 @@ def event_panel() -> rx.Component:
         open=PlannerState.detail_open,
         on_open_change=PlannerState.set_detail_open,
         title=rx.el.span(
-            rx.button(
-                rx.icon("chevron-left", size=T.ICON_MD),
+            back_link(
                 BACK_TO_WEEK,
-                variant="ghost",
-                size="3",
-                min_height="44px",
                 on_click=PlannerState.set_detail_open(False),
                 class_name="q-narrow-only",
             ),

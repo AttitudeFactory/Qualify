@@ -28,7 +28,10 @@ from .conversations_vm import VIDEO_TOO_LARGE_TEXT
 from .ui import callout, chat_bubble, drawer, media_thumb, skeleton_rows
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
-from .ui.steps import step_progress
+from .ui.steps import (
+    step_back_button,
+    step_progress,
+)
 from .whatsapp_chats_vm import (
     NO_PHOTO_NOTICE,
     PAYMENTS_CHANGE,
@@ -174,14 +177,8 @@ def _footer() -> rx.Component:
     return rx.vstack(
         rx.cond(P.pick_send_error != "", callout(P.pick_send_error, "error")),
         rx.hstack(
-            rx.button(
-                rx.icon(rx.cond(P.pick_step <= 1, "chevron-left", "arrow-left"), size=T.ICON_SM),
-                rx.cond(P.pick_step <= 1, PICK_BACK_TO_CHAT, PICK_BACK),
-                on_click=P.pick_back,
-                variant="soft",
-                size="3",
-                min_height=T.TAP,
-                **T.tone_scheme("neutral"),
+            step_back_button(
+                P.pick_back, label=rx.cond(P.pick_step <= 1, PICK_BACK_TO_CHAT, PICK_BACK)
             ),
             rx.spacer(),
             rx.cond(

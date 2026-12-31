@@ -611,7 +611,6 @@ _SCREEN_COPY = (
     vm.NEXT_ONES,
     vm.UNAVAILABLE_TITLE,
     vm.LOAD_ERROR,
-    vm.RETRY,
     vm.CANNOT_REPLICATE,
 )
 

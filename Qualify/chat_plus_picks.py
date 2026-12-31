@@ -25,6 +25,7 @@ from .ui import (
     choice_card,
     empty_state,
     media_thumb,
+    retry_callout,
     signal_pill,
     skeleton_rows,
     tone_badge,
@@ -57,7 +58,6 @@ from .whatsapp_chats_vm import (
     PRODUCTS_ROUTE,
     PRODUCTS_SEARCH,
     PRODUCTS_SHOW_ALL,
-    RETRY_LABEL,
     TEXT_ONLY_LABEL,
     PaymentCardVM,
     ProductCardVM,
@@ -86,20 +86,7 @@ def pick_grid_skeleton() -> rx.Component:
 
 
 def pick_load_error(S: Any) -> rx.Component:  # noqa: N803 — the screen's state class
-    return rx.vstack(
-        callout(S.pick_error, "error"),
-        rx.button(
-            rx.icon("refresh-cw", size=T.ICON_SM),
-            RETRY_LABEL,
-            on_click=S.retry_pick_list,
-            variant="soft",
-            size="3",
-            min_height=T.TAP,
-            **T.tone_scheme("neutral"),
-        ),
-        spacing="2",
-        width="100%",
-    )
+    return retry_callout(S.pick_error, S.retry_pick_list)
 
 
 def pick_list(S: Any, body: rx.Component) -> rx.Component:  # noqa: N803

@@ -299,7 +299,7 @@ def _escaped(words: str) -> str:
 
 def test_the_view_has_the_head_the_table_and_the_cards() -> None:
     rendered = str(view.compare_view().render())
-    for words in (vm.TITLE, vm.INTRO, vm.BACK, vm.BEST_REEL, vm.TABLE_LABEL, vm.FIGURES_LABEL):
+    for words in (vm.TITLE, vm.INTRO, vm.BEST_REEL, vm.TABLE_LABEL, vm.FIGURES_LABEL):
         assert words in rendered or _escaped(words) in rendered, words
     assert "q-compare__table" in rendered and "q-compare__cards" in rendered
     assert "Revisarla cada lunes" in rendered and "Ver sus reels" in rendered

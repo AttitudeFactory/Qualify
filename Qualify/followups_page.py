@@ -58,7 +58,10 @@ from .ui import (
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
-from .ui.steps import step_progress
+from .ui.steps import (
+    step_back_button,
+    step_progress,
+)
 
 F = FollowupsState
 
@@ -272,16 +275,7 @@ def _row(*children: rx.Component) -> rx.Component:
 
 
 def _back(c: FollowupCardVM, step: int) -> rx.Component:
-    return rx.button(
-        rx.icon("arrow-left", size=T.ICON_SM),
-        "Atrás",
-        variant="soft",
-        color_scheme="gray",
-        size="2",
-        disabled=F.busy_id != "",
-        on_click=F.go_step(c.followup_id, step),
-        **_TAP,
-    )
+    return step_back_button(F.go_step(c.followup_id, step), disabled=F.busy_id != "")
 
 
 def _forward(c: FollowupCardVM, step: int, blank: rx.Var | bool = False) -> rx.Component:
@@ -298,7 +292,6 @@ def _forward(c: FollowupCardVM, step: int, blank: rx.Var | bool = False) -> rx.C
 def _to_comments() -> rx.Component:
     """Step 1 when nobody can be written to: a way out instead of two dead steps."""
     return button_link(
-        rx.icon("arrow-left", size=T.ICON_SM),
         "Volver a comentarios",
         variant="soft",
         size="2",

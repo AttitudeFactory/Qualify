@@ -13,7 +13,8 @@ catalog page places (`ux-galeria-catalogo-whatsapp.md`):
   way to ask the team for a catalog.
 - `lost_access_block()`: over the grid — the lost permission and the way to ask the team.
 - `problems_filter()`: «Ver los {m} con problemas» beside the other filters.
-- `confirm_dialog()`: the counts above zero, «Volver» first and on Esc, the verb last.
+- `whatsapp_confirm_dialog()`: the counts above zero, «Cancelar» first and on Esc, the
+  verb last.
 - `delete_note()`: the sentence the «¿Dejar de ofrecer este producto?» dialog adds for a product
   that is in WhatsApp.
 
@@ -31,7 +32,14 @@ from . import catalog_whatsapp_vm as vm
 from .catalog_state import CatalogState
 from .catalog_vm import ProductVM
 from .catalog_whatsapp_state import CatalogWhatsAppState as W
-from .ui import callout, card, loading_spinner, progress_panel, tone_badge
+from .ui import (
+    callout,
+    card,
+    confirm_dialog,
+    loading_spinner,
+    progress_panel,
+    tone_badge,
+)
 from .ui import tokens as T
 
 _BIG = {"size": "3", "min_height": T.TAP}
@@ -359,60 +367,24 @@ def problems_filter() -> rx.Component:
 # -- the confirmation ----------------------------------------------------------------------
 
 
-def confirm_dialog() -> rx.Component:
-    big = {**_BIG, "width": "100%"}
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(W.dialog_title),
-            rx.alert_dialog.description(
-                "Esto es lo que va a cambiar en tu catálogo de WhatsApp.",
-                size="2",
-                color=T.TEXT_MUTED,
-            ),
-            rx.vstack(
-                rx.cond(W.dialog_notice != "", callout(W.dialog_notice, "info")),
-                rx.foreach(W.dialog_lines, lambda line: rx.text(line, size="2")),
-                rx.cond(
-                    W.dialog_removal != "",
-                    rx.text(W.dialog_removal, size="2", weight="bold"),
-                ),
-                rx.cond(W.dialog_blocked != "", rx.text(W.dialog_blocked, size="2")),
-                rx.text(W.dialog_footer, size="1", color=T.TEXT_MUTED),
-                spacing="2",
-                width="100%",
-                align_items="start",
-                margin_top="0.75rem",
-            ),
-            rx.box(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        rx.icon("arrow-left", size=T.ICON_SM),
-                        "Volver",
-                        variant="soft",
-                        color_scheme="gray",
-                        type="button",
-                        disabled=W.confirming,
-                        **big,
-                    ),
-                ),
-                rx.button(
-                    rx.icon("upload", size=T.ICON_SM),
-                    W.dialog_confirm,
-                    type="button",
-                    on_click=W.confirm_all,
-                    loading=W.confirming,
-                    **big,
-                ),
-                display="grid",
-                grid_template_columns=rx.breakpoints(
-                    initial="minmax(0, 1fr)", sm="repeat(2, minmax(0, 1fr))"
-                ),
-                gap="0.75rem",
-                margin_top="1.25rem",
-                width="100%",
-            ),
-            max_width="30rem",
+def whatsapp_confirm_dialog() -> rx.Component:
+    return confirm_dialog(
+        W.dialog_title,
+        "Esto es lo que va a cambiar en tu catálogo de WhatsApp.",
+        rx.cond(W.dialog_notice != "", callout(W.dialog_notice, "info")),
+        rx.foreach(W.dialog_lines, lambda line: rx.text(line, size="2")),
+        rx.cond(
+            W.dialog_removal != "",
+            rx.text(W.dialog_removal, size="2", weight="bold"),
         ),
+        rx.cond(W.dialog_blocked != "", rx.text(W.dialog_blocked, size="2")),
+        rx.text(W.dialog_footer, size="1", color=T.TEXT_MUTED),
+        confirm=W.dialog_confirm,
+        on_confirm=W.confirm_all,
+        icon="upload",
+        loading=W.confirming,
+        cancel_disabled=W.confirming,
+        close_on_confirm=False,
         open=W.dialog_open,
         on_open_change=W.set_dialog_open,
     )

@@ -405,7 +405,7 @@ def build_product_vm(product: _ProductLike) -> ProductVM:
 #: `/catalog?producto=<id>`. The phone's «atrás» drops it and closes the editor.
 PRODUCT_QUERY = "producto"
 LEAVE_TITLE = "¿Salir sin guardar?"
-LEAVE_STAY = "Volver"
+LEAVE_STAY = "Seguir editando"
 LEAVE_SAVE = "Guardar y salir"
 LEAVE_DISCARD = "Salir sin guardar"
 
@@ -457,7 +457,7 @@ def editor_is_dirty(
 MAKE_PRIMARY = "Hacer principal"
 REMOVE_MEDIA = "Quitar"
 REMOVE_CONFIRM = "Sí, quitar"
-REMOVE_STAY = "Volver"
+REMOVE_STAY = "Cancelar"
 
 
 def remove_media_title(media_type: str) -> str:

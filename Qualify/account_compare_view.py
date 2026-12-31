@@ -40,8 +40,9 @@ from .auth_state import AuthState
 from .creative_provider import default_brand_id
 from .creators_vm import BEST, MISSING
 from .fresh_mark import fresh_mark, mark_field
+from .reels_ideas_vm import IDEAS_BACK_LABEL
 from .tenant import tenant_uuid
-from .ui import callout, card, skeleton_rows, tone_badge
+from .ui import back_link, callout, card, retry_callout, skeleton_rows, tone_badge
 from .ui import tokens as T
 
 logger = logging.getLogger(__name__)
@@ -715,17 +716,7 @@ def _head_panel() -> rx.Component:
     return rx.vstack(
         rx.heading(vm.TITLE, size="4", as_="h2"),
         rx.text(vm.INTRO, size="2", color=T.TEXT_MUTED),
-        rx.button(
-            rx.icon("arrow-left", size=T.ICON_SM, aria_hidden="true"),
-            vm.BACK,
-            type="button",
-            id=BACK_ID,
-            variant="soft",
-            size="2",
-            min_height=_TARGET,
-            margin="0",
-            on_click=S.back,
-        ),
+        back_link(IDEAS_BACK_LABEL, id=BACK_ID, on_click=S.back),
         spacing="2",
         width="100%",
         align_items="start",
@@ -742,21 +733,7 @@ def compare_view() -> rx.Component:
 
     body = rx.cond(
         S.load_error != "",
-        rx.vstack(
-            callout(S.load_error, "error"),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_SM, aria_hidden="true"),
-                vm.RETRY,
-                type="button",
-                variant="soft",
-                size="2",
-                min_height=_TARGET,
-                on_click=S.retry,
-            ),
-            spacing="3",
-            width="100%",
-            align_items="start",
-        ),
+        retry_callout(S.load_error, S.retry),
         rx.cond(
             S.loading | (S.columns.length() == 0),
             rx.box(skeleton_rows(6, height="3rem"), width="100%", aria_busy="true"),

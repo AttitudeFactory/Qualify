@@ -71,8 +71,10 @@ from .ui import (
     back_link,
     button_link,
     callout,
+    confirm_dialog,
     drawer,
     empty_state,
+    fold,
     loading_spinner,
     media_thumb,
     mono,
@@ -284,18 +286,10 @@ def _standout_section() -> rx.Component:
         rx.vstack(rx.foreach(sheet.standout_reels, _reel_row), spacing="2", width="100%"),
         rx.cond(
             sheet.standout_more.length() > 0,
-            rx.accordion.root(
-                rx.accordion.item(
-                    header="Ver los demás",
-                    content=rx.vstack(
-                        rx.foreach(sheet.standout_more, _reel_row), spacing="2", width="100%"
-                    ),
-                    value="more",
-                ),
-                collapsible=True,
-                type="single",
-                variant="ghost",
-                width="100%",
+            fold(
+                "Ver los demás",
+                rx.vstack(rx.foreach(sheet.standout_more, _reel_row), spacing="2", width="100%"),
+                value="more",
             ),
         ),
     )
@@ -374,34 +368,21 @@ def _foot(solid: bool = True) -> rx.Component:
 
 
 def _archive_dialog() -> rx.Component:
-    big = {"size": "3", "min_height": T.TAP}
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(ARCHIVE),
-            rx.alert_dialog.description(
-                rx.text.strong(S.handle),
-                " deja de aparecer en tu lista. Puedes volver a revisarlo cuando quieras.",
-                size="2",
-            ),
-            rx.cond(S.archive_error != "", callout(S.archive_error, "error", margin_top="1rem")),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(CANCEL, variant="soft", color_scheme="gray", **big),
-                ),
-                rx.button(
-                    ARCHIVE_CONFIRM,
-                    loading=S.archiving,
-                    on_click=S.confirm_archive,
-                    **big,
-                    **T.tone_scheme("error"),
-                ),
-                justify="end",
-                gap="0.75rem",
-                margin_top="1.25rem",
-                wrap="wrap",
-            ),
-            max_width="28rem",
+    return confirm_dialog(
+        ARCHIVE,
+        rx.text(
+            rx.text.strong(S.handle),
+            " deja de aparecer en tu lista. Puedes volver a revisarlo cuando quieras.",
+            as_="span",
+            size="2",
         ),
+        rx.cond(S.archive_error != "", callout(S.archive_error, "error")),
+        confirm=ARCHIVE_CONFIRM,
+        on_confirm=S.confirm_archive,
+        cancel=CANCEL,
+        tone="error",
+        loading=S.archiving,
+        close_on_confirm=False,
         open=S.archive_open,
         on_open_change=S.set_archive_open,
     )
