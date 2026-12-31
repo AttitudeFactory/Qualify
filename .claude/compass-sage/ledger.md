@@ -690,3 +690,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | lector | — | m-25434833: what still depends on the list of steps | success | model=haiku; design=none; escalated=no |
 | 2026-12-31 | ux-designer | qualify-ux | m-25434833: review of the map panel from screenshots | success | model=opus; design=none; escalated=no; eight suggestions, six applied |
 | 2026-12-31 | revisor | review-agent | m-25434833: review and two re-reviews of the map panel | success | model=opus; design=none; escalated=no; an AI change told to nobody with the panel closed, focus not returned to a way in |
+| 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25455919: plan of the shared pieces | success | model=opus; design=open; escalated=no |
+| 2026-12-31 | programador | — | m-25455919: batches 0, A, B, C, D1, D2 and two fix rounds | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | revisor | review-agent | m-25455919: review in two halves and a re-review | success | model=opus; design=none; escalated=no; a 0-based step lost its «Atrás» |
+| 2026-12-31 | ux-designer | qualify-ux | m-25455919: two on-screen passes | partial | model=opus; design=none; escalated=no; ads radius fold and discover notices seen only as loose pieces |
