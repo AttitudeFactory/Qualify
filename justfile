@@ -1284,12 +1284,31 @@ graph-build force="false":
     gh api -X POST repos/AttitudeFactory/Qualify/actions/workflows/code-graph.yml/dispatches -f ref=main -f "inputs[force]={{force}}"
     @echo "Dispatched code-graph (force={{force}}): gh api 'repos/AttitudeFactory/Qualify/actions/workflows/code-graph.yml/runs?per_page=1' --jq '.workflow_runs[0].html_url'"
 
-# Playwright browser tests (tests/e2e) — never part of CI. Boots the app on 3390/8390 with
-# fake auth and open signup, or uses QUALIFY_E2E_BASE_URL. Needs the compose Postgres
-# (`just up`) and a Chromium (`uv run --with playwright playwright install chromium`).
+# Playwright browser tests (tests/e2e). Only the chat group (`e2e-chat`) runs in CI. Boots the
+# app on 3390/8390 with fake auth and open signup, or uses QUALIFY_E2E_BASE_URL. Needs the
+# compose Postgres (`just up`) and a Chromium
+# (`uv run --with playwright playwright install chromium`).
 # The specs that render also need `just render-up`; they are skipped without it.
 e2e *ARGS:
     uv run --no-sync --with pytest-playwright pytest tests/e2e -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
+
+# m-25455307: the chat tests that `.github/workflows/e2e-chat.yml` runs on a PR that touches a
+# chat screen. This is the only list of the group: every chat or reply screen fix adds its test
+# here (and, if the file is new, to that workflow's `paths`). Fake bucket, no paid call.
+# The chat browser tests CI runs on a PR that touches a chat screen.
+e2e-chat *ARGS:
+    uv run --no-sync --with pytest-playwright pytest -p no:cacheprovider -o addopts="--import-mode=importlib" \
+        tests/e2e/test_reply_box.py \
+        tests/e2e/test_reply_box_width.py \
+        tests/e2e/test_reply_box_height.py \
+        tests/e2e/test_reply_box_font.py \
+        tests/e2e/test_reply_box_name.py \
+        tests/e2e/test_reply_box_buttons_tap.py \
+        tests/e2e/test_chat_thread.py \
+        tests/e2e/test_inbox_whatsapp_chat.py \
+        tests/e2e/test_chat_sent_previews.py \
+        tests/e2e/test_phone_360_layout.py \
+        {{ARGS}}
 
 # m-24955929: Galería → Crear → «Por aprobar» (photo + clip, cut, choose, create), at
 # 360 px and desktop. The app it boots — and media-worker — run on a fake bucket
