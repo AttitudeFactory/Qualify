@@ -673,3 +673,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-31 | revisor | review-agent | m-25434833 | success | model=opus; design=none; escalated=no; no blockers; the docs understated what `view` allows and the switched-off notice misses some paths |
 | 2026-12-31 | ux-designer | qualify-ux | m-25434833 | success | model=opus; design=none; escalated=no; code only; a phone was asked for a button its map does not have |
 | 2026-12-30 | programador | - | m-25434896 discard review fixes: both ways out in the panel, one seconds figure, discarded video by parts closed | success | model=sonnet |
+| 2026-12-30 | revisor | review-agent | m-25434896 discarding a failed video, two review rounds | success | model=opus; design=none; escalated=no; found the panel without either way out and two seconds figures; cleared it on the second round |
+| 2026-12-30 | ux-designer | qualify-ux, qualify-copy-es | m-25434896 discarding a failed video, UX review | success | model=opus; design=none; escalated=no; a panel telling to retry with no button, and a discarded video still offering to spend |
+| 2026-12-30 | programador | - | m-25434896 no part is created for a discarded video | success | model=sonnet; design=none; escalated=no |

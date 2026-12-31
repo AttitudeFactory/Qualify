@@ -513,12 +513,12 @@ def test_a_clip_with_a_hopeless_part_restored_and_approved_costs_nothing_db(
         return _rows(tenant, "SELECT draft_id, status FROM creative_jobs ORDER BY created_at")
 
     before = asked(), _ledger(tenant, children), _spend(tenant)
-    try:
-        content.approve(tenant_id=tenant, draft_id=clip, variant_id=variant.id, user_id=user)
-    except Exception as exc:  # noqa: BLE001 — refusing is one of the two right answers
-        print("approve refused:", type(exc).__name__)
+    content.approve(tenant_id=tenant, draft_id=clip, variant_id=variant.id, user_id=user)
+    assert content.repository.get_draft(tenant_id=tenant, draft_id=clip).status == "approved"
     assert _used(world) == 0
     assert (asked(), _ledger(tenant, children), _spend(tenant)) == before
+    view = content.clip_final_view(tenant_id=tenant, clip_id=clip)
+    assert (view.state, view.can_retry) == ("expired", False)  # no part is handed over
 
 
 def test_a_discard_against_a_restore_approval_and_a_retry_at_once_db(

@@ -438,6 +438,8 @@ class PartsRequests:
         error: BaseException | None = None
         ids: list[UUID] = []
         refused: tuple[PartsRefusal, int | None, int] | None = None
+        from qualify_api.creative.parts import PartsDiscarded  # noqa: PLC0415
+
         try:
             ids = self._parts.create_parts(
                 tenant_id=tenant_id,
@@ -448,6 +450,8 @@ class PartsRequests:
             )
         except UnknownDraft:
             raise
+        except PartsDiscarded as exc:
+            error = exc  # m-25434896: nothing was made and nothing failed
         except Exception as exc:  # noqa: BLE001 — every refusal is kept for the screen
             error = exc
             refused = refusal_of(exc)

@@ -1205,11 +1205,11 @@ def open_parent_join_final(session: Session, draft_id: UUID) -> None:
 PART_PUBLISHING_TEXT = (
     "Tu video se está publicando ahora. Cuando termine, podrás cambiar sus partes."
 )
-#: The parent is on the calendar, staged or published: its parts can no longer change.
 #: m-25434896: said by the card of a discarded video by parts, and by every refusal.
 DISCARDED_PARENT_TEXT = (
     "Descartaste esta publicación. Para tener otro video, crea otra publicación."
 )
+#: The parent is on the calendar, staged or published: its parts can no longer change.
 PART_SCHEDULED_TEXT = "Este video ya está programado. Sácalo del calendario para cambiar una parte."
 #: The part's 1080p is being made by the vendor right now (paid, in flight).
 PART_FINAL_IN_FLIGHT_TEXT = (
@@ -1232,6 +1232,11 @@ PURGED_PARENT_TEXT = (
 class PartChangeRefused(ValueError):
     """A part of this video by parts cannot change now (the text says why and what to
     do). Nothing written."""
+
+
+class PartsDiscarded(PartChangeRefused):
+    """m-25434896: parts asked for a discarded video. The owner's own tap reads the text;
+    the worker's hook ends quietly."""
 
 
 class PartVideoScheduled(PartChangeRefused):
@@ -2055,11 +2060,13 @@ class PartsService:
             if session is not None:
                 # two concurrent asks: the parent's row lock serializes them, and the
                 # second one finds the first one's parts (never a duplicate part_index)
-                session.execute(
-                    text("SELECT id FROM content_drafts WHERE id = :p FOR UPDATE"),
+                status = session.execute(
+                    text("SELECT status FROM content_drafts WHERE id = :p FOR UPDATE"),
                     {"p": parent_id},
-                )
+                ).scalar()
                 refuse_if_parent_purged(session, parent_id)  # m-24921069
+                if status == REJECTED:  # m-25434896: before any preview is charged
+                    raise PartsDiscarded(DISCARDED_PARENT_TEXT)
             made = {
                 child.part_index: child.id
                 for child in self._repo.parts_of(tenant_id=tenant_id, parent_id=parent_id)
@@ -2280,6 +2287,7 @@ __all__ = [
     "PART_SCHEDULED_TEXT",
     "PURGED_PARENT_TEXT",
     "PartChangeRefused",
+    "PartsDiscarded",
     "lock_parent_for_part_change",
     "refuse_if_parent_purged",
     "removed_part_indexes",
