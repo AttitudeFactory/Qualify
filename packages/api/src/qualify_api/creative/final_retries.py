@@ -293,7 +293,9 @@ def retry_outlook(
         gone = (not approving and _clip_gone(session, draft)) or (
             order is None and _never_charged(session, draft)
         )
-        if order is None and status in (None, DRAFT_READY):
+        # m-25460119: one withdrawn unsent is waiting for approval again, as never asked
+        unasked = order is None or order.job["status"] == "cancelled"
+        if unasked and status in (None, DRAFT_READY):
             return "closed" if gone else "works"  # never asked: a tap orders it
         live = order is not None and (
             order.pending or order.job["status"] in ("queued", "claimed", "submitted")

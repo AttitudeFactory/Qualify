@@ -40,6 +40,7 @@ from .creative_provider import (
     draft_detail,
     recreate_draft,
     reject_draft,
+    seconds_back_on_discard,
 )
 
 # m-24842978: the same words here and on the publication's own page after approving —
@@ -847,6 +848,10 @@ class GalleryState(rx.State):
                         reason="rejected from the gallery",
                         regenerate=False,
                     )
+                )
+                seconds = (
+                    await asyncio.to_thread(seconds_back_on_discard, tenant_id, UUID(post_id)),
+                    0,
                 )
         except Exception as exc:  # noqa: BLE001 — one card's failure never breaks the grid
             logger.warning("gallery quick reject failed: %s", type(exc).__name__)

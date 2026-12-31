@@ -242,6 +242,7 @@ from .creative_provider import (
     retry_final,
     route_options_for,
     save_kit,
+    seconds_back_on_discard,
     submit_brief,
     submit_clip_blocks_brief,
     submit_parts_brief,
@@ -340,6 +341,7 @@ from .creative_vm import (
     video_seconds_use_notice,
     videos_short_text,
 )
+from .discard_dialog import discard_done_text
 from .final_review_provider import rejoining_text
 from .fresh_mark import fresh_mark, mark_field
 from .gallery_state import schedule_readiness
@@ -22892,6 +22894,9 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                 self._take_draft_poll(vm.draft_id)
         if regenerate:
             await self._load_regen_creations(tenant_id, brand_id, draft_uuid)
+        else:
+            seconds = await asyncio.to_thread(seconds_back_on_discard, tenant_id, draft_uuid)
+            yield rx.toast.success(discard_done_text(seconds))
         yield PendingState.refresh_now  # m-24842963: discarded or regenerated, recount
         if should_poll:
             # the regeneration says "listo" even from another tab (pendientes §5)

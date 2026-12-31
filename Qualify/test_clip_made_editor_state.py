@@ -1277,3 +1277,14 @@ def test_the_button_stays_while_its_piece_is_read_again(
     monkeypatch.setattr(editor, "read_made_clip", again)
     asyncio.run(S.load_entry.fn(state, _CLIP))
     assert shown == [_CLIP] and state.entry_piece == ""  # no longer offered
+
+
+@pytest.mark.parametrize("seconds", [0, 6])
+def test_a_save_that_gave_seconds_back_says_so_once(
+    world: _World, monkeypatch: pytest.MonkeyPatch, seconds: int
+) -> None:
+    state = _changed(world)
+    done = editor.SaveOutcome(seconds_back=seconds)
+    monkeypatch.setattr(editor, "save_made_clip", lambda *_a: done)
+    said = [event for event in _save(state) if "Te devolvimos" in event]
+    assert len(said) == (1 if seconds else 0)

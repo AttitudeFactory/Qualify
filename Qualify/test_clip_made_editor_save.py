@@ -19,6 +19,7 @@ from qualify_creative.effects import RecipeProblem
 from . import clip_made_editor_save as save
 from . import clip_made_editor_vm as vm
 from . import creative_provider
+from .discard_dialog import freed_text
 from .test_clip_made_editor_vm import _full
 
 _TENANT, _USER, _CLIP = UUID(int=101), UUID(int=103), UUID(int=7)
@@ -205,3 +206,24 @@ def test_a_part_taken_out_is_not_offered_to_make_again(monkeypatch: pytest.Monke
     _seen(monkeypatch, "generated", one, two, out=out)
     read = creative_provider.clip_made_parts_read(_TENANT, _CLIP)
     assert read is not None and [p.part_id for p in read.parts] == [str(kept)]
+
+
+@pytest.mark.parametrize(
+    ("seconds", "said"),
+    [
+        (0, ""),
+        (1, "Te devolvimos 1 segundo de lo que quitaste."),
+        (6, "Te devolvimos 6 segundos de lo que quitaste."),
+    ],
+)
+def test_saving_says_the_seconds_of_what_was_taken_out(
+    monkeypatch: pytest.MonkeyPatch, seconds: int, said: str
+) -> None:
+    done = SimpleNamespace(seconds_back=seconds)
+    monkeypatch.setattr(
+        save, "clip_ai_part_actions", lambda: SimpleNamespace(rearrange=lambda **_: done)
+    )
+    outcome = save.save_made_clip(_TENANT, _USER, _CLIP, _full(), 3)
+
+    assert outcome == save.SaveOutcome(seconds_back=seconds)
+    assert freed_text(outcome.seconds_back) == said

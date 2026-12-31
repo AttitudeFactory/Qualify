@@ -25,6 +25,15 @@ def discard_done_text(seconds: int, earlier: int = 0) -> str:
     return f"{DISCARD_DONE} Te devolvimos {seconds} {unit}."
 
 
+def freed_text(seconds: int) -> str:
+    """What «Editar video» says after saving took something with a final waiting out of the
+    video (m-25460119); "" when no second came back."""
+    if seconds <= 0:
+        return ""
+    unit = "segundo" if seconds == 1 else "segundos"
+    return f"Te devolvimos {seconds} {unit} de lo que quitaste."
+
+
 #: An approved piece whose video final failed.
 DISCARD_FAILED_FINAL_TEXT = (
     "se descarta y no se podrá publicar. Si en el video aún ves «Intentar de nuevo», puedes "
