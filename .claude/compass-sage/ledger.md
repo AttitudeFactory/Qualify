@@ -701,6 +701,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-30 | lector | - | m-25454614: how a Clip is assembled and who carries its logo (two reads) | success | model=haiku; design=none; escalated=no |
 | 2026-12-31 | programador | - | m-25454614 a Clip draws the logo its owner placed, and the review's fixes | partial | model=sonnet; design=none; escalated=no; cut by a network error with the fixes written, checked by the main thread |
 | 2026-12-31 | revisor | review-agent | m-25454614 review and a re-review of the fixes | success | model=opus; design=none; escalated=no; no blockers; a huge logo could take the worker's memory |
+| 2026-12-31 | programador | - | m-25460059 a part of a Clip back at the gate can be made again | success | model=sonnet; design=none; escalated=no; lock order taken from the video by parts; the shared test database holds leftover claimed finals that fill the pool |
+| 2026-12-31 | revisor | review-agent | m-25460059 a part of a Clip back at the gate can be made again | success | model=opus; design=none; escalated=no; fit to ship; a final in doubt could be asked again once the previous video came back |
+| 2026-12-31 | programador | - | m-25460059 a final in doubt is not asked again when the previous video comes back | success | model=sonnet; design=none; escalated=no |
 | 2026-12-30 | programador | - | m-25435740 a reference inside the Clip is accepted with an avatar before it | success | model=sonnet; design=none; escalated=no |
 | 2026-12-31 | revisor | review-agent | m-25435740 review of b97a0a78b: a reference inside the Clip with an avatar before it | success | model=opus; design=none; escalated=no; no blockers, one test nit |
 | 2026-12-31 | programador | - | m-25460092 a Clip's texts, effects and joins count the avatars to come | success | model=sonnet; design=none; escalated=no |
