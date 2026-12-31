@@ -17,7 +17,7 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 - `just app` — launch the CRM locally in safe mode (`dev/safe.env`, not `.env`: nothing is published, sent or charged). A plain Reflex run loads `.env` only because `rxconfig.py` sets `env_file=".env"`; production overrides config via `REFLEX_<FIELD>` env vars.
 - Before pushing: `just ci-lint` and the tests of what you changed. `just ci-test` mirrors the CI offline suite, which the PR's CI runs; run it locally only to reproduce a CI failure, or before an `--admin` merge with missing checks. `just lint` / `just fmt` modify files.
 - `just test` — unit + db, offline; the db tests need the compose stack (`just up`). `just test-db` — only `db`-marked tests. `just test-fresh` — reset `qualify_test` first. Single test: `uv run pytest path/to/test_file.py::test_name`.
-- `just merge <pr>` — the merge gate (on top of the GitHub ruleset that requires `test`): refuses unless required checks are green and the PR's migrations still sit on top of `main` (`just migration-guard`, not bypassed by `--admin`), and the architecture tests pass on the PR combined with `main` (`just architecture-guard`). `--admin` is a logged contingency only; `--check-only` runs the gate without merging.
+- `just merge <pr>` — the merge gate (on top of the GitHub ruleset that requires `test`): refuses unless required checks are green and the PR's migrations still sit on top of `main` (`just migration-guard`, not bypassed by `--admin`), and the architecture tests pass on the PR combined with `main` (`just architecture-guard`), and a PR that changes a screen says so in its «Pantalla» section. `--admin` is a logged contingency only; `--check-only` runs the gate without merging.
 - Renderer: in `packages/render/`, `npm install`, `npm run typecheck`, `npm run bundle`; or `just render-dev` (Remotion Studio), `just render-smoke`.
 - Always `uv`, never `pip`/`conda`. Many justfile recipes use `uv run --no-sync` on purpose — a stray `uv sync` with different groups can disrupt the shared `.venv`.
 
@@ -85,3 +85,7 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
   documented paths (founder, 2026-10-23) — full procedure, CI table and Actions budget:
   **`qualify-pr`**; what still needs the founder: **`qualify-prod-ops`**.
   Tickets: `meegle-ticket`. Client onboarding: `meegle-altas`.
+- **Screens** (founder, 2026-12-31, m-25456134): a new screen or flow is not coded until its ticket
+  has the use case + phone wireframe approved by whoever asked (`docs/formato-tickets-meegle.md`,
+  «Dibujo de pantalla»); every PR touching `Qualify/` or `assets/` is looked at in the running app
+  at 360 px and carries a «Pantalla» section, or `just merge` refuses it (`qualify-pr`).

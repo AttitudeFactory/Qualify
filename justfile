@@ -624,6 +624,12 @@ app *args:
 app-render *args:
     p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/local-app.py --render {{args}}
 
+# m-25456134: a phone screenshot (360x780) of one screen of the local app, signed in as a test
+# business; needs `just app` running. `just shot /planner [--full-page]`; prints the image path.
+[positional-arguments]
+shot *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/shot.py "$@"
+
 # Remotion Studio on the host (hot reload) for authoring packages/render templates.
 render-dev:
     cd packages/render && npm install && npm run dev
@@ -846,7 +852,9 @@ byteplus-llaves *args:
 # La regla de GitHub exige `test` en verde; esta puerta cubre además lo que ella no mira:
 # `just merge 81` se niega si falta o falló alguno de los checks requeridos; un admin puede
 # forzar a propósito con `just merge 81 --admin` (queda un comentario en el PR).
-# `--check-only` corre toda la puerta (CI + migraciones + arquitectura) y para antes del merge.
+# `--check-only` corre toda la puerta (CI + «Pantalla» + migraciones + arquitectura) y para antes
+# del merge. Un PR que cambia una pantalla (`Qualify/`, `assets/`) dice en «## Pantalla» si se vio
+# en un celular (dev/screen_pr.py, m-25456134): con `--admin` avisa y lo anota en el comentario.
 # La guarda de migraciones (`just migration-guard`, m-24971869) corre siempre, también con
 # `--admin`: dos migraciones con el mismo número o una rama de Alembic rompen cada deploy.
 # Después corre la de arquitectura (`just architecture-guard`, m-25397998): con `--admin` avisa,
@@ -915,6 +923,25 @@ merge pr *flags:
       echo "  Un administrador puede forzar a propósito: just merge {{pr}} --admin" >&2
       exit 1
     fi
+    # m-25456134: a PR that changes a screen says in its body whether someone saw it on a phone
+    # and, for a fix, where the bug came from. The script prints what is missing.
+    p=python3; "$p" -c '' 2>/dev/null || p=python
+    screen=""; screen_rc=0
+    "$p" dev/screen_pr.py check {{pr}} --repo AttitudeFactory/Qualify || screen_rc=$?
+    if [ "$screen_rc" != 0 ]; then
+      # As with the architecture guard: only these two are results of the check.
+      case "$screen_rc" in
+        1) screen="la sección «## Pantalla» incompleta" ;;
+        2) screen="la sección «## Pantalla» sin comprobar" ;;
+        *) exit "$screen_rc" ;;
+      esac
+      if [ "$admin" != true ]; then
+        echo "just merge: NO se mergea #{{pr}} ($screen)." >&2
+        echo "  Un administrador puede forzar a propósito: just merge {{pr}} --admin" >&2
+        exit "$screen_rc"
+      fi
+      echo "just merge: AVISO — --admin sigue adelante con $screen." >&2
+    fi
     # Not bypassed by --admin: CI ran against an older main, and a parallel merge may have
     # taken this PR's migration number since (0131, 0134 and 0136 on 2026-11-06).
     # Blind spot: a merge landing on main between this check and the PUT (~1 s) goes unseen —
@@ -939,16 +966,20 @@ merge pr *flags:
       echo "just merge: AVISO — --admin sigue adelante con $arch." >&2
     fi
     if [ "$check_only" = true ]; then
-      if [ -n "$arch" ]; then
-        echo "just merge --check-only: #{{pr}} NO pasa la puerta ($arch); con --admin se mergearía igual." >&2
+      if [ -n "$screen$arch" ]; then
+        why="$screen"
+        [ -z "$arch" ] || why="${why:+$why; y con }$arch"
+        echo "just merge --check-only: #{{pr}} NO pasa la puerta ($why); con --admin se mergearía igual." >&2
+        [ "$rc" != 0 ] || rc=$screen_rc
         exit "$rc"
       fi
       echo "just merge --check-only: #{{pr}} pasa la puerta en $sha (no se mergea)."
       exit 0
     fi
-    if [ "$admin" = true ] && [ -n "$missing$failed$arch" ]; then
+    if [ "$admin" = true ] && [ -n "$missing$failed$screen$arch" ]; then
       why=""
       [ -z "$missing$failed" ] || why="checks pendientes o fallidos:$failed$missing"
+      [ -z "$screen" ] || why="${why:+$why; y con }$screen"
       [ -z "$arch" ] || why="${why:+$why; y con }$arch"
       gh api "$repo/issues/{{pr}}/comments" -f body="Merge forzado por un administrador con \`just merge --admin\` con $why" >/dev/null
     fi
