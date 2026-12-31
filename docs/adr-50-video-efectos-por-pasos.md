@@ -154,7 +154,7 @@ Cada fila dice lo que hoy hace el código. Cuando la decisión cambió, la colum
 | D-E5 | Una parte ya creada se cambia **en el mismo editor** («Rehacer esta parte»). | Sin cambio en la decisión; falta construirla (ED-08 m-25026640, después de ED-07; §6). |
 | D-E6 | Los cambios se **guardan al momento**, sin botón «Guardar», y la línea viva del editor anuncia cada uno. **No hay «Deshacer».** | Firmado: «se guarda al momento, con “Deshacer”». → Deivid, 2026-11-19 · #743: se quita «Deshacer». |
 
-Rehacer una parte de un Clip que volvió a «Por aprobar» (la parte sigue aprobada) retira el final de la versión reemplazada, como en el video por partes: en cola o fallido, se cancela y devuelve sus segundos una vez; en camino, se rechaza sin escribir ni cobrar; ya hecho, no se toca y sus segundos no vuelven (m-25460059).
+Rehacer una parte de un Clip que volvió a «Por aprobar» (la parte sigue aprobada) retira el final de la versión reemplazada, como en el video por partes: en cola o fallido, se cancela y devuelve sus segundos una vez; en camino, se rechaza sin escribir ni cobrar; ya hecho, no se toca y sus segundos no vuelven (m-25460059). Si el final de una parte quedó en duda y vuelve su versión anterior (rehacer cancelado o fallido), no se pide otra vez: podría pagarse dos veces.
 
 ### 2.3 Otras decisiones de Deivid tomadas al construir
 

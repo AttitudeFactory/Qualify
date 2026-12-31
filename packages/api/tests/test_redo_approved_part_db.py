@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from threading import Event
 from typing import Any
 from uuid import UUID
@@ -148,14 +149,29 @@ class _Clip:
         key = f"t/{self.tenant}/generated/{self.clip}/r2/local.mp4"
         mixed._finish(self.world, fresh.id, mixed._video(key, "qualify", {"local": laid}))
 
+    def made_again_around_the_old_video(self) -> None:
+        """The Clip's new version assembled with the part's previous video."""
+        repo = self.content.repository
+        record = repo.get_draft(tenant_id=self.tenant, draft_id=self.clip)
+        if record.status != "drafting":
+            return
+        asked = repo.get_brief(tenant_id=self.tenant, brief_id=record.brief_id)
+        fresh, _ = self.content._clip_children_ready(self.tenant, record, asked)  # noqa: SLF001
+        scene = self.children[2]
+        (asset,) = _assets(self.tenant, scene)
+        laid = {"character_scenes": [{"draft_id": str(scene), "asset_id": str(asset)}]}
+        key = f"t/{self.tenant}/generated/{self.clip}/r2/local.mp4"
+        mixed._finish(self.world, fresh.id, mixed._video(key, "qualify", {"local": laid}))
+
     def approve_as_said(self) -> None:
         """Approving uses what «Al aprobar usas…» says, and a second tap nothing."""
         said = self.content.approval_videos(tenant_id=self.tenant, draft_id=self.clip)
         before = _used(self.world)
         self.approve()
-        assert said is not None and _used(self.world) - before == said[0]
+        expected = 0 if said is None else said[0]  # None: approving uses nothing
+        assert _used(self.world) - before == expected
         self.approve()
-        assert _used(self.world) - before == said[0]
+        assert _used(self.world) - before == expected
 
 
 _BACK: dict[str, Callable[[_Clip], None]] = {
@@ -357,3 +373,72 @@ def test_the_way_a_part_is_made_changes_on_a_clip_back_at_the_gate_db(
     assert made.repo.get_draft(tenant_id=made.tenant, draft_id=part).status == "approved"
     made.world["actions"].change_part_mode(**made.args(part), mode="reference")
     assert made.repo.get_draft(tenant_id=made.tenant, draft_id=part).status == "drafting"
+
+
+def _doubted(monkeypatch: pytest.MonkeyPatch) -> _Clip:
+    """A part's final in doubt, the Clip back at the gate and the part asked again."""
+    clip = _Clip(monkeypatch)
+    _dies(clip.content, clip.tenant, clip.part, "uncertain")
+    clip.edit_text()
+    clip.redo()
+    return clip
+
+
+def _did_not_come_out(clip: _Clip) -> None:
+    child = clip.content.repository.get_draft(tenant_id=clip.tenant, draft_id=clip.part)
+    clip.content._keep_previous_version(  # noqa: SLF001
+        tenant_id=clip.tenant, draft=child, usage=[], spent=Decimal(0)
+    )
+    clip.made_again_around_the_old_video()
+
+
+def _cancelled(clip: _Clip) -> None:
+    assert cancel_queued(tenant_id=clip.tenant, draft_id=clip.clip)
+
+
+@pytest.mark.parametrize("back", [_cancelled, _did_not_come_out], ids=["cancelled", "failed"])
+def test_a_final_in_doubt_is_not_asked_again_when_the_old_video_comes_back_db(
+    monkeypatch: pytest.MonkeyPatch, back: Callable[[_Clip], None]
+) -> None:
+    clip = _doubted(monkeypatch)
+    back(clip)
+    assert clip.status(clip.part) == "generated"
+    jobs, used = _jobs(clip.tenant, clip.part), _used(clip.world)
+    assert clip.content.approval_videos(tenant_id=clip.tenant, draft_id=clip.clip) is None
+    clip.approve()
+    assert (_jobs(clip.tenant, clip.part), _used(clip.world)) == (jobs, used)
+    view = clip.content.clip_final_view(tenant_id=clip.tenant, clip_id=clip.clip)
+    # the words of an approved part in doubt
+    assert view.state == "expired" and view.owner_text.startswith("No pudimos confirmar si")
+
+
+def test_a_part_in_doubt_made_again_is_asked_and_charged_once_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = _doubted(monkeypatch)
+    clip.made_again()
+    clip.approve_as_said()
+    assert _used(clip.world) == clip.total
+    assert _jobs(clip.tenant, clip.part)[-1][0] == "queued"
+
+
+@pytest.mark.parametrize("back", [_cancelled, _did_not_come_out], ids=["cancelled", "failed"])
+@pytest.mark.parametrize("final", ["made", "failed"])
+def test_the_old_video_back_keeps_or_asks_its_final_as_before_db(
+    monkeypatch: pytest.MonkeyPatch, final: str, back: Callable[[_Clip], None]
+) -> None:
+    clip = _Clip(monkeypatch)
+    if final == "made":
+        clip.final_made(clip.part)
+    else:
+        clip.final_failed()
+    clip.edit_text()
+    clip.redo()
+    back(clip)
+    jobs = _jobs(clip.tenant, clip.part)
+    clip.approve_as_said()
+    assert _used(clip.world) == clip.total
+    if final == "made":
+        assert _jobs(clip.tenant, clip.part) == jobs
+    else:
+        assert _jobs(clip.tenant, clip.part)[-1][0] == "queued"
