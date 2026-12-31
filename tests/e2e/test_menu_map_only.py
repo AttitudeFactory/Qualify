@@ -194,6 +194,8 @@ def test_without_the_drawing_the_menu_is_edited_the_same(
 
     # Added, removed and undone.
     _add(page, "Texto")
+    # The cursor goes to its text once the step is open: typing before it would land there.
+    expect(_panel(page).locator("textarea").first).to_be_focused()
     expect(_panel(page).get_by_role("button", name="Quitar este paso")).to_be_visible()
     _name(page).fill("Promos")
     expect(page.locator(TITLE)).to_have_text("Promos")

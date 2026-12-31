@@ -455,6 +455,8 @@ def test_see_it_on_the_map_on_a_phone_and_go_back(chats_page: Page, size: Any) -
     if _SHOTS:
         _both_themes(page, f"aqui-celular-{size[0]}-vista")
     talk = page.locator("#whatsapp-menu-preview-chat").inner_text()
+    # A phone has no pointer: left on the button's edge, hovering lifts it and it never rests.
+    page.mouse.move(1, 1)
 
     for how in ("button", "atrás"):
         see.click()
