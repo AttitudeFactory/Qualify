@@ -177,6 +177,30 @@ def test_the_wait_does_not_list_a_part_taken_out(monkeypatch: pytest.MonkeyPatch
     assert creative_provider.clip_parts_wait_read(_TENANT, _CLIP) is None
 
 
+@pytest.mark.parametrize(("added", "listed"), [(True, [1, 3]), (False, [1, 2, 3])])
+def test_adding_a_part_does_not_bring_back_the_one_taken_out(
+    monkeypatch: pytest.MonkeyPatch, added: bool, listed: list[int]
+) -> None:
+    """Waiting for the third part, which the video does not play yet either. A Clip on its
+    first «Crear» plays none: all are listed."""
+    from qualify_api.creative import clip_ai_parts
+
+    parts = [AiPartView(uuid4(), n, "reference", "creating") for n in (1, 2, 3)]
+    _seen(monkeypatch, "drafting", *parts, out=parts[1].part_id)
+    rows = [SimpleNamespace(id=p.part_id, slot=p.slot) for p in parts]
+    out = frozenset(p.part_id for p in parts[1:])
+    monkeypatch.setattr(creative_provider, "_unplayed_parts", lambda *_a: out)
+    view = ClipAiPartsView(_CLIP, "drafting", True, tuple(parts))
+    monkeypatch.setattr(creative_provider, "clip_ai_part_reader", lambda *_a: view)
+    store = SimpleNamespace(parts_of=lambda **_k: rows)
+    monkeypatch.setattr(creative_provider, "_plain_parts", lambda: store)
+    monkeypatch.setattr(clip_ai_parts, "is_added_part_brief", lambda *_a, **_k: added)
+    monkeypatch.setattr(clip_ai_parts, "entry_slots", lambda *_a, **_k: {0: 3})
+
+    read = creative_provider.clip_parts_wait_read(_TENANT, _CLIP)
+    assert read is not None and [p.slot for p in read.parts] == listed
+
+
 def test_a_part_taken_out_is_not_offered_to_make_again(monkeypatch: pytest.MonkeyPatch) -> None:
     """The server gives it no actions (`parts_view`): nothing else to leave out here."""
     kept, out = uuid4(), uuid4()
