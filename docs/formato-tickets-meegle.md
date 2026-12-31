@@ -115,16 +115,17 @@ El comando, test o medición que demuestra que quedó hecho y que no rompió nad
 
 ### Qué pasa si falla
 
-Obligatorio en todo Bug, Feature o tarea que **cobra, envía o publica** (creaciones y segundos,
-mensajes, publicaciones). Cada caso que aplique se escribe como criterio de aceptación, con lo que
-debe pasar; los demás se nombran en una sola línea: `No aplica: …`.
+Obligatorio en todo Bug, Feature o tarea que **cobra, envía o publica** (creaciones, segundos,
+vistas previas, mensajes, publicaciones). Cada caso que aplique se escribe como criterio de
+aceptación, con lo que debe pasar; los demás se nombran en una sola línea: `No aplica: …`.
 
-1. **Falla** el proveedor, Meta o la red: el dueño lo ve en la pantalla donde está y tiene una
-   salida que sí funciona.
+1. **Falla** el proveedor, Meta o la red: el dueño lo ve en la pantalla donde está (o, si ya no
+   está en la app, se dice dónde se entera) y tiene una salida que sí funciona.
 2. **Tarda o no llega:** hay un plazo; nada se queda en «Estamos preparando…» para siempre.
 3. **Se cancela, se edita o cambia a la mitad:** qué pasa con lo que ya estaba aprobado, en cola o
    en marcha.
-4. **Doble toque, reintento o dos pestañas:** no se cobra, envía ni publica dos veces.
+4. **Doble toque, reintento automático o dos pestañas:** la misma acción no se cobra, envía ni
+   publica dos veces. Si «Intentar de nuevo» vuelve a cobrar, el ticket lo dice.
 5. **Falta algo** (cuenta desconectada, sesión vencida, permiso quitado, dato vacío o llave sin
    configurar): se avisa antes de cobrar o encolar.
 6. **Dinero:** si algo no se entrega, qué pasa con lo cobrado, y el mensaje coincide con el registro
