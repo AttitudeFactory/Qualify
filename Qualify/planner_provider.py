@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from qualify_api.ads.unpublished_repository import story_ads
 from qualify_api.auth import NotAMember
-from qualify_api.creative.failed_final_discard import failed_final_discardable
+from qualify_api.creative.failed_final_discard import failed_final_discardable, made_of_parts
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
 from qualify_api.creative.image_pipeline.style_notices import (
     FREE_NOTE_ON_THE_PLAN,
@@ -329,6 +329,7 @@ def _post_option(
     recreate_note: str = "",
     occasion_label: str = "",
     can_discard_failed: bool = False,
+    discard_gives_back: bool = False,
 ) -> PostOptionVM:
     """`occupied` is the POST's live event per output (`PlannerService.occupied_outputs`),
     so each chip can say when and where that output goes out. `video_url` is the
@@ -393,6 +394,7 @@ def _post_option(
         reuse_type=post.reuse_type,  # m-25019220: a view-only upload
         occasion_label=occasion_label,
         can_discard_failed=can_discard_failed,
+        discard_gives_back=discard_gives_back,
     )
     vm = replace(vm, grid_url=grid_url or vm.thumbnail_url)
     if (
@@ -539,6 +541,7 @@ def load_gallery(tenant_id: UUID) -> GalleryData:
     thumbnails = {str(p.post_id): _thumbnail_url(tenant_id, p.thumbnail_url) for p in posts}
     grid_urls = _grid_urls(tenant_id, posts, thumbnails)
     discardable = _failed_discardable(tenant_id, posts)
+    with_parts = _with_parts(tenant_id, discardable)
     options = [
         _post_option(
             p,
@@ -557,6 +560,7 @@ def load_gallery(tenant_id: UUID) -> GalleryData:
             ),
             occasion_label=occasions.get(p.post_id, ""),
             can_discard_failed=p.post_id in discardable,
+            discard_gives_back=p.post_id in with_parts,
         )
         for p in posts
     ]
@@ -572,6 +576,15 @@ def _failed_discardable(tenant_id: UUID, posts: list[PostSummary]) -> frozenset[
         return failed_final_discardable(tenant_id=tenant_id, draft_ids=approved)
     except Exception as exc:  # noqa: BLE001 — a button less, never a broken grid
         logger.warning("gallery failed final read failed: %s", type(exc).__name__)
+        return frozenset()
+
+
+def _with_parts(tenant_id: UUID, discardable: frozenset[UUID]) -> frozenset[UUID]:
+    """Of those, the videos made of parts: their dialog says the seconds come back."""
+    try:
+        return made_of_parts(tenant_id=tenant_id, draft_ids=list(discardable))
+    except Exception as exc:  # noqa: BLE001 — the dialog only says less
+        logger.warning("gallery parts read failed: %s", type(exc).__name__)
         return frozenset()
 
 

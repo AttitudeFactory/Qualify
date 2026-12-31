@@ -11,11 +11,16 @@ from .ui import tokens as T
 DISCARD_DONE = "Publicación descartada."
 
 
-def discard_done_text(seconds: int) -> str:
-    """What is said after a discard, with the seconds of video the ledger gave back
-    (m-25434896: none on record says only the first sentence)."""
+def discard_done_text(seconds: int, earlier: int = 0) -> str:
+    """What is said after a discard, with the seconds of video it gave back, or those
+    that had all come back before it (m-25434896: none says only the first sentence)."""
     if seconds <= 0:
-        return DISCARD_DONE
+        # one second has no approved wording: only the first sentence
+        return (
+            f"{DISCARD_DONE} Sus {earlier} segundos ya habían vuelto."
+            if earlier > 1
+            else (DISCARD_DONE)
+        )
     unit = "segundo" if seconds == 1 else "segundos"
     return f"{DISCARD_DONE} Te devolvimos {seconds} {unit}."
 
@@ -24,6 +29,10 @@ def discard_done_text(seconds: int) -> str:
 DISCARD_FAILED_FINAL_TEXT = (
     "se descarta y no se podrá publicar. Si en el video aún ves «Intentar de nuevo», puedes "
     "usarlo gratis en vez de descartarla."
+)
+#: Added for a video made of parts, whose discard gives back what has not come back.
+DISCARD_PARTS_SECONDS_TEXT = (
+    " Te devolvemos los segundos de video que usó y que aún no hayan vuelto."
 )
 #: The server refused the discard because the piece changed since it was drawn.
 DISCARD_CHANGED = "Esta publicación cambió y no se descartó. Mira cómo está ahora."

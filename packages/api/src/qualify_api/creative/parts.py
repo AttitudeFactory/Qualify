@@ -71,6 +71,7 @@ from qualify_api.creative.fsm import (
     FAILED,
     GENERATED,
     PUBLISHED,
+    REJECTED,
     STAGED,
     DraftTrigger,
     apply_transition,
@@ -1205,6 +1206,10 @@ PART_PUBLISHING_TEXT = (
     "Tu video se está publicando ahora. Cuando termine, podrás cambiar sus partes."
 )
 #: The parent is on the calendar, staged or published: its parts can no longer change.
+#: m-25434896: said by the card of a discarded video by parts, and by every refusal.
+DISCARDED_PARENT_TEXT = (
+    "Descartaste esta publicación. Para tener otro video, crea otra publicación."
+)
 PART_SCHEDULED_TEXT = "Este video ya está programado. Sácalo del calendario para cambiar una parte."
 #: The part's 1080p is being made by the vendor right now (paid, in flight).
 PART_FINAL_IN_FLIGHT_TEXT = (
@@ -1264,6 +1269,18 @@ def lock_parent_for_part_change(session: Session, parent_id: UUID) -> str:
         text("SELECT status FROM content_drafts WHERE id = :p FOR UPDATE"), {"p": parent_id}
     ).scalar()
     refuse_if_parent_purged(session, parent_id)
+    # m-25434896: a discarded video by parts is only to watch, until it is restored
+    if (
+        status == REJECTED
+        and session.execute(
+            text("""
+        SELECT 1 FROM content_drafts p JOIN content_briefs b ON b.id = p.brief_id
+        WHERE p.id = :p AND b.kind = 'shot_video'
+        """),
+            {"p": parent_id},
+        ).first()
+    ):
+        raise PartChangeRefused(DISCARDED_PARENT_TEXT)
     if "publishing" in events:
         raise PartChangeRefused(PART_PUBLISHING_TEXT)
     if "scheduled" in events:
@@ -2259,6 +2276,7 @@ __all__ = [
     "POST_FINAL_IN_FLIGHT_TEXT",
     "VIDEO_FINAL_IN_FLIGHT_TEXT",
     "PART_PUBLISHING_TEXT",
+    "DISCARDED_PARENT_TEXT",
     "PART_SCHEDULED_TEXT",
     "PURGED_PARENT_TEXT",
     "PartChangeRefused",

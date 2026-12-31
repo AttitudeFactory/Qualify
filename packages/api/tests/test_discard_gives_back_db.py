@@ -8,22 +8,33 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
+from qualify_api.creative import composition
 from qualify_api.creative.creations import VIDEO_INCOMPLETE, PostgresCreationsLedger
 from qualify_api.creative.failed_final_discard import (
     FailedFinalNotDiscardable,
     discard_failed_final,
     discarded_seconds,
     failed_final_discardable,
+    made_of_parts,
 )
+from qualify_api.creative.final_orders import _release_expired
+from qualify_api.creative.final_video import rejoin
 from qualify_api.creative.fsm import InvalidTransition
+from qualify_api.creative.part_request import PartsRequests
+from qualify_api.creative.parts import DISCARDED_PARENT_TEXT, PartChangeRefused
 from qualify_api.creative.pieces import final_failed_piece
 from qualify_api.home import read_home_counts
+from qualify_api.tenancy.models import TenantMember
 
 from . import test_creative_part_final_db as byparts
-from .test_charge_again_db import _final_fails, _spend
+from .test_cancel_keeps_version_db import _rows
+from .test_charge_again_db import _assets, _final_fails, _spend
+from .test_failed_final_discard_db import _charge_final, _listed, _user
+from .test_home_summary_db import _plain_video_failed, _tenant_with_connection
 from .test_unfinishable_db import (
     _DEAD,
     _all_closed_once,
@@ -56,6 +67,10 @@ _TOTAL = sum(byparts.SECONDS)
 
 
 def _discard(service: Any, tenant: UUID, draft: UUID, user: UUID) -> int:
+    return _said(service, tenant, draft, user).now
+
+
+def _said(service: Any, tenant: UUID, draft: UUID, user: UUID) -> tuple[int, int]:
     return discard_failed_final(
         tenant_id=tenant, draft_id=draft, user_id=user, reason="test", service=service
     )
@@ -80,6 +95,7 @@ def _fails_retryable(world: tuple[Any, ...]) -> int:
     byparts._finals_and_join(world)
     media.fail.clear()
     _jobs_done(world[3], world[6])
+    _final_fails(world[3], world[7][1], "vendor_failed")  # its job failed, not finished
     return left
 
 
@@ -96,7 +112,8 @@ def test_a_video_by_parts_thrown_out_gives_back_everything_once_db(
     assert failed_final_discardable(tenant_id=tenant, draft_ids=[parent]) == {parent}
     spend = _spend(tenant)
 
-    assert _discard(service, tenant, parent, user) == _TOTAL
+    owed = left - byparts._seconds_left(brand, tenant)  # a failed part already came back
+    assert _discard(service, tenant, parent, user) == owed
     assert byparts._seconds_left(brand, tenant) == left
     assert byparts._status(tenant, parent) == "rejected"
     _all_closed_once(tenant, ids)
@@ -114,11 +131,11 @@ def test_closing_first_or_discarding_first_leave_the_same_balance_db(
     left = _dead_part(parts_world, "lost")
     assert _settle(service, tenant, parent) == len(ids)
     closed = _ledger(tenant, ids)
-    # the discard says what the ledger gave back, whoever gave it
-    assert _discard(service, tenant, parent, user) == _TOTAL
+    # everything had come back: the discard gave nothing and says so
+    assert _said(service, tenant, parent, user) == (0, _TOTAL)
     assert byparts._seconds_left(brand, tenant) == left
     assert _ledger(tenant, ids) == closed
-    assert discarded_seconds(tenant_id=tenant, draft_id=parent) == _TOTAL
+    assert discarded_seconds(tenant_id=tenant, draft_id=parent) == (0, _TOTAL)
 
 
 def test_a_final_on_its_way_keeps_it_and_everything_comes_back_after_db(
@@ -135,7 +152,8 @@ def test_a_final_on_its_way_keeps_it_and_everything_comes_back_after_db(
 
     _job_is(tenant, ids[2], "succeeded")
     _set_block(service, tenant, ids[2], {"status": "part_final"})
-    assert _discard(service, tenant, parent, user) == _TOTAL
+    owed = left - byparts._seconds_left(brand, tenant)
+    assert _discard(service, tenant, parent, user) == owed
     assert byparts._seconds_left(brand, tenant) == left
 
 
@@ -167,7 +185,8 @@ def test_two_discards_and_a_pass_at_once_give_back_once_db(parts_world) -> None:
 
     first, second, closed = _at_once(discard, discard, lambda: _settle(service, tenant, parent))
     said = [r for r in (first, second) if isinstance(r, int)]
-    assert said == [_TOTAL], (first, second)
+    assert len(said) == 1, (first, second)  # never two that both say they gave back
+    assert said[0] in (0, _TOTAL - byparts.SECONDS[1])  # 0: the pass got there first
     assert closed in (0, len(ids))
     _all_closed_once(tenant, ids)
     assert byparts._seconds_left(brand, tenant) == left
@@ -186,7 +205,7 @@ def test_a_discard_against_a_retry_and_an_approval_at_once_db(
     )
     assert not isinstance(approved, Exception) or isinstance(approved, InvalidTransition)
     if isinstance(discarded, int):
-        assert discarded == _TOTAL
+        assert discarded == _TOTAL - byparts.SECONDS[1]
         assert byparts._status(tenant, parent) == "rejected"
         assert byparts._seconds_left(brand, tenant) == left
     else:  # the retry got there first: its final is on its way, nothing given back twice
@@ -225,7 +244,7 @@ def test_another_business_gets_nothing_back_db(parts_world) -> None:  # noqa: AN
     before = _ledger(tenant, ids)
     with pytest.raises(FailedFinalNotDiscardable):
         _discard(service, uuid4(), parent, user)
-    assert discarded_seconds(tenant_id=uuid4(), draft_id=parent) == 0
+    assert discarded_seconds(tenant_id=uuid4(), draft_id=parent) == (0, 0)
     assert _ledger(tenant, ids) == before
 
 
@@ -251,14 +270,13 @@ def test_a_clip_thrown_out_gives_back_parts_scene_and_avatar_once_db(
 ) -> None:
     world, clip, children = _approved_mixed(monkeypatch)
     tenant, content, user = world["tenant"], world["content"], world["user"]
-    total = _used(world)
     _dies(content, tenant, children[0], how)
     spend = _spend(tenant)
 
-    assert _discard(content, tenant, clip, user) == total
+    owed = _used(world)
+    assert _discard(content, tenant, clip, user) == owed
     assert _used(world) == 0
     _all_closed_once(tenant, children)
-    assert discarded_seconds(tenant_id=tenant, draft_id=clip) in (0, total)
     closed = _ledger(tenant, children)
     with pytest.raises(FailedFinalNotDiscardable):
         _discard(content, tenant, clip, user)
@@ -304,7 +322,8 @@ def test_a_clip_thrown_out_restored_and_approved_is_charged_whole_once_db(
     total = _used(world)
     _final_fails(tenant, children[0], "vendor_failed")  # a retry could still make it
     _set_block(content, tenant, children[0], {"status": "failed", "error": "no salió"})
-    assert _discard(content, tenant, clip, user) == total
+    owed = _used(world)
+    assert _discard(content, tenant, clip, user) == owed
     assert _used(world) == 0
     version = content.repository.get_draft(tenant_id=tenant, draft_id=clip).active_version_id
 
@@ -314,3 +333,255 @@ def test_a_clip_thrown_out_restored_and_approved_is_charged_whole_once_db(
     for _ in range(2):
         content.approve(tenant_id=tenant, draft_id=clip, variant_id=variant.id, user_id=user)
     assert _used(world) == total
+
+
+def _panel(monkeypatch: pytest.MonkeyPatch, service: Any, tenant: UUID, piece: UUID, user: UUID):
+    """The final-review panel as Inicio's notice opens it, over `service`."""
+    from Qualify import creative_provider, final_review_provider
+
+    for module in (composition, creative_provider, final_review_provider):
+        monkeypatch.setattr(module, "production_content_service", lambda: service)
+    panel, _ = final_review_provider.load_final_panel(tenant, piece, user, failed_only=True)
+    return panel
+
+
+def test_the_panel_offers_the_retry_of_a_video_by_parts_and_it_works_db(
+    parts_world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from Qualify import final_review_provider
+
+    service, _, _, tenant, _, user, parent, ids = parts_world
+    _fails_retryable(parts_world)
+    with admin_session() as session:  # only the business's owner is offered the retry
+        session.add(TenantMember(tenant_id=tenant, user_id=user, role="owner"))
+    panel = _panel(monkeypatch, service, tenant, parent, user)
+    assert (panel.state, panel.can_retry, panel.can_discard) == ("failed", True, True)
+    assert panel.discard_gives_back  # the dialog says the seconds come back
+    from Qualify import planner_provider
+
+    (card,) = [
+        post for post in planner_provider.load_gallery(tenant).posts if post.post_id == str(parent)
+    ]
+    assert card.can_discard_failed and card.discard_gives_back  # and in Piezas
+    before = len(byparts._final_jobs(tenant, ids))
+
+    assert final_review_provider.retry_review(tenant, parent)
+    assert len(byparts._final_jobs(tenant, ids)) > before
+    assert not _panel(monkeypatch, service, tenant, parent, user).can_retry
+
+
+def test_the_panel_of_a_discarded_video_says_the_same_seconds_db(
+    parts_world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, _, _, tenant, _, user, parent, _ = parts_world
+    _fails_retryable(parts_world)
+    said = _discard(service, tenant, parent, user)
+    panel = _panel(monkeypatch, service, tenant, parent, user)
+    assert panel.note == f"Publicación descartada. Te devolvimos {said} segundos."
+
+
+def test_a_single_videos_panel_says_the_same_seconds_after_the_discard_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tenant, _ = _tenant_with_connection("single")
+    _plain_video_failed(tenant)
+    (piece,) = _listed(tenant)
+    (asset,) = _assets(tenant, piece)
+    _charge_final(tenant, piece)
+    with tenant_session(tenant) as session:  # its failed final gave its 8 seconds back
+        session.execute(
+            text(
+                "UPDATE creation_charges SET video_seconds = 8, final_refunded_at = now(), "
+                "final_refunded_assets = ARRAY[CAST(:a AS uuid)] WHERE draft_id = :d"
+            ),
+            {"a": asset, "d": piece},
+        )
+    service = composition.production_content_service()
+    said = _said(service, tenant, piece, _user(tenant))
+    assert said == (0, 8)  # they came back with the failed final, not with the discard
+    monkeypatch.setattr(composition, "production_content_service", lambda: service)
+    assert discarded_seconds(tenant_id=tenant, draft_id=piece) == said
+    assert made_of_parts(tenant_id=tenant, draft_ids=[piece]) == frozenset()
+    panel = _panel(monkeypatch, service, tenant, piece, _user(tenant))
+    assert panel.note == "Publicación descartada. Sus 8 segundos ya habían vuelto."
+
+
+def _close(service: Any, tenant: UUID, parent: UUID, ids: Any, how: str = "lost") -> None:
+    _dies(service, tenant, ids[1], how)
+    _jobs_done(tenant, parent)
+    _settle(service, tenant, parent)
+
+
+def test_a_video_already_closed_says_its_seconds_had_come_back_db(
+    parts_world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, _, _, tenant, brand, user, parent, ids = parts_world
+    left = _approved_parts(parts_world, failing=1)
+    _close(service, tenant, parent, ids)
+    assert byparts._seconds_left(brand, tenant) == left
+
+    assert _said(service, tenant, parent, user) == (0, _TOTAL)
+    assert byparts._seconds_left(brand, tenant) == left
+    panel = _panel(monkeypatch, service, tenant, parent, user)
+    assert panel.note == f"Publicación descartada. Sus {_TOTAL} segundos ya habían vuelto."
+
+
+def test_a_part_given_back_before_leaves_only_the_rest_to_say_db(
+    parts_world,  # noqa: ANN001
+) -> None:
+    service, _, _, tenant, brand, user, parent, ids = parts_world
+    left = _fails_retryable(parts_world)
+    ((revision, assets),) = [(row[1], _assets(tenant, ids[1])) for row in _ledger(tenant, ids[1:2])]
+    service.creations.refund_final(
+        tenant_id=tenant,
+        draft_id=ids[1],
+        revision=revision,
+        reason="vendor_failed",
+        asset_ids=assets,
+    )
+    back = byparts.SECONDS[1]
+
+    assert _said(service, tenant, parent, user) == (_TOTAL - back, 0)
+    assert byparts._seconds_left(brand, tenant) == left
+    assert discarded_seconds(tenant_id=tenant, draft_id=parent) == (_TOTAL - back, 0)
+
+
+def test_a_video_never_charged_says_nothing_of_seconds_db(
+    parts_world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, _, _, tenant, _, user, parent, ids = parts_world
+    _dead_part(parts_world, "lost")
+    monkeypatch.setattr(service, "_video_charges", lambda *_a, **_k: [])
+    assert made_of_parts(tenant_id=tenant, draft_ids=[parent]) == {parent}
+    assert _said(service, tenant, parent, user) == (0, 0)
+
+
+def test_a_discarded_video_by_parts_is_only_to_watch_db(
+    parts_world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from Qualify import final_video_card_provider as card
+
+    service, _, media, tenant, brand, user, parent, ids = parts_world
+    _fails_retryable(parts_world)
+    _discard(service, tenant, parent, user)
+    monkeypatch.setattr(card, "production_content_service", lambda: service)
+
+    def spent() -> tuple[Any, ...]:
+        return (_ledger(tenant, ids), byparts._seconds_left(brand, tenant), len(media.finals))
+
+    before = spent()
+    read = card.read_card(tenant, parent)
+    assert read is not None and read.state == "discarded"
+    vm = read.vm
+    assert vm.status_text == DISCARDED_PARENT_TEXT
+    assert not (vm.approve_visible or vm.change_part_visible or vm.rejoin_visible)
+    assert not (vm.recreate_visible or vm.create_visible)
+
+    with pytest.raises(PartChangeRefused, match="Descartaste"):
+        card.change_part(tenant, parent, 1, "otra cosa", user)
+    with pytest.raises(PartChangeRefused, match="Descartaste"):
+        PartsRequests(service).request_parts(tenant_id=tenant, parent_id=parent, user_id=user)
+    assert not rejoin(tenant_id=tenant, parent_id=parent)
+    assert spent() == before
+
+    with tenant_session(tenant) as session:  # restored: the fence is gone
+        session.execute(
+            text("UPDATE content_drafts SET status = 'generated' WHERE id = :p"), {"p": parent}
+        )
+    assert rejoin(tenant_id=tenant, parent_id=parent)
+    restored = card.read_card(tenant, parent)
+    assert restored is not None and restored.state != "discarded"
+
+
+def test_a_clip_with_a_hopeless_part_restored_and_approved_costs_nothing_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, clip, children = _approved_mixed(monkeypatch)
+    tenant, content, user = world["tenant"], world["content"], world["user"]
+    _dies(content, tenant, children[0], "lost")
+    _discard(content, tenant, clip, user)
+    version = content.repository.get_draft(tenant_id=tenant, draft_id=clip).active_version_id
+    content.restore_version(tenant_id=tenant, draft_id=clip, version_id=version)
+    (variant,) = content.repository.variants_for(tenant_id=tenant, draft_id=clip)
+
+    def asked() -> list[Any]:
+        return _rows(tenant, "SELECT draft_id, status FROM creative_jobs ORDER BY created_at")
+
+    before = asked(), _ledger(tenant, children), _spend(tenant)
+    try:
+        content.approve(tenant_id=tenant, draft_id=clip, variant_id=variant.id, user_id=user)
+    except Exception as exc:  # noqa: BLE001 — refusing is one of the two right answers
+        print("approve refused:", type(exc).__name__)
+    assert _used(world) == 0
+    assert (asked(), _ledger(tenant, children), _spend(tenant)) == before
+
+
+def test_a_discard_against_a_restore_approval_and_a_retry_at_once_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, clip, children = _approved_mixed(monkeypatch)
+    tenant, content, user = world["tenant"], world["content"], world["user"]
+    total = _used(world)
+    _final_fails(tenant, children[0], "vendor_failed")
+    _set_block(content, tenant, children[0], {"status": "failed", "error": "no salió"})
+    version = content.repository.get_draft(tenant_id=tenant, draft_id=clip).active_version_id
+    (variant,) = content.repository.variants_for(tenant_id=tenant, draft_id=clip)
+
+    def approve_again() -> None:
+        content.restore_version(tenant_id=tenant, draft_id=clip, version_id=version)
+        content.approve(tenant_id=tenant, draft_id=clip, variant_id=variant.id, user_id=user)
+
+    _at_once(
+        lambda: _discard(content, tenant, clip, user),
+        approve_again,
+        lambda: content.retry_final(tenant_id=tenant, draft_id=clip),
+    )
+    status = content.repository.get_draft(tenant_id=tenant, draft_id=clip).status
+    used = _used(world)
+    if status == "rejected":
+        assert used == 0
+    else:  # charged once: never twice over, never for free
+        assert status == "approved" and 0 < used <= total, (status, used)
+
+
+def test_a_discard_against_a_final_that_arrives_db(
+    parts_world,  # noqa: ANN001
+) -> None:
+    service, _, _, tenant, brand, user, parent, ids = parts_world
+    left = _fails_retryable(parts_world)
+    service.retry_final(tenant_id=tenant, draft_id=parent)
+
+    discarded, _ = _at_once(
+        lambda: _discard(service, tenant, parent, user),
+        lambda: byparts._worker_pass(service, tenant),
+    )
+    if isinstance(discarded, int):
+        assert byparts._status(tenant, parent) == "rejected"
+        assert byparts._seconds_left(brand, tenant) == left
+    else:
+        assert isinstance(discarded, FailedFinalNotDiscardable), discarded
+        assert byparts._status(tenant, parent) == "approved"
+        assert byparts._seconds_left(brand, tenant) == left - _TOTAL + byparts.SECONDS[1]
+
+
+def test_a_discard_against_the_release_of_expired_previews_db(
+    parts_world,  # noqa: ANN001
+) -> None:
+    service, _, _, tenant, brand, user, parent, ids = parts_world
+    left = _fails_retryable(parts_world)
+    _set_block(service, tenant, ids[1], {"created_at": 0})
+
+    discarded, released = _at_once(
+        lambda: _said(service, tenant, parent, user),
+        lambda: _release_expired(service.repository, tenant_id=tenant, draft_id=parent),
+    )
+    assert released is None, released
+    assert not isinstance(discarded, Exception), discarded
+    assert byparts._status(tenant, parent) == "rejected"
+    assert byparts._seconds_left(brand, tenant) == left  # each second came back once
+    assert discarded.now in (_TOTAL, _TOTAL - byparts.SECONDS[1])

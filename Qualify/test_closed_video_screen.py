@@ -237,3 +237,16 @@ def test_a_removed_part_leaves_no_gap_in_what_the_card_numbers() -> None:
 def test_after_a_discard_it_says_the_seconds_the_ledger_gave_back(seconds: int, said: str) -> None:
     assert discard_done_text(seconds) == said
     assert "segundos" not in DISCARD_FAILED_FINAL_TEXT  # it promises nothing either way
+
+
+@pytest.mark.parametrize(
+    ("earlier", "said"),
+    [
+        (15, "Publicación descartada. Sus 15 segundos ya habían vuelto."),
+        (1, "Publicación descartada."),
+    ],
+)
+def test_after_a_discard_it_says_the_seconds_that_had_already_come_back(
+    earlier: int, said: str
+) -> None:
+    assert discard_done_text(0, earlier) == said

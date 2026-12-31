@@ -56,7 +56,7 @@ from sqlalchemy import text
 
 from qualify_api.creative.creations import CreationsBalance, PreviewCharge, summed_price
 from qualify_api.creative.draft_mode import draft_expired, draft_expires_at, draft_state
-from qualify_api.creative.fsm import APPROVED, DRAFTING, FAILED, GENERATED
+from qualify_api.creative.fsm import APPROVED, DRAFTING, FAILED, GENERATED, REJECTED
 from qualify_api.creative.local_cap import check_local_daily_cap
 from qualify_api.creative.part_extend import continued_key, extend_is_stale, source_key
 from qualify_api.creative.part_final import approval_problem, preview_fingerprint
@@ -94,6 +94,7 @@ class JoinState(StrEnum):
     FAILED = "failed"
     APPROVED = "approved"
     PURGED = "purged"
+    DISCARDED = "discarded"
 
 
 class Blocker(StrEnum):
@@ -101,6 +102,7 @@ class Blocker(StrEnum):
 
     APPROVED = "approved"
     PURGED = "purged"
+    DISCARDED = "discarded"
     PART_FAILED = "part_failed"
     NEEDS_REDO = "needs_redo"
     EXPIRED = "expired"
@@ -370,6 +372,8 @@ def join_state(
     pending."""
     if purged or any(p.purged for p in snapshot.parts):
         return JoinState.PURGED
+    if snapshot.status == REJECTED:
+        return JoinState.DISCARDED
     if snapshot.status in _KEPT_JOIN:
         return JoinState.APPROVED
     parts = ready_parts(snapshot, tenant_id, now)
@@ -410,6 +414,8 @@ def blocker_for(
         return Blocker.APPROVED
     if state is JoinState.PURGED:
         return Blocker.PURGED
+    if state is JoinState.DISCARDED:
+        return Blocker.DISCARDED
     if any(p.failed for p in parts):
         return Blocker.PART_FAILED
     if any(p.needs_redo for p in parts):
@@ -459,7 +465,7 @@ def final_video_from(
     joined = _number(block.get("duration_seconds"))
     seconds = round(joined) if state is JoinState.READY and joined else sum(plan_seconds)
     deadlines = [p.expires_at for p in parts if p.expires_at is not None and not p.expired]
-    closed = state in (JoinState.APPROVED, JoinState.PURGED)
+    closed = state in (JoinState.APPROVED, JoinState.PURGED, JoinState.DISCARDED)
     return FinalVideo(
         parent_id=snapshot.parent_id,
         state=state,
@@ -768,7 +774,7 @@ def rejoin(*, tenant_id: UUID, parent_id: UUID) -> bool:
         """),
             {"p": parent_id},
         ).first()
-        if row is None or row.status in _KEPT_JOIN or row.purged:
+        if row is None or row.status in (*_KEPT_JOIN, REJECTED) or row.purged:
             return False
         open_parent_join(session, parent_id)
     logger.info("parent %s: join asked again by its owner", parent_id)

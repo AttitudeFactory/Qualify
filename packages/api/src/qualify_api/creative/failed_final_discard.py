@@ -25,6 +25,7 @@ of approving, so none of them waits for the other (m-25406905).
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Sequence
 from typing import Any
@@ -106,10 +107,10 @@ def failed_final_discardable(*, tenant_id: UUID, draft_ids: Sequence[UUID]) -> f
 
 def discard_failed_final(
     *, tenant_id: UUID, draft_id: UUID, user_id: UUID, reason: str, service: Any = None
-) -> int:
+) -> unfinishable.DiscardedSeconds:
     """Reject the piece, checking again with it locked that it can still go
-    (`FailedFinalNotDiscardable` otherwise, a second tap included). The seconds of video
-    the ledger has given back for it (0 = none on record)."""
+    (`FailedFinalNotDiscardable` otherwise, a second tap included). What to say of its
+    seconds of video, also kept on the piece to say the same when it is read again."""
     service = service or _service()
     repo = PostgresContentRepository()
     with tenant_unit_of_work(tenant_id) as session:
@@ -143,20 +144,51 @@ def discard_failed_final(
             new_status=apply_transition(record.status, DraftTrigger.REJECT),
             failure_reason=None,
         )
+        # on its videos, with the revision: a restored piece discarded some other way
+        # later does not repeat these
+        session.execute(
+            text("""
+            UPDATE image_assets SET params = jsonb_set(
+                coalesce(params, '{}'::jsonb), '{discarded_seconds}', CAST(:said AS jsonb))
+            WHERE draft_id = :d
+            """),
+            {"said": json.dumps([record.revision, *seconds]), "d": draft_id},
+        )
     logger.info("draft %s rejected by user %s: %s", draft_id, user_id, reason)
     review.score_rejection(draft_id=draft_id, revision=record.revision, reason=reason)
     return seconds
 
 
-def discarded_seconds(*, tenant_id: UUID, draft_id: UUID) -> int:
-    """What a discarded piece still says it was given back: the seconds of a video that
-    was closed as impossible to complete (0 for any other). Reads only."""
-    service = _service()
-    record = service.repository.get_draft(tenant_id=tenant_id, draft_id=draft_id)
-    if record is None:
-        return 0
-    seconds = unfinishable.closed_seconds(service, tenant_id, record)
-    return 0 if seconds is None else seconds[0]
+def discarded_seconds(*, tenant_id: UUID, draft_id: UUID) -> unfinishable.DiscardedSeconds:
+    """What a discarded piece read again says: what the discard answered. Reads only."""
+    with tenant_session(tenant_id) as session:
+        said = session.scalar(
+            text("""
+            SELECT a.params->'discarded_seconds'
+            FROM image_assets a JOIN content_drafts d ON d.id = a.draft_id
+            WHERE d.id = :d AND a.params->'discarded_seconds'->0 = to_jsonb(d.revision)
+            LIMIT 1
+            """),
+            {"d": draft_id},
+        )
+    return unfinishable.DiscardedSeconds(*said[1:]) if said else unfinishable.DiscardedSeconds()
+
+
+def made_of_parts(*, tenant_id: UUID, draft_ids: Sequence[UUID]) -> frozenset[UUID]:
+    """Which of `draft_ids` are videos made of parts (a Clip's, or a video by parts'):
+    discarding one gives back the seconds of all of them."""
+    if not draft_ids:
+        return frozenset()
+    with tenant_session(tenant_id) as session:
+        return frozenset(
+            session.scalars(
+                text("""
+                SELECT DISTINCT parent_draft_id FROM content_drafts
+                WHERE parent_draft_id = ANY(CAST(:ids AS uuid[])) AND part_removed_at IS NULL
+                """),
+                {"ids": [str(i) for i in draft_ids]},
+            )
+        )
 
 
 def _service() -> Any:
@@ -169,5 +201,6 @@ __all__ = [
     "FailedFinalNotDiscardable",
     "discard_failed_final",
     "discarded_seconds",
+    "made_of_parts",
     "failed_final_discardable",
 ]

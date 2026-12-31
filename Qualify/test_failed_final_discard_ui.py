@@ -9,6 +9,7 @@ from uuid import UUID
 import pytest
 
 from . import content_generator, creative_pages, creative_vm, gallery_state, planner_provider
+from .discard_dialog import DISCARD_PARTS_SECONDS_TEXT
 from .gallery_state import GalleryState
 from .test_campaigns_ui import _PostVar
 from .test_gallery import _post
@@ -96,13 +97,13 @@ async def _confirm(
     async def tenant(_self: object) -> UUID:
         return TENANT_ID
 
-    def new_path(**_kw: object) -> int:
+    def new_path(**_kw: object) -> tuple[int, int]:
         calls.append("failed_final")
         if error == "changed":
             raise gallery_state.FailedFinalNotDiscardable(POST_ID)
         if error:
             raise RuntimeError(error)
-        return 15
+        return 15, 0
 
     def reject(*_a: object, **_kw: object) -> None:
         calls.append("reject")
@@ -169,3 +170,16 @@ async def test_any_other_error_keeps_the_usual_message(
 def test_the_gallery_dialog_buttons_are_a_thumb_high() -> None:
     dialog = str(creative_pages._gallery_reject_dialog())
     assert dialog.count('["minHeight"] : "var(--q-tap)"') == 2
+
+
+def test_both_dialogs_add_the_seconds_only_for_a_video_made_of_parts() -> None:
+    from .creative_pages import _gallery_reject_dialog
+    from .final_review_panel import final_review_panel
+
+    for component, flag in (
+        (_gallery_reject_dialog(), "reject_post_gives_back"),
+        (final_review_panel(), "discard_gives_back"),
+    ):
+        drawn = str(component.render())
+        assert DISCARD_PARTS_SECONDS_TEXT[:35] in drawn  # before the first accent
+        assert flag in drawn

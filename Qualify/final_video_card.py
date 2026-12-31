@@ -25,6 +25,7 @@ from .creative_pages import (
     APPROVED_NOT_READY_BODY,
     APPROVED_SCHEDULE,
     APPROVED_TITLE,
+    create_another_button,
 )
 from .final_video_card_state import (
     APPROVE,
@@ -161,7 +162,9 @@ def _player(layout: str) -> rx.Component:
                 # joining them — or nothing when it failed or the files are gone (the
                 # notice on the right says it)
                 rx.cond(
-                    (S.join_state == "failed") | (S.join_state == "purged"),
+                    (S.join_state == "failed")
+                    | (S.join_state == "purged")
+                    | (S.join_state == "discarded"),
                     rx.icon("film", size=28, color=T.TEXT_MUTED),
                     rx.text(
                         rx.cond(S.wants_refresh, JOINING_STAGE_TEXT, EMPTY_STAGE_TEXT),
@@ -792,6 +795,17 @@ def _failed() -> rx.Component:
     )
 
 
+def _discarded() -> rx.Component:
+    """A discarded video is only to watch: the way on is another publication."""
+    return rx.vstack(
+        _note(S.card.status_text, "neutral"),
+        create_another_button(),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+
+
 def _approved() -> rx.Component:
     """Right after approving here — as on the piece's own page (m-24842978): it is not
     out yet, and «Elegir día y hora» opens Tu semana on it; if it cannot be planned yet,
@@ -848,6 +862,7 @@ def _decisions(layout: str) -> rx.Component:
             S.join_state == "purged",
             _note(S.card.status_text, "neutral"),
         ),
+        rx.cond(S.join_state == "discarded", _discarded()),
         rx.cond(S.card.rejoin_visible, _failed()),
         # the join on its way (first time, or again while the earlier one stays)
         rx.cond(

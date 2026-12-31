@@ -57,7 +57,7 @@ from sqlalchemy import text
 
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.final_video import PreviewUse
-from qualify_api.creative.fsm import DRAFTING
+from qualify_api.creative.fsm import DRAFTING, REJECTED
 from qualify_api.creative.local_cap import LocalDailyCapReached
 from qualify_api.creative.parts import (
     ExtendOutOfOrder,
@@ -383,7 +383,14 @@ class PartsRequests:
         found = self._parent(tenant_id, parent_id)
         if found is None:
             raise UnknownDraft(str(parent_id))
-        _, brief = found
+        parent, brief = found
+        if parent.status == REJECTED:  # m-25434896: nothing is made for a discarded video
+            from qualify_api.creative.parts import (  # noqa: PLC0415
+                DISCARDED_PARENT_TEXT,
+                PartChangeRefused,
+            )
+
+            raise PartChangeRefused(DISCARDED_PARENT_TEXT)
         asked = brief.media.parts_request or PartsRequest(scope="all")
         indexes = None if part_indexes is None else tuple(sorted(set(part_indexes)))
         _, error, ids = self._attempt(tenant_id, parent_id, user_id, brief, asked, indexes)

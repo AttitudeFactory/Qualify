@@ -235,19 +235,36 @@ def _give_back(service: Any, tenant_id: UUID, paid_videos: Iterable[PaidVideo]) 
     return closed
 
 
-def give_back_discarded(service: Any, tenant_id: UUID, record: Any) -> int:
+class DiscardedSeconds(NamedTuple):
+    """What a discard says about the video's seconds: those it gave back itself, or —
+    when it gave none and every second charged had already come back — those."""
+
+    now: int = 0
+    earlier: int = 0
+
+
+def give_back_discarded(service: Any, tenant_id: UUID, record: Any) -> DiscardedSeconds:
     """For the discard of a video whose final failed, in its transaction and with the
     video locked: one made of parts gives back the seconds of all of them, as closing it
-    would, though a retry was still possible. The seconds the ledger has given back for
-    what the video shows, by this discard or before it (0 = none on record)."""
+    would, though a retry was still possible."""
     if service._creations is None:
-        return 0
+        return DiscardedSeconds()
     parts = service.repository.parts_of(tenant_id=tenant_id, parent_id=record.id)
     if not any(service._video_charges(tenant_id, d.id) for d in (record, *parts)):
-        return 0  # nothing was ever charged for it
+        return DiscardedSeconds()  # nothing was ever charged for it
+    paid = charged_videos(service, tenant_id, record)
+    before = _seconds_back(tenant_id, paid)
     if parts:
-        _give_back(service, tenant_id, charged_videos(service, tenant_id, record))
-    return _seconds_back(tenant_id, charged_videos(service, tenant_id, record))
+        _give_back(service, tenant_id, paid)
+    paid = charged_videos(service, tenant_id, record)
+    now = _seconds_back(tenant_id, paid) - before
+    if now > 0 or any(
+        refunded_seconds(row.video_seconds, row.videos, len(row.given_back)) < row.video_seconds
+        for video in paid
+        for _, row in video.rows
+    ):
+        return DiscardedSeconds(now=now)
+    return DiscardedSeconds(earlier=before)
 
 
 def closed_seconds(service: Any, tenant_id: UUID, record: Any) -> tuple[int, int] | None:
@@ -452,6 +469,7 @@ __all__ = [
     "charged_videos",
     "closed_seconds",
     "closed_words",
+    "DiscardedSeconds",
     "give_back_discarded",
     "settle_unfinishable",
     "settle_unfinished",

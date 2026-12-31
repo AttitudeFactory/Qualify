@@ -461,7 +461,7 @@ class FinalReviewState(rx.State):
                         always_next=self.panel.always_next,
                     )
                     self._manifest = ()
-                    self.success = discard_done_text(seconds)
+                    self.success = discard_done_text(*seconds)
                     focus = PANEL_SUCCESS_ID
         finally:
             if await self._identity() == ids:
