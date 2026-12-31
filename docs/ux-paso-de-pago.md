@@ -36,7 +36,7 @@ forma de pago»**.
 - Activar sin instrucciones ni QR: «Para ofrecerla, escribe cómo te pagan o sube tu QR.» [Editar].
 - La 11.ª: «Ya ofreces 10, lo máximo que muestra WhatsApp. Apaga una para ofrecer esta.»
 - Borrar: «¿Borrar «Binance»? Tus clientes dejan de verla. Los chats donde ya la enviaste no cambian.»
-  [Borrar] [Dejarla].
+  [Borrar] [Cancelar].
 - **Vacío** (`empty_state`): «Cobra por WhatsApp sin dictar tus datos» · «Carga tu pago móvil, tu llave
   o tu QR una vez. Cuando alguien termine su pedido, le llegan tus datos y tú solo confirmas el pago.»
   [Agregar forma de pago].

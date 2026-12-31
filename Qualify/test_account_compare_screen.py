@@ -304,6 +304,8 @@ def test_the_view_has_the_head_the_table_and_the_cards() -> None:
     assert "q-compare__table" in rendered and "q-compare__cards" in rendered
     assert "Revisarla cada lunes" in rendered and "Ver sus reels" in rendered
     assert "Cambiar competidores" in rendered
+    assert view.IDEAS_BACK_LABEL in rendered or _escaped(view.IDEAS_BACK_LABEL) in rendered
+    assert view.BACK_ID in rendered
     # loading skeleton, never a spinner
     assert "skeleton" in rendered.lower()
     assert "me gusta" not in rendered.lower()

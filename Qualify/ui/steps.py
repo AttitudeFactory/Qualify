@@ -293,8 +293,8 @@ def step_foot(
     ``primary_variant`` turns the primary quiet (``"soft"``) while the next thing to do
     is a filled button in the step's body; None leaves it filled.
 
-    ``class_name="q-step-foot--even"``: on a phone, a foot without «Atrás» keeps the same
-    margin on both sides of the main button.
+    On a phone, a foot without «Atrás» keeps the same margin on both sides of the main
+    button.
 
     ``phone_later`` (label, event): on a phone, the step's second action takes the place of
     «Seguir después», which stays on a desktop. The caller's copy of that action in the body

@@ -923,7 +923,6 @@ def _steps() -> rx.Component:
             step=S.step_no,
             on_primary=on_primary,
             on_later=later,
-            class_name="q-step-foot--even",
             **props,
         )
 

@@ -132,7 +132,7 @@ def test_upload_a_photo_and_land_selected_on_when(
         page.keyboard.press("Enter")
         expect(page.get_by_text("Sube tu foto o video")).to_be_visible()
         page.wait_for_function("document.activeElement?.id === 'q-own-upload-title'")
-        back = page.get_by_role("button", name="Volver a elegir")
+        back = page.get_by_role("button", name="Volver a elegir publicación")
         back_box = back.bounding_box()
         assert back_box and back_box["height"] >= 44
         back.focus()

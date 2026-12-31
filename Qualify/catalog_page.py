@@ -499,7 +499,6 @@ def _new_product_footer() -> rx.Component:
                     ),
                 ),
                 in_drawer=True,
-                class_name="q-step-foot--even",
             ),
         ),
         (

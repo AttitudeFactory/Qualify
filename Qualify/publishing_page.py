@@ -1079,6 +1079,7 @@ def _leave_dialog() -> rx.Component:
         P.leave_text,
         confirm=LEAVE_GO,
         on_confirm=H.leave_anyway,
+        confirm_props={"variant": "soft"},  # it stops the remaining posts: never the solid verb
         cancel=LEAVE_STAY,
         on_cancel=H.stay,
         close_on_confirm=False,

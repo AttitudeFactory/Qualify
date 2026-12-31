@@ -278,11 +278,12 @@ def _back(c: FollowupCardVM, step: int) -> rx.Component:
     return step_back_button(F.go_step(c.followup_id, step), disabled=F.busy_id != "")
 
 
-def _forward(c: FollowupCardVM, step: int, blank: rx.Var | bool = False) -> rx.Component:
+def _forward(
+    c: FollowupCardVM, step: int, blank: rx.Var | bool = False, *, size: str = "3"
+) -> rx.Component:
     return rx.button(
         "Siguiente",
-        rx.icon("arrow-right", size=T.ICON_SM),
-        size="3",
+        size=size,
         disabled=(F.busy_id != "") | blank,
         on_click=F.go_step(c.followup_id, step),
         **_TAP,
@@ -294,7 +295,7 @@ def _to_comments() -> rx.Component:
     return button_link(
         "Volver a comentarios",
         variant="soft",
-        size="3",
+        size="2",
         **_TAP,
         href=COMMENTS_HREF,
     )
@@ -318,14 +319,14 @@ def _step_asked_actions(c: FollowupCardVM) -> rx.Component:
             "Descartar",
             variant="ghost",
             color_scheme="gray",
-            size="3",
+            size="2",
             loading=busy & (F.busy_action == "discard"),
             disabled=F.busy_id != "",
             on_click=F.discard(c.followup_id),
             **_TAP,
         ),
         rx.spacer(),
-        rx.cond(c.route_available, _forward(c, STEP_REPLY), _to_comments()),
+        rx.cond(c.route_available, _forward(c, STEP_REPLY, size="2"), _to_comments()),
     )
 
 

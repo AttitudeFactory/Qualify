@@ -56,7 +56,7 @@ def test_the_copy_is_the_epics() -> None:
     assert CUT_HELP == "Mueve la línea hasta donde quieres cortar y toca «Cortar aquí»."
     assert (CUT_HERE, PREV_FRAME, NEXT_FRAME) == ("Cortar aquí", "Atrás", "Adelante")
     assert REMOVE_PART == "Quitar esta parte"
-    assert (STAY, SAVE_PARTS, SAVE) == ("Cancelar", "Guardar partes", "Guardar")
+    assert (STAY, SAVE_PARTS, SAVE) == ("Seguir editando", "Guardar partes", "Guardar")
     # founder 2026-11-07: undo before saving, and watching to find the cut point
     assert (UNDO, PLAY, PAUSE) == ("Deshacer", "Reproducir", "Pausar")
     assert removed_notice(12_000, 22_000) == (

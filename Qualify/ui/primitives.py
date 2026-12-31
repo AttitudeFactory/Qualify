@@ -1871,6 +1871,8 @@ def fold(
     if open is not None and default_open is not False:
         raise ValueError("fold: open (controlled) and default_open are exclusive")
     root: dict[str, Any] = {"collapsible": True, "variant": "ghost", "width": "100%"}
+    # `q-fold`: the content reads like the page, not like Radix's indented accent text
+    props["class_name"] = f"q-fold {props.get('class_name', '')}".strip()
     if isinstance(default_open, rx.Var):
         root["default_value"] = rx.cond(default_open, value, "")
     elif default_open:
@@ -2574,6 +2576,7 @@ def unsaved_dialog(
                     type="button",
                     on_click=on_discard,
                     **discard_extra,
+                    class_name="q-danger-quiet",
                     **T.tone_scheme("error"),
                     **big,
                 ),

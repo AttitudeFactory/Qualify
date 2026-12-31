@@ -1482,15 +1482,15 @@ Qué pasó (en términos del operador) + qué hacer. Nunca el stack trace, nunca
 |---|---|
 | Cualquier `rx.alert_dialog` | `confirm_dialog` o `unsaved_dialog` |
 | Botón o enlace con la flecha `arrow-left` o `chevron-left` | `back_link` (a un lugar) o `step_foot` / `step_back_button` (un paso atrás) |
-| Botón que dice «Atrás» o «Volver» | lo mismo |
-| Aviso `callout(…, "error")` con su botón de reintentar al lado | `retry_callout` |
+| Botón que dice «Volver», o que empieza con «Atrás», «‹» o «Volver a» (salvo «Volver a» + infinitivo, que es repetir) | lo mismo |
+| Aviso `callout(…, "error")` con su botón de reintentar al lado («Reintentar», «Intentar de nuevo», «Volver a intentar») | `retry_callout` |
 | `rx.segmented_control.root` | `tab_strip` o `filter_row` de `choice_chip` |
 | `rx.select.root` con «filter» en su valor o su manejador | `filter_select` |
 | `rx.el.details`, `rx.el.summary` o un acordeón de una sola sección | `fold` |
 | Las clases `q-empty`, `q-fold`, `q-step-foot`, `q-list-tabs` y `T.PAD_EMPTY` | la pieza |
 
 - **Una excepción** se anota en `_ALLOWED`, por archivo y función, con su regla y su motivo (§12.10). Si ya no coincide, la prueba falla.
-- **No detecta:** un botón hecho con otra cosa (`rx.box(on_click=…)` o una función de `Qualify/ui/`); un icono o un texto que llega del estado, de una `lambda`, un bucle o un método; una confirmación hecha con `rx.dialog`; un reintento que no está junto al error, o un error que no es `callout(…, "error")`; un filtro sin «filter» en el nombre; un plegado hecho con `rx.cond`; un vacío o un pie con clases propias.
+- **No detecta:** un botón hecho con otra cosa (`rx.box(on_click=…)` o una función de `Qualify/ui/`); un icono o un texto que llega del estado, de una `lambda`, un bucle o un método; una confirmación hecha con `rx.dialog`; un reintento que no está junto al error, o un error que no es `callout(…, "error")`; un filtro sin «filter» en el nombre; un plegado hecho con `rx.cond` (como `more_options`); un atrás o un reintento con otras palabras («Regresar», «Probar otra vez») o un «Volver a» + palabra terminada como infinitivo; un acordeón de una sección repartido (`*`) desde un nombre o una comprensión; un vacío o un pie con clases propias.
 - Cada pieza exportada por `Qualify/ui/` debe tener su muestra en `/design` (`test_design_system_guard.py`, con sus excepciones en `_NO_SAMPLE_NEEDED`).
 
 ### 9.2 Cómo cambiar el sistema

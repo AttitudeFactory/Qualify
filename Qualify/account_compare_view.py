@@ -7,7 +7,7 @@
   holds 2 or 3, a soft panel over the list — «Estás viendo N cuentas.» — with the same
   button (`shortcut_panel`).
 - **View.** It takes the list's place, as RF-07a's new accounts do: a soft head (the
-  title, `vm.INTRO`, «Volver a los reels»), then one card per figure on a narrow view (a
+  title, `vm.INTRO`, «‹ Ideas para tus reels»), then one card per figure on a narrow view (a
   phone), the system's surface table from 640 px of the view (`.q-compare`, a container
   query). Its own address (`?comparar=red:handle,…`): opening pushes it, so the phone's
   «atrás» comes back to the list; a hidden button follows the browser's history
@@ -60,7 +60,7 @@ def _query_script(keys_value: str, kind: str, *, push: bool) -> str:
     same step otherwise (✕). Before a push, the list's own entry is rewritten to the same
     address without `comparar` (so it says `modo=ideas` too): «atrás» lands on an
     address of the ideas, which `/create`'s on_load treats as warm
-    (`CreativeState._ideas_history_warm`), and «Volver a los reels» finds it to go back to."""
+    (`CreativeState._ideas_history_warm`), and «‹ Ideas para tus reels» finds it to go back to."""
     value = json.dumps(keys_value)
     side = (
         "u.searchParams.set('lado','competidores');"
@@ -91,7 +91,7 @@ CLOSE_SCRIPT = (
     " if (window.history.state?.qPrevHref === t) window.history.back();"
     " else window.history.replaceState(window.history.state, '', t); })();"
 )
-#: Opening: the pressed button goes with the list, so the focus lands on «Volver a los
+#: Opening: the pressed button goes with the list, so the focus lands on «‹ Ideas para tus
 #: reels» — never lost on the page (ux-designer).
 FOCUS_BACK_SCRIPT = (
     "window.setTimeout(function () {"
@@ -103,7 +103,7 @@ POP_SCRIPT = (
     " window.addEventListener('popstate', () => window.setTimeout(() =>"
     f" document.getElementById('{POP_ID}')?.click(), 0)); }}"
 )
-#: «Volver a los reels» / the view closing: the focus lands on the bar, never lost.
+#: «‹ Ideas para tus reels» / the view closing: the focus lands on the bar, never lost.
 FOCUS_BAR_SCRIPT = (
     "window.setTimeout(function () {"
     " var b = document.getElementById('reels-filters');"
@@ -218,7 +218,7 @@ class AccountCompareState(rx.State):
 
     @rx.event
     def back(self) -> Any:
-        """«Volver a los reels»."""
+        """«‹ Ideas para tus reels»."""
         self._clear()
         return [rx.call_script(CLOSE_SCRIPT), rx.call_script(FOCUS_BAR_SCRIPT)]
 

@@ -10,7 +10,10 @@ rules and its reason. An entry that no longer matches fails. A button built by a
 is reported at the helper: search its callers for the word or the icon.
 
 Not detected: a button built by another call (`rx.box(on_click=...)`, a helper of `Qualify/ui`),
-icons or words that arrive through state, lambdas, loops or methods, a confirmation made with
+icons or words that arrive through state, lambdas, loops or methods, a back or retry worded
+another way («Regresar», «Probar otra vez»), a way back that reads «Volver a» + a word
+ending like an infinitive, a one-item accordion spread from a name or a
+comprehension, a confirmation made with
 `rx.dialog`, a failed read whose button is not beside the error (or whose error is not a
 `callout(..., "error")`), a row of chips or a select that filters without «filter» in its value
 or handler, a fold made with `rx.cond`, an empty state or a foot with its own classes.
@@ -46,12 +49,17 @@ _RULES: dict[str, str] = {
 }
 
 _ARROWS = {"arrow-left", "chevron-left"}
-_BACK_WORDS = {"Atrás", "Volver"}
+# «Volver a + infinitive» is «do it again» («Volver a conectar»), not a way back.
+_BACK_START = re.compile(r"Atrás|‹|Volver a (?!\w+(?:ar|er|ir)(?:l[aeo]s?|se|me|te|nos)?\b)")
 _CLASSES = re.compile(r"(?<![\w-])q-(?:empty|fold|step-foot|list-tabs)(?![\w-])")
 _RETRY_NAME = re.compile(r"RETRY|^_?TRY_AGAIN")
+_RETRY_WORDS = ("Reintentar", "Intentar de nuevo", "Volver a intentar")
 _BOXES = ("rx.box", "rx.flex", "rx.hstack", "rx.vstack", "rx.center", "rx.fragment")
 
 # Exceptions of docs/design-system.md §12.
+_RESTORES = "brings an earlier value back, not a way back"
+_WAY_OUT = "the screen's way out, a full button in its content rather than the head's back link"
+
 _ALLOWED: dict[tuple[str, str], tuple[tuple[str, ...], str]] = {
     ("ad_month_plan_ui.py", "_plan"): (("tabs",), "sets which month the card shows"),
     ("brand_style_choice_page.py", "step"): (
@@ -114,6 +122,32 @@ _ALLOWED: dict[tuple[str, str], tuple[tuple[str, ...], str]] = {
         "generates again: an action that may be charged",
     ),
     ("whatsapp_menu_map_ui.py", "_segments"): (("tabs",), "view mode and values of the menu map"),
+    ("ad_forms_page.py", "_editor"): (("back-word",), _WAY_OUT),
+    ("ad_results_page.py", "_edit_confirmation"): (
+        ("back-word",),
+        "the confirmation's safe answer",
+    ),
+    ("brand_style_ui.py", "_previous_row"): (("back-word",), _RESTORES),
+    ("business_info_page.py", "_payments"): (("back-word",), _WAY_OUT),
+    ("catalog_page.py", "_new_product_footer"): (("back-word",), _WAY_OUT),
+    ("catalog_page.py", "_create_with_product_button"): (("back-word",), _WAY_OUT),
+    ("clip_made_editor_view.py", "_closed"): (("back-word",), _WAY_OUT),
+    ("clip_text_ai_view.py", "_quiet_button"): (("back-word",), _RESTORES),
+    ("content_generator.py", "_context_ai_tools"): (("back-word",), _RESTORES),
+    ("content_generator.py", "_parts_way_out"): (("back-word",), _WAY_OUT),
+    ("followups_page.py", "_to_comments"): (("back-word",), _WAY_OUT),
+    ("followups_page.py", "_back_while_sending"): (("back-word",), _WAY_OUT),
+    ("followups_page.py", "_done_actions"): (("back-word",), _WAY_OUT),
+    ("ice_breakers_panel.py", "_questions"): (("back-word",), _RESTORES),
+    ("promotion_page.py", "_blocked_preparation"): (("back-word",), _WAY_OUT),
+    ("promotion_page.py", "_wizard"): (("back-word",), _WAY_OUT),
+    ("promotion_story_ui.py", "story_empty"): (("back-word",), _WAY_OUT),
+    ("whatsapp_menu_upgrade_ui.py", "_button"): (
+        ("back-word",),
+        "closes the menu proposal («Volver a tus respuestas»)",
+    ),
+    ("whatsapp_tab_menu.py", "_import_choose"): (("back-word",), _WAY_OUT),
+    ("whatsapp_tab_menu.py", "_import_review"): (("back-word",), _WAY_OUT),
 }
 
 
@@ -179,7 +213,8 @@ def _says_back(pages: _Pages, button: ast.Call) -> bool:
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
     }
     # `BACK_LABEL` imported from `Qualify/ui` is not followed: with no words, its name says it.
-    return bool(words & _BACK_WORDS) or (not words and "BACK_LABEL" in _names(children))
+    back = any(word == "Volver" or _BACK_START.match(word) for word in words)
+    return back or (not words and "BACK_LABEL" in _names(children))
 
 
 def _values(pages: _Pages, node: ast.expr, seen: set[int] | None = None) -> Iterator[ast.expr]:
@@ -219,7 +254,12 @@ def _is_retry(pages: _Pages, node: ast.expr) -> bool:
             given = button.args if _is_button(button) else [*button.args, *button.keywords]
             if (
                 _has_icon(pages, button, drawn, {"refresh-cw"})
-                or any("Reintentar" in text for arg in given for text in _strings(pages, arg))
+                or any(
+                    word in text
+                    for arg in given
+                    for text in _strings(pages, arg)
+                    for word in _RETRY_WORDS
+                )
                 or any(_RETRY_NAME.search(name) for name in _names(drawn))
             ):
                 return True
@@ -260,6 +300,8 @@ def _broken_rules(pages: _Pages, plain: _Pages, node: ast.AST) -> Iterator[str]:
             yield "dialog"
         if "segmented_control" in imported:
             yield "tabs"
+        if node.module == "reflex" and "accordion" in imported:
+            yield "fold"
     if not isinstance(node, ast.Call):
         return
     name = _dotted(node.func)
@@ -279,7 +321,10 @@ def _broken_rules(pages: _Pages, plain: _Pages, node: ast.AST) -> Iterator[str]:
     if name in {"rx.el.details", "rx.el.summary"}:
         yield "fold"
     if name == "rx.accordion.root" and len(node.args) == 1:
-        if any(_is_call(value, "rx.accordion.item") for value in _values(pages, node.args[0])):
+        only = node.args[0]
+        if isinstance(only, ast.Starred) and isinstance(only.value, ast.List | ast.Tuple):
+            only = only.value.elts[0] if len(only.value.elts) == 1 else only
+        if any(_is_call(value, "rx.accordion.item") for value in _values(pages, only)):
             yield "fold"
     for keyword in node.keywords:
         if keyword.arg == "class_name":
@@ -364,7 +409,13 @@ def _probe(source: str) -> set[str]:
         ("back-word", "from .ui.steps import BACK_LABEL\nrx.button(BACK_LABEL)"),
         ("back-word", 'rx.button(rx.cond(x, "Volver", "Salir"))'),
         ("back-word", 'def _b(label):\n    return rx.button(label)\n_b("Atrás")'),
+        ("back-word", 'rx.button("‹ Galería", on_click=S.back)'),
+        ("back-word", 'rx.button("Volver a la galería", on_click=S.back)'),
+        ("back-word", 'rx.button("Atrás un paso", on_click=S.back)'),
+        ("back-word", 'rx.button("Volver a Tu marca", on_click=S.back)'),
         ("retry", 'rx.vstack(callout(e, "error"), rx.button("Reintentar", on_click=S.load))'),
+        ("retry", 'rx.box(callout(e, "error"), rx.button("Intentar de nuevo", on_click=S.load))'),
+        ("retry", 'rx.box(callout(e, "error"), rx.button("Volver a intentar", on_click=S.load))'),
         (
             "retry",
             'rx.box(rx.cond(x, callout(e, tone="error")), '
@@ -388,8 +439,10 @@ def _probe(source: str) -> set[str]:
         ("fold", 'rx.el.details(rx.el.summary("a"))'),
         ("fold", 'rx.accordion.root(rx.accordion.item(header="a"), type="single")'),
         ("fold", 'one = rx.accordion.item(header="a")\nrx.accordion.root(one)'),
+        ("fold", "from reflex import accordion\naccordion.root()"),
+        ("fold", 'rx.accordion.root(*[rx.accordion.item(header="a")])'),
         ("piece-class", 'rx.box(class_name="q-empty")'),
-        ("piece-class", 'rx.box(class_name="q-step-foot q-step-foot--even")'),
+        ("piece-class", 'rx.box(class_name="q-step-foot q-step-foot--drawer")'),
         ("piece-class", '_C = "q-fold"\nrx.box(class_name=rx.cond(x, _C, ""))'),
         ("piece-class", 'rx.box(class_name=f"q-list-tabs {extra}")'),
         ("piece-class", "rx.box(padding=T.PAD_EMPTY)"),
@@ -407,6 +460,8 @@ def test_rule_catches_a_copy(rule: str, source: str) -> None:
         'back_link("Galería", href="/catalog")',
         'rx.button(rx.icon("arrow-right"), "Siguiente", on_click=S.go_back)',
         'rx.button("Volver a intentar", aria_label="Volver")',
+        'rx.button("Volver a conectar", on_click=S.connect)',
+        'rx.button("Volver a ofrecerlo", on_click=S.offer)',
         'step_foot("Siguiente", step=2, on_primary=S.go, on_back=S.back, back_label="Atrás")',
         'rx.callout(rx.icon("arrow-left"))\ncallout("Toca Volver", "info", icon="arrow-left")',
         'retry_callout(S.error, S.load)\nrx.button("Reintentar", on_click=S.publish)',
@@ -418,7 +473,8 @@ def test_rule_catches_a_copy(rule: str, source: str) -> None:
             "def _button(label):\n    return rx.button(label)\n"
             '_button("Reintentar")\nrx.box(callout(e, "error"), _button("Abrir"))'
         ),
-        '_B = "Volver a este"\nrx.button(vm_BACK_LABEL, _B)',
+        '_B = "Vuelve luego"\nrx.button(vm_BACK_LABEL, _B)',
+        'rx.accordion.root(*[rx.accordion.item(header="a"), rx.accordion.item(header="b")])',
         'rx.box(callout(e, "error"), rx.box(rx.box(rx.button("Reintentar"))))',
         'def _f(x):\n    return rx.cond(x, _f(x), "a")\nrx.box(callout(e, "error"), _f(y))',
         'tab_strip(TABS, value=S.tab, on_change=S.pick, label="a", select_id="b")',
@@ -426,7 +482,7 @@ def test_rule_catches_a_copy(rule: str, source: str) -> None:
         'fold("a", content)',
         'rx.accordion.root(rx.accordion.item(header="a"), rx.accordion.item(header="b"))',
         "rx.accordion.root(rx.foreach(S.rows, _row))",
-        'step_foot("a", step=1, on_primary=S.go, class_name="q-step-foot--even")',
+        'step_foot("a", step=1, on_primary=S.go, class_name="q-plan-more")',
         'rx.box(class_name="q-fold-chevron q-empty-note")',
     ],
 )

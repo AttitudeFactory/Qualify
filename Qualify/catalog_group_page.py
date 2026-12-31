@@ -385,7 +385,6 @@ def _footer() -> rx.Component:
                 primary_disabled=_G.loading,
                 reason=_G.left_text,
                 in_drawer=True,
-                class_name="q-step-foot--even",
             ),
         ),
         (
@@ -401,7 +400,6 @@ def _footer() -> rx.Component:
                     primary_loading=_G.busy,
                     reason=_G.chosen_text,
                     in_drawer=True,
-                    class_name="q-step-foot--even",
                 ),
             ),
         ),

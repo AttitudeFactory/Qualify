@@ -528,6 +528,7 @@ def _question(
     go_label: str,
     go: object,
     tone: str,
+    cancel: str = STAY,
 ) -> rx.Component:
     """The system's confirmation before a cut is saved or left."""
     return confirm_dialog(
@@ -535,7 +536,7 @@ def _question(
         text or None,
         confirm=go_label,
         on_confirm=go,
-        cancel=STAY,
+        cancel=cancel,
         on_cancel=stay,
         tone=tone,
         open=open_,
@@ -554,6 +555,7 @@ def cut_dialogs() -> rx.Component:
             go_label=SAVE,
             go=C.confirm_save,
             tone="accent",
+            cancel=CANCEL,
         ),
         _question(
             LEAVE_TITLE,

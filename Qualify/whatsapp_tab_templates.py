@@ -689,7 +689,7 @@ def _form_footer() -> rx.Component:
     def foot(label: str, on_primary: Any, **props: Any) -> rx.Component:
         return step_foot(
             label,
-            step=S.step,
+            step=S.step + 1,  # `step` counts from 0, «Atrás» from 1
             on_primary=on_primary,
             on_back=S.back,
             back_disabled=S.submitting,

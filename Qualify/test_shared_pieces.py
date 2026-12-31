@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from .ui import (
     step_back_button,
     step_foot,
     tab_strip,
+    unsaved_dialog,
 )
 from .ui import tokens as T
 
@@ -191,3 +193,37 @@ def test_the_primary_takes_extra_attributes_but_not_the_foots_own() -> None:
 
 def test_an_empty_state_can_leave_the_description_out() -> None:
     assert str(empty_state("inbox", "Título", None)).count("RadixThemesText") == 0
+
+
+def test_the_template_form_shows_atras_from_its_second_step() -> None:
+    from .whatsapp_tab_templates import _form_footer
+
+    rendered = str(_form_footer())
+    assert "q-step-back" in rendered
+    # `step` counts from 0 there, so the foot's «Atrás» is told step + 1
+    assert re.search(r"step_rx_state\w* \+ 1\) > 1", rendered), rendered
+
+
+def test_the_cancel_question_never_offers_cancelar_as_the_safe_answer() -> None:
+    from .planner_drawer import _detail_footer
+
+    rendered = str(_detail_footer())
+    assert _js("Dejarla programada") in rendered
+    assert rendered.count('"Cancelar"') == 1  # «Sí, quitar» keeps it
+
+
+def test_a_fold_and_the_discard_button_carry_their_classes() -> None:
+    assert "q-fold q-plan-more" in str(fold("Título", rx.text("a"), class_name="q-plan-more"))
+    assert "q-danger-quiet" in str(
+        unsaved_dialog(
+            "t",
+            "d",
+            stay="a",
+            discard="b",
+            save="c",
+            open=_Pieces.open,
+            on_open_change=rx.noop(),
+            on_discard=rx.noop(),
+            on_save=rx.noop(),
+        )
+    )

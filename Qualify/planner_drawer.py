@@ -1881,7 +1881,6 @@ def _assign_footer() -> rx.Component:
     common: dict[str, Any] = {
         "step": PlannerState.form_flow_step,
         "in_drawer": True,
-        "class_name": "q-step-foot--even",
     }
     return rx.cond(
         PlannerState.own_upload_view & (PlannerState.form_step == STEP_POST),
@@ -2367,9 +2366,12 @@ def _detail_body() -> rx.Component:
     )
 
 
-def _confirm_bar(text: str, action_label: str, on_confirm) -> rx.Component:
-    """The panel asks before cancelling or removing: the question on top, then «Cancelar»
-    and the red confirmation side by side — same size and shape as the actions."""
+def _confirm_bar(
+    text: str, action_label: str, on_confirm: Any, *, safe_label: str = "Cancelar"
+) -> rx.Component:
+    """The panel asks before cancelling or removing: the question on top, then the safe
+    answer and the red confirmation side by side — same size and shape as the actions.
+    Asking to cancel, the safe answer is never «Cancelar»."""
     return rx.vstack(
         rx.hstack(
             rx.icon("triangle-alert", size=16, color=T.tone_color("error", 11), flex_shrink="0"),
@@ -2380,7 +2382,7 @@ def _confirm_bar(text: str, action_label: str, on_confirm) -> rx.Component:
         ),
         rx.box(
             rx.button(
-                "Cancelar",
+                safe_label,
                 variant="soft",
                 color_scheme="gray",
                 size="3",
@@ -2512,6 +2514,7 @@ def _detail_footer() -> rx.Component:
                 CANCEL_QUESTION,
                 "Sí, cancelar",
                 PlannerState.confirm_cancel,
+                safe_label="Dejarla programada",
             ),
         ),
         (
