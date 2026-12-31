@@ -515,7 +515,6 @@ class WhatsAppState(rx.State):
         form = await self.get_state(WhatsAppFormState)
         form.is_open = form.switching = False
         menu = await self.get_state(WhatsAppMenuState)
-        menu._form_from = {}
         menu._leave_page()
 
     def _show_panel(self, panel: str) -> rx.event.EventSpec | None:

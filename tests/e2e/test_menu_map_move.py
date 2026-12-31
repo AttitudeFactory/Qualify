@@ -118,10 +118,9 @@ def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
     base = re.match(r"https?://[^/]+", page.url)[0]
     errors = _errors(page)
     socket = _Socket(page)
-    page.set_viewport_size({"width": 1760, "height": 1000})  # both steps in sight
+    page.set_viewport_size({"width": 1760, "height": 1300})  # both steps in sight, also lower
     page.goto(f"{base}/chats/ajustes/whatsapp")
     page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
-    page.get_by_role("radio", name="Mapa", exact=True).click()
     canvas = _canvas(page)
     canvas.evaluate("e => e.scrollIntoView({block: 'center'})")
     page.wait_for_timeout(500)
@@ -206,7 +205,6 @@ def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
     page.reload()
     _log_in(page)
     page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
-    page.get_by_role("radio", name="Mapa", exact=True).click()
     _canvas(page)
     assert (_top_left(start), _top_left(products)) == placed
     canvas.evaluate("e => e.scrollIntoView({block: 'center'})")

@@ -232,6 +232,8 @@ def test_what_goes_wrong_says_what_to_do_on_a_phone(chats_page) -> None:  # noqa
 
     # Nothing written, then a call that fails.
     more.click(timeout=60_000)
+    expect(another).to_be_visible()
+    page.wait_for_timeout(500)  # it grows to its size while it opens
     assert another.bounding_box()["height"] >= 43.5
     another.click()
     following.click()

@@ -67,7 +67,7 @@ CUTS: Final = "Este paso termina la conversación: «{step}» puede quedar sin c
 REMOVED: Final = "Quitaste «{step}»."
 LOST_ONE: Final = " 1 opción quedó sin destino."
 LOST_MANY: Final = " {n} opciones quedaron sin destino."
-#: What else led to it, with the names of «Entrada»: `{also}` is «También» after the options.
+#: What else led to it, with the names of the ways in: `{also}` is «También» after the options.
 LOST_ENTRY: Final = " {also}quedó sin destino {names}."
 LOST_ENTRIES: Final = " {also}quedaron sin destino {names}."
 LOST_START: Final = "el paso inicial"
@@ -191,7 +191,7 @@ def _brought(form: MenuForm, draft: dict[str, Any], step_id: str, exit_: str) ->
 
 
 def _added(step_id: str, step: dict[str, Any]) -> NodeForm:
-    """A new step as «Agregar paso» makes it in the list, with the destinations of `step`."""
+    """A new step as «Agregar paso» makes it, with the destinations of `step`."""
     node = new_node(step["kind"], step_id, step["title"] or "")
     for exit_, holder, key in exit_slots(step):
         if node.kind in (KIND_BUTTONS, KIND_LIST):
