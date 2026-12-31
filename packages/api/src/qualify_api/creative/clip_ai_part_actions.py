@@ -1916,6 +1916,7 @@ class ClipAiPartActions(ClipAiPartsService):
                 return []  # made again meanwhile (another tab): nothing more
             if made:
                 check_local_daily_cap(repo, tenant_id=tenant_id)  # again, under the lock
+            self._retire_final(tenant_id, seen)  # before anything is charged
             creations = self._content.creations
             if creations is not None:
                 charges = [
@@ -2209,10 +2210,16 @@ class ClipAiPartActions(ClipAiPartsService):
             from qualify_shared.db.session import tenant_session  # noqa: PLC0415
             from sqlalchemy import text  # noqa: PLC0415
 
-            from qualify_api.creative.parts import lock_parent_for_part_change  # noqa: PLC0415
+            from qualify_api.creative.parts import (  # noqa: PLC0415
+                lock_finals,
+                lock_parent_for_part_change,
+            )
 
             with tenant_session(tenant_id) as session:
                 lock_parent_for_part_change(session, seen.clip.id)
+                # m-25460059: the part's final runs and jobs BEFORE its row, the order of
+                # `part_changing` and of the worker
+                lock_finals(session, seen.row.id)
                 clip = session.execute(
                     text("SELECT status, revision, brief_id FROM content_drafts WHERE id = :c"),
                     {"c": seen.clip.id},
@@ -2297,6 +2304,27 @@ class ClipAiPartActions(ClipAiPartsService):
         with tenant_session(tenant_id) as session:
             refreeze_step(session, row.id, row.revision, _new_part_brief)
 
+    def _retire_final(self, tenant_id: UUID, seen: _Seen) -> None:
+        """m-25460059: a part still `approved` (its Clip went back to «Por aprobar») leaves
+        behind the final of the version it replaces, as a video by parts does
+        (`parts.retire_unmade_final`): queued or failed, withdrawn and its seconds given
+        back; being made, refused with nothing written; made, untouched."""
+        if seen.child.status != APPROVED or not self._is_postgres():
+            return
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+
+        from qualify_api.creative.parts import (  # noqa: PLC0415
+            PART_FINAL_IN_FLIGHT_TEXT,
+            PartChangeRefused,
+            retire_unmade_final,
+        )
+
+        try:
+            with tenant_session(tenant_id) as session:
+                retire_unmade_final(session, seen.row.id, "part_remade")
+        except PartChangeRefused as refused:
+            raise ClipAiPartsRefused("part_final_in_flight", PART_FINAL_IN_FLIGHT_TEXT) from refused
+
     def _restart_part(
         self,
         tenant_id: UUID,
@@ -2307,14 +2335,14 @@ class ClipAiPartActions(ClipAiPartsService):
     ) -> None:
         """The part's new revision in `drafting`: its new brief (when it changes), the
         revision (the version shown is kept in its versions), its status — a failed part
-        through `PART_RETRY`, a made one through reject and regenerate — and its last
+        through `PART_RETRY`, a made or approved one through reject and regenerate — and its last
         failure words cleared."""
         repo = self._content.repository
         status = seen.child.status
         if status == FAILED:
             new_status = apply_transition(status, DraftTrigger.PART_RETRY)
         else:
-            if status == GENERATED:
+            if status in (GENERATED, APPROVED):
                 status = apply_transition(status, DraftTrigger.REJECT)
             new_status = apply_transition(status, DraftTrigger.REGENERATE)
         if fresh is not None:
