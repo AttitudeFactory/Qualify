@@ -50,8 +50,8 @@ SEEN_OPTIONS = ("sí", "no aplica", "no")  # "no aplica" before "no": the first 
 FOUND_OPTIONS = ("cliente", "fundador", "equipo", "agente", "prueba automática")
 CAUGHT_OPTIONS = ("probar la pantalla", "dibujarla antes", "prueba automática", "nada de eso")
 
-# A `<...>` left from the template; `<500 px` or `<= 3` are not one.
-PLACEHOLDER = re.compile(r"<[^\s\d<>=][^<>]*>")
+# The template's own `<...>`: a `<select>` or a `<https://...>` someone wrote is not one.
+PLACEHOLDERS = tuple(value[value.index("<") : value.rindex(">") + 1] for value in TEMPLATE.values())
 # Fenced code and HTML comments, whichever starts first, so a quoted template never counts.
 HIDDEN = re.compile(
     r"^[ \t]*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,}).*?(?:^[ \t]*(?P=fence)[`~]*[ \t]*$|\Z)"
@@ -93,7 +93,8 @@ def is_screen_file(path: str) -> bool:
     root, *rest = path.split("/")
     if root not in SCREEN_ROOTS or not rest:
         return False
-    return "tests" not in rest[:-1] and not rest[-1].startswith("test_")
+    name = rest[-1]
+    return "tests" not in rest[:-1] and not name.startswith("test_") and name != "conftest.py"
 
 
 def kind(title: str) -> str | None:
@@ -115,12 +116,13 @@ def fields(body: str) -> dict[str, str]:
     inside = False
     for line in HIDDEN.sub("", body.replace("\r\n", "\n")).split("\n"):
         line = line.replace("**", "")
-        heading = re.match(r"##\s+(.*)", line)
+        heading = re.match(r" {0,3}##\s+(.*)", line)
         if heading:
-            inside = fold(heading[1]) == "pantalla"
+            inside = fold(heading[1]).rstrip(" :") == "pantalla"
         elif inside:
             label, colon, value = line.partition(":")
-            key = keys.get(fold(label.lstrip(" \t-*")).replace(" ", ""))
+            label = re.sub(r"^[ \t*-]*(\[[xX]\])?", "", label)  # bullet and checkbox
+            key = keys.get(fold(label).replace(" ", ""))
             if colon and key:
                 found[key] = value.strip()
     return found
@@ -145,7 +147,7 @@ def origin_refs(value: str) -> tuple[list[int], list[str]]:
 
 def invalid(key: str, value: str) -> str | None:
     """Why `value` does not answer `key`, or None when it does."""
-    if PLACEHOLDER.search(value):
+    if any(placeholder in value for placeholder in PLACEHOLDERS):
         return "todavía tiene un «<...>» sin completar"
     if key == SEEN:
         seen = option(value, SEEN_OPTIONS)
@@ -373,25 +375,28 @@ def feature_follow_up(prs: list[PR], start: datetime, end: datetime) -> dict:
         p for p in prs if p.screen and kind(p.title) == "feat" and start <= p.merged_at < end
     ]
     fixes = [
-        (pr.merged_at, *origin_refs(answers(pr.body).get(ORIGIN, "")))
-        for pr in prs
-        if kind(pr.title) == "fix"
+        (pr, origin_refs(answers(pr.body).get(ORIGIN, ""))) for pr in prs if kind(pr.title) == "fix"
     ]
     horizon = timedelta(days=FOLLOW_UP_DAYS)
     fixed = sum(
         any(
-            feature.merged_at < at <= feature.merged_at + horizon
+            feature.merged_at < fix.merged_at <= feature.merged_at + horizon
             and (feature.number in numbers or _tickets(feature.title) & set(tickets))
-            for at, numbers, tickets in fixes
+            for fix, (numbers, tickets) in fixes
         )
         for feature in features
+    )
+    # With no screen fix naming an origin there is nothing to go by: no data, not 0 %.
+    named = sum(
+        fix.screen and start < fix.merged_at <= end + horizon and any(refs) for fix, refs in fixes
     )
     return {
         "merged_from": _iso(start),
         "merged_before": _iso(end),
         "fixed": fixed,
         "of": len(features),
-        "pct": _pct(fixed, len(features)),
+        "fixes_naming_origin": named,
+        "pct": _pct(fixed, len(features)) if named else None,
     }
 
 

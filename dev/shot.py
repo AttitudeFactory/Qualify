@@ -5,7 +5,8 @@ Signs in to the `just app` running from this folder, as a test business whose Br
 finished, opens the route and saves the picture, so whoever changes a screen can look at it
 on a phone before handing over. The business is kept between runs (`.local/shot.json`), so
 data seeded into it shows in the next picture. It creates accounts: it only ever talks to
-this machine. Standard library only until it runs itself again with the venv and Playwright.
+that app, on this machine. Standard library only until it runs itself again with the venv and
+Playwright.
 """
 
 from __future__ import annotations
@@ -19,10 +20,11 @@ import subprocess
 import sys
 import urllib.request
 import uuid
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from worktree_db import (
     Refusal,
@@ -42,6 +44,8 @@ ACCOUNT_FILE = ROOT / ".local" / "shot.json"
 PHONE = {"width": 360, "height": 780}
 #: A recompile after a change took about a minute on an M1.
 RELOAD_TIMEOUT = 240
+#: libpq takes these from a DSN's query string over the host the DSN shows.
+REDIRECTS = re.compile(r"[?&](host|hostaddr|service)=")
 #: Of the fake identity of the local app (`QUALIFY_AUTH_FAKE=1`): not a credential.
 PASSWORD = "captura-clave-local"
 #: Resolves once nothing has changed in the page for `quiet` ms (15 s at most).
@@ -68,19 +72,6 @@ PANEL_HIDDEN_JS = """() => {
 # -- what may be asked --------------------------------------------------------------------
 
 
-def local_base(url: str) -> str:
-    """`url` cut to `scheme://host:port`, refused unless it is this machine."""
-    try:
-        parts = urlsplit(url)
-        port = parts.port
-        local = parts.hostname in ("localhost", "127.0.0.1")
-    except ValueError:
-        local = False
-    if not local or parts.scheme not in ("http", "https") or "@" in parts.netloc:
-        raise Refusal(f"Solo tomo capturas de localhost o 127.0.0.1, no de «{url}».")
-    return f"{parts.scheme}://{parts.hostname}" + (f":{port}" if port else "")
-
-
 def screen_route(route: str) -> str:
     if not route.startswith("/"):
         raise Refusal(f"La ruta empieza por «/» (por ejemplo /planner), no «{route}».")
@@ -103,7 +94,6 @@ def parse(argv: list[str]) -> argparse.Namespace:
         prog="just shot", description="Foto de una pantalla de la app local, en un teléfono."
     )
     parser.add_argument("route", help="la pantalla, por ejemplo /planner")
-    parser.add_argument("--base-url", help="por defecto, la app abierta desde esta carpeta")
     parser.add_argument("--out", type=Path, help="por defecto .local/shots/<ruta>.png")
     parser.add_argument("--full-page", action="store_true", help="la página entera")
     parser.add_argument("--in-venv", action="store_true", help=argparse.SUPPRESS)
@@ -137,9 +127,14 @@ def running_app() -> str:
     """
     folder = os.path.normcase(str(ROOT))
     found = False
-    for path in _local_app().state_dir().glob("instance-*.json"):
+    app = _local_app()
+    for path in app.state_dir().glob("instance-*.json"):
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))
+            with path.open("r+", encoding="utf-8") as file:
+                if app.lock(file, wait=False):  # no process holds it: what a killed app left
+                    continue
+                file.seek(0)
+                record = json.loads(file.read())
         except (OSError, ValueError):  # just removed, or half written
             continue
         if record["folder"] != folder:
@@ -159,6 +154,15 @@ def running_app() -> str:
     )
 
 
+def require_local_databases(env: Mapping[str, str]) -> None:
+    """Every database `env` leads to is of this machine, the unset ones' defaults too."""
+    for name, value in {**dsns("qualify"), **env}.items():
+        if name.startswith("QUALIFY_") and name.endswith("_DSN"):
+            require_local(value)
+            if REDIRECTS.search(unquote(value)):
+                raise Refusal("Solo trabajo con un Postgres de esta máquina.")
+
+
 def venv_env() -> dict[str, str]:
     """This folder's code, the borrowed venv as it is, and the database `just app` uses."""
     env = {
@@ -171,9 +175,7 @@ def venv_env() -> dict[str, str]:
             require_dsns()
         else:
             env.update(dsns(database_name()))
-    for name, value in env.items():
-        if name.startswith("QUALIFY_") and name.endswith("_DSN"):
-            require_local(value)
+    require_local_databases(env)
     return env
 
 
@@ -204,17 +206,26 @@ def settle(page: Any) -> None:
         say("Aviso: la pantalla seguía cargando algo al tomar la foto.")
 
 
-def open_page(context: Any, url: str) -> Any:
+def visit(page: Any, base: str, path: str) -> None:
+    """Opens `path` of the app. Refused if the browser ends anywhere else, so that nothing
+    outside it gets a form filled or a picture taken."""
+    page.goto(base + path)
+    settle(page)
+    ended = urlsplit(page.url)
+    if f"{ended.scheme}://{ended.netloc}" != base:
+        raise Refusal(f"No seguí: al pedir {path}, el navegador salió de la app ({base}).")
+
+
+def open_page(context: Any, base: str, path: str) -> Any:
     page = context.new_page()
     page.set_default_timeout(60_000)
-    page.goto(url)
-    settle(page)
+    visit(page, base, path)
     return page
 
 
 def sign_in(context: Any, base: str, email: str) -> Any | None:
     """A page in session (the session is per tab), or None if the app refused the login."""
-    page = open_page(context, f"{base}/login")
+    page = open_page(context, base, "/login")
     page.locator("#login-email").fill(email)
     page.locator("#login-password").fill(PASSWORD)
     page.get_by_role("button", name="Entrar", exact=True).click()
@@ -228,19 +239,30 @@ def sign_in(context: Any, base: str, email: str) -> Any | None:
     return page
 
 
-def finish_brand_kit(base: str, email: str) -> str:
-    """The e2e harness's own write of a finished Brand Kit. Returns the business's id."""
+def brand_kit_writer() -> Callable[[str], tuple[uuid.UUID, uuid.UUID]]:
+    """The e2e harness's `_finish_brand_kit`. Its folders are named before the import,
+    which otherwise leaves two temporary ones behind."""
+    os.environ["QUALIFY_E2E_OBJECTS_DIR"] = str(ROOT / ".local" / "objects")
+    os.environ["QUALIFY_E2E_SWITCHES"] = str(ROOT / ".local" / "switches")
     from tests.e2e.conftest import _finish_brand_kit
 
+    return _finish_brand_kit
+
+
+def finish_brand_kit(base: str, email: str) -> str:
+    """Writes a finished Brand Kit straight to the database. Returns the business's id."""
+    write = brand_kit_writer()
+    require_local_databases(os.environ)
     try:
-        return str(_finish_brand_kit(email)[0])
+        return str(write(email)[0])
     except AssertionError:
         raise Refusal(f"La app de {base} usa otra base de datos que esta carpeta.") from None
 
 
 def sign_up(context: Any, base: str) -> dict[str, str]:
     email = f"captura-{uuid.uuid4().hex[:10]}@example.com"
-    page = open_page(context, f"{base}/registro")
+    require_local_databases(os.environ)
+    page = open_page(context, base, "/registro")
     page.locator("#signup-business").fill("Arepera Doña Carmen (prueba)")
     page.locator("#signup-email").fill(email)
     page.locator("#signup-password").fill(PASSWORD)
@@ -272,8 +294,7 @@ def take(context: Any, base: str, route: str, out: Path, full_page: bool) -> Non
         page = sign_in(context, base, account["email"])
     if page is None:
         raise Refusal("La app no dejó entrar al negocio de prueba recién creado.")
-    page.goto(base + route)
-    settle(page)
+    visit(page, base, route)
     if turned_away(page.url, route):
         # A visit to the Brand Kit's wizard leaves it unfinished: finish it and enter again.
         page.close()
@@ -281,8 +302,7 @@ def take(context: Any, base: str, route: str, out: Path, full_page: bool) -> Non
         page = sign_in(context, base, account["email"])
         if page is None:
             raise Refusal("La app no dejó volver a entrar al negocio de prueba.")
-        page.goto(base + route)
-        settle(page)
+        visit(page, base, route)
     ended = urlsplit(page.url).path
     if turned_away(page.url, route):
         raise Refusal(f"No tomé la foto: al pedir {route}, la app llevó a {ended}.")
@@ -324,9 +344,9 @@ def main(argv: list[str]) -> int:
     try:
         options = parse(argv)
         route = screen_route(options.route)
-        base = local_base(options.base_url or running_app())
+        base = running_app()
         if not options.in_venv:
-            return run_in_venv([*argv, "--base-url", base])
+            return run_in_venv(argv)
         out = (options.out or default_image(route)).resolve()
         shoot(base, route, out, options.full_page)
         say(str(out))

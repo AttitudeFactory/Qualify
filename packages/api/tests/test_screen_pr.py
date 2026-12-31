@@ -71,6 +71,7 @@ def _check(
         ("Qualify/ui/timeline.py", True),
         ("assets/styles.css", True),
         ("Qualify/test_menu.py", False),
+        ("Qualify/conftest.py", False),
         ("assets/tests/sample.png", False),
         ("Qualify/ui/tests/helpers.py", False),
         ("packages/api/src/qualify_api/inbox.py", False),
@@ -134,6 +135,12 @@ def test_a_fix_needs_the_three_extra_lines(
         "  <!-- guía -->\n" + SEEN_AND_AUTHOR,
         "```solo``` en una línea\n" + SEEN_AND_AUTHOR,
         "## Pantalla\n- Vista a 360 px: sí — ventanas de <500 px y >640 px\n- Escrito por: x",
+        "## Pantalla\n- Vista a 360 px: sí — el `<select>` abierto\n- Escrito por: x",
+        "## Pantalla\n- Vista a 360 px: sí — vacío (<https://example.com>)\n- Escrito por: x",
+        "## Pantalla\n- Vista a 360 px: sí — vacío\n- Escrito por: Ana <ana@x.co>",
+        SEEN_AND_AUTHOR.replace("## Pantalla", "## Pantalla:"),
+        SEEN_AND_AUTHOR.replace("## Pantalla", " ## Pantalla"),
+        SEEN_AND_AUTHOR.replace("\n- ", "\n- [x] "),
     ],
 )
 def test_a_complete_section_passes(
@@ -320,13 +327,16 @@ def test_a_feature_counts_when_a_fix_names_it_within_seven_days(
     current, previous = result["current"], result["previous"]
     assert current["features_fixed_within_7_days"]["of"] == 4
     assert current["features_fixed_within_7_days"]["fixed"] == 2
+    assert current["features_fixed_within_7_days"]["fixes_naming_origin"] == 3
     assert current["features_fixed_within_7_days"]["pct"] == 50.0
+    # Its only fix in time is not a screen PR: what it names counts, but there is no rate.
     assert previous["features_fixed_within_7_days"] == {
         "merged_from": "2026-12-10T12:00:00Z",
         "merged_before": "2026-12-17T12:00:00Z",
         "fixed": 1,
         "of": 1,
-        "pct": 100.0,
+        "fixes_naming_origin": 0,
+        "pct": None,
     }
     # The last seven days: #6, #11, #12, #13, #14, #16.
     assert current["screen_prs"] == 6
@@ -341,6 +351,23 @@ def test_a_feature_counts_when_a_fix_names_it_within_seven_days(
     assert current["found_by"]["sin dato"] == 1
     assert current["would_have_caught"]["dibujarla antes"] == 4
     assert current["origin_pr_written_by"] == {"programador": 2, "sin dato": 3}
+
+
+def test_without_a_screen_fix_naming_an_origin_there_is_no_percentage(
+    screen: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nodes = [
+        _node(1, "feat(a): x", 13),
+        _node(2, "fix(a): origin unknown", 10, _body("x", "no se sabe")),
+        _node(3, "fix(a): says nothing", 9),
+    ]
+    _fake_github(screen, monkeypatch, nodes)
+    found = screen.report("o/r", 7, NOW)["current"]["features_fixed_within_7_days"]
+    assert (found["of"], found["fixes_naming_origin"], found["pct"]) == (1, 0, None)
+
+    nodes.append(_node(4, "fix(a): names another PR", 8, _body("x", "#999")))
+    found = screen.report("o/r", 7, NOW)["current"]["features_fixed_within_7_days"]
+    assert (found["fixed"], found["fixes_naming_origin"], found["pct"]) == (0, 1, 0.0)
 
 
 def test_an_origin_older_than_the_windows_is_looked_up(
