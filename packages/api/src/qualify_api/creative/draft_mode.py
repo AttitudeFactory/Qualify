@@ -78,6 +78,10 @@ FINAL_FAILURE_DUE = "final_failure_due"
 #: seconds went back; it is never asked nor resumed again.
 FINAL_LOST = "final_lost"
 FINAL_LOST_TEXT = "No pudimos recuperar tu video final."
+#: m-25434896: a final cancelled before it was sent because its video could not be completed
+#: (`parts.cancel_unsent_finals`). While another part explains the close, this one is not its
+#: cause, whatever its vista previa reads later. Cleared when it is ordered again.
+FINAL_UNSENT = "final_unsent_incomplete"
 #: m-25419928: a final on its way that no tap moves (`final_orders.unclosed_blocks`).
 FINAL_RECOVERING = "final_recovering"
 FINAL_RECOVERING_TEXT = "Tu video final sigue en camino. No tienes que hacer nada."
