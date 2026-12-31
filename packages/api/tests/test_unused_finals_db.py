@@ -4,17 +4,20 @@ withdrawn and their seconds given back."""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from threading import Event
+from time import sleep
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from qualify_creative.schemas import CopyPayload
+from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
-from qualify_api.creative import creations, parts
+from qualify_api.creative import creations, job_queue, parts
 from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions
 from qualify_api.creative.failed_final_discard import discarded_seconds
 from qualify_api.creative.final_deadline import FinalNotUsed
@@ -32,7 +35,7 @@ from .test_unfinishable_db import (
     no_normalize_jobs,
     parts_world,
 )
-from .test_unsent_finals_db import _claim, _jobs
+from .test_unsent_finals_db import _due, _jobs, _vendor
 
 pytestmark = pytest.mark.db
 
@@ -42,6 +45,35 @@ __all__ = [  # fixtures used by name
     "no_normalize_jobs",
     "parts_world",
 ]
+
+
+class _BrokenMedia:
+    """A media producer whose every call fails."""
+
+    def __getattr__(self, name: str) -> Any:
+        def fail(*_: Any, **__: Any) -> Any:
+            raise RuntimeError("no assembly today")
+
+        return fail
+
+
+def _claim_due(tenant: UUID, job: Any, vendor: str, session: Any) -> Any:
+    """A claim as the worker's of a final already due (`_due`)."""
+    return job_queue.claim_job(
+        session,
+        job_id=job.id,
+        vendor_model=vendor,
+        size=10_000,
+        worker_id=f"test-{uuid4()}",
+        lease=timedelta(minutes=5),
+        now=datetime.now(UTC) + timedelta(minutes=1),
+    )
+
+
+def _claim_now(tenant: UUID, draft: UUID) -> Any:
+    job, vendor = _job(tenant, draft), _vendor(tenant, draft)
+    with creative_worker_session() as session:
+        return _claim_due(tenant, job, vendor, session)
 
 
 def _edit_text(service: Any, tenant: UUID, draft: UUID, user: UUID) -> None:
@@ -151,6 +183,7 @@ def test_discarding_a_clip_back_at_the_gate_withdraws_its_childrens_finals_db(
     content.reject(tenant_id=tenant, draft_id=clip, reason="no", user_id=user)
     assert [_jobs(tenant, c)[0][0] for c in children[:3]] == ["cancelled"] * 3
     # the avatar has no 1080p to take back
+    assert _jobs(tenant, children[3]) == []
     avatar = _charged_seconds(tenant, children[3])
     assert _used(world) == avatar
     assert discarded_seconds(tenant_id=tenant, draft_id=clip) == (used - avatar, 0)
@@ -183,16 +216,22 @@ def test_discarding_a_video_by_parts_back_at_the_gate_withdraws_its_parts_db(
     assert [_jobs(tenant, i)[-1][0] for i in ids] == ["queued"] * 3
 
 
+@pytest.mark.parametrize("how", ["cancelled", "assembly_fails"])
 def test_the_part_back_in_the_video_is_asked_and_charged_once_db(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, how: str
 ) -> None:
-    """The new version does not come out: «Cancelar» gives the one with the part back."""
+    """The new version does not come out: the one with the part comes back."""
     world, clip, (_, second) = _plain_clip(monkeypatch)
     tenant, user, content = world["tenant"], world["user"], world["content"]
     total = _used(world)
     before = content.repository.get_draft(tenant_id=tenant, draft_id=clip).active_version_id
     _without(world, second)
-    assert cancel_queued(tenant_id=tenant, draft_id=clip)
+    if how == "cancelled":
+        assert cancel_queued(tenant_id=tenant, draft_id=clip)
+    else:
+        with monkeypatch.context() as patch:
+            patch.setattr(content, "_media", _BrokenMedia())
+            content.run_generation(tenant_id=tenant, draft_id=clip)
     record = content.repository.get_draft(tenant_id=tenant, draft_id=clip)
     assert (record.status, record.active_version_id) == ("generated", before)
     _approve_as_said(content, tenant, clip, user, world)
@@ -297,6 +336,7 @@ def test_a_discard_and_the_worker_s_claim_never_both_take_a_final_db(
     service, _, _, tenant, brand, user, parent, ids = parts_world
     byparts._approve(parts_world)
     _edit_text(service, tenant, parent, user)
+    _due(tenant, ids[1])
     inside, go = Event(), Event()
     real = parts.withdraw_children_finals
 
@@ -312,10 +352,10 @@ def test_a_discard_and_the_worker_s_claim_never_both_take_a_final_db(
             service.reject, tenant_id=tenant, draft_id=parent, reason="no", user_id=user
         )
         assert inside.wait(timeout=30)
-        assert pool.submit(_claim, tenant, ids[1]).result(timeout=30) is None
+        assert pool.submit(_claim_now, tenant, ids[1]).result(timeout=30) is None
         go.set()
         discard.result(timeout=60)
-    assert _claim(tenant, ids[1]) is None
+    assert _claim_now(tenant, ids[1]) is None
     assert [_jobs(tenant, i)[0][0] for i in ids] == ["cancelled"] * 3
 
 
@@ -349,3 +389,132 @@ def test_another_business_withdraws_nothing_db(parts_world) -> None:  # noqa: AN
     with tenant_session(uuid4()) as session:
         assert parts.withdraw_children_finals(session, list(ids), "discarded") == 0
     assert [_jobs(tenant, i)[0][0] for i in ids] == ["queued"] * 3
+
+
+def _in_doubt(tenant: UUID, draft: UUID) -> None:
+    """The draft's queued final was asked, and nobody knows how that ended."""
+    with tenant_session(tenant) as session:
+        written = session.execute(
+            text("""
+            INSERT INTO creative_pipeline_steps
+                (tenant_id, draft_id, revision, phase, step, job_id, request, error)
+            SELECT j.tenant_id, j.draft_id, j.revision, r.phase, 0, j.id, '{}', 'submitting'
+            FROM creative_jobs j JOIN creative_pipeline_runs r
+              ON r.draft_id = j.draft_id AND r.revision = j.revision AND r.phase LIKE 'final:%'
+            WHERE j.kind = 'final' AND j.draft_id = :d
+            """),
+            {"d": draft},
+        )
+        assert written.rowcount == 1
+
+
+def test_a_final_in_doubt_is_left_when_its_part_is_taken_out_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, clip, (_, second) = _plain_clip(monkeypatch)
+    tenant, user, content = world["tenant"], world["user"], world["content"]
+    _in_doubt(tenant, second)
+    used, jobs = _used(world), _jobs(tenant, second)
+
+    assert _without(world, second).seconds_back == 0
+    assert (_jobs(tenant, second), _used(world)) == (jobs, used)
+
+    assert cancel_queued(tenant_id=tenant, draft_id=clip)  # the version with it comes back
+    _approve_as_said(content, tenant, clip, user, world)
+    assert (_jobs(tenant, second), _used(world)) == (jobs, used)
+
+
+def test_a_final_in_doubt_is_left_when_the_publication_is_discarded_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, clip, (first, second) = _plain_clip(monkeypatch)
+    tenant, user, content = world["tenant"], world["user"], world["content"]
+    _in_doubt(tenant, second)
+    used, jobs, paid = _used(world), _jobs(tenant, second), _charged_seconds(tenant, second)
+
+    content.reject(tenant_id=tenant, draft_id=clip, reason="no", user_id=user)
+    assert _jobs(tenant, second) == jobs and _jobs(tenant, first)[0][0] == "cancelled"
+    assert _used(world) == used - _charged_seconds(tenant, first)
+
+    version = content.repository.get_draft(tenant_id=tenant, draft_id=clip).active_version_id
+    content.restore_version(tenant_id=tenant, draft_id=clip, version_id=version)
+    _approve_as_said(content, tenant, clip, user, world)
+    assert (_jobs(tenant, second), _used(world)) == (jobs, used)
+    assert _charged_seconds(tenant, second) == paid
+
+
+def test_editing_only_the_text_touches_no_final_and_no_seconds_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, clip, variant, children = _mixed_clip(monkeypatch)
+    tenant, user, content = world["tenant"], world["user"], world["content"]
+    content.approve(tenant_id=tenant, draft_id=clip, variant_id=variant, user_id=user)
+    used, jobs = _used(world), [_jobs(tenant, c) for c in children]
+    _edit_text(content, tenant, clip, user)
+    assert (_used(world), [_jobs(tenant, c) for c in children]) == (used, jobs)
+
+
+def test_withdrawing_again_gives_nothing_more_back_db(parts_world) -> None:  # noqa: ANN001
+    _, _, _, tenant, brand, _, _, ids = parts_world
+    left = byparts._seconds_left(brand, tenant)
+    byparts._approve(parts_world)
+    for back in (sum(byparts.SECONDS), 0):
+        with tenant_session(tenant) as session:
+            assert parts.withdraw_children_finals(session, list(ids), "discarded") == back
+    assert byparts._seconds_left(brand, tenant) == left
+
+
+def test_a_discard_waits_for_a_claim_under_way_and_leaves_that_final_db(
+    parts_world,  # noqa: ANN001
+) -> None:
+    service, _, _, tenant, brand, user, parent, ids = parts_world
+    left = byparts._seconds_left(brand, tenant)
+    byparts._approve(parts_world)
+    _edit_text(service, tenant, parent, user)
+    _due(tenant, ids[1])
+    job, vendor = _job(tenant, ids[1]), _vendor(tenant, ids[1])
+    inside, go = Event(), Event()
+
+    def claim() -> Any:
+        with creative_worker_session() as session:
+            taken = _claim_due(tenant, job, vendor, session)
+            inside.set()
+            assert go.wait(timeout=30)
+            return taken
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        claiming = pool.submit(claim)
+        assert inside.wait(timeout=30)
+        discard = pool.submit(
+            service.reject, tenant_id=tenant, draft_id=parent, reason="no", user_id=user
+        )
+        sleep(1)  # it meets the claim's lock
+        assert not discard.done()
+        go.set()
+        assert claiming.result(timeout=30) is not None
+        discard.result(timeout=60)
+    assert [_jobs(tenant, i)[0][0] for i in ids] == ["cancelled", "claimed", "cancelled"]
+    assert byparts._seconds_left(brand, tenant) == left - byparts.SECONDS[1]
+
+
+def test_a_save_that_fails_half_way_writes_nothing_db(monkeypatch: pytest.MonkeyPatch) -> None:
+    world, clip, (_, second) = _plain_clip(monkeypatch)
+    tenant, content = world["tenant"], world["content"]
+    used, jobs = _used(world), _jobs(tenant, second)
+    before = content.repository.get_draft(tenant_id=tenant, draft_id=clip)
+    real = parts.withdraw_children_finals
+
+    def then_fails(*args: Any) -> int:
+        assert real(*args) > 0
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(parts, "withdraw_children_finals", then_fails)
+    with pytest.raises(RuntimeError, match="boom"):
+        _without(world, second)
+    after = content.repository.get_draft(tenant_id=tenant, draft_id=clip)
+    assert (_jobs(tenant, second), _used(world)) == (jobs, used)
+    assert (after.status, after.brief_id, after.revision) == (
+        before.status,
+        before.brief_id,
+        before.revision,
+    )
