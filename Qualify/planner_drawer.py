@@ -2551,9 +2551,9 @@ def event_panel() -> rx.Component:
         open=PlannerState.detail_open,
         on_open_change=PlannerState.set_detail_open,
         title=rx.el.span(
-            back_link(
-                BACK_TO_WEEK,
-                on_click=PlannerState.set_detail_open(False),
+            # the class sits on a wrapper: its `display: block` would stack arrow and word
+            rx.el.span(
+                back_link(BACK_TO_WEEK, on_click=PlannerState.set_detail_open(False)),
                 class_name="q-narrow-only",
             ),
             rx.el.span(
@@ -2564,8 +2564,8 @@ def event_panel() -> rx.Component:
                 )
             ),
             display="flex",
-            align_items="center",
-            gap="0.5rem",
+            flex_direction="column",
+            align_items="start",
         ),
         icon="calendar-check",
         description=rx.cond(

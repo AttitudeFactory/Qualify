@@ -60,6 +60,8 @@ _BOXES = ("rx.box", "rx.flex", "rx.hstack", "rx.vstack", "rx.center", "rx.fragme
 _RESTORES = "brings an earlier value back, not a way back"
 _WAY_OUT = "the screen's way out, a full button in its content rather than the head's back link"
 
+_LOCKED_FOOT = "the locked step's foot, only a way out"
+
 _ALLOWED: dict[tuple[str, str], tuple[tuple[str, ...], str]] = {
     ("ad_month_plan_ui.py", "_plan"): (("tabs",), "sets which month the card shows"),
     ("brand_style_choice_page.py", "step"): (
@@ -122,7 +124,7 @@ _ALLOWED: dict[tuple[str, str], tuple[tuple[str, ...], str]] = {
         "generates again: an action that may be charged",
     ),
     ("whatsapp_menu_map_ui.py", "_segments"): (("tabs",), "view mode and values of the menu map"),
-    ("ad_forms_page.py", "_editor"): (("back-word",), _WAY_OUT),
+    ("ad_forms_page.py", "_editor"): (("back-word",), _LOCKED_FOOT),
     ("ad_results_page.py", "_edit_confirmation"): (
         ("back-word",),
         "the confirmation's safe answer",
@@ -140,7 +142,7 @@ _ALLOWED: dict[tuple[str, str], tuple[tuple[str, ...], str]] = {
     ("followups_page.py", "_done_actions"): (("back-word",), _WAY_OUT),
     ("ice_breakers_panel.py", "_questions"): (("back-word",), _RESTORES),
     ("promotion_page.py", "_blocked_preparation"): (("back-word",), _WAY_OUT),
-    ("promotion_page.py", "_wizard"): (("back-word",), _WAY_OUT),
+    ("promotion_page.py", "_wizard"): (("back-word",), _LOCKED_FOOT),
     ("promotion_story_ui.py", "story_empty"): (("back-word",), _WAY_OUT),
     ("whatsapp_menu_upgrade_ui.py", "_button"): (
         ("back-word",),

@@ -227,3 +227,13 @@ def test_a_fold_and_the_discard_button_carry_their_classes() -> None:
             on_save=rx.noop(),
         )
     )
+
+
+def test_the_event_panels_way_back_keeps_arrow_and_place_on_one_row() -> None:
+    from .planner_drawer import event_panel
+
+    rendered = str(event_panel())
+    # hidden from 64em by a wrapper: `.q-narrow-only` on the button would make it a block
+    assert re.search(r'jsx\("span",\{className:"q-narrow-only"\},jsx\(RadixThemesButton', rendered)
+    assert 'className:"q-back"' in rendered
+    assert '["flexDirection"] : "column"' in rendered
