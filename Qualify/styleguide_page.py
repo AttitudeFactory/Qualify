@@ -2441,7 +2441,15 @@ def _filters_sample() -> rx.Component:
 def _tabs_sample() -> rx.Component:
     return _plain_sample(
         "tab_strip",
-        "Las pestañas (§12.4): segmentos si caben; si no, un selector a lo ancho.",
+        "Las pestañas (§12.4): segmentos si caben; si no, un selector a lo ancho. Con dos o "
+        "tres nombres cortos (short=True), siempre segmentos a lo ancho.",
+        tab_strip(
+            (("approved", "Aprobadas"), ("unapproved", "Sin aprobar")),
+            value="approved",
+            on_change=rx.noop(),
+            label="Pestañas cortas de ejemplo",
+            short=True,
+        ),
         tab_strip(
             (("messages", "Mensajes"), ("buyers", "Quieren comprar · 3"), ("done", "Atendidos")),
             value="messages",

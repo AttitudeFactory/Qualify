@@ -1752,7 +1752,7 @@ def _pick_pieces() -> rx.Component:
                     value=S.pick_piece_tab,
                     on_change=S.set_piece_tab,
                     label="Qué publicaciones ver",
-                    select_id="wa-pick-piece-tabs",
+                    short=True,
                 ),
             ),
             rx.cond(
@@ -2109,7 +2109,7 @@ def _pick_seasonal() -> rx.Component:
                 value=S.pick_seasonal_tab,
                 on_change=S.set_seasonal_tab,
                 label="Qué ver",
-                select_id="wa-pick-seasonal-tabs",
+                short=True,
             ),
         ),
         rx.cond(

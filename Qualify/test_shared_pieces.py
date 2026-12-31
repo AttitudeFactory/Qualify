@@ -16,6 +16,7 @@ from .ui import (
     fold,
     step_back_button,
     step_foot,
+    tab_strip,
 )
 from .ui import tokens as T
 
@@ -142,6 +143,20 @@ def test_a_select_can_stack_and_open_as_a_popper() -> None:
     stacked = draw(stacked=True, popper=True, menu_class="q-menu")
     assert 'direction:"column"' in stacked and 'position:"popper"' in stacked
     assert "q-menu" in stacked
+
+
+def test_short_tabs_are_always_segments() -> None:
+    tabs = (("a", "Aprobadas"), ("b", "Sin aprobar"))
+
+    def draw(**kwargs: Any) -> str:
+        return str(tab_strip(tabs, value="a", on_change=rx.noop(), label="Qué ver", **kwargs))
+
+    short = draw(short=True)
+    assert "SegmentedControl" in short and "Select" not in short
+    assert '["width"] : "100%"' in short and 'size:"3"' in short and T.TAP in short
+    assert "Select" in draw(select_id="s")
+    with pytest.raises(ValueError):
+        draw()
 
 
 def test_a_fold_opens_by_default_only_when_told() -> None:

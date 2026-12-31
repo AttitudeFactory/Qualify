@@ -1698,29 +1698,40 @@ def tab_strip(
     value: str | rx.Var[str],
     on_change: Any,
     label: str,
-    select_id: str,
+    select_id: str | None = None,
+    short: bool = False,
 ) -> rx.Component:
     """Sister lists of one screen (§12.4): a segmented control named ``label`` where its
     column has room (`_TABS_FIT`), else a full-width select: the segments do not shrink, so
     on a phone or a tablet beside the open menu the last ones would be cut off.
     ``tabs`` is a static sequence of (key, label), or a Var list of items with `.key` and
-    `.label`, whose labels may change (a figure in the text). ``on_change`` goes to both."""
+    `.label`, whose labels may change (a figure in the text). ``on_change`` goes to both.
+    ``short`` is for two or three short names that fit a 320 px column: always the segmented
+    control, as wide as its column, and no select (so no ``select_id``)."""
+    if not short and select_id is None:
+        raise ValueError("tab_strip: select_id is required unless short")
 
     def each(item: Callable[..., rx.Component]) -> list[rx.Component]:
         if isinstance(tabs, rx.Var):
             return [rx.foreach(tabs, lambda tab: item(tab.label, value=tab.key))]
         return [item(text, value=key) for key, text in tabs]
 
+    def segments(**props: Any) -> rx.Component:
+        return rx.segmented_control.root(
+            *each(rx.segmented_control.item),
+            value=value,
+            on_change=on_change,
+            size="3",
+            height=T.TAP,
+            aria_label=label,
+            **props,
+        )
+
+    if short:
+        return segments(width="100%")
     return rx.box(
         rx.box(
-            rx.segmented_control.root(
-                *each(rx.segmented_control.item),
-                value=value,
-                on_change=on_change,
-                size="3",
-                height=T.TAP,
-                aria_label=label,
-            ),
+            segments(),
             style={_TABS_TIGHT: {"display": "none"}},
         ),
         # A visible label says it is the way to the other lists, not a form field.

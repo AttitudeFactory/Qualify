@@ -1714,7 +1714,7 @@ def _order_lists() -> rx.Component:
             value=_O.tab,
             on_change=_O.set_tab,
             label="Qué quieres ordenar",
-            select_id="catalog-order-tabs",
+            short=True,
         ),
         rx.cond(_O.tab == TAB_PRODUCTS_VALUE, products, categories),
         spacing="3",

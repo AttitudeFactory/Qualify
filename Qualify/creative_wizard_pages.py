@@ -8424,18 +8424,9 @@ def _connect_step_sort() -> rx.Component:
             ),
             rx.cond(
                 BrandConnectState.stage_failed,
-                rx.vstack(
-                    rx.text(BrandConnectState.stage_note, size="2", color=T.TEXT_MUTED),
-                    rx.button(
-                        rx.icon("refresh-cw", size=T.ICON_SM),
-                        "Reintentar",
-                        variant="soft",
-                        size="1",
-                        radius=_CONTROL_RADIUS,
-                        on_click=BrandConnectState.retry_phase(BrandConnectState.stage_key),
-                    ),
-                    spacing="2",
-                    align="center",
+                retry_callout(
+                    BrandConnectState.stage_note,
+                    BrandConnectState.retry_phase(BrandConnectState.stage_key),
                 ),
                 rx.cond(
                     BrandConnectState.stage_note != "",
