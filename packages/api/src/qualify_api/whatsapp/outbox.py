@@ -94,7 +94,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from itertools import count
-from typing import Any, Final, Protocol
+from typing import Any, Final, Literal, Protocol
 from uuid import UUID, uuid4
 
 from qualify_shared.db.session import tenant_session
@@ -136,6 +136,16 @@ STALE_AFTER: Final = timedelta(minutes=10)
 # m-25407367: what `release_unsent_request_key` may free: a person's reply no longer retried.
 _RELEASABLE_KIND: Final = "reply"
 _UNSENT_STATUSES: Final = ("failed", "dead")
+#: m-25453522: what became of a request key (`request_key_state`).
+KeyState = Literal["none", "unsent", "queued"]
+
+
+def _key_state(status: str | None) -> KeyState:
+    if status is None:
+        return "none"
+    return "unsent" if status in _UNSENT_STATUSES else "queued"
+
+
 DEFAULT_BATCH: Final = 50
 
 ERROR_WINDOW_CLOSED: Final = "window_closed"
@@ -301,6 +311,12 @@ class OutboxRepository(Protocol):
     def find_by_request_key(self, *, tenant_id: UUID, request_key: str) -> UUID | None:
         """The row already queued with this idempotency key, if any (m-24945888: a
         double tap returns it before anything is prepared again)."""
+        ...
+
+    def request_key_state(self, *, tenant_id: UUID, request_key: str) -> KeyState:
+        """m-25453522: `none` (no row has this key), `unsent` (its row is `failed`/`dead`:
+        the worker will not send it) or `queued` (any other status). Sending a key that has a
+        row only returns that row."""
         ...
 
     def release_unsent_request_key(self, *, tenant_id: UUID, request_key: str) -> None:
@@ -630,6 +646,15 @@ class PostgresOutboxRepository:
                 select(WhatsAppOutboxItem.id).where(WhatsAppOutboxItem.request_key == request_key)
             )
 
+    def request_key_state(self, *, tenant_id: UUID, request_key: str) -> KeyState:
+        with tenant_session(tenant_id) as session:
+            status = session.scalar(
+                select(WhatsAppOutboxItem.status).where(
+                    WhatsAppOutboxItem.request_key == request_key
+                )
+            )
+        return _key_state(status)
+
     def release_unsent_request_key(self, *, tenant_id: UUID, request_key: str) -> None:
         require_acting_member(tenant_id)
         with tenant_session(tenant_id) as session:
@@ -929,6 +954,17 @@ class MemoryOutboxRepository:
             if row.tenant_id == tenant_id and row.request_key == request_key:
                 return row.id
         return None
+
+    def request_key_state(self, *, tenant_id: UUID, request_key: str) -> KeyState:
+        status = next(
+            (
+                row.status
+                for row in self.rows.values()
+                if row.tenant_id == tenant_id and row.request_key == request_key
+            ),
+            None,
+        )
+        return _key_state(status)
 
     def release_unsent_request_key(self, *, tenant_id: UUID, request_key: str) -> None:
         require_acting_member(tenant_id)
