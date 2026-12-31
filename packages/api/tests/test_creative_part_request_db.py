@@ -6,6 +6,9 @@ No vendor is called: the real router runs a fake copy adapter, the producer is a
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -20,6 +23,7 @@ from qualify_api.creative.part_request import (
     PostgresPartsRequestStore,
     parts_preview_use,
 )
+from qualify_api.creative.parts import PartChangeRefused, PartsDiscarded
 from qualify_api.creative.service import ContentService
 
 from .test_creative_parts import FOUR_PARTS, parent_brief
@@ -222,3 +226,78 @@ def test_a_hook_failure_never_overwrites_a_good_outcome_db(
     # the hook's own attempt, still the last one: kept as «error»
     assert store.fail(tenant_id=tenant, parent_id=parent, attempt=good.attempt) is True
     assert _stored(tenant, parent)["refused"] == "error"  # type: ignore[index]
+
+
+def _status(tenant: UUID, parent: UUID) -> str:
+    return str(_scalar(tenant, "SELECT status FROM content_drafts WHERE id = :p", p=parent))
+
+
+def _ready_parent(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, ...]:
+    """A video by parts whose text came out and none of whose parts was made."""
+    tenant, brand, user = _business(monkeypatch)
+    service, parts, _ = _service()
+    parent = _parent(service, tenant, brand, user, PartsRequest(scope="all"))
+    asks = PartsRequests(service, parts=parts, analysis_of=lambda t, b: None)
+    return tenant, brand, user, service, parent, asks, parts
+
+
+def _throw_out(service: Any, tenant: UUID, parent: UUID, user: UUID) -> None:
+    service.reject(tenant_id=tenant, draft_id=parent, reason="no", user_id=user)
+
+
+def test_no_part_is_made_for_a_discarded_video_and_the_worker_ends_quietly_db(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    tenant, brand, user, service, parent, asks, parts = _ready_parent(monkeypatch)
+    _throw_out(service, tenant, parent, user)
+
+    stored = asks.after_generation(tenant_id=tenant, parent_id=parent)
+    assert stored is not None and stored.refused is None
+    assert asks.after_generation(tenant_id=tenant, parent_id=parent) is None  # no second go
+    with pytest.raises(PartChangeRefused, match="Descartaste"):
+        asks.request_parts(tenant_id=tenant, parent_id=parent, user_id=user)
+    with pytest.raises(PartsDiscarded):  # the backend's own door, under the parent's lock
+        parts.create_parts(tenant_id=tenant, parent_id=parent, user_id=user, analysis=None)
+    assert _children(tenant, parent) == [] and _previews_charged(tenant, brand) == 0
+    assert not [r for r in caplog.records if r.levelname in ("ERROR", "CRITICAL")]
+
+
+@pytest.mark.parametrize("first", ["discard", "create"])
+def test_creating_parts_against_a_discard_db(monkeypatch: pytest.MonkeyPatch, first: str) -> None:
+    from qualify_api.creative import parts as parts_module
+
+    tenant, brand, user, service, parent, asks, _ = _ready_parent(monkeypatch)
+    inside, go = Event(), Event()
+
+    def hold(real: Any) -> Any:
+        def held(*args: Any, **kwargs: Any) -> Any:
+            inside.set()
+            assert go.wait(timeout=30)
+            return real(*args, **kwargs)
+
+        return held
+
+    if first == "discard":  # between the first read and the parent's lock
+        real = service.prepare_new_generation
+        monkeypatch.setattr(service, "prepare_new_generation", hold(real))
+    else:  # holding the parent's lock
+        monkeypatch.setattr(
+            parts_module, "check_local_daily_cap", hold(parts_module.check_local_daily_cap)
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        made = pool.submit(asks.request_parts, tenant_id=tenant, parent_id=parent, user_id=user)
+        assert inside.wait(timeout=30)
+        thrown = pool.submit(_throw_out, service, tenant, parent, user)
+        if first == "discard":
+            thrown.result(timeout=60)
+        go.set()
+        if first == "discard":
+            with pytest.raises(PartsDiscarded):
+                made.result(timeout=60)
+            assert _children(tenant, parent) == [] and _previews_charged(tenant, brand) == 0
+        else:  # the parts were asked while it was still there
+            assert len(made.result(timeout=60)) == 4
+            thrown.result(timeout=60)
+            assert _previews_charged(tenant, brand) == 4
+    assert _status(tenant, parent) == "rejected"

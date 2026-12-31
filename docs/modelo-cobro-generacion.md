@@ -448,7 +448,8 @@ qué evidencia.
 - **Video que ya no se puede completar** (decidido el 2026-12-28, m-25434896): si una parte de un
   Clip con partes de IA o de un video por partes ya no puede tener su final, vuelven los segundos
   de **todo** el video, una sola vez (`final_refund_reason = video_incomplete`), y aprobarlo de
-  nuevo los cobra otra vez. Detalle: `docs/adr-41-cola-generacion-concurrencia.md` §3.5.
+  nuevo los cobra otra vez. **Descartar** un video de estos cuyo final falló devuelve lo mismo, aunque
+  todavía se pudiera reintentar; un video cuyo final no falló se descarta sin devolución. Detalle: `docs/adr-41-cola-generacion-concurrencia.md` §3.5.
 - **Las tareas fallidas no se cobran (H1, resuelta el 2026-10-24).** Las reglas oficiales de
   facturación de video lo dicen: «You are only charged for successfully generated videos. No fee
   is charged if generation fails due to reasons such as content moderation» (`model-pricing`,

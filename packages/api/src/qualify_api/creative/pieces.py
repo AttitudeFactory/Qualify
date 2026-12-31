@@ -101,8 +101,9 @@ def final_failed_piece(alias: str) -> str:
     piece and of its parts. Three cases: one of the piece's videos has a `failed` final; a
     Clip with AI children failed to be put together with them; or it still waits and one of
     those children (an approved, not removed, «parte con IA» or character scene) has a
-    `failed` final — never a part its Clip no longer plays (`unplayed_parts_sql`). A
-    final half-made or never ordered does not count."""
+    `failed` final — never a part its Clip no longer plays (`unplayed_parts_sql`); or
+    (m-25434896) the same of a video by parts still waiting for its join. A final
+    half-made or never ordered does not count."""
     d = alias
     unplayed = unplayed_parts_sql(f"uc.status = 'approved' AND {PARTS_WITH_A_FAILED_FINAL}")
     # Nothing inside the subqueries names the outer row, so each runs once per query and
@@ -113,8 +114,11 @@ def final_failed_piece(alias: str) -> str:
             WHERE (fv.version_id IS NULL OR fv.version_id = v.active_version_id)
               AND (fv.params->'draft'->>'status' = 'failed'
                 OR fv.params->'draft'->>'finish' = 'clip_final'
-                AND (fv.params->'draft'->>'status' = 'clip_final_failed'
-                  OR fv.params->'draft'->>'status' = 'clip_final_pending'
+                  AND fv.params->'draft'->>'status' = 'clip_final_failed'
+                OR (fv.params->'draft'->>'finish' = 'clip_final'
+                    AND fv.params->'draft'->>'status' = 'clip_final_pending'
+                  OR fv.params->'draft'->>'finish' = 'join'
+                    AND fv.params->'draft'->>'status' = 'join_final_pending')
                   AND v.id IN (SELECT fc.parent_draft_id FROM content_drafts fc
                       JOIN content_briefs fb ON fb.id = fc.brief_id
                       JOIN image_assets fp ON fp.draft_id = fc.id
@@ -123,7 +127,7 @@ def final_failed_piece(alias: str) -> str:
                         AND (fb.kind = 'character_scene'
                           OR fb.kind = 'clip' AND fb.media->>'part' IS NOT NULL)
                         AND (fp.version_id IS NULL OR fp.version_id = fc.active_version_id)
-                        AND fp.params->'draft'->>'status' = 'failed'))))"""
+                        AND fp.params->'draft'->>'status' = 'failed')))"""
 
 
 #: m-24820142: a Seedance 2.5 video still at its 480p draft (`draft_mode.draft_pending`)

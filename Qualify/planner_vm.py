@@ -1519,6 +1519,8 @@ class PostOptionVM:
     final_lost: bool = False
     #: m-25406906: approved, its final failed and nothing holds it: «Descartar».
     can_discard_failed: bool = False
+    #: its discard also gives seconds back (a video made of parts)
+    discard_gives_back: bool = False
     # …and what «Crearla otra vez» uses, before it is pressed («Usa 1 de tus vistas
     # previas. Te quedan {p}.»); when the vista previa expires (Unix seconds, 0 = none),
     # for the «vencen pronto» order.
@@ -2170,6 +2172,7 @@ def build_post_option(
     occasion_label: str = "",
     images_seen: str = "",
     can_discard_failed: bool = False,
+    discard_gives_back: bool = False,
 ) -> PostOptionVM:
     ready = readiness(approval, is_publishable=is_publishable, reason=unpublishable_reason)
     r_label, r_tone = retention_badge(retention_state, purge_days_left)
@@ -2225,6 +2228,7 @@ def build_post_option(
         ),
         can_review=lifecycle_status == "generated",
         can_discard_failed=can_discard_failed,
+        discard_gives_back=discard_gives_back,
         campaign_name=campaign_name,
         campaign_color=campaign_color,
         campaign_id=campaign_id,

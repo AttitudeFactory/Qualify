@@ -37,6 +37,7 @@ from qualify_api.creative.part_final import (
     StaleJoinedPreview,
 )
 from qualify_api.creative.parts import (
+    DISCARDED_PARENT_TEXT,
     PART_FINAL_IN_FLIGHT_TEXT,
     PART_PUBLISHING_TEXT,
     PART_SCHEDULED_TEXT,
@@ -68,6 +69,7 @@ from .acting import acting_session
 from .auth_state import AuthState
 from .creative_vm import not_enough_creations_text, previews_short_text, videos_short_text
 from .final_video_vm import APPROVED as JOIN_APPROVED
+from .final_video_vm import DISCARDED as JOIN_DISCARDED
 from .final_video_vm import JOINING, READY, REJOINING, FinalVideoCardVM
 from .final_video_vm import PURGED as JOIN_PURGED
 from .fresh_mark import fresh_mark, mark_field
@@ -201,7 +203,13 @@ DONE_TEXT = {
 }
 #: `PartChangeRefused` carries one of these, written for the owner (`parts.py`)
 _PART_CHANGE_TEXTS = frozenset(
-    {PURGED_PARENT_TEXT, PART_PUBLISHING_TEXT, PART_SCHEDULED_TEXT, PART_FINAL_IN_FLIGHT_TEXT}
+    {
+        PURGED_PARENT_TEXT,
+        DISCARDED_PARENT_TEXT,
+        PART_PUBLISHING_TEXT,
+        PART_SCHEDULED_TEXT,
+        PART_FINAL_IN_FLIGHT_TEXT,
+    }
 )
 
 
@@ -440,7 +448,7 @@ class FinalVideoState(rx.State):
         """The whole video is approved (or its files are gone): its parts are only to
         watch. A part kept 7 days still reads «Venció» in the backend (`derive_state`)
         — never a decision to ask for here (m-25016656)."""
-        return self.join_state in (JOIN_APPROVED, JOIN_PURGED)
+        return self.join_state in (JOIN_APPROVED, JOIN_PURGED, JOIN_DISCARDED)
 
     @rx.var
     def wants_refresh(self) -> bool:
