@@ -7396,12 +7396,19 @@ class ContentService:
         from qualify_api.creative.clip_final import child_final_state  # noqa: PLC0415
 
         for child in children:
-            if child.record.status != APPROVED:
+            if child.record.status not in (APPROVED, GENERATED):
                 continue
             states = {
                 child_final_state(asset.params)
                 for asset in self._screen_videos(tenant_id, child.id)
             }
+            if child.record.status == GENERATED:
+                # m-25460059: a part whose making again was cancelled or did not come out
+                # shows its previous video, `generated`: a final in doubt is never asked
+                # again (it could be paid twice). Only the doubt
+                if "uncertain" in states:
+                    return True
+                continue
             if states & {"uncertain", "cancelled", "expired"}:
                 return True
             # m-25434896: a final to be charged again that may already have been sent
