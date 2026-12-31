@@ -22,6 +22,9 @@ with `meegle-ticket`.
 4. **Prioridad** (P0-P3 per the format doc) **y tamaño** (S/M/L), **dependencias**, and the
    **owner area** (backend / creative / ui / platform / datasci).
 5. **Fuera de alcance** — explicit.
+6. **New screen or flow:** the drawing (use case + phone wireframe) per
+   `docs/formato-tickets-meegle.md`, «Dibujo de pantalla», approved by whoever asked before anyone
+   codes it; each drawn hard case is an acceptance criterion.
 
 A multi-PR initiative is a Feature `Épica — <tema>` with Issues linked through the Feature field;
 past a handful of stories, also write `docs/backlog-<tema>.md` or `docs/epica-<tema>.md`

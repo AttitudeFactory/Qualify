@@ -17,6 +17,7 @@ Even a scoped `calendar-tick --tenant <uuid>` READS Graph since m-25019220 (it f
 - `just up`: only Postgres and Redis, for tests and CLIs. It also applies compose changes to the containers.
 - `just app`: the local app to click through. Safe mode (below), one per machine, Ctrl+C or closing the terminal leaves no app process; containers stay up (`just down` stops them). Log in with the user you already created in that folder, or create one at `/registro`. The backend listens on 127.0.0.1 only. A second one is refused: `just app --otra` opens it on free ports, never from the same folder.
 - `just app-render`: the same plus the render service, only when the change renders images or video.
+- `just shot /ruta`: with `just app` running, saves a 360×780 capture of that screen (signed in as a test business) under `.local/shots/` and prints its path, to open with Read. `--full-page`, `--out`, `--base-url` (localhost only).
 
 In the main checkout `just app` never migrates or seeds (`qualify` is not only the app's): if it says the database is not ready, run `just migrate`. From a worktree it uses this folder's `.venv` or else the main checkout's, the main checkout's compose project, and the worktree's own database (below), which it creates or upgrades before opening. Run `just down` in the main checkout.
 

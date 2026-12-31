@@ -37,6 +37,10 @@ con `just merge <pr>`**, que se niega si falta algún check requerido o alguno f
 administrador puede forzarlo a propósito con `just merge <pr> --admin`, que deja constancia
 en el comentario del PR. Los agentes de Claude Code mergean por la misma receta.
 
+También se niega si un PR que cambia una pantalla (`Qualify/`, `assets/`) no trae la sección
+«## Pantalla» en su descripción (`dev/screen_pr.py`, m-25456134; formato en la skill `qualify-pr`);
+con `--admin` avisa, sigue y lo anota en el comentario del PR.
+
 Antes del merge, `just merge` corre además `just migration-guard <pr>` (m-24971869), que
 `--admin` **no** salta: si el PR agrega una migración cuyo número ya existe en `main`, o cuya
 primera `down_revision` no es la cabeza de `main` (main avanzó desde que corrió el CI), o si
