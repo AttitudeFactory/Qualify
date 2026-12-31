@@ -12,7 +12,7 @@ one forbids; this one freezes what the app already has, per file, in `design_deb
 * **link** — `rx.link(...)` / `rx.el.a(...)` with a button as a direct positional child.
 * **indirect** — a size property that **size** does not count and that still ends in a
   hand-written measure: through a name (module or local assignment, parameter default, argument
-  given to a function of the same file, import from another page module), a style dict held in a
+  given to a function of a page, import from another page module), a style dict held in a
   variable or joined with `|`, a `**` spread, a subscript, `.get` or class attribute, what a
   function returns, arithmetic on numbers, or a unit written next to an interpolated or
   concatenated value (`f"{n}px"`, whatever `n` is). Each place where a measure is written counts
@@ -23,7 +23,7 @@ A count must equal its cap, and a cap may not rise compared with `main`.
 
 Not detected: copies of a shared piece, a link built by another function or with the button
 nested deeper, sizes in `assets/*.css`, percentages; and measures that arrive through lambdas,
-methods, arguments to another file's function, loops, dicts filled later, class instances or
+methods, loops, dicts filled later, class instances or
 other calls (`%`, `.format`, `join`).
 
 `just architecture-guard` also runs this file on a PR combined with today's `main`, from an
@@ -188,15 +188,14 @@ class _Pages:
             scope = _Scope(f"{name}.py", None)
             self.modules[name] = tree, scope
             self._index(tree, scope)
-            self._bind_arguments(tree)
         return self.modules[name]
 
     def _bind_arguments(self, tree: ast.Module) -> None:
-        """What each call gives to a function of the same file, added to its parameters."""
+        """What each call gives to a page's function, added to its parameters."""
         for node in ast.walk(tree):
-            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name | ast.Attribute)):
                 continue
-            for held in self._held(node.func):
+            for held, _ in self._expand(node.func):
                 if not isinstance(held, ast.FunctionDef):
                     continue
                 args, body = held.args, self.bodies[id(held)]
@@ -368,7 +367,6 @@ class _Pages:
                     ]
                     if _is_measure(held) or any(_UNIT_FIRST.match(text) for _, text in pairs):
                         sites.add(self._site(held))
-                        continue
                     for part, text in pairs:
                         if not text.startswith("%"):
                             sites |= self.measures(part.value, path, strings_only=True)
@@ -492,6 +490,10 @@ class _Pages:
     def offences(self) -> dict[str, Offences]:
         """Each page's offences, in `_RULES` order."""
         pages = sorted(set(self.sources) - self.outside)
+        # Every call is bound before any value is followed: it may be in another file.
+        trees = [self.module(name)[0] for name in pages]
+        for tree in trees:
+            self._bind_arguments(tree)
         found = {name: self._scan(name) for name in pages}
         # A written measure is charged once: not again if `size` has it, in whatever file.
         charged = {
@@ -893,6 +895,24 @@ def test_a_measure_outside_the_pages_goes_to_the_first_page_that_uses_it() -> No
     use = "from .guide import _W\nrx.box(width=_W)"
     found = _indirect(frozenset({"guide"}), c=use, b=use, guide='_W = "1px"')
     assert found == {"b.py": ["guide.py:1"]}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'from .other import card\ncard(size="9rem")',
+        'from .other import card as c\nc("9rem")',
+        'from . import other\nother.card(size="9rem")',
+    ],
+)
+def test_indirect_follows_arguments_to_another_file(source: str) -> None:
+    other = "def card(size):\n    return rx.box(width=size)\n"
+    assert _indirect(page=source, other=other) == {"page.py": ["page.py:2"]}
+
+
+def test_indirect_reads_a_measure_interpolated_next_to_a_written_one() -> None:
+    source = '_W = "1px"\n_C = f"calc({_W} - 2rem)"\nrx.box(width=_C)'
+    assert _offences(source)[3] == ["page.py:1", "page.py:2"]
 
 
 def test_indirect_stops_at_a_cycle_of_imports() -> None:
