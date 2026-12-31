@@ -63,6 +63,7 @@ from qualify_creative.schemas import (
     MediaInputs,
     PartMode,
     PartRecipe,
+    SourceSegment,
     VideoPartPlan,
     VideoRecipe,
     VideoTextLayer,
@@ -80,6 +81,7 @@ from qualify_api.creative.video_pipeline.ai_parts import (
     ai_part_problems,
     not_for_video_problems,
     reference_problems,
+    reference_timeline,
     references_switched_off,
     switched_off_problems,
 )
@@ -266,6 +268,7 @@ def validate_recipe(
     other_ai_children: int = 0,
     media: MediaInputs | None = None,
     reference_model: str | None = None,
+    reference_segments: Sequence[SourceSegment] | None = None,
 ) -> tuple[RecipeProblem, ...]:
     """Every problem of a recipe, in part order — `()` when it may be made. Pure: no
     network, no database; the library is the process's cached one unless given.
@@ -281,6 +284,8 @@ def validate_recipe(
     (`ai_parts.reference_problems`, caps of `reference_model`, the active video model by
     default); only a normal `local` Clip may carry them (`ai_part_outside_clip` on
     `clip_references`). None: the tracks are not checked (every caller before them).
+    m-25435740: `reference_segments` — the blocks they are measured on, when the Clip waits
+    for avatar blocks (`ai_parts.reference_timeline`); None: the part's own.
 
     `video_by_parts`: the parts of a video by parts (a transition is allowed between
     them, never on the first) — False for a normal Clip, whose transitions go between its
@@ -354,7 +359,9 @@ def validate_recipe(
             found.extend(
                 reference_problems(
                     media,
-                    segments=parts[0].segments,
+                    segments=(
+                        parts[0].segments if reference_segments is None else reference_segments
+                    ),
                     model=reference_model,
                     tenant_id=tenant_id,
                 )
@@ -472,6 +479,8 @@ def validate_brief_recipe(
         ai_parts=brief.media.ai_parts,
         other_ai_children=ai_children_of(brief.media),
         media=brief.media,
+        # m-25435740: the tracks' seconds count the avatar blocks still to make
+        reference_segments=reference_timeline(brief),
     )
     if brief.kind is ContentKind.SHOT_VIDEO:
         media = brief.media
