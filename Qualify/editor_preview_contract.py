@@ -246,7 +246,9 @@ class VideoTextLayer:
     `brand_fill` (`#RRGGBB`, None = the default; written only when there is one).
     `text_color`: the letters' colour the owner picked for `shadow` (`#RRGGBB`, None =
     white; written only when there is one). `text_size`: the letters' size
-    (`VIDEO_TEXT_SIZES`; written only when not `medium`)."""
+    (`VIDEO_TEXT_SIZES`; written only when not `medium`). `position`: where the owner moved
+    it, the centre of its letters as `(x, y)` fractions of the canvas (None = at its
+    `place`; written only when there is one, as `{"x", "y"}`)."""
 
     text: str
     place: str = "bottom"
@@ -265,6 +267,7 @@ class VideoTextLayer:
     box_color: str | None = None
     text_color: str | None = None
     text_size: str = VIDEO_TEXT_SIZE_DEFAULT
+    position: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -904,7 +907,9 @@ def recipe_problems(recipe: PartRecipe) -> list[str]:
     texts_at: dict[str, list[tuple[float, float]]] = {}
     for layer in recipe.text_layers:
         end = math.inf if layer.end_s is None else float(layer.end_s)
-        texts_at.setdefault(layer.place, []).append((float(layer.start_s), end))
+        # a moved text is out of `texts_overlap`, as on the server
+        if layer.position is None:
+            texts_at.setdefault(layer.place, []).append((float(layer.start_s), end))
         if not layer.text.strip():
             problems.append("text_empty")
         if len(layer.text) > VIDEO_TEXT_MAX:
@@ -990,6 +995,8 @@ def _layer_dict(layer: VideoTextLayer) -> dict[str, object]:
     # ED-13 round 4: the size, only when not «Mediana»
     if layer.text_size != VIDEO_TEXT_SIZE_DEFAULT:
         data["text_size"] = layer.text_size
+    if layer.position is not None:
+        data["position"] = {"x": layer.position[0], "y": layer.position[1]}
     return data
 
 
@@ -1144,7 +1151,22 @@ def _layer_of(raw: object) -> VideoTextLayer:
         text_color=str(raw["text_color"]) if raw.get("text_color") is not None else None,
         # ED-13 round 4: a text stored before the size was chosen is «Mediana»
         text_size=str(raw.get("text_size") or VIDEO_TEXT_SIZE_DEFAULT),
+        position=_position_of(raw.get("position")),
     )
+
+
+def _position_of(raw: object) -> tuple[float, float] | None:
+    """`{"x", "y"}` back, rounded as the server does; None for nothing or a shape or value
+    that is not a position."""
+    if not isinstance(raw, Mapping):
+        return None
+    try:
+        x, y = _num(raw.get("x")), _num(raw.get("y"))
+    except ValueError:
+        return None
+    if not (0 <= x <= 1 and 0 <= y <= 1):  # NaN fails too
+        return None
+    return round(x, 4), round(y, 4)
 
 
 # -- words the screen shows (numbers only; the sentences are `clip_editor_vm`'s) ------------

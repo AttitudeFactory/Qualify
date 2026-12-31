@@ -311,9 +311,13 @@ def _touch(first_end: float | None, second_start: float | None, c: float) -> boo
 
 
 def _same_text(a: VideoTextLayer, b: VideoTextLayer) -> bool:
-    """The same text over the video, whatever its times: words, place and design."""
+    """The same text over the video, whatever its times: words, place, design and where it
+    is drawn when moved (a «Franja» ignores x)."""
     keep = {"text", "place", "layout_id", "layout_version"}
-    return a.model_dump(include=keep) == b.model_dump(include=keep)
+    return (
+        a.model_dump(include=keep) == b.model_dump(include=keep)
+        and a.effective_position == b.effective_position
+    )
 
 
 def merged_recipe(

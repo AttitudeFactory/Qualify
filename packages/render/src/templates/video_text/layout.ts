@@ -33,6 +33,11 @@
 // round 3); none = `shadow_ink`. v2 also reports every
 // character's box (`letter_boxes`): the order and places «Letra por letra» reveals them in, in Python.
 //
+// A text the owner moved (`position`, v2 only) is laid out exactly as at its `place` (same size,
+// lines and cover) and then the whole block is moved: its centre to the point asked for, held so
+// the box of letters stays inside the safe zone (`band` only goes up and down). The scrim would
+// no longer be under it, so «Sombra» becomes a blurred spot behind the letters (`shades`).
+//
 // No React, no runtime imports (only `import type`): the composition passes `resolveLayer` in,
 // the Node tests (`server/video-text.test.mjs`) load this file with Node's type stripping.
 import type {Catalog, Ink, Input, Measure, Palette, Resolved, TextBlock} from '../layer_still/engine';
@@ -76,6 +81,16 @@ export const INK_DARK = '#111111';
  */
 export const SIZE_SCALE: Readonly<Record<string, number>> = {small: 0.75, medium: 1, large: 1.25};
 export const TEXT_SIZES: readonly string[] = Object.keys(SIZE_SCALE);
+/**
+ * «Sombra» behind a moved text: the letters' box grown by `SHADE_SPREAD`, blurred by
+ * `SHADE_BLUR` (CSS `blur`, a Gaussian's sigma). Two sigmas of margin keep ≥ 60 % black at
+ * the letters' corners. COPIES of `schemas.VIDEO_TEXT_SHADE_*` (pinned by the parity test),
+ * out of the manifest so `config_digest` stays.
+ */
+export const SHADE_SPREAD = 72;
+export const SHADE_BLUR = 36;
+export type Shade = {rect: Box; blur: number; alpha: number};
+export type Position = {x: number; y: number};
 
 /** A filled background behind the text (`band`, `brand_fill`). */
 export type Container = {rect: Box; color: string; radius: number};
@@ -115,6 +130,8 @@ export type VideoTextReport = {
   letter_boxes?: LetterBox[];
   /** v2: the filled background's box (`band`, `brand_fill`), px; null otherwise */
   backdrop_box?: Box | null;
+  /** a moved text: the position asked for (`text_box` says where it was drawn) */
+  position?: Position;
 };
 
 export type VideoTextResolved = {
@@ -124,6 +141,8 @@ export type VideoTextResolved = {
   texts: TextBlock[];
   /** v2: `band`/`brand_fill`'s filled box (none on v1) */
   containers?: Container[];
+  /** «Sombra» on a moved text */
+  shades?: Shade[];
   report: VideoTextReport;
 };
 
@@ -149,6 +168,9 @@ export type VideoTextInput = {
   textColor?: string | null;
   /** v2: the letters' size (`SIZE_SCALE`); none = `medium` */
   textSize?: string | null;
+  /** v2: where the owner moved the text, the block's centre as fractions of the canvas
+   * (both or neither; `videoTextProblems` checks them); none = at its `place` */
+  position?: {x?: number; y?: number} | null;
 };
 
 /** tryScrim's soft part before the gradient reaches 60 %: 10 % of the height (engine.ts). */
@@ -182,6 +204,7 @@ export const videoTextProblems = (
     boxColor?: unknown;
     textColor?: unknown;
     textSize?: unknown;
+    position?: {x?: unknown; y?: unknown} | null;
   },
 ): string[] => {
   const problems: string[] = [];
@@ -207,6 +230,16 @@ export const videoTextProblems = (
     if (config.box_ink === undefined) problems.push('texts.text_size: this version draws one size');
     else if (typeof p.textSize !== 'string' || !TEXT_SIZES.includes(p.textSize)) problems.push(`texts.text_size: must be one of ${TEXT_SIZES.join(', ')}`);
   }
+  if (p.position !== undefined && p.position !== null) {
+    if (config.box_ink === undefined) problems.push('texts.position_x: this version moves no text');
+    else {
+      for (const axis of ['x', 'y'] as const) {
+        const v = p.position[axis];
+        if (v === undefined) problems.push(`texts.position_${axis}: required with the other one`);
+        else if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) problems.push(`texts.position_${axis}: must be a number from 0 to 1`);
+      }
+    }
+  }
   return problems;
 };
 
@@ -223,6 +256,16 @@ const insideSafe = (b: Box, safe: [number, number, number, number]): boolean =>
   b.x >= safe[0] - 0.5 && b.y >= safe[1] - 0.5 && b.x + b.w <= safe[2] + 0.5 && b.y + b.h <= safe[3] + 0.5;
 
 const round2 = (v: number): number => Math.round(v * 100) / 100;
+
+const clamp = (v: number, low: number, high: number): number => Math.min(Math.max(v, low), high);
+
+/** The block moved so its centre is at `to` (px), its box of letters held inside `safe`. */
+const moved = (texts: TextBlock[], to: Position, safe: [number, number, number, number]): TextBlock[] => {
+  const box = blockBox(texts);
+  const dx = clamp(to.x - box.w / 2, safe[0], safe[2] - box.w) - box.x;
+  const dy = clamp(to.y - box.h / 2, safe[1], safe[3] - box.h) - box.y;
+  return texts.map((t) => ({...t, lines: t.lines.map((l) => ({...l, x: round2(l.x + dx), y: round2(l.y + dy)}))}));
+};
 
 type Background = {containers: Container[]; ink: string; contrast: Record<string, number>};
 
@@ -382,6 +425,7 @@ const resolveInRange = (input: VideoTextInput, titleRange: [number, number] | nu
     boxColor: input.boxColor,
     textColor: input.textColor,
     textSize: input.textSize,
+    position: input.position,
   });
   if (problems.length > 0) throw new Error(`invalid_parameters: ${problems.join('; ')}`);
   const place = input.place as Place;
@@ -481,12 +525,30 @@ const resolveInRange = (input: VideoTextInput, titleRange: [number, number] | nu
       lastDetail = `text at y ${Math.round(box.y)}–${Math.round(box.y + box.h)}, safe zone y ${fmt.safe[1]}–${fmt.safe[3]}`;
       continue;
     }
+    // a moved text: the whole block, after it was laid out and checked at its place
+    const position = (input.position ?? null) as Position | null;
+    if (position) {
+      const x = input.layoutId === 'band' ? 0.5 : position.x;
+      texts = moved(texts, {x: x * fmt.width, y: position.y * fmt.height}, fmt.safe);
+      box = blockBox(texts);
+    }
     // v2's config carries the backgrounds; v1's report and resolved shape stay as they were
     const v2 = config.box !== undefined;
     const backdrop = v2 ? backgroundOf(input, box, fmt.width) : null;
     if (backdrop) {
       scrims = [];
       texts = inked(texts, backdrop.ink);
+    }
+    let shades: Shade[] | null = null;
+    if (position && input.layoutId === 'scrim') {
+      scrims = [];
+      const rect = {
+        x: round2(box.x - SHADE_SPREAD),
+        y: round2(box.y - SHADE_SPREAD),
+        w: round2(box.w + 2 * SHADE_SPREAD),
+        h: round2(box.h + 2 * SHADE_SPREAD),
+      };
+      shades = [{rect, blur: SHADE_BLUR, alpha: r.scrim.maxAlpha}];
     }
     const title = texts.find((t) => t.slot === 'title');
     const extra: Pick<VideoTextResolved, 'containers'> = v2 ? {containers: backdrop?.containers ?? []} : {};
@@ -499,8 +561,10 @@ const resolveInRange = (input: VideoTextInput, titleRange: [number, number] | nu
       scrims,
       texts,
       ...extra,
+      ...(shades ? {shades} : {}),
       report: {
         ...reportExtra,
+        ...(position ? {position: {x: position.x, y: position.y}} : {}),
         template: 'video_text',
         layout_requested: input.layoutId,
         layout_rendered: v2 ? input.layoutId : 'scrim',

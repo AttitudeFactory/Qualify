@@ -536,7 +536,8 @@ def subtitle_overlap_problems(brief: ContentBrief) -> tuple[RecipeProblem, ...]:
     subtitles are laid at y≈1360-1459 of 1920 and a `bottom` text at y≈1410-1536, so
     they would cover each other. One `text_bottom_with_subtitles` problem
     (`field="text_layers"`, `part=None`: the Clip), whatever the Clip's mode (`local`
-    or made by Seedance). Pure.
+    or made by Seedance). Pure. A moved text (`position`) does not count: the screen warns
+    about it and the owner decides.
 
     Only a normal Clip gets subtitles: a part of a video by parts is born with
     `clip_subtitles` False (`parts`), the producer lays them only when `media.part` is
@@ -546,7 +547,7 @@ def subtitle_overlap_problems(brief: ContentBrief) -> tuple[RecipeProblem, ...]:
     media = brief.media
     if brief.kind is not ContentKind.CLIP or media.part is not None or not media.clip_subtitles:
         return ()
-    if not any(layer.place == "bottom" for layer in media.text_layers):
+    if not any(layer.place == "bottom" and layer.position is None for layer in media.text_layers):
         return ()
     return (RecipeProblem(code="text_bottom_with_subtitles", part=None, field="text_layers"),)
 

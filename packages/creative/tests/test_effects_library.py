@@ -520,7 +520,8 @@ def test_a_video_text_box_colour_is_a_capital_hex_kept_only_when_picked() -> Non
     picked = VideoTextLayer(text="Hoy", layout_id="band", layout_version=3, box_color="#FFE600")
     assert picked.model_dump(mode="json")["box_color"] == "#FFE600"
     assert VideoTextLayer.model_validate_json(picked.model_dump_json()) == picked
-    assert list(VideoTextLayer.model_fields)[-3:] == ["box_color", "text_color", "text_size"]
+    fields = list(VideoTextLayer.model_fields)
+    assert fields[-4:] == ["box_color", "text_color", "text_size", "position"]
     assert picked.effective_box_color == "#FFE600"
     fill = VideoTextLayer(text="Hoy", layout_id="brand_fill", layout_version=3, box_color="#111111")
     assert fill.effective_box_color == "#111111"
