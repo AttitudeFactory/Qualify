@@ -239,6 +239,10 @@ ADD_CAP_TEXT: Final = "Ya usaste los {cap} cambios de hoy. Mañana podrás agreg
 ADD_FULL_TRIM_TEXT: Final = (
     "Tu video ya dura 60 s, el máximo. Acorta una parte en «Recortar partes» para agregar otra."
 )
+#: The same where «Editar video» took the place of «Recortar partes» (m-25389196).
+ADD_FULL_EDIT_TEXT: Final = (
+    "Tu video ya dura 60 s, el máximo. Acorta una parte en «Editar video» para agregar otra."
+)
 ADD_FULL_TEXT: Final = "Tu video ya dura 60 s, el máximo. Crea un video nuevo para agregar más."
 
 

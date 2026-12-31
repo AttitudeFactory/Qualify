@@ -182,13 +182,26 @@ class Anchor:
 @dataclass(frozen=True)
 class MadeText:
     """One text; `block_id` is the block it belongs to ("" = the whole video). `value` is
-    what goes out now, `base` what the owner (or the stored recipe) gave it on `anchor`."""
+    what goes out now, `base` what the owner (or the stored recipe) gave it on `anchor`.
+    `typed` is the field as he is typing it (None = nobody typed in it): with nothing
+    written the text is not in the video (`blank`), and it is back, where it was, with its
+    first letter."""
 
     id: str
     value: VideoTextLayer
     block_id: str
     base: VideoTextLayer
     anchor: Anchor
+    typed: str | None = None
+
+    @property
+    def words(self) -> str:
+        """What the field shows."""
+        return self.value.text if self.typed is None else self.typed
+
+    @property
+    def blank(self) -> bool:
+        return not self.words.strip()
 
 
 @dataclass(frozen=True)
@@ -375,7 +388,7 @@ def _cut_clashes(
     out = []
     for item in texts:
         was = item.anchor.span
-        if was is not None:
+        if was is not None and not item.blank:
             now = spans[item.block_id]
             resized = abs((now[1] - now[0]) - (was[1] - was[0])) > _EPS
             value = item.value
@@ -383,7 +396,8 @@ def _cut_clashes(
             later = [
                 other.value.start_s
                 for other in texts
-                if other.value.place == value.place
+                if not other.blank
+                and other.value.place == value.place
                 and value.start_s + _EPS < other.value.start_s < end - _EPS
                 and not _given_over(item.base, other.base)
                 and (resized or _pulled_back(other, spans))
@@ -455,7 +469,7 @@ def save_args(clip: MadeClip) -> dict[str, tuple[Any, ...]]:
     """`segments`, `text_layers` and `effects` for `ClipAiPartActions.rearrange`."""
     return {
         "segments": _segments_of(clip.blocks),
-        "text_layers": tuple(t.value for t in clip.texts),
+        "text_layers": tuple(t.value for t in clip.texts if not t.blank),
         "effects": tuple(e.value for e in clip.effects),
     }
 
@@ -512,8 +526,9 @@ def _overlaps(clip: MadeClip) -> set[tuple[str, str]]:
         return (value.start_s or 0.0, total if value.end_s is None else value.end_s)
 
     found = set()
-    for at, one in enumerate(clip.texts):
-        for other in clip.texts[at + 1 :]:
+    shown = [text for text in clip.texts if not text.blank]
+    for at, one in enumerate(shown):
+        for other in shown[at + 1 :]:
             a, b = span(one.value), span(other.value)
             if one.value.place == other.value.place and a[0] < b[1] - _EPS and b[0] < a[1] - _EPS:
                 found.add((one.id, other.id))
@@ -687,9 +702,11 @@ def _edited(clip: MadeClip, item: Any, value: Any) -> Any:
     return replace(item, block_id=owner, base=value, anchor=_anchor(clip, owner))
 
 
-def add_text(clip: MadeClip, value: VideoTextLayer) -> Edit:
-    """One more text, on the block where it starts."""
+def add_text(clip: MadeClip, value: VideoTextLayer, *, blank: bool = False) -> Edit:
+    """One more text, on the block where it starts. `blank`: nothing written yet."""
     item = _added(clip, MadeText, "text", value)
+    if blank:
+        item = replace(item, typed="")
     fresh = replace(clip, texts=(*clip.texts, item), next_id=clip.next_id + 1)
     return _done(clip, _settle(fresh))
 
@@ -700,6 +717,38 @@ def change_text(clip: MadeClip, text_id: str, value: VideoTextLayer) -> Edit:
         return Edit(clip, "unknown_text")
     texts = tuple(_edited(clip, t, value) if t.id == text_id else t for t in clip.texts)
     return _done(clip, _settle(replace(clip, texts=texts)), asked=text_id)
+
+
+def _credited(clip: MadeClip, text_id: str, value: VideoTextLayer) -> VideoTextLayer:
+    """A stored text says it came from «Mejorar con IA» only while it says the same words."""
+    stored = {f"text-{n}": t for n, t in enumerate(clip.brief.media.text_layers, start=1)}
+    was = stored.get(text_id)
+    if was is None or not was.suggested:
+        return value
+    marks = ("suggested", "prompt_version", "model_id")
+    if value.text == was.text:
+        return value.model_copy(update={name: getattr(was, name) for name in marks})
+    return value.model_copy(update={"suggested": False, "prompt_version": None, "model_id": None})
+
+
+def type_text(clip: MadeClip, text_id: str, words: str, value: VideoTextLayer) -> Edit:
+    """What he is typing in the text's field, with the look it takes (`value`). Its words go
+    out without the spaces around them; with none it leaves the video until he writes again."""
+    if not any(t.id == text_id for t in clip.texts):
+        return Edit(clip, "unknown_text")
+    said = words.strip()
+    if said:
+        value = _credited(clip, text_id, value.model_copy(update={"text": said}))
+    texts = tuple(
+        replace(_edited(clip, t, value), typed=words) if t.id == text_id else t for t in clip.texts
+    )
+    return _done(clip, _settle(replace(clip, texts=texts)), asked=text_id)
+
+
+def drop_blank(clip: MadeClip) -> MadeClip:
+    """Without the texts that say nothing: one left empty is not kept."""
+    texts = tuple(t for t in clip.texts if not t.blank)
+    return clip if len(texts) == len(clip.texts) else _settle(replace(clip, texts=texts))
 
 
 def remove_text(clip: MadeClip, text_id: str) -> Edit:
