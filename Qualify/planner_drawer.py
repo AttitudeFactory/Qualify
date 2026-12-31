@@ -2566,6 +2566,7 @@ def event_panel() -> rx.Component:
             display="flex",
             flex_direction="column",
             align_items="start",
+            gap="0.5rem",
         ),
         icon="calendar-check",
         description=rx.cond(
