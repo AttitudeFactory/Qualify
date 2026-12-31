@@ -181,10 +181,13 @@ def test_the_e2e_harness_is_imported_without_temp_folders(
         monkeypatch.delenv(name)
     made: list[str] = []
     monkeypatch.setattr(tempfile, "mkdtemp", lambda *args, **kwargs: made.append("folder") or "x")
+    store = os.environ.get("QUALIFY_OBJECT_STORE_DIR")
 
     write = shot.brand_kit_writer()
 
     assert made == []
+    # m-25460583: importing it must not move the rest of this process to the fake bucket
+    assert os.environ.get("QUALIFY_OBJECT_STORE_DIR") == store
     assert write.__name__ == "_finish_brand_kit"
     assert list(inspect.signature(write).parameters) == ["email"]
 

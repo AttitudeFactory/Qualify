@@ -13,7 +13,8 @@ development `qualify` (see `testing/testdb.py` for why and how).
   (`qualify_gw0_test`, ...) and its own Redis db; `--reset-test-db` runs once, before them.
 - After collection: what collection built is frozen out of the garbage collector.
 - Every test: no export to a real Langfuse (`_no_langfuse_export`).
-- Every test not marked `integration`: no R2 keys (`_no_real_bucket`).
+- Every test not marked `integration`: the R2 keys are blanked, and botocore in the pytest
+  process refuses a request to `*.r2.cloudflarestorage.com` (`_no_real_bucket`).
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ import os
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import pytest
@@ -143,9 +146,16 @@ def _no_langfuse_export(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _no_real_bucket(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """No test but an `integration` one sees R2 keys (m-25460583): a shell or a `load_dotenv`
-    may carry production's, whose bucket refuses deletes for 90 days. Blank, not deleted,
-    so `load_dotenv(override=False)` cannot put them back."""
+    """Keeps a test not marked `integration` off the real bucket (m-25460583): a shell or a
+    `load_dotenv` may carry production's keys, and that bucket refuses deletes for 90 days.
+
+    - The keys are blanked before the test. Blank, not deleted, so
+      `load_dotenv(override=False)` cannot put them back.
+    - `load_dotenv(override=True)` can (Reflex's rxconfig does it, on the first import of the
+      app), so botocore also refuses to send to `*.r2.cloudflarestorage.com`.
+
+    Both last one test, in the pytest process. Not covered: a child process a test starts, and
+    what runs before this fixture (collection, module or session fixtures)."""
     if request.node.get_closest_marker("integration"):
         return
     for name in (
@@ -155,6 +165,18 @@ def _no_real_bucket(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPa
         "QUALIFY_R2_BUCKET",
     ):
         monkeypatch.setenv(name, "")
+    try:
+        from botocore.httpsession import URLLib3Session
+    except ImportError:  # a package suite that does not install boto3
+        return
+    send = URLLib3Session.send
+
+    def refuse_r2(session: URLLib3Session, prepared: Any) -> Any:
+        if (urlsplit(prepared.url).hostname or "").endswith(".r2.cloudflarestorage.com"):
+            raise RuntimeError("a test tried to reach the real bucket (m-25460583)")
+        return send(session, prepared)
+
+    monkeypatch.setattr(URLLib3Session, "send", refuse_r2)
 
 
 @pytest.fixture(autouse=True)
