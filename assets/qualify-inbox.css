@@ -25,12 +25,11 @@
 /* The drafted reply's bubble is `ui.chat_bubble` now. */
 
 /* m-24842989 (N12, m5 hallazgo 10): on a phone every control on /inbox is a ≥ 44 px
-   target — buttons, icon buttons, selects, the search field and the «Más opciones»
-   header. Radix size 3 is 40px and size 2 is 32px; this only raises the floor. */
+   target — buttons, icon buttons, selects and the search field (the fold's header is the
+   accordion skin's). Radix size 3 is 40px and size 2 is 32px; this only raises the floor. */
 @media (max-width: 640px) {
   .q-inbox-main :is(.rt-Button, .rt-IconButton),
-  .q-inbox-tap,
-  .q-inbox-more .rt-AccordionTrigger {
+  .q-inbox-tap {
     min-height: 44px;
   }
   /* «Aprobar y responder a @…» carries a handle of up to 30 characters: it takes the

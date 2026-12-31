@@ -72,7 +72,7 @@ CAPS: dict[str, tuple[int, int, int, int]] = {
     "not_found_page.py": (1, 0, 0, 0),
     "part_editor_view.py": (7, 0, 0, 0),
     "part_progress_panel.py": (3, 0, 0, 3),
-    "pinterest_ui.py": (12, 0, 0, 0),
+    "pinterest_ui.py": (11, 0, 0, 0),
     "planner_drawer.py": (11, 0, 0, 0),
     "planner_page.py": (18, 0, 0, 3),
     "post_card.py": (0, 0, 0, 1),

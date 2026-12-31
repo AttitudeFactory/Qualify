@@ -127,6 +127,17 @@ def _offences(path: Path) -> list[str]:
     return found
 
 
+def test_no_stylesheet_targets_radix_themes_accordion_classes() -> None:
+    """Reflex's accordion renders `.AccordionTrigger` and siblings, without `rt-`: a
+    `.rt-Accordion…` selector matches nothing."""
+    offenders = [
+        sheet.name
+        for sheet in sorted((_APP_ROOT.parent / "assets").glob("*.css"))
+        if ".rt-Accordion" in re.sub(r"/\*.*?\*/", "", sheet.read_text("utf-8"), flags=re.S)
+    ]
+    assert not offenders, f"use .Accordion… without the rt- prefix in {offenders}"
+
+
 def test_migrated_pages_use_the_design_system() -> None:
     offenders = [
         line for path in _page_modules() if path.name not in _PENDING for line in _offences(path)

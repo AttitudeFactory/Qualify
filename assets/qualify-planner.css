@@ -1012,13 +1012,11 @@
    them, the time controls and the fold's header are ≥ 44 px targets. ─────────────── */
 .q-when-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; width: 100%; }
 .q-when-choice .q-choice { justify-content: center; min-height: 2.5rem; font-size: 0.85rem; }
-.q-plan-more .rt-AccordionTrigger { padding-inline: 0; font-weight: 600; }
 @media (max-width: 640px) {
   .q-when-choice .q-choice,
   .q-plan-card .q-ampm,
   .q-plan-card .rt-SelectTrigger,
   .q-plan-card .rt-TextFieldRoot,
-  .q-plan-more .rt-AccordionTrigger,
   .q-plan-more .rt-Button { min-height: 44px; }
   .q-plan-link { display: inline-flex; align-items: center; min-height: 44px; }
 }

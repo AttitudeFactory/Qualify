@@ -98,7 +98,6 @@ equivalent or the reason it was discarded: [references/kit.md](references/kit.md
 | Need | Kit component | State → screen that would use it |
 |---|---|---|
 | Value on a scale | `lq-range` | pending → `creative_wizard_pages.py`, `catalog_cut_page.py` |
-| Folded sections | accordion | pending (skin only; `fold` stays) → `pinterest_ui.py` |
 | Card that leans to the pointer | `lq-tilt` | pending, low value → `brand_style_choice_page.py` |
 | Small quantity | stepper − 1 + | pending → `planner_drawer.py` |
 | Check, radio, task list | `lq-check`, `lq-radio` | pending (skin; only the fill colour is ours) → `ad_forms_page.py`, `promotion_audience_ui.py`, `content_generator.py` |
