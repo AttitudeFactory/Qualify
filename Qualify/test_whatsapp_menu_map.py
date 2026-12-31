@@ -818,6 +818,14 @@ def test_the_way_in_tapped_is_followed(state: WhatsAppMenuState) -> None:
     assert "whatsapp-menu-way-1" in str(state.map_entry(key(ids[1])))  # two words, one place
     state.remove_entry_row("keywords", 1)
     assert (state.map_entry_kind, state.map_entry_key) == ("keyword", "")
+    state.set_entry_row("keywords", 1, "word", "dos")
+    state.add_entry_row("keywords")
+    state.set_entry_row("keywords", 3, "word", "dos")
+    state.set_entry_row("keywords", 3, "node", state.keywords[1].node)
+    state.map_entry(key(state.keywords[1].node))
+    assert state._entry_at[0] == 1
+    state.remove_entry_row("keywords", 1)
+    assert state._entry_at[0] == -1, "another row that says the same is not it"
     state.map_edit(ids[0])
     assert state.map_entry_key == ""
 

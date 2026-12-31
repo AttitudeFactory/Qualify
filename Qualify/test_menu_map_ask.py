@@ -606,6 +606,18 @@ def _stored(store: MemoryMenuRepository, state: WhatsAppMenuState) -> list[AiSou
     return [v.ai for v in sorted(found, key=lambda v: v.version)]
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_saving_ends_what_the_strip_said(open_map: WhatsAppMenuState, ai: Ai, fails: bool) -> None:
+    state = open_map
+    state.seen_version = 0
+    ai.answer = RuntimeError("down") if fails else _answer(*TEXT)
+    state.set_welcome("A mano")
+    _ask(state, card=False)
+    assert state.map_said and state.ask_heard
+    _save(state)
+    assert not state.dirty and state.map_said == {} and not state.ask_heard
+
+
 def test_the_version_says_who_wrote_it_and_nothing_when_it_was_undone(
     open_map: WhatsAppMenuState,
     store: MemoryMenuRepository,

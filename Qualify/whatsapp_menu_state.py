@@ -1914,6 +1914,8 @@ class WhatsAppMenuState(
         if not 0 <= index < len(rows):
             return
         rows.pop(index)
+        if self.map_entry_kind + "s" == table and self._entry_at[0] == index:
+            self._entry_at = (-1, ())  # not another row that says the same
         self._apply(replace(self._form(), **{table: rows}))
 
     @rx.event

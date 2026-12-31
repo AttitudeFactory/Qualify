@@ -233,6 +233,8 @@ class MenuMapAsking(rx.State, mixin=True):
         """The version has it: it is no longer news. A later save still says who wrote it."""
         if self.ask_answer.state == "done":
             self._answer(vm.NO_ANSWER)
+        if self.map_said.get("by_ask"):  # the strip said it is not saved yet
+            self.map_said = {}
         if self._ai_marks:
             self._ai_marks = {}
             self._refresh_map(self._route(self._form()))
