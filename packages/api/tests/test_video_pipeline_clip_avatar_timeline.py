@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from qualify_creative.schemas import (
@@ -264,8 +264,9 @@ def _assembled(asked: ContentBrief, came_out: float | None) -> ContentBrief:
             object_key=f"t/{TENANT_ID}/generated/{uuid4()}/avatar.mp4",
             seconds=came_out,
         )
-    keep = asked.media.clip_avatar_plan if came_out is not None else ()
-    fit = clip_avatar.fit_plan(asked, made, keep=keep)
+    plan = asked.media.clip_avatar_plan
+    keep, removed = (plan, ()) if came_out is not None else ((), plan)
+    fit = clip_avatar.fit_plan(asked, made, keep=keep, removed=removed)
     assert fit.brief is not None
     return _resolved(fit.brief)
 
@@ -291,7 +292,7 @@ def test_texts_and_effects_follow_an_avatar_that_came_out_shorter_or_longer(
 
 
 def test_a_removed_first_avatar_leaves_no_join_on_the_first_block() -> None:
-    asked = _asked(segments=(_faded(_own(10.0)), _block(0, 5)), text_layers=(_text(2, 4),))
+    asked = _asked(segments=(_faded(_own(10.0)), _block(0, 5)), text_layers=(_text(7, 9),))
     assert _codes(asked) == []
 
     brief = _assembled(asked, None)
@@ -299,6 +300,8 @@ def test_a_removed_first_avatar_leaves_no_join_on_the_first_block() -> None:
     assert [s.transition_in for s in brief.media.segments] == [None, None]
     (part,) = recipe_of(brief)
     assert clip_seconds(part) == 15.0
+    (text,) = brief.media.text_layers
+    assert (text.start_s, text.end_s) == (2.0, 4.0)
     assert _codes(brief) == []
 
 
@@ -318,14 +321,14 @@ def _ends(brief: ContentBrief) -> tuple[float, float, float]:
         (0, 7.0, 10.0, 21.5, 21.5),
         (1, 7.0, 8.0, 21.5, 21.5),
         (2, 7.0, 8.0, 21.3, 21.5),
-        # removed, avatar first: the start is not asserted (its seconds are not taken off)
-        (0, None, None, 14.5, 14.5),
+        # removed: what came after the avatar moves back with its scene
+        (0, None, 3.0, 14.5, 14.5),
         (1, None, 8.0, 14.5, 14.5),
         (2, None, 8.0, 14.5, 14.5),
     ],
 )
 def test_a_text_and_an_effect_to_the_end_fit_the_joined_clip(
-    at: int, came_out: float | None, start: float | None, end: float, length: float
+    at: int, came_out: float | None, start: float, end: float, length: float
 ) -> None:
     asked = _asked(
         at,
@@ -340,9 +343,7 @@ def test_a_text_and_an_effect_to_the_end_fit_the_joined_clip(
     assert _codes(brief) == []
     assert _ends(brief) == (end, end, length)
     (text,), (effect,) = brief.media.text_layers, brief.media.effects
-    assert text.start_s == effect.start_s
-    if start is not None:
-        assert text.start_s == start
+    assert text.start_s == effect.start_s == start
 
 
 @pytest.mark.parametrize("at", [0, 1, 2])
@@ -362,7 +363,8 @@ def test_an_end_that_is_not_a_whole_millisecond_is_cut_below_it(
 
     assert _codes(brief) == []
     (text,), (effect,) = brief.media.text_layers, brief.media.effects
-    assert text.end_s == effect.end_s == 11.666
+    # the text to 16 loses the avatar's 5 s, unless the avatar came after it
+    assert text.end_s == effect.end_s == (11.0 if at < 2 else 11.666)
 
 
 def test_what_starts_past_the_joined_end_is_dropped() -> None:
@@ -403,3 +405,111 @@ def test_a_clip_of_avatars_only_drops_the_join_of_a_removed_first_avatar() -> No
     assert fit.brief is not None
     assert fit.brief.media.segments[0].transition_in is None
     assert _codes(fit.brief) == []
+
+
+# m-25460092: a removed avatar takes its seconds with it
+
+
+def _gate(brief: ContentBrief, removed: set[int]) -> ContentBrief:
+    """`plan_gate` on the Clip's blocks, the slots in `removed` taken out by the owner
+    and the others made at their estimate."""
+    plan = brief.media.clip_avatar_plan
+    seconds = {entry.slot: entry.seconds_estimate for entry in plan}
+    ids = {slot: UUID(int=slot) for slot in seconds}
+
+    class Store:
+        def blocks_of(self, **_: Any) -> tuple[clip_avatar.BlockRow, ...]:
+            return tuple(
+                clip_avatar.BlockRow(
+                    id=ids[slot],
+                    slot=slot,
+                    status="generated",
+                    kind="presenter",
+                    script_seconds=seconds[slot],
+                    removed=slot in removed,
+                )
+                for slot in seconds
+            )
+
+        def block_video(self, *, block_id: UUID, **_: Any) -> clip_avatar.BlockVideo:
+            return clip_avatar.BlockVideo(
+                asset_id=uuid4(),
+                object_key=f"t/{TENANT_ID}/generated/x/{block_id.int}.mp4",
+                seconds=float(seconds[block_id.int]),
+            )
+
+    gate = clip_avatar.plan_gate(tenant_id=TENANT_ID, clip_id=uuid4(), brief=brief, store=Store())
+    assert isinstance(gate, clip_avatar.PlanReady)
+    return gate.brief
+
+
+def _times(brief: ContentBrief) -> tuple[list[tuple], list[tuple]]:
+    return (
+        [(t.start_s, t.end_s) for t in brief.media.text_layers],
+        [(f.start_s, f.end_s) for f in brief.media.effects],
+    )
+
+
+def _spans(*spans: tuple[float, float]) -> dict[str, Any]:
+    return {
+        "text_layers": tuple(_text(a, b) for a, b in spans),
+        "effects": tuple(_layer(a, b) for a, b in spans),
+    }
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+@pytest.mark.parametrize(
+    ("at", "asked", "expected"),
+    [
+        # first: after it, on it, and across its end
+        (0, [(0, 2), (3, 6), (6, 9)], [(0.0, 1.0), (1.0, 4.0)]),
+        (0, [(15.5, 18)], [(10.5, 13.0)]),
+        # in the middle: before it, on it, across it
+        (1, [(2, 4), (11, 14), (8, 17)], [(2.0, 4.0), (8.0, 12.0)]),
+        # at the end: before it, on it, across its start
+        (2, [(6, 9), (16, 19), (14, 17)], [(6.0, 9.0), (14.0, 15.0)]),
+    ],
+)
+def test_a_removed_avatar_takes_its_seconds_with_it(
+    mixed: bool, at: int, asked: list, expected: list
+) -> None:
+    second = _block(0, 5) if mixed else _own(5.0)
+    brief = _clip(
+        (_own(10.0), second),
+        (_entry(5),) if mixed else (),
+        clip_avatar_plan=_avatar(at),
+        **_spans(*asked),
+    )
+
+    fitted = _gate(brief, {2})
+    out = _resolved(fitted) if mixed else fitted
+
+    assert _times(out) == (expected, expected)
+    assert _codes(out) == []
+    # the same pass again reads the same stored brief; the result has no plan left
+    assert _times(_gate(brief, {2})) == _times(fitted)
+    assert out.media.clip_avatar_plan == ()
+
+
+@pytest.mark.parametrize("gone", [2, 3, 4])
+def test_one_of_several_avatars_is_removed(gone: int) -> None:
+    plan = tuple(ClipAvatarSlot(slot=n + 2, at=n, seconds_estimate=5) for n in range(3))
+    # avatar 0-5, own 5-15, avatar 15-20, own 20-30, avatar 30-35
+    brief = _clip(
+        (_own(10.0), _own(10.0)), (), clip_avatar_plan=plan, **_spans((7, 9), (22, 24), (31, 33))
+    )
+
+    out = _gate(brief, {gone})
+
+    expected = {
+        2: [(2.0, 4.0), (17.0, 19.0), (26.0, 28.0)],
+        3: [(7.0, 9.0), (17.0, 19.0), (26.0, 28.0)],
+        4: [(7.0, 9.0), (22.0, 24.0)],
+    }[gone]
+    assert _times(out) == (expected, expected)
+
+
+def test_with_nothing_removed_the_times_stay() -> None:
+    brief = _clip((_own(10.0),), (), clip_avatar_plan=_avatar(0), **_spans((1, 4), (6, 9)))
+
+    assert _times(_gate(brief, set())) == ([(1.0, 4.0), (6.0, 9.0)], [(1.0, 4.0), (6.0, 9.0)])
