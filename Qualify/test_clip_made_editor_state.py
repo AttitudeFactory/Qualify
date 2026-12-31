@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import pickle
 import re
 import time
@@ -1028,3 +1029,88 @@ def test_the_screen_carries_the_approved_words() -> None:
         assert text in page
     assert editor.BACK_TO_PIECE in page and editor.OPEN_NEW_VERSION in page
     assert editor.EDIT_NOTE in entry and editor.OLD_VERSION in entry
+
+
+# -- leaving through a link, and how a save ended ------------------------------------------
+
+
+def test_a_link_of_the_app_asks_before_losing_changes(world: _World) -> None:
+    state = _open(world)
+    assert "/planner" in str(S.ask_leave_to.fn(state, "/planner"))  # nothing to lose
+    S.select.fn(state, "block-1")
+    S.bar_action.fn(state, clip_editor_vm.REMOVE)
+
+    assert S.ask_leave_to.fn(state, "/drafts/otra?x=1") is None
+    assert state.leave_open and state.changed
+    S.stay.fn(state)
+    assert not state.leave_open and state.changed
+
+    S.ask_leave_to.fn(state, "/drafts/otra?x=1")
+    (event,) = S.discard.fn(state)
+    assert "/drafts/otra?x=1" in str(event) and not state.changed and state.piece_id == ""
+
+
+def test_cancel_after_staying_does_not_follow_the_old_link(world: _World) -> None:
+    state = _open(world)
+    S.select.fn(state, "block-1")
+    S.bar_action.fn(state, clip_editor_vm.REMOVE)
+    S.ask_leave_to.fn(state, "/planner")
+    S.set_leave_open.fn(state, False)  # Esc
+    S.request_close.fn(state)
+    assert "/planner" not in str(S.discard.fn(state))
+
+
+@pytest.mark.parametrize(
+    "path", ["//otro.com", "https://otro.com", "/\\otro.com", "", None, "/a b"]
+)
+def test_only_an_address_of_the_app_is_followed(world: _World, path: Any) -> None:
+    state = _open(world)
+    assert S.ask_leave_to.fn(state, path) is None and not state.leave_open
+
+
+def test_a_shorter_video_takes_the_line_to_the_block_in_focus(world: _World) -> None:
+    state = _open(world)
+    total = vm.total_seconds(state._made())
+    state._playhead = total - 0.5
+    S.select.fn(state, "block-5")
+    events = str(S.bar_action.fn(state, clip_editor_vm.REMOVE))
+    start, _end = vm.block_spans(state._made())["block-4"]
+    assert "block-4" in events and state._playhead == start
+
+    assert "block-5" in str(S.undo.fn(state))
+    assert state._playhead == vm.block_spans(state._made())["block-5"][0]
+
+
+def test_how_a_save_ended_is_not_a_notice_over_its_own_page(world: _World) -> None:
+    from .creative_state import _generation_done_events
+
+    quiet = _generation_done_events("ready", source="draft", edited=_CLIP)
+    loud = _generation_done_events("ready", source="draft")
+    assert "say_landed" in str(quiet[0]) and "toast" in str(loud[0])
+    assert len(quiet) == len(loud)  # the browser's own notice and the menu's ring stay
+
+    state = S()
+    S.say_landed.fn(state, _CLIP, "Lista")
+    assert (state.landed_piece, state.landed) == (_CLIP, "Lista")
+
+
+# -- what the detail says where «Editar video» can be used ---------------------------------
+
+
+def test_the_detail_names_editar_video_where_it_can_be_used() -> None:
+    from . import clip_made_edit_view, clip_parts_wait_vm, contact_sheet_vm, creative_pages
+
+    assert contact_sheet_vm.FIX_EDIT == ("Si algo se ve mal, toca «Editar video» antes de aprobar.")
+    assert clip_parts_wait_vm.ADD_FULL_EDIT_TEXT == (
+        "Tu video ya dura 60 s, el máximo. Acorta una parte en «Editar video» para agregar otra."
+    )
+    here = str(view.edited_here())
+    assert "entry_piece" in here and "viewing_previous_version" in here
+
+    def drawn(words: str) -> str:
+        return json.dumps(words)[1:-1]
+
+    assert drawn(contact_sheet_vm.FIX_EDIT) in str(creative_pages._contact_sheet())
+    words = str(clip_made_edit_view._full_words(rx.Var.create("x")))
+    assert drawn(clip_parts_wait_vm.ADD_FULL_EDIT_TEXT) in words
+    assert "entry_piece" in str(clip_made_edit_view.made_trim_section())

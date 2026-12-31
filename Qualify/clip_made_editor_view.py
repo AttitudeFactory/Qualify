@@ -14,6 +14,7 @@ from .catalog_cut_vm import LEAVE_DISCARD, UNDO
 from .clip_editor_view import MUTE_LABEL, ROOM_SCRIPT, _ai_trim, _brand_font
 from .clip_made_edit_state import CANCEL_LABEL, SAVE_LABEL
 from .clip_made_editor_state import ClipMadeEditorState
+from .clip_parts_wait_view import _SR_ONLY
 from .clip_parts_wait_vm import ASSEMBLING
 from .close_guard import CLIP_GUARD, close_guard
 from .creative_state import CreativeState
@@ -43,6 +44,7 @@ from .ui.timeline import (
 )
 
 S = ClipMadeEditorState
+LEAVE_SCRIPT = "leave-links.js"
 
 #: The open panel grows after it came into view (a wipe's directions, why a block stays): the
 #: page follows, so «Listo» is never left behind the foot. Not one that only got narrower (a
@@ -435,6 +437,23 @@ def _foot() -> rx.Component:
     )
 
 
+def _links_guard() -> rx.Component:
+    """The menu or another publication with changes: `assets/leave-links.js` stops the link
+    and asks here, as «Cancelar» does. Only while there is something to lose."""
+    return rx.cond(
+        S.changed & ~S.saving,
+        rx.el.button(
+            type="button",
+            hidden=True,
+            tab_index=-1,
+            aria_hidden="true",
+            custom_attrs={"data-leave-ask": ""},
+            on_mount=rx.call_script(asset_script(LEAVE_SCRIPT)),
+            on_click=S.ask_leave_to(rx.Var("(window.__qLeaveTo || '')", _var_type=str)),
+        ),
+    )
+
+
 def editor_page() -> rx.Component:
     """The whole screen, inside the detail's `app_shell`."""
     return rx.fragment(
@@ -446,6 +465,7 @@ def editor_page() -> rx.Component:
         ),
         page_body(
             close_guard(S.changed & ~S.saving, CLIP_GUARD),
+            _links_guard(),
             rx.box(display="none", on_mount=S.page_shown, on_unmount=S.page_left),
             rx.cond(
                 S.saving,
@@ -489,14 +509,40 @@ def saved_wait(otherwise: rx.Component) -> rx.Component:
 
 
 def saved_wait_over() -> rx.Component:
-    """On the detail: once the piece saved from the editor is made, its wait is forgotten."""
+    """On the detail: once the piece saved from the editor is made, its wait is forgotten.
+    How it ended is seen on the page itself: here it is said to a screen reader."""
     draft = CreativeState.draft
-    return rx.cond(
-        draft
-        & ~draft.is_drafting
-        & (S.saved_piece == draft.draft_id)
-        & (draft.revision > S.saved_revision),
-        rx.box(display="none", on_mount=S.forget_saved(draft.draft_id, draft.revision)),
+    return rx.fragment(
+        rx.cond(
+            draft
+            & ~draft.is_drafting
+            & (S.saved_piece == draft.draft_id)
+            & (draft.revision > S.saved_revision),
+            rx.box(display="none", on_mount=S.forget_saved(draft.draft_id, draft.revision)),
+        ),
+        rx.el.span(
+            rx.cond(S.landed_piece == draft.draft_id, S.landed, ""),
+            role="status",
+            aria_live="polite",
+            style=_SR_ONLY,
+        ),
+    )
+
+
+def _waiting_for_approval() -> rx.Var:
+    draft = CreativeState.draft
+    return (draft.kind == "clip") & (draft.status == "generated")
+
+
+def edited_here() -> rx.Var:
+    """This page offers «Editar video» and it can be used: what the others say of changing
+    the video names it. Never with `BUTTON_ON` off: nothing is offered then."""
+    draft = CreativeState.draft
+    return (
+        _waiting_for_approval()
+        & (S.entry_piece == draft.draft_id)
+        & (S.entry_note == "")
+        & ~draft.viewing_previous_version
     )
 
 
@@ -527,7 +573,7 @@ def edit_video_entry(on: bool | None = None) -> rx.Component:
         width="100%",
     )
     return rx.cond(
-        (draft.kind == "clip") & (draft.status == "generated"),
+        _waiting_for_approval(),
         rx.box(
             rx.cond(S.entry_piece == draft.draft_id, button),
             key=draft.draft_id,

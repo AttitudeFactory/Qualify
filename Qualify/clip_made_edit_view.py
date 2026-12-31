@@ -87,6 +87,14 @@ def _shown() -> rx.Var:
     return _current() & S.has_parts
 
 
+def _full_words(words: rx.Var) -> rx.Var:
+    """A video with no second left names the way this page offers to make room."""
+    from .clip_made_editor_view import edited_here  # noqa: PLC0415
+
+    full = (words == parts_vm.ADD_FULL_TRIM_TEXT) | (words == parts_vm.ADD_FULL_TEXT)
+    return rx.cond(edited_here() & full, parts_vm.ADD_FULL_EDIT_TEXT, words)
+
+
 def _approved() -> rx.Var:
     """An approved Clip that offers its trim as a new video, and the state read for it."""
     draft = CreativeState.draft
@@ -474,7 +482,13 @@ def _add_panel() -> rx.Component:
             # focused when a tap is refused, which reads it: no second live region
             rx.cond(
                 S.add_error != "",
-                rx.text(S.add_error, id=ADD_ERROR_ID, tab_index=-1, size="2", weight="medium"),
+                rx.text(
+                    _full_words(S.add_error),
+                    id=ADD_ERROR_ID,
+                    tab_index=-1,
+                    size="2",
+                    weight="medium",
+                ),
             ),
             rx.flex(
                 rx.button(
@@ -532,7 +546,7 @@ def _add_section() -> rx.Component:
                     disabled=S.saving,
                     on_click=S.open_add,
                 ),
-                rx.cond(off, rx.text(S.add_reason, size="2", id=_ADD_REASON_ID)),
+                rx.cond(off, rx.text(_full_words(S.add_reason), size="2", id=_ADD_REASON_ID)),
                 spacing="1",
                 width="100%",
                 align_items="start",
@@ -636,7 +650,10 @@ def made_copy_notice() -> rx.Component:
 
 
 def made_trim_section() -> rx.Component:
-    """Mounted on the piece's detail; read again, and closed, for each piece."""
+    """Mounted on the piece's detail; read again, and closed, for each piece. «Editar video»
+    trims too: where it can be used, «Recortar partes» is not offered."""
+    from .clip_made_editor_view import edited_here  # noqa: PLC0415
+
     draft_id = CreativeState.draft.draft_id
     return rx.box(
         rx.cond(
@@ -645,7 +662,7 @@ def made_trim_section() -> rx.Component:
             rx.vstack(
                 rx.cond(_current() & (S.redo_rows.length() > 0), _redo_list()),
                 rx.cond(
-                    _shown() & (S.panel_part == "") & (S.redoing_part == ""),
+                    _shown() & ~edited_here() & (S.panel_part == "") & (S.redoing_part == ""),
                     rx.button(
                         rx.icon("scissors", size=15),
                         EDIT_LABEL,

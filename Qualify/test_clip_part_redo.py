@@ -474,6 +474,11 @@ async def test_a_part_that_did_not_come_out_is_not_announced_as_a_new_version(
     made = dataclasses.replace(_parent("generated"), kind="clip")
     monkeypatch.setattr(creative_state, "draft_detail", lambda *_a: made)
     monkeypatch.setattr(creative_state, "approval_videos", lambda *_a: (1, 40, 40, "1"))
+
+    async def not_from_the_editor(_self: Any, _clip: str) -> bool:
+        return False
+
+    monkeypatch.setattr(CreativeState, "_saved_in_editor", not_from_the_editor)
     monkeypatch.setattr(
         creative_state,
         "_generation_done_events",

@@ -1109,7 +1109,13 @@ def _first_version(vm: DraftVM) -> bool:
 
 
 def landing_events(
-    screen: str, outcome: str, says: str, vm: DraftVM, *, detail_above: bool = False
+    screen: str,
+    outcome: str,
+    says: str,
+    vm: DraftVM,
+    *,
+    detail_above: bool = False,
+    edited: str = "",
 ) -> list[rx.event.EventSpec]:
     """What a Clip with avatars says when it lands, by the screen the owner is on:
     "list" («Por aprobar»), "detail" or "generator". The one place for a screen's own
@@ -1129,7 +1135,12 @@ def landing_events(
             says = clip_avatar_vm.LANDED_FAILED_HERE if detail_above else notify
             detail_above = False  # its own words, not the new version's
     return _generation_done_events(
-        outcome, source=source, says=says, notify=notify, detail_above=detail_above
+        outcome,
+        source=source,
+        says=says,
+        notify=notify,
+        detail_above=detail_above,
+        edited=edited,
     )
 
 
@@ -1140,11 +1151,16 @@ def _generation_done_events(
     *,
     notify: str = "",
     detail_above: bool = False,
+    edited: str = "",
 ) -> list[rx.event.EventSpec]:
     """What the app says when a piece lands: `outcome` is "ready" or "failed"; `source`
     is "generator" (a piece from /create) or "draft" (a draft regenerated in Borradores,
     § pendientes-generador-contenido.md §5). `detail_above`: the page on screen already
-    says why the draft failed (m-25392157)."""
+    says why the draft failed (m-25392157). `edited`: the piece on screen, just saved from
+    «Editar video» (m-25389196): the page itself changes under his eyes, so nothing pops up
+    over its buttons and only a screen reader is told."""
+    from .clip_made_editor_state import ClipMadeEditorState  # noqa: PLC0415
+
     texts = {
         ("generator", "ready"): _GEN_READY_TOAST,
         ("generator", "failed"): _GEN_FAILED_TOAST,
@@ -1154,8 +1170,9 @@ def _generation_done_events(
     text = says or texts[(source, outcome)]  # `says`: the server's own words
     toast = rx.toast.success if outcome == "ready" else rx.toast.error
     here = detail_above and (source, outcome) == ("draft", "failed")
+    shown = _DRAFT_FAILED_HERE_TOAST if here else text
     return [
-        toast(_DRAFT_FAILED_HERE_TOAST if here else text, duration=8000),
+        ClipMadeEditorState.say_landed(edited, shown) if edited else toast(shown, duration=8000),
         # the browser's notice is read from another tab: it keeps naming the place
         rx.call_script(_notify_js("Qualify", notify or text)),
         # m-24973458: the menu's «Crear publicación» ring drops now, not on its next read
@@ -18981,6 +18998,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         says: str,
         *,
         detail_above: bool = False,
+        edited: str = "",
     ) -> list[rx.event.EventSpec]:
         """The notice of this version of the Clip, only for the first one to claim it."""
         from .clip_wait_state import ClipWaitState  # noqa: PLC0415
@@ -18990,7 +19008,14 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             first = waits._claim_landing(clip_id, vm.revision)
         if not first:
             return [GenerationState.refresh]
-        return landing_events(screen, outcome, says, vm, detail_above=detail_above)
+        return landing_events(screen, outcome, says, vm, detail_above=detail_above, edited=edited)
+
+    async def _saved_in_editor(self, clip_id: str) -> bool:
+        """This version is the one just saved from «Editar video» (caller holds the lock)."""
+        from .clip_made_editor_state import ClipMadeEditorState  # noqa: PLC0415
+
+        editor = await self.get_state(ClipMadeEditorState)
+        return getattr(editor, "saved_piece", "") == clip_id
 
     def _live_poll(self, clip_id: str) -> bool:
         polls = (
@@ -21707,7 +21732,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         tenant_id, _, _ = ids
         started = time.monotonic()
         attempt = 0
-        awaited = False
+        awaited = edited = False
         previous = ""
         released = False  # the slot was given back early: it may be another poll's now
         recovery_since: float | None = None
@@ -21782,6 +21807,9 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                     if on_screen:
                         self.poll_elapsed_label = f"{int(time.monotonic() - started)} s"
                     if vm is not None:
+                        # before the page shows it made, which forgets the save
+                        if vm.kind == "clip" and not edited:
+                            edited = await self._saved_in_editor(polling_id)
                         if current:
                             self._apply_detail(vm)
                         seen = vm
@@ -21818,16 +21846,27 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                     async with self:  # after the reads: he may have left the page
                         detail_above = self._shows_why_on_screen(polling_id)
                         screen = self._landing_screen(polling_id)
+                    quiet = polling_id if edited and screen == "detail" else ""
                     if vm is not None and await self._is_avatar_clip(polling_id, vm):
                         # away from its page, a first video names where it is
                         if screen == "list" and not _first_version(vm):
                             screen = "detail"
                         events = await self._avatar_landing(
-                            polling_id, vm, screen, outcome, says, detail_above=detail_above
+                            polling_id,
+                            vm,
+                            screen,
+                            outcome,
+                            says,
+                            detail_above=detail_above,
+                            edited=quiet,
                         )
                     else:
                         events = _generation_done_events(
-                            outcome, source="draft", says=says, detail_above=detail_above
+                            outcome,
+                            source="draft",
+                            says=says,
+                            detail_above=detail_above,
+                            edited=quiet,
                         )
                     for event in events:
                         yield event

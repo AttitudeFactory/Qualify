@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any, Final
@@ -61,6 +62,8 @@ BUTTON_ON: Final = False
 
 EDIT_PARAM: Final = "editar"
 EDIT_VALUE: Final = "video"
+#: An address of this app, never another site's («//otro.com», «/\\otro.com»).
+_APP_PATH: Final = re.compile(r"/(?![/\\])[^\s\\]{0,500}")
 _HISTORY_BACK: Final = "window.history.back()"
 
 EDIT_VIDEO: Final = "Editar video"
@@ -138,6 +141,8 @@ class ClipMadeEditorState(rx.State):
     ready: bool = False
     saving: bool = False
     leave_open: bool = False
+    #: Where he was going when the question came up ("" = just out of the editor).
+    _leave_to: str = ""
     changed: bool = False
     #: Why the video as it is cannot be saved ("" = it can).
     problem: str = ""
@@ -159,6 +164,9 @@ class ClipMadeEditorState(rx.State):
     #: The piece whose video is being made after a save from here, and the version it was
     #: saved over.
     saved_piece: str = ""
+    #: How the video saved here ended, for a screen reader on its page.
+    landed_piece: str = ""
+    landed: str = ""
     saved_revision: int = 0
     #: m-25389196: the detail's button, once it is on: the piece it was read for, and why
     #: this kind of video is never edited ("" = the button leads here).
@@ -242,6 +250,7 @@ class ClipMadeEditorState(rx.State):
         self.loading = self.ready = self.changed = self.moved = False
         self.saving = bool(piece) and self._saving_now(piece)
         self.leave_open = self.closed_retry = False
+        self._leave_to = ""
         self.closed = self.problem = self.error = self.notice = self.block_problem = ""
         self.selected = self.join_open = self.side_note = self.day_spent = ""
         self.trim = {}
@@ -462,6 +471,7 @@ class ClipMadeEditorState(rx.State):
                 return [ClipMadeEditorState.read]
             if self.changed or self.saving:
                 self.leave_open = self.changed and not self.saving
+                self._leave_to = ""
                 self._opened_in_app = True
                 return [rx.redirect(editor_href(piece))]
         if self.piece_id:
@@ -578,9 +588,20 @@ class ClipMadeEditorState(rx.State):
         if self.saving:
             return []
         if self.changed:
-            self.leave_open = True
+            self.leave_open, self._leave_to = True, ""
             return []
         return self._leave()
+
+    @rx.event
+    def ask_leave_to(self, path: str) -> rx.event.EventSpec | None:
+        """A link of the app (the menu, another publication) tapped with changes: asks first.
+        `path` comes from the browser: only an address of this app is followed."""
+        if not isinstance(path, str) or not _APP_PATH.fullmatch(path):
+            return None
+        if self.saving or not self.changed:
+            return rx.redirect(path)
+        self.leave_open, self._leave_to = True, path
+        return None
 
     @rx.event
     def set_leave_open(self, value: bool) -> None:
@@ -589,12 +610,19 @@ class ClipMadeEditorState(rx.State):
 
     @rx.event
     def stay(self) -> None:
-        self.leave_open = False
+        self.leave_open, self._leave_to = False, ""
 
     @rx.event
     def discard(self) -> list[rx.event.EventSpec]:
         """«Salir sin guardar»."""
-        return [] if self.saving else self._leave()
+        if self.saving:
+            return []
+        going = self._leave_to
+        if not going:
+            return self._leave()
+        self._reset()
+        self._opened_in_app = False
+        return [rx.redirect(going)]
 
     @rx.event
     def page_left(self) -> None:
@@ -709,7 +737,7 @@ class ClipMadeEditorState(rx.State):
             self.notice = " ".join(words for words in (moved, self.notice) if words)
 
     @rx.event
-    def bar_action(self, label: str) -> rx.event.EventSpec | None:
+    def bar_action(self, label: str) -> rx.event.EventSpec | list[rx.event.EventSpec] | None:
         """The chosen block's bar: «Quitar». The focus goes to the block that took its place;
         after a text or an effect, to «Agregar»."""
         clip, gone = self._made(), self.selected
@@ -737,11 +765,13 @@ class ClipMadeEditorState(rx.State):
         said = self.notice
         self._choose("")
         self.notice = "" if empty else said
+        if at is None:
+            return self._focus_block("")
         after = self._items()
-        return self._focus_block("" if at is None else str(after[min(at, len(after) - 1)]["id"]))
+        return self._go_on_at(str(after[min(at, len(after) - 1)]["id"]))
 
     @rx.event
-    def undo(self) -> rx.event.EventSpec | None:
+    def undo(self) -> list[rx.event.EventSpec] | None:
         """«Deshacer»: the Clip exactly as it was before the last «Quitar»."""
         kept = _plain(self._undo)
         if self._busy() or kept is None:
@@ -752,7 +782,23 @@ class ClipMadeEditorState(rx.State):
         self._clip = clip
         self._draw()
         self.notice = ""
-        return self._focus_block(back)
+        return self._go_on_at(back)
+
+    def _go_on_at(self, block_id: str) -> list[rx.event.EventSpec]:
+        """The focus to a block, with the line and the tracks on it: a shorter video would
+        leave them past its end, over nothing."""
+        events = [self._focus_block(block_id)]
+        clip = self._made()
+        if clip is None:
+            return events
+        spans = {**vm.block_spans(clip)}
+        for item in rows_vm.overlays(clip, self._total()):
+            spans[item["id"]] = (item["start"], item["end"])
+        start, end = spans.get(block_id, (self._playhead, self._playhead + 1))
+        if not start <= self._playhead < end:
+            self._playhead = start
+            events.append(rx.call_script(clip_editor_vm.jump_script(start)))
+        return events
 
     def _item(self, block_id: str) -> dict[str, Any]:
         return next((i for i in self._items() if i["id"] == block_id), {})
@@ -1459,6 +1505,7 @@ class ClipMadeEditorState(rx.State):
                 same = here and self._generation == mark
                 if not outcome.text:
                     self.saved_piece, self.saved_revision = piece, revision
+                    self.landed_piece = self.landed = ""
                     self._saved_recipe = recipe
                     self._forget_kept(piece)
                     now = self._made()
@@ -1541,6 +1588,10 @@ class ClipMadeEditorState(rx.State):
         Right after saving it still shows the version saved over: that one does not count."""
         if piece_id == self.saved_piece and revision > self.saved_revision:
             self.saved_piece, self.saved_revision, self._saved_recipe = "", 0, None
+
+    @rx.event
+    def say_landed(self, piece_id: str, words: str) -> None:
+        self.landed_piece, self.landed = str(piece_id), str(words)
 
     # -- the detail's button (`BUTTON_ON`) -------------------------------------------------
 

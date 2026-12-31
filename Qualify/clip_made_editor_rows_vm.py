@@ -421,6 +421,10 @@ def new_text(use: Mapping[str, object], total: float) -> VideoTextLayer:
     return text_value(plain, text_use(blank), use, total)
 
 
+#: Where this screen says a text's times are changed: its own words, apart from «Crear».
+TEXT_TIME_HOW: Final = "Para cambiarlo, arrastra las puntas de su bloque, abajo."
+
+
 def text_panel(
     clip: vm.MadeClip, text_id: str, items: Media, palette: Sequence[str]
 ) -> tuple[dict[str, str], float, list[dict[str, str]]]:
@@ -431,6 +435,7 @@ def text_panel(
         return {}, clip_texts_vm.FADE_DEFAULT, []
     use = clip_texts_vm.resolve_text_uses([text_use(item)], items)[0]
     row = {**clip_texts_vm.text_panel_row(use, items, palette=palette), "id": item.id}
+    row["time_line"] = f"{_first_sentence(row['time_line'])} {TEXT_TIME_HOW}"
     return row, item.value.fade_s, clip_texts_vm.box_color_rows(use, palette)
 
 

@@ -3363,6 +3363,8 @@ def _approved_schedule_next() -> rx.Component:
 def _contact_sheet() -> rx.Component:
     """«Revisa tu video antes de aprobarlo» (EF-18, m-25026598): only while the piece
     still waits for a decision and shows a video; nothing at all without a sheet."""
+    from .clip_made_editor_view import edited_here  # noqa: PLC0415
+
     draft = CreativeState.draft
     deciding = draft.can_reject | draft.can_regenerate | draft.can_approve
     return rx.cond(
@@ -3374,7 +3376,11 @@ def _contact_sheet() -> rx.Component:
             framed=True,
             # «Editar texto» edits the publication's copy, not the words on the video:
             # the way is «Pedir otra versión», while the draft offers it
-            fix=rx.cond(draft.can_regenerate, contact_sheet_vm.FIX_CLIP, ""),
+            fix=rx.cond(
+                edited_here(),
+                contact_sheet_vm.FIX_EDIT,
+                rx.cond(draft.can_regenerate, contact_sheet_vm.FIX_CLIP, ""),
+            ),
         ),
     )
 
