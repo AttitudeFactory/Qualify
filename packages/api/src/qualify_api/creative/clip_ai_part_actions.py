@@ -106,6 +106,7 @@ from qualify_api.creative.clip_ai_parts import (
     has_ai_part_blocks,
     owner_deadline,
     part_state,
+    remaining_brief,
     removal_blocked,
     virtual_brief,
     without_tracks,
@@ -1020,8 +1021,26 @@ class ClipAiPartActions(ClipAiPartsService):
         kept = kept_brief(seen.brief, removed, seen.rows, made=seen.made)
         if not kept.media.segments:
             raise ClipAiPartsRefused("last_block", LAST_BLOCK_TEXT)
-        # the recipe it will be assembled from, checked as «Crear» checked it
-        refuse_unbuilt_recipe(virtual_brief(kept, tenant_id), tenant_id=tenant_id)
+        # the recipe it will be assembled from, its texts and effects already moved
+        # (m-25460987), checked as «Crear» checked it
+        gone_avatars = (
+            frozenset(
+                b.slot
+                for b in self._store.blocks_of(tenant_id=tenant_id, clip_id=clip_id)
+                if b.removed
+            )
+            if seen.brief.media.clip_avatar_plan
+            else frozenset()
+        )
+        rest = remaining_brief(
+            seen.brief,
+            tenant_id,
+            rows=seen.rows,
+            removed_parts=removed,
+            removed_avatars=gone_avatars,
+            made=seen.made,
+        )
+        refuse_unbuilt_recipe(rest, tenant_id=tenant_id)
         follower = dependent_follower(seen.rows, seen.row.slot)
         if removal_blocked(seen.rows, seen.row.slot):
             raise PartChangeRefused(PART_NEXT_BEING_MADE_TEXT)

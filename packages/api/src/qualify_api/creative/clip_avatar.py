@@ -2675,7 +2675,7 @@ class ClipAvatarService:
             r.slot for r in self._store.blocks_of(tenant_id=tenant_id, clip_id=clip_id) if r.removed
         }
         self._refuse_planned_recipe(
-            tenant_id, clip_brief, tuple(e for e in plan if e.slot not in removed)
+            tenant_id, clip_id, _with_plan(clip_brief, plan), frozenset(removed)
         )
         clip_after = _with_plan(clip_brief, plan)
         clip_after = clip_after.model_copy(
@@ -2881,31 +2881,53 @@ class ClipAvatarService:
         return row, planned
 
     def _refuse_planned_recipe(
-        self, tenant_id: UUID, brief: ContentBrief, plan: tuple[ClipAvatarSlot, ...]
+        self,
+        tenant_id: UUID,
+        clip_id: UUID,
+        brief: ContentBrief,
+        removed: frozenset[int],
     ) -> None:
-        """The recipe the owner sees with `plan` (avatars at their estimates): its joins,
-        its effects and every rule of the editor's recipe — refused as at the first
-        «Crear»."""
+        """The recipe the owner sees with `brief`'s plan (avatars at their estimates)
+        without the avatars (`removed`: plan slots) and AI parts taken out, its texts and
+        effects moved with them (m-25460987): its joins, its effects and every rule of the
+        editor's recipe — refused as at the first «Crear»."""
         from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+            PostgresAiPartsStore,
             has_ai_part_blocks,
-        )
-        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
-            virtual_brief as ai_parts_virtual_brief,
+            remaining_brief,
         )
         from qualify_api.creative.video_pipeline.recipe import (  # noqa: PLC0415
             refuse_unbuilt_recipe,
         )
 
+        rows = ()
         if has_ai_part_blocks(brief):
             # m-25354788 (ADR 50 §14): a Clip with AI parts too — each AI block a stretch of
-            # its seconds first, as the mixed «Crear» checks it
-            brief = ai_parts_virtual_brief(brief, tenant_id)
-        timeline = _ordered(brief.media.segments, plan)
-        blocks = [index for index, (_, entry) in enumerate(timeline) if entry is not None]
-        refuse_joined_avatar_effects(
-            brief.media.effects, virtual_brief(brief, plan, tenant_id).media.segments, blocks
+            # its seconds, as the mixed «Crear» checks it
+            store = (
+                getattr(self, "_parts", None)
+                or getattr(self._content, "_clip_ai_parts_store", None)
+                or PostgresAiPartsStore()
+            )
+            rows = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
+        rest = remaining_brief(
+            brief,
+            tenant_id,
+            rows=rows,
+            removed_parts=frozenset(r.slot for r in rows if r.removed),
+            removed_avatars=removed,
+            made=False,  # only a Clip in its first «Crear» still has a plan
         )
-        refuse_unbuilt_recipe(virtual_brief(brief, plan, tenant_id), tenant_id=tenant_id)
+        # with nothing removed the plan still lists every entry
+        plan = tuple(e for e in rest.media.clip_avatar_plan if e.slot not in removed)
+        line = virtual_brief(rest, plan, tenant_id)
+        blocks = [
+            index
+            for index, (_, entry) in enumerate(_ordered(rest.media.segments, plan))
+            if entry is not None
+        ]
+        refuse_joined_avatar_effects(line.media.effects, line.media.segments, blocks)
+        refuse_unbuilt_recipe(line, tenant_id=tenant_id)
 
     def _is_postgres(self) -> bool:
         from qualify_api.creative.service import PostgresContentRepository  # noqa: PLC0415

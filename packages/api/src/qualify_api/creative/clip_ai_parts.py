@@ -1362,6 +1362,68 @@ def _retimed(
     return Resolved(fresh, moved=moved, dropped=dropped)
 
 
+def remaining_brief(
+    brief: ContentBrief,
+    tenant_id: UUID,
+    *,
+    rows: Sequence[AiPartRow] = (),
+    removed_parts: frozenset[int] = frozenset(),
+    removed_avatars: frozenset[int] = frozenset(),
+    made: bool,
+) -> ContentBrief:
+    """m-25460987: the recipe a waiting Clip will be assembled from once what its owner
+    took out is gone, only to check it (never stored: the assembly moves the stored
+    texts itself). AI blocks are stretches at their planned seconds and the avatars left
+    stay in `clip_avatar_plan`, their `at` counted over the blocks left. What was removed
+    (`removed_parts`: child places, as `entry_slots` reads `rows` and `made`;
+    `removed_avatars`: plan slots) lasts its planned seconds on the planned timeline and
+    none on the real one, so texts and effects move as the assembly moves them
+    (`_retimed`). With nothing removed, the recipe as the owner sees it, unmoved. Pure."""
+    planned = virtual_brief(brief, tenant_id) if has_ai_part_blocks(brief) else brief
+    slots = entry_slots(brief, rows, made=made)
+    gone_entries = {entry_at for entry_at, slot in slots.items() if slot in removed_parts}
+    plan = planned.media.clip_avatar_plan
+    if not gone_entries and not removed_avatars.intersection(e.slot for e in plan):
+        return planned
+    line = avatar_virtual_brief(planned, plan, tenant_id)
+    own_blocks = iter(brief.media.segments)
+    points: list[tuple[float, float]] = [(0.0, 0.0)]
+    kept: list[SourceSegment] = []
+    is_own: list[bool] = []
+    left: list[ClipAvatarSlot] = []
+    for segment, (_, avatar) in zip(
+        line.media.segments, _ordered(planned.media.segments, plan), strict=True
+    ):
+        if avatar is None:
+            gone = next(own_blocks).ai_part_at in gone_entries
+        else:
+            gone = avatar.slot in removed_avatars
+        e, r = points[-1]
+        length = segment.output_seconds
+        points.append((e + length, r if gone else r + length))
+        if gone:
+            continue
+        if avatar is not None:
+            left.append(avatar.model_copy(update={"at": sum(is_own)}))
+        kept.append(segment)
+        is_own.append(avatar is None)
+    moved = _retimed(line, kept, points).brief.media
+    return planned.model_copy(
+        update={
+            "media": planned.media.model_copy(
+                update={
+                    "segments": tuple(
+                        s for s, own in zip(moved.segments, is_own, strict=True) if own
+                    ),
+                    "clip_avatar_plan": tuple(left),
+                    "text_layers": moved.text_layers,
+                    "effects": moved.effects,
+                }
+            )
+        }
+    )
+
+
 PartState = Literal["creating", "ready", "failed", "removed"]
 
 
