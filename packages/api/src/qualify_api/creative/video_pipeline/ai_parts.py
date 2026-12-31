@@ -778,9 +778,10 @@ def plan_references(
     return ReferencesPlan(tuple(parts), tuple(problems), tuple(notes))
 
 
-def _timeline(brief: ContentBrief) -> tuple[SourceSegment, ...]:
-    """The Clip's blocks as the owner sees them before «Crear»: with the avatar blocks it
-    still waits for at their estimated length, in their place (`virtual_brief`)."""
+def reference_timeline(brief: ContentBrief) -> tuple[SourceSegment, ...]:
+    """The Clip's blocks the tracks are measured on, as the owner sees them before «Crear»:
+    with the avatar blocks it still waits for at their estimated length, in their place
+    (`virtual_brief`); without any, `media.segments`."""
     media = brief.media
     if not media.clip_avatar_plan:
         return media.segments
@@ -796,14 +797,14 @@ def references_for_parts(
     """What each AI part of `brief`'s Clip takes from the tracks (`plan_references`),
     in the order of their blocks. The screen may call it before «Crear»; PR B builds each
     child's references from it. Pure."""
-    return plan_references(brief.media, segments=_timeline(brief), model=model).parts
+    return plan_references(brief.media, segments=reference_timeline(brief), model=model).parts
 
 
 def reference_notices(
     brief: ContentBrief, *, model: str | None = None
 ) -> tuple[ReferenceNote, ...]:
     """The notices about `brief`'s tracks (`ReferenceNotice`), never blocking. Pure."""
-    return plan_references(brief.media, segments=_timeline(brief), model=model).notices
+    return plan_references(brief.media, segments=reference_timeline(brief), model=model).notices
 
 
 def references_switched_off(media: MediaInputs) -> tuple[RecipeProblem, ...]:
@@ -833,7 +834,9 @@ def reference_problems(
     tenant_id: UUID | None = None,
     audio_seconds: Mapping[str, float] | None = None,
 ) -> tuple[RecipeProblem, ...]:
-    """Every refusal of a normal `local` Clip's tracks (`part=None`), in this order:
+    """Every refusal of a normal `local` Clip's tracks (`part=None`), measured on `segments`
+    (`media.segments` by default; with avatar blocks still to make, the caller passes
+    `reference_timeline`), in this order:
 
     - `references_and_old_fields`: tracks on a brief that does not say
       `references_version` 1 (`references_version`), or a brief on the tracks that still
@@ -951,6 +954,7 @@ __all__ = [
     "reference_notices",
     "reference_problems",
     "reference_text",
+    "reference_timeline",
     "references_for_parts",
     "references_switched_off",
     # m-25143472: what only guides the AI never goes into the video

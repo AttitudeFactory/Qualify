@@ -899,8 +899,8 @@ def _racing(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, *taps: Any) 
     gate = Barrier(len(taps))
     real = ClipAiPartActions._refuse_missing_files  # noqa: SLF001
 
-    def ready(self: ClipAiPartActions, *args: Any) -> None:
-        real(self, *args)
+    def ready(self: ClipAiPartActions, *args: Any, **kwargs: Any) -> None:
+        real(self, *args, **kwargs)
         gate.wait(timeout=20)
 
     monkeypatch.setattr(ClipAiPartActions, "_refuse_missing_files", ready)
@@ -1050,8 +1050,8 @@ def test_approving_after_a_save_read_the_clip_the_save_finds_it_moved(
     revision, briefs = _revision(world, made.clip_id), _briefs(world)
     real = ClipAiPartActions._refuse_missing_files  # noqa: SLF001
 
-    def approved_meanwhile(self: ClipAiPartActions, *args: Any) -> None:
-        real(self, *args)
+    def approved_meanwhile(self: ClipAiPartActions, *args: Any, **kwargs: Any) -> None:
+        real(self, *args, **kwargs)
         _approve(world)
 
     monkeypatch.setattr(ClipAiPartActions, "_refuse_missing_files", approved_meanwhile)

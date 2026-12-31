@@ -677,6 +677,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | revisor | review-agent | m-25434896 discarding a failed video, two review rounds | success | model=opus; design=none; escalated=no; found the panel without either way out and two seconds figures; cleared it on the second round |
 | 2026-12-30 | ux-designer | qualify-ux, qualify-copy-es | m-25434896 discarding a failed video, UX review | success | model=opus; design=none; escalated=no; a panel telling to retry with no button, and a discarded video still offering to spend |
 | 2026-12-30 | programador | - | m-25434896 no part is created for a discarded video | success | model=sonnet; design=none; escalated=no |
+| 2026-12-30 | programador | - | m-25434896 no final asked of the vendor for a video that cannot be completed | success | model=sonnet; design=none; escalated=no; discard needs no cancel (only offered with nothing queued) |
+| 2026-12-30 | revisor | review-agent | m-25434896 unsent finals of a closed video, review | success | model=opus; design=none; escalated=no; money, locks and sending fine; a cancelled sibling with an old preview changed the cause shown and crowded the retry list |
+| 2026-12-30 | programador | - | m-25434896 cancelled siblings keep quiet about the cause and leave the retry list | success | model=sonnet; design=none; escalated=no |
 | 2026-12-30 | lector | - | - | success | model=haiku; design=none; escalated=no; plan to move texts and logo by dragging: how the editor, the preview and the recipe place them today |
 | 2026-12-30 | lector | - | - | success | model=haiku; design=none; escalated=no; same plan: how the final video draws texts and logo, and what tests compare |
 | 2026-12-30 | tickets | - | m-25026566 | success | model=haiku; design=none; escalated=no; read only; no ticket covers dragging in the preview, ED-01 left it out of scope |
@@ -694,3 +697,12 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | programador | — | m-25455919: batches 0, A, B, C, D1, D2 and two fix rounds | success | model=sonnet; design=none; escalated=no |
 | 2026-12-31 | revisor | review-agent | m-25455919: review in two halves and a re-review | success | model=opus; design=none; escalated=no; a 0-based step lost its «Atrás» |
 | 2026-12-31 | ux-designer | qualify-ux | m-25455919: two on-screen passes | partial | model=opus; design=none; escalated=no; ads radius fold and discover notices seen only as loose pieces |
+| 2026-12-30 | tickets | - | m-25454613 link of the PR; m-25454614 moved to In Progress | success | model=haiku; design=none; escalated=no |
+| 2026-12-30 | lector | - | m-25454614: how a Clip is assembled and who carries its logo (two reads) | success | model=haiku; design=none; escalated=no |
+| 2026-12-31 | programador | - | m-25454614 a Clip draws the logo its owner placed, and the review's fixes | partial | model=sonnet; design=none; escalated=no; cut by a network error with the fixes written, checked by the main thread |
+| 2026-12-31 | revisor | review-agent | m-25454614 review and a re-review of the fixes | success | model=opus; design=none; escalated=no; no blockers; a huge logo could take the worker's memory |
+| 2026-12-31 | programador | - | m-25460059 a part of a Clip back at the gate can be made again | success | model=sonnet; design=none; escalated=no; lock order taken from the video by parts; the shared test database holds leftover claimed finals that fill the pool |
+| 2026-12-31 | revisor | review-agent | m-25460059 a part of a Clip back at the gate can be made again | success | model=opus; design=none; escalated=no; fit to ship; a final in doubt could be asked again once the previous video came back |
+| 2026-12-31 | programador | - | m-25460059 a final in doubt is not asked again when the previous video comes back | success | model=sonnet; design=none; escalated=no |
+| 2026-12-30 | programador | - | m-25435740 a reference inside the Clip is accepted with an avatar before it | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | revisor | review-agent | m-25435740 review of b97a0a78b: a reference inside the Clip with an avatar before it | success | model=opus; design=none; escalated=no; no blockers, one test nit |

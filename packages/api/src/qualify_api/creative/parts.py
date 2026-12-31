@@ -1471,6 +1471,57 @@ def _unmade_finals(
     return queued, owed, taken
 
 
+def cancel_unsent_finals(session: Session, draft_id: UUID) -> int:
+    """m-25434896: the video this draft belongs to will never be completed, so its finals
+    the vendor was never asked for (`_unmade_finals`, as `withdraw_queued_finals`) are not
+    asked: the job is cancelled with `VIDEO_INCOMPLETE` in `last_error` — never the owner's
+    «cancelled», which ends a video for good: approving again orders these anew
+    (`final_retries`) — its run fenced and its video left `failed`. Their seconds are given
+    back by the caller, which holds the video's locks. How many."""
+    from qualify_api.creative.creations import VIDEO_INCOMPLETE  # noqa: PLC0415
+    from qualify_api.creative.draft_mode import DRAFT_FAILED, FINAL_UNSENT  # noqa: PLC0415
+    from qualify_api.creative.final_retries import final_phase  # noqa: PLC0415
+    from qualify_api.creative.final_review import FINAL_FAILED_TEXT  # noqa: PLC0415
+
+    lock_finals(session, draft_id)  # the job's lock: a claim skips it from here
+    queued, _, _ = _unmade_finals(session, draft_id, lock=True)
+    now = datetime.now(UTC)
+    for row in queued:
+        session.execute(
+            text("""
+            UPDATE creative_jobs SET status = 'cancelled', finished_at = :now,
+                last_error = :why WHERE id = :j
+            """),
+            {"j": row.job, "now": now, "why": VIDEO_INCOMPLETE},
+        )
+        session.execute(
+            text("""
+            UPDATE creative_pipeline_runs
+            SET prepared_version = dirty_version, lease_token = NULL, lease_until = NULL
+            WHERE draft_id = :d AND revision = :r AND phase = :p
+            """),
+            {"d": draft_id, "r": row.revision, "p": final_phase(row.id, row.final_attempt)},
+        )
+        session.execute(
+            text("""
+            UPDATE image_assets SET params = jsonb_set(params, '{draft}',
+                (params->'draft') || CAST(:changes AS jsonb)) WHERE id = :a
+            """),
+            {
+                "a": row.id,
+                "changes": json.dumps(
+                    {
+                        "status": DRAFT_FAILED,
+                        "error": FINAL_FAILED_TEXT,
+                        "rendering_at": None,
+                        FINAL_UNSENT: True,
+                    }
+                ),
+            },
+        )
+    return len(queued)
+
+
 def _paid_at(row: Any) -> int:
     """The revision whose charge paid a final not made."""
     paid_at = row.block.get("charge_revision")
@@ -1748,6 +1799,7 @@ def _child_brief(
         clip_audio_keys=plan.clip_audio_keys,
         clip_subtitles=False,
         brand_logo_key=None,
+        clip_logo=None,
         brand_logo_reference_keys=(),
         brand_logo_placement=None,
         brand_logo_in_scene=True,

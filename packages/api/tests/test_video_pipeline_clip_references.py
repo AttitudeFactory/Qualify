@@ -35,6 +35,7 @@ from qualify_creative.schemas import (
     ai_part_key,
 )
 
+from qualify_api.creative import clip_ai_parts, clip_avatar
 from qualify_api.creative import media as media_module
 from qualify_api.creative.composition import SEEDANCE_REFERENCE_MODEL_ENV
 from qualify_api.creative.video_pipeline import validate_brief_recipe
@@ -50,7 +51,11 @@ from qualify_api.creative.video_pipeline.ai_parts import (
     reference_text,
     references_for_parts,
 )
-from qualify_api.creative.video_pipeline.recipe import RecipeRefused, refuse_unbuilt_recipe
+from qualify_api.creative.video_pipeline.recipe import (
+    CLIP_BLOCK_TRANSITIONS_SWITCH,
+    RecipeRefused,
+    refuse_unbuilt_recipe,
+)
 
 from .test_content_service import TENANT_ID, make_brief
 
@@ -494,3 +499,106 @@ def test_every_code_has_its_spanish_words() -> None:
         assert text[0].isupper() and text.endswith("."), text
         for word in ("clip", "post", "track", "AI ", "timeline", "línea de tiempo"):
             assert word not in text, (text, word)
+
+
+# ---------------------------------------------------------------------------
+# m-25435740: the refusals count the avatar blocks still to make
+
+
+def _avatar(slot: int, at: int, seconds: int = 5) -> ClipAvatarSlot:
+    return ClipAvatarSlot(slot=slot, at=at, seconds_estimate=seconds)
+
+
+def _after_an_avatar(*refs: ClipReference) -> ContentBrief:
+    """Avatar 0-5 s, own video 5-15 s, «Nueva» 15-20 s."""
+    return _clip(
+        refs,
+        segments=(_video(0, 10), _ai(0)),
+        ai_parts=(_new(),),
+        clip_avatar_plan=(_avatar(2, 0),),
+    )
+
+
+def test_a_reference_after_an_avatar_is_inside_the_clip() -> None:
+    photo = _ref("photo", 15, 20)
+    brief = _after_an_avatar(photo)
+    assert validate_brief_recipe(brief, tenant_id=TENANT_ID) == ()
+    (new,) = references_for_parts(brief)
+    assert (new.start_s, new.end_s, new.photos) == (15.0, 20.0, (photo,))
+
+
+def test_a_reference_past_the_end_after_an_avatar_is_still_refused() -> None:
+    brief = _after_an_avatar(_ref("photo", 15, 20.2))
+    assert _codes(validate_brief_recipe(brief, tenant_id=TENANT_ID)) == [
+        ("reference_out_of_clip", "clip_references[0]")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("avatars", "end"),
+    [
+        # the AI part closes the Clip: 1 + 10 + 5 - 0.5 s of the fade
+        ((_avatar(2, 0, 1),), 15.5),
+        ((_avatar(2, 1, 30),), 44.5),
+        # an avatar closes it: at the start, in the middle and at the end
+        ((_avatar(2, 0, 1), _avatar(3, 1, 5), _avatar(4, 2, 30)), 50.5),
+    ],
+)
+def test_the_refusal_and_the_parts_count_the_same_end_with_avatars(
+    monkeypatch: pytest.MonkeyPatch, avatars: tuple[ClipAvatarSlot, ...], end: float
+) -> None:
+    monkeypatch.setenv(CLIP_BLOCK_TRANSITIONS_SWITCH, "on")
+    fade = EffectUse(effect_id="fundido", version=2, params={"duration_s": 0.5})
+    segments = (_video(0, 10), _ai(0).model_copy(update={"transition_in": fade}))
+
+    def brief(ref_end: float) -> ContentBrief:
+        return _clip(
+            (_ref("photo", 1, ref_end),),
+            segments=segments,
+            ai_parts=(_new(),),
+            clip_avatar_plan=avatars,
+        )
+
+    assert validate_brief_recipe(brief(end), tenant_id=TENANT_ID) == ()
+    assert _codes(validate_brief_recipe(brief(end + 0.1), tenant_id=TENANT_ID)) == [
+        ("reference_out_of_clip", "clip_references[0]")
+    ]
+    (new,) = references_for_parts(brief(end))
+    before_part = sum(a.seconds_estimate for a in avatars if a.at <= 1)
+    assert new.end_s == before_part + 14.5
+
+
+def test_too_many_references_fall_on_the_part_under_them_after_an_avatar() -> None:
+    """«Nueva» 15-20 s and «Igual al original» 20-25 s, after the avatar."""
+    refs = tuple(_ref("photo", 15, 20, f"foto-{n}.png") for n in range(10))
+    brief = _clip(refs, segments=(_video(0, 10), _ai(0), _ai(1)), clip_avatar_plan=(_avatar(3, 0),))
+    assert _codes(validate_brief_recipe(brief, tenant_id=TENANT_ID)) == [
+        ("too_many_references", "ai_parts[0].references.photo")
+    ]
+
+
+@pytest.mark.parametrize("came_out", [3.0, 7.0])
+def test_the_assembly_of_a_mixed_clip_has_no_tracks_left_to_refuse(came_out: float) -> None:
+    """An avatar estimated at 5 s comes out shorter or longer: the reference accepted at
+    «Crear» at the end of the Clip is not measured against the assembled one."""
+    asked = _after_an_avatar(_ref("photo", 15, 20))
+    assert validate_brief_recipe(asked, tenant_id=TENANT_ID) == ()
+
+    block = clip_avatar.BlockVideo(
+        asset_id=uuid4(),
+        object_key=f"t/{TENANT_ID}/generated/{uuid4()}/avatar.mp4",
+        seconds=came_out,
+    )
+    fit = clip_avatar.fit_plan(asked, {2: block}, keep=asked.media.clip_avatar_plan)
+    assert fit.brief is not None
+    part = clip_ai_parts.AiPartVideo(
+        asset_id=uuid4(),
+        object_key=f"t/{TENANT_ID}/generated/{uuid4()}/video.mp4",
+        seconds=5.0,
+        params={"duration_seconds": 5.0, "part": {"seconds": 5, "generation_seconds": 5}},
+    )
+    assembled = clip_ai_parts.resolve(fit.brief, {0: part}).brief
+
+    assert assembled.media.clip_references == ()
+    assert assembled.media.references_version == 0
+    assert validate_brief_recipe(assembled, tenant_id=TENANT_ID) == ()

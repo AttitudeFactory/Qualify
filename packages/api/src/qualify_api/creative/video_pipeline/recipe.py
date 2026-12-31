@@ -63,6 +63,7 @@ from qualify_creative.schemas import (
     MediaInputs,
     PartMode,
     PartRecipe,
+    SourceSegment,
     VideoPartPlan,
     VideoRecipe,
     VideoTextLayer,
@@ -72,6 +73,7 @@ from qualify_creative.video.join import JOIN_FPS
 from qualify_creative.video.speed import SPEED_FPS
 from qualify_creative.video.speed import segment_frames as speed_frames
 
+from qualify_api.creative.brand_kit_store import brand_asset_prefix
 from qualify_api.creative.media import owned_by, parse_tenant_key
 from qualify_api.creative.video_pipeline.ai_parts import (
     ai_children_of,
@@ -79,6 +81,7 @@ from qualify_api.creative.video_pipeline.ai_parts import (
     ai_part_problems,
     not_for_video_problems,
     reference_problems,
+    reference_timeline,
     references_switched_off,
     switched_off_problems,
 )
@@ -265,6 +268,7 @@ def validate_recipe(
     other_ai_children: int = 0,
     media: MediaInputs | None = None,
     reference_model: str | None = None,
+    reference_segments: Sequence[SourceSegment] | None = None,
 ) -> tuple[RecipeProblem, ...]:
     """Every problem of a recipe, in part order — `()` when it may be made. Pure: no
     network, no database; the library is the process's cached one unless given.
@@ -280,6 +284,8 @@ def validate_recipe(
     (`ai_parts.reference_problems`, caps of `reference_model`, the active video model by
     default); only a normal `local` Clip may carry them (`ai_part_outside_clip` on
     `clip_references`). None: the tracks are not checked (every caller before them).
+    m-25435740: `reference_segments` — the blocks they are measured on, when the Clip waits
+    for avatar blocks (`ai_parts.reference_timeline`); None: the part's own.
 
     `video_by_parts`: the parts of a video by parts (a transition is allowed between
     them, never on the first) — False for a normal Clip, whose transitions go between its
@@ -353,7 +359,9 @@ def validate_recipe(
             found.extend(
                 reference_problems(
                     media,
-                    segments=parts[0].segments,
+                    segments=(
+                        parts[0].segments if reference_segments is None else reference_segments
+                    ),
                     model=reference_model,
                     tenant_id=tenant_id,
                 )
@@ -455,7 +463,9 @@ def validate_brief_recipe(
     `QUALIFY_CLIP_AI_PARTS` off, an AI block is only `switched_off` (nothing is read).
 
     m-25143472: an own block made of a stock file or a Pin's image is
-    `reference_not_for_video` (`_not_for_video_problems`)."""
+    `reference_not_for_video` (`_not_for_video_problems`).
+
+    m-25454614: a brief with `clip_logo` is checked for its logo (`_logo_problems`)."""
     by_parts = brief.kind is ContentKind.SHOT_VIDEO or brief.media.part is not None
     switched_off = _switched_off(brief)
     if switched_off:
@@ -469,6 +479,8 @@ def validate_brief_recipe(
         ai_parts=brief.media.ai_parts,
         other_ai_children=ai_children_of(brief.media),
         media=brief.media,
+        # m-25435740: the tracks' seconds count the avatar blocks still to make
+        reference_segments=reference_timeline(brief),
     )
     if brief.kind is ContentKind.SHOT_VIDEO:
         media = brief.media
@@ -500,7 +512,45 @@ def validate_brief_recipe(
         *problems,
         *subtitle_overlap_problems(brief),
         *_not_for_video_problems(brief, by_parts=by_parts),
+        *_logo_problems(brief, tenant_id),
     )
+
+
+_UNDRAWABLE_LOGO_SUFFIXES = (".svg", ".svgz", ".ttf", ".otf", ".woff", ".woff2")
+
+
+def _logo_problems(brief: ContentBrief, tenant_id: UUID | None) -> tuple[RecipeProblem, ...]:
+    """m-25454614, only for a brief with `clip_logo`: only a whole `local` Clip draws it
+    (`recipe_unavailable`), from a `brand_logo_key` (`logo_without_file`) that with a
+    `tenant_id` is this business's and in this brand's Brand Kit folder
+    (`logo_not_of_brand`; every Brand Kit file is written there) and not named as a file
+    that cannot be drawn (`logo_unreadable`). Here, not in `MediaInputs`: a stored brief
+    still reads. Pure."""
+    from qualify_api.creative.video_pipeline.local import is_local_recipe  # noqa: PLC0415
+
+    media = brief.media
+    if media.clip_logo is None:
+        return ()
+
+    def problem(code: str) -> tuple[RecipeProblem, ...]:
+        return (RecipeProblem(code=code, part=None, field="clip_logo"),)
+
+    if media.part is not None or not is_local_recipe(brief):
+        return problem("recipe_unavailable")
+    key = media.brand_logo_key
+    if not key:
+        return problem("logo_without_file")
+    if tenant_id is not None:
+        if parse_tenant_key(key) is None:
+            return problem("malformed_key")
+        if not owned_by(tenant_id, key):
+            return problem("foreign_key")
+        if not key.startswith(brand_asset_prefix(tenant_id, brief.brand_id)):
+            return problem("logo_not_of_brand")
+        # a list of what is refused, not of what is allowed: a good logo may have no suffix
+        if key.lower().endswith(_UNDRAWABLE_LOGO_SUFFIXES):
+            return problem("logo_unreadable")
+    return ()
 
 
 def _not_for_video_problems(brief: ContentBrief, *, by_parts: bool) -> tuple[RecipeProblem, ...]:

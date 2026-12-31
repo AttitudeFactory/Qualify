@@ -1983,3 +1983,155 @@ def test_the_joined_preview_keeps_its_contact_sheet_once() -> None:
 def test_a_join_whose_file_is_no_video_has_no_sheet_but_is_joined() -> None:
     write = _joined((_part(1, mode="local"), _part(2, mode="local")))
     assert write is not None and "contact_sheet" not in write.params
+
+
+# ---------------------------------------------------------------------------
+# m-25454614: the Clip's logo (`media.clip_logo` + `brand_logo_key`)
+
+LOGO_KEY = f"t/{TENANT_ID}/brand/{BRAND_ID}/logo.png"
+BLUE = (20, 30, 220)
+
+
+def _logo_media(key: str = LOGO_KEY) -> dict[str, Any]:
+    from qualify_creative.schemas import ClipLogo
+
+    return {"brand_logo_key": key, "clip_logo": ClipLogo(x=0.5, y=0.5, width=0.5)}
+
+
+def _logo_store(sources: dict[str, bytes], data: bytes | None = None) -> ReadingStore:
+    return ReadingStore({**sources, LOGO_KEY: _png_bytes(BLUE) if data is None else data})
+
+
+def _make(brief: ContentBrief, store: ReadingStore) -> Any:
+    def no_render() -> Any:
+        raise AssertionError("no render client without a text")
+
+    return _produce(brief, store, no_render)
+
+
+def _pixel(frame: Any, x: int, y: int) -> tuple[int, ...]:
+    return tuple(frame.to_image().getpixel((x, y)))
+
+
+def _blue(pixel: tuple[int, ...]) -> bool:
+    return pixel[2] > 170 and pixel[0] < 80 and pixel[1] < 90
+
+
+def test_a_local_clip_with_a_logo_and_no_texts_carries_it_in_every_frame(
+    queue_on: None, sources: dict[str, bytes]
+) -> None:
+    store = _logo_store(sources)
+    outcome = _make(_stamped(_local_clip(**_logo_media())), store)
+    assert outcome.failure is None, outcome.detail
+    (write,) = outcome.media
+    meta = write.params["local"]
+    assert meta["steps"]["logo"] == "clip-logo-v1" and "text_layers" not in meta
+    logo = meta["logo"]
+    assert logo["key"] == LOGO_KEY and len(logo["sha256"]) == 64
+    assert logo["clip_logo"] == {"x": 0.5, "y": 0.5, "width": 0.5}
+    assert logo["box"] == [270, 600, 540, 720] and logo["source_size"] == [240, 320]
+    frames = _decoded(store.files[write.object_key])
+    for frame in (frames[0], frames[-1]):
+        assert _blue(_pixel(frame, 90, 160))
+        assert not _blue(_pixel(frame, 10, 10))
+    assert store.reads.count(LOGO_KEY) == 1
+
+
+def test_a_clip_that_names_a_logo_file_without_clip_logo_is_made_as_before(
+    queue_on: None, sources: dict[str, bytes]
+) -> None:
+    store = _logo_store(sources)
+    old = _make(_stamped(_local_clip(brand_logo_key=LOGO_KEY)), store)
+    plain = _make(_stamped(_local_clip()), ReadingStore(sources))
+    assert LOGO_KEY not in store.reads
+    assert old.media[0].params["local"] == plain.media[0].params["local"]
+
+
+def test_a_part_never_draws_a_logo(queue_on: None, sources: dict[str, bytes]) -> None:
+    brief = _texts(part=True)
+    brief = brief.model_copy(update={"media": brief.media.model_copy(update=_logo_media())})
+    store = _logo_store(sources)
+    outcome = _make(brief, store)
+    assert outcome.failure is None, outcome.detail
+    assert LOGO_KEY not in store.reads and "logo" not in outcome.media[0].params["local"]
+
+
+@pytest.mark.parametrize(
+    ("data", "text"),
+    [(None, "LOCAL_LOGO_MISSING_TEXT"), (b"<svg/>", "LOCAL_LOGO_UNREADABLE_TEXT")],
+)
+def test_a_logo_missing_or_unreadable_says_so(
+    queue_on: None, sources: dict[str, bytes], data: bytes | None, text: str
+) -> None:
+    store = ReadingStore(sources) if data is None else _logo_store(sources, data)
+    outcome = _make(_stamped(_local_clip(**_logo_media())), store)
+    assert outcome.failure == FailureReason.INVALID_PARAMETERS.value and outcome.media == ()
+    assert outcome.detail == getattr(local, text)
+
+
+def test_a_logo_of_another_business_is_never_read(
+    queue_on: None, sources: dict[str, bytes]
+) -> None:
+    foreign = f"t/{OTHER_TENANT}/brand/{BRAND_ID}/logo.png"
+    store = ReadingStore({**sources, foreign: _png_bytes(BLUE)})
+    outcome = _make(_stamped(_local_clip(**_logo_media(foreign))), store)
+    assert outcome.failure == "route_blocked_by_policy" and outcome.media == ()
+    assert foreign not in store.reads
+
+
+def test_a_logo_with_effects_and_no_texts_takes_one_single_pass(
+    queue_on: None, sources: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qualify_creative.video import layer_overlay
+
+    calls: list[tuple[int, int]] = []
+    real = layer_overlay.overlay_layers_and_texts
+
+    def single(src: Any, out: Any, layers: Any, texts: Any, **kw: Any) -> Any:
+        calls.append((len(layers), len(texts)))
+        return real(src, out, layers, texts, **kw)
+
+    monkeypatch.setattr(layer_overlay, "overlay_layers_and_texts", single)
+    monkeypatch.setattr(
+        layer_overlay, "overlay_effect_layers", lambda *a, **k: pytest.fail("a second pass")
+    )
+    brief = _stamped(_local_clip(effects=(_smoke(),), **_logo_media()))
+    outcome = _make(brief, _logo_store(sources))
+    assert outcome.failure is None, outcome.detail
+    assert calls == [(1, 1)]  # the effect once, and the logo
+    meta = outcome.media[0].params["local"]
+    assert {"layer_compose", "logo"} <= set(meta["steps"])
+    assert meta["effect_layers"]["layers"][0]["effect_id"] == "humo_capa"
+
+
+def test_a_logo_the_store_cannot_give_now_is_not_the_owners_fault(
+    queue_on: None, sources: dict[str, bytes]
+) -> None:
+    class Down(ReadingStore):
+        def read(self, key: str) -> bytes:
+            if key == LOGO_KEY:
+                raise TimeoutError("R2 does not answer (test)")
+            return super().read(key)
+
+    outcome = _make(_stamped(_local_clip(**_logo_media())), Down(sources))
+    assert outcome.failure == FailureReason.PROVIDER_ERROR.value and outcome.media == ()
+    assert outcome.detail == local.LOCAL_LOGO_READ_FAILED_TEXT
+
+
+def test_no_memory_to_draw_the_logo_goes_up_as_the_machines_failure(
+    queue_on: None, sources: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qualify_creative import logo_shape
+
+    def no_memory(*_: Any, **__: Any) -> None:
+        raise MemoryError
+
+    monkeypatch.setattr(logo_shape.ImageOps, "exif_transpose", no_memory)
+    with pytest.raises(MemoryError):
+        local.produce_local(
+            tenant_id=TENANT_ID,
+            draft_id=uuid4(),
+            brief=_stamped(_local_clip(**_logo_media())),
+            store=_logo_store(sources),
+            save=lambda *a, **k: pytest.fail("nothing is saved"),
+        )
