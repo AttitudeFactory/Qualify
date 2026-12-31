@@ -30,6 +30,8 @@ MAP_HELP = (
     " Arrástralo o usa Mayús y las flechas para acomodar el mapa: tu menú no cambia."
 )
 ONE_STEP = "Agrega otro paso para ver el recorrido."
+#: On a phone «Agregar paso» is not on the map.
+ONE_STEP_PHONE = "Tu menú tiene un solo paso. Para agregar otro, toca «Lista»."
 OPEN_AS_MAP = "Ver mi menú como mapa"
 TO_LIST = "Ir a la lista"
 BACK_TO_MAP = "Mapa"
@@ -124,7 +126,7 @@ def menu_map() -> rx.Component:
             S.map_broken | no_help,  # broken: no map to look at, and the list is already below
             rx.fragment(),
             rx.text(
-                rx.cond(one_step, ONE_STEP, MAP_HELP),
+                rx.cond(one_step, rx.cond(S.map_phone, ONE_STEP_PHONE, ONE_STEP), MAP_HELP),
                 size="2",
                 color=T.TEXT_MUTED,
                 display=rx.breakpoints(initial=rx.cond(one_step, "block", "none"), lg="block"),
@@ -182,6 +184,7 @@ def menu_map() -> rx.Component:
                 moves=S.map_moves,
                 edits=S.map_edits,
                 said=S.map_said,
+                place=S.map_place,
                 kinds=[[kind, kind_label(kind, label)] for kind, label in NODE_KINDS],
                 on_select=S.map_select,
                 on_edit=S.map_edit,
@@ -220,7 +223,8 @@ def menu_map() -> rx.Component:
 def map_side(step: rx.Component, preview: rx.Component) -> rx.Component:
     """The right column: «Cambiar paso» or «Vista previa», one at a time."""
     editing = (S.map_editing != "") & (S.map_panel == PANEL_STEP)
-    # With the field of the changes over them, the column is as tall as the window and scrolls.
+    # With the field of the changes or the preview in it, the column is as tall as the window and
+    # scrolls: the field of the chat and the map are in sight at once. A step alone does it itself.
     asks = S.map_ai_on & ~S.map_phone
     return rx.vstack(
         rx.cond(asks, ask_card(), rx.fragment()),
@@ -275,5 +279,5 @@ def map_side(step: rx.Component, preview: rx.Component) -> rx.Component:
         ),
         spacing="3",
         width="100%",
-        class_name=rx.cond(asks, "q-map-asks", ""),
+        class_name=rx.cond(~S.map_phone & (S.map_ai_on | ~editing), "q-map-asks", ""),
     )

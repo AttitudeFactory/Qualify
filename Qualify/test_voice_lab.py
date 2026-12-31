@@ -296,7 +296,10 @@ def test_the_panel_records_uploads_and_clones_and_offers_no_analysis() -> None:
     ):
         assert json.dumps(copy)[1:-1] in panel.replace("\\\\", "\\")
     parts = editor._editor(editor.VOICE_SECTION)
-    assert len(parts) == 2 + 4  # the recording and clone panel, the heading, the four sliders
+    # the recording and clone panel, the heading, «Proponer desde mis publicaciones», the
+    # four sliders
+    assert len(parts) == 3 + 4
+    assert "Proponer desde mis publicaciones" in str(parts[2].render())
     heading = str(parts[1].render()).replace("\\\\", "\\")
     for copy in ("Cómo suena tu marca", "Lo usamos para escribir tus textos."):
         assert json.dumps(copy)[1:-1] in heading

@@ -22,6 +22,7 @@ from .conftest import FAKE_ENV, SWITCHES_DIR, expect  # noqa: E402
 from .test_menu_map import _CARD, _canvas, _looks_right, _panel, _toggle_theme  # noqa: E402
 
 FAKE_ENV["QUALIFY_MENU_MAP"] = "view"
+FAKE_ENV["QUALIFY_MENU_MAP_TENANTS"] = "all"
 
 pytestmark = pytest.mark.e2e
 

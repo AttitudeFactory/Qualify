@@ -131,7 +131,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: of this module: raise it when the rules or the order of the steps change what comes out
-PIPELINE_VERSION = "diseno-libre-3"
+PIPELINE_VERSION = "diseno-libre-4"
 FEATURE = "free-design"
 #: a business that stops at its monthly cap starts a design only with room for today's piece too
 ROOM_USD = 2 * PIECE_USD
@@ -600,7 +600,7 @@ class _Rounds:
                 return
             read = value["read"]
             self.readings.append((texts, read))
-        self.problems += judged_problems(lines, read, self.piece.material.data)
+        self.problems += judged_problems(self.page, read, self.piece.material.data)
 
     # -- drawing --------------------------------------------------------------------------------
 

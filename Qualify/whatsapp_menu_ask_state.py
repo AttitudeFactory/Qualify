@@ -2,8 +2,9 @@
 draft, unsaved, as one change of «Deshacer». Part of `WhatsAppMenuState`, which owns the draft and
 the one way to change it (`_apply`): nothing here saves or publishes.
 
-It needs `QUALIFY_MENU_MAP=edit` and `QUALIFY_MENU_MAP_AI=on`, both read again on every event, and
-also works on a phone, whose map cannot be changed by hand. Nothing is sent without its button.
+It needs `QUALIFY_MENU_MAP=edit` for this business (`QUALIFY_MENU_MAP_TENANTS`) and
+`QUALIFY_MENU_MAP_AI=on`, all read again on every event, and also works on a phone, whose map
+cannot be changed by hand. Nothing is sent without its button.
 
 The call takes up to minutes, outside the state's lock. What comes back is applied only over the
 draft it was asked for: any other draft, menu, version or number wins."""
@@ -28,7 +29,6 @@ from qualify_api.whatsapp.menus.edit_ai import MenuEdit
 
 from . import whatsapp_menu_ask_vm as vm
 from .fresh_mark import fresh_mark, mark_field
-from .menu_map_vm import menu_map_mode
 from .whatsapp_menu_map_state import _after_paint
 from .whatsapp_menu_provider import MenuNotFound, ask_menu_change
 from .whatsapp_menu_undo import pack
@@ -116,7 +116,7 @@ class MenuMapAsking(rx.State, mixin=True):
 
     def _takes_ask(self) -> bool:
         """Whether a change may be asked for now: both switches, read again."""
-        self._offer_ask(menu_map_mode())
+        self._offer_ask(self._map_mode())
         return self.map_ai_on and self.map_shown
 
     def _ask_seen(self) -> tuple[Any, ...]:

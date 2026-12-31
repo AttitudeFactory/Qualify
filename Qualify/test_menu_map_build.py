@@ -31,6 +31,7 @@ from .test_menu_map_connect import (  # noqa: F401 — fixtures
 )
 from .test_menu_map_moves import _overlaps, _run
 from .test_whatsapp_menu_editor import _demo_form
+from .test_whatsapp_menu_guided import TENANT
 from .test_whatsapp_menu_map import (  # noqa: F401 — fixtures
     _move,
     _seen,
@@ -449,7 +450,7 @@ def test_a_step_from_an_exit_is_one_change(
     new = edit.nodes[-1]
     assert _leads(edit, step, exit_) == new.node_id and new.next == was
     assert new.title == KIND_LABELS[KIND_TEXT]
-    assert _logged(caplog) == ["whatsapp_menu_map_edit tenant=t-1 kind=add"]
+    assert _logged(caplog) == [f"whatsapp_menu_map_edit tenant={TENANT} kind=add"]
     assert edit.map_selected == edit.map_editing == new.node_id
     assert edit.map_panel == PANEL_STEP and edit.nodes[edit.selected_node] == new
     assert edit.map_said["text"] == NOW_COMPLETE and edit.map_said["undo"]
@@ -566,7 +567,7 @@ def test_the_button_of_the_title_adds_a_loose_step(
         assert edit.add_node(KIND_FLOW) == FOCUS_STEP_TEXT
         first = edit.nodes[-1].node_id
         edit.add_node(KIND_FLOW)
-    assert _logged(caplog) == ["whatsapp_menu_map_edit tenant=t-1 kind=add"] * 2
+    assert _logged(caplog) == [f"whatsapp_menu_map_edit tenant={TENANT} kind=add"] * 2
     now = _boxes(edit)
     second = edit.nodes[-1].node_id
     assert now[second][0] > now[first][0] and now[second][1] == now[first][1]
@@ -600,7 +601,7 @@ def test_removing_is_one_change_and_undoing_it_brings_all_back(
     open_ = never.nodes[never.selected_node].node_id
     with caplog.at_level(logging.INFO):
         assert _remove(never, was) == SHOW_MAP  # as adding does
-    assert _logged(caplog) == ["whatsapp_menu_map_edit tenant=t-1 kind=remove"]
+    assert _logged(caplog) == [f"whatsapp_menu_map_edit tenant={TENANT} kind=remove"]
     assert was == open_ and never.map_editing == never.map_selected == ""
     assert was not in {n.node_id for n in never.nodes} and _leads(never, step, exit_) == was
     said = never.map_said

@@ -52,7 +52,7 @@ El color del ícono agrupa por familia y nunca es la única pista: el tipo siemp
 muestra el primero de cada lista:
 
 - **Línea del tipo:** «Aquí no cabe», «Moviendo», «No se puede» (en las entradas), «Suelta aquí» al
-  arrastrar, «Llevar aquí» al elegir con clic o teclado, «Ya lleva aquí», «Nadie llega aquí», «Editando ahora».
+  arrastrar, «Llevar aquí» al elegir con clic o teclado, «Ya lleva aquí», «Vas por aquí», «Nadie llega aquí», «Editando ahora».
   El paso por donde empieza el menú agrega «· Inicio» («Botones · Inicio»), la palabra de la lista;
   también en la tarjeta simple.
 - **Aviso de abajo:** «Revisar» y después «Falta completar».
@@ -180,6 +180,40 @@ el resto.
 - **Registro:** `log_map_ai_edit(tenant_id, actions=…, undone=…)`, al aplicar y al deshacer. No lleva el
   pedido ni los textos.
 
+**Conversación de prueba** (m-25434837; con `QUALIFY_MENU_MAP` en `view` o en `edit`). El mapa muestra en
+qué paso va la vista previa. Solo lee: no elige el paso, no envía nada y no muestra chats reales.
+
+- **«Vas por aquí»** es una etiqueta con ícono y palabra en la línea del tipo, en negro sobre claro (al
+  revés en oscuro). No es el anillo: un paso puede estar elegido, señalado, las dos cosas o ninguna.
+- **Cuál se ve si no caben todas:** primero lo que pasa al arrastrar o conectar, después «Vas por aquí» y
+  después las demás («Nadie llega aquí», «Editando ahora», «Nuevo», «Cambiado», «· Inicio»). A su lado
+  solo cabe el tipo. La que no se ve queda en el nombre accesible.
+- **El paso lo dice el motor** (`step_with_place`, en `qualify_api.whatsapp.menus.engine`), nunca el texto
+  del mensaje. En un final es el paso final; con un formulario, el paso del formulario: la vista previa no
+  inventa el envío.
+- **Mientras se pregunta el pago** se marca, dentro de la tarjeta, la nota «Antes de pasarte el chat, le
+  preguntamos cómo quiere pagar.», con contorno e ícono, además de la etiqueta del paso. Si la tarjeta no tiene esa nota (el mapa no
+  cambia de alto lo que ya dibujó, o el pago se vuelve a preguntar desde un paso fuera del camino de
+  «Confirmar»), la nota ocupa el lugar del texto mientras se pregunta. Ninguna tarjeta cambia de alto.
+- **De lejos**, la tarjeta simple lleva la etiqueta arriba del nombre y el grupo dice «Vas por aquí · 3 pasos».
+  El nombre ocupa dos líneas como máximo, o una si no caben, y termina en «…»; completo queda en el
+  nombre accesible.
+- **La vista se mueve** con cada respuesta solo si el paso no está a la vista. No quita el foco del campo
+  del chat. Con movimiento reducido llega de una vez. Deshacer un cambio no la mueve.
+- **El chat baja a la última respuesta** en cada turno, también sin el mapa. Se mueve solo su caja, nunca
+  la página ni el foco.
+- **Junto al mapa**, la columna de la vista previa es tan alta como la ventana y se desplaza sola; el chat
+  se acorta para que su campo y el mapa se vean a la vez. Con la tarjeta de la IA encima, hay que bajar
+  dentro de la columna.
+- **Si el menú cambia** (a mano, con la IA, al deshacer), la señal se quita y queda «Cambiaste el menú.
+  Reinicia para probar los cambios.» Si se deshace hasta el menú que se estaba probando, vuelve sin
+  anunciarse. «Reiniciar» y cambiar de menú, versión, marca o negocio también la quitan.
+- **Una sola voz:** junto al mapa, cada respuesta se anuncia una vez («Vas por aquí: «Horario».») en la
+  línea de la vista previa, que también dice la pausa. La tarjeta de la IA no la repite ni la calla.
+- **En el celular**, «Ver en el mapa» está debajo del chat, solo si hay un paso que señalar. Abre el mapa
+  en ese paso, con el foco en su tarjeta. «‹ Vista previa» vuelve a la conversación como estaba.
+  Las opciones del chat, el campo y «Enviar» miden al menos 44 px, también sin el mapa.
+
 ## 5. Qué toma cada historia
 
 | Historia | Qué usar | Cuidado con |
@@ -192,7 +226,7 @@ el resto.
 | m-25434836 · Agregar y quitar | Paso nuevo con «Falta completar»; pasos sueltos abajo; aviso antes de cortar una conexión o de quitar un paso publicado | Las acciones son `AddStep` y `RemoveStep` de `qualify_api.whatsapp.menus.edit` |
 | m-25434833 · Encender para todos | Esta guía, para revisar claro, oscuro y 360 px | Los pendientes de la sección 7 |
 | m-25434965 · Cambios con la IA | La etiqueta «Nuevo» o «Cambiado» y la lista de la sección 2 | La etiqueta va con palabra e ícono, nunca solo con color |
-| m-25434837 · Conversación de prueba | La línea del tipo, para «Vas por aquí» | Ese estado no está diseñado; no uses el anillo de elegido |
+| m-25434837 · Conversación de prueba | «Conversación de prueba», en la sección 2 | «Vas por aquí» no es el anillo de elegido: son independientes |
 
 ## 6. Propuesto, todavía no aprobado
 
@@ -243,3 +277,42 @@ visibles pasan de 4.5:1 y los controles táctiles miden 44 px o más. Al ver tod
 - Qualify: la maqueta no está conectada a Reflex ni a un menú guardado;
 - el orden calculado en Python;
 - dueños de negocio.
+
+## 8. Encender el mapa
+
+El mapa está encendido para todos los negocios, en modo `view`, sin definir ninguna variable
+(m-25434833). Dos variables, que el servidor lee en cada pedido, sirven para apagarlo de emergencia o
+limitarlo:
+
+| Variable | Valores | Si falta o está vacía |
+| --- | --- | --- |
+| `QUALIFY_MENU_MAP` | `off`, `view` (ver el mapa y editar un paso con el mismo editor de la lista, que también cambia «Lleva a» y quita opciones; en el computador, «Agregar paso» sigue arriba) o `edit` (en el computador, también conectar, agregar y quitar pasos sobre el dibujo). Cualquier otro valor cuenta como `off` | `view` |
+| `QUALIFY_MENU_MAP_TENANTS` | `all`, o UUID de negocios separados por comas. Una sola entrada inválida, o solo comas, apaga todas; la entrada inválida deja un aviso en el registro sin el valor | Todos los negocios |
+
+Un negocio ve el mapa solo si el modo es `view` o `edit` **y** está en la lista. Los demás no ven el botón
+ni pueden abrirlo por su dirección. «Pídele un cambio a la IA» pide además `edit` y
+`QUALIFY_MENU_MAP_AI=on`.
+
+En producción no hace falta definirlas. Si hay que cambiarlas, se usa `just env-push`, sin construir una
+imagen nueva (README, «Cambiar un secreto»): copia del `.env` local solo las claves nombradas y recrea los
+servicios que las leen: la app se corta cerca de un minuto para todos los negocios y, si un servicio está
+terminando un trabajo, el cambio puede tardar unos 5 minutos más (`docs/despliegue-hetzner.md` §7.5). Mejor
+hacerlo sin trabajos en curso. Primero con `--dry-run`. Una clave que producción todavía no tiene necesita
+el sí del fundador (`qualify-prod-ops`). El código que las lee ya tiene que estar desplegado.
+
+```bash
+just env-push qualify-prod --dry-run QUALIFY_MENU_MAP QUALIFY_MENU_MAP_TENANTS
+just env-push qualify-prod QUALIFY_MENU_MAP QUALIFY_MENU_MAP_TENANTS
+```
+
+- **Ojo:** si producción ya tiene `QUALIFY_MENU_MAP=off`, ese valor gana y el mapa sigue apagado hasta
+  cambiarlo. Lo mismo pasa con una lista en `QUALIFY_MENU_MAP_TENANTS`: solo esos negocios lo ven.
+- **Limitarlo a unos negocios:** poner sus UUID en `QUALIFY_MENU_MAP_TENANTS`. No los escribas en el
+  repositorio. Para volver a todos: `all`.
+- **Apagarlo:** poner `QUALIFY_MENU_MAP=off` en el `.env` local y hacer `env-push` de esa clave. El mapa
+  sigue a la vista hasta que la app se reinicia. `env-push` no acepta un valor vacío.
+- **Apagarlo sin variables:** revertir el PR que lo encendió para todos. Cuando ese cambio se despliegue
+  (solo, si `QUALIFY_AUTO_DEPLOY` lo permite), y sin variables, el mapa vuelve a quedar apagado.
+
+Al apagarlo no se pierde ningún menú: el mapa es otra vista del mismo borrador y de las mismas
+versiones, y el lugar de cada paso queda guardado para cuando se vuelva a encender.

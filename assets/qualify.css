@@ -2336,9 +2336,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-map-error-ink: var(--tomato-11);
 }
 
-/* The right column of the map with «¿Qué quieres cambiar?» on top (m-25434965): as tall as what is
-   left of the window under the header, and it scrolls. It goes a little past its cards, or what
-   scrolls would cut their shadow. */
+/* The right column of the map with «¿Qué quieres cambiar?» on top (m-25434965) or the preview
+   (m-25434837): as tall as what is left of the window under the header, and it scrolls. It goes a
+   little past its cards, or what scrolls would cut their shadow. */
 @media (min-width: 80em) {
   .q-map-asks.q-map-asks {
     width: calc(100% + 1rem);

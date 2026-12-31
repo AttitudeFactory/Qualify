@@ -1,4 +1,4 @@
-"""What the menu map draws (m-25434828, m-25434829): its switch, its shape and its texts.
+"""What the menu map draws (m-25434828, m-25434829): its switches, its shape and its texts.
 
 Exits, returns, loose steps and entries come from `menu_route`; nothing here computes a route.
 The words are the list's. Shape and texts travel apart: typing changes texts, and only a new
@@ -7,6 +7,7 @@ shape needs `map_picture` again.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import textwrap
@@ -14,6 +15,7 @@ from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
+from uuid import UUID
 
 from qualify_api.whatsapp.menus.starter import _texts, find_gaps, is_payment_answer
 
@@ -73,8 +75,15 @@ from .whatsapp_menu_vm import (
 )
 from .whatsapp_order_form_vm import OrderFormStatus, OrderNotes
 
-#: `off` (default), `view` or `edit`; anything else is `off`.
+#: `off`, `view` (default, also when blank) or `edit`; anything else is `off` (m-25434833).
 MENU_MAP_SWITCH: Final = "QUALIFY_MENU_MAP"
+#: Which businesses see it: tenant UUIDs separated by commas, or `all`. Unset or blank: every
+#: one. With any invalid entry, or only commas: none (m-25434833).
+MENU_MAP_TENANTS: Final = "QUALIFY_MENU_MAP_TENANTS"
+
+logger = logging.getLogger(__name__)
+#: Invalid lists already warned about: the switch is read on every keystroke.
+_warned_lists: set[str] = set()
 
 LEADS_TO: Final = "Lleva a {step}"
 MORE_OPTIONS: Final = "y {n} más"
@@ -123,10 +132,33 @@ LANE_OF: Final[dict[str, int]] = {
 _ENTRY_H, _ENTRY_TALL_H = 52, 68
 
 
-def menu_map_mode() -> str:
-    """Read on every call: the server decides at run time, never the export."""
-    value = os.environ.get(MENU_MAP_SWITCH, "").strip().lower()
-    return value if value in ("view", "edit") else "off"
+def menu_map_mode(tenant_id: UUID | str | None) -> str:
+    """What this business gets. Read on every call: the server decides at run time, never the
+    export. Without a business, or with one the list does not name, `off`."""
+    value = os.environ.get(MENU_MAP_SWITCH, "").strip().lower() or "view"
+    if value not in ("view", "edit") or not _is_listed(tenant_id):
+        return "off"
+    return value
+
+
+def _is_listed(tenant_id: UUID | str | None) -> bool:
+    """Whether `MENU_MAP_TENANTS` takes in the business; blank takes in every one. Never
+    raises; an invalid list fails closed."""
+    try:
+        business = UUID(str(tenant_id))
+    except ValueError:
+        return False
+    raw = os.environ.get(MENU_MAP_TENANTS, "").strip()
+    if raw.lower() in ("", "all"):
+        return True
+    try:
+        listed = {UUID(part.strip()) for part in raw.split(",") if part.strip()}
+    except ValueError:
+        if raw not in _warned_lists:
+            _warned_lists.add(raw)  # never the value in the log
+            logger.warning("%s has an invalid entry; the menu map stays OFF", MENU_MAP_TENANTS)
+        return False
+    return business in listed
 
 
 def steps_named(names: Sequence[str], shown: int) -> list[str]:
@@ -183,8 +215,8 @@ def map_draft(
     edits: bool = False,
     plain: Collection[str] = (),
     marks: Mapping[str, str] | None = None,
-) -> MapDraft | None:
-    """The map of a draft, even a broken one; `None` with the switch off.
+) -> MapDraft:
+    """The map of a draft, even a broken one. The caller has checked `menu_map_mode`.
 
     `route` and `lines` are `menu_route` and `step_lines` of `form`; `orders`, its
     `order_notes`; `form_status` goes on every form step. A return is not a line (it
@@ -197,8 +229,6 @@ def map_draft(
     `plain`: the steps whose notes go under the map and not on the card (`held_picture`).
     `marks`: the word of the steps that a change just asked for made or changed (m-25434965).
     """
-    if menu_map_mode() == "off":
-        return None
     steps: dict[str, tuple[NodeForm, str, StepLines]] = {}
     for node, name, line in zip(form.nodes, node_labels(form.nodes), lines, strict=True):
         if node.node_id.strip():

@@ -59,6 +59,17 @@ def _generation_queue_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(creative_provider, "queue_enabled", lambda: True)
 
 
+@pytest.fixture(autouse=True)
+def _menu_map_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25434833: the menu map is on by default, in `view`, for every business. Here its switch
+    is `off` and the list takes in every business, whatever this machine says: a test of the map
+    sets the mode, and a test of the defaults deletes both variables."""
+    from .menu_map_vm import MENU_MAP_SWITCH, MENU_MAP_TENANTS
+
+    monkeypatch.setenv(MENU_MAP_SWITCH, "off")
+    monkeypatch.setenv(MENU_MAP_TENANTS, "all")
+
+
 @pytest.fixture
 def memory_r2():
     """CM-9 (m-24957283): the in-memory bucket every upload of a test lands in — with the

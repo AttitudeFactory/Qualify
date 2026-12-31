@@ -381,6 +381,7 @@ _NO_BUSINESS_ALLOWED = {
     "packages/api/evals/referentes_ai/run_eval.py": "eval",
     "packages/api/evals/referentes_ai/run_pais_eval.py": "eval",
     "packages/api/evals/replies_ai/run_experiment.py": "eval",
+    "packages/api/evals/tono_publicaciones/run.py": "eval (m-25446178)",
     "packages/api/src/qualify_api/larkbot/draft.py": "internal Lark ticket bot (m-25369456)",
     "Qualify/referentes_review.py": "a review asked with no business session",
     "Qualify/creative_state.py": "caption hashtags asked with no business session",

@@ -96,6 +96,7 @@ from .whatsapp_menu_map_ui import (
     open_as_map,
     view_switch,
 )
+from .whatsapp_menu_place_state import PREVIEW_CHAT_ID, PREVIEW_ELEMENT_ID, SEE_ON_MAP_ID
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_ui import propose_step, propose_steps
 from .whatsapp_menu_propose_vm import MENU_ITEM as PROPOSE_ITEM
@@ -211,6 +212,7 @@ from .whatsapp_menu_vm import (
     PAYMENTS_INVITE_BUTTON,
     PICKER_LABEL,
     PICKER_TITLE,
+    PREVIEW_PAUSED,
     PRICES_FROM_CATALOG,
     PUBLISH_BUTTON,
     PUBLISH_CONFIRM,
@@ -270,11 +272,13 @@ from .whatsapp_vm import (
 
 PREVIEW_FIX = "Corrige lo marcado en el editor para probar el menú."
 PREVIEW_STALE = "Cambiaste el menú. Reinicia para probar los cambios."
+SEE_ON_MAP = "Ver en el mapa"
 
 _TONES = ("ok", "warn", "error", "info", "neutral")
-PREVIEW_ELEMENT_ID = "whatsapp-menu-preview"
 # Guide N12: touch targets of at least 44 px on the phone.
 TARGET_MIN = "44px"
+# The chat of the preview beside the map: its field stays in the window.
+_CHAT_BESIDE_MAP = "max(16rem, min(30rem, calc(100vh - 29.5rem)))"
 # What takes the focus by script lands below the sticky header, not under it.
 _UNDER_HEADER = f"calc({T.SCROLL_MARGIN_TOP} + 1rem)"
 
@@ -2231,6 +2235,7 @@ def _choice_button(choice: PreviewChoiceVM) -> rx.Component:
         variant="soft",
         size="1",
         width="100%",
+        class_name="q-tap-phone",
     )
 
 
@@ -2263,6 +2268,7 @@ def _list_row(choice: PreviewChoiceVM) -> rx.Component:
             height="auto",
             padding_y="0.35rem",
             justify_content="start",
+            class_name="q-tap-phone",
             **T.tone_scheme("neutral"),
         ),
         spacing="0",
@@ -2348,6 +2354,7 @@ def _preview_start() -> rx.Component:
                         variant="outline",
                         size="1",
                         width="100%",
+                        class_name="q-tap-phone",
                     ),
                 ),
                 spacing="1",
@@ -2413,7 +2420,11 @@ def _preview_card() -> rx.Component:
                     ),
                     rx.cond(S.preview_available, _preview_start(), rx.fragment()),
                 ),
-                height="30rem",
+                id=PREVIEW_CHAT_ID,
+                # Beside the map, the field under it fits in the column too.
+                height=rx.cond(
+                    S.map_shown & ~S.map_phone & ~S.map_broken, _CHAT_BESIDE_MAP, "30rem"
+                ),
                 overflow_y="auto",
                 padding="0.75rem",
                 border=T.BORDER,
@@ -2423,10 +2434,11 @@ def _preview_card() -> rx.Component:
             ),
             rx.cond(
                 S.preview_paused,
-                callout(
-                    "El menú quedó en pausa en este chat: ahora responde una persona. "
-                    "Reinicia para volver a probar.",
-                    "info",
+                # Beside the map, `preview_said` tells it together with the step.
+                rx.cond(
+                    S.tells_place,
+                    callout(PREVIEW_PAUSED, "info", live=False),
+                    callout(PREVIEW_PAUSED, "info"),
                 ),
                 rx.fragment(),
             ),
@@ -2438,6 +2450,9 @@ def _preview_card() -> rx.Component:
                     placeholder="Escribe como el cliente…",
                     disabled=S.preview_paused | ~S.preview_available,
                     width="100%",
+                    class_name="q-tap-phone",
+                    # Over the fade at the foot of the column of the map.
+                    scroll_margin_bottom="2.5rem",
                 ),
                 rx.icon_button(
                     rx.icon("send-horizontal", size=T.ICON_SM),
@@ -2446,9 +2461,32 @@ def _preview_card() -> rx.Component:
                     aria_label="Enviar",
                     variant="soft",
                     size="2",
+                    class_name="q-tap-phone",
                 ),
                 spacing="2",
                 width="100%",
+            ),
+            # Always there, so that the reader hears what comes. Its key makes the same step news.
+            rx.box(
+                rx.el.span(S.preview_said, key=S.preview_turn.to_string()),
+                class_name="q-order-live",
+                role="status",
+            ),
+            rx.cond(
+                S.has_map_place,
+                rx.button(
+                    rx.icon("map-pin", size=T.ICON_SM),
+                    SEE_ON_MAP,
+                    on_click=S.see_on_map(UNDER_LG_NOW),
+                    id=SEE_ON_MAP_ID,
+                    variant="soft",
+                    size="3",
+                    width="100%",
+                    display=rx.breakpoints(initial="flex", lg="none"),
+                    min_height=TARGET_MIN,
+                    **T.tone_scheme("neutral"),
+                ),
+                rx.fragment(),
             ),
             rx.cond(
                 S.preview_order.length() > 0,
@@ -4311,8 +4349,14 @@ def back_to_guided() -> rx.Component:
 
 def back_from_map() -> rx.Component:
     """In the same header, while the map is on screen: where it was opened from."""
-    return back_link(
-        rx.cond(S.map_origin == ORIGIN_GUIDED, "Paso 4", "Pasos"), on_click=S.leave_map(False)
+    return rx.cond(
+        S.back_is_preview,
+        back_link(
+            "Vista previa", on_click=S.back_to_preview, aria_label="Volver a la vista previa"
+        ),
+        back_link(
+            rx.cond(S.map_origin == ORIGIN_GUIDED, "Paso 4", "Pasos"), on_click=S.leave_map(False)
+        ),
     )
 
 
@@ -4346,6 +4390,8 @@ def _editor() -> rx.Component:
                 _preview_card(),
             ),
             id=PREVIEW_ELEMENT_ID,
+            tab_index=-1,
+            outline="none",
             # On the phone the preview waits for step 4 «Pruébalo y publícalo» (or the
             # advanced editor), so steps 1-3 are one decision with nothing below.
             display=rx.breakpoints(
@@ -4355,7 +4401,8 @@ def _editor() -> rx.Component:
             position=rx.breakpoints(initial="static", lg="sticky"),
             # Beside the map, under the page's header: the tabs stay in sight.
             top=rx.cond(S.map_shown, _UNDER_HEADER, "1rem"),
-            scroll_margin_top=T.SCROLL_MARGIN_TOP,
+            # Back from the map «Reiniciar» is seen whole; without the map, as always.
+            scroll_margin_top=rx.cond(S.map_on, _UNDER_HEADER, T.SCROLL_MARGIN_TOP),
         ),
         grid_template_columns=rx.breakpoints(
             initial="minmax(0, 1fr)", lg="minmax(0, 1fr) minmax(0, 22rem)"

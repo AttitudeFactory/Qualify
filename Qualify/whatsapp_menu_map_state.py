@@ -93,6 +93,11 @@ MAP_FAILED: Final = (
     "No pudimos mostrar el mapa. Tus cambios siguen aquí: puedes continuar en la lista."
 )
 
+#: The switch went off with the map open (m-25434833).
+MAP_OFF: Final = (
+    "El mapa no está disponible por ahora. Tus cambios siguen aquí: puedes continuar en la lista."
+)
+
 ORDER_FAILED: Final = (
     "No pudimos guardar el orden del mapa. Tu menú no cambió. Vuelve a intentarlo en un momento."
 )
@@ -233,6 +238,10 @@ class MenuMapView(rx.State, mixin=True):
 
     # -- inside -------------------------------------------------------------------------
 
+    def _map_mode(self) -> str:
+        """`menu_map_mode` of the business whose number is loaded; `off` before one is."""
+        return menu_map_mode(self._scope.get("tenant_id"))
+
     def _visit_began(self, opening: str, reloaded: bool) -> None:
         """An «atrás» with this move on screen, or a reload, does leave it."""
         if reloaded or opening == str(self.flow_move):
@@ -260,13 +269,15 @@ class MenuMapView(rx.State, mixin=True):
         return ids.index(step_id) if step_id and step_id in ids else -1
 
     def _show_map(self, origin: str) -> bool:
-        if menu_map_mode() == "off" or not self.has_menu or not self.nodes:
+        if self._map_mode() == "off" or not self.has_menu or not self.nodes:
             return False
         self.map_open = self.advanced_open = self._map_used = True
         self.map_origin = origin
         self._map_leaving_to = ""
         self.map_broken = self._step_closed = False
         self.map_editing, self.map_panel = "", PANEL_PREVIEW
+        self.map_landing = 0
+        self.preview_said = ""  # the preview comes beside the map: what it said is not news
         self._refresh_map(self._route(self._form()))
         return self.map_open
 
@@ -278,6 +289,13 @@ class MenuMapView(rx.State, mixin=True):
         self.map_editing = ""
         self._drop_map_data()
         self._leave_ask()
+
+    def _turned_off(self) -> rx.event.EventSpec | None:
+        """An event of the map with its switch off: an open map closes, and says so."""
+        if not self.map_open:
+            return None
+        self._refresh_map(self._route(self._form()))  # which closes it
+        return rx.toast.info(MAP_OFF)
 
     def _leave_advanced(self) -> None:
         """To the four steps by another way than «‹ Paso 4»: the map does not wait behind."""
@@ -312,7 +330,7 @@ class MenuMapView(rx.State, mixin=True):
         """Where the places of the open menu are written, or None when they cannot be."""
         _tenant, tenant_id, _email = await self._session()
         scope = self._scope_value()
-        if menu_map_mode() == "off" or tenant_id is None or scope is None or not self.has_menu:
+        if menu_map_mode(tenant_id) == "off" or scope is None or not self.has_menu:
             return None
         return tenant_id, scope, UUID(self.menu.menu_id)
 
@@ -325,13 +343,15 @@ class MenuMapView(rx.State, mixin=True):
         some 0.1 s with 60 lists of 10 options, 0.2 s at worst just under `_DENSE`, where the
         layout still searches for the fewest crossings; move it to a background event if menus
         of more than 100 steps appear."""
-        mode = menu_map_mode()
+        mode = self._map_mode()
         on, edits = mode != "off", mode == "edit" and not self.map_phone
         self._offer_ask(mode)
         if on != self.map_on:
             self.map_on = on
         if edits != self.map_edits:
             self.map_edits = edits
+        if not on and self.map_open:  # turned off while it was open
+            self._close_map()
         if not self.map_shown:
             if self.map_picture:
                 self._drop_map_data()
@@ -356,9 +376,6 @@ class MenuMapView(rx.State, mixin=True):
                 )
 
             draft = drawn()
-            if draft is None:  # turned off while it was open
-                self._close_map()
-                return
             self._send_places()
             direction = "TB" if self.map_phone else "LR"
             held = None
@@ -459,7 +476,7 @@ class MenuMapView(rx.State, mixin=True):
         switch is read again."""
         if not self.map_shown or self.map_phone:
             return False
-        if menu_map_mode() == "edit":
+        if self._map_mode() == "edit":
             return True
         if self.map_edits:  # turned off meanwhile: its points go
             self._refresh_map(self._route(self._form()))
@@ -514,6 +531,7 @@ class MenuMapView(rx.State, mixin=True):
         self.selected_node = self._step_index(step_id)
         self.map_selected = self.map_editing = step_id
         self.map_panel = PANEL_STEP
+        self.preview_said = ""  # the preview goes, and comes back with nothing new to tell
         self._step_closed = False
 
     def _restore_map(self, step: int) -> None:
@@ -615,7 +633,7 @@ class MenuMapView(rx.State, mixin=True):
     def map_width(self, phone: bool) -> None:
         """The width is not the one of the picture: a reload, or the phone was turned. The
         draft, the chosen step and the address stay."""
-        if not isinstance(phone, bool) or menu_map_mode() == "off" or not self.map_shown:
+        if not isinstance(phone, bool) or self._map_mode() == "off" or not self.map_shown:
             return
         self.map_phone = phone
         if phone:
@@ -627,7 +645,7 @@ class MenuMapView(rx.State, mixin=True):
     @rx.event
     def map_select(self, step_id: str) -> None:
         """A step was touched, or the background of a phone's map («»: none)."""
-        if menu_map_mode() == "off" or not self.map_shown:
+        if self._map_mode() == "off" or not self.map_shown:
             return
         if step_id == "" or self._step_index(step_id) >= 0:
             self.map_selected = step_id
@@ -795,7 +813,9 @@ class MenuMapView(rx.State, mixin=True):
     @rx.event
     def map_edit(self, step_id: str) -> rx.event.EventSpec | None:
         """«Editar», or Enter on a step: the only way to change the step being edited."""
-        if menu_map_mode() == "off" or not self.map_shown or self._step_index(step_id) < 0:
+        if self._map_mode() == "off":
+            return self._turned_off()
+        if not self.map_shown or self._step_index(step_id) < 0:
             return None
         self._open_step(step_id)
         self._log_map("map_step_open")
@@ -804,7 +824,9 @@ class MenuMapView(rx.State, mixin=True):
     @rx.event
     def map_entry(self, key: str) -> Any:
         """A way in was tapped: they are edited in the «Entrada» card."""
-        if menu_map_mode() == "off" or not self.map_shown:
+        if self._map_mode() == "off":
+            return self._turned_off()
+        if not self.map_shown:
             return None
         if not isinstance(key, str) or not key.startswith("entry:") or key not in self.map_texts:
             return None
@@ -813,7 +835,9 @@ class MenuMapView(rx.State, mixin=True):
 
     @rx.event
     def set_map_panel(self, value: str | list[str]) -> rx.event.EventSpec | None:
-        if menu_map_mode() == "off" or not self.map_shown:
+        if self._map_mode() == "off":
+            return self._turned_off()
+        if not self.map_shown:
             return None
         if value == PANEL_PREVIEW or (value == PANEL_STEP and self.map_editing):
             self.map_panel = str(value)

@@ -18,10 +18,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from . import whatsapp_menu_map_state as map_module
 from . import whatsapp_menu_provider as provider
 from .menu_map_vm import LINE_NOTHING_LIVE, MENU_MAP_SWITCH
-from .test_whatsapp_menu_guided import MENU_ID, V1, V2, _detail, _state, _version
+from .test_whatsapp_menu_guided import MENU_ID, TENANT, V1, V2, _detail, _state, _version
 from .whatsapp_menu_map_state import (
     FOCUS_MAP,
     MAP_FAILED,
+    MAP_OFF,
     ORDER_FAILED,
     ORIGIN_GUIDED,
     ORIGIN_LIST,
@@ -58,7 +59,6 @@ def address(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 @pytest.fixture
 def state(address: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> WhatsAppMenuState:
     state = _state(monkeypatch)
-    state._scope = {**state._scope, "tenant_id": "t-1"}
     state.advanced_open = True
     return state
 
@@ -144,12 +144,17 @@ def test_the_switch_is_read_again_by_every_event(
     first, second, *_ = _ids(state)
     monkeypatch.setenv(MENU_MAP_SWITCH, "off")
     state.map_select(second)
-    assert state.map_edit(second) is None
-    assert state.set_map_panel("step") is None
-    assert state.map_selected == first and not state.map_editing
+    assert state.map_selected == first
     state.set_node_field("body", "Sigue la edición")  # the draft goes on; the map closes itself
     assert not state.map_open and not state.map_on and state.map_texts == {}
+    assert state.map_edit(second) is None and state.set_map_panel("step") is None
     assert state.open_map(ORIGIN_LIST) is None and not state.map_open
+    for name, argument in (("map_edit", second), ("set_map_panel", "step")):  # no edit between
+        monkeypatch.setenv(MENU_MAP_SWITCH, "view")
+        state.open_map(ORIGIN_LIST)
+        monkeypatch.setenv(MENU_MAP_SWITCH, "off")
+        assert MAP_OFF in str(getattr(state, name)(argument))
+        assert not state.map_open and not state.map_editing
 
 
 def test_closed_it_computes_nothing_and_open_it_sends_only_what_changed(
@@ -548,7 +553,7 @@ def test_a_failure_shows_the_list_with_the_draft_and_says_so(
     assert state.advanced_open and not state.map_open
     assert state.nodes[0].body == "Texto privado" and state.dirty
     assert state.banner == MAP_FAILED
-    assert "whatsapp_menu_map_failed tenant=t-1 where=server" in caplog.text
+    assert f"whatsapp_menu_map_failed tenant={TENANT} where=server" in caplog.text
     assert "Texto privado" not in caplog.text
 
 
@@ -618,9 +623,9 @@ def test_the_logs_carry_the_business_and_no_words(
         state.open_map(ORIGIN_LIST)
         state.map_edit(_ids(state)[1])
     assert [r.getMessage() for r in caplog.records] == [
-        "whatsapp_menu_advanced_open tenant=t-1",
-        "whatsapp_menu_map_open tenant=t-1 origin=list device=computer",
-        "whatsapp_menu_map_step_open tenant=t-1",
+        f"whatsapp_menu_advanced_open tenant={TENANT}",
+        f"whatsapp_menu_map_open tenant={TENANT} origin=list device=computer",
+        f"whatsapp_menu_map_step_open tenant={TENANT}",
     ]
     assert state._map_used
 

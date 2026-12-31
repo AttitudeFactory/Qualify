@@ -4,6 +4,10 @@
 (`eval-copy`, 27 casos) sigue **sin medir**: esas medidas son de
 [Claude Opus 5.5](claude-opus-5-5.md), el modelo anterior.
 
+## Prueba DISENOLIBRE-004 — 2026-12-30 · en producción, no pasa: publicaría 7 de 10 y 2 cayeron al módulo de antes
+
+Diez pedidos de Bianki: US$5,54 en total, US$0,554 y 288,5 s de media. De las 8 del camino nuevo publicaría 7; rechazó la 04 porque tapó la marca del refresco con una etiqueta inventada. Dos cayeron al módulo de antes porque la revisión de frases juzga cada renglón del titular por separado. [Detalle](pruebas.md#disenolibre-004).
+
 ## Prueba DISENOLIBRE-003 — 2026-12-27 · el fundador publicaría 3 de 3, hechas por el camino del producto
 
 Opus 5.6, esfuerzo `medium`, prompt `diseno-libre-v2`, con las revisiones y el servicio de dibujo del producto: 3 piezas de Bianki, US$1,3783
