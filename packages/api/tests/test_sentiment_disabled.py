@@ -1,4 +1,4 @@
-"""m-24854498: there is no local sentiment model. Without an injected provider no path
+"""m-24854498: sentiment is off unless it is configured. Without a provider no path
 analyzes or reads anything; commercial intent and the queries it opens run unchanged."""
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ VERSION = AnalysisVersion(
 @pytest.fixture(autouse=True)
 def _no_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     """The production services as built (no provider), over memory repositories."""
+    monkeypatch.delenv("QUALIFY_SENTIMENT_PROVIDER", raising=False)
     comments = SentimentService(repository=MemorySentimentRepository(), version=VERSION)
     mentions = MentionSentimentService(repository=MemoryMentionsRepository(), version=VERSION)
     monkeypatch.setattr(sentiment_composition, "production_sentiment_service", lambda: comments)
@@ -124,7 +125,6 @@ def test_without_a_provider_the_mention_sweep_reads_nothing_and_reports_skipped(
 
 
 def test_without_a_provider_the_mention_paths_do_nothing() -> None:
-    mentions_composition.analyze_mention_after_ingest(tenant_id=TENANT, mention_id=CONNECTION)
     with pytest.raises(SentimentDisabled):
         mentions_composition.analyze_pending_mentions(tenant_id=TENANT)
 
@@ -184,7 +184,6 @@ _PROBE = textwrap.dedent(
 
     after_sync = composition.analyze_after_sync(tenant_id=t, connection_id=t)
     sweep = runner.sweep([(t, t)])
-    mentions.analyze_mention_after_ingest(tenant_id=t, mention_id=t)
     mention_sweep = mentions.sweep_pending_mention_sentiment()
     asyncio.run(worker._sentiment_sweep())
     print(json.dumps({

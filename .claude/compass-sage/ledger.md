@@ -684,3 +684,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | programador | - | m-25454613 server and render: a text goes where it was moved | success | model=sonnet; design=none; escalated=no |
 | 2026-12-30 | tickets | - | m-25454613 moved to In Progress | success | model=haiku; design=none; escalated=no |
 | 2026-12-30 | revisor | review-agent | m-25454613 server and render of a moved text | success | model=opus; design=none; escalated=no; no blockers; a moved band compared by a sideways position nobody draws |
+| 2026-12-31 | programador | — | m-25455918: design-debt guard follows measures through variables | success | model=sonnet; design=none; escalated=no; three rounds, two of them on forms the review found missing (helper and cross-file arguments) |
+| 2026-12-31 | revisor | review-agent | m-25455918: review and two re-reviews of the guard | success | model=opus; design=none; escalated=no; probes in the style of real pages found the helper-argument gap |

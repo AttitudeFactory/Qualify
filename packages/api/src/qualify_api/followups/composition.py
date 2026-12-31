@@ -101,6 +101,15 @@ def _notice_clients() -> NoticeClientFactory:
     return ResolverReplyClientFactory(MetaOAuthSettings.from_env(), DevEncryptor())
 
 
+def install_comment_sentiment() -> None:
+    """Plug `replies`' sentiment model into `sentiment`, for `comment_analysis`, which orders
+    these three passes. It goes through here because `comment_analysis` importing `replies`
+    itself would add an import to the cycle `test_module_cycles` is closing."""
+    from qualify_api.replies.comment_sentiment import install  # noqa: PLC0415
+
+    install()
+
+
 def production_notice_poster(*, worker_id: str) -> PublicNoticePoster:
     """The public-notice step of the conversations worker (PR 4). It posts only while
     `public_notice` is on in THIS process — the same rule as the sender's private

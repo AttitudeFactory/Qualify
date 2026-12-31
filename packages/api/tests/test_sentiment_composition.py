@@ -17,11 +17,13 @@ from qualify_shared.db.session import tenant_session
 from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.inbox.models import Message, Thread
 from qualify_api.sentiment import composition
-from qualify_api.sentiment import service as sentiment_service
+from qualify_api.sentiment import provider as sentiment_provider
 from qualify_api.sentiment.composition import UnknownSentimentConnection
 from qualify_api.sentiment.repository import AnalysisVersion, PostgresSentimentRepository
 from qualify_api.sentiment.service import SentimentService
 from qualify_api.tenancy.models import Tenant, User
+
+from .sentiment_fake import TextProvider
 
 pytestmark = pytest.mark.db
 
@@ -33,23 +35,16 @@ STUB_VERSION = AnalysisVersion(
 )
 
 
-class StubProvider:
-    model_id = "stub/deterministic"
-
-    def classify(self, text: str) -> tuple[str, float]:
-        return ("NEG", 0.9) if "mal" in text.lower() else ("POS", 0.9)
-
-
 @pytest.fixture(autouse=True)
 def _stub_production_service(monkeypatch: pytest.MonkeyPatch) -> None:
     """Real repository (real Postgres), stub provider: proves the wiring when a model is
     injected."""
-    monkeypatch.setattr(sentiment_service, "configured_sentiment_provider", StubProvider)
+    monkeypatch.setattr(sentiment_provider, "configured_sentiment_provider", TextProvider)
     monkeypatch.setattr(
         composition,
         "production_sentiment_service",
         lambda: SentimentService(
-            repository=PostgresSentimentRepository(), version=STUB_VERSION, provider=StubProvider()
+            repository=PostgresSentimentRepository(), version=STUB_VERSION, provider=TextProvider()
         ),
     )
 

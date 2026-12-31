@@ -4,9 +4,9 @@ who asks lives outside it. Since m-24852204 (founder, 2026-10-24) that is automa
 `qualify_api.comment_analysis` runs a bounded pass after every comment sync and on the
 webhook worker's periodic sweep — the manual button is gone.
 
-There is no default model (m-24854498: the local one, robertuito, is retired). A service
-built without a `provider` raises `SentimentDisabled` before reading anything; injecting one
-is the only way to analyze. The read seams need no provider: stored rows stay readable.
+The model is a `provider` (`sentiment.provider`; in production Claude Haiku 5.5, m-24854496).
+A service built without one raises `SentimentDisabled` before reading anything. The read seams
+need none: stored rows stay readable, whichever model wrote them.
 
 Synchronous throughout, same posture `connections.composition.check_connection_health`/
 `revoke_connection` already establish: nothing here awaits (the model is called through the
@@ -21,9 +21,14 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 from uuid import UUID
 
+from qualify_api.sentiment.provider import (
+    SentimentProvider,
+    classify_pending,
+    comment_ref,
+    exhausted_comments,
+)
 from qualify_api.sentiment.repository import (
     DEFAULT_COMMENT_PAGE_SIZE,
     DEFAULT_REEL_PAGE_SIZE,
@@ -36,24 +41,7 @@ from qualify_api.sentiment.repository import (
     SentimentRepository,
 )
 
-if TYPE_CHECKING:
-    # `qualify_models` is not installed by the default `backend` sync — see
-    # `composition.py`'s `current_analysis_version` docstring. This import is
-    # type-checking-only: with
-    # `from __future__ import annotations` active, the `provider: SentimentProvider |
-    # None` annotation below is never evaluated at runtime, so no real import is
-    # needed to run this module — only for mypy/pyright.
-    from qualify_models.providers import SentimentProvider
-
-
 logger = logging.getLogger(__name__)
-
-# Raised by the model call when the provider itself cannot run here (missing library): an
-# environment failure, never charged to one comment — it propagates, as before. Same split
-# `mentions.sentiment` uses.
-_ENVIRONMENT_ERRORS = (ImportError, OSError)
-# ...except these OSError subclasses, which are about THIS call: isolated per comment.
-_CALL_ERRORS = (ConnectionError, TimeoutError)
 
 
 class SentimentDisabled(Exception):
@@ -65,20 +53,11 @@ class SentimentDisabled(Exception):
 class AnalysisSummary:
     comments_checked: int
     new_results: int
-    # Same restriction `analyze_comments` already enforces (QUA-21 AC5): a
-    # whitespace-only comment is never classified, only counted.
+    # A whitespace-only comment is never classified, only counted (QUA-21 AC5).
     skipped_empty: int
-    # m-24852236: comments whose classification raised this pass. Nothing is recorded
-    # for them, so they stay pending and the next pass retries them; the rest of the
-    # batch is analyzed regardless.
+    # m-24852236: comments the model answered without a usable label. They stay pending and
+    # are tried again, `provider.MAX_ATTEMPTS` times in all; the rest of the batch is recorded.
     failed: int = 0
-
-
-def configured_sentiment_provider() -> SentimentProvider | None:
-    """Where a model is plugged in (m-24854496); `None` means sentiment is disabled.
-    The production seams ask this before building anything, so the disabled path never
-    imports `qualify_models`."""
-    return None
 
 
 class SentimentService:
@@ -105,43 +84,27 @@ class SentimentService:
         """One pass over the connection's pending comments — the newest `limit` of them
         when bounded (m-24852204's automatic analysis), every one when `None`."""
         provider = self.require_provider()
-        # Lazy on purpose, same reason `SentimentProvider` above is TYPE_CHECKING-only.
-        from qualify_models.social.ig_comments import analyze_text  # noqa: PLC0415
-
+        attempts = provider.failed_attempts(tenant_id=tenant_id)
         pending = self._repository.list_pending_for_analysis(
-            tenant_id=tenant_id, connection_id=connection_id, version=self._version, limit=limit
+            tenant_id=tenant_id,
+            connection_id=connection_id,
+            version=self._version,
+            limit=limit,
+            exclude=exhausted_comments(attempts),
         )
-
-        checked = 0
-        new_results = 0
-        skipped = 0
-        failed = 0
-
-        for comment in pending:
-            checked += 1
-            # `PendingComment.text` is guaranteed non-None by the repository — this is
-            # the whitespace-only check `analyze_comments` already applies, kept
-            # identical here rather than re-derived (QUA-21 AC5, restriction 1).
-            if not comment.text.strip():
-                skipped += 1
-                continue
-
-            try:
-                result = analyze_text(
-                    comment.text,
-                    source_id=comment.source_id,
-                    pipeline_version=self._version.pipeline_version,
-                    provider=provider,
-                )
-            except _CALL_ERRORS as exc:
+        written = [comment for comment in pending if comment.text.strip()]
+        new_results = failed = 0
+        for comment, result in classify_pending(
+            provider,
+            written,
+            tenant_id=tenant_id,
+            text=lambda c: c.text,
+            ref=lambda c: comment_ref(c.message_id),
+            attempts=attempts,
+        ):
+            if result is None:
                 failed += 1
-                self._log_failure(comment.message_id, exc)
-                continue
-            except _ENVIRONMENT_ERRORS:
-                raise
-            except Exception as exc:  # noqa: BLE001 — one comment's failure, isolated
-                failed += 1
-                self._log_failure(comment.message_id, exc)
+                logger.warning("comment sentiment failed: message=%s", comment.message_id)
                 continue
             inserted = self._repository.record_sentiment_result(
                 tenant_id=tenant_id,
@@ -151,22 +114,16 @@ class SentimentService:
                 version=self._version,
                 label=result.label,
                 score=result.score,
+                model_revision=result.model_revision,
             )
             if inserted:
                 new_results += 1
 
         return AnalysisSummary(
-            comments_checked=checked,
+            comments_checked=len(pending),
             new_results=new_results,
-            skipped_empty=skipped,
+            skipped_empty=len(pending) - len(written),
             failed=failed,
-        )
-
-    @staticmethod
-    def _log_failure(message_id: UUID, exc: Exception) -> None:
-        # Class name only: an exception message could echo the comment's text.
-        logger.warning(
-            "comment sentiment failed: message=%s error=%s", message_id, type(exc).__name__
         )
 
     def list_reel_summaries(

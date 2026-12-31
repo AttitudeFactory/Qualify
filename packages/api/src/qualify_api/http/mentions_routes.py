@@ -43,6 +43,7 @@ from qualify_api.mentions.config import MentionsWebhookSettings
 from qualify_api.mentions.repository import MentionRecord
 from qualify_api.mentions.sentiment import MentionAnalysisSummary
 from qualify_api.mentions.signature import verify_signature
+from qualify_api.sentiment.composition import AnalysisBusy
 from qualify_api.sentiment.service import SentimentDisabled
 from qualify_api.webhooks.envelope import MAX_BODY_BYTES
 from qualify_api.webhooks.receiver import RecordedDelivery
@@ -222,6 +223,8 @@ class AnalyzeMentionSentimentResponse(BaseModel):
     mentions_checked: int
     new_results: int
     skipped_empty: int
+    #: Mentions this pass left without a label, or gave up on.
+    failed: int
 
 
 @router.post("/analyze-sentiment", response_model=AnalyzeMentionSentimentResponse)
@@ -229,16 +232,20 @@ def analyze_mention_sentiment(
     principal: Principal = Depends(current_principal),
     analyze: AnalyzeMentionSentiment = Depends(get_analyze_mention_sentiment),
 ) -> AnalyzeMentionSentimentResponse:
-    """Runs ONE sentiment-analysis pass over the caller's tenant's un-analyzed
-    mentions. Manual trigger, same product decision QUA-21 already made for comments —
+    """Runs ONE bounded sentiment-analysis pass (50 mentions) over the caller's tenant's
+    un-analyzed mentions; 409 when another pass of the business is running. It pays, inside
+    the day's cap. Manual trigger, same product decision QUA-21 already made for comments —
     see `mentions/sentiment.py`'s module docstring. Idempotent by construction: a
     mention already analyzed under the current model version is never re-analyzed."""
     try:
         summary = analyze(tenant_id=principal.tenant_id)
+    except AnalysisBusy:
+        raise HTTPException(status_code=409, detail="analysis already running") from None
     except SentimentDisabled:
         raise HTTPException(status_code=503, detail="sentiment model unavailable") from None
     return AnalyzeMentionSentimentResponse(
         mentions_checked=summary.mentions_checked,
         new_results=summary.new_results,
         skipped_empty=summary.skipped_empty,
+        failed=summary.failed,
     )

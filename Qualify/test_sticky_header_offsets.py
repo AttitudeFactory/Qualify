@@ -121,7 +121,7 @@ def test_phone_back_buttons_name_the_list_and_live_in_existing_sticky_headers() 
 
 def test_the_wide_open_chat_fills_the_pane_instead_of_pinning() -> None:
     """m-25029798: on a wide screen the open chat is a column that fills the window
-    below the tabs (the messages take the rest, never under 14rem; the reply box at the
+    below the tabs (the messages take the rest, never under 12rem; the reply box at the
     pane's foot), so the page does not scroll and nothing pins under its header any more;
     the header is one compact grid whose «‹ Por responder» row hides (the list is beside
     it). Phones keep their own rules."""
@@ -139,9 +139,28 @@ def test_the_wide_open_chat_fills_the_pane_instead_of_pinning() -> None:
     assert "--q-chat-pane-top" not in css and "100dvh" not in wide
     # a long list takes the chat's height; it never pushes the reply box off the window
     assert re.search(r"> \.q-wa-chats__list \{\s+height: 0;\s+min-height: 100%;", wide)
-    assert "min-height: 14rem;" in wide and "max-height: none;" in wide
+    assert "min-height: 12rem;" in wide and "max-height: none;" in wide and "14rem" not in wide
     assert ".q-chat-head__back {\n    display: none;" in wide
-    assert "position: sticky" not in wide  # no pin under the page header any more
+    # m-25453527: «Botones» open (WhatsApp: pressed; Instagram: expanded) lowers that floor
+    # at every height, so the rule lives beside it; a popover trigger («Mensajes guardados»)
+    # does not count
+    general = wide[
+        wide.index("@media (min-width: 1024px) {") : wide.index(
+            "@media (min-width: 1024px) and (max-height: 850px) {"
+        )
+    ]
+    assert re.search(
+        r"min-height: 12rem;.*?\.q-chat-talk:has\(\s*\.q-reply-tools\s*"
+        r":is\(\[aria-pressed=\"true\"\], "
+        r"\[aria-expanded=\"true\"\]:not\(\[aria-haspopup=\"dialog\"\]\)\)\s*\)\s*"
+        r"> \.q-chat-scroll\.q-wa-scroll--messages \{\s+min-height: 5\.5rem;\s+\}",
+        general,
+        re.S,
+    )
+    assert css.count("min-height: 5.5rem;") == 1
+    # no pin under the page header any more: the one pin is the reply box on the shortest
+    # windows (below)
+    assert wide.count("position: sticky") == 1
     assert "42.5rem" not in css and "5.875rem" not in css and "8.85rem" not in css
     # a short window: the page header gives up its subtitle too
     short = wide[wide.index("@media (min-width: 1024px) and (max-height: 850px) {") :]
@@ -150,3 +169,42 @@ def test_the_wide_open_chat_fills_the_pane_instead_of_pinning() -> None:
         r"\s+display: none;\s+\}\s+\}",
         short,
     )
+
+
+def test_a_short_wide_window_tightens_an_open_chat_and_rows_the_reply_tools() -> None:
+    """m-25453527: where the page still scrolled with a chat open, the air above it tightens
+    and the tools take one sideways row with a fade; at 660 px or less the reply box pins at
+    the foot. Every rule is for an open chat, and the browser tests do not run in CI."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    css = (root / "assets" / "qualify-inbox.css").read_text(encoding="utf-8")
+    start = css.index("@media (min-width: 1024px) and (max-height: 760px),")
+    pinned = css.index("@media (min-width: 1024px) and (max-height: 660px) {")
+    short = css[start:pinned]
+    conditions, rules = short.split("{", 1)
+    assert "(min-width: 1440px) and (max-height: 860px)" in conditions
+    assert "(min-width: 1024px) and (max-width: 1279px) and (max-height: 930px)" in conditions
+    selectors = re.findall(r"^  ([^\s/][^{};]*)\{", rules, re.M)
+    assert selectors and all("q-wa-chats--open" in selector for selector in selectors)
+    tools = re.search(r"\.q-wa-chats--open \.q-reply-tools \{([^}]*)\}", rules)
+    assert tools is not None
+    for rule in ("flex-wrap: nowrap;", "overflow-x: auto;", "scroll-padding-inline: 0 2rem;"):
+        assert rule in tools[1]
+    assert "mask-image: linear-gradient(to right" in tools[1]
+    assert "outline-offset: -2px;" in rules  # the row would clip an outer focus ring
+    assert re.search(r"#responder-tab \{\s+flex: 1 1 0;\s+min-width: 0;", rules)
+    assert re.search(r"align-items: center;\s+gap: 0\.5rem;", rules)  # label beside its list
+    assert all(
+        ".q-chat-opening" in selector for selector in selectors if "responder-tab" in selector
+    )
+    assert re.match(
+        r"[^{]+\{\s+\.q-wa-chats--open \.q-chat-talk > \.q-wa-composer \{\s+position: sticky;"
+        r"\s+bottom: 0;\s+z-index: 2;\s+background: var\(--color-panel-solid\);\s+\}\s+\}",
+        css[pinned:],
+    )
+    # the list's foot fades while `inbox-chat.js` says there are more chats
+    assert re.search(r"\.q-wa-scroll--list\[data-more\] \{[^}]*mask-image: linear-gradient", css)
+    app = (root / "Qualify" / "Qualify.py").read_text(encoding="utf-8")
+    assert 'rx.script(src="/inbox-chat.js")' in app

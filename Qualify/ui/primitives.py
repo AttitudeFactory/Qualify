@@ -594,7 +594,27 @@ def pill_editor(
     )
 
 
-def sentiment_badge(sentiment: rx.Var[str]) -> rx.Component:
+#: m-24854496 (SENT-HAIKU-001): the model misses 1 of 3 complaints and invents some, so a
+#: negative label or count never shows without this, and no text may say there are none.
+UNRELIABLE = "no fiable"
+NEGATIVE_LABEL = f"Negativa · {UNRELIABLE}"
+#: A positive or neutral label the model gave with little confidence.
+UNCERTAIN = "sin certeza"
+TONE_NOTICE = (
+    "La IA pone el tono y falla con las quejas: se le escapan algunas y marca otras que no lo "
+    "son. Aunque diga 0, puede haber quejas: lee los textos. Los totales incluyen las que dicen "
+    f"«{UNCERTAIN}»."
+)
+#: Under every total of negatives.
+NEGATIVE_TOTAL_HINT = "No fiable: puede haber más"
+
+
+def tone_notice() -> rx.Component:
+    """The line that goes with every count or list of negatives."""
+    return rx.text(TONE_NOTICE, size="2", color=T.TEXT_MUTED)
+
+
+def sentiment_badge(sentiment: rx.Var[str], uncertain: rx.Var[bool] | bool = False) -> rx.Component:
     """Sentiment is a state: positive=ok, negative=error, anything else neutral.
 
     Matches two vocabularies that coexist in the product: the Mentions dashboard's own
@@ -603,16 +623,27 @@ def sentiment_badge(sentiment: rx.Var[str]) -> rx.Component:
     constraint allows. ``""`` matches explicitly to «Sin analizar»: the QUA-92 state for
     a comment with no ``comment_sentiment_results`` row yet under the current model
     version, which must never render as NEU (docs/design-system.md §6.1/§7.2 — a comment
-    pending analysis and one classified neutral are different facts)."""
+    pending analysis and one classified neutral are different facts).
+
+    A negative always says «no fiable»; ``uncertain`` (a VM decides it) adds «sin certeza»
+    to a positive or a neutral and takes the green away (m-24854496)."""
     return rx.match(
         sentiment,
         ("positive", signal_pill("Positiva", "ok")),
-        ("negative", signal_pill("Negativa", "error")),
-        ("POS", signal_pill("Positiva", "ok")),
-        ("NEG", signal_pill("Negativa", "error")),
-        ("NEU", signal_pill("Neutra", "neutral")),
+        ("negative", signal_pill(NEGATIVE_LABEL, "error")),
+        ("POS", _unsure_pill("Positiva", "ok", uncertain)),
+        ("NEG", signal_pill(NEGATIVE_LABEL, "error")),
+        ("NEU", _unsure_pill("Neutra", "neutral", uncertain)),
         ("", signal_pill("Sin analizar", "neutral")),
         signal_pill("Neutra", "neutral"),
+    )
+
+
+def _unsure_pill(label: str, tone: str, uncertain: rx.Var[bool] | bool) -> rx.Component:
+    return rx.cond(
+        uncertain,
+        signal_pill(f"{label} · {UNCERTAIN}", "neutral"),
+        signal_pill(label, tone),
     )
 
 
@@ -718,7 +749,7 @@ def refresh_button(
 
 def empty_state(
     icon: str,
-    title: str,
+    title: str | rx.Var[str],
     description: str | rx.Var[str] | rx.Component,
     action: rx.Component | None = None,
     *,

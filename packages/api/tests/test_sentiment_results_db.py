@@ -39,16 +39,16 @@ from qualify_api.sentiment.repository import AnalysisVersion, PostgresSentimentR
 from qualify_api.sentiment.service import SentimentService
 from qualify_api.tenancy.models import Tenant, User
 
+from .sentiment_fake import TextProvider
+
 pytestmark = pytest.mark.db
 
 TENANT_E2E = UUID("e0000000-0000-4000-8000-0000000000f6")
 
 
-class StubProvider:
+class StubProvider(TextProvider):
     """Deterministic, no weights — same discipline every other sentiment test in this
     package uses; this file's job is proving the pipeline wiring, not the model."""
-
-    model_id = "test/e2e-deterministic-stub"
 
     def classify(self, text: str) -> tuple[str, float]:
         return ("NEG", 0.9) if any(w in text.lower() for w in ("mal", "pésim")) else ("POS", 0.9)
