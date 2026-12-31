@@ -2846,6 +2846,68 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   transition: transform 320ms var(--lq-ease-spring);
 }
 
+/* `.lq-range` → Slider (`ui.slider`): a 5 px accent gradient along the whole track and an
+   18 px thumb with a 3 px light border. The thumb's position is the value, as in the kit, so
+   Radix's filled range is not painted. Reduced motion: the global block cuts the transition. */
+.radix-themes .rt-SliderRoot {
+  --slider-track-size: 5px;
+  --slider-thumb-size: 18px;
+  --q-slider-thumb-edge: var(--white-a11);
+}
+.radix-themes .rt-SliderTrack {
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent-9), var(--accent-8));
+  box-shadow: none;
+}
+.radix-themes .rt-SliderRange {
+  background: none;
+  box-shadow: none;
+}
+.radix-themes .rt-SliderThumb { border-radius: 50%; }
+.radix-themes .rt-SliderThumb:focus-visible {
+  outline: 2px solid var(--q-focus-ring);
+  outline-offset: 2px;
+}
+/* Radix's hit area is three thumbs wide (54 px here): it would reach over its neighbours. */
+.radix-themes .rt-SliderThumb::before {
+  width: var(--slider-thumb-size);
+  height: var(--slider-thumb-size);
+}
+.radix-themes .rt-SliderThumb::after {
+  inset: 0;
+  box-sizing: border-box;
+  border: 3px solid var(--q-slider-thumb-edge);
+  border-radius: 50%;
+  background: var(--accent-9);
+  box-shadow: 0 0 0 1px var(--black-a6), 0 3px 12px var(--black-a6);
+  transition: transform var(--q-dur-fast) var(--q-ease);
+}
+@media (hover: hover) {
+  .radix-themes .rt-SliderRoot:not([data-disabled]) .rt-SliderThumb:hover::after {
+    transform: scale(1.12);
+  }
+}
+.radix-themes .rt-SliderRoot[data-disabled] {
+  opacity: 0.45;
+  mix-blend-mode: normal;
+  cursor: not-allowed;
+}
+.radix-themes .rt-SliderRoot[data-disabled] .rt-SliderTrack { background: var(--gray-a7); }
+.radix-themes .rt-SliderRoot[data-disabled] .rt-SliderThumb::after {
+  background: var(--gray-9);
+  box-shadow: 0 0 0 1px var(--black-a6);
+  cursor: not-allowed;
+}
+/* A finger gets 44 px (N12): the root takes the height, so nothing reaches over a neighbour;
+   the track and the thumb stay the size they are, centred in it. */
+@media (max-width: 640px), (any-pointer: coarse) {
+  .radix-themes .rt-SliderRoot[data-orientation="horizontal"] { height: var(--q-tap); }
+  .radix-themes .rt-SliderThumb::before {
+    width: var(--q-tap);
+    height: var(--q-tap);
+  }
+}
+
 /* `.lq-segmented` → SegmentedControl: a sunken track, a glass tab. */
 .radix-themes .rt-SegmentedControlRoot {
   --segmented-control-border-radius: 11px;
