@@ -365,6 +365,12 @@ class MenuMapView(rx.State, mixin=True):
         self._refresh_map(self._route(self._form()))
         return True
 
+    def _choose_start(self) -> None:
+        """A phone opens on the start of the menu, with its «Editar» in sight: how a step is
+        changed. On a computer nothing is chosen, and the drawing has the height of the strip."""
+        if self.map_phone and not self.map_selected and not self.map_panel:
+            self.map_selected = self.start_node.strip()
+
     def _close_map(self) -> None:
         """Back to the four steps, or out of the page."""
         if not self.advanced_open:
@@ -724,6 +730,7 @@ class MenuMapView(rx.State, mixin=True):
         if not late:
             self._map_from = dict(params)
         self.map_from_step = self.guided_step
+        self._choose_start()
         if moved:
             self._moved()
         self.flow_ready = True
@@ -773,6 +780,7 @@ class MenuMapView(rx.State, mixin=True):
         self.map_phone = phone
         if phone and self.map_panel == PANEL_EDIT and not self.map_chosen:
             self._shut_panel()  # only «¿Qué quieres cambiar?», which there is under the map
+        self._choose_start()
         self._refresh_map(self._route(self._form()))
 
     @rx.event

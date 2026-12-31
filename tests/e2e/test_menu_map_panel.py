@@ -63,7 +63,6 @@ def _start(page: Page, size: tuple[int, int]) -> object:
     if size[0] < 1280:
         _fingers(page)
     _open_editor(page, re.match(r"https?://[^/]+", page.url)[0])
-    page.get_by_role("radio", name="Mapa", exact=True).click()
     _canvas(page)
     page.wait_for_timeout(1_000)  # the page goes to the map
     return tenant

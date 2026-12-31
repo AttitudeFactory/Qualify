@@ -562,6 +562,21 @@ def test_another_step_opened_right_after_closing_one_stays(
         assert state.map_editing == ids[2] and state.flow_ready
 
 
+def test_a_phone_opens_on_the_start_and_a_computer_with_nothing_chosen(
+    state: WhatsAppMenuState, address: dict[str, Any]
+) -> None:
+    _go(address, STEP_4)
+    state.open_map(False)
+    assert state.map_selected == ""
+    state.map_width(True)  # turned, or read after a reload
+    assert state.map_selected == state.start_node != ""
+    state.leave_map()
+    state.map_selected = state.node_ids[1]
+    _go(address, STEP_4)
+    state.open_map(True)
+    assert state.map_selected == state.node_ids[1]  # the one it was left on
+
+
 def test_publish_goes_to_step_4_from_wherever_the_map_was_opened(
     state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None]
 ) -> None:

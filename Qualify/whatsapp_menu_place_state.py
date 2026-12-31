@@ -130,7 +130,8 @@ class MenuMapPlace(rx.State, mixin=True):
             index = self._step_index(place.step_id)
             name = node_labels(self.nodes)[index] if index >= 0 else ""
         if self.tells_place:
-            told = place_said(name, payment=place is not None and place.asks_payment)
+            asks = place is not None and place.asks_payment
+            told = "" if self.map_plain else place_said(name, payment=asks)
             pause = PREVIEW_PAUSED if self.preview_paused else ""
             self.preview_said = " ".join(filter(None, (told, pause)))
 

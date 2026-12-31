@@ -320,7 +320,7 @@ def test_the_map_with_the_keyboard(chats_page: Page) -> None:
     start = page.locator(_CARD.format("inicio"))
 
     # The way out comes before the map; the map is one stop, and no line is one.
-    way_out = page.get_by_role("button", name="Volver a Los 4 pasos")
+    way_out = page.get_by_role("button", name="Volver a Paso 1")
     assert way_out.evaluate(
         "(e, map) => !!(e.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING)",
         canvas.element_handle(),

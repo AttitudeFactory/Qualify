@@ -196,7 +196,7 @@ def _drawing() -> rx.Component:
             key=S.map_key.to_string(),
         ),
         width="100%",
-        class_name=rx.cond(S.map_broken, "q-map-box is-plain", "q-map-box"),
+        class_name="q-map-box",
         scroll_margin_top=T.SCROLL_MARGIN_TOP,
     )
 
@@ -253,7 +253,7 @@ def _choose() -> rx.Component:
         ),
         spacing="2",
         width="100%",
-        max_width="34rem",
+        max_width=T.READ_MAX,
     )
 
 

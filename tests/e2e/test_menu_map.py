@@ -303,6 +303,8 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     expect(horario).to_have_attribute("aria-current", "true")
     assert canvas.locator("[tabindex='0']").count() == 1
 
+    page.wait_for_timeout(700)  # the view goes to the step
+
     # The wheel moves the page, up to its header: nothing is under the map. With Ctrl, the zoom.
     page.locator("#whatsapp-menu-steps").evaluate("e => e.scrollIntoView()")
     box = canvas.bounding_box()

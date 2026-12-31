@@ -394,5 +394,8 @@ def test_switch_words_toggle(app_server: str, chats_page, width: int) -> None:  
     page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
     page.get_by_role("combobox", name="Ir a…").click(timeout=60_000)
     page.get_by_role("option", name="Cuando te escriben").click()
-    page.locator(".qm-edit").click()
+    if width == 360:
+        page.locator(".qm-edit").click()
+    else:
+        page.keyboard.press("Enter")  # the focus is on it
     _taps_once(page, "Responder al primer mensaje", "Responder al primer mensaje")
