@@ -38,6 +38,8 @@ TAP_HINT = "Toca un cuadro para verlo más grande."
 #: What to do when a frame looks wrong — the REAL way on each screen, shown only while
 #: that way is offered. On the Clip's page «Editar texto» edits the publication's copy,
 #: not the words on the video: the way is «Pedir otra versión».
+#: The same where the video can be edited (m-25389196).
+FIX_EDIT = "Si algo se ve mal, toca «Editar video» antes de aprobar."
 FIX_CLIP = "Si algo se ve mal, pide otra versión antes de aprobar."
 #: «Tu video completo»: «Cambiar esta» on a part opens its panel, «Crear otra versión».
 FIX_PARTS = (

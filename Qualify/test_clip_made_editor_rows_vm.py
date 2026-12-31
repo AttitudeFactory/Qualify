@@ -7,11 +7,23 @@ import json
 from pathlib import Path
 
 import pytest
+from qualify_api.creative.clip_avatar import AVATAR_EFFECT_TEXT
+from qualify_creative.schemas import EffectUse, SourceSegment, VideoTextLayer
 
 from . import clip_editor_vm, clip_joins_vm
 from . import clip_made_editor_rows_vm as rows_vm
 from . import clip_made_editor_vm as vm
-from .test_clip_made_editor_vm import AVATAR, OWN, PART, PHOTO, TENANT, _full, _two_texts
+from .test_clip_made_editor_vm import (
+    AVATAR,
+    OWN,
+    PART,
+    PHOTO,
+    TENANT,
+    _brief,
+    _full,
+    _two_texts,
+)
+from .ui import timeline_vm
 
 
 @pytest.fixture(autouse=True)
@@ -95,7 +107,7 @@ def test_the_joins_say_what_is_there_and_not_beside_an_avatar() -> None:
     assert joins["block-4"]["offered"] == clip_joins_vm.CUT
 
 
-def test_texts_and_effects_show_without_bars_nor_help_for_a_move() -> None:
+def test_texts_and_effects_show_with_their_bars_and_the_help_of_the_arrows() -> None:
     clip = _full()
     layers = rows_vm.overlays(clip, 15.5)
     texts, lanes, names = rows_vm.overlay_rows(layers, 15.5)
@@ -103,7 +115,8 @@ def test_texts_and_effects_show_without_bars_nor_help_for_a_move() -> None:
 
     assert [row["id"] for row in texts] == ["text-1", "text-2", "text-3"]
     assert [row["id"] for row in effects] == ["effect-2", "effect-3"]
-    assert all(not row["handles"] and not row["help_id"] for row in (*texts, *effects))
+    assert all(row["handles"] == "1" for row in (*texts, *effects))
+    assert {row["help"] for row in (*texts, *effects)} == {timeline_vm.TIME_HELP}
     assert len(names) == len(lanes)
 
 
@@ -198,11 +211,63 @@ def test_a_text_cut_before_the_end_and_a_lost_join_are_said() -> None:
     )
 
 
-def test_a_recipe_refused_offers_a_way_out_of_this_screen() -> None:
-    assert rows_vm.codes_text(["unknown_version"], _full()) == (
+def test_only_the_servers_refusal_says_it_was_not_saved() -> None:
+    assert rows_vm.codes_text(["unknown_version"], _full(), refused=True) == (
         "No pudimos guardar tu video con estos cambios. Prueba con otros, o sal sin guardar "
         "para dejarlo como estaba."
     )
+    assert rows_vm.codes_text(["unknown_version"], _full()) == ""
+
+
+def test_an_effect_twice_at_the_same_time_says_it_as_crear() -> None:
+    clip = _full()
+    for start in (0, 1):
+        use = EffectUse(effect_id="vapor_capa", version=1, start_s=start, end_s=start + 2)
+        clip = vm.add_effect(clip, use).clip
+    said = rows_vm.codes_text(["effect_uses_overlap"], clip)
+    assert said == clip_editor_vm.EFFECT_TWICE_LINE
+
+
+def test_a_text_only_changes_what_the_panel_changed() -> None:
+    stored = VideoTextLayer(text="Hoy", start_s=1.234, end_s=3.456, fade_s=0.4, box_color="#FF0000")
+    item = vm.load(_brief((SourceSegment(key=OWN, start_s=0, end_s=9),), text_layers=(stored,)))
+    was = rows_vm.text_use(item.texts[0])
+
+    assert rows_vm.text_value(stored, was, dict(was), 9) is stored
+    moved = rows_vm.text_value(stored, was, {**was, "place": "top"}, 9)
+    assert moved == stored.model_copy(update={"place": "top"})
+    assert rows_vm.text_value(stored, was, {**was, "end": 9.0}, 9).end_s is None
+
+
+# -- where an effect may go ----------------------------------------------------------------
+
+
+def test_an_effect_never_goes_over_an_avatar() -> None:
+    """The smoke of the second block (2.2-3.0) and the avatar, 8.5-11.5."""
+    clip = _full()
+    assert "block-4" not in rows_vm.effect_part_ids(clip)
+    rows = rows_vm.effect_part_rows(clip, rows_vm.media(clip), ["block-2"])
+    assert [(row["id"], row["on"]) for row in rows] == [
+        ("block-1", ""),
+        ("block-2", "1"),
+        ("block-3", ""),
+        ("block-5", ""),
+    ]
+    assert rows_vm.group_seconds(clip, ["block-3"]) == (3.5, 8.5)
+
+    start, end, why = rows_vm.effect_time(clip, "effect-2", 9.0, 9.8)
+    assert (start, end, why) == (2.2, 3.0, AVATAR_EFFECT_TEXT)
+    start, end, why = rows_vm.effect_time(clip, "effect-2", 2.2, 10.0)
+    assert (start, end, why) == (2.2, 8.5, AVATAR_EFFECT_TEXT)
+    long = clip.effects[1].value.model_copy(update={"end_s": 6.2})
+    clip = vm.change_effect(clip, "effect-2", long).clip
+    start, end, why = rows_vm.effect_time(clip, "effect-2", 6.0, 10.0)
+    assert (start, end, why) == (6.0, 8.5, clip_editor_vm.EFFECT_TRIMMED_TAIL)
+
+
+def test_the_whole_video_is_an_effect_with_no_seconds() -> None:
+    assert rows_vm.effect_bounds(0, 15.5, 15.504) == {"start_s": None, "end_s": None}
+    assert rows_vm.effect_bounds(1, 15.51, 15.504) == {"start_s": 1, "end_s": 15.5}
 
 
 def test_a_clip_that_failed_does_not_say_it_is_being_made() -> None:
