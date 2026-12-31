@@ -114,7 +114,7 @@ use the fake bucket the tests use, `QUALIFY_OBJECT_STORE_DIR=<temp dir>` (every 
 becomes that directory), set on the app and on every worker the run starts. It isolates storage
 only: Meta, Anthropic and publishing stay real.
 
-**Browser tests (`tests/e2e/`, `just e2e`, not run in CI).** Also the way to SEE a logged-in
+**Browser tests (`tests/e2e/`, `just e2e`; CI runs only the chat group, `just e2e-chat`).** Also the way to SEE a logged-in
 screen; needs Postgres and Redis up (`just up`), and `just render-up` if the test renders a piece. Prefer the app the harness boots on 3390/8390
 (fake auth, fake bucket): its fixtures (`conftest.py`) sign up a business, and `page.screenshot`
 works at phone and desktop widths. An app started any other way reads the real `.env`, so an upload
