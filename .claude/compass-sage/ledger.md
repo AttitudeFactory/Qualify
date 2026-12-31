@@ -706,6 +706,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | programador | - | m-25460059 a final in doubt is not asked again when the previous video comes back | success | model=sonnet; design=none; escalated=no |
 | 2026-12-30 | programador | - | m-25435740 a reference inside the Clip is accepted with an avatar before it | success | model=sonnet; design=none; escalated=no |
 | 2026-12-31 | revisor | review-agent | m-25435740 review of b97a0a78b: a reference inside the Clip with an avatar before it | success | model=opus; design=none; escalated=no; no blockers, one test nit |
+| 2026-12-31 | programador | - | m-25460092 a Clip's texts, effects and joins count the avatars to come | success | model=sonnet; design=none; escalated=no |
 | 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434833: the list of steps removed, the map as the only editor, and two fix rounds | success | model=opus; design=open; escalated=no; the opening view first hid the ways in, then the steps |
 | 2026-12-31 | ux-designer | qualify-ux | m-25434833: on-screen review of the map as the only editor | partial | model=opus; design=none; escalated=no; saving and publishing not pressed; eight findings applied |
 | 2026-12-31 | revisor | review-agent | m-25434833: review and re-reviews of the removal of the list | success | model=opus; design=none; escalated=no; a late «atrás» reopened the map over step 4, AI changes landing with no notice |
@@ -715,3 +716,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25460655: inventory of the kit and proposed batches | success | model=opus; design=open; escalated=no; code read only, no browser |
 | 2026-12-31 | general-purpose | qualify-dev-env | m-25460655: local checks and proof that the catalog guard goes red | success | model=sonnet; design=none; escalated=no; 288 passed |
 | 2026-12-31 | revisor | review-agent | m-25460655: review and re-review of phase 1 | success | model=opus; design=none; escalated=no; CI skipped the guard on catalog-only PRs |
+| 2026-12-31 | revisor | review-agent | m-25460092 two review rounds of the texts, effects and joins of a Clip with avatars | success | model=opus; design=none; escalated=no; first round asked for fixes, second found no blockers |
+| 2026-12-31 | programador | - | m-25460987 removing a part checks the Clip's texts and effects as it will be assembled | success | model=sonnet; design=none; escalated=no |
+
+| 2026-12-31 | revisor | review-agent | m-25460987 two review rounds of the check made when a part is taken out | success | model=opus; design=none; escalated=no; first round asked for changes, second approved |
