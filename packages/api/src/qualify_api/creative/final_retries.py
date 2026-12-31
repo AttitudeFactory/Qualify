@@ -360,7 +360,8 @@ def _unplayed(session: Session, clip_id: UUID) -> set[UUID]:
 def _set_dead(session: Session, draft: orm.ContentDraft, *, moment: datetime) -> bool:
     """Whether what `draft`'s final belongs to — its own videos, or every part of its
     Clip or video by parts — has one that will never be made: then nothing more of it is
-    asked of the vendor (m-25406905). A sibling part the Clip no longer plays does not count (m-25389196).
+    asked of the vendor (m-25406905). A sibling part the Clip no longer plays does not count
+    (m-25389196).
     Reads only."""
     from qualify_api.creative.clip_final import child_final_state
     from qualify_api.creative.final_orders import coming_blocks, shown_blocks

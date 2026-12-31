@@ -6,6 +6,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Event
+from time import sleep
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
@@ -268,7 +269,7 @@ def _claim(tenant: UUID, draft: UUID) -> Any:
             session,
             job_id=job.id,
             vendor_model=_vendor(tenant, draft),
-            size=5,
+            size=10_000,
             worker_id=f"test-{uuid4()}",
             lease=timedelta(minutes=5),
             now=datetime.now(UTC),
@@ -328,23 +329,51 @@ def test_closing_against_a_claim_to_send_db(
 
 
 @pytest.mark.parametrize("first", ["retry", "close"])
-def test_closing_against_the_owners_retry_db(
+def test_closing_against_a_retry_at_once_db(
     parts_world,  # noqa: ANN001
     monkeypatch: pytest.MonkeyPatch,
     first: str,
 ) -> None:
+    """The night's retry of a sibling part, with the close running over it."""
     service, _, _, tenant, brand, _, parent, ids = parts_world
+    monkeypatch.setattr(final_retries, "automatic_retry_window", lambda *_a, **_k: True)
     left = _queued_parts(parts_world)
     _transient_failure(service, tenant, ids[1])
+    (asset,) = _assets(tenant, ids[1])
+    inside, go = Event(), Event()
+    holds, name = (
+        (final_retries, "_set_dead") if first == "retry" else (unfinishable, "_cancel_unsent")
+    )
+    real = getattr(holds, name)
 
-    def retry() -> None:
-        service.retry_final(tenant_id=tenant, draft_id=parent)
+    def held(*args: Any, **kwargs: Any) -> Any:
+        answer = real(*args, **kwargs)
+        inside.set()
+        assert go.wait(timeout=30)
+        return answer
 
+    def retry() -> Any:
+        return final_retries.retry_final_asset(
+            tenant_id=tenant, draft_id=ids[1], asset_id=asset, automatic=True
+        )
+
+    def close() -> int:
+        return _settle(service, tenant, parent)
+
+    monkeypatch.setattr(holds, name, held)
+    ahead, behind = (retry, close) if first == "retry" else (close, retry)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        steps = [retry, lambda: _settle(service, tenant, parent)]
-        for step in steps if first == "retry" else steps[::-1]:
-            pool.submit(step).result(timeout=60)
+        one = pool.submit(ahead)
+        assert inside.wait(timeout=30)
+        other = pool.submit(behind)
+        sleep(1)  # it meets the locks the first one holds
+        go.set()
+        one.result(timeout=60)
+        other.result(timeout=60)
+    monkeypatch.setattr(holds, name, real)
+    close()  # the next pass, had it been skipped
     assert [len(_jobs(tenant, i)) for i in ids] == [1, 1, 1]
+    assert _jobs(tenant, ids[2]) == _CANCELLED
     assert byparts._seconds_left(brand, tenant) == left
 
 
