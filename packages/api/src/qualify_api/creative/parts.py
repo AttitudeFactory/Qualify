@@ -1479,7 +1479,7 @@ def cancel_unsent_finals(session: Session, draft_id: UUID) -> int:
     (`final_retries`) — its run fenced and its video left `failed`. Their seconds are given
     back by the caller, which holds the video's locks. How many."""
     from qualify_api.creative.creations import VIDEO_INCOMPLETE  # noqa: PLC0415
-    from qualify_api.creative.draft_mode import DRAFT_FAILED  # noqa: PLC0415
+    from qualify_api.creative.draft_mode import DRAFT_FAILED, FINAL_UNSENT  # noqa: PLC0415
     from qualify_api.creative.final_retries import final_phase  # noqa: PLC0415
     from qualify_api.creative.final_review import FINAL_FAILED_TEXT  # noqa: PLC0415
 
@@ -1510,7 +1510,12 @@ def cancel_unsent_finals(session: Session, draft_id: UUID) -> int:
             {
                 "a": row.id,
                 "changes": json.dumps(
-                    {"status": DRAFT_FAILED, "error": FINAL_FAILED_TEXT, "rendering_at": None}
+                    {
+                        "status": DRAFT_FAILED,
+                        "error": FINAL_FAILED_TEXT,
+                        "rendering_at": None,
+                        FINAL_UNSENT: True,
+                    }
                 ),
             },
         )

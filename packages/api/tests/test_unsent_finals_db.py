@@ -16,7 +16,10 @@ from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
-from qualify_api.creative import final_retries, job_queue, unfinishable
+from qualify_api.creative import final_retries, final_review, job_queue, unfinishable
+from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused
+from qualify_api.creative.clip_approved_edit import ClipApprovedEdit
+from qualify_api.creative.clip_copy import CopyRefusal
 from qualify_api.creative.creations import VIDEO_INCOMPLETE
 from qualify_api.creative.draft_mode import FINAL_LOST, closed_video_text
 from qualify_api.creative.failed_final_discard import discard_failed_final
@@ -483,3 +486,81 @@ def test_a_clip_discarded_and_restored_orders_what_was_cancelled_once_db(
     assert _used(world) == total
     assert [_jobs(tenant, c)[-1][:2] for c in queued] == [("queued", 1), ("queued", 1)]
     assert _settle(content, tenant, clip) == 0
+
+
+@pytest.mark.parametrize("how", ["uncertain", "cancelled"])
+def test_old_previews_of_the_cancelled_parts_do_not_become_the_cause_db(
+    parts_world,  # noqa: ANN001
+    how: str,
+) -> None:
+    service, _, _, tenant, _, _, parent, ids = parts_world
+    _queued_parts(parts_world, how)
+    _settle(service, tenant, parent)
+    words = service.closed_final(tenant_id=tenant, draft_id=parent)
+    byparts._age(tenant, ids[1:])
+    assert service.closed_final(tenant_id=tenant, draft_id=parent) == words
+    assert words == closed_video_text(_DEAD[how][1], seconds=_TOTAL)
+
+
+@pytest.mark.parametrize("how", ["uncertain", "cancelled"])
+def test_old_previews_of_a_clips_cancelled_parts_do_not_become_the_cause_db(
+    monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    world, clip, variant, children = _mixed_clip(monkeypatch)
+    tenant, content, user = world["tenant"], world["content"], world["user"]
+    content.approve(tenant_id=tenant, draft_id=clip, variant_id=variant, user_id=user)
+    _dies(content, tenant, children[0], how)
+    _settle(content, tenant, clip)
+    words = content.clip_final_view(tenant_id=tenant, clip_id=clip)
+    byparts._age(tenant, list(children[1:3]))
+    said = content.clip_final_view(tenant_id=tenant, clip_id=clip)
+    assert (said.cause, said.owner_text) == (words.cause, words.owner_text)
+    assert said.cause == _DEAD[how][1]
+    editor = ClipApprovedEdit(content)
+
+    def not_ready(*_args: Any) -> None:  # this mixed Clip is refused earlier for its scene
+        raise ClipAiPartsRefused(CopyRefusal.PART_FINAL_NOT_READY.value, "")
+
+    monkeypatch.setattr(editor, "_plan", not_ready)
+    with pytest.raises(ClipAiPartsRefused) as refused:
+        editor._check(tenant, editor._load(tenant, clip))  # noqa: SLF001
+    assert refused.value.code == "final_gone"
+
+
+def test_alone_the_cancelled_parts_read_by_todays_rule_db(parts_world) -> None:  # noqa: ANN001
+    service, _, _, tenant, _, _, parent, ids = parts_world
+    _queued_parts(parts_world)
+    _settle(service, tenant, parent)
+    _set_block(service, tenant, ids[0], {"status": "part_final", "part_final_key": "k"})
+    _set_block(service, tenant, ids[0], {"error": None, FINAL_LOST: None})
+    byparts._age(tenant, ids[1:])
+    assert service._dead_parts_final(tenant, parent)[0] == "expired"  # noqa: SLF001
+
+
+def test_a_hundred_cancelled_videos_do_not_crowd_out_a_live_retry_db(
+    parts_world,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, _, _, tenant, _, _, _, ids = parts_world
+    byparts._approve(parts_world)
+    _transient_failure(service, tenant, ids[1])
+    _set_block(service, tenant, ids[1], {"final_origin": "approval"})
+    (live,) = _assets(tenant, ids[1])
+    with tenant_session(tenant) as session:
+        session.execute(text("UPDATE image_assets SET position = 1000 WHERE id = :a"), {"a": live})
+        session.execute(
+            text("""
+            INSERT INTO image_assets
+            SELECT (jsonb_populate_record(a, jsonb_build_object(
+                'id', gen_random_uuid(), 'position', n, 'params', jsonb_set(
+                    a.params, '{draft,final_unsent_incomplete}', 'true')))).*
+            FROM image_assets a, generate_series(1, 100) n WHERE a.id = :a
+            """),
+            {"a": live},
+        )
+    asked: list[UUID] = []
+    monkeypatch.setattr(
+        final_retries, "retry_final_asset", lambda **kw: asked.append(kw["asset_id"]) or "created"
+    )
+    assert final_review._retry_failed(tenant, datetime.now(UTC)) == 1  # noqa: SLF001
+    assert asked == [live]
