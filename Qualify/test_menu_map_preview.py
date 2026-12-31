@@ -16,7 +16,6 @@ from .menu_map_vm import MENU_MAP_SWITCH
 from .test_menu_map_ask import TEXT, _answer, _ask, ai  # noqa: F401 — fixtures
 from .test_whatsapp_menu_guided import V1, V2, _detail, _version
 from .test_whatsapp_menu_map import _seen, address, state, store  # noqa: F401 — fixtures
-from .whatsapp_menu_map_state import ORIGIN_GUIDED, ORIGIN_LIST
 from .whatsapp_menu_place_state import SHOW_ANSWER, SHOW_PREVIEW, place_said
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import PREVIEW_PAUSED, definition_to_form
@@ -59,7 +58,7 @@ def chat(
     state._payment_options, state.payments_offered = [CASH], 1
     state._apply(definition_to_form(_menu()), edited=False)
     state._restart_preview()
-    state.open_map(ORIGIN_LIST, False)
+    state.open_map(False)
     return state
 
 
@@ -132,9 +131,9 @@ def test_a_card_with_no_room_for_the_note_gets_its_words_while_it_is_asked(
         pytest.skip("only `edit` holds the height of the cards")
     menu = _menu().model_dump(mode="json")
     menu["nodes"]["resumen"]["confirm_next"] = "persona"
-    chat.leave_map(True)
+    chat.leave_map()
     chat._apply(definition_to_form(MenuDefinition.model_validate(menu)), edited=False)
-    chat.open_map(ORIGIN_LIST, False)
+    chat.open_map(False)
     chat.map_connect("resumen", "confirm_next", "direccion")
     assert chat.dirty and chat.map_picture["held"]
     chat.restart_preview()
@@ -211,7 +210,7 @@ def test_a_change_of_the_ai_is_a_change(
     state: WhatsAppMenuState, store: MemoryMenuRepository, ai: Any, monkeypatch: Any
 ) -> None:
     monkeypatch.setenv(MENU_MAP_SWITCH, "edit")
-    state.open_map(ORIGIN_LIST, False)
+    state.open_map(False)
     _say(state, "hola")
     assert state.has_map_place
     turn, ai.answer = state.map_place["turn"], _answer(*TEXT)
@@ -243,25 +242,25 @@ def test_with_the_map_off_nothing_is_told(
     _say(state, "hola")
     assert state.map_place == {} and not state.has_map_place and state.preview_said == ""
     state.see_on_map(True)
-    assert not state.map_open and state.preview_messages
+    assert not state.map_shown and state.preview_messages
 
 
-@pytest.mark.parametrize("guided", [True, False])
-def test_on_a_phone_the_map_opens_there_and_goes_back(chat: Any, guided: bool) -> None:
-    chat.leave_map(True)
-    chat.advanced_open = not guided
-    assert chat.see_on_map(True) is None and not chat.map_open  # nowhere yet
+@pytest.mark.parametrize("step", [2, 4])
+def test_on_a_phone_the_map_opens_there_and_goes_back(chat: Any, step: int) -> None:
+    chat.leave_map()
+    chat.guided_step = step
+    assert chat.see_on_map(True) is None and not chat.map_shown  # nowhere yet
     _say(chat, "hola")
-    assert chat.preview_said == ""  # in the list there is no map to tell of
+    assert chat.preview_said == ""  # in the four steps there is no map to tell of
     chat.see_on_map(True)
     assert chat.map_shown and chat.map_phone and chat.map_place["landing"] > 0
-    assert chat.map_origin == (ORIGIN_GUIDED if guided else ORIGIN_LIST)
+    assert chat.map_from_step == step
     assert chat.back_is_preview
     talked = list(chat.preview_messages)
     *_, last = chat.back_to_preview()
-    assert last is SHOW_PREVIEW and not chat.map_shown
+    assert last is SHOW_PREVIEW and not chat.map_shown and chat.guided_step == step
     assert chat.preview_messages == talked and chat.has_map_place
-    chat.open_map(ORIGIN_LIST, True)  # the usual way: where it always opened
+    chat.open_map(True)  # the usual way: where it always opened
     assert chat.map_place["landing"] == 0 and not chat.back_is_preview
 
 

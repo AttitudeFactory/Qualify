@@ -43,6 +43,7 @@ from .test_whatsapp_menu_publish import (
     _state,
     _version,
 )
+from .test_whatsapp_menu_undo import _remove
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_menu_route import LOOSE_FORM, menu_route
 from .whatsapp_menu_state import WhatsAppMenuState
@@ -638,7 +639,7 @@ def test_a_loose_form_is_told_when_publishing_and_does_not_stop_it(number: Numbe
     menu.order_form_ready = True
     menu._apply(definition_to_form(_with(formulario=FORM_STEP)))
     assert menu.has_loose_form and menu.publish_block_reason == ""
-    menu.remove_node([n.node_id for n in menu.nodes].index("formulario"))
+    _remove(menu, [n.node_id for n in menu.nodes].index("formulario"))
     assert not menu.has_loose_form
 
 
@@ -661,6 +662,3 @@ def test_each_exit_and_step_places_its_note() -> None:
     assert "adds_payments" in screen
     dialog = str(tab._publish_dialog())
     assert "has_loose_form" in dialog and json.dumps(LOOSE_FORM)[1:-1] in dialog
-    # The row marks what the card marks: `warns`.
-    row = str(tab._step_row(WhatsAppMenuState.nodes[0], WhatsAppMenuState.selected_node))
-    assert '["warns"]' in row

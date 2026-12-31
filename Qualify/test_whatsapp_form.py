@@ -34,6 +34,7 @@ from qualify_api.whatsapp.order_form import (
 from . import whatsapp_form_provider as provider
 from . import whatsapp_form_state as module
 from . import whatsapp_form_vm as vm
+from .test_whatsapp_menu_answers import _state as _menu_state
 from .test_whatsapp_menu_publish import _Proxy
 from .whatsapp_form_provider import PublishOutcome
 from .whatsapp_form_state import WhatsAppFormState
@@ -276,7 +277,6 @@ class Editor:
             takes_order_form=False,
             step_lines=[],
             flow_ready=True,
-            _form_from={},
             _flow_params=lambda: {"flujo": "menu", "paso": "4"},
             _has_form_proposal=lambda owner: self.proposed is not None,
             _take_form_proposal=lambda owner: self.proposed,
@@ -506,7 +506,6 @@ async def test_leaving_with_changes_asks_first(editor: Editor) -> None:
     await editor.run(WhatsAppFormState.leave_saving)
     assert editor.backend.stored["screens"][0]["title"] == "Uno"
     assert not editor.state.is_open
-    assert editor.menu._form_from == {"flujo": "menu", "paso": "4"}
     assert not editor.menu.flow_ready  # its marker waits for the «atrás» of the close
 
 
@@ -539,18 +538,22 @@ async def test_the_phones_back_goes_one_view_back_then_out(editor: Editor) -> No
     assert not state.is_open
 
 
-def test_closing_the_editor_does_not_take_the_owner_out_of_the_menu_step(
+def test_closing_the_editor_does_not_take_the_owner_out_of_the_map(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    state, address = WhatsAppMenuState(), {"flujo": "menu", "paso": "1"}
+    state, address = _menu_state(), {}
     monkeypatch.setattr(WhatsAppMenuState, "_flow_params", lambda self: address)
-    state.advanced_open, state._form_from = True, dict(address)
-    for address in ({"flujo": "formulario", "paso": "1"}, {"flujo": "menu", "paso": "1"}):
-        state.restore_flow()  # however long it took to come back
-        assert state.advanced_open
+    on_map = {"flujo": "mapa", "paso": "1"}
+    address = {"flujo": "menu", "paso": "1"}
+    state.open_map()
+    for address in (on_map, {"flujo": "formulario", "paso": "1"}, on_map):
+        state.flow_ready = False  # however long it took to come back
+        state.restore_flow()
+        assert state.map_shown
     address = {"flujo": "menu", "paso": "2"}  # a real «atrás» out of «Más opciones»
+    state.flow_ready = False
     state.restore_flow()
-    assert not state.advanced_open and not state._form_from
+    assert not state.map_shown
 
 
 async def test_an_incomplete_form_is_not_tried_and_the_marks_follow_the_edits(

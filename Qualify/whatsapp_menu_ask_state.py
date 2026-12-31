@@ -106,13 +106,13 @@ class MenuMapAsking(rx.State, mixin=True):
         """The card, on screen with an answer, or the strip of the map without the card: it is the
         one that tells the change."""
         if self.map_said.get("by_ask") and not self._ask_card_shown():
-            return self.map_shown and not self.map_broken
+            return self.map_shown and not self.map_plain
         return self._ask_card_shown() and self.ask_answer.state != ""
 
     # -- inside -------------------------------------------------------------------------
 
     def _ask_card_shown(self) -> bool:
-        card = self.map_shown and self.map_ai_on and not self.map_broken
+        card = self.map_shown and self.map_ai_on and not self.map_plain
         return card and (self.map_phone or self.map_panel == PANEL_EDIT)
 
     def _tell_ask(self, focus: Any) -> Any:
@@ -162,7 +162,7 @@ class MenuMapAsking(rx.State, mixin=True):
             blocked=self.error_count > 0,
             gaps=self._gap_places,
             held=self.publish_held,
-            on_map=not self.map_broken,
+            on_map=not self.map_plain,
         )
 
     def _list_again(self) -> None:
@@ -279,9 +279,8 @@ class MenuMapAsking(rx.State, mixin=True):
     @rx.event
     def map_open_ask(self) -> Any:
         """«Pedir un cambio»: the panel with nothing but «¿Qué quieres cambiar?»."""
-        if self._map_mode() == "off":
-            return self._turned_off()
-        if not self.map_shown or not self.map_ai_on or self.map_phone:
+        self._read_switch()
+        if not self.map_shown or not self.map_ai_on or self.map_phone or self.map_plain:
             return None
         opening = not self.map_panel
         self.map_panel, self._step_closed = PANEL_EDIT, False

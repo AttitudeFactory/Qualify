@@ -174,7 +174,7 @@ class OrderFormUpgrade(rx.State, mixin=True):
     def upgrade_add_answer(self) -> rx.event.EventSpec | None:
         """No button to order from: close and go to the menu's answers."""
         self._drop_upgrade()
-        self._leave_advanced()
+        self._close_map()
         return self.guided_go(2)
 
     @rx.event(background=True)

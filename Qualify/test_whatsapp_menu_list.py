@@ -1,4 +1,4 @@
-"""m-25434825 — the list says where each step leads and who reaches it. No database, no
+"""m-25434825 — each step says where it leads and who reaches it. No database, no
 Graph: the lines are built from the draft, and the provider calls are faked."""
 
 from __future__ import annotations
@@ -17,7 +17,9 @@ from qualify_api.whatsapp.menus.repository import MemoryMenuRepository
 from . import whatsapp_menu_route as r
 from .test_whatsapp_menu_publish import V1, V2
 from .test_whatsapp_menu_route import END, _form, _node, _opt
+from .test_whatsapp_menu_undo import _remove
 from .test_whatsapp_menu_upgrade import _detail, _fake, _menu, _save, _state, _to_review
+from .whatsapp_menu_map_ui import remove_step
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_upgrade_ui import loose_form_action
 from .whatsapp_menu_vm import (
@@ -43,21 +45,20 @@ def _text(node_id: str, title: str, target: str = NONE_VALUE) -> Any:
     return _node(KIND_TEXT, node_id, title=title, next=target)
 
 
-def test_a_row_names_two_steps_and_counts_the_rest_the_open_step_names_all() -> None:
+def test_a_step_names_all_those_it_leads_to() -> None:
     options = [_opt(f"o{i}", f"n{i}") for i in range(4)]
     menu = _node(KIND_BUTTONS, "a", title="Saludo", options=options)
     titles = ["Ver productos", "Horario", "Envíos", "Pagos"]
     first, second, *_ = _lines(
         _form(menu, *[_text(f"n{i}", title) for i, title in enumerate(titles)])
     )
-    assert first.leads_to == "Lleva a: Ver productos, Horario y 2 más"
-    assert first.all_leads_to == "Lleva a: Ver productos, Horario, Envíos, Pagos"
+    assert first.leads_to == "Lleva a: Ver productos, Horario, Envíos, Pagos"
     assert first.comes_from == "Llegan desde: Cuando te escriben"
     assert second.comes_from == "Llegan desde: Saludo"
     assert second.ending == "Termina aquí"
 
 
-def test_keywords_are_grouped_and_a_long_question_is_cut_only_in_the_row() -> None:
+def test_keywords_are_grouped_and_a_long_question_is_said_whole() -> None:
     question = "¿Hacen envíos a domicilio los fines de semana y los días feriados?"
     steps = [_text("a", "Inicio", "b"), _text("b", "Envíos")]
     two = _form(*steps, keywords=[KeywordForm("pedido", "b"), KeywordForm("envío", "b")])
@@ -70,11 +71,7 @@ def test_keywords_are_grouped_and_a_long_question_is_cut_only_in_the_row() -> No
         commands=[CommandForm("envios", "d", "b")],
     )
     line = _lines(many)[1]
-    assert line.comes_from == "Llegan desde: 3 palabras clave, pregunta inicial «" + (
-        r.excerpt(question) + "» y 2 más"
-    )
-    assert "…" in line.comes_from
-    assert question in line.all_comes_from and "«pedido», «envío», «moto»" in line.all_comes_from
+    assert question in line.comes_from and "«pedido», «envío», «moto»" in line.comes_from
 
 
 def test_a_broken_target_is_said_and_no_id_is_shown() -> None:
@@ -90,7 +87,7 @@ def test_a_way_back_and_a_step_without_an_id() -> None:
     first, second, third = _lines(form)
     assert first.leads_to == "Lleva a: Horario"
     assert (second.returns, second.leads_to) == ("Vuelve a Inicio", "")
-    assert third == r.StepLines(kind_line="Texto")
+    assert third == r.StepLines()
 
 
 def test_no_screen_text_counts_twice_or_promises_payment_data() -> None:
@@ -99,6 +96,7 @@ def test_no_screen_text_counts_twice_or_promises_payment_data() -> None:
 
 
 def _add_loose(state: Any, kind: str, body: str) -> int:
+    state.open_map()
     state.add_node(kind)
     state.set_node_field("body", body)
     return len(state.nodes) - 1
@@ -113,11 +111,11 @@ def test_editing_a_field_or_a_destination_refreshes_the_lines(
 
     state.set_node_field("title", "Horario")
     start = next(i for i, n in enumerate(state.nodes) if n.node_id == state.start_node)
-    state.select_node(start)
+    state.selected_node = start
     state.set_option_field(0, "next", state.nodes[added].node_id)
     assert "Horario" in state.step_lines[start].leads_to
     assert not state.step_lines[added].is_loose
-    state.select_node(added)
+    state.selected_node = added
     state.set_node_field("title", "Cuándo abrimos")
     assert "Cuándo abrimos" in state.step_lines[start].leads_to
     assert len(state.step_lines) == len(state.nodes)
@@ -147,23 +145,21 @@ def test_a_loose_form_is_born_with_its_text_and_is_connected(
 ) -> None:
     state = _state(monkeypatch)
     state.order_form_ready = ready
+    state.open_map()
     state.add_node(KIND_FLOW)
     assert state.nodes[-1].body == FORM_BODY and not state.error_count
     assert state.step_lines[-1].is_loose_form and state.offers_order_form is ready
-    assert state.step_lines[-1].kind_line == "Te llega el pedido al chat"  # the name is the type
-    # «Más opciones» shows the row, so the offer at the top stays out of the way
-    state.advanced_open = True
-    assert state.row_connects_form
-    state.advanced_open = False
-    assert not state.row_connects_form
+    # The open step connects it, so the offer at the top stays out of the way
+    assert state.step_connects_form
+    state.map_close_step()
+    assert not state.step_connects_form
 
-    state.set_node_field("body", "")  # the button in the row is off until it is written
+    state.set_node_field("body", "")  # its button is off until it is written
     assert state.error_count and state.step_lines[-1].is_loose_form
     assert not state.offers_order_form
 
 
 def test_the_disabled_connect_button_says_where_to_fix_it() -> None:
-    """The row has nothing in red, so its text sends the owner into the step."""
     screen = str(loose_form_action(WhatsAppMenuState.nodes[0].has_issue))
     off = screen[screen.index("error_count") :]
     assert "disabled:true" in off
@@ -183,14 +179,10 @@ def _tree(component: Any) -> Any:
         yield from _tree(child)
 
 
-def test_a_published_spare_form_warns_about_old_messages_too() -> None:
-    index = WhatsAppMenuState.selected_node
-    screen = _loose_notice(WhatsAppMenuState.nodes[index], index)
-    spare, plain, old = map(_js, (r.FORM_SPARE, r.LOOSE_STEP, r.LOOSE_PUBLISHED))
-    texts = (str(c) for c in _tree(screen))
-    choice = min((t for t in texts if spare in t and plain in t), key=len)
-    # the warning sits beside the spare/plain choice, not inside one of its branches
-    assert old in str(screen) and old not in choice
+def test_a_spare_form_says_so_and_a_published_one_warns_before_going() -> None:
+    screen = str(_loose_notice())
+    assert _js(r.FORM_SPARE) in screen and _js(r.LOOSE_STEP) in screen
+    assert "map_asks_remove" in str(remove_step())  # LOOSE_PUBLISHED, the same for any step
 
 
 def test_without_a_start_step_nothing_is_called_loose_or_removable(
@@ -200,12 +192,11 @@ def test_without_a_start_step_nothing_is_called_loose_or_removable(
     _add_loose(state, KIND_TEXT, "Abrimos a las 12.")
     state.add_node(KIND_FLOW)
     start = next(i for i, n in enumerate(state.nodes) if n.node_id == state.start_node)
-    state.remove_node(start)
+    _remove(state, start)
     assert state.unused_steps_notice == r.START_MISSING
     for line in state.step_lines:
         assert not (line.is_loose or line.is_unused or line.can_remove)
         assert not (line.is_loose_form or line.is_spare_form or line.unused_note)
-        assert line.comes_from != r.UNUSED_ROW
     assert not state.offers_order_form and not state.takes_order_form
 
 
@@ -245,7 +236,7 @@ def test_removing_a_removable_loose_step_adds_no_error(monkeypatch: pytest.Monke
     added = _add_loose(state, KIND_TEXT, "Abrimos a las 12.")
     assert state.step_lines[added].can_remove
     errors = state.error_count
-    state.remove_node(added)
+    _remove(state, added)
     assert state.error_count == errors and len(state.nodes) == added
 
 
@@ -270,13 +261,6 @@ def test_a_button_without_a_name_has_no_prefix_on_its_note() -> None:
     route.steps["a"] = replace(step, exits=exits)
     notes = r.step_lines(_form(menu, _text("b", "Horario")), route)[0].notes
     assert "Nota." in notes and not any(n.startswith(":") for n in notes)
-
-
-def test_a_row_does_not_say_the_same_twice() -> None:
-    named, person = _lines(_form(_text("a", "Horario"), END))
-    assert named.kind_line == "Texto · Termina aquí"
-    assert person.kind_line == ""  # named as its kind, and «Sigue una persona» says it again
-    assert person.ending == "Sigue una persona"
 
 
 @pytest.mark.parametrize("published", [False, True])
@@ -304,7 +288,7 @@ def test_the_steps_the_upgrade_left_behind_are_said_once_and_the_menu_still_publ
     assert not state.error_count and state.publish_block_reason == ""
     unused = [line for line in state.step_lines if line.is_unused]
     assert len(unused) > 1
-    assert all(line.comes_from == r.UNUSED_ROW and line.unused_note for line in unused)
+    assert all(line.unused_note for line in unused)
     notice = state.unused_steps_notice
     assert notice.startswith(f"Hay {len(unused)} pasos que ya no se usan")
     assert ("dejan de funcionar" in notice) is published

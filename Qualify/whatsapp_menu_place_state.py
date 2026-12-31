@@ -16,8 +16,6 @@ from qualify_api.whatsapp.menus.engine import MenuPlace
 
 from .whatsapp_menu_map_state import (
     OPEN_PREVIEW_ID,
-    ORIGIN_GUIDED,
-    ORIGIN_LIST,
     PANEL_EDIT,
     PANEL_PREVIEW,
     STEP_PANEL_ID,
@@ -112,7 +110,7 @@ class MenuMapPlace(rx.State, mixin=True):
     @rx.var
     def tells_place(self) -> bool:
         """The preview is beside the map: its one voice tells each answer, also the pause."""
-        return self.map_shown and not self.map_broken
+        return self.map_shown
 
     # -- inside -------------------------------------------------------------------------
 
@@ -150,7 +148,7 @@ class MenuMapPlace(rx.State, mixin=True):
         """«Ver en el mapa», in the preview of a phone, which does not fit beside the map."""
         if not self.has_map_place or self.map_shown:
             return None
-        self.open_map(ORIGIN_LIST if self.advanced_open else ORIGIN_GUIDED, phone)
+        self.open_map(phone)
         if not self.map_shown:
             return None
         self.map_landing = int(time() * 1000)
@@ -159,8 +157,7 @@ class MenuMapPlace(rx.State, mixin=True):
     @rx.event
     def map_open_preview(self) -> Any:
         """«Vista previa» on the map."""
-        if self._map_mode() == "off":
-            return self._turned_off()
+        self._read_switch()
         if not self.map_shown:
             return None
         opening = not self.map_panel
@@ -173,8 +170,7 @@ class MenuMapPlace(rx.State, mixin=True):
     def set_map_panel(self, value: str | list[str]) -> Any:
         """«Editar | Vista previa», in the open panel. What was being edited waits under the
         preview; with nothing, «Editar» opens the chosen step, or the first."""
-        if self._map_mode() == "off":
-            return self._turned_off()
+        self._read_switch()
         if not self.map_shown or not self.map_panel or value == self.map_panel:
             return None
         if value == PANEL_PREVIEW:
@@ -196,7 +192,7 @@ class MenuMapPlace(rx.State, mixin=True):
         """«‹ Vista previa»: the conversation is as it was left."""
         if not self.map_shown:
             return None
-        return [self.leave_map(False), SHOW_PREVIEW]
+        return [self.leave_map(), SHOW_PREVIEW]
 
 
 __all__ = [

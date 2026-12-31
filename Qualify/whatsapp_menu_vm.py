@@ -1977,8 +1977,8 @@ UNDO_STALE: Final = (
 )
 STEP_REMOVED: Final = "Quitamos el paso «{name}»."
 UNDO_STEP_STALE: Final = (
-    "No lo deshicimos porque ya hiciste otro cambio después. Toca «Deshacer» en la lista de "
-    "pasos hasta que vuelva el paso."
+    "No lo deshicimos porque ya hiciste otro cambio después. Toca «Deshacer», arriba del "
+    "mapa, hasta que vuelva el paso."
 )
 
 #: m-24955644: step 2's help, above the list.

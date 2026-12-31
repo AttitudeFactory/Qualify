@@ -64,6 +64,7 @@ from .whatsapp_menu_vm import (
     NodeForm,
     OptionForm,
     new_node,
+    validate_form,
 )
 
 
@@ -163,7 +164,7 @@ def test_the_eight_kinds_fill_a_card_in_the_lane_of_who_acts() -> None:
     assert "{total}" not in drawn.texts[KIND_ORDER_SUMMARY]["text"]
 
 
-def test_words_and_notes_are_the_ones_of_the_list() -> None:
+def test_words_and_notes_are_the_ones_of_the_step() -> None:
     form = _form(
         _buttons("a", "b", "c", title="Saludo"),
         _node(KIND_COLLECT, "b", title="Dato", next="a", validation="yes_no"),
@@ -630,3 +631,36 @@ def test_the_fixed_line_says_the_first_that_holds(
     fix: str, paused: bool, live: str, seen: bool, said: tuple[str, str]
 ) -> None:
     assert vm.live_line(fix=fix, paused=paused, live_number=live, seen=seen) == said
+
+
+def test_two_ways_in_with_the_same_name_say_where_they_lead() -> None:
+    """«Ir a…» lists them by name: the words of each step are counted, not said."""
+    words = [KeywordForm(f"{w}{n}", w) for w in ("a", "b", "x") for n in range(3)]
+    steps = (
+        _node(KIND_TEXT, "a", title="Saludo", next="b"),
+        _node(KIND_TEXT, "b", title="Horario", next=NONE_VALUE),
+    )
+    texts = _draft(replace(_form(*steps), keywords=words)).texts
+    ways = [t for key, t in texts.items() if key.startswith("entry:keyword")]
+    assert {t["title"] for t in ways} == {"3 palabras clave"}
+    named = [t["choice"] for t in ways]
+    assert named[:2] == ["3 palabras clave → Saludo", "3 palabras clave → Horario"]
+    assert len(set(named)) == len(named) == 3
+    assert "choice" not in texts["entry:start:a"]
+
+
+def test_the_list_without_the_drawing_says_what_is_missing_in_each() -> None:
+    form = _form(
+        _node(KIND_TEXT, "a", title="Saludo", body="Hola", next=NONE_VALUE),
+        _node(KIND_TEXT, "b", title="Suelto", body="Hola", next=NONE_VALUE),
+        _node(KIND_TEXT, "c", title="", body="", next=NONE_VALUE),
+    )
+    form = replace(validate_form(form).form, start_node="a")
+    steps = vm.step_choices(form.nodes, step_lines(form, menu_route(form)))
+    assert [c.node_id for c in steps] == ["step:a", "step:b", "step:c"]
+    assert [c.label for c in steps][:2] == ["Saludo", f"Suelto · {vm.LOOSE_SHORT}"]
+    assert steps[2].label.endswith(f" · {vm.NOTICE_ERROR}")
+    wrong = validate_form(replace(form, keywords=[KeywordForm("x", "no")])).form
+    assert [c.label for c in vm.entry_choices(wrong) if "·" in c.label] == [
+        f"{vm.ENTRY_TITLES['keyword']} · {vm.NOTICE_ERROR}"
+    ]
