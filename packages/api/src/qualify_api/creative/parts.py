@@ -1544,11 +1544,14 @@ def _withdraw_unsent(
     `revision`, `final_attempt`, `block`."""
     from qualify_api.creative.creations import refund_final_in_session  # noqa: PLC0415
     from qualify_api.creative.draft_mode import DRAFT_READY  # noqa: PLC0415
-    from qualify_api.creative.final_retries import final_phase  # noqa: PLC0415
+    from qualify_api.creative.final_retries import FINAL_WITHDRAWN, final_phase  # noqa: PLC0415
 
     session.execute(
-        text("UPDATE creative_jobs SET status = 'cancelled', finished_at = :now WHERE id = :j"),
-        {"j": row.job, "now": now},
+        text("""
+        UPDATE creative_jobs SET status = 'cancelled', finished_at = :now, last_error = :why
+        WHERE id = :j
+        """),
+        {"j": row.job, "now": now, "why": FINAL_WITHDRAWN},
     )
     session.execute(
         text("""
@@ -1583,26 +1586,29 @@ def withdraw_children_finals(session: Session, child_ids: Sequence[UUID], reason
     (a part taken out, a publication discarded), one by one after the video's own lock: its
     final runs, its jobs, its row. One on its way, in doubt or made is left as it is. The
     seconds of video that came back, read from the ledger."""
-    before = _seconds_returned(session, child_ids)
+    back = 0
     for child_id in child_ids:
         lock_finals(session, child_id)
         session.execute(
             text("SELECT id FROM content_drafts WHERE id = :d FOR NO KEY UPDATE"), {"d": child_id}
         )
+        # read once it is locked: what a worker gives back meanwhile is not this notice's
+        before = _seconds_returned(session, child_id)
         withdraw_queued_finals(session, child_id, reason, refuse_in_flight=False)
-    return _seconds_returned(session, child_ids) - before
+        back += _seconds_returned(session, child_id) - before
+    return back
 
 
-def _seconds_returned(session: Session, draft_ids: Sequence[UUID]) -> int:
-    """The seconds the charges of these drafts have given back."""
+def _seconds_returned(session: Session, draft_id: UUID) -> int:
+    """The seconds the charges of this draft have given back."""
     from qualify_api.creative.creations import refunded_seconds  # noqa: PLC0415
 
     rows = session.execute(
         text("""
         SELECT video_seconds, videos, cardinality(final_refunded_assets) AS back
-        FROM creation_charges WHERE draft_id = ANY(:d) AND status = 'charged'
+        FROM creation_charges WHERE draft_id = :d AND status = 'charged'
         """),
-        {"d": list(draft_ids)},
+        {"d": draft_id},
     ).all()
     return sum(refunded_seconds(r.video_seconds, r.videos, r.back or 0) for r in rows)
 

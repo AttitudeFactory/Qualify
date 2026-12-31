@@ -32,6 +32,8 @@ from qualify_api.creative.pieces import unplayed_parts_sql
 from qualify_api.creative.versions import visible_version
 
 MAX_FINAL_ATTEMPTS = 3
+#: `creative_jobs.last_error` of a final withdrawn before it was sent (`parts._withdraw_unsent`).
+FINAL_WITHDRAWN = "withdrawn_unsent"
 
 #: What a tap on «Intentar de nuevo» did, or why it did nothing (m-25419928):
 #: `created` a new order; `resumed` the same paid task, only its file; `initial` a final never
@@ -244,8 +246,8 @@ def _decide(
     if automatic and not block.get("final_transient_failure"):
         return _Retry("blocked")
     attempt = int(previous["final_attempt"]) + 1
-    # m-25434896: one cancelled unsent because the video was closed used up no try
-    if attempt - _cancelled_unsent(session, previous) >= MAX_FINAL_ATTEMPTS:
+    # one cancelled unsent used up no try (`cancelled_unsent`)
+    if attempt - cancelled_unsent(session, previous) >= MAX_FINAL_ATTEMPTS:
         return _Retry("exhausted")
     when = moment + (timedelta(seconds=30 * attempt) if automatic else timedelta(0))
     if isinstance(deadline_raw, str) and when >= datetime.fromisoformat(deadline_raw):
@@ -253,20 +255,24 @@ def _decide(
     return _Retry("new", previous, when=when)
 
 
-def _cancelled_unsent(session: Session, job: Mapping[str, Any]) -> int:
-    """This video's attempts cancelled before being sent (`parts.cancel_unsent_finals`)."""
+def cancelled_unsent(session: Session, job: Mapping[str, Any]) -> int:
+    """This video's attempts cancelled before being sent, which used up no try: of this
+    revision, those cancelled because the video was closed (`parts.cancel_unsent_finals`,
+    m-25434896); of any, those withdrawn because nothing was going to use them
+    (`FINAL_WITHDRAWN`, m-25460119), whose next order keeps counting `final_attempt` up."""
     return int(
         session.scalar(
             text("""
-            SELECT count(*) FROM creative_jobs WHERE draft_id = :d AND revision = :r
+            SELECT count(*) FROM creative_jobs WHERE draft_id = :d
               AND kind = 'final' AND position = :p AND status = 'cancelled'
-              AND last_error = :why
+              AND (last_error = :withdrawn OR revision = :r AND last_error = :why)
             """),
             {
                 "d": job["draft_id"],
                 "r": job["revision"],
                 "p": job["position"],
                 "why": VIDEO_INCOMPLETE,
+                "withdrawn": FINAL_WITHDRAWN,
             },
         )
     )

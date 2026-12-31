@@ -21,13 +21,14 @@ from qualify_api.creative import creations, job_queue, parts
 from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions
 from qualify_api.creative.failed_final_discard import discarded_seconds
 from qualify_api.creative.final_deadline import FinalNotUsed
+from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.pipeline import PipelineStore
 from qualify_api.creative.queue_visibility import cancel_queued
 from qualify_api.creative.worker.pipeline import PipelineExecutor
 
 from . import test_clip_mixed_db as mixed
 from . import test_creative_part_final_db as byparts
-from .test_charge_again_db import _job, _mixed_clip, _set_job
+from .test_charge_again_db import _assets, _job, _mixed_clip, _set_job
 from .test_unfinishable_db import (
     _used,
     assemble_at_the_sources_size,
@@ -239,13 +240,22 @@ def test_the_part_back_in_the_video_is_asked_and_charged_once_db(
     assert _jobs(tenant, second)[-1][0] == "queued"
 
 
+def _last_job(tenant: UUID, draft: UUID) -> Any:
+    with tenant_session(tenant) as session:
+        return session.execute(
+            text(
+                "SELECT id, claim_token, vendor_model, final_attempt FROM creative_jobs "
+                "WHERE draft_id = :d AND kind = 'final' "
+                "ORDER BY revision DESC, final_attempt DESC LIMIT 1"
+            ),
+            {"d": draft},
+        ).one()
+
+
 def _submit(monkeypatch: pytest.MonkeyPatch, tenant: UUID, draft: UUID, brand: UUID) -> list[Any]:
     """The worker asking for the draft's claimed final; what reached the vendor."""
-    job = _job(tenant, draft)
-    with tenant_session(tenant) as session:
-        token = session.execute(
-            text("SELECT claim_token FROM creative_jobs WHERE id = :j"), {"j": job.id}
-        ).scalar_one()
+    job = _last_job(tenant, draft)
+    token = job.claim_token
     sent: list[Any] = []
     adapter = SimpleNamespace(
         estimate_cost_usd=lambda *_a, **_k: 0,
@@ -518,3 +528,59 @@ def test_a_save_that_fails_half_way_writes_nothing_db(monkeypatch: pytest.Monkey
         before.brief_id,
         before.revision,
     )
+
+
+def _claim_last(tenant: UUID, draft: UUID) -> None:
+    _due(tenant, draft)
+    job = _last_job(tenant, draft)
+    with creative_worker_session() as session:
+        assert _claim_due(tenant, job, job.vendor_model, session) is not None
+
+
+def _fail_last(content: Any, tenant: UUID, draft: UUID) -> None:
+    """The vendor failed the draft's last final: a try used."""
+    job = _last_job(tenant, draft)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text(
+                "UPDATE creative_jobs SET status = 'failed', finished_at = now(), "
+                "vendor_task_id = :t, last_error = 'failed' WHERE id = :j"
+            ),
+            {"j": job.id, "t": f"task-{job.id}"},
+        )
+    (asset,) = _assets(tenant, draft)
+    content.repository.set_video_draft(
+        tenant_id=tenant, asset_id=asset, changes={"status": "failed"}
+    )
+
+
+@pytest.mark.parametrize("withdrawn_by", ["the edit", "the worker"])
+def test_a_withdrawn_final_uses_up_no_try_db(
+    monkeypatch: pytest.MonkeyPatch, withdrawn_by: str
+) -> None:
+    """Withdrawn twice and approved again, a failed final still has its two retries."""
+    world, clip, (_, second) = _plain_clip(monkeypatch)
+    tenant, user, content = world["tenant"], world["user"], world["content"]
+    for _ in range(2):
+        shown = content.repository.get_draft(tenant_id=tenant, draft_id=clip).active_version_id
+        if withdrawn_by == "the edit":
+            _without(world, second)
+            assert cancel_queued(tenant_id=tenant, draft_id=clip)
+        else:
+            _claim_last(tenant, second)
+            content.reject(tenant_id=tenant, draft_id=clip, reason="no", user_id=user)
+            assert _submit(monkeypatch, tenant, second, world["brand"]) == []
+            content.restore_version(tenant_id=tenant, draft_id=clip, version_id=shown)
+        _approve_as_said(content, tenant, clip, user, world)
+    assert [job[0] for job in _jobs(tenant, second)] == ["cancelled", "cancelled", "queued"]
+
+    for tries in (2, 1, 0):
+        _fail_last(content, tenant, second)
+        asked = len(_jobs(tenant, second))
+        try:
+            content.retry_final(tenant_id=tenant, draft_id=second)
+        except InvalidTransition:
+            assert not tries
+        assert len(_jobs(tenant, second)) == asked + bool(tries)
+    attempts = [job[1] for job in _jobs(tenant, second)]
+    assert len(set(attempts)) == len(attempts)  # no identity used twice

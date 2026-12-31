@@ -246,6 +246,7 @@ def release_stranded(
     from qualify_api.creative.final_deadline import deadline_for_preview  # noqa: PLC0415
     from qualify_api.creative.final_retries import (  # noqa: PLC0415
         MAX_FINAL_ATTEMPTS,
+        cancelled_unsent,
         order_new_attempt,
     )
     from qualify_api.creative.final_review import FINAL_FAILED_TEXT  # noqa: PLC0415
@@ -277,7 +278,11 @@ def release_stranded(
                 _wake(session, order)
             elif state == PARKED:
                 _wake(session, order)
-            elif state == UNSENT and order.job["final_attempt"] + 1 < MAX_FINAL_ATTEMPTS:
+            elif (
+                state == UNSENT
+                and order.job["final_attempt"] + 1 - cancelled_unsent(session, order.job)
+                < MAX_FINAL_ATTEMPTS
+            ):
                 created = block.get("created_at")
                 order_new_attempt(
                     session,
