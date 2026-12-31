@@ -702,3 +702,80 @@ def test_a_picked_size_takes_a_job_of_its_own_and_mediana_is_the_plain_text() ->
         assert picked.pixel_digest() != medium.pixel_digest()
         ids.add(picked.job_id())
     assert len(ids) == 3
+
+
+# -- a moved text ----------------------------------------------------------------
+
+
+class _MovingService(FakeVideoTextService):
+    """A service that knows `position` (`/health` says so) and echoes it."""
+
+    def __init__(self, *, features: tuple[str, ...] = ("position",), echo: Any = "asked") -> None:
+        super().__init__()
+        self.features = features
+        self.echo = echo
+
+    def health(self) -> dict[str, Any]:
+        body = super().health()
+        body["templates"][0]["features"] = list(self.features)
+        return body
+
+    def _new_job(self, **kwargs: Any) -> RenderJob:
+        job = super()._new_job(**kwargs)
+        texts = kwargs["props"]["texts"]
+        report = job.outputs[PORT].report
+        if "position_x" in texts and self.echo is not None:
+            asked = {"x": texts["position_x"], "y": texts["position_y"]}
+            report["position"] = asked if self.echo == "asked" else self.echo
+        return job
+
+
+def _moved_request(**over: Any) -> VideoTextRequest:
+    fields: dict[str, Any] = {"text": "Pan", "place": "top", "brand": brand_props(_kit())}
+    return VideoTextRequest(**{**fields, **over})
+
+
+def test_a_text_not_moved_keeps_its_job_and_a_moved_one_is_another() -> None:
+    plain = _moved_request()
+    none = _moved_request(position=None)
+    assert (plain.job_id(), plain.pixel_digest()) == (none.job_id(), none.pixel_digest())
+    assert "position_x" not in plain.props()["texts"]
+    moved = _moved_request(position=(0.0, 0.25))
+    assert moved.job_id() != plain.job_id()
+    texts = moved.props()["texts"]
+    assert (texts["position_x"], texts["position_y"]) == (0.0, 0.25)
+    band = _moved_request(position=(0.1, 0.25), layout_id="band")
+    assert band.props()["texts"]["position_x"] == 0.5
+
+
+def test_a_moved_text_is_drawn_and_recorded() -> None:
+    drawn = render_video_text(_MovingService(), _moved_request(position=(0.0, 0.25)))
+    assert drawn.provenance["position"] == {"x": 0.0, "y": 0.25}
+    still = render_video_text(_MovingService(), _moved_request())
+    assert "position" not in still.provenance
+
+
+def test_a_service_without_position_is_down_before_any_job() -> None:
+    service = _MovingService(features=())
+    with pytest.raises(RenderServiceError) as caught:
+        render_video_text(service, _moved_request(position=(0.5, 0.5)))
+    assert (caught.value.code, caught.value.status) == ("unavailable", 503)
+    assert service.calls == [] and service.assets == {}
+    render_video_text(service, _moved_request())  # a text not moved needs no feature
+    assert len(service.calls) == 1
+
+
+@pytest.mark.parametrize("echo", [None, {"x": 0.5, "y": 0.6}, {"x": 0.5}, "no"])
+def test_a_missing_or_different_echo_is_our_bug(echo: Any) -> None:
+    with pytest.raises(RenderServiceError) as caught:
+        render_video_text(_MovingService(echo=echo), _moved_request(position=(0.5, 0.5)))
+    assert (caught.value.code, caught.value.status) == ("internal_error", 500)
+
+
+@pytest.mark.parametrize("bad", [(-0.1, 0.5), (0.5, 1.5), (float("nan"), 0.5)])
+def test_a_position_off_the_canvas_is_refused_before_any_job(bad: tuple[float, float]) -> None:
+    service = _MovingService()
+    with pytest.raises(RenderServiceError) as caught:
+        render_video_text(service, _moved_request(position=bad))
+    assert caught.value.status == 422
+    assert service.calls == []

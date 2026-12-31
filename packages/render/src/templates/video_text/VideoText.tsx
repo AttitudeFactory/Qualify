@@ -58,6 +58,13 @@ const metadataFor =
     await document.fonts.ready;
     const {measure, ink} = canvasMeasurer(families);
     const palette = paletteOf(base.brand);
+    // '' = not sent; 0 is a position
+    const coordinate = (key: string): number | undefined => {
+      const raw = textOf(base, key);
+      return raw === '' ? undefined : Number(raw);
+    };
+    const x = coordinate('position_x');
+    const y = coordinate('position_y');
     const resolved = resolveVideoText({
       catalog: CATALOG,
       config,
@@ -78,6 +85,7 @@ const metadataFor =
       textColor: textOf(base, 'text_color') || null,
       // ED-13 round 4: the letters' size ('' = «Mediana», the catalog's own)
       textSize: textOf(base, 'text_size') || null,
+      position: x === undefined && y === undefined ? null : {x, y},
     });
     return {props: {...props, resolved}};
   };
@@ -89,6 +97,20 @@ const Background: React.FC<{resolved: VideoTextResolved}> = ({resolved}) => (
   <>
     {resolved.scrims.map((s, i) => (
       <Scrim key={`s${i}`} scrim={s} />
+    ))}
+    {(resolved.shades ?? []).map((s, i) => (
+      <div
+        key={`h${i}`}
+        style={{
+          position: 'absolute',
+          left: s.rect.x,
+          top: s.rect.y,
+          width: s.rect.w,
+          height: s.rect.h,
+          background: `rgba(0,0,0,${s.alpha})`,
+          filter: `blur(${s.blur}px)`,
+        }}
+      />
     ))}
     {(resolved.containers ?? []).map((c, i) => (
       <div

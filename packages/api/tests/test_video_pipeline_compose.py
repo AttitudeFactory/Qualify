@@ -408,3 +408,41 @@ def test_a_different_fade_gives_a_different_alpha_ramp(tmp_path: Path) -> None:
     # the slow ramp keeps rising until 1 s, then both are full
     assert levels[1.0][6] < levels[1.0][12] < levels[1.0][24]
     assert levels[1.0][32] > 230 and levels[0.3][32] > 230
+
+
+def test_a_moved_text_is_asked_for_where_it_goes_and_recorded(tmp_path: Path) -> None:
+    class Moving(FakeService):
+        def render(self, **kw: Any) -> RenderJob:
+            job = super().render(**kw)
+            texts = kw["props"]["texts"]
+            if "position_x" in texts:
+                report = self.jobs[kw["job_id"]].outputs["overlay"].report
+                report["position"] = {"x": texts["position_x"], "y": texts["position_y"]}
+                report["text_box"] = {"x": 1, "y": 2, "w": 3, "h": 4}
+            return job
+
+    service = Moving()
+    layers = (
+        VideoTextLayer(text="Ya", place="top"),
+        VideoTextLayer(
+            text="Hoy",
+            place="bottom",
+            layout_id="band",
+            layout_version=3,
+            position={"x": 0.2, "y": 0.4},
+        ),
+    )
+    result = compose_text_layers(
+        _video(tmp_path / "in.mp4"),
+        tmp_path / "out.mp4",
+        layers,
+        BRAND,
+        render_client=lambda: service,
+    )
+    still, moved = result.params["text_layers"]["layers"]
+    assert "position" not in still and "text_box" not in still
+    assert moved["position"] == {"x": 0.5, "y": 0.4}  # «Franja» stays centred
+    assert moved["text_box"] == {"x": 1, "y": 2, "w": 3, "h": 4}
+    assert moved["place"] == "bottom"
+    asked = service.calls[1]["props"]["texts"]
+    assert (asked["position_x"], asked["position_y"]) == (0.5, 0.4)

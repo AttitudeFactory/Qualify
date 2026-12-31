@@ -691,7 +691,9 @@ def text_layers_problems(
     (`too_many_texts` — the types refuse more already; this keeps a recipe built around
     them honest), and no two in the same `place` showing at the same time
     (`texts_overlap`, on the later one; `end_s` None = until the window's end, meeting at
-    a second is fine). Texts in different places may show together."""
+    a second is fine). Texts in different places may show together. A moved text
+    (`position`) is out of the rule, both ways: the screen says what covers what and the
+    owner decides."""
     found: list[RecipeProblem] = []
     if len(layers) > TEXT_LAYERS_MAX:
         found.append(
@@ -700,7 +702,9 @@ def text_layers_problems(
     by_place: dict[str, list[tuple[int, tuple[float, float]]]] = {}
     for at, layer in enumerate(layers):
         found.extend(text_layer_problems(layer, part=part, window=window, field=f"{field}[{at}]"))
-        by_place.setdefault(layer.place, []).append((at, _span(layer.start_s, layer.end_s, window)))
+        if layer.position is None:
+            span = _span(layer.start_s, layer.end_s, window)
+            by_place.setdefault(layer.place, []).append((at, span))
     for spans in by_place.values():
         for at in _overlapping(spans):
             found.append(RecipeProblem(code="texts_overlap", part=part, field=f"{field}[{at}]"))

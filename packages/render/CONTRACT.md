@@ -198,6 +198,20 @@ reading order, `{x, y, w, h, line}` px; the spaces a line break eats have none) 
 «Sombra» text has a new job id and v1's left-aligned PNG is never served for it again) and
 checks `/health` lists `video_text` v2 before the job (a service still on v1 answers as a
 service down, 503: deploy the render before the app).
+**Moved text** (v2 only, v1 refuses it). `texts.position_x` / `texts.position_y`
+(optional numbers in [0, 1], both or neither) are the CENTRE of the block of letters as
+fractions of the 1080×1920 canvas. The text is laid out exactly as at its `place` (same size,
+line breaks and cover) and then the whole block is moved there, held so the box of letters stays
+inside the safe zone (a background box may overflow it by its pad, as before); `band` ignores
+`position_x` (centred). Containers, `letter_boxes`, `text_box` and `backdrop_box` follow the
+moved lines. On `scrim` there are no `scrims`: the resolved layer has `shades: [{rect, blur,
+alpha}]`, a black spot (`rect` = the letters' box ± 72 px, `filter: blur(36px)`, the scrim's
+`maxAlpha`; `layout.ts` `SHADE_SPREAD` / `SHADE_BLUR`), drawn with the backgrounds (`overlay`,
+`backdrop`); ≥ 60 % black stays under every line. The report adds `position: {x, y}`, the one
+asked for (Python checks it), while `text_box` is where it was drawn. Without a position the
+layer and report are unchanged, and Python sends none, so the job id is too. Because a service
+without this ignores the fields, v2 declares `"features": ["position"]` in its manifest, shown
+in `/health`, and Python refuses a moved text (503) before any job when it is missing.
 
 `brand_still` **v1** (m-25042547, ADR 52 §2.3–§2.6; ported from the spike m-25042530) draws ONE
 recipe of a brand style with the owner's data, ONE still per job. Ports `feed` (4:5), `square`
@@ -485,7 +499,7 @@ same id is idempotent and returns the existing job.
 
 | Method & path | Body → Response | Notes |
 |---|---|---|
-| `GET /health` | → `200 {"ok": true, "bundleReady": bool, "version": "<pkg version>", "templates": [{"id","version"}]}` | compose healthcheck |
+| `GET /health` | → `200 {"ok": true, "bundleReady": bool, "version": "<pkg version>", "templates": [{"id","version","features"?}]}` | compose healthcheck; `features` only when the manifest declares it |
 | `GET /templates` | → `200 {"templates": [<manifest>, …]}` | manifests as on disk |
 | `GET /templates/{id}` | → `200 <manifest>` (latest) · `404 not_found` | `?version=N` for a pinned one |
 | `POST /assets` | multipart `file` (or raw body + `Content-Type`) → `201 {"assetId", "url", "mimeType", "bytes"}` | stored under `ASSETS_DIR`, TTL 24 h, max 200 MB |
