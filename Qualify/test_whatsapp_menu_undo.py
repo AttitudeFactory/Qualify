@@ -3,12 +3,14 @@ one change per run of typing, never sent to the browser. No database."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import pickle
 import random
 import zlib
 from dataclasses import fields, replace
 from typing import Any
+from unittest.mock import patch
 
 from . import whatsapp_tab_menu
 from .test_whatsapp_menu_answers import _state
@@ -37,6 +39,18 @@ from .whatsapp_menu_vm import (
 
 def _now(state: WhatsAppMenuState) -> Snapshot:
     return pack(state._form())
+
+
+def _remove(state: WhatsAppMenuState, index: int) -> Any:
+    """«Quitar este paso» in the panel of one that was never published."""
+
+    async def never(self: WhatsAppMenuState, step_id: str) -> bool:
+        return False
+
+    state.open_map()
+    step = state.nodes[index].node_id if index < len(state.nodes) else "no"
+    with patch.object(WhatsAppMenuState, "_was_published", never):
+        return asyncio.run(WhatsAppMenuState.map_remove.fn(state, step))
 
 
 def _undo(state: WhatsAppMenuState) -> str:
@@ -85,6 +99,7 @@ def test_every_form_field_is_stored_or_declared_computed() -> None:
 
 def test_each_kind_of_change_is_undone() -> None:
     state = _state()
+    state.open_map()
     assert not state.can_undo and state.undo_change(0) is None
 
     def add_node() -> None:
@@ -143,7 +158,7 @@ def test_a_removed_step_comes_back_with_its_texts_and_what_led_to_it() -> None:
     state.selected_node = len(state.nodes) - 1
     selected = state.nodes[-1].node_id
     before = _now(state)
-    state.remove_node(index)
+    _remove(state, index)
     state.undo_change(0)
     assert _now(state) == before
     assert state.nodes[index] == gone and state.keywords[0].node == gone.node_id
@@ -423,20 +438,20 @@ def test_removing_a_step_offers_to_undo_that_removal() -> None:
     state = _state()
     count = len(state.nodes)
     name = state.nodes[1].label
-    said = _said(state.remove_node(1))
+    said = _said(_remove(state, 1))
     assert STEP_REMOVED.format(name=name) in said and UNDO_LABEL in said
     serial = state._undo_stack[-1][0]
     assert UNDONE_HINT in _said(state.undo_change(serial, True))
     assert len(state.nodes) == count
-    assert state.remove_node(count) is None  # nothing removed: no toast
+    assert UNDO_LABEL not in _said(_remove(state, count))  # nothing removed: nothing to undo
 
 
 def test_an_older_removals_toast_says_how_to_get_the_step_back() -> None:
     state = _state()
     count = len(state.nodes)
-    state.remove_node(1)
+    _remove(state, 1)
     first = state._undo_stack[-1][0]
-    state.remove_node(1)
+    _remove(state, 1)
     second = state._undo_stack[-1][0]
     assert UNDO_STEP_STALE in _said(state.undo_change(first, True))
     assert len(state.nodes) == count - 2
@@ -452,7 +467,7 @@ def test_undoing_back_to_what_is_stored_leaves_nothing_unsaved() -> None:
     state = _state()
     assert not state.dirty
     state.set_welcome("Uno")
-    state.remove_node(1)
+    _remove(state, 1)
     state.undo_change(0)
     assert state.dirty
     state.undo_change(0)
@@ -501,7 +516,7 @@ def test_a_tab_opened_before_undo_existed_records_its_first_change() -> None:
         return state.move_answer_to(_id(state, _order(state)[4]), 0)
 
     edits: list[Any] = [
-        lambda s: s.remove_node(1),
+        lambda s: _remove(s, 1),
         move,
         lambda s: s.set_welcome("x"),
         lambda s: s.set_on_first_message(not s.on_first_message),
@@ -523,7 +538,7 @@ def test_a_toast_with_nothing_recorded_has_no_undo() -> None:
 
 def test_a_toast_from_before_the_history_was_cleared_says_nothing() -> None:
     state = _state()
-    state.remove_node(1)
+    _remove(state, 1)
     old = state._undo_stack[-1][0]
     state.undo_change(0)
     state._load_definition(None)  # another menu or version

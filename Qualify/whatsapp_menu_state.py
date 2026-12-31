@@ -111,7 +111,7 @@ from .upload_names import safe_upload_name
 from .whatsapp_form_provider import order_form_facts
 from .whatsapp_menu_ask_state import MenuMapAsking
 from .whatsapp_menu_edit_vm import EXIT_FIELDS, Connect, Disconnect, SetStart
-from .whatsapp_menu_map_state import MAP_FLOW, ORIGIN_LIST, MenuMapView
+from .whatsapp_menu_map_state import MAP_FLOW, PANEL_EDIT, MenuMapView
 from .whatsapp_menu_place_state import SHOW_ANSWER, SHOW_PREVIEW, MenuMapPlace
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_state import MenuProposing
@@ -191,7 +191,6 @@ from .whatsapp_menu_vm import (
     KIND_BUTTONS,
     KIND_FLOW,
     KIND_KEYS,
-    KIND_LABELS,
     KIND_LIST,
     NO_PUBLISH_GAPS,
     NO_SUGGESTION,
@@ -202,7 +201,7 @@ from .whatsapp_menu_vm import (
     REPLY_LIST,
     RESUMED_TOAST,
     SAVE_NEEDS_FIX,
-    STEP_REMOVED,
+    SAVE_NEEDS_NEW_STEP,
     SUGGEST_ANSWER,
     SUGGEST_FAILED,
     SUGGEST_GREETING,
@@ -276,7 +275,6 @@ from .whatsapp_menu_vm import (
     fact_rows,
     first_gap_literal,
     first_menu_id,
-    fresh_node_id,
     group_plan,
     guided_add_button,
     guided_remove_button,
@@ -292,6 +290,7 @@ from .whatsapp_menu_vm import (
     guided_step_label,
     guided_use_buttons,
     guided_view,
+    hush_new_step,
     import_empty_text,
     import_view,
     issues_summary,
@@ -300,6 +299,7 @@ from .whatsapp_menu_vm import (
     new_node,
     new_option,
     node_choices,
+    option_field,
     order_lines,
     order_menu_cards,
     picker_target,
@@ -673,9 +673,6 @@ class WhatsAppMenuState(
     publish_confirm_open: bool = False
     flow_ready: bool = False
     advanced_open: bool = False  # «Más opciones (avanzado)»: the full editor
-    # The address the order-form drawer (m-25379649) was opened from, in «Más opciones»:
-    # coming back to it must not take the owner out of the step they opened it from.
-    _form_from: dict[str, Any] = {}
     catalog: list[CatalogRowVM] = []  # the brand's products, for step 3 (names + prices)
     #: m-24955838 — step 3's «N productos sin categoría» (0 = no line).
     group_notice_count: int = 0
@@ -786,6 +783,7 @@ class WhatsAppMenuState(
     _undo_serial: int = 0
     _undo_floor: int = 0  # the serial when the history was last cleared: older toasts are mute
     _undone: set[int] = set()  # changes already undone: their toast has nothing to say
+    _change_notice: str = ""  # id of the last notice of `_replace_notice`
     # The stored form on screen, with its version id: a later save under an edit moves the
     # id, so an older copy never passes for what is saved.
     _stored: tuple[str, tuple[bytes, ...]] = ("", ())
@@ -901,7 +899,7 @@ class WhatsAppMenuState(
         if self.conflict_latest:
             return PUBLISH_CHOOSE_FIRST
         if self.error_count > 0:
-            return SAVE_NEEDS_FIX
+            return SAVE_NEEDS_FIX if self.error_count > self._hushed else SAVE_NEEDS_NEW_STEP
         if self.needs_order_form:
             return MenuNeedsOrderFlow.message
         if self.gap_count > 0:
@@ -933,10 +931,11 @@ class WhatsAppMenuState(
         return unused_notice(len(unused), published=not published.isdisjoint(unused))
 
     @rx.var
-    def row_connects_form(self) -> bool:
-        """The list is on screen and its form row already has the way to connect it."""
-        list_shown = self.advanced_open and (not self.map_shown or self.map_broken)
-        return list_shown and self.has_loose_form
+    def step_connects_form(self) -> bool:
+        """The form step is open in the panel, which already has the way to connect it."""
+        index = self._step_index(self.map_editing) if self.map_panel == PANEL_EDIT else -1
+        lines = self.step_lines
+        return self.map_shown and 0 <= index < len(lines) and lines[index].is_loose_form
 
     @rx.var
     def uses_order_form(self) -> bool:
@@ -1039,7 +1038,7 @@ class WhatsAppMenuState(
 
     @rx.var
     def issues_text(self) -> str:
-        return issues_summary(self.error_count)
+        return issues_summary(self.error_count - self._hushed)
 
     @rx.var
     def can_save(self) -> bool:
@@ -1183,7 +1182,7 @@ class WhatsAppMenuState(
             self._lift_form = None
             self._lift_order = []
         result = validate_form(form)
-        annotated = result.form
+        annotated, self._hushed = hush_new_step(result.form, self._new_step, self._new_left)
         # A session stored before «Deshacer» has its menu on screen and no packed copy.
         if edited and record and not self._undo_last and self.nodes:
             self._undo_last = pack(self._form())
@@ -1289,7 +1288,9 @@ class WhatsAppMenuState(
         self._undo_floor = self._undo_serial
         self._undone = set()
 
-    def _undo_toast(self, text: str, *, removed_step: bool = False) -> rx.event.EventSpec:
+    def _undo_toast(
+        self, text: str, *, removed_step: bool = False, **props: Any
+    ) -> rx.event.EventSpec:
         """`text` with a «Deshacer» of the newest change only, when one was recorded."""
         undo: dict[str, Any] = {}
         if self._undo_stack:
@@ -1298,10 +1299,23 @@ class WhatsAppMenuState(
                 "label": UNDO_LABEL,
                 "on_click": WhatsAppMenuState.undo_change(serial, removed_step),
             }
-        return rx.toast.info(text, duration=_ANSWERS_UNDO_MS, **undo)
+        return rx.toast.info(text, duration=_ANSWERS_UNDO_MS, **undo, **props)
+
+    def _replace_notice(
+        self, text: str, *, undo: bool = False, removed_step: bool = False, **props: Any
+    ) -> list[rx.event.EventSpec]:
+        """What a change from the map did, in place of the notice of the one before; any other
+        notice, as an error, stays. Each has its own id: Sonner closes one a frame later, and with
+        the same id it would close the new one."""
+        gone = [rx.toast.dismiss(self._change_notice)] if self._change_notice else []
+        self._change_notice = f"menu-change-{fresh_mark()}"
+        props["id"] = self._change_notice
+        if undo:
+            return [*gone, self._undo_toast(text, removed_step=removed_step, **props)]
+        return [*gone, rx.toast.info(text, **props)]
 
     @rx.event
-    def undo_change(self, serial: int = 0, removed_step: bool = False) -> rx.event.EventSpec | None:
+    def undo_change(self, serial: int = 0, removed_step: bool = False) -> Any:
         """«Deshacer» and Ctrl/Cmd+Z: the form from before the newest change, as unsaved
         edits — never a saved version nor what is published. `serial` (a toast's) undoes
         only while that change is still the newest one, and says so when it is not, in the
@@ -1336,10 +1350,13 @@ class WhatsAppMenuState(
             self.dirty = False  # back to exactly what is saved
         moved = (
             self.map_shown
-            and not self.map_broken
+            and not self.map_plain
             and any(n.node_id.strip() in self._map_places for n in self.nodes)
         )
-        return rx.toast.info(UNDONE_ON_MAP if moved else UNDONE, description=UNDONE_HINT)
+        text = UNDONE_ON_MAP if moved else UNDONE
+        if self.map_shown and self._told_by_toast():
+            return self._replace_notice(text, description=UNDONE_HINT)
+        return rx.toast.info(text, description=UNDONE_HINT)
 
     def _prune_suggestions(self) -> None:
         """A field that no longer holds its proposal loses the proposal's own «Deshacer»."""
@@ -1384,10 +1401,12 @@ class WhatsAppMenuState(
 
     def _load_definition(self, definition: MenuDefinition | None, version_id: str = "") -> None:
         self._editor_mark = fresh_mark()
+        self._new_step, self._hushed = "", 0
         self.review_answers = {}
         form = definition_to_form(definition) if definition is not None else empty_form()
         self.selected_node = 0
         self.map_selected = ""
+        self.map_undrawn = False
         self._shut_panel()
         self._panel_last = ("", "")  # «adelante» does not open a panel of the menu before
         self.map_key += 1
@@ -1412,7 +1431,6 @@ class WhatsAppMenuState(
         self.answer_confirm_remove = self.add_open = False
         self._guided_started_at = time.time()
         self._guided_used_advanced = self.advanced_open
-        self._map_used = self.map_shown
         self._drop_all_suggestions()
         self._drop_import()
         self._drop_upgrade()
@@ -1505,9 +1523,11 @@ class WhatsAppMenuState(
         self.flow_ready = False
         self.resume_pending = False
         self.publish_confirm_open = False
-        self.map_open = self._just_moved = False
+        self.advanced_open = self._just_moved = self._map_leaving = False
         self.map_on = self.map_edits = self.map_ai_on = False  # another business may not have it
-        self.map_selected = self._map_leaving_to = ""
+        self.map_undrawn = False
+        self.map_from_step = 0
+        self.map_selected = ""
         self._shut_panel()
         self._map_places, self._map_tidied = {}, ()
         self._drop_map_data()
@@ -1549,7 +1569,7 @@ class WhatsAppMenuState(
         self.commands = []
         self.entry_errors = {}
         self.menu_errors = []
-        self.error_count = 0
+        self.error_count = self._hushed = 0
         self._valid_payload = {}
         self.answers = EMPTY_ANSWERS
         self.gap_count = 0
@@ -1770,12 +1790,12 @@ class WhatsAppMenuState(
             self.banner, self.banner_tone = _MENU_GONE, "warn"
             return False
         # The owner stays where they are: same step, same view («Más opciones» or not).
-        kept = (self.guided_step, self.guided_direction, self.advanced_open, self.flow_ready)
+        kept = (self.guided_step, self.guided_direction, self.flow_ready)
         on_map = self.map_shown
         self._load_definition(definition, version_id)
-        self.guided_step, self.guided_direction, self.advanced_open, self.flow_ready = kept
+        self.guided_step, self.guided_direction, self.flow_ready = kept
         if on_map and not self.map_shown:
-            self._show_map(self.map_origin)
+            self._show_map()
         return True
 
     # ==================================================================================
@@ -1882,7 +1902,7 @@ class WhatsAppMenuState(
 
     @rx.event
     def set_start_node(self, value: str) -> None:
-        on_map = self.map_shown and self.map_edits
+        on_map = self.map_shown and self.map_edits and not self.map_plain
         if not on_map or self._edit_draft(SetStart(value)):
             self._apply(replace(self._form(), start_node=value))
 
@@ -1933,44 +1953,18 @@ class WhatsAppMenuState(
     # ==================================================================================
 
     @rx.event
-    def select_node(self, index: int) -> None:
-        if 0 <= index < len(self.nodes):
-            self.selected_node = index
-
-    @rx.event
-    def add_node(self, kind: str) -> rx.event.EventSpec | None:
-        if kind not in KIND_KEYS:
+    def add_node(self, kind: str) -> Any:
+        """«Agregar paso»: loose, and open in the editor."""
+        if kind not in KIND_KEYS or not self.map_shown:
             return None
-        if self.map_shown and not self.map_broken:  # broken, it is the list that shows
-            if self._takes_edits():
-                return self._add_on_map(kind, None)
-            if self.map_phone and self._map_mode() == "edit":
-                return None
-        form = self._form()
-        title = KIND_LABELS[kind]
-        node = new_node(kind, fresh_node_id(form, title), title)
-        self._apply(replace(form, nodes=[*form.nodes, node]))
-        self.selected_node = len(self.nodes) - 1
-        if self.map_shown and not self.map_broken:
-            self._edit_on_map(node.node_id)
-        return None
-
-    @rx.event
-    def remove_node(self, index: int) -> rx.event.EventSpec | None:
-        if not 0 <= index < len(self.nodes) or len(self.nodes) <= 1:
-            return None
-        name = self.nodes[index].label
-        nodes = [n for k, n in enumerate(self.nodes) if k != index]
-        if self.selected_node >= index:
-            self.selected_node = max(0, self.selected_node - 1)
-        self._apply(replace(self._form(), nodes=nodes))
-        return self._undo_toast(STEP_REMOVED.format(name=name), removed_step=True)
+        self._read_switch()
+        return self._add_step(kind, None)
 
     def _lead(self, node_id: str, exit_id: str, value: str) -> bool:
         """«Lleva a» and «Después» beside a map that connects steps: the same action, with its
-        message. False in the list by itself, or when the ids do not name them (a step or an
+        message. False without that map, or when the ids do not name them (a step or an
         option with a repeated id): the caller, which knows the row, writes the field."""
-        if not (self.map_shown and self.map_edits):
+        if not (self.map_shown and self.map_edits) or self.map_plain:
             return False
         step_id = node_id.strip()
         if [n.node_id.strip() for n in self.nodes].count(step_id) != 1:
@@ -1992,6 +1986,19 @@ class WhatsAppMenuState(
         nodes = list(form.nodes)
         nodes[index] = replace(nodes[index], **{field: value})
         self._apply(replace(form, nodes=nodes))
+
+    @rx.event
+    def step_field_left(self, field: str) -> None:
+        """The cursor left a field of the step just added."""
+        if self.map_editing != self._new_step or not self._new_step or field in self._new_left:
+            return
+        self._new_left = (*self._new_left, str(field))
+        if self._hushed:
+            self._apply(self._form(), edited=False)
+
+    @rx.event
+    def step_option_left(self, option: int, field: str) -> None:
+        self.step_field_left(option_field(int(option), field))
 
     @rx.event
     def set_node_kind(self, kind: str) -> None:
@@ -2076,11 +2083,9 @@ class WhatsAppMenuState(
         params = self._flow_params()
         wanted = uuid_param(params, "objeto")
         if wanted and wanted != self.menu.menu_id:
+            self._just_moved = False  # another menu was opened: that address is not a late one
             return
         requested = flow_param(params, "menu", GUIDED_STEPS)
-        from_form = dict(params) == dict(self._form_from)
-        if params.get("flujo") != "formulario" and not from_form:
-            self._form_from = {}
         if map_step := flow_param(params, MAP_FLOW, 2):
             self._restore_map(map_step)
             self.flow_ready = self.map_shown
@@ -2105,13 +2110,8 @@ class WhatsAppMenuState(
                 )
             )
             self.resume_pending = False
-            self.advanced_open = self.advanced_open and (from_form or back == ORIGIN_LIST)
         elif not params.get("flujo"):
             self.guided_step = 1
-            if self.advanced_open and self._map_remembered:  # back in the screen, not in the map
-                self.open_map(ORIGIN_LIST)
-                self.flow_ready = self.map_shown
-                return
         self.guided_direction = step_direction(old, self.guided_step, self.guided_direction)
         self.flow_ready = bool(requested) and self.has_menu
 
@@ -2127,6 +2127,10 @@ class WhatsAppMenuState(
             # second lowering: this late one must not undo it, and its address is due.
             self.flow_ready = True
             return None
+        if self._map_leaving and not self.map_shown and params.get("flujo") == MAP_FLOW:
+            # Two «atrás» in a row, the panel's and then the map's: this is the address between
+            # them. The one that lands next is where the button led.
+            return None
         wanted = uuid_param(params, "objeto")
         if self._menu_address(params) and wanted:
             if wanted not in {menu.menu_id for menu in self.menus}:
@@ -2134,14 +2138,15 @@ class WhatsAppMenuState(
                 return None
             if wanted != self.menu.menu_id:
                 return WhatsAppMenuState.open_menu(wanted)
-        old, panel = self.guided_step, self.map_panel
-        from_preview = self.map_shown and self.back_is_preview
+        old, panel, map_was = self.guided_step, self.map_panel, self.map_shown
+        from_preview = map_was and self.back_is_preview
         self._restore_flow_step()
         if from_preview and not self.map_shown:
             return SHOW_PREVIEW
         if panel and self.map_shown and not self.map_panel:
             return self._focus_opener()  # the panel that had the focus is gone
-        return self._guided_settle() if self.guided_step != old else None
+        left = map_was and not self.map_shown
+        return self._guided_settle() if left or self.guided_step != old else None
 
     @rx.var
     def resume_href(self) -> str:
@@ -2163,7 +2168,7 @@ class WhatsAppMenuState(
             self.guided_step = step
             self._moved()
             self.flow_ready = True
-            self._map_leaving_to = ""
+            self._map_leaving = False
             return self._guided_settle()
         return None
 
@@ -2222,24 +2227,6 @@ class WhatsAppMenuState(
         self.publish_confirm_open = False
         # m-25017861: the guided steps hang from «Ajustes de chats» now.
         return rx.redirect(CHAT_SETTINGS_ROUTE)
-
-    @rx.event
-    def set_advanced(self, value: bool, phone: bool | None = None) -> rx.event.EventSpec | None:
-        """«Más opciones (avanzado)» ↔ «Volver a los 4 pasos»: same form, other view. The button
-        that opens it says the width: a phone starts in the list, not in a remembered map."""
-        self._map_leaving_to = ""
-        if not value:
-            self._leave_advanced()
-        else:
-            self.advanced_open = self._guided_used_advanced = True
-            if self._just_moved or self._flow_params().get("flujo"):  # else nothing undoes it
-                self._moved()
-            self._log_map("advanced_open")
-            if phone is True:
-                self._map_remembered = False
-            if self._map_remembered:
-                return self.open_map(ORIGIN_LIST, phone)
-        return None
 
     @rx.event
     def set_guided_greeting(self, value: str) -> None:
@@ -2600,10 +2587,12 @@ class WhatsAppMenuState(
             return None
         note = button_swap_text(*swap)
         self.answers_announce = f"{place}. {note}"
+        if self.map_shown and self._told_by_toast():
+            return self._replace_notice(note, undo=True)
         return self._undo_toast(note)
 
     @rx.event
-    def move_answer_to(self, option_id: str, to: int) -> rx.event.EventSpec | None:
+    def move_answer_to(self, option_id: str, to: int) -> Any:
         """«⋯» → «Subir» / «Bajar» / «Mover al principio»."""
         self.answer_lifted = ""
         before = self._answer_ids()
@@ -2619,7 +2608,7 @@ class WhatsAppMenuState(
         self._answer_dragging = option_id
 
     @rx.event
-    def drop_answer(self, target_id: str) -> rx.event.EventSpec | None:
+    def drop_answer(self, target_id: str) -> Any:
         """…and released it over `target_id`'s place (`drop`). The drag script only
         animates: the move is computed here on the draft's order."""
         source, self._answer_dragging = self._answer_dragging, ""
@@ -2782,7 +2771,7 @@ class WhatsAppMenuState(
         """«Volver a tus respuestas» from the review: step 2, where the used facts now
         read in their answers."""
         self._drop_import()
-        if not self.advanced_open and self.guided_step != 2:
+        if not self.map_shown and self.guided_step != 2:
             return self.guided_go(2)
         return None
 
@@ -3368,6 +3357,8 @@ class WhatsAppMenuState(
         saved = await self._save_now()
         if not isinstance(saved, bool):
             yield saved
+        elif told := self._told_over_map():
+            yield told
 
     @rx.event(background=True)
     async def keep_mine(self) -> AsyncIterator[rx.event.EventSpec]:
@@ -3380,6 +3371,7 @@ class WhatsAppMenuState(
                 return
             invalid = self.error_count > 0
             if invalid:
+                self._tell_missing()
                 self.banner, self.banner_tone = SAVE_NEEDS_FIX, "warn"
             else:
                 self.seen_version, self.conflict_latest = self.conflict_latest, 0
@@ -3524,6 +3516,9 @@ class WhatsAppMenuState(
         self._drop_import()
         self._drop_upgrade()
         self.publish_confirm_open = self.strip_confirm_open = self.new_open = False
+        if self._page_covered():
+            self._close_map()
+            self.guided_go(GUIDED_STEPS)  # where a menu is saved on a phone
         return _focus_conflict()
 
     async def _save_now(self) -> bool | rx.event.EventSpec:
@@ -3696,10 +3691,9 @@ class WhatsAppMenuState(
                     # publishing it (goal ≤ 5 min from the template; measured, never
                     # enforced).
                     logger.info(
-                        "whatsapp_menu_guided_publish seconds=%d advanced=%s map=%s",
+                        "whatsapp_menu_guided_publish seconds=%d advanced=%s",
                         int(time.time() - self._guided_started_at),
                         self._guided_used_advanced,
-                        str(self._map_used).lower(),
                     )
                     self._guided_started_at = 0.0
         if left:
@@ -4056,6 +4050,7 @@ class WhatsAppMenuState(
                 self.banner, self.banner_tone = SWITCH_GONE, "warn"
                 return
             if self.dirty and self.error_count > 0:
+                self._tell_missing()
                 self.banner, self.banner_tone = SAVE_NEEDS_FIX, "warn"
                 return
             needs_save = self.dirty

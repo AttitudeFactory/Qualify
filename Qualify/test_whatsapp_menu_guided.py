@@ -264,17 +264,17 @@ def test_a_dangling_button_never_shows_the_missing_steps_id() -> None:
         assert "info_7a3f" not in message, message
 
 
-def test_dangling_message_names_the_source_step_or_says_a_button() -> None:
+def test_dangling_message_names_the_field_in_front() -> None:
     errors = vm._Errors()
-    locmap = vm._LocMap({"inicio": 0}, {}, {}, {"inicio": "Bienvenida"})
+    locmap = vm._LocMap({"inicio": 0}, {}, {}, {"inicio": "Después"})
     vm._place_structural(errors, locmap, "dangling node references: inicio -> 'x_1a2b'")
     assert errors.nodes[0]["_node"] == (
-        "El paso «Bienvenida» lleva a un paso que ya no existe. Elige otro en "
-        "«Más opciones (avanzado)»."
+        "Este paso lleva a otro que ya no existe. Elige uno en «Después»."
     )
     errors = vm._Errors()
     vm._place_structural(errors, locmap, "dangling node references: entry -> 'x_1a2b'")
-    assert errors.entry["_entry"] == vm.DANGLING_STEP
+    assert errors.entry["_entry"] == vm.DANGLING_ENTRY
+    assert "avanzado" not in vm.DANGLING_ENTRY + vm.DANGLING_EXIT
 
 
 def test_steps_nothing_leads_to_are_loose() -> None:
@@ -404,9 +404,9 @@ def test_back_and_next_keep_what_was_typed(monkeypatch: pytest.MonkeyPatch) -> N
     assert state.guided_step == 1
     assert state.guided.greeting == "¡Hola! Soy Polette."
     assert state.guided.buttons[0].label == "Ver helados"
-    state.set_advanced(True)  # the full editor shows the same form
+    state.open_map()  # the full editor shows the same form
     assert state.welcome == "¡Hola! Soy Polette."
-    state.set_advanced(False)
+    state.leave_map()
     assert state.guided.greeting == "¡Hola! Soy Polette."
     state.guided_go(9)  # over the wire: ignored
     assert state.guided_step == 1
@@ -418,7 +418,8 @@ def test_back_and_next_keep_what_was_typed(monkeypatch: pytest.MonkeyPatch) -> N
 def test_renaming_a_step_in_the_editor_keeps_its_id(monkeypatch: pytest.MonkeyPatch) -> None:
     state = _state(monkeypatch)
     index = next(i for i, n in enumerate(state.nodes) if n.node_id == "productos")
-    state.select_node(index)
+    state.open_map()
+    state.map_edit("productos")
     state.set_node_field("title", "La carta")
     state.set_node_field("node_id", "carta")  # no longer editable: ignored
     assert state.nodes[index].node_id == "productos"
@@ -455,7 +456,7 @@ async def test_publishing_from_the_steps_logs_how_long_it_took(
     assert state.just_published
     assert any(
         "whatsapp_menu_guided_publish seconds=" in r.getMessage()
-        and "advanced=False map=false" in r.getMessage()
+        and "advanced=False" in r.getMessage()
         for r in caplog.records
     )
 

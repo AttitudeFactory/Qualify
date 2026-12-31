@@ -229,14 +229,24 @@ def flow_param(params: Mapping[str, object], flow: str, total: int) -> int:
 
 
 def close_flow_script(flow: str) -> str:
-    """Close without adding history entries, restoring the place that opened the form."""
+    """Close without adding history entries, restoring the place that opened the form.
+
+    With an «atrás» of the flow's own still on its way (`__qFlowBackTarget`), the depth read now
+    is not the one it will land on: the close waits for it, and `route_history` runs it there
+    instead of restoring that address. `close` says whether it went back."""
     return (
-        "(() => { const u = new URL(window.location.href);"
-        f" if (u.searchParams.get('flujo') !== {json.dumps(flow)}) return;"
+        "(() => {"
+        " const opening ="
+        " document.querySelector('main.q-panel .q-flow-sync')?.dataset.opening || '';"
+        " const close = () => { const u = new URL(window.location.href);"
+        f" if (u.searchParams.get('flujo') !== {json.dumps(flow)}) return false;"
         " const st = window.history.state || {};"
-        " if (st.qFlowRoot && st.qFlowDepth > 0) { window.history.go(-st.qFlowDepth); return; }"
+        " if (st.qFlowRoot && st.qFlowDepth > 0) {"
+        " window.__qFlowBackOpening = opening;"
+        " window.history.go(-st.qFlowDepth); return true; }"
         " for (const key of ['flujo', 'paso', 'objeto', 'consulta']) u.searchParams.delete(key);"
-        " window.history.replaceState(st, '', u.pathname + u.search + u.hash); })();"
+        " window.history.replaceState(st, '', u.pathname + u.search + u.hash); return false; };"
+        " if (window.__qFlowBackTarget) window.__qFlowBackThen = close; else close(); })();"
     )
 
 

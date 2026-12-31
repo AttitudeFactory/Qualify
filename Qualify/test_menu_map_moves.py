@@ -8,6 +8,7 @@ import random
 import re
 import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -208,3 +209,23 @@ def test_any_place_ends_in_a_picture_without_overlaps() -> None:
     for case, said in zip(cases, _run(*cases)):
         assert not _overlaps(said["drawn"]) and _inside_lanes(said["drawn"]), case["moved"]
         assert all(s["x"] >= measures._SIDE for s in said["drawn"]["steps"])
+
+
+def test_the_places_kept_from_when_the_ways_in_were_farther_apart_stay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The lane of the entries is shorter since: a place counts from the top of its lane."""
+    ways = tuple(EntryBox(f"i{n}", 52, "a") for n in range(5))
+    shape = replace(_shape(), entries=ways)
+    now = map_picture(shape)
+    monkeypatch.setattr(measures, "_ENTRY_GAP", measures.GAP)
+    before = map_picture(shape)
+    assert now["lanes"][0]["h"] < before["lanes"][0]["h"]
+    foot = before["entries"][-1]["y"] + 52 + 24
+    kept = {"d": [28, foot], "a": [500, 300], "b": [900, 60], "e": [28, 90]}
+    old, new = _run({"picture": before, "moved": kept}, {"picture": now, "moved": kept})
+    for step, place in kept.items():
+        for picture in (old["drawn"], new["drawn"]):
+            at = _by_id(picture)[step]
+            assert [at["x"], at["y"] - picture["lanes"][at["lane"]]["y"]] == place, step
+    assert _overlaps(new["drawn"]) == [] and _inside_lanes(new["drawn"])
