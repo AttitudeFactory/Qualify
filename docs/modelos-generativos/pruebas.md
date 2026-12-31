@@ -4325,3 +4325,15 @@ La joyería es la única diferencia clara: textos muy cortos, sin trato de tú n
 
 - **Costo estimado en la app:** unos US$0,005 por propuesta con 3 a 5 textos; con doce sube algo, sin medir. El peor caso que se aparta antes de llamar es de unos US$0,06 (doce textos largos). Con el límite de 3 al día por negocio, 90 propuestas al mes serían unos US$0,45 al costo medido, y US$5,40 si todas costaran el peor caso; lo esperado es una propuesta y muy de vez en cuando otra.
 - **Cómo correrla:** `just eval-tono --create-ledger` una vez; luego `just eval-tono --etiquetar --i-have-spend-authorization`, `just eval-tono --proponer --veces 3 --i-have-spend-authorization` y `just eval-tono --resumen` (gratis). Tope de US$1,00 entre todas las corridas, en `~/.qualify-evals/tono_publicaciones.jsonl`: antes de cada llamada se aparta su peor caso, y si no cabe, se detiene. Cada respuesta pagada se guarda antes de pedir la siguiente: si la corrida se corta, repetir el comando pide solo lo que falta, y nunca escribe encima de resultados hechos con otro modelo, otro prompt u otros casos. En una copia de trabajo sin `.env` propio, el comando necesita la ruta del `.env` de la copia principal.
+
+## TONO-PUB-002 — La propuesta de tono con un negocio real (m-25446178, m-25456231) — 2026-12-31
+
+**Una corrida, una llamada, autorizada por el fundador (tope US$0,10), en producción con el código ya integrado.** Los cuatro ejes llegaron con un fragmento literal válido y apareció un defecto en la regla de la prueba.
+
+- **Modelo y prompt:** `claude-sonnet-5-6` `low`, `tono-publicaciones-v1`.
+- **Cómo se corrió:** no desde la pantalla. Se llamó directamente al código que lee las publicaciones y a `read_tone`, así que no se ejercitaron el apartado del costo ni el límite diario; no se guardó nada en la marca.
+- **Material:** 11 publicaciones de un negocio real, leídas en vivo de su Instagram; la fuente es la lectura de Meta. 9 de las 11 también figuran como publicadas a través de Qualify, que pudo haberlas redactado.
+- **Resultado:** 4 de 4 ejes con un fragmento literal válido. Frente al tono que la marca ya tenía guardado, los cuatro caen del mismo lado, con diferencias de 8 a 9 puntos (sin los valores ni los textos aquí, porque este repositorio es público). No se revisó quién puso los valores guardados ni cómo: **es coincidencia, no acierto comprobado**.
+- **Costo:** US$0,010727 (1.337 tokens de entrada, 1.489 escritos en caché y 433 de salida). El peor caso que se habría apartado es de US$0,056825. Es más que los US$0,005 de media de TONO-PUB-001: hubo más textos, y las instrucciones se escribieron en caché, que no se reutilizó.
+- **Defecto encontrado:** el fragmento de «breve / elaborado» tenía solo dos palabras y no mostraba nada. Corregido en m-25456231: un fragmento de menos de 3 palabras no es prueba y ese control queda sin sugerencia. Releída con la regla nueva, esta respuesta deja 3 de 4 ejes; las 120 lecturas de TONO-PUB-001 siguen siendo válidas.
+- **Límites:** un negocio, una corrida, sin medir la repetición, y ningún dueño la ha juzgado.

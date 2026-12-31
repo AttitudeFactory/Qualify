@@ -16,9 +16,10 @@ The rules:
 - **Publications are untrusted input**: phone numbers are masked, the text travels inside
   tags it cannot close, and the prompt says that nothing in it is an instruction.
 - **An axis needs evidence.** `read_axis` keeps it only with a whole number from 0 to 100, a
-  fragment that occurs literally in one of the texts that were SENT, and a reason; neither
-  may carry a figure, an address or a link. An axis without it is left out — «sin
-  sugerencia», the control keeps its value. None left = `NO_EVIDENCE`.
+  fragment of `MIN_FRAGMENT_WORDS` words or more that occurs literally in one of the texts
+  that were SENT, and a reason; neither may carry a figure, an address or a link. An axis
+  without it is left out — «sin sugerencia», the control keeps its value. None left =
+  `NO_EVIDENCE`.
 - **One press, one payment.** A press RESERVES its worst case in `creative_usage_events`
   (`suggestion_ledger`, the ledger of the other suggestions) before the call and settles it
   to what was billed. Its id is the ordinal of the brand's proposal (`ToneRuns`), not a
@@ -89,6 +90,7 @@ MAX_TEXT_CHARS: Final = from_profile.MAX_CAPTION_CHARS
 #: A text with fewer words of its own (hashtags, mentions and links apart) shows no tone.
 MIN_WORDS: Final = 5
 MIN_FRAGMENT_CHARS: Final = 8
+MIN_FRAGMENT_WORDS: Final = 3
 MAX_FRAGMENT_CHARS: Final = 160
 MAX_REASON_CHARS: Final = 200
 
@@ -346,6 +348,9 @@ def read_axis(field: str, raw: Any, texts: Sequence[SentText]) -> ToneAxisPropos
     fragment = _shown(raw.get("fragment"), MAX_FRAGMENT_CHARS)
     reason = _shown(raw.get("reason"), MAX_REASON_CHARS)
     if len(fragment) < MIN_FRAGMENT_CHARS or not own_words(fragment) or not reason:
+        return None
+    # one-letter words count here, unlike in `own_words`; emoji and bare punctuation do not
+    if sum(any(c.isalnum() for c in word) for word in fragment.split()) < MIN_FRAGMENT_WORDS:
         return None
     if not any(fragment in sent.text for sent in texts):
         return None
