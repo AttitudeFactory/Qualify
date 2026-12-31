@@ -929,7 +929,7 @@ def _repeat(row) -> rx.Component:
                                 row.repeat_count,
                                 min_value=1,
                                 max_value=SERIES_CAP,
-                                label="Cuántas semanas se repite",
+                                label="Cuántas semanas se repite «" + row.title + "»",
                                 decrement_label="Una semana menos",
                                 increment_label="Una semana más",
                                 unit=rx.cond(row.repeat_count == 1, "semana", "semanas"),

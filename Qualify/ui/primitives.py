@@ -2192,7 +2192,7 @@ def quantity_stepper(
     *,
     min_value: int,
     max_value: int,
-    label: str,
+    label: str | rx.Var[str],
     decrement_label: str,
     increment_label: str,
     on_decrement: Any = None,
@@ -2206,7 +2206,7 @@ def quantity_stepper(
     ``label`` names the group and each button says what it changes («Una semana más»).
     ``unit`` is written beside the number and read with it on every change. The handlers
     take no value: the state adds or takes one and clamps. At a limit the button is
-    ``aria-disabled``, not ``disabled``, so the keyboard focus stays on it."""
+    ``aria-disabled``, not ``disabled``, so the keyboard focus stays on it, and looks off."""
     number = rx.Var.create(value).to(int)
 
     def button(icon: str, name: str, at_limit: rx.Var, on_click: Any) -> rx.Component:
@@ -2220,6 +2220,7 @@ def quantity_stepper(
             title=name,
             disabled=disabled,
             custom_attrs={"aria-disabled": rx.cond(at_limit, "true", "false")},
+            class_name=rx.cond(at_limit, "q-button-off", ""),
             **({"on_click": on_click} if on_click is not None else {}),
         )
 

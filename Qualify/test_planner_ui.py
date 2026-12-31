@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -347,7 +348,7 @@ def test_provider_error_messages_are_specific_spanish() -> None:
     )
     # QUA-118 Phase 2: every recurrence refusal has its own wording, with the cap.
     assert planner_error_message(InvalidSeries("x", code="too_many")) == (
-        "Una serie admite como máximo 12 ocurrencias."
+        "El máximo es 12 fechas. Quita días o semanas."
     )
     for code in ("end_required", "count_too_small", "until_before_first", "unknown"):
         message = planner_error_message(InvalidSeries("x", code=code))
@@ -1409,7 +1410,7 @@ def test_series_preview_reads_the_recurrence_controls() -> None:
 
 def test_series_preview_refuses_the_same_way_the_service_does() -> None:
     too_many = series_preview("2026-10-12", repeat=True, mode="count", count=13, until_iso="")
-    assert too_many.count == 0 and too_many.error == "Una serie admite como máximo 12 ocurrencias."
+    assert too_many.count == 0 and too_many.error == "El máximo es 12 fechas. Quita días o semanas."
     zero = series_preview("2026-10-12", repeat=True, mode="count", count=0, until_iso="")
     assert zero.error == "La serie necesita al menos una ocurrencia."
     before = series_preview(
@@ -1572,6 +1573,19 @@ def test_the_weeks_stepper_counts_from_the_state_and_stays_within_its_limits() -
     assert state.plan_items[0].repeat_count == 1
 
 
+@pytest.mark.parametrize(("stored", "weeks"), [("4", 4), ("", 4), ("13", 12)])
+def test_a_plan_from_an_older_session_still_reads_its_weeks(stored: str, weeks: int) -> None:
+    state = _drawer_state()
+    state.open_assign_for_post("p1")
+    state.set_item_date("p1", "2026-10-12")
+    state.set_item_repeat("p1", True)
+    state.plan_items = [replace(state.plan_items[0], repeat_count=stored)]
+    assert state.plan_rows[0].repeat_count == weeks
+    assert state.plan_rows[0].series.count == weeks
+    state.step_item_repeat_count("p1", -1)
+    assert state.plan_items[0].repeat_count == weeks - 1
+
+
 def test_the_programming_step_validates_dates_and_the_series_cap() -> None:
     state = _drawer_state()
     state.open_assign_for_post("p1")
@@ -1580,7 +1594,9 @@ def test_the_programming_step_validates_dates_and_the_series_cap() -> None:
     state.set_item_repeat("p1", True)
     state.toggle_item_repeat_day("p1", 3)  # two days × 7 weeks passes the series cap
     _step_weeks(state, "p1", 7)
-    assert state.form_step_error == "«Promo»: Una serie admite como máximo 12 ocurrencias."
+    assert (
+        state.form_step_error == "«Promo»: Son 14 fechas y el máximo es 12. Quita días o semanas."
+    )
     assert not state.form_can_advance and state.form_steps_done[1] is False
     state.toggle_item_repeat_day("p1", 3)
     _step_weeks(state, "p1", 4)
@@ -2086,7 +2102,7 @@ def test_a_weekly_series_picks_its_days_time_and_weeks() -> None:
     assert state.plan_items[0].repeat_days == [3]
     state.toggle_item_repeat_day("p1", 1)  # two days × 7 weeks passes the series cap
     _step_weeks(state, "p1", 7)
-    assert state.plan_rows[0].error == "Una serie admite como máximo 12 ocurrencias."
+    assert state.plan_rows[0].error == "Son 14 fechas y el máximo es 12. Quita días o semanas."
 
 
 def test_stored_goals_read_as_labels_in_plan_order() -> None:

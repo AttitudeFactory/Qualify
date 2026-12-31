@@ -24,7 +24,6 @@ from qualify_api.auth import NotAMember
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
 from qualify_api.creative.image_pipeline.text_edit import HELD_TEXT, ApprovalUnseen
 from qualify_api.creative.own_upload import OwnUpload, OwnUploadRefused
-from qualify_api.planner.recurrence import SERIES_CAP
 from qualify_api.planner.service import PlannerError
 from qualify_api.publishing.client import IMAGE_MAX_BYTES
 from qualify_creative.video import VideoStill
@@ -152,6 +151,7 @@ from .planner_vm import (
     prune_open_groups,
     same_zone,
     scheduled_message,
+    series_weeks,
     split_time,
     story_too_long_note,
     story_unknown_note,
@@ -410,7 +410,7 @@ async def schedule_plan_rows(
                         accounts,
                         "",
                         # A weekly series: its weeks and weekdays (`weekly_days_on`).
-                        int(row.repeat_count) if row.series.enabled else 0,
+                        series_weeks(row.repeat_count) if row.series.enabled else 0,
                         row.destination,
                         tuple(row.repeat_days) if row.series.enabled else (),
                         goals,
@@ -2628,8 +2628,8 @@ class PlannerState(rx.State):
         item = self._item(post_id)
         if item is None:
             return
-        weeks = int(item.repeat_count) + (1 if step > 0 else -1)
-        self._update_item(post_id, repeat_count=min(max(weeks, 1), SERIES_CAP))
+        weeks = series_weeks(item.repeat_count) + (1 if step > 0 else -1)
+        self._update_item(post_id, repeat_count=series_weeks(weeks))
 
     @rx.event
     def apply_to_all(self, post_id: str) -> None:

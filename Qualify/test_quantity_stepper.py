@@ -52,6 +52,7 @@ def test_at_a_limit_the_button_says_so_and_stays_focusable() -> None:
         )
     )
     assert drawn.count('"aria-disabled"') == 2
+    assert drawn.count('? "q-button-off" : ""') == 2
     assert "<= 1" in drawn and ">= 12" in drawn
 
 
@@ -62,3 +63,5 @@ def test_the_planner_writes_the_week_in_singular_and_plural() -> None:
     for name in ("Una semana menos", "Una semana más"):
         assert name in drawn or _js(name) in drawn
     assert "step_item_repeat_count" in drawn
+    group = drawn[drawn.index("Cu\\u00e1ntas semanas se repite") :][:200]
+    assert "title" in group  # several pieces: each group names its own
