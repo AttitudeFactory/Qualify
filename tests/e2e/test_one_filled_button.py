@@ -292,7 +292,7 @@ def test_step_four_after_a_conflict_and_after_publishing(chats_page, width: int)
     expect(keep).to_be_visible()
     if width >= 1280:  # on a phone the map covers the page: it is saved in step 4
         count.state("menu-paso-4-dos-guardados-avanzado", main="Quedarme con lo mío")
-        _tap(page, "Volver a Paso 4")
+        _tap(page, "Volver al paso 4")
     _step(page, 4)
     expect(page.locator(".q-step-primary")).to_be_disabled()
     count.state("menu-paso-4-dos-guardados", main="Quedarme con lo mío")
@@ -399,7 +399,7 @@ def test_the_menu_notices_leave_one_filled_button(chats_page, width: int) -> Non
     expect(page.get_by_role("button", name="Quedarme con lo mío")).to_be_visible()
     if width >= 1280:
         count.state("menu-dos-guardados-avanzado", main="Quedarme con lo mío")
-        _tap(page, "Volver a Paso 1")
+        _tap(page, "Volver al paso 1")
     else:
         for number in (3, 2, 1):
             _tap(page, "Atrás")

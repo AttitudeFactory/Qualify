@@ -4098,6 +4098,11 @@ def back_from_map() -> rx.Component:
         back_link(
             rx.cond(S.map_from_step > 0, f"Paso {S.map_from_step}", "Los 4 pasos"),
             on_click=S.leave_map,
+            aria_label=rx.cond(
+                S.map_from_step > 0,
+                f"Volver al paso {S.map_from_step}",
+                "Volver a los 4 pasos",
+            ),
         ),
     )
 

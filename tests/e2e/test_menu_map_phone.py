@@ -303,7 +303,7 @@ def test_the_guided_link_opens_the_map_on_a_phone(chats_page: Page) -> None:
     _big_enough(link)
     link.click()
     _canvas(page)
-    page.get_by_role("button", name="Volver a Paso 4").click()
+    page.get_by_role("button", name="Volver al paso 4").click()
     expect(link).to_be_visible()
 
 
@@ -319,7 +319,7 @@ def test_the_map_with_the_keyboard(chats_page: Page) -> None:
     start = page.locator(_CARD.format("inicio"))
 
     # The way out comes before the map; the map is one stop, and no line is one.
-    way_out = page.get_by_role("button", name="Volver a Paso 1")
+    way_out = page.get_by_role("button", name="Volver al paso 1")
     assert way_out.evaluate(
         "(e, map) => !!(e.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING)",
         canvas.element_handle(),

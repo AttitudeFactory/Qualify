@@ -123,7 +123,7 @@ def _menu(steps: int) -> dict[str, Any]:
 
 def _leave(page: Page) -> None:
     """Out of the map, to where it was opened from: «‹ Los 4 pasos», «‹ Paso 4»."""
-    page.get_by_role("button", name=re.compile(r"^Volver a (Los 4 pasos|Paso \d)$")).click()
+    page.get_by_role("button", name=re.compile(r"^Volver a(l paso \d| los 4 pasos)$")).click()
     expect(page.locator(".qm-canvas")).to_have_count(0)
 
 
@@ -286,7 +286,7 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     _foot_in_view(page, "opened")
     _shot(page, "mapa-14")
     page.set_viewport_size({"width": 1440, "height": 900})
-    page.get_by_role("button", name="Volver a Paso 4").click()
+    page.get_by_role("button", name="Volver al paso 4").click()
     expect(link).to_be_visible()
     expect(page).to_have_url(re.compile("flujo=menu&paso=4"))
     page.go_forward()
