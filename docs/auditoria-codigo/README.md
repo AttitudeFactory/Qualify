@@ -2,8 +2,8 @@
 
 `[Creado 2026-12-31 · commit 0a80dc68]`
 
-**Una opción pasa: H12.** De 15 opciones de cambio, 4 tienen medición de rendimiento. Las de agentes
-siguen sin medir. Conclusiones: [informe](../auditoria-diseno-codigo-2026-12.md).
+**Una opción pasa: H12.** De 15 opciones de cambio, 4 tienen medición de rendimiento. Con agentes solo
+hay un piloto de H01, sin ventaja clara. Conclusiones: [informe](../auditoria-diseno-codigo-2026-12.md).
 
 ## Archivos
 
@@ -37,8 +37,8 @@ El segundo comando necesita el historial completo (`git fetch --unshallow` si el
 ## Cómo se elige
 
 1. Se descarta lo que agrega fallos o empeora p95 o memoria más que el ruido.
-2. Tiene que mejorar p95 al menos 20 % y más que el ruido, o tokens o tiempo del agente al menos 25 % sin que el otro
-   suba.
+2. Tiene que mejorar p95 al menos 20 % y más que el ruido, o tokens o tiempo del agente al menos 25 %
+   sin que el otro suba.
 3. En cada hallazgo se quitan las opciones que otra iguala o supera en todo.
 4. El orden es: mejora ÷ (líneas de esfuerzo × riesgo). Si gana en agentes, se multiplica por los PR
    de 60 días. Rendimiento y agentes se ordenan aparte, porque sus números no se comparan.

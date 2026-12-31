@@ -6,16 +6,20 @@
 14 líneas y, con 200 piezas, el servidor carga esa pantalla un 37 % más rápido en los casos lentos
 (p95). Lo que nota una persona es menos: la mediana en el navegador baja de 126 a 103 ms.
 
-Al dividir `creative_state.py` no se detectó diferencia de rendimiento, y todavía no sabemos si hace
-más rápidos a los agentes. En lo demás, los datos no justifican un cambio.
+Al dividir `creative_state.py` no se detectó diferencia de rendimiento. Tampoco apareció una ventaja
+clara para los agentes en la prueba piloto, de una corrida por versión: alcanza para no invertir más
+ahora, no para descartarla. En lo demás, los datos no justifican un cambio.
 
 Los datos y los programas para repetir todo están en [`auditoria-codigo/`](auditoria-codigo/README.md).
 
 ## 1. Las tres propuestas principales
 
-1. **Hacer H12, el Planificador.** Es la única con ganancia demostrada.
-2. **Probar H01, dividir `creative_state.py` por temas, antes de decidir.** Primero 2 corridas de
-   agentes y, si el costo es razonable, 24. No conviene dividirlo solo porque es grande.
+1. **Hacer H12, el Planificador**
+   ([m-25460656](https://project.larksuite.com/5h2wsx/issue/detail/25460656)). Es la única con
+   ganancia demostrada.
+2. **Dejar H01 como está: no dividir `creative_state.py` por ahora, ni pagar las 24 corridas.** En el
+   piloto los agentes leyeron menos del 6 % de esa clase, así que acortar el archivo ahorra poco
+   (sección 6).
 3. **No optimizar las variables de «Crear pieza» (RL-22).** Ni quitando casi todo su costo la
    mejora superó el ruido.
 
@@ -33,14 +37,14 @@ El retorno es la mejora ÷ (líneas × riesgo). El riesgo, de 1 a 3, es un juici
 
 | Propuesta | Lo que se sabe | Líneas | Riesgo | Estado |
 |---|---|---|---|---|
-| H01 · dividir `CreativeState` con mixins | Dividir todos los temas grandes dejaría 50 % menos de archivo por PR (mediana de 5). El prototipo solo movió `clip`: archivo 43 % más corto, sin diferencia de rendimiento detectada (ruido 48 %) | 8.626 movidas solo por `clip` | 2 | falta medir agentes |
-| H04 · separar `MediaProducer` por tipo de pieza | Archivo 32 % más corto (mediana de 5 PR) | sin prototipo | — | falta medir agentes |
+| H01 · dividir `CreativeState` con mixins | Dividir todos los temas grandes dejaría 50 % menos de archivo por PR (mediana de 5). El prototipo solo movió `clip`: archivo 43 % más corto, sin diferencia de rendimiento detectada (ruido 48 %) | 8.626 movidas solo por `clip` | 2 | piloto sin ventaja clara; en pausa |
+| H04 · separar `MediaProducer` por tipo de pieza | Archivo 32 % más corto (mediana de 5 PR) | sin prototipo | — | en pausa, sin medir agentes |
 
 Las 15 opciones están en `opciones.csv`.
 
 ## 3. Fichas
 
-### H12 · El Planificador lee dos veces la misma lista
+### H12 · El Planificador lee dos veces la misma lista (m-25460656)
 
 - **Problema.** `load_week` (`Qualify/planner_provider.py:799`) pide las piezas que se pueden
   programar. Después llama a `list_unscheduled` (`planner/service.py:751`), que las vuelve a pedir.
@@ -82,7 +86,7 @@ Las 15 opciones están en `opciones.csv`.
 |---|---|
 | Dejarlo | Referencia |
 | Guardar variables en caché | No pasa: ver H02 |
-| Dividir en archivos con mixins | No se detectó diferencia de rendimiento. **Falta medir agentes** |
+| Dividir en archivos con mixins | No se detectó diferencia de rendimiento. Con agentes, el piloto no mostró una ventaja clara |
 | Estados independientes y servicios | Poca base: solo `kit` se separa fácil (273 líneas). `clip`, el tema grande, comparte el 83 % de sus campos |
 
 - **Prototipo.** Movió el tema `clip` (8.626 líneas) a otro archivo, con el mismo contenido. Las
@@ -94,9 +98,9 @@ Las 15 opciones están en `opciones.csv`.
   por su ubicación vieja; con la ubicación nueva pasan. La otra es una lista de archivos permitidos.
   Hay que ajustar 9 archivos de pruebas.
 - **La duda importante.** Dividir acorta el archivo, pero no el código que hay que entender: por
-  definición, ese es el mismo. Si los agentes ya leen solo la parte que necesitan, la ganancia
-  puede ser cero. Solo se sabe con el experimento de la sección 6.
-- **Se paga en:** no se puede calcular hasta medir a los agentes. Hay que sumar los conflictos con
+  definición, ese es el mismo. El piloto apunta a eso: los agentes ya leen solo la parte que
+  necesitan (sección 6).
+- **Se paga en:** no se puede calcular con una corrida por versión. Hay que sumar los conflictos con
   los PR abiertos: el archivo recibe unos 2 al día.
 - **Para volver atrás:** revertir el movimiento, que es mecánico. Se complica si ya hay PR encima.
 - **Para que no regrese:** una prueba en CI que no deje crecer el archivo.
@@ -176,29 +180,49 @@ conectado cerró en 2. No se buscó la causa ni se comprobó si pasa en producci
   demás cifras son del código medido.
 - Los límites de 20 %, 25 %, 30 % y 400 líneas son acuerdos, no datos.
 
-## 6. Experimento con agentes: preparado, sin correr
+## 6. Experimento con agentes: piloto hecho, 24 corridas en pausa
 
 **Pregunta:** ¿un agente hace la misma tarea con 25 % menos tokens o minutos si `creative_state.py`
 está dividido?
 
-1. **Piloto: 2 corridas**, una por versión, de la misma tarea. Sirve para conocer el costo real.
-2. **H01: 24 corridas** (4 tareas × 3 veces × 2 versiones), alternadas.
-3. **H04: otras 24**, solo si H01 gana. Primero hay que hacer su prototipo.
+**Piloto (2026-12-31).** Dos agentes Sonnet repitieron el PR `7486a51ab` con el mismo encargo, cada
+uno en una copia sin historial. Una tenía el archivo como estaba antes de ese PR y la otra, `clip`
+separado con el prototipo.
 
-**Costo de referencia:** unos US$0,67 por corrida; US$1,3 el piloto, US$16 H01 y US$32 las 48. Sale
-de una sesión de lectura de hoy a precio de Sonnet. Escribir código y correr pruebas costará más, y
-el piloto dirá cuánto.
+| | Archivo actual | Dividido | Cambio |
+|---|---|---|---|
+| Pruebas del PR real que pasan | 38 de 38 | 38 de 38 | igual |
+| Fallos nuevos en las pruebas del área¹ | 0 | 0 | igual |
+| Tiempo hasta empezar a escribir | 110 s | 105 s | −5 % |
+| Líneas de la clase leídas por rango² | 604 | 969 | +60 % |
+| Tokens procesados | 1,29 M | 1,09 M | −15 % |
+| Tokens escritos | 22.062 | 21.251 | −4 % |
+| Costo | US$0,70 | US$0,96 | +36 % |
+| Tiempo total | 3,5 min | 15,2 min | no comparable³ |
 
-**Tareas.** Son PR ya integrados. `medicion/tareas_experimento.py` comprobó que sus pruebas fallan
-con el código viejo y pasan con el nuevo:
+¹ Son 115 archivos de pruebas. Los dos agentes adaptaron igual 3 pruebas que el PR real dejó
+intactas; sin ese ajuste fallan en las dos versiones.
+² `creative_state.py` más los archivos que salen de él. Sin contar lo que mostraron las búsquedas.
+³ El segundo agente decidió correr todas las pruebas de `Qualify/`: 12 de sus 15 minutos fueron
+espera. Eso además venció la caché y sumó unos US$0,32. Sin esa espera habría costado unos US$0,64.
 
-| Área | Listas | Hay que decirle al agente los nombres que esperan las pruebas |
-|---|---|---|
-| H01 | `7486a51ab`, `347aa7e5a` | `a2faf862f`, `eaf27bfce` |
-| H04 | `8eb477c6c`, `98b309e13` | `86e445d68`, `3581ed21d` |
+**Qué dice.** Ninguno abrió el archivo entero: buscaron y leyeron rangos, entre 3 % y 5 % de la clase.
+El filtro de la sección 5 supone que un archivo más corto se lee menos, y aquí no pasó. La baja de
+15 % en tokens no viene de esa clase, porque la versión dividida leyó más de ella.
 
-En la versión dividida hay que ajustar antes las pruebas de `7486a51ab`: 17 de 22 usan la ubicación
-vieja. Cada corrida empieza en una sesión limpia, sin saber que es un experimento y sin el historial
-posterior de git, donde está la respuesta.
+**Qué no dice.** Una corrida por versión no separa el efecto de la suerte: qué pruebas corre cada
+agente pesó más que el archivo. Por eso `opciones.csv` sigue sin cifras de agentes.
+
+**Si se retoma, las 24 corridas** de H01 (4 tareas × 3 veces × 2 versiones) costarían entre US$17 y
+US$23 según el piloto. Antes hay que fijar qué pruebas corre el agente, para que la espera no decida
+el resultado, y buscar tareas.
+
+**Corrección.** La versión anterior de esta sección daba 8 PR como tareas posibles. Se había comprobado
+que sus pruebas servían, pero no que tocaran el archivo por dividir. De los 4 de H01 solo lo tocan
+`7486a51ab`, ya usado, y `eaf27bfce`, al que hay que agregarle los nombres que esperan las pruebas:
+faltan dos. De los 4 de H04 ninguno toca `media.py`: faltan todos.
+
+**Cuándo retomarlo:** si los agentes empiezan a fallar o a rehacer trabajo por no encontrar algo en ese
+archivo. H04 iba después de H01, así que también queda en pausa.
 
 **Gana si** la mediana de tokens o de minutos baja al menos 25 %, la otra no sube y no hay más fallos.

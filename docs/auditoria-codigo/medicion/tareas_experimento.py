@@ -5,7 +5,7 @@
 For each merge commit, at its first parent: the PR's own tests must fail with the old code and
 pass with the PR's code. Then the mixin prototype (H01) is applied to the old code, and the same
 tests must still pass or fail as they did before it. `db`, `integration` and browser tests are
-left out.
+left out. It does NOT check that the PR touches the file being split: look at its diff first.
 """
 
 import os
