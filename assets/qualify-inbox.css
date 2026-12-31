@@ -32,6 +32,14 @@
   .q-inbox-tap {
     min-height: 44px;
   }
+  /* A Reel row: the switch and its status take their own line under the caption. */
+  .q-inbox-row {
+    flex-wrap: wrap;
+  }
+  .q-inbox-row > .q-inbox-monitor {
+    flex-basis: 100%;
+    flex-direction: row;
+  }
   /* «Aprobar y responder a @…» carries a handle of up to 30 characters: it takes the
      whole row and grows with its lines, over Radix's fixed size-3 height. Not scoped to
      .q-inbox-main: it follows the button wherever a reply card is drawn. */
