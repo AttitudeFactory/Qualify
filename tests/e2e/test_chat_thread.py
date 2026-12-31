@@ -16,11 +16,25 @@ pytestmark = pytest.mark.e2e
 MORE = "Más acciones de este chat"
 
 
+#: The messages are on screen and the server has answered THIS load of the page (its visit,
+#: `route_history`). In development React's strict mode mounts the page twice, so its
+#: «leave» and second «enter» draw the chat, take it away and draw it again after a load:
+#: whatever is pressed before that ends goes away with the first drawing.
+_LOADED = """
+() => {
+  const visit = document.querySelector('main.q-panel .q-route-pop')?.dataset;
+  return !!document.querySelector('.q-chat-thread .q-chat-msg')
+    && !!visit?.historyLease && visit.historyLease === visit.historyAck;
+}
+"""
+
+
 def _open(page, path: str) -> None:  # noqa: ANN001
     origin = re.match(r"https?://[^/]+", page.url)
     assert origin is not None
     page.goto(origin[0] + path)
     expect(page.locator(".q-chat-thread .q-chat-msg").first).to_be_visible(timeout=60_000)
+    page.wait_for_function(_LOADED, timeout=60_000)
 
 
 def _head_is_short(page) -> None:  # noqa: ANN001
@@ -30,6 +44,13 @@ def _head_is_short(page) -> None:  # noqa: ANN001
         ".getBoundingClientRect().height).reduce((a, b) => a + b, 0)"
     )
     assert 0 < height <= 120, height
+
+
+def _close_menu(page) -> None:  # noqa: ANN001
+    """Escape, and the menu is gone. While it fades out (0.1 s) Radix takes a press on
+    «⋯» as one outside the menu and closes it again; nobody presses that fast."""
+    page.keyboard.press("Escape")
+    expect(page.locator(".q-chat-menu")).to_have_count(0)
 
 
 def test_both_threads_share_the_header_bubbles_and_menu(chats_page) -> None:  # noqa: ANN001
@@ -53,7 +74,7 @@ def test_both_threads_share_the_header_bubbles_and_menu(chats_page) -> None:  # 
     expect(page.get_by_role("menuitem")).to_have_text(
         ["Tomar el control", "Asignar", "Cerrar", "Ajustes de este canal"]
     )
-    page.keyboard.press("Escape")
+    _close_menu(page)
     _head_is_short(page)
     # on a computer the action is a button of the head, never twice
     page.set_viewport_size({"width": 1280, "height": 800})
@@ -62,7 +83,7 @@ def test_both_threads_share_the_header_bubbles_and_menu(chats_page) -> None:  # 
     expect(page.get_by_role("menuitem")).to_have_text(
         ["Asignar", "Cerrar", "Ajustes de este canal"]
     )
-    page.keyboard.press("Escape")
+    _close_menu(page)
     page.set_viewport_size({"width": 360, "height": 800})
     strip = page.get_by_role("button", name=re.compile(r"^Pedido · 3 productos"))
     expect(strip).to_have_attribute("aria-expanded", "false")
