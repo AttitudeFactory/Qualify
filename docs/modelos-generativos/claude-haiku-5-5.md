@@ -56,7 +56,7 @@
 
 - **Quién:** el agente data-scientist-fde (Claude Code), dentro de la épica UX m-24842956. El fundador no estaba. Clave: `QUALIFY_ANTHROPIC_API_KEY` del `.env` local.
 - **Qué se probó:**
-  - El clasificador `replies/triage.py` (`ClaudeCommentTriager`): una sola llamada devuelve sentimiento (`pos`/`neu`/`neg`), tipo (`praise`/`question`/`complaint`/`other`) y si necesita respuesta. Prompt **`atender4a.1`**, esfuerzo `low`, herramienta estricta `registrar_comentarios`, `tool_choice: auto`, lotes de 25. Es el candidato para reemplazar a robertuito.
+  - El clasificador `replies/triage.py` (`ClaudeCommentTriager`): una sola llamada devuelve sentimiento (`pos`/`neu`/`neg`), tipo (`praise`/`question`/`complaint`/`other`) y si necesita respuesta. Prompt **`atender4a.1`**, esfuerzo `low`, herramienta estricta `registrar_comentarios`, `tool_choice: auto`, lotes de 25. Con su propio prompt (`atender4a.3-conf`) es también la fuente del sentimiento guardado de comentarios y menciones (`replies/comment_sentiment.py`, m-24854496); los borradores siguen con `atender4a.1`.
   - Los borradores `replies/any_comment_drafts.py`, con el prompt **`atender4a.1:claude-haiku-5-5`** sobre `ClaudeDraftGenerator`.
   - La línea base fue el clasificador de intención `intent-claude-v2`.
 - **Material:** 80 comentarios **sintéticos** (`packages/api/evals/replies_ai/synthetic_smoke.jsonl`, 40 en `dev` y 40 en `test`) de tres negocios ficticios de CO/VE/UY. Un solo etiquetador, el mismo agente que escribió el prompt, así que sirve para probar las herramientas y **no mide calidad**.
@@ -98,7 +98,7 @@
 
 ## Prueba SENT-HAIKU-001 — sentimiento de comentarios con confianza (m-24854495) — 2026-12-29 · `neg` NO FIABLE
 
-- **Qué se midió:** `ClaudeCommentTriager` como fuente del sentimiento de comentarios. Esfuerzo `low`, herramienta estricta `registrar_comentarios` (el código recorta la confianza a 0..1), `tool_choice: auto`, lotes de 25, prompt cacheado. Prompt final **`atender4a.3-conf`**: `atender4a.1-conf` más reglas de la guía de etiquetado y aclaraciones sacadas de los errores en `dev`; vive en `packages/api/evals/replies_ai/candidate_prompts.py`, no en producción.
+- **Qué se midió:** `ClaudeCommentTriager` como fuente del sentimiento de comentarios. Esfuerzo `low`, herramienta estricta `registrar_comentarios` (el código recorta la confianza a 0..1), `tool_choice: auto`, lotes de 25, prompt cacheado. Prompt final **`atender4a.3-conf`**: `atender4a.1-conf` más reglas de la guía de etiquetado y aclaraciones sacadas de los errores en `dev`; vive en `packages/api/evals/replies_ai/candidate_prompts.py` y, palabra por palabra, en `replies/triage.py`, que lo usa en producción para el sentimiento (m-24854496).
 - **Material:** los 408 comentarios públicos, etiquetados a ciegas por `claude-opus-5-6` y `claude-sonnet-5-6` (κ 0,967). **Las cifras miden acuerdo con un Claude más fuerte, no con personas.**
 - **Resultado en `test`** (205 comentarios, una sola corrida; acuerdo con un Claude más fuerte):
 

@@ -42,9 +42,18 @@ logger = logging.getLogger("qualify_api.comment_analysis")
 _PLATFORM_INSTAGRAM = "instagram"
 
 
+def install_sentiment_provider() -> None:
+    """Register the production sentiment model (off without its settings) in this process.
+    Whoever analyzes comments or mentions calls it first."""
+    from qualify_api.followups.composition import install_comment_sentiment  # noqa: PLC0415
+
+    install_comment_sentiment()
+
+
 def _sentiment_pass(tenant_id: UUID, connection_id: UUID, limit: int) -> int:
     from qualify_api.sentiment.composition import analyze_pending_comments  # noqa: PLC0415
 
+    install_sentiment_provider()
     return analyze_pending_comments(
         tenant_id=tenant_id, connection_id=connection_id, limit=limit
     ).new_results
@@ -78,8 +87,7 @@ def build_runner(*, lock: ExecutionLock) -> CommentAnalysisRunner:
         intent=_intent_pass,
         open_followups=_followups_pass,
         lock=lock,
-        # ImportError/OSError: the provider cannot run here — the same "environment, not
-        # this comment" split `mentions.sentiment` makes.
+        # ImportError/OSError: the model cannot run in this process.
         sentiment_unavailable=(SentimentDisabled, ImportError, OSError),
         intent_unavailable=(IntentModelUnavailable,),
     )

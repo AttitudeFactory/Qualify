@@ -19,6 +19,9 @@ from . import part_progress_vm as pp_vm
 from . import reel_parts_vm as rp_vm
 from .ask_more_vm import ASK_MORE_BUTTON
 from .ui import (
+    NEGATIVE_LABEL,
+    NEGATIVE_TOTAL_HINT,
+    UNRELIABLE,
     DragCard,
     OrbitItem,
     ai_mode_tag,
@@ -93,6 +96,7 @@ from .ui import (
     tab_strip,
     tag,
     tone_badge,
+    tone_notice,
 )
 from .ui import timeline_vm as tl_vm
 from .ui import tokens as T
@@ -1170,7 +1174,7 @@ def _stats() -> rx.Component:
         stat_card("Total menciones", "1.204", "accent", hint="últimos 14 días"),
         stat_card("Positivas", "812", "ok"),
         stat_card("Neutras", "354", "neutral"),
-        stat_card("Negativas", "38", "error", hint="3 sin responder"),
+        stat_card("Negativas", "38", "error", hint=NEGATIVE_TOTAL_HINT),
         columns=rx.breakpoints(initial="2", md="4"),
         spacing="3",
         width="100%",
@@ -1186,6 +1190,7 @@ def _stat_variants() -> rx.Component:
                 "Negativas",
                 "38",
                 "error",
+                hint=NEGATIVE_TOTAL_HINT,
                 on_click=rx.toast.info("Muestra: aquí se filtra."),
                 pressed=rx.Var.create(True),
                 action="Viendo solo estas",
@@ -1283,7 +1288,7 @@ def _table() -> rx.Component:
                     "instagram",
                     "@juanp",
                     "Nunca más, 40 min esperando",
-                    "Negativa",
+                    NEGATIVE_LABEL,
                     "error",
                     "388",
                 ),
@@ -1427,13 +1432,30 @@ def _states() -> rx.Component:
 
 
 def _sentiment_badges() -> rx.Component:
+    return rx.vstack(
+        _sentiment_states(),
+        rx.hstack(  # a count of negatives: red only when there is one
+            tone_badge(f"Negativos 3 · {UNRELIABLE}", "error"),
+            tone_badge(f"Negativos 0 · {UNRELIABLE}", "neutral"),
+            spacing="2",
+            wrap="wrap",
+        ),
+        tone_notice(),
+        spacing="2",
+    )
+
+
+def _sentiment_states() -> rx.Component:
     """QUA-92: the four states `sentiment_badge` renders for the pipeline vocabulary
-    (`POS`/`NEG`/`NEU`/`""`) — `""` is «Sin analizar», never NEU."""
+    (`POS`/`NEG`/`NEU`/`""`) — `""` is «Sin analizar», never NEU. Then the two a model
+    was not sure of (m-24854496)."""
     return rx.hstack(
         sentiment_badge(rx.Var.create("POS")),
         sentiment_badge(rx.Var.create("NEG")),
         sentiment_badge(rx.Var.create("NEU")),
         sentiment_badge(rx.Var.create("")),
+        sentiment_badge(rx.Var.create("POS"), True),
+        sentiment_badge(rx.Var.create("NEU"), True),
         spacing="2",
         wrap="wrap",
     )

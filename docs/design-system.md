@@ -597,7 +597,7 @@ Todo en `Qualify/ui/primitives.py` salvo lo indicado. Radix (`rx.button`, `rx.in
 | `signal_pill(label, tone)` | **default** para cualquier cosa con ciclo de vida: sentimiento, sync, intento de publicación | punto tono-9 + palabra, badge `soft` `radius=full` |
 | `tone_badge(label, tone, icon=None, size="1")` | verdicto a nivel tarjeta o celda que debe escanearse | icono 12px + palabra, `soft` |
 | `status_dot(tone)` | solo como parte de otra composición | nunca solo (P1) |
-| `sentiment_badge(var)` | sentimiento | `positive`/`POS→ok`, `negative`/`NEG→error`, `NEU→neutral`, `""→"Sin analizar"` (QUA-92: pendiente de análisis, nunca se confunde con NEU), resto `neutral` |
+| `sentiment_badge(var, uncertain)` | sentimiento | `positive`/`POS→ok`, `negative`/`NEG→error` y siempre «Negativa · no fiable», `NEU→neutral`; `uncertain` añade «sin certeza» a positiva o neutra, en `neutral` (m-24854496); todo conteo o filtro de negativos dice «no fiable» y va con `tone_notice()`; bajo un total va `NEGATIVE_TOTAL_HINT` y el «Negativos 0» de una publicación va en `neutral`; `""→"Sin analizar"` (QUA-92: pendiente de análisis, nunca se confunde con NEU), resto `neutral` |
 
 Skin del kit (`.lq-badge`): todo `rx.badge` es píldora (radio 999px), peso 650, tracking 0.03em, con el hairline de su propio tono (`soft` → `accent-a5`, `surface` → `accent-a6`; Radix re-mapea `--accent-*` al `color_scheme` del badge, así que el hairline es siempre del tono correcto).
 
