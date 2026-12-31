@@ -69,7 +69,11 @@ from .creative_vm import (
     SourceVM,
     ToneRowVM,
 )
-from .discard_dialog import DISCARD_FAILED_FINAL_TEXT, discard_dialog
+from .discard_dialog import (
+    DISCARD_FAILED_FINAL_TEXT,
+    DISCARD_PARTS_SECONDS_TEXT,
+    discard_dialog,
+)
 from .download_buttons import piece_download_button
 from .gallery_state import GalleryState
 from .media_carousel import media_carousel
@@ -1272,7 +1276,11 @@ def _gallery_reject_dialog() -> rx.Component:
         open_=GalleryState.reject_post_id != "",
         description=rx.cond(
             GalleryState.reject_post_failed_final,
-            "«" + GalleryState.reject_post_title + "» " + DISCARD_FAILED_FINAL_TEXT,
+            "«"
+            + GalleryState.reject_post_title
+            + "» "
+            + DISCARD_FAILED_FINAL_TEXT
+            + rx.cond(GalleryState.reject_post_gives_back, DISCARD_PARTS_SECONDS_TEXT, ""),
             rx.cond(
                 GalleryState.reject_post_own,
                 # m-25019224: an own upload — nothing is deleted from Instagram

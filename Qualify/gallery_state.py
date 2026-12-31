@@ -54,7 +54,7 @@ from .creative_vm import (  # noqa: F401
     previews_short_text,
     videos_short_text,
 )
-from .discard_dialog import DISCARD_CHANGED, DISCARD_DONE
+from .discard_dialog import DISCARD_CHANGED, discard_done_text
 from .discard_dialog import REVIEW_FAILED as _REVIEW_FAILED
 from .nav_url import replace_url_script, with_query
 from .pending_state import PendingState
@@ -213,6 +213,7 @@ class GalleryState(rx.State):
     reject_post_own: bool = False
     #: m-25406906: the card asked from is one of a failed final (its own server path).
     reject_post_failed_final: bool = False
+    reject_post_gives_back: bool = False
     #: Opened from Inicio's «videos vencen pronto»: the soonest-expiring first.
     sort_by_expiry: bool = False
     # m-24986801: which list is open (`?ver=`), and whether the address chose it — when
@@ -798,6 +799,9 @@ class GalleryState(rx.State):
         self.reject_post_failed_final = any(
             p.post_id == post_id and p.can_discard_failed for p in self.posts
         )
+        self.reject_post_gives_back = any(
+            p.post_id == post_id and p.discard_gives_back for p in self.posts
+        )
 
     @rx.event
     def set_reject_post_open(self, value: bool) -> None:
@@ -806,6 +810,7 @@ class GalleryState(rx.State):
             self.reject_post_title = ""
             self.reject_post_own = False
             self.reject_post_failed_final = False
+            self.reject_post_gives_back = False
 
     @rx.event(background=True)
     async def confirm_reject_post(self):
@@ -823,8 +828,9 @@ class GalleryState(rx.State):
             user_id = await asyncio.to_thread(acting_user_id, tenant_id)
             if user_id is None:
                 raise LookupError("no user")
+            seconds = (0, 0)
             if failed_final:
-                await asyncio.to_thread(
+                seconds = await asyncio.to_thread(
                     lambda: discard_failed_final(
                         tenant_id=tenant_id,
                         draft_id=UUID(post_id),
@@ -854,6 +860,6 @@ class GalleryState(rx.State):
             return
         async with self:
             self.busy_post_id = ""
-        yield rx.toast.success(DISCARD_DONE)
+        yield rx.toast.success(discard_done_text(*seconds))
         yield GalleryState.reload
         yield PendingState.refresh_now  # m-24842963: the menu's count drops now

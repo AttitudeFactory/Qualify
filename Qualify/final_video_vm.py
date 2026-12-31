@@ -28,6 +28,7 @@ READY = "ready"
 FAILED = "failed"
 APPROVED = "approved"
 PURGED = "purged"
+DISCARDED = "discarded"
 
 TITLE = "Tu video completo"
 PREVIEW_BADGE = "Vista previa"
@@ -43,6 +44,8 @@ JOIN_FAILED_TEXT = (
     "No pudimos juntar tus partes. Siguen guardadas y no se descontó nada. Toca «Juntar otra vez»."
 )
 REJOIN_LABEL = "Juntar otra vez"
+#: `qualify_api.creative.parts.DISCARDED_PARENT_TEXT`
+DISCARDED_TEXT = "Descartaste esta publicación. Para tener otro video, crea otra publicación."
 #: `qualify_api.creative.parts.PURGED_PARENT_TEXT` (founder's text, m-24921069) — the
 #: same words, kept equal by a test
 PURGED_TEXT = (
@@ -382,9 +385,11 @@ def final_video_card(facts: FinalVideoFacts, *, zone: str = "UTC") -> FinalVideo
         status = JOIN_FAILED_TEXT
     elif state == PURGED:
         status = PURGED_TEXT
+    elif state == DISCARDED:
+        status = DISCARDED_TEXT
     else:
         status = ""
-    closed = state in (APPROVED, PURGED)
+    closed = state in (APPROVED, PURGED, DISCARDED)
     expired = () if closed else tuple(facts.expired_parts)
     unmade = () if closed else _unmade(facts)
     return FinalVideoCardVM(
@@ -396,7 +401,7 @@ def final_video_card(facts: FinalVideoFacts, *, zone: str = "UTC") -> FinalVideo
         pill_tone=tone,
         status_text=status,
         # m-25016656: an approved video is still shown (to watch: no buttons)
-        show_video=state in (READY, REJOINING, APPROVED),
+        show_video=state in (READY, REJOINING, APPROVED, DISCARDED),
         preview_text=PREVIEW_TEXT if state in (READY, REJOINING) else "",
         deadline_text="" if closed else deadline_text(facts.expires_at, zone),
         approve_visible=not closed,

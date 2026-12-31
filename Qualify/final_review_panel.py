@@ -5,7 +5,11 @@ from __future__ import annotations
 import reflex as rx
 
 from .clip_refs_vm import focus_script
-from .discard_dialog import DISCARD_FAILED_FINAL_TEXT, discard_dialog
+from .discard_dialog import (
+    DISCARD_FAILED_FINAL_TEXT,
+    DISCARD_PARTS_SECONDS_TEXT,
+    discard_dialog,
+)
 from .final_review_state import FinalReviewState as S
 from .final_review_vm import (
     PANEL_DISCARD_ID,
@@ -171,7 +175,11 @@ def final_review_panel() -> rx.Component:
         # inside the drawer: Escape and outside clicks then reach the dialog alone
         discard_dialog(
             open_=S.discard_id != "",
-            description="«" + S.discard_title + "» " + DISCARD_FAILED_FINAL_TEXT,
+            description="«"
+            + S.discard_title
+            + "» "
+            + DISCARD_FAILED_FINAL_TEXT
+            + rx.cond(S.panel.discard_gives_back, DISCARD_PARTS_SECONDS_TEXT, ""),
             on_confirm=S.confirm_discard(S.discard_id),
             on_open_change=S.set_discard_open,
             on_close_auto_focus=rx.call_script(focus_script(PANEL_DISCARD_ID)).prevent_default,

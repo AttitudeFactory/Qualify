@@ -652,6 +652,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | revisor | review-agent | m-25434836 | success | model=opus; design=none; escalated=no; three rounds: a yes counted twice or late, a notice pointing at nothing; the last one clean |
 | 2026-12-30 | ux-designer | qualify-ux | m-25434836 | success | model=opus; design=none; escalated=no; seven suggestions, six applied, one left to the owner |
 | 2026-12-30 | programador | — | m-25434836 | success | model=sonnet; design=none; escalated=no; the menu's own error on the map notice, three tests |
+| 2026-12-30 | programador | - | m-25434896 discarding a failed video gives back all its seconds | success | model=sonnet; design=none; escalated=no; a restored video by parts was never joined into a preview again, fixed here |
 | 2026-12-30 | lector | — | m-25434965 | success | model=haiku; design=none; escalated=no; read the existing menu proposal flow before designing |
 | 2026-12-30 | backend-engineer | qualify-measure, qualify-migration | m-25434965 | success | model=opus; design=open; escalated=no; asked-for menu changes, daily places, provenance and the eval; the real model never called, no key here |
 | 2026-12-30 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434965 | success | model=opus; design=open; escalated=no; the field by the map and the list of changes; two rounds of review fixes |
@@ -671,3 +672,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | programador | qualify-reflex | m-25434833 | partial | model=sonnet; design=none; escalated=no; the menu map on for every business by default; its new browser test expected `view` to hide «Agregar paso», which it does not |
 | 2026-12-31 | revisor | review-agent | m-25434833 | success | model=opus; design=none; escalated=no; no blockers; the docs understated what `view` allows and the switched-off notice misses some paths |
 | 2026-12-31 | ux-designer | qualify-ux | m-25434833 | success | model=opus; design=none; escalated=no; code only; a phone was asked for a button its map does not have |
+| 2026-12-30 | programador | - | m-25434896 discard review fixes: both ways out in the panel, one seconds figure, discarded video by parts closed | success | model=sonnet |
+| 2026-12-30 | revisor | review-agent | m-25434896 discarding a failed video, two review rounds | success | model=opus; design=none; escalated=no; found the panel without either way out and two seconds figures; cleared it on the second round |
+| 2026-12-30 | ux-designer | qualify-ux, qualify-copy-es | m-25434896 discarding a failed video, UX review | success | model=opus; design=none; escalated=no; a panel telling to retry with no button, and a discarded video still offering to spend |
+| 2026-12-30 | programador | - | m-25434896 no part is created for a discarded video | success | model=sonnet; design=none; escalated=no |

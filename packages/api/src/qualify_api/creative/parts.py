@@ -69,7 +69,9 @@ from qualify_api.creative.fsm import (
     APPROVED,
     DRAFTING,
     FAILED,
+    GENERATED,
     PUBLISHED,
+    REJECTED,
     STAGED,
     DraftTrigger,
     apply_transition,
@@ -1144,7 +1146,24 @@ def open_parent_join(session: Session, parent_id: UUID) -> None:
     """VE-10a: a video by parts got a new version of its own (another text, a restored
     version): its parts did not change, but the joined preview lives on the parent's
     ACTIVE version — open (or dirty) the `join` run at its new revision so the worker
-    joins them again for it. Only for a parent that already has parts."""
+    joins them again for it. Only for a parent that already has parts.
+
+    m-25434896: a parent back at the gate whose join row is not a preview any more (it was
+    approved: restored after being discarded) forgets what it was built from, so the same
+    parts are joined into a preview again instead of being taken as already joined."""
+    session.execute(
+        text("""
+        UPDATE image_assets a SET params = jsonb_set(jsonb_set(jsonb_set(a.params,
+                '{draft,fingerprint}', 'null'), '{draft,approved_fingerprint}', 'null'),
+                '{draft,created_at}', 'null'), updated_at = now()
+        FROM content_drafts p
+        WHERE a.draft_id = p.id AND p.id = :parent AND p.status = :generated
+          AND a.version_id IS NOT DISTINCT FROM p.active_version_id
+          AND a.params->'draft'->>'finish' = 'join'
+          AND a.params->'draft'->>'status' <> 'join_preview'
+        """),
+        {"parent": parent_id, "generated": GENERATED},
+    )
     session.execute(
         text(f"""
         INSERT INTO creative_pipeline_runs AS r
@@ -1186,6 +1205,10 @@ def open_parent_join_final(session: Session, draft_id: UUID) -> None:
 PART_PUBLISHING_TEXT = (
     "Tu video se está publicando ahora. Cuando termine, podrás cambiar sus partes."
 )
+#: m-25434896: said by the card of a discarded video by parts, and by every refusal.
+DISCARDED_PARENT_TEXT = (
+    "Descartaste esta publicación. Para tener otro video, crea otra publicación."
+)
 #: The parent is on the calendar, staged or published: its parts can no longer change.
 PART_SCHEDULED_TEXT = "Este video ya está programado. Sácalo del calendario para cambiar una parte."
 #: The part's 1080p is being made by the vendor right now (paid, in flight).
@@ -1209,6 +1232,11 @@ PURGED_PARENT_TEXT = (
 class PartChangeRefused(ValueError):
     """A part of this video by parts cannot change now (the text says why and what to
     do). Nothing written."""
+
+
+class PartsDiscarded(PartChangeRefused):
+    """m-25434896: parts asked for a discarded video. The owner's own tap reads the text;
+    the worker's hook ends quietly."""
 
 
 class PartVideoScheduled(PartChangeRefused):
@@ -1246,6 +1274,18 @@ def lock_parent_for_part_change(session: Session, parent_id: UUID) -> str:
         text("SELECT status FROM content_drafts WHERE id = :p FOR UPDATE"), {"p": parent_id}
     ).scalar()
     refuse_if_parent_purged(session, parent_id)
+    # m-25434896: a discarded video by parts is only to watch, until it is restored
+    if (
+        status == REJECTED
+        and session.execute(
+            text("""
+        SELECT 1 FROM content_drafts p JOIN content_briefs b ON b.id = p.brief_id
+        WHERE p.id = :p AND b.kind = 'shot_video'
+        """),
+            {"p": parent_id},
+        ).first()
+    ):
+        raise PartChangeRefused(DISCARDED_PARENT_TEXT)
     if "publishing" in events:
         raise PartChangeRefused(PART_PUBLISHING_TEXT)
     if "scheduled" in events:
@@ -2020,11 +2060,13 @@ class PartsService:
             if session is not None:
                 # two concurrent asks: the parent's row lock serializes them, and the
                 # second one finds the first one's parts (never a duplicate part_index)
-                session.execute(
-                    text("SELECT id FROM content_drafts WHERE id = :p FOR UPDATE"),
+                status = session.execute(
+                    text("SELECT status FROM content_drafts WHERE id = :p FOR UPDATE"),
                     {"p": parent_id},
-                )
+                ).scalar()
                 refuse_if_parent_purged(session, parent_id)  # m-24921069
+                if status == REJECTED:  # m-25434896: before any preview is charged
+                    raise PartsDiscarded(DISCARDED_PARENT_TEXT)
             made = {
                 child.part_index: child.id
                 for child in self._repo.parts_of(tenant_id=tenant_id, parent_id=parent_id)
@@ -2241,9 +2283,11 @@ __all__ = [
     "POST_FINAL_IN_FLIGHT_TEXT",
     "VIDEO_FINAL_IN_FLIGHT_TEXT",
     "PART_PUBLISHING_TEXT",
+    "DISCARDED_PARENT_TEXT",
     "PART_SCHEDULED_TEXT",
     "PURGED_PARENT_TEXT",
     "PartChangeRefused",
+    "PartsDiscarded",
     "lock_parent_for_part_change",
     "refuse_if_parent_purged",
     "removed_part_indexes",
