@@ -668,3 +668,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | programador | qualify-reflex | m-25434833 | success | model=sonnet; design=none; escalated=no; the menu map per business, closed on an empty or invalid list; reported a browser failure that was the test clicking under the fixed header |
 | 2026-12-30 | revisor | review-agent | m-25434833 | success | model=opus; design=none; escalated=no; no blockers; the doc understated the switch-on downtime, and a debugging edit had been left in a test |
 | 2026-12-30 | ux-designer | qualify-ux | m-25434833 | success | model=opus; design=none; escalated=no; code only; one pending suggestion, a notice when the map is turned off while open |
+| 2026-12-31 | programador | qualify-reflex | m-25434833 | partial | model=sonnet; design=none; escalated=no; the menu map on for every business by default; its new browser test expected `view` to hide «Agregar paso», which it does not |
+| 2026-12-31 | revisor | review-agent | m-25434833 | success | model=opus; design=none; escalated=no; no blockers; the docs understated what `view` allows and the switched-off notice misses some paths |
+| 2026-12-31 | ux-designer | qualify-ux | m-25434833 | success | model=opus; design=none; escalated=no; code only; a phone was asked for a button its map does not have |
