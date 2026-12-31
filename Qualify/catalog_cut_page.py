@@ -2,7 +2,7 @@
 
 Built only from the design system: `ui.drawer` (the whole screen on a phone, Esc / the ×
 / the backdrop = «Cancelar»), the catalog tile's video frame (`.q-catalog-video`),
-`callout`, `tone_badge`, the choice-card material for the part rows, Radix's slider for
+`callout`, `tone_badge`, the choice-card material for the part rows, `ui.slider` for
 the line and the same alert dialogs as «Quitar». One decision per step, in the order the
 epic gives: move the line → «Cortar aquí» → pick a part → «Quitar esta parte» →
 «Guardar partes». Phone first (360 px): «Cortar aquí» is the first button of the fixed
@@ -63,6 +63,7 @@ from .ui import (
     loading_spinner,
     media_thumb,
     progress_panel,
+    slider,
     tone_badge,
 )
 from .ui import tokens as T
@@ -178,7 +179,7 @@ def _timeline() -> rx.Component:
             width="100%",
             margin_top="1.75rem",
         ),
-        rx.slider(
+        slider(
             # Uncontrolled while the finger drags (a server round trip never pulls the
             # thumb back); «Atrás» / «Adelante» move it by remounting it at the new
             # place (`line_key`).

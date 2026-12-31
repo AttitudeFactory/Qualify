@@ -248,11 +248,7 @@ def _labelled(label: str, field_id: str, control: rx.Component) -> rx.Component:
 def _team_fields() -> rx.Component:
     """The team's two fields + «Guardar», folded: the owner never needs to open it."""
     return fold(
-        rx.hstack(
-            rx.text(W.TEAM_FOLD, size="2", color=T.TEXT_MUTED),
-            min_height=T.TAP,
-            align="center",
-        ),
+        rx.text(W.TEAM_FOLD, size="2", color=T.TEXT_MUTED),
         rx.vstack(
             rx.text(W.TEAM_FOLD_HINT, size="1", color=T.TEXT_MUTED),
             _labelled(

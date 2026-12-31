@@ -779,8 +779,9 @@ def plan_references(
 
 
 def reference_timeline(brief: ContentBrief) -> tuple[SourceSegment, ...]:
-    """The Clip's blocks the tracks are measured on, as the owner sees them before «Crear»:
-    with the avatar blocks it still waits for at their estimated length, in their place
+    """The Clip's blocks its tracks, texts, effects and joins are measured on
+    (`recipe.validate_recipe`'s `timeline`), as the owner sees them before «Crear»: with
+    the avatar blocks it still waits for at their estimated length, in their place
     (`virtual_brief`); without any, `media.segments`."""
     media = brief.media
     if not media.clip_avatar_plan:

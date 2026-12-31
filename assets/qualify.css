@@ -2857,6 +2857,90 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   transition: transform 320ms var(--lq-ease-spring);
 }
 
+/* `.lq-range` → Slider (`ui.slider`): a 5 px accent gradient along the whole track and an
+   18 px thumb with a 3 px light border. The thumb's position is the value, as in the kit, so
+   Radix's filled range is not painted. Reduced motion: the global block cuts the transition. */
+.radix-themes .rt-SliderRoot {
+  --slider-track-size: 5px;
+  --slider-thumb-size: 18px;
+  --q-slider-thumb-edge: var(--white-a11);
+  --q-slider-row: 24px;
+}
+/* A 24 px row is what takes the pointer: Radix changes the value on `pointerdown`, so a
+   taller band would change it under a finger that only scrolls. */
+.radix-themes .rt-SliderRoot[data-orientation="horizontal"] { height: var(--q-slider-row); }
+.radix-themes .rt-SliderTrack {
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent-11), var(--accent-10)); /* ≥ 3:1 on white */
+  box-shadow: none;
+}
+.radix-themes .rt-SliderRange {
+  background: none;
+  box-shadow: none;
+}
+.radix-themes .rt-SliderThumb { border-radius: 50%; }
+.radix-themes .rt-SliderThumb:focus-visible {
+  outline: 2px solid var(--q-focus-ring);
+  outline-offset: 2px;
+}
+/* Radix's hit area is three thumbs wide (54 px here): it would reach over its neighbours. */
+.radix-themes .rt-SliderThumb::before {
+  width: var(--q-slider-row);
+  height: var(--q-slider-row);
+}
+.radix-themes .rt-SliderThumb::after {
+  inset: 0;
+  box-sizing: border-box;
+  border: 3px solid var(--q-slider-thumb-edge);
+  border-radius: 50%;
+  background: var(--accent-9);
+  box-shadow: 0 0 0 1px var(--black-a6), 0 3px 12px var(--black-a6);
+  transition: transform var(--q-dur-fast) var(--q-ease);
+}
+@media (hover: hover) {
+  .radix-themes .rt-SliderRoot:not([data-disabled]) .rt-SliderThumb:hover::after {
+    transform: scale(1.12);
+  }
+}
+.radix-themes .rt-SliderRoot[data-disabled] {
+  opacity: 0.45;
+  mix-blend-mode: normal;
+  cursor: not-allowed;
+}
+.radix-themes .rt-SliderRoot[data-disabled] .rt-SliderTrack { background: var(--gray-a7); }
+.radix-themes .rt-SliderRoot[data-disabled] .rt-SliderThumb::after {
+  background: var(--gray-9);
+  box-shadow: 0 0 0 1px var(--black-a6);
+  cursor: not-allowed;
+}
+/* A finger gets 44 px on the thumb (N12), not on the whole row; the margin is what that
+   target sticks out, so it never reaches over a neighbour. */
+@media (max-width: 640px), (any-pointer: coarse) {
+  .radix-themes .rt-SliderRoot[data-orientation="horizontal"] {
+    margin-block: calc((var(--q-tap) - var(--q-slider-row)) / 2);
+  }
+  .radix-themes .rt-SliderThumb::before {
+    width: var(--q-tap);
+    height: var(--q-tap);
+  }
+}
+
+/* On a phone a swipe that starts on the track scrolls the page and changes nothing: only the
+   thumb takes the finger (its events still bubble to the root, which Radix listens on), so a
+   tap on the track no longer jumps. `pointer`, not `any-pointer`: a touch laptop with a mouse
+   keeps clicking the track. A disabled thumb stays inert. The timeline's scrubber is a native
+   input, not a Radix slider: it keeps its whole track. */
+@media (pointer: coarse) {
+  .radix-themes .rt-SliderRoot {
+    touch-action: pan-y;
+    pointer-events: none;
+  }
+  .radix-themes .rt-SliderRoot:not([data-disabled]) .rt-SliderThumb {
+    pointer-events: auto;
+    touch-action: none;
+  }
+}
+
 /* `.lq-segmented` → SegmentedControl: a sunken track, a glass tab. */
 .radix-themes .rt-SegmentedControlRoot {
   --segmented-control-border-radius: 11px;
@@ -3150,16 +3234,63 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   background-color: var(--color-panel-solid);
 }
 
-/* `ui.fold`: page text and no side indent. `clip` keeps the height animation and lets a
+/* `ui.fold`: page text. `clip` keeps the height animation and lets a
    card's hover shadow out (where `overflow-clip-margin` is unknown, it stays clipped). */
 .q-fold > .AccordionItem > .AccordionContent {
   color: var(--gray-12);
-  padding-inline: 0;
   overflow: clip;
   overflow-clip-margin: 6px;
 }
 /* the chat's order strip is a card of its own: what it holds keeps off its edges */
 .q-chat-order.q-fold > .AccordionItem > .AccordionContent { padding-inline: var(--space-4); }
+
+/* Accordion → the kit's: a control-material block (no backdrop-filter: folds repeat in
+   lists) that rings in the accent while open. Opt-in by class: `.q-fold` (`ui.fold`) and
+   `.q-acc` (a group of several items). Sheets with their own accordion are left alone.
+   The child chains outrank Reflex's emotion rules. The chevron's turn is Reflex's own and
+   reduced motion is handled globally. */
+.radix-themes .q-acc { display: flex; flex-direction: column; gap: var(--space-2); }
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem {
+  margin: 0;
+  border: 0;
+  border-radius: var(--q-radius-card);
+  background: var(--q-control-fill);
+  box-shadow: inset 0 0 0 1px var(--q-control-edge), inset 0 1px 0 var(--q-control-hi);
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem[data-state="open"] {
+  box-shadow: inset 0 0 0 1px var(--accent-a7), inset 0 1px 0 var(--q-control-hi);
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionHeader > .AccordionTrigger {
+  min-height: var(--q-tap);
+  padding: var(--space-2) var(--space-3);
+  gap: var(--space-3);
+  border-radius: var(--q-radius-card);
+  color: var(--gray-12);
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--font-size-2);
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionHeader > .AccordionTrigger:not([data-disabled]):hover {
+    background: var(--gray-a2);
+  }
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionHeader > .AccordionTrigger[data-disabled] {
+  color: var(--gray-11);
+  cursor: default;
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionHeader > .AccordionTrigger > .AccordionChevron {
+  flex: none;
+  color: var(--gray-11);
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionContent {
+  color: var(--gray-12);
+  padding-inline: var(--space-3);
+}
 
 /* Callout: a card-material band in its tone. */
 .radix-themes .rt-CalloutRoot.rt-variant-surface {

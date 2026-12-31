@@ -39,6 +39,7 @@ parent's `VideoRecipe` holds it) and is re-exported here under the same name.
 from __future__ import annotations
 
 import logging
+import math
 import os
 from collections.abc import Sequence
 from uuid import UUID
@@ -268,7 +269,7 @@ def validate_recipe(
     other_ai_children: int = 0,
     media: MediaInputs | None = None,
     reference_model: str | None = None,
-    reference_segments: Sequence[SourceSegment] | None = None,
+    timeline: Sequence[SourceSegment] | None = None,
 ) -> tuple[RecipeProblem, ...]:
     """Every problem of a recipe, in part order — `()` when it may be made. Pure: no
     network, no database; the library is the process's cached one unless given.
@@ -284,8 +285,17 @@ def validate_recipe(
     (`ai_parts.reference_problems`, caps of `reference_model`, the active video model by
     default); only a normal `local` Clip may carry them (`ai_part_outside_clip` on
     `clip_references`). None: the tracks are not checked (every caller before them).
-    m-25435740: `reference_segments` — the blocks they are measured on, when the Clip waits
-    for avatar blocks (`ai_parts.reference_timeline`); None: the part's own.
+
+    m-25435740, m-25460092: `timeline` — a normal Clip's blocks as the owner sees them,
+    when it still waits for avatar blocks (`ai_parts.reference_timeline`); None: the
+    part's own. Its texts and effects, its block transitions (a `segments[i]` of
+    theirs is a position there) and its reference tracks are read on them. The Clip must
+    also hold without those avatars, which may be removed or fail: its length is
+    measured on the part's own blocks (the total with the avatars is checked on
+    `clip_avatar.virtual_brief`, `refuse_unbuilt_recipe`), and so is the room of its
+    block transitions, besides the timeline. Files, their owner and the AI parts are
+    read on the part's own blocks too: an avatar still to make has no file. The parts of
+    a video by parts ignore it.
 
     `video_by_parts`: the parts of a video by parts (a transition is allowed between
     them, never on the first) — False for a normal Clip, whose transitions go between its
@@ -309,8 +319,11 @@ def validate_recipe(
         return switched_off  # §13.6: before anything is read
     library = library or load_effects()
     found: list[RecipeProblem] = []
-    windows = [(0.0, part_length(part, video_by_parts=video_by_parts)) for part in parts]
-    for at, (part, window) in enumerate(zip(parts, windows, strict=True)):
+    timed = list(parts)
+    if timeline is not None and in_clip and len(parts) == 1:
+        timed = [parts[0].model_copy(update={"segments": tuple(timeline)})]
+    windows = [(0.0, part_length(clock, video_by_parts=video_by_parts)) for clock in timed]
+    for at, (part, clock, window) in enumerate(zip(parts, timed, windows, strict=True)):
         number = None if in_clip else part.index
         if part.mode == "local" and not part.has_own_video:
             found.append(RecipeProblem(code="local_needs_own_video", part=number, field="mode"))
@@ -333,9 +346,9 @@ def validate_recipe(
             )
         )
         # m-25114465: how each block blends with the one before it (a Clip's transitions)
-        found.extend(block_transition_problems(part.segments, library, part=number))
+        found.extend(block_transition_problems(clock.segments, library, part=number))
         if in_clip:
-            found.extend(block_transition_room_problems(part, library))
+            found.extend(_timeline_room_problems(part, clock, library))
         found.extend(text_layers_problems(part.text_layers, part=number, window=window))
         if tenant_id is not None:
             found.extend(
@@ -359,9 +372,7 @@ def validate_recipe(
             found.extend(
                 reference_problems(
                     media,
-                    segments=(
-                        parts[0].segments if reference_segments is None else reference_segments
-                    ),
+                    segments=timed[0].segments,
                     model=reference_model,
                     tenant_id=tenant_id,
                 )
@@ -479,8 +490,8 @@ def validate_brief_recipe(
         ai_parts=brief.media.ai_parts,
         other_ai_children=ai_children_of(brief.media),
         media=brief.media,
-        # m-25435740: the tracks' seconds count the avatar blocks still to make
-        reference_segments=reference_timeline(brief),
+        # m-25435740, m-25460092: seconds and neighbours count the avatar blocks to make
+        timeline=reference_timeline(brief),
     )
     if brief.kind is ContentKind.SHOT_VIDEO:
         media = brief.media
@@ -786,6 +797,41 @@ def block_transitions_seconds(part: PartRecipe, library: EffectsLibrary | None =
     return sum(block_overlaps(part, library)) / SPEED_FPS
 
 
+def _timeline_room_problems(
+    part: PartRecipe, clock: PartRecipe, library: EffectsLibrary
+) -> tuple[RecipeProblem, ...]:
+    """m-25460092: `block_transition_room_problems` on the timeline the owner sees
+    (`clock`) and, when avatars are still to make, on the blocks left without them
+    (`part`'s, in `clock` in the same order). A problem of theirs is named by the block's
+    place on the timeline, once. Pure."""
+    found = block_transition_room_problems(clock, library)
+    if clock is part:
+        return found
+    places: dict[str, str] = {}
+    at = 0
+    for index, segment in enumerate(part.segments):
+        while clock.segments[at] != segment:
+            at += 1
+        places[f"segments[{index}]"] = f"segments[{at}]"
+        at += 1
+    named = {problem.field for problem in found}
+    return found + tuple(
+        problem.model_copy(update={"field": places[problem.field]})
+        for problem in block_transition_room_problems(part, library)
+        if places[problem.field] not in named
+    )
+
+
+def joined_end_s(segments: Sequence[SourceSegment], laid_s: float) -> float:
+    """m-25460092: where a Clip's blocks really end: `laid_s` (the blocks end to end) less
+    what their transitions overlap (`block_transitions_seconds`, as `clip_seconds` counts
+    it), down to the millisecond so that a time cut there never falls past it (a speed or
+    a join may leave a length like 11.6667 s). Pure."""
+    part = PartRecipe.model_construct(segments=tuple(segments))
+    overlap = block_transitions_seconds(part)
+    return math.floor((laid_s - overlap) * 1000 + 1e-6) / 1000
+
+
 def block_transition_room_problems(
     part: PartRecipe, library: EffectsLibrary | None = None
 ) -> tuple[RecipeProblem, ...]:
@@ -1004,6 +1050,7 @@ __all__ = [
     "block_transition_room_problems",
     "block_transition_room_s",
     "block_transitions_seconds",
+    "joined_end_s",
     "transitions_longer_than_block_text",
     "recipe_of",
     "clip_seconds",
