@@ -106,7 +106,7 @@ def _save(page: Any) -> Any:
     return page.get_by_role("button", name="Guardar", exact=True)
 
 
-def _shot(page: Any, name: str) -> None:
+def _shot(page: Any, name: str, show: Any = None) -> None:
     assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth"), name
     if folder := os.environ.get("QUALIFY_E2E_SHOTS"):
         out = Path(folder)
@@ -114,6 +114,8 @@ def _shot(page: Any, name: str) -> None:
         size = page.viewport_size
         # The page scrolls inside its own frame: a tall window shows all of it.
         page.set_viewport_size({"width": size["width"], "height": 1500})
+        if show is not None:
+            show.evaluate("e => e.scrollIntoView({block: 'center'})")
         page.wait_for_timeout(700)
         page.screenshot(path=str(out / f"{name}.png"))
         page.set_viewport_size(size)
@@ -258,6 +260,8 @@ def test_unsaved_changes_are_asked_about(chats_page: Any, size: dict[str, int]) 
 
 
 def test_the_phones_back_keeps_what_was_written(chats_page: Any) -> None:
+    from qualify_api.whatsapp.closed_hours import production_closed_hours_service
+
     from .chat_fixtures import seed_second_number
 
     page = chats_page
@@ -279,6 +283,36 @@ def test_the_phones_back_keeps_what_was_written(chats_page: Any) -> None:
     expect(_save(page)).to_be_enabled()
     _shot(page, "volver-360")
     assert _stored(tenant, connection).message is None
+    unsaved = page.get_by_text("Tienes cambios sin guardar.", exact=True)
+    expect(unsaved).to_be_visible()
+    _shot(page, "sin-guardar-360", unsaved)
+
+    # Another person saves meanwhile: told on return, and what they saved can be taken.
+    page.go_back()
+    expect(page.locator('[data-setting="cerrado"]')).to_be_visible(timeout=30_000)
+    production_closed_hours_service().save(
+        tenant_id=tenant,
+        connection_id=uuid.UUID(connection),
+        user_id=user,
+        enabled=True,
+        message="Otra persona {apertura}",
+        takes_orders=True,
+    )
+    page.locator('[data-setting="cerrado"]').click()
+    changed = page.get_by_text("Alguien cambió estos ajustes.")
+    expect(changed).to_be_visible(timeout=30_000)
+    expect(_box(page)).to_have_value(OWN)
+    expect(unsaved).to_have_count(0)
+    _shot(page, "cambio-ajeno-360", changed)
+    page.get_by_role("button", name="Ver lo guardado").click()
+    expect(_box(page)).to_have_value("Otra persona {apertura}")
+    expect(changed).to_have_count(0)
+    expect(_save(page)).to_be_disabled()
+    height = _save(page).bounding_box()["y"]
+    _box(page).fill("Otra persona más {apertura}")
+    expect(unsaved).to_be_visible()
+    assert _save(page).bounding_box()["y"] == height  # nothing moved
+    _box(page).fill(OWN)
 
     # Two numbers: «atrás» goes to the other one, and each keeps what was written on it.
     second = seed_second_number(tenant, user)["connection"]
@@ -294,7 +328,7 @@ def test_the_phones_back_keeps_what_was_written(chats_page: Any) -> None:
     expect(_save(page)).to_be_enabled()
     page.go_back()
     expect(page).to_have_url(re.compile(connection), timeout=30_000)
-    expect(_box(page)).to_have_value(re.compile("Puedes dejar tu pedido"), timeout=30_000)
+    expect(_box(page)).to_have_value("Otra persona {apertura}", timeout=30_000)
     page.go_forward()
     expect(page).to_have_url(re.compile(second), timeout=30_000)
     expect(_box(page)).to_have_value(OWN, timeout=30_000)

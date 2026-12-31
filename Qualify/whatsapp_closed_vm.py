@@ -80,6 +80,10 @@ MENU_TIP: Final = (
 )
 MENU_TIP_ACTION: Final = "Ver mi menú"
 
+UNSAVED: Final = "Tienes cambios sin guardar."
+CHANGED_ELSEWHERE: Final = "Alguien cambió estos ajustes. Si guardas, quedará lo que ves aquí."
+SHOW_SAVED: Final = "Ver lo guardado"
+
 LEAVE_TITLE: Final = "¿Salir sin guardar?"
 LEAVE_TEXT: Final = "Tienes cambios sin guardar en tu mensaje de cuando estás cerrado."
 LEAVE_STAY: Final = "Seguir editando"
@@ -126,6 +130,11 @@ def is_own_text(text: str) -> bool:
         return clean_notice(text) is not None
     except ClosedNoticeError:
         return True
+
+
+def as_saved(enabled: bool, takes_orders: bool, text: str) -> tuple[bool, bool, str]:
+    """The draft as the service would give it back, to compare it with what is saved."""
+    return enabled, takes_orders, text.strip() if is_own_text(text) else suggested(takes_orders)
 
 
 def suggested(takes_orders: bool) -> str:

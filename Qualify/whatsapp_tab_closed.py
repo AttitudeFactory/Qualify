@@ -22,6 +22,7 @@ from .ui import (
     field_error,
     form_field,
     retry_callout,
+    signal_pill,
     skeleton_card,
     summary_row,
     unsaved_dialog,
@@ -243,6 +244,25 @@ def _message_card() -> rx.Component:
 def _save_row() -> rx.Component:
     return rx.vstack(
         field_error(S.save_error),
+        rx.cond(
+            S.changed_elsewhere,
+            callout(
+                rx.vstack(
+                    rx.text(vm.CHANGED_ELSEWHERE),
+                    rx.button(
+                        vm.SHOW_SAVED,
+                        on_click=S.show_saved,
+                        type="button",
+                        variant="soft",
+                        size="3",
+                        min_height=T.TAP,
+                    ),
+                    spacing="2",
+                    align_items="start",
+                ),
+                "warn",
+            ),
+        ),
         rx.button(
             rx.icon("save", size=T.ICON_SM, aria_hidden="true"),
             vm.SAVE,
@@ -253,6 +273,13 @@ def _save_row() -> rx.Component:
             size="3",
             min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
+        ),
+        # Always there: a live region has to exist before its text, and nothing below moves.
+        rx.box(
+            rx.cond(S.dirty & ~S.changed_elsewhere, signal_pill(vm.UNSAVED, "warn", "2")),
+            role="status",
+            aria_live="polite",
+            min_height=T.TAP,
         ),
         spacing="2",
         width="100%",

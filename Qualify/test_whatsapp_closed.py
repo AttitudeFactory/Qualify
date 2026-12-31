@@ -244,7 +244,9 @@ def box(monkeypatch: pytest.MonkeyPatch) -> _Box:
             raise box.error
         box.saves.append({"tenant": tenant, "connection": connection, **draft})
         return SimpleNamespace(
-            enabled=draft["enabled"], takes_orders=draft["takes_orders"], template=draft["text"]
+            enabled=draft["enabled"],
+            takes_orders=draft["takes_orders"],
+            template=draft["text"].strip(),  # as the service does
         )
 
     monkeypatch.setattr(WhatsAppClosedState, "get_state", get_state)
@@ -388,6 +390,7 @@ async def test_leaving_with_changes_asks_first(box: _Box) -> None:
     state.set_text("otro {apertura}")
     state.choose_number(CONN_2)
     assert "select_connection" in str(state.discard_and_leave())  # «Salir sin guardar»
+    assert state.discard_and_leave() == []  # a second tap
     assert state.text == OWN and not state.dirty
 
 
@@ -403,6 +406,7 @@ async def test_coming_back_keeps_what_was_not_saved(box: _Box) -> None:
     assert state.enabled and state.text == OWN and state.dirty
     assert (state.hours, state.opening, state.has_menu) == ("Lunes", "el lunes", True)
     assert "refresh_preview" in str(events)  # the preview is of the draft, not of what is saved
+    state.leave_to("/catalog")
     state.discard_and_leave()  # «Salir sin guardar» leaves nothing behind
     assert await _enter(state) == [] and state.text == vm.suggested(True) and not state.dirty
 
@@ -438,6 +442,84 @@ async def test_the_draft_of_another_business_is_never_shown(box: _Box) -> None:
     box.tenant = str(OTHER)
     await _enter(state)
     assert state.text == vm.suggested(True) and not state.dirty
+
+
+async def test_a_change_made_elsewhere_is_told_on_return(box: _Box) -> None:
+    state = await _loaded(box)
+    state.set_text(OWN)
+    await _enter(state)
+    assert state.dirty and not state.changed_elsewhere  # the owner's own draft, nothing else
+    box.view = vm.ClosedView(text="Otra persona {apertura}")
+    for _ in range(2):  # still told if the owner leaves and comes back again
+        await _enter(state)
+        assert state.text == OWN and state.changed_elsewhere
+    assert "refresh_preview" in str(state.show_saved())  # «Ver lo guardado»
+    assert state.text == "Otra persona {apertura}"
+    assert not state.dirty and not state.changed_elsewhere
+    state.set_text(OWN)
+    assert not state.changed_elsewhere
+    box.view = vm.ClosedView(text="Una más {apertura}")
+    await _enter(state)
+    assert state.changed_elsewhere
+    await _save(state)
+    assert not state.changed_elsewhere and not state.dirty
+    state.set_text("Otro {apertura}")
+    box.view = vm.ClosedView(text="Otro {apertura}")
+    assert await _enter(state) == [] and not state.dirty  # someone saved the same
+
+
+async def _leave_while_saving(
+    box: _Box, state: WhatsAppClosedState, monkeypatch: pytest.MonkeyPatch, leave: Any
+) -> None:
+    """The owner leaves before the running save ends."""
+    real_save, left = state_module.save, []
+
+    async def to_thread(fn: Any, *args: Any, **kwargs: Any) -> Any:
+        if fn is real_save and not left:
+            left.append(True)
+            await leave()
+        return fn(*args, **kwargs)
+
+    monkeypatch.setattr(state_module.asyncio, "to_thread", to_thread)
+    assert await _save(state) == []
+
+
+async def test_leaving_without_saving_during_a_save_keeps_nothing(
+    box: _Box, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = await _loaded(box)
+    state.set_text(OWN)
+
+    async def leave() -> None:
+        state.leave_to("/catalog")
+        assert "/catalog" in str(state.discard_and_leave())
+
+    await _leave_while_saving(box, state, monkeypatch, leave)
+    assert not state.dirty and not state.saving and state.loaded_for == ""
+    box.view = vm.ClosedView(text=OWN)
+    assert await _enter(state) == [] and state.text == OWN and not state.dirty
+
+
+@pytest.mark.parametrize("typed", ["", "Más {apertura}"])
+async def test_a_save_that_ends_on_another_number_leaves_no_false_draft(
+    box: _Box, monkeypatch: pytest.MonkeyPatch, typed: str
+) -> None:
+    state = await _loaded(box)
+    state.set_text(f" {OWN} ")
+
+    async def leave() -> None:
+        if typed:
+            state.set_text(typed)
+        box.selected = CONN_2
+        await _enter(state)
+
+    await _leave_while_saving(box, state, monkeypatch, leave)
+    assert state.loaded_for == CONN_2 and state.text == vm.suggested(True) and not state.dirty
+    assert len(state._drafts) == (1 if typed else 0)
+    box.selected, box.view = CONN, vm.ClosedView(text=OWN)
+    await _enter(state)
+    assert state.text == (typed or OWN) and state.dirty is bool(typed)
+    assert not state.changed_elsewhere  # it was the owner's own save
 
 
 async def _save_while_saving(

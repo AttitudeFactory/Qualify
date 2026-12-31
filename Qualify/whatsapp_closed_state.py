@@ -26,6 +26,9 @@ from .tenant import tenant_uuid
 from .whatsapp_closed_provider import ClosedNoticeError, blocker_of, load, preview, save
 from .whatsapp_state import WhatsAppState
 
+#: (enabled, takes_orders, text)
+Settings = tuple[bool, bool, str]
+
 logger = logging.getLogger(__name__)
 
 MESSAGE_ID = "q-closed-text"
@@ -50,8 +53,10 @@ class WhatsAppClosedState(rx.State):
     saved_enabled: bool = False
     _saved_takes_orders: bool = True
     _saved_text: str = ""
-    #: What was not saved, by `_draft_key`: (enabled, takes_orders, text).
-    _drafts: dict[str, tuple[bool, bool, str]] = {}
+    #: The saved values the draft on screen started from.
+    _base: Settings = (False, True, "")
+    #: What was not saved, by `_draft_key`: (the draft, its `_base`).
+    _drafts: dict[str, tuple[Settings, Settings]] = {}
     #: business:number of what is on screen.
     _draft_key: str = ""
 
@@ -78,6 +83,11 @@ class WhatsAppClosedState(rx.State):
             (self.enabled, self.takes_orders, self.text)
             != (self.saved_enabled, self._saved_takes_orders, self._saved_text)
         )
+
+    @rx.var
+    def changed_elsewhere(self) -> bool:
+        """What is saved is no longer what this draft started from."""
+        return self.dirty and self._base != self._saved()
 
     @rx.var
     def text_error(self) -> str:
@@ -132,7 +142,27 @@ class WhatsAppClosedState(rx.State):
         known = selected in {n.connection_id for n in wa.numbers}
         return tenant, selected if known and vm.parse_connection(selected) else ""
 
+    def _saved(self) -> Settings:
+        return self.saved_enabled, self._saved_takes_orders, self._saved_text
+
+    def _set_saved(self, saved: Settings) -> None:
+        self.saved_enabled, self._saved_takes_orders, self._saved_text = self._base = saved
+
+    def _late_save(self, key: str, saved: Settings) -> None:
+        """A save ended after the owner left its number, or came back to it."""
+        if key == self._draft_key and self.loaded_for:
+            clean = not self.dirty
+            self._set_saved(saved)
+            if clean or vm.as_saved(self.enabled, self.takes_orders, self.text) == saved:
+                self._reset_draft()
+        elif key in self._drafts:
+            draft, _ = self._drafts[key]
+            others = {k: v for k, v in self._drafts.items() if k != key}
+            same = vm.as_saved(*draft) == saved
+            self._drafts = others if same else {**others, key: (draft, saved)}
+
     def _reset_draft(self) -> None:
+        self._base = self._saved()
         self.enabled = self.saved_enabled
         self.takes_orders = self._saved_takes_orders
         self.text = self._saved_text
@@ -156,7 +186,7 @@ class WhatsAppClosedState(rx.State):
             tenant_id, connection_id = await self._ids()
             if self.dirty:
                 draft = (self.enabled, self.takes_orders, self.text)
-                self._drafts = {**self._drafts, self._draft_key: draft}
+                self._drafts = {**self._drafts, self._draft_key: (draft, self._base)}
             self.loaded_for = ""
             self.load_error = self.save_error = self.preview_error = ""
             self.leave_open = False
@@ -185,9 +215,7 @@ class WhatsAppClosedState(rx.State):
             if view is None:
                 self.load_error = error
                 return
-            self.saved_enabled = view.enabled
-            self._saved_takes_orders = view.takes_orders
-            self._saved_text = view.text
+            self._set_saved((view.enabled, view.takes_orders, view.text))
             self._reset_draft()
             self.hours, self.opening, self.preview = view.hours, view.opening, view.preview
             self.blocker, self.blocker_text = view.blocker, view.blocker_text
@@ -198,7 +226,11 @@ class WhatsAppClosedState(rx.State):
             if kept is None:
                 return
             self._drafts = {k: v for k, v in self._drafts.items() if k != self._draft_key}
-            self.enabled, self.takes_orders, self.text = kept
+            draft, base = kept
+            if vm.as_saved(*draft) == self._saved():
+                return
+            self.enabled, self.takes_orders, self.text = draft
+            self._base = base
         yield WhatsAppClosedState.refresh_preview
 
     # -- the draft ------------------------------------------------------------------------
@@ -228,6 +260,12 @@ class WhatsAppClosedState(rx.State):
         self.text = vm.suggested(self.takes_orders)
         self.save_error = ""
         # Its button goes away with the owner's text: the focus would be lost.
+        return [WhatsAppClosedState.refresh_preview, rx.call_script(_FOCUS_JS)]
+
+    @rx.event
+    def show_saved(self) -> list[rx.event.EventSpec | rx.event.EventHandler]:
+        """«Ver lo guardado»: the draft goes, what someone else saved stays."""
+        self._reset_draft()
         return [WhatsAppClosedState.refresh_preview, rx.call_script(_FOCUS_JS)]
 
     @rx.event
@@ -296,7 +334,7 @@ class WhatsAppClosedState(rx.State):
             if self.save_error:
                 return
             self.saving, self._after_save = True, target
-            read_mark = self._read_mark
+            read_mark, key = self._read_mark, self._draft_key
         enabled, takes_orders, text = draft
         stored, error, blocker = None, "", ""
         try:
@@ -317,6 +355,8 @@ class WhatsAppClosedState(rx.State):
             error = vm.SAVE_FAILED
         async with self:
             if read_mark != self._read_mark or (tenant_id, connection_id) != await self._ids():
+                if stored is not None:
+                    self._late_save(key, (stored.enabled, stored.takes_orders, stored.template))
                 return  # another number or business is on screen
             self.saving = False
             target, self._after_save = self._after_save, ""
@@ -325,9 +365,7 @@ class WhatsAppClosedState(rx.State):
                 if blocker:
                     self._block(blocker, error)
                 return
-            self.saved_enabled = stored.enabled
-            self._saved_takes_orders = stored.takes_orders
-            self._saved_text = stored.template
+            self._set_saved((stored.enabled, stored.takes_orders, stored.template))
             if self.text == text:  # typed nothing meanwhile
                 self.text = stored.template
             if again := target != "" and self.dirty:
@@ -367,11 +405,16 @@ class WhatsAppClosedState(rx.State):
             self._leave_target = ""
 
     @rx.event
-    def discard_and_leave(self) -> rx.event.EventSpec | rx.event.EventHandler | None:
+    def discard_and_leave(self) -> list[rx.event.EventSpec | rx.event.EventHandler]:
         target, self._leave_target = self._leave_target, ""
         self.leave_open = False
+        if not target:
+            return []
         self._reset_draft()
-        return _go(target) if target else None
+        self._read_mark = fresh_mark()  # a save still running no longer answers here
+        self.saving, self.loaded_for = False, ""
+        # Read again: a link to this same page does not mount it anew.
+        return [_go(target), WhatsAppClosedState.ensure_loaded]
 
 
 def _go(target: str) -> rx.event.EventSpec | rx.event.EventHandler:
