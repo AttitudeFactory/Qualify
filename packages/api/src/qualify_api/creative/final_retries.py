@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from qualify_api.creative import job_queue as q
 from qualify_api.creative import models as orm
+from qualify_api.creative.creations import VIDEO_INCOMPLETE
 from qualify_api.creative.draft_mode import (
     DRAFT_FAILED,
     DRAFT_FINAL_SCHEDULED,
@@ -243,12 +244,32 @@ def _decide(
     if automatic and not block.get("final_transient_failure"):
         return _Retry("blocked")
     attempt = int(previous["final_attempt"]) + 1
-    if attempt >= MAX_FINAL_ATTEMPTS:
+    # m-25434896: one cancelled unsent because the video was closed used up no try
+    if attempt - _cancelled_unsent(session, previous) >= MAX_FINAL_ATTEMPTS:
         return _Retry("exhausted")
     when = moment + (timedelta(seconds=30 * attempt) if automatic else timedelta(0))
     if isinstance(deadline_raw, str) and when >= datetime.fromisoformat(deadline_raw):
         return _Retry("blocked")
     return _Retry("new", previous, when=when)
+
+
+def _cancelled_unsent(session: Session, job: Mapping[str, Any]) -> int:
+    """This video's attempts cancelled before being sent (`parts.cancel_unsent_finals`)."""
+    return int(
+        session.scalar(
+            text("""
+            SELECT count(*) FROM creative_jobs WHERE draft_id = :d AND revision = :r
+              AND kind = 'final' AND position = :p AND status = 'cancelled'
+              AND last_error = :why
+            """),
+            {
+                "d": job["draft_id"],
+                "r": job["revision"],
+                "p": job["position"],
+                "why": VIDEO_INCOMPLETE,
+            },
+        )
+    )
 
 
 def retry_outlook(
@@ -294,6 +315,7 @@ def unfixable_videos(
     Reads only."""
     from qualify_api.creative.final_orders import (
         coming_blocks,
+        last_order,
         refundable_stranded,
         shown_blocks,
     )
@@ -314,6 +336,11 @@ def unfixable_videos(
         block = shown.get(asset.id) or dict(draft_state(asset.params) or {})
         if not final_retryable(block, moment.timestamp(), approved=True):
             continue
+        order = last_order(session, draft_id=draft.id, asset_id=asset.id, position=asset.position)
+        if order is not None and order.job["last_error"] == VIDEO_INCOMPLETE:
+            # m-25434896: never asked because the video was closed: it ends nothing by
+            # itself, approving again orders it
+            continue
         if asset.id in shown:
             settle = settle or asset.id in refundable
         elif preview_expired(block, moment.timestamp()):
@@ -332,8 +359,8 @@ def _unplayed(session: Session, clip_id: UUID) -> set[UUID]:
 
 def _set_dead(session: Session, draft: orm.ContentDraft, *, moment: datetime) -> bool:
     """Whether what `draft`'s final belongs to — its own videos, or every part of its
-    Clip — has one that will never be made: then nothing more of it is asked of the vendor
-    (m-25406905). A sibling part the Clip no longer plays does not count (m-25389196).
+    Clip or video by parts — has one that will never be made: then nothing more of it is
+    asked of the vendor (m-25406905). A sibling part the Clip no longer plays does not count (m-25389196).
     Reads only."""
     from qualify_api.creative.clip_final import child_final_state
     from qualify_api.creative.final_orders import coming_blocks, shown_blocks
@@ -342,7 +369,7 @@ def _set_dead(session: Session, draft: orm.ContentDraft, *, moment: datetime) ->
     if draft.parent_draft_id is not None:
         clip = session.get(orm.ContentDraft, draft.parent_draft_id)
         brief = None if clip is None else session.get(orm.ContentBrief, clip.brief_id)
-        if brief is not None and brief.kind == "clip":
+        if brief is not None and brief.kind in ("clip", "shot_video"):
             pieces = list(
                 session.scalars(
                     select(orm.ContentDraft).where(

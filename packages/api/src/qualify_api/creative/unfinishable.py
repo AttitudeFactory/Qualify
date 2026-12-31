@@ -206,6 +206,7 @@ def settle_unfinishable(tenant_id: UUID, parent_id: UUID, *, service: Any) -> in
             dead, cause = _dead(service, tenant_id, record)
             if cause is None:
                 return 0  # it was left: in doubt, taken or sent
+        _cancel_unsent(service, session, tenant_id, record)
         paid_videos = charged_videos(service, tenant_id, record)
         closed = _give_back(service, tenant_id, paid_videos)
         if not any(paid.in_flight for paid in paid_videos):
@@ -213,6 +214,16 @@ def settle_unfinishable(tenant_id: UUID, parent_id: UUID, *, service: Any) -> in
     if closed:
         logger.info("creative.unfinishable.closed draft_id=%s rows=%s", parent_id, closed)
     return closed
+
+
+def _cancel_unsent(service: Any, session: Session, tenant_id: UUID, record: Any) -> None:
+    """Nothing more of a video that will never be completed is asked of the vendor: the
+    queued finals of the drafts whose seconds are about to go back are cancelled. One
+    already sent, or in doubt, is left and gives its own back when it ends."""
+    from qualify_api.creative.parts import cancel_unsent_finals  # noqa: PLC0415
+
+    for paid in charged_videos(service, tenant_id, record):
+        cancel_unsent_finals(session, paid.draft_id)
 
 
 def _give_back(service: Any, tenant_id: UUID, paid_videos: Iterable[PaidVideo]) -> int:
