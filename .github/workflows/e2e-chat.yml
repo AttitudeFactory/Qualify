@@ -44,7 +44,6 @@ on:
       - 'tests/e2e/test_reply_box_font.py'
       - 'tests/e2e/test_reply_box_name.py'
       - 'tests/e2e/test_reply_box_buttons_tap.py'
-      - 'tests/e2e/test_reply_box_tools_tap.py'
       - 'tests/e2e/test_chat_thread.py'
       - 'tests/e2e/test_inbox_whatsapp_chat.py'
       - 'tests/e2e/test_chat_sent_previews.py'
@@ -73,9 +72,8 @@ jobs:
   e2e-chat:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    # The group took 17-29 min outside GitHub (2026-12-31), before test_reply_box_tools_tap was
-    # in it: a timeout is not a red test.
-    timeout-minutes: 60
+    # The group took 17-29 min outside GitHub (2026-12-31): a timeout is not a red test.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16

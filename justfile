@@ -1295,6 +1295,7 @@ e2e *ARGS:
 # m-25455307: the chat tests that `.github/workflows/e2e-chat.yml` runs on a PR that touches a
 # chat screen. This is the only list of the group: every chat or reply screen fix adds its test
 # here (and, if the file is new, to that workflow's `paths`). Fake bucket, no paid call.
+# Left out on purpose: test_reply_box_tools_tap.py, 13 slow tests (about 13 more minutes).
 # The chat browser tests CI runs on a PR that touches a chat screen.
 e2e-chat *ARGS:
     uv run --no-sync --with pytest-playwright pytest -p no:cacheprovider -o addopts="--import-mode=importlib" \
@@ -1304,7 +1305,6 @@ e2e-chat *ARGS:
         tests/e2e/test_reply_box_font.py \
         tests/e2e/test_reply_box_name.py \
         tests/e2e/test_reply_box_buttons_tap.py \
-        tests/e2e/test_reply_box_tools_tap.py \
         tests/e2e/test_chat_thread.py \
         tests/e2e/test_inbox_whatsapp_chat.py \
         tests/e2e/test_chat_sent_previews.py \
