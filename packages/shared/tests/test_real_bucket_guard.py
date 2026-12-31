@@ -1,7 +1,8 @@
-"""A test run never reaches the real bucket, even with R2 keys in the shell (m-25460583).
+"""A test does not reach the real bucket, even with R2 keys in the shell (m-25460583).
 
-The keys here are fakes on a closed local port, handed to a child pytest the way a
-developer's shell would hand it production's.
+What is not covered is said in `_no_real_bucket` (root `conftest.py`). The keys here are
+fakes, handed to a child pytest the way a developer's shell would hand it production's;
+what could be sent with them ends at a closed local port or proxy.
 
 - `tests/e2e/conftest.py` puts its tests on the fake bucket. CI installs no Playwright and
   never collects `tests/`, so `tests/e2e/test_fake_bucket.py` is run here with Playwright
