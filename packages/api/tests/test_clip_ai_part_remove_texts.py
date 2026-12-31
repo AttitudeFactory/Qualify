@@ -20,6 +20,7 @@ from qualify_creative.schemas import (
 from qualify_api.creative import clip_ai_parts as cap
 from qualify_api.creative import clip_avatar as ca
 from qualify_api.creative.fsm import DRAFTING, GENERATED
+from qualify_api.creative.video_pipeline import recipe as recipe_rules
 from qualify_api.creative.video_pipeline import validate_brief_recipe
 from qualify_api.creative.video_pipeline.recipe import (
     CLIP_BLOCK_TRANSITIONS_SWITCH,
@@ -27,7 +28,9 @@ from qualify_api.creative.video_pipeline.recipe import (
 )
 
 from .test_clip_ai_part_actions import _actions, _fail, _Snapshot
+from .test_clip_ai_part_add import _add
 from .test_clip_ai_parts import (
+    OTHER,
     World,
     _block,
     _brief_of,
@@ -67,6 +70,20 @@ FADE = EffectUse(effect_id="fundido", version=2, params={"duration_s": 0.5})
 def _avatar_and_join_switches(monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: PT004
     for switch in (*BOTH_ON, CLIP_BLOCK_TRANSITIONS_SWITCH):
         monkeypatch.setenv(switch, "on")
+
+
+@pytest.fixture
+def checked(monkeypatch: pytest.MonkeyPatch) -> list[ContentBrief]:
+    """Every recipe handed to the «Crear» rules, in order: what an action really checked."""
+    seen: list[ContentBrief] = []
+    rules = recipe_rules.refuse_unbuilt_recipe
+
+    def spy(brief: ContentBrief, **kw: Any) -> None:
+        seen.append(brief)
+        rules(brief, **kw)
+
+    monkeypatch.setattr(recipe_rules, "refuse_unbuilt_recipe", spy)
+    return seen
 
 
 def _faded(segment: SourceSegment) -> SourceSegment:
@@ -352,7 +369,9 @@ def test_smoke_that_would_cross_the_new_avatar_is_still_refused() -> None:
     assert (world.dispatcher.calls, world.ledger.rows) == (calls, rows)
 
 
-def test_an_avatar_is_asked_again_after_a_part_was_removed() -> None:
+def test_an_avatar_is_asked_again_after_a_part_was_removed(
+    checked: list[ContentBrief],
+) -> None:
     # own 0-5 is the avatar, then own 10 s, part 1 (15-20) and part 2 (20-25)
     m = _mixed(0, (22.0, 25.0))
     m.make_part(1)
@@ -362,6 +381,7 @@ def test_an_avatar_is_asked_again_after_a_part_was_removed() -> None:
     service = _avatar_service(m)
     m.repo.removed.add(m.made.part_ids[0])
     block = m.blocks[0]
+    checked.clear()
     assert (
         service.retry_block(
             tenant_id=TENANT_ID, user_id=USER_ID, clip_id=m.made.clip_id, block_id=block
@@ -369,11 +389,214 @@ def test_an_avatar_is_asked_again_after_a_part_was_removed() -> None:
         == block
     )
     assert m.repo.drafts[block].status == DRAFTING
+    # part 1 takes no seconds in what was checked: the avatar, own 0-10 and part 2
+    assert _times(checked[-1]) == _both((17.0, 20.0))
     assert _times(m.brief()) == _both((22.0, 25.0))  # stored as planned
     m.run()
     m.make_avatar()
     m.finish()
     assert _times(m.brief()) == _both((16.4, 19.4))
+
+
+# ---------------------------------------------------------------------------
+# what is checked, exactly
+
+
+@pytest.mark.parametrize(
+    ("at", "gone", "left_at", "times"),
+    [
+        # own 10 | part 1 | part 2 | avatar: the avatar is now before the second block
+        (3, False, [2], (12.0, 14.0)),
+        # own 10 | part 1 | avatar | part 2
+        (2, False, [1], (17.0, 19.0)),
+        (3, True, [], (12.0, 14.0)),
+        (0, True, [], (12.0, 14.0)),
+    ],
+)
+def test_the_recipe_checked_when_a_part_is_removed_from_a_mixed_clip(
+    checked: list[ContentBrief],
+    at: int,
+    gone: bool,
+    left_at: list[int],
+    times: tuple[float, float],
+) -> None:
+    # planned: own 0-10, part 1, part 2 and the avatar where `at` says, 5 s each
+    span = {0: (22.0, 24.0), 2: (22.0, 24.0), 3: (17.0, 19.0)}[at]
+    m = _mixed(at, span)
+    if gone:
+        m.fail_avatar()
+    m.fail_part(0)
+    m.make_part(1)
+    m.run()
+    if gone:
+        assert _avatar_service(m).remove_block(
+            tenant_id=TENANT_ID, user_id=USER_ID, clip_id=m.made.clip_id, block_id=m.blocks[0]
+        )
+    checked.clear()
+    assert _mixed_actions(m).remove_part(
+        tenant_id=TENANT_ID, user_id=USER_ID, clip_id=m.made.clip_id, part_id=m.made.part_ids[0]
+    )
+    (seen,) = checked
+    assert [e.at for e in seen.media.clip_avatar_plan] == left_at
+    assert _times(seen) == _both(times)
+
+
+@pytest.mark.parametrize(
+    ("span", "after"), [((8.0, 10.0), (8.0, 10.0)), ((20.0, 22.0), (15.0, 17.0))]
+)
+def test_smoke_next_to_an_avatar_after_removing_an_earlier_part(
+    span: tuple[float, float], after: tuple[float, float]
+) -> None:
+    # own 0-10, part 1 (10-15), avatar (15-20), part 2 (20-25): smoke right up to either edge
+    m = _mixed(2, span)
+    m.fail_part(0)
+    m.make_part(1)
+    m.run()
+    assert _mixed_actions(m).remove_part(
+        tenant_id=TENANT_ID, user_id=USER_ID, clip_id=m.made.clip_id, part_id=m.made.part_ids[0]
+    )
+    m.run()
+    m.make_avatar(seconds=5.0)
+    m.finish()
+    assert m.clip.status == GENERATED
+    assert _times(m.brief()) == _both(after)
+
+
+def _smoke_onto_the_avatar() -> Mixed:
+    """Part 6 s, part 6 s with «Fundido», own 2.5 s, avatar, own 3 s; smoke on the last
+    stretch. Without the second part the smoke (19.2-21.9 planned) lands on the avatar."""
+    brief = _clip(
+        (_block(0, 6), _faded(_block(1, 6)), _own(2.5), _own(3.0, key=OTHER)),
+        (_entry(6), _entry(6)),
+    )
+    m = Mixed(brief)
+    media = m.brief().media
+    (entry,) = media.clip_avatar_plan
+    smoke = EffectUse(effect_id="humo_capa", version=1, start_s=19.2, end_s=21.9)
+    m._replace(  # noqa: SLF001
+        m.brief().model_copy(
+            update={
+                "media": media.model_copy(
+                    update={
+                        "clip_avatar_plan": (entry.model_copy(update={"at": 3}),),
+                        "effects": (smoke,),
+                    }
+                )
+            }
+        )
+    )
+    return m
+
+
+def test_a_part_whose_removal_puts_smoke_on_the_avatar_is_not_removed() -> None:
+    m = _smoke_onto_the_avatar()
+    m.make_part(0, 6.0)
+    m.fail_part(1)
+    m.run()
+    snap, stored = _Snapshot(m.world), m.brief()
+    with pytest.raises(RecipeRefused) as refused:
+        _mixed_actions(m).remove_part(
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            clip_id=m.made.clip_id,
+            part_id=m.made.part_ids[1],
+        )
+    assert refused.value.reason == "avatar_block_effect"
+    assert snap.same(m.world)
+    assert m.brief() == stored
+
+
+def test_an_avatar_is_not_asked_again_when_a_removed_part_puts_smoke_on_it() -> None:
+    m = _smoke_onto_the_avatar()
+    m.make_part(0, 6.0)
+    m.fail_part(1)
+    m.fail_avatar()
+    m.run()
+    service = _avatar_service(m)
+    m.repo.removed.add(m.made.part_ids[1])
+    with pytest.raises(ca.ClipAvatarRefused) as refused:
+        service.retry_block(
+            tenant_id=TENANT_ID, user_id=USER_ID, clip_id=m.made.clip_id, block_id=m.blocks[0]
+        )
+    assert refused.value.code == "avatar_block_effect"
+
+
+def test_a_third_of_a_millisecond_from_a_sped_up_stretch_is_not_a_crossing() -> None:
+    # own 8 s, own 5 s at x3, part 4 s, avatar: without the part the smoke ends at 9.667
+    # and the avatar starts at 9.66667
+    brief = _clip((_own(8.0), _own(5.0, speed=3, key=OTHER), _block(0, 4)), (_entry(4),))
+    m = Mixed(brief)
+    media = m.brief().media
+    (entry,) = media.clip_avatar_plan
+    smoke = EffectUse(effect_id="humo_capa", version=1, start_s=8.5, end_s=11.0)
+    m._replace(  # noqa: SLF001
+        m.brief().model_copy(
+            update={
+                "media": media.model_copy(
+                    update={
+                        "clip_avatar_plan": (entry.model_copy(update={"at": 3}),),
+                        "effects": (smoke,),
+                    }
+                )
+            }
+        )
+    )
+    m.fail_part(0)
+    m.fail_avatar()
+    m.run()
+    service = _avatar_service(m)  # before the removal: it starts the removed set over
+    assert _mixed_actions(m).remove_part(
+        tenant_id=TENANT_ID, user_id=USER_ID, clip_id=m.made.clip_id, part_id=m.made.part_ids[0]
+    )
+    block = m.blocks[0]
+    assert (
+        service.retry_block(
+            tenant_id=TENANT_ID, user_id=USER_ID, clip_id=m.made.clip_id, block_id=block
+        )
+        == block
+    )
+    m.run()
+    m.make_avatar()
+    m.finish()
+    assert m.clip.status == GENERATED
+    assert _times(m.brief())[1] == [(8.5, 9.667)]
+
+
+@pytest.mark.parametrize(
+    ("span", "crosses"),
+    [
+        ((8.0, 10.001), False),
+        ((8.0, 10.0011), True),
+        ((14.999, 17.0), False),
+        ((14.9989, 17.0), True),
+    ],
+)
+def test_a_layer_may_reach_one_millisecond_into_an_avatar(
+    span: tuple[float, float], crosses: bool
+) -> None:
+    (smoke,) = _media(span)["effects"]
+    assert ca.avatar_effect_problems((smoke,), [(10.0, 15.0)]) == ((0,) if crosses else ())
+
+
+def test_a_part_added_to_a_made_clip_is_removed_with_a_text_at_the_end(
+    checked: list[ContentBrief],
+) -> None:
+    world = _world()
+    made = _create(world, _two_parts(**_media((17.0, 19.0))))
+    for part_id in made.part_ids:
+        _made(world, part_id, 5.0)
+    before = _times(_assembled(world, made.clip_id))
+    new = _add(world, made.clip_id, position=0)
+    assert _times(_brief_of(world, made.clip_id)) == _both((22.0, 24.0))
+    _fail(world, new)
+    with pytest.raises(ca.ClipBlocksWait):
+        world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.clip_id)
+    checked.clear()
+    assert _actions(world).remove_part(
+        tenant_id=TENANT_ID, user_id=USER_ID, clip_id=made.clip_id, part_id=new
+    )
+    assert _times(checked[-1]) == before
+    assert _times(_assembled(world, made.clip_id)) == before
 
 
 # ---------------------------------------------------------------------------

@@ -256,6 +256,10 @@ AVATAR_EFFECT_TEXT = (
 )
 #: The layers that never cross a block (the library's `compose` layers).
 AVATAR_FORBIDDEN_EFFECTS = frozenset({"humo_capa", "brasas_capa", "vapor_capa"})
+#: m-25460987: how far such a layer may reach into an avatar's window: times are stored to
+#: the millisecond and a window's edge may not be (a ×3 stretch), so the two can differ
+#: by less than one. The extra hair is float noise.
+_AVATAR_EDGE_S = 0.001 + 1e-9
 #: «Crearla otra vez» of a Clip with avatars, or a brief with a plan sent by hand.
 RECREATE_FROM_EDITOR_CODE = "avatar_clip_from_editor"
 #: The screen's own entry to a new piece is «Crear publicación» (`Qualify/ui/layout.py`).
@@ -1209,8 +1213,8 @@ def avatar_effect_problems(
 ) -> tuple[int, ...]:
     """The indexes of the effects that may not cross an avatar block and do («Textos sí,
     efectos no», ADR 50 §11): a smoke, embers or steam layer (`AVATAR_FORBIDDEN_EFFECTS`)
-    whose span overlaps a block's window — one with no span covers the whole Clip. Texts
-    are never effects: they stay. Pure."""
+    whose span overlaps a block's window by more than 1 ms (`_AVATAR_EDGE_S`) — one with
+    no span covers the whole Clip. Texts are never effects: they stay. Pure."""
     found: list[int] = []
     for index, effect in enumerate(effects):
         if effect.effect_id not in AVATAR_FORBIDDEN_EFFECTS or not windows:
@@ -1218,7 +1222,10 @@ def avatar_effect_problems(
         if effect.start_s is None or effect.end_s is None:
             found.append(index)
             continue
-        if any(effect.start_s < end and effect.end_s > start for start, end in windows):
+        if any(
+            min(effect.end_s, end) - max(effect.start_s, start) > _AVATAR_EDGE_S
+            for start, end in windows
+        ):
             found.append(index)
     return tuple(found)
 
@@ -1263,6 +1270,24 @@ def refuse_joined_avatar_effects(
         raise ClipAvatarRefused(
             AVATAR_EFFECT_CODE, AVATAR_EFFECT_TEXT, raw=f"effects {list(bad)} cross an avatar"
         )
+
+
+def refuse_planned_avatar_effects(
+    brief: ContentBrief, tenant_id: UUID, removed: frozenset[int]
+) -> ContentBrief:
+    """«Textos sí, efectos no» over the avatars still planned: `brief` as the owner sees it
+    (`virtual_brief`) without the slots in `removed`, given back once no effect crosses one
+    (`ClipAvatarRefused`, `avatar_block_effect`). Shared by an avatar's «Intentar de nuevo»
+    and «Quitar parte». Pure."""
+    plan = tuple(e for e in brief.media.clip_avatar_plan if e.slot not in removed)
+    line = virtual_brief(brief, plan, tenant_id)
+    blocks = [
+        index
+        for index, (_, entry) in enumerate(_ordered(brief.media.segments, plan))
+        if entry is not None
+    ]
+    refuse_joined_avatar_effects(line.media.effects, line.media.segments, blocks)
+    return line
 
 
 def charged_seconds(stretches: Sequence[BlockStretch]) -> int:
@@ -2918,15 +2943,8 @@ class ClipAvatarService:
             removed_avatars=removed,
             made=False,  # only a Clip in its first «Crear» still has a plan
         )
-        # with nothing removed the plan still lists every entry
-        plan = tuple(e for e in rest.media.clip_avatar_plan if e.slot not in removed)
-        line = virtual_brief(rest, plan, tenant_id)
-        blocks = [
-            index
-            for index, (_, entry) in enumerate(_ordered(rest.media.segments, plan))
-            if entry is not None
-        ]
-        refuse_joined_avatar_effects(line.media.effects, line.media.segments, blocks)
+        # with nothing removed the plan still lists every entry, so `removed` again
+        line = refuse_planned_avatar_effects(rest, tenant_id, removed)
         refuse_unbuilt_recipe(line, tenant_id=tenant_id)
 
     def _is_postgres(self) -> bool:
@@ -3316,6 +3334,7 @@ __all__ = [
     "joined_avatar_effect_problems",
     "joined_block_windows",
     "refuse_joined_avatar_effects",
+    "refuse_planned_avatar_effects",
     "owner_deadline",
     "refuse_avatar_effects",
     "AvatarQuota",
