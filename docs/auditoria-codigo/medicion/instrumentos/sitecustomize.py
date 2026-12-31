@@ -167,9 +167,10 @@ if SALIDA:
 
                 return inner
 
-            for name, var in CreativeState.computed_vars.items():
-                if name in CreativeState._always_dirty_computed_vars:
-                    object.__setattr__(var, "_fget", wrap(name, var._fget))
+            # `computed_vars` holds copies: Reflex reads the ones in the class.
+            for name in CreativeState._always_dirty_computed_vars:
+                var = next(c.__dict__[name] for c in CreativeState.__mro__ if name in c.__dict__)
+                object.__setattr__(var, "_fget", wrap(name, var._fget))
         print("medir: instalado", file=sys.stderr)
 
     def _import(name, *args, **kwargs):

@@ -2,8 +2,8 @@
 
 `[Creado 2026-12-31 · commit 0a80dc68]`
 
-**Hoy no hay un óptimo.** Ninguna de las 12 opciones de cambio está medida. Los hallazgos salen de
-contar el código y el historial; que un cambio mejore algo sigue siendo una hipótesis.
+**Una opción pasa: H12.** De 15 opciones de cambio, 4 tienen medición de rendimiento. Las de agentes
+siguen sin medir. Conclusiones: [informe](../auditoria-diseno-codigo-2026-12.md).
 
 ## Archivos
 
@@ -11,8 +11,11 @@ contar el código y el historial; que un cambio mejore algo sigue siendo una hip
 |---|---|
 | `opciones.csv` | Una fila por hallazgo y opción, incluida «dejar» como referencia |
 | `archivos.csv` | Una fila por cada archivo Python que usan los servicios de producción (1.346) |
-| `optimo.py` | Descarta, compara y ordena las opciones medidas |
+| `filtro_agentes.csv` | Cuánto acortaría cada opción los archivos que tocaron 5 PR recientes |
+| `enredo_creative_state.csv` | Métodos, líneas y campos compartidos por tema de `CreativeState` |
+| `optimo.py`, `prueba_optimo.py` | Descarta, compara y ordena las opciones medidas; y su prueba |
 | `metricas_archivos.py` | Vuelve a generar `archivos.csv` |
+| `medicion/` | Datos de prueba, simulador, medidores y prototipos. Solo para una base local |
 
 ```bash
 python docs/auditoria-codigo/optimo.py
@@ -27,17 +30,18 @@ El segundo comando necesita el historial completo (`git fetch --unshallow` si el
 - `p95_pct` y `memoria_pct` miden la app; `agente_tokens_pct` y `agente_tiempo_pct`, la misma tarea
   hecha por el mismo agente en cada versión.
 - `ruido_pct` es cuánto varía la medición sin cambiar nada. `regresiones_extra` son los fallos de más.
-- `esfuerzo_lineas` son líneas cambiadas sin pruebas. `riesgo_1a3` va de 1 (bajo) a 3 (alto).
+- `esfuerzo_lineas` son líneas cambiadas sin pruebas. `riesgo_1a3` va de 1 (bajo) a 3
+  (alto) y es un juicio.
 - Lo que no se midió queda vacío. No se ponen estimaciones: una fila incompleta no compite.
 
 ## Cómo se elige
 
 1. Se descarta lo que agrega fallos o empeora p95 o memoria más que el ruido.
-2. Tiene que mejorar p95 al menos 20 %, o tokens o tiempo del agente al menos 25 % sin que el otro
+2. Tiene que mejorar p95 al menos 20 % y más que el ruido, o tokens o tiempo del agente al menos 25 % sin que el otro
    suba.
 3. En cada hallazgo se quitan las opciones que otra iguala o supera en todo.
-4. El orden es: mejora de tiempo del agente × PR en 60 días ÷ líneas de esfuerzo. Una opción que solo
-   mejora el rendimiento queda con retorno 0: compárala por su p95.
+4. El orden es: mejora ÷ (líneas de esfuerzo × riesgo). Si gana en agentes, se multiplica por los PR
+   de 60 días. Rendimiento y agentes se ordenan aparte, porque sus números no se comparan.
 5. Hasta 400 líneas es quick win; más, big change.
 
 Los límites de 20 %, 25 % y 400 líneas son una propuesta, no un dato.

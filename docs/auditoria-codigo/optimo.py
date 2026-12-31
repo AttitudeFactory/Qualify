@@ -77,7 +77,7 @@ def main() -> None:
     pasan = []
     for fila in medidas:
         if motivo := motivo_de_descarte(fila):
-            print(f"descartada  {fila['id']} {fila['opcion']}: {motivo}")
+            print(f"no pasa     {fila['id']} {fila['opcion']}: {motivo}")
         else:
             pasan.append(fila)
     for fila in sorted(pasan, key=lambda f: (tipo(f), -retorno(f))):
