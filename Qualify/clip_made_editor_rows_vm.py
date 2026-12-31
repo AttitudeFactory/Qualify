@@ -421,8 +421,8 @@ def new_text(use: Mapping[str, object], total: float) -> VideoTextLayer:
     return text_value(plain, text_use(blank), use, total)
 
 
-#: Where this screen says a text's times are changed: its own words, apart from «Crear».
-TEXT_TIME_HOW: Final = "Para cambiarlo, arrastra las puntas de su bloque, abajo."
+#: Where a text's times are changed: here the tracks are over its panel, not under it.
+TEXT_TIME_HOW: Final = "Para cambiarlo, arrastra las puntas de su bloque."
 
 
 def text_panel(
@@ -660,6 +660,15 @@ def removed_line(items: Media, block_id: str) -> str:
                 return f"Quitaste el avatar {item['avatar_n']}."
             return clip_editor_vm.removed_line(item["kind"], n)
     return ""
+
+
+def returned_line(clip: vm.MadeClip, items: Media, item_id: str) -> str:
+    """«Devolvimos la foto 2.» / «Devolvimos «Ven hoy».»: what «Deshacer» brought back, named
+    as «Quitaste …» named it."""
+    gone = _first_sentence(removed_line(items, item_id))
+    name = gone.removeprefix("Quitaste ").rstrip(".")
+    name = name or next(iter(item_names(clip, [item_id])), "")
+    return f"Devolvimos {name}." if name else ""
 
 
 def missing_text(items: Media, missing: Collection[str]) -> str:

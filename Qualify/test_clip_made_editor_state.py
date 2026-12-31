@@ -496,7 +496,8 @@ def test_undo_gives_back_exactly_what_the_last_remove_took(world: _World, gone: 
 
     assert f'focusAfter("{gone}")' in _script(S.undo.fn(state))
     assert state._made() is before and not state.can_undo
-    assert not state.changed and state.save_off and state.notice == ""
+    assert not state.changed and state.save_off
+    assert state.notice.startswith("Devolvimos ")
     assert S.undo.fn(state) is None
 
 
@@ -1114,3 +1115,31 @@ def test_the_detail_names_editar_video_where_it_can_be_used() -> None:
     words = str(clip_made_edit_view._full_words(rx.Var.create("x")))
     assert drawn(clip_parts_wait_vm.ADD_FULL_EDIT_TEXT) in words
     assert "entry_piece" in str(clip_made_edit_view.made_trim_section())
+
+
+def test_undo_says_what_came_back_as_the_remove_named_it(world: _World) -> None:
+    state = _open(world)
+    said = {}
+    for gone in (*(f"block-{n}" for n in range(1, 6)), "text-1"):
+        S.select.fn(state, gone)
+        S.bar_action.fn(state, clip_editor_vm.REMOVE)
+        removed = state.notice.partition(". ")[0].rstrip(".")
+        S.undo.fn(state)
+        said[gone] = state.notice
+        if gone != "text-1":
+            assert state.notice == removed.replace("Quitaste", "Devolvimos") + "."
+    assert said["text-1"].startswith("Devolvimos «") and said["text-1"].endswith("».")
+    smoke = EffectUse(effect_id="humo_capa", version=1, start_s=0, end_s=1)
+    clip = vm.add_effect(state._made(), smoke).clip
+    assert rows_vm.returned_line(clip, state._items(), clip.effects[-1].id) == "Devolvimos Humo."
+    assert any("la foto" in line for line in said.values())
+    assert any("el video" in line for line in said.values())
+
+
+def test_a_texts_panel_says_where_its_times_are_changed_here(world: _World) -> None:
+    state = _open(world)
+    S.select.fn(state, "text-1")
+    line = state.text_row["time_line"]
+    assert line.startswith("Se ve de ")
+    assert line.endswith(". Para cambiarlo, arrastra las puntas de su bloque.")
+    assert clip_texts_vm.time_line(0, 1).endswith("de su bloque, abajo.")  # «Crear» as it was

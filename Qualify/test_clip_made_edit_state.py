@@ -4,6 +4,7 @@ button shows. Offline: `.fn` handlers on standalone states, the provider faked."
 from __future__ import annotations
 
 import asyncio
+import re
 import shutil
 from types import SimpleNamespace
 from typing import Any
@@ -385,7 +386,9 @@ def test_the_focus_goes_to_the_reason_after_a_refusal(world: _World) -> None:
 
 def test_the_action_has_one_name() -> None:
     assert made.EDIT_LABEL == "Recortar partes"
-    assert "Editar" not in str(view.made_trim_section().render())
+    # but for the other action's name: where to make room in a video of 60 s
+    said = str(view.made_trim_section().render())
+    assert not re.search(r"Editar(?! video(»|\\+u00bb))", said)
 
 
 def test_after_an_undone_trim_the_servers_notice_shows_and_the_action_is_back(

@@ -555,6 +555,7 @@ def test_texts_are_written_dressed_moved_and_taken_out(
     field = page.locator("#clip-text-field")
     expect(field).to_have_value("Ven hoy")
     screen.done_seen()
+    screen.says("Se ve de 0:07,5 a 0:10. Para cambiarlo, arrastra las puntas de su bloque.")
     screen.look("b-01-texto-elegido")
     field.fill("Ven hoy mismo")
     expect(text).to_have_attribute("aria-label", re.compile("Ven hoy mismo"))
@@ -612,6 +613,7 @@ def test_texts_are_written_dressed_moved_and_taken_out(
     expect(page.get_by_role("button", name="Agregar", exact=True)).to_be_focused()
     page.get_by_role("button", name="Deshacer", exact=True).click()
     expect(new).to_be_focused()
+    expect(screen.status).to_have_text("Devolvimos «Tres por dos».")
     # React's advice on Reflex's own accordion, in the text panel shared with «Crear»
     screen.clean("true collapsible collapsible")
 
@@ -670,6 +672,8 @@ def test_the_last_remove_is_undone_whole(screen: _Screen, business: _Business) -
     expect(screen.block("block-3")).to_be_focused()
     expect(screen.block("text-1")).to_be_visible()
     expect(undo).to_have_count(0)
+    expect(screen.status).to_have_text("Devolvimos el video 3.")
+    expect(screen.blocks.last).to_be_in_viewport(ratio=0.3)
     expect(screen.save).to_have_attribute("aria-disabled", "true")
     screen.says(_NOTHING)
     screen.look("b-12-deshecho")

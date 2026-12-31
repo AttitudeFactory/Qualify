@@ -781,7 +781,7 @@ class ClipMadeEditorState(rx.State):
         self._choose("")
         self._clip = clip
         self._draw()
-        self.notice = ""
+        self.notice = rows_vm.returned_line(clip, self._items(), back)
         return self._go_on_at(back)
 
     def _go_on_at(self, block_id: str) -> list[rx.event.EventSpec]:
