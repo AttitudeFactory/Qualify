@@ -9,7 +9,8 @@ the role, and this module uses exactly that set and nothing more:
 | `threads` | SELECT/INSERT/UPDATE — `resolve_identity`, `upsert_thread` |
 | `messages` | SELECT/INSERT/UPDATE — `insert_inbound_message` (+ 0061 media), `apply_status` |
 | `whatsapp_thread_state` | SELECT/INSERT/UPDATE — `get_thread_state`, `save_thread_state` |
-| `whatsapp_outbox` | INSERT only — `enqueue_outbox` (id minted in Python, no `RETURNING`) |
+| `whatsapp_outbox` | INSERT — `enqueue_outbox` (id minted in Python, no `RETURNING`) |
+| `whatsapp_outbox` | SELECT on six columns (0220) — `enqueue_closed_notice` |
 
 Every row written carries the `tenant_id` the resolver derived from `phone_number_id`
 (`whatsapp/resolve.py`); the composite FKs of 0004/0057 make a row whose tenant disagrees
@@ -211,6 +212,21 @@ class WhatsAppInboxRepository(Protocol):
         payload: dict[str, Any],
         attachment: dict[str, Any] | None = None,
     ) -> UUID: ...
+
+    def enqueue_closed_notice(
+        self,
+        *,
+        tenant_id: UUID,
+        connection_id: UUID,
+        thread_id: UUID,
+        payload: dict[str, Any],
+        closed_since: datetime,
+    ) -> bool:
+        """m-25460500: queue the closed notice (an `automation` row marked with
+        `closed_since`) unless this chat already had one, or a person of the team wrote in
+        it, in the closed period that began then. False = nothing queued. A failure
+        leaves the surrounding transaction usable."""
+        ...
 
     def mark_payment_review(
         self, *, tenant_id: UUID, thread_id: UUID, message_id: str, at: datetime
@@ -432,6 +448,38 @@ _ENQUEUE_OUTBOX = text(
                                  attachment)
     VALUES (:id, :tenant_id, :connection_id, :thread_id, :kind, CAST(:payload AS jsonb),
             CAST(:attachment AS jsonb))
+    """
+)
+
+# m-25460500: `>=` and not `=`, so hours edited mid-period do not send a second notice. A
+# person's message is an outbound one no automatic row sent (typed in Qualify, or on the
+# phone), or a reply still queued. Concurrency: the handler holds the conversation's lock,
+# and `uq_wa_outbox_closed_notice` is behind it.
+_ENQUEUE_CLOSED_NOTICE = text(
+    """
+    INSERT INTO whatsapp_outbox (id, tenant_id, connection_id, thread_id, kind, payload,
+                                 closed_since)
+    SELECT :id, :tenant_id, :connection_id, :thread_id, 'automation',
+           CAST(:payload AS jsonb), :closed_since
+     WHERE NOT EXISTS (
+               SELECT 1 FROM whatsapp_outbox AS notice
+                WHERE notice.thread_id = :thread_id AND notice.closed_since >= :closed_since)
+       AND NOT EXISTS (
+               SELECT 1 FROM messages AS m
+                WHERE m.thread_id = :thread_id AND m.direction = 'outbound'
+                  AND COALESCE(m.posted_at, m.ingested_at) >= :closed_since
+                  AND NOT EXISTS (
+                      SELECT 1 FROM whatsapp_outbox AS sent
+                       WHERE sent.thread_id = m.thread_id
+                         AND sent.wamid = m.external_message_id
+                         AND sent.kind IN ('automation', 'campaign_send')))
+       AND NOT EXISTS (
+               SELECT 1 FROM whatsapp_outbox AS queued
+                WHERE queued.thread_id = :thread_id
+                  AND queued.kind IN ('reply', 'template_reply')
+                  AND queued.status IN ('pending', 'sending')
+                  AND queued.created_at >= :closed_since)
+    ON CONFLICT DO NOTHING
     """
 )
 
@@ -719,6 +767,29 @@ class PostgresWhatsAppInboxRepository:
             )
         return outbox_id
 
+    def enqueue_closed_notice(
+        self,
+        *,
+        tenant_id: UUID,
+        connection_id: UUID,
+        thread_id: UUID,
+        payload: dict[str, Any],
+        closed_since: datetime,
+    ) -> bool:
+        with self._session() as session, session.begin_nested():
+            result = session.execute(
+                _ENQUEUE_CLOSED_NOTICE,
+                {
+                    "id": uuid4(),
+                    "tenant_id": tenant_id,
+                    "connection_id": connection_id,
+                    "thread_id": thread_id,
+                    "payload": json.dumps(payload, ensure_ascii=False),
+                    "closed_since": closed_since,
+                },
+            )
+            return result.rowcount == 1
+
     def mark_payment_review(
         self, *, tenant_id: UUID, thread_id: UUID, message_id: str, at: datetime
     ) -> bool:
@@ -937,7 +1008,13 @@ class MemoryWhatsAppInboxRepository:
         return True
 
     def seed_outbound_message(
-        self, *, tenant_id: UUID, thread_id: UUID, connection_id: UUID, wamid: str
+        self,
+        *,
+        tenant_id: UUID,
+        thread_id: UUID,
+        connection_id: UUID,
+        wamid: str,
+        posted_at: datetime | None = None,
     ) -> None:
         """What WA-08 will write once Meta accepts a send — so a test can watch a
         receipt land on it."""
@@ -951,7 +1028,7 @@ class MemoryWhatsAppInboxRepository:
             "author_external_id": None,
             "author_username": None,
             "text": None,
-            "posted_at": None,
+            "posted_at": posted_at,
             "shape_version": "test",
             "delivery_status": None,
             "delivery_error_code": None,
@@ -1064,6 +1141,50 @@ class MemoryWhatsAppInboxRepository:
             }
         )
         return outbox_id
+
+    def enqueue_closed_notice(
+        self,
+        *,
+        tenant_id: UUID,
+        connection_id: UUID,
+        thread_id: UUID,
+        payload: dict[str, Any],
+        closed_since: datetime,
+    ) -> bool:
+        rows = [r for r in self.outbox if r["thread_id"] == thread_id]
+        automatic = {
+            r["wamid"]
+            for r in rows
+            if r["kind"] in ("automation", "campaign_send") and r.get("wamid")
+        }
+        noticed = any(r.get("closed_since") and r["closed_since"] >= closed_since for r in rows)
+        # Only a message a test dated counts: `seed_outbound_message` leaves None.
+        written = any(
+            m["thread_id"] == thread_id
+            and m["direction"] == "outbound"
+            and m["posted_at"] is not None
+            and m["posted_at"] >= closed_since
+            and m["external_message_id"] not in automatic
+            for m in self.messages.values()
+        )
+        queued = any(
+            r["kind"] in ("reply", "template_reply")
+            and r["status"] in ("pending", "sending")
+            and r.get("created_at") is not None
+            and r["created_at"] >= closed_since
+            for r in rows
+        )
+        if noticed or written or queued:
+            return False
+        self.enqueue_outbox(
+            tenant_id=tenant_id,
+            connection_id=connection_id,
+            thread_id=thread_id,
+            kind="automation",
+            payload=payload,
+        )
+        self.outbox[-1]["closed_since"] = closed_since
+        return True
 
     def mark_payment_review(
         self, *, tenant_id: UUID, thread_id: UUID, message_id: str, at: datetime
