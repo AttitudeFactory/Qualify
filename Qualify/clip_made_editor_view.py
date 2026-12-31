@@ -12,7 +12,7 @@ from . import clip_made_editor_state as state
 from .catalog_cut_page import _question
 from .catalog_cut_vm import LEAVE_DISCARD, UNDO
 from .clip_editor_view import MUTE_LABEL, ROOM_SCRIPT, _ai_trim, _brand_font
-from .clip_made_edit_state import CANCEL_LABEL, SAVE_LABEL
+from .clip_made_edit_state import CANCEL_LABEL, SAVE_LABEL, TEXT_EDIT_OPEN
 from .clip_made_editor_state import ClipMadeEditorState
 from .clip_parts_wait_view import _SR_ONLY
 from .clip_parts_wait_vm import ASSEMBLING
@@ -552,7 +552,9 @@ def edit_video_entry(on: bool | None = None) -> rx.Component:
     if not (state.BUTTON_ON if on is None else on):
         return rx.fragment()
     draft = CreativeState.draft
-    why = rx.cond(draft.viewing_previous_version, state.OLD_VERSION, S.entry_note)
+    texts_open = rx.cond(CreativeState.edit_mode, TEXT_EDIT_OPEN, "")
+    why = rx.cond(S.entry_note == "", texts_open, S.entry_note)
+    why = rx.cond(draft.viewing_previous_version, state.OLD_VERSION, why)
     off = why != ""
     button = rx.vstack(
         rx.button(
@@ -572,12 +574,26 @@ def edit_video_entry(on: bool | None = None) -> rx.Component:
         align_items="start",
         width="100%",
     )
+    # its place while it is read: it must not push what he is about to touch
+    place = rx.vstack(
+        rx.box(height=T.TAP),
+        _note(state.EDIT_NOTE),
+        spacing="2",
+        aria_hidden="true",
+        visibility="hidden",
+        width="100%",
+    )
     return rx.cond(
         _waiting_for_approval(),
         rx.box(
-            rx.cond(S.entry_piece == draft.draft_id, button),
+            rx.cond(
+                S.entry_piece == draft.draft_id,
+                button,
+                rx.cond(S.entry_on & (S.entry_read != draft.draft_id), place),
+            ),
             key=draft.draft_id,
             on_mount=S.load_entry(draft.draft_id),
             width="100%",
+            margin_top="0.75rem",
         ),
     )

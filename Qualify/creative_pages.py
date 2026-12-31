@@ -3083,6 +3083,8 @@ def _source_reel_section(draft: rx.Component) -> rx.Component:
 
 
 def _review_panel() -> rx.Component:
+    from .clip_made_editor_view import edit_video_entry  # noqa: PLC0415
+
     draft = CreativeState.draft
     return _card(
         rx.hstack(
@@ -3124,6 +3126,7 @@ def _review_panel() -> rx.Component:
             rx.box(
                 rx.box(
                     _media_column(),
+                    edit_video_entry(),
                     _image_text_editor(),
                     # founder 2026-11-26: a historia's «Abrir en Instagram» (Android) or how
                     # to finish it from «Descargar» (iPhone), right under its picture
@@ -4230,7 +4233,7 @@ def _single_piece_detail() -> rx.Component:
         made_trim_section,
         redo_open,
     )
-    from .clip_made_editor_view import edit_video_entry, saved_wait_over  # noqa: PLC0415
+    from .clip_made_editor_view import saved_wait_over  # noqa: PLC0415
     from .offer_mark_ui import offer_mark_control  # noqa: PLC0415
     from .queue_notice import queue_notice  # noqa: PLC0415
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
@@ -4300,7 +4303,6 @@ def _single_piece_detail() -> rx.Component:
                         callout(CreativeState.draft.failure_detail, "warn"),
                     ),
                     _review_panel(),
-                    edit_video_entry(),
                     # EF-18 (m-25026598): the video's frames with its texts and
                     # effects, right before the decision; informative, never blocking
                     _contact_sheet(),

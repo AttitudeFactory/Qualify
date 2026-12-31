@@ -66,7 +66,9 @@ _APP_PATH: Final = re.compile(r"/(?![/\\])[^\s\\]{0,500}")
 _HISTORY_BACK: Final = "window.history.back()"
 
 EDIT_VIDEO: Final = "Editar video"
-EDIT_NOTE: Final = "Cambia el orden, los recortes, los textos y los efectos. Gratis."
+EDIT_NOTE: Final = (
+    "Cambia el orden, los recortes, los efectos y las palabras que salen en el video. Gratis."
+)
 HINT: Final = "Toca un bloque para cambiarlo."
 HINT_AI: Final = (
     "Toca un bloque para cambiarlo. Para rehacer o sumar una parte con IA, vuelve a la publicación."
@@ -100,6 +102,11 @@ def editor_reachable() -> bool:
 
 def editor_href(piece_id: str) -> str:
     return f"/drafts/{piece_id}?{EDIT_PARAM}={EDIT_VALUE}"
+
+
+def entry_offered() -> bool:
+    """Whether the detail of a made Clip can offer «Editar video» here."""
+    return BUTTON_ON and editor_reachable()
 
 
 def _number(value: object) -> float | None:
@@ -171,11 +178,17 @@ class ClipMadeEditorState(rx.State):
     #: this kind of video is never edited ("" = the button leads here).
     entry_piece: str = ""
     entry_note: str = ""
+    #: Whether it can be offered at all, and the piece whose read ended: until then the
+    #: button's place is kept empty.
+    entry_on: bool = entry_offered()
+    entry_read: str = ""
 
     # -- what the timeline and the preview draw (`_draw`) --
     media_rows: list[dict[str, str]] = []
     frames: dict[str, list[dict[str, str]]] = {}
     text_rows: list[dict[str, str]] = []
+    #: The texts that say something: one left empty takes nobody's place.
+    texts_written: int = 0
     effect_lanes: list[list[dict[str, str]]] = []
     effect_names: list[dict[str, str]] = []
     joins: list[dict[str, str]] = []
@@ -218,6 +231,9 @@ class ClipMadeEditorState(rx.State):
     _undo: Any = None
     #: The words of the text in the panel before he typed (None = he is not typing).
     _typed_from: str | None = None
+    #: The last words of the text in the panel, as `(text, words)`: deleting letters does not
+    #: change them, so that «Deshacer» never gives back an empty text.
+    _written: tuple[str, str] = ("", "")
     #: A text just put says when it shows, in its panel.
     _fresh_text: str = ""
     #: Where the preview rests: a new text goes there.
@@ -256,9 +272,10 @@ class ClipMadeEditorState(rx.State):
         self.text_row, self.text_colors, self.text_warning = {}, [], ""
         self.effects_open, self.effect_parts = False, []
         self.effect_filter = self.effect_error = self._fresh_text = ""
-        self._typed_from, self._playhead = None, 0.0
+        self._typed_from, self._playhead, self._written = None, 0.0, ("", "")
         self._forget_undo()
         self.media_rows, self.text_rows, self.joins, self.ticks = [], [], [], []
+        self.texts_written = 0
         self.effect_lanes, self.effect_names, self.frames = [], [], {}
         self.seq_json, self.seq_texts, self.seq_effects = "", [], []
         self._clip = None
@@ -305,6 +322,7 @@ class ClipMadeEditorState(rx.State):
         self.text_rows, self.effect_lanes, self.effect_names = rows_vm.overlay_rows(
             layers, total, clashing={i for a, b, _place in rows_vm.clashes(clip) for i in (a, b)}
         )
+        self.texts_written = sum(not text.blank for text in clip.texts)
         self._draw_joins(items)
         joined = any(clip_joins_vm.tail_of(item) for item in items)
         self.total = timeline_vm.exact(total) if joined else timeline_vm.num(total)
@@ -444,15 +462,18 @@ class ClipMadeEditorState(rx.State):
     # -- opening, leaving and the address --------------------------------------------------
 
     @rx.event
-    def open_editor(self, piece_id: str) -> rx.event.EventSpec | None:
-        """The detail's «Editar video»: its own address, so «atrás» comes back here."""
+    async def open_editor(self, piece_id: str) -> rx.event.EventSpec | None:
+        """The detail's «Editar video»: its own address, so «atrás» comes back here. Not over
+        an open text edit: the page is read again and what he typed would be lost."""
         if not editor_reachable() or tenant_uuid(piece_id) is None:
+            return None
+        if (await self.get_state(CreativeState)).edit_mode:
             return None
         self._opened_in_app = True
         return rx.redirect(editor_href(piece_id))
 
     @rx.event
-    def sync_url(self) -> list[rx.event.EventSpec]:
+    async def sync_url(self) -> list[rx.event.EventSpec]:
         """The detail's on_load, also run by the browser's back and forward: the address
         leads. Without `?editar=video` an open editor closes or, with changes, asks first and
         puts the address back."""
@@ -463,7 +484,11 @@ class ClipMadeEditorState(rx.State):
                 self._drop_lost_save()
             if wanted:
                 if self.changed or self.saving:
-                    # a reload keeps his changes; the page that shows the files is new
+                    # a reload keeps his changes, not «Deshacer», which is of a moment ago;
+                    # the page that shows the files is new
+                    if self.can_undo:
+                        self._forget_undo()
+                        self.notice = ""
                     return [ClipMadeEditorState.renew_paths]
                 self._reset(piece)
                 self.loading = True
@@ -477,6 +502,10 @@ class ClipMadeEditorState(rx.State):
             self._reset()
         if not piece or not wanted:
             return []
+        creative = await self.get_state(CreativeState)
+        if creative.edit_mode and creative.draft and creative.draft.draft_id == piece:
+            creative._edit_kept = True  # back to his text, still being written
+            return [rx.redirect(f"/drafts/{piece}", replace=True)]
         if not editor_reachable():
             return [rx.redirect(f"/drafts/{piece}", replace=True)]
         self._reset(piece)
@@ -759,7 +788,7 @@ class ClipMadeEditorState(rx.State):
         if not self._take(edit, line):
             return None
         if not empty:
-            self._undo = (clip, missing, gone, self.notice)
+            self._undo = (self._with_its_words(clip, gone), missing, gone, self.notice)
             self.can_undo = True
         said = self.notice
         self._choose("")
@@ -782,6 +811,24 @@ class ClipMadeEditorState(rx.State):
         self._draw()
         self.notice = rows_vm.returned_line(clip, self._items(), back)
         return self._go_on_at(back)
+
+    def _with_its_words(self, clip: vm.MadeClip, text_id: str) -> vm.MadeClip:
+        """`clip` with the words this text had, when he deleted them before taking it out."""
+        item = next((t for t in clip.texts if t.id == text_id and t.blank), None)
+        if item is None:
+            return clip
+        written, words = self._written
+        words = words if written == text_id and words.strip() else item.value.text
+        return self._with_words(clip, item, words)[0].clip
+
+    @staticmethod
+    def _with_words(clip: vm.MadeClip, item: vm.MadeText, words: str) -> tuple[vm.Edit, bool]:
+        """The text saying `words`, and whether its letters had to go down a size."""
+        was = rows_vm.text_use(item)
+        uses = clip_texts_vm.set_text([was], item.id, words)
+        value = rows_vm.text_value(item.value, was, uses[0], vm.total_seconds(clip))
+        smaller = clip_texts_vm.size_went_down([was], uses, item.id)
+        return vm.type_text(clip, item.id, str(uses[0]["text"]), value), smaller
 
     def _go_on_at(self, block_id: str) -> list[rx.event.EventSpec]:
         """The focus to a block, with the line and the tracks on it: a shorter video would
@@ -1028,7 +1075,8 @@ class ClipMadeEditorState(rx.State):
         if what != clip_editor_vm.FLOW_TEXT:
             return []
         self._choose("")
-        clip = self._made() or clip
+        # a text left with nothing written takes nobody's place
+        clip = vm.drop_blank(self._made() or clip)
         uses, uid, why = clip_texts_vm.text_from_playhead(
             [rows_vm.text_use(t) for t in clip.texts], items, playhead=self._playhead
         )
@@ -1058,7 +1106,7 @@ class ClipMadeEditorState(rx.State):
 
     @rx.var
     def texts_full(self) -> bool:
-        return len(self.text_rows) >= clip_texts_vm.TEXTS_MAX
+        return self.texts_written >= clip_texts_vm.TEXTS_MAX
 
     @rx.var
     def effects_full(self) -> bool:
@@ -1082,11 +1130,12 @@ class ClipMadeEditorState(rx.State):
             return
         if self._typed_from is None:
             self._typed_from = item.words
-        was = rows_vm.text_use(item)
-        uses = clip_texts_vm.set_text([was], text_id, words)
-        value = rows_vm.text_value(item.value, was, uses[0], vm.total_seconds(clip))
-        smaller = clip_texts_vm.size_went_down([was], uses, text_id)
-        edit = vm.type_text(clip, text_id, str(uses[0]["text"]), value)
+            if not item.blank:
+                self._written = (text_id, item.words)
+        last = self._written[1] if self._written[0] == text_id else ""
+        if words.strip() and words.strip() not in last:  # more than letters taken away
+            self._written = (text_id, words)
+        edit, smaller = self._with_words(clip, item, words)
         self._take(edit, clip_texts_vm.SIZE_DOWN_LINE if smaller else "")
 
     @rx.event
@@ -1598,21 +1647,25 @@ class ClipMadeEditorState(rx.State):
     async def load_entry(self, piece_id: str) -> None:
         """Whether this piece offers «Editar video»: nothing is read with it off."""
         async with self:
-            self.entry_piece = self.entry_note = ""
+            if self.entry_read != piece_id:  # read again, it stays in its place meanwhile
+                self.entry_piece = self.entry_note = self.entry_read = ""
             self._entry_mark = mark = fresh_mark()
             tenant_id = await self._tenant()
-        clip_id = tenant_uuid(piece_id)
-        if not BUTTON_ON or not editor_reachable() or tenant_id is None or clip_id is None:
-            return
+            clip_id = tenant_uuid(piece_id)
+            self.entry_on = entry_offered()
+            if not self.entry_on or tenant_id is None or clip_id is None:
+                self.entry_piece, self.entry_read = "", piece_id
+                return
+        read = None
         try:
             read = await asyncio.to_thread(read_made_clip, tenant_id, clip_id)
         except Exception as exc:  # noqa: BLE001 — an extra of the detail: hidden, never fatal
             logger.warning("made clip's editor not offered (%s)", type(exc).__name__)
-            return
-        if read is None or (read.reason and read.reason not in rows_vm.NEVER_EDITABLE):
-            return
         async with self:
             if self._entry_mark != mark:
                 return  # another piece is on screen by now
+            self.entry_read, self.entry_piece = piece_id, ""
+            if read is None or (read.reason and read.reason not in rows_vm.NEVER_EDITABLE):
+                return
             self.entry_piece = piece_id
             self.entry_note = rows_vm.closed_text(read.reason) if read.reason else ""

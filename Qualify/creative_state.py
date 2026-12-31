@@ -2798,6 +2798,9 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
     # The copy fields are read-only until the operator presses "Editar"; "Cancelar" puts
     # the saved copy back. Approving is not offered over unsaved edits.
     edit_mode: bool = False
+    #: m-25389196: «Editar video»'s address was opened over an open text edit: coming back to
+    #: the piece's own keeps what he typed instead of reading it again.
+    _edit_kept: bool = False
     # Hashtags the brand's catalog associates with the caption's words (read when the
     # editor opens and when the caption loses focus), and the free-form tag being typed.
     edit_catalog_tags: list[str] = []
@@ -19017,6 +19020,29 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         editor = await self.get_state(ClipMadeEditorState)
         return getattr(editor, "saved_piece", "") == clip_id
 
+    def _watches_its_detail(self, clip_id: str) -> bool:
+        """The piece's own page is what he sees, in its version of now: not the editor over
+        it, nor an older version."""
+        if self._landing_screen(clip_id) != "detail" or self.draft is None:
+            return False
+        return not self._asks_for_editor() and not self.draft.viewing_previous_version
+
+    def _asks_for_editor(self) -> bool:
+        from .clip_made_editor_state import EDIT_PARAM, EDIT_VALUE  # noqa: PLC0415
+
+        return dict(self.router.url.query_parameters).get(EDIT_PARAM) == EDIT_VALUE
+
+    def _keeps_text_edit(self) -> bool:
+        """This address change goes to «Editar video» over an open text edit, or comes back
+        from there (`ClipMadeEditorState.sync_url` turns it round): nothing is read, or what
+        he typed would be lost."""
+        kept, self._edit_kept = self._edit_kept, False
+        if not self.edit_mode or self.draft is None:
+            return False
+        if self.draft.draft_id != str(self._route_draft_id()):
+            return False
+        return kept or self._asks_for_editor()
+
     def _live_poll(self, clip_id: str) -> bool:
         polls = (
             (self._polling_draft_id, self._draft_poll_process),
@@ -21611,6 +21637,8 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         async with self:
             if expected and self.detail_for not in ("", expected.replace("-", "").lower()):
                 return  # the page reads another piece by now
+            if not expected and self._keeps_text_edit():
+                return
             self.detail_loading = True
             self.detail_error = self.detail_way_out = ""
             self.action_error = ""
@@ -21846,7 +21874,9 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                     async with self:  # after the reads: he may have left the page
                         detail_above = self._shows_why_on_screen(polling_id)
                         screen = self._landing_screen(polling_id)
-                    quiet = polling_id if edited and screen == "detail" else ""
+                        seen_here = edited and self._watches_its_detail(polling_id)
+                    # a failure says why: never only to a screen reader
+                    quiet = polling_id if seen_here and outcome == "ready" else ""
                     if vm is not None and await self._is_avatar_clip(polling_id, vm):
                         # away from its page, a first video names where it is
                         if screen == "list" and not _first_version(vm):

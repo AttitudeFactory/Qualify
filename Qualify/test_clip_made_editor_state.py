@@ -68,6 +68,8 @@ class _World:
         self.on_save: Any = None
         self.spent = ""
         self.session = (str(_TENANT), "login-1")
+        #: `CreativeState`: «Editar texto» open over this piece.
+        self.creative = SimpleNamespace(edit_mode=False, draft=None, _edit_kept=False)
 
     def read_clip(self, tenant_id: UUID, clip_id: UUID) -> MadeClipRead | None:
         self.reads.append((tenant_id, clip_id))
@@ -93,6 +95,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     monkeypatch.delenv("QUALIFY_DEPLOY_ENV", raising=False)
 
     async def get_state(self: Any, cls: type) -> Any:
+        if cls.__name__ == "CreativeState":
+            return box.creative
         tenant, login = box.session
         return SimpleNamespace(session_tenant_id=tenant, _session_user_id=login, draft=None)
 
@@ -125,9 +129,19 @@ async def _all_none(work: Any) -> None:
     await work
 
 
+def _sync(state: ClipMadeEditorState) -> list[Any]:
+    """It waits for nothing here, so it also runs inside another event."""
+    running = S.sync_url.fn(state)
+    try:
+        running.send(None)
+    except StopIteration as ended:
+        return ended.value
+    raise AssertionError("sync_url waited for something")
+
+
 def _open(world: _World) -> ClipMadeEditorState:
     state = S()
-    assert len(S.sync_url.fn(state)) == 1
+    assert len(_sync(state)) == 1
     asyncio.run(_all(S.read.fn(state)))
     return state
 
@@ -163,7 +177,7 @@ def test_where_it_is_off_the_address_goes_back_to_the_piece(
         monkeypatch.setattr(editor, "BUTTON_ON", False)
         monkeypatch.setenv("QUALIFY_DEPLOY_ENV", "production")
     state = S()
-    (event,) = S.sync_url.fn(state)
+    (event,) = _sync(state)
 
     assert f"/drafts/{_CLIP}" in str(event) and "editar" not in str(event)
     assert state.piece_id == "" and world.reads == []
@@ -193,7 +207,7 @@ def test_a_late_read_of_another_piece_is_dropped(
     world: _World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = S()
-    S.sync_url.fn(state)
+    _sync(state)
 
     def moves(*_a: Any) -> MadeClipRead:
         state._reset(_OTHER)
@@ -286,7 +300,7 @@ def test_a_chosen_block_brings_its_panel_into_view(world: _World) -> None:
 
 def test_a_page_drawn_after_the_read_takes_the_focus(world: _World) -> None:
     state = S()
-    S.sync_url.fn(state)
+    _sync(state)
     assert S.page_shown.fn(state) is None  # still reading: the read focuses it
     asyncio.run(_all(S.read.fn(state)))
     assert editor.TITLE_ID in str(S.page_shown.fn(state))
@@ -665,7 +679,7 @@ def test_with_the_days_changes_spent_saving_stays_off(world: _World) -> None:
 def _goes_to(world: _World, state: ClipMadeEditorState, piece: str) -> None:
     """The owner opens another piece's editor while the save is on its way."""
     world.path = f"/drafts/{piece}"
-    S.sync_url.fn(state)
+    _sync(state)
 
 
 def test_a_save_refused_with_another_piece_open_keeps_his_changes(world: _World) -> None:
@@ -737,7 +751,7 @@ def test_the_browsers_back_waits_for_a_save_on_its_way(world: _World) -> None:
     state = _changed(world)
     state.saving, state._in_flight = True, {_CLIP: time.time()}
     world.query = {}
-    (event,) = S.sync_url.fn(state)
+    (event,) = _sync(state)
     assert "editar=video" in str(event) and state.saving and not state.leave_open
 
 
@@ -751,7 +765,7 @@ def test_a_save_lost_in_a_restart_does_not_lock_him_in(world: _World) -> None:
     state = _open(world)
     state.saving = True  # and one with nothing in flight at all
     world.query = {}
-    assert S.sync_url.fn(state) == [] and state.piece_id == ""
+    assert _sync(state) == [] and state.piece_id == ""
 
 
 def test_the_heartbeat_leaves_a_live_save_alone(world: _World) -> None:
@@ -893,10 +907,10 @@ def test_leaving_with_changes_asks_first(world: _World) -> None:
 def test_the_browsers_back_with_changes_asks_and_keeps_the_address(world: _World) -> None:
     state = _changed(world)
     world.query = {}
-    (event,) = S.sync_url.fn(state)
+    (event,) = _sync(state)
     assert state.leave_open and "editar=video" in str(event)
     world.query = {"editar": "video"}
-    (event,) = S.sync_url.fn(state)
+    (event,) = _sync(state)
     assert state.changed and "renew_paths" in repr(event)  # and a reload keeps his changes
     asyncio.run(_all_none(S.renew_paths.fn(state)))
     assert set(world.renewed) == {b.segment.key for b in state._made().blocks} and state.changed
@@ -905,7 +919,7 @@ def test_the_browsers_back_with_changes_asks_and_keeps_the_address(world: _World
 def test_a_reload_without_changes_reads_the_clip_again(world: _World) -> None:
     state = _open(world)
     world.read = MadeClipRead("", 8, world.clip)
-    assert len(S.sync_url.fn(state)) == 1 and state.loading
+    assert len(_sync(state)) == 1 and state.loading
     asyncio.run(_all(S.read.fn(state)))
     assert state._revision == 8 and len(world.reads) == 2
 
@@ -913,18 +927,18 @@ def test_a_reload_without_changes_reads_the_clip_again(world: _World) -> None:
 def test_back_without_changes_closes_and_another_piece_never_inherits(world: _World) -> None:
     state = _open(world)
     world.query = {}
-    assert S.sync_url.fn(state) == [] and state.piece_id == ""
+    assert _sync(state) == [] and state.piece_id == ""
 
     state = _changed(world) if world.query.update({"editar": "video"}) is None else state
     world.path = f"/drafts/{_OTHER}"
-    S.sync_url.fn(state)
+    _sync(state)
     assert state.piece_id == _OTHER and not state.changed and state._clip is None
 
 
 def test_opened_from_the_detail_it_leaves_with_the_browsers_back(world: _World) -> None:
     state = S()
-    assert "editar=video" in str(S.open_editor.fn(state, _CLIP))
-    S.sync_url.fn(state)
+    assert "editar=video" in str(asyncio.run(S.open_editor.fn(state, _CLIP)))
+    _sync(state)
     asyncio.run(_all(S.read.fn(state)))
     assert "history.back" in " ".join(str(e) for e in S.request_close.fn(state))
 
@@ -1156,3 +1170,110 @@ def test_a_texts_panel_says_where_its_times_are_changed_here(world: _World) -> N
     assert line.startswith("Se ve de ")
     assert line.endswith(". Para cambiarlo, arrastra las puntas de su bloque.")
     assert clip_texts_vm.time_line(0, 1).endswith("de su bloque, abajo.")  # «Crear» as it was
+
+
+def test_the_words_deleted_before_taking_a_text_out_come_back(world: _World) -> None:
+    state = _open(world)
+    words = state._made().texts[0].words
+    S.select.fn(state, "text-1")
+    for left in range(len(words) - 1, -1, -1):  # letter by letter
+        S.type_text.fn(state, "text-1", words[:left])
+    S.typed.fn(state, "text-1", "")
+    S.bar_action.fn(state, clip_editor_vm.REMOVE)
+    S.undo.fn(state)
+
+    (back, *_) = state._made().texts
+    assert (back.id, back.words, back.blank) == ("text-1", words, False)
+    assert words in str(state.text_rows[0]) and words in state.notice
+    assert not state.changed  # as it was saved
+
+
+def test_a_text_just_written_and_deleted_does_not_come_back_as_another(world: _World) -> None:
+    state = _open(world)
+    S.select.fn(state, "text-2")
+    S.type_text.fn(state, "text-2", "Ven mañana")
+    S.typed.fn(state, "text-2", "")
+    S.type_text.fn(state, "text-2", "Ven")  # what he leaves is what counts
+    S.typed.fn(state, "text-2", "")
+    S.type_text.fn(state, "text-2", "")
+    S.bar_action.fn(state, clip_editor_vm.REMOVE)
+    S.undo.fn(state)
+    assert next(t for t in state._made().texts if t.id == "text-2").words == "Ven"
+
+
+def test_a_text_left_empty_takes_no_place(world: _World) -> None:
+    state = _open(world)
+    clip = vm.remove_text(state._made(), "text-2").clip
+    look = clip.texts[0].value
+    for _ in range(2):
+        clip = vm.add_text(clip, look, blank=True).clip
+    state._clip = clip
+    state._draw()
+    assert not state.texts_full
+    S.add.fn(state, clip_editor_vm.FLOW_TEXT)
+    assert [t.blank for t in state._made().texts] == [False, False, True]
+
+
+def test_a_reload_forgets_the_undo_and_keeps_the_changes(world: _World) -> None:
+    state = _open(world)
+    S.select.fn(state, "block-1")
+    S.bar_action.fn(state, clip_editor_vm.REMOVE)
+    assert state.can_undo
+    _sync(state)
+    assert not state.can_undo and state._undo is None and state.notice == ""
+    assert state.changed and "block-1" not in _order(state)
+
+
+def test_an_open_text_edit_is_not_lost_by_editing_the_video(world: _World) -> None:
+    world.creative.edit_mode = True
+    world.creative.draft = SimpleNamespace(draft_id=_CLIP)
+    state = S()
+    assert asyncio.run(S.open_editor.fn(state, _CLIP)) is None
+
+    (event,) = _sync(state)
+    assert f"/drafts/{_CLIP}" in str(event) and "editar" not in str(event)
+    assert world.creative._edit_kept and world.reads == [] and state.piece_id == ""
+
+    world.creative.draft = SimpleNamespace(draft_id=_OTHER)  # another piece's: not in the way
+    assert len(_sync(state)) == 1 and state.piece_id == _CLIP
+
+
+def test_the_button_waits_for_the_open_text_edit() -> None:
+    from .clip_made_edit_state import TEXT_EDIT_OPEN
+
+    entry = _said(view.edit_video_entry(True))
+    assert TEXT_EDIT_OPEN in entry and "edit_mode" in entry
+
+
+def test_the_buttons_place_is_kept_only_while_it_is_read(world: _World) -> None:
+    state = S()
+    world.read = MadeClipRead("not_made", 3)  # not offered: the place goes
+    asyncio.run(S.load_entry.fn(state, _CLIP))
+    assert state.entry_on and (state.entry_read, state.entry_piece) == (_CLIP, "")
+
+
+def test_trimming_apart_is_offered_only_without_editar_video() -> None:
+    """`~edited_here()`, not `edited_here()`: read from the condition of its button."""
+    from . import clip_made_edit_view as made_view
+
+    shown = str(made_view.trim_offered())
+    assert f"!({view.edited_here()!s})" in shown.replace(" ", "") or (
+        str(~view.edited_here()) in shown
+    )
+    assert str(made_view.trim_offered()) in str(made_view.made_trim_section())
+
+
+def test_the_button_stays_while_its_piece_is_read_again(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = S()
+    asyncio.run(S.load_entry.fn(state, _CLIP))
+    shown: list[str] = []
+
+    def again(_tenant: UUID, _clip: UUID) -> MadeClipRead:
+        shown.append(state.entry_piece)
+        return MadeClipRead("not_made", 4)
+
+    monkeypatch.setattr(editor, "read_made_clip", again)
+    asyncio.run(S.load_entry.fn(state, _CLIP))
+    assert shown == [_CLIP] and state.entry_piece == ""  # no longer offered

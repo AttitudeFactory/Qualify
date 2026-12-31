@@ -101,10 +101,47 @@ async def test_leaving_the_page_while_the_piece_lands_keeps_naming_the_place(
     assert "El detalle está en Por aprobar" in said
 
 
+_OLDER = f"/drafts/{PARENT}"
+
+
+@pytest.mark.parametrize(
+    ("path", "query", "older", "failed", "quiet"),
+    [
+        (_OLDER, {}, False, False, True),
+        (_OLDER, {}, False, True, False),  # why it failed is never only for a screen reader
+        (_OLDER, {"editar": "video"}, False, False, False),  # the editor covers the page
+        (_OLDER, {}, True, False, False),  # he looks at an older version
+        ("/drafts", {}, False, False, False),
+        (f"/drafts/{UUID(int=999)}", {}, False, False, False),
+    ],
+)
+async def test_a_save_of_editar_video_ends_quietly_only_on_the_page_that_shows_it(
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    query: dict[str, str],
+    older: bool,
+    failed: bool,
+    quiet: bool,
+) -> None:
+    async def saved_there(_self: CreativeState, _clip: str) -> bool:
+        return True
+
+    url = SimpleNamespace(path=path, query_parameters=query)
+    monkeypatch.setattr(CreativeState, "router", SimpleNamespace(url=url), raising=False)
+    monkeypatch.setattr(CreativeState, "_saved_in_editor", saved_there)
+    note = f"{KEPT_PREVIOUS_PREFIX} algo falló. Se mantiene la versión anterior."
+    said = await _land_toasts(
+        monkeypatch, failure_detail=note if failed else "", kind="clip", older=older
+    )
+    assert ("say_landed" in said, "toast" in said) == (quiet, not quiet)
+
+
 async def _land_toasts(
     monkeypatch: pytest.MonkeyPatch,
     *,
     failure_detail: str,
+    kind: str = "",
+    older: bool = False,
     while_reading: Callable[..., None] | None = None,
 ) -> str:
     """The text of the toast the poll raises when the piece lands (not the browser's)."""
@@ -117,12 +154,12 @@ async def _land_toasts(
 
     state = _creative(monkeypatch, PARENT)
     state._polling_draft_id = str(PARENT)
+    made = replace(_parent("generated"), failure_detail=failure_detail)
+    if kind:
+        made = replace(made, kind=kind)
+        state.draft = replace(made, viewing_previous_version=older)
     monkeypatch.setattr(creative_state_module, "_POLL_DELAYS", (0.0,))
-    monkeypatch.setattr(
-        creative_state_module,
-        "draft_detail",
-        lambda tenant, draft: replace(_parent("generated"), failure_detail=failure_detail),
-    )
+    monkeypatch.setattr(creative_state_module, "draft_detail", lambda tenant, draft: made)
     monkeypatch.setattr(creative_state_module, "_generation_done_events", done)
     if while_reading is not None:
         monkeypatch.setattr(creative_state_module, "approval_videos", while_reading)

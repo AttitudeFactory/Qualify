@@ -3,6 +3,7 @@
 import asyncio
 import re
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -329,3 +330,21 @@ def test_every_chained_read_names_its_piece() -> None:
         source = (Path(__file__).parent / name).read_text(encoding="utf-8")
         chained = re.findall(r"yield CreativeState\.load_draft\b(\(piece\))?", source)
         assert chained and all(chained), name
+
+
+@pytest.mark.parametrize(
+    ("query", "kept", "draws"),
+    [({"editar": "video"}, False, False), ({}, True, False), ({}, False, True)],
+)
+async def test_an_open_text_edit_survives_editar_videos_address_and_the_way_back(
+    monkeypatch: pytest.MonkeyPatch, query: dict[str, str], kept: bool, draws: bool
+) -> None:
+    """m-25389196: opened over an open text edit the page is not read again, nor when
+    `sync_url` brings him back; reading the piece again for any other reason closes it."""
+    reads: list[UUID] = []
+    state = _open(monkeypatch, PARENT, lambda _tenant, draft: reads.append(draft))
+    url = SimpleNamespace(path=f"/drafts/{PARENT}", query_parameters=query)
+    monkeypatch.setattr(CreativeState, "router", SimpleNamespace(url=url), raising=False)
+    state.edit_mode, state._edit_kept = True, kept
+    await _drain(CreativeState.load_draft.fn(state))
+    assert (bool(reads), state.edit_mode, state._edit_kept) == (draws, not draws, False)

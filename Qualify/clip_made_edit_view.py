@@ -649,11 +649,16 @@ def made_copy_notice() -> rx.Component:
     )
 
 
+def trim_offered() -> rx.Var:
+    """«Recortar partes», where «Editar video» does not take its place."""
+    from .clip_made_editor_view import edited_here  # noqa: PLC0415
+
+    return _shown() & ~edited_here() & (S.panel_part == "") & (S.redoing_part == "")
+
+
 def made_trim_section() -> rx.Component:
     """Mounted on the piece's detail; read again, and closed, for each piece. «Editar video»
     trims too: where it can be used, «Recortar partes» is not offered."""
-    from .clip_made_editor_view import edited_here  # noqa: PLC0415
-
     draft_id = CreativeState.draft.draft_id
     return rx.box(
         rx.cond(
@@ -662,7 +667,7 @@ def made_trim_section() -> rx.Component:
             rx.vstack(
                 rx.cond(_current() & (S.redo_rows.length() > 0), _redo_list()),
                 rx.cond(
-                    _shown() & ~edited_here() & (S.panel_part == "") & (S.redoing_part == ""),
+                    trim_offered(),
                     rx.button(
                         rx.icon("scissors", size=15),
                         EDIT_LABEL,
