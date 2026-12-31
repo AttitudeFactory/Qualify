@@ -709,14 +709,13 @@ def test_the_browsers_back_with_changes_asks_first(screen: _Screen, business: _B
     page = screen.page
     page.goto(f"{screen.base}/drafts/{clip}")
     expect(page.get_by_text("Prueba nuestra arepa hoy.").first).to_be_visible(timeout=60_000)
-    # with the button off, the detail does not lead to the editor
-    expect(page.get_by_role("button", name="Editar video")).to_have_count(0)
-    screen.look("09-detalle-sin-boton")
-    # as the button will: the editor's address pushed over the detail's, in the same page
-    page.evaluate(
-        "to => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')); }",
-        f"/drafts/{clip}?editar=video",
-    )
+    button = page.get_by_role("button", name="Editar video", exact=True)
+    expect(button).to_be_visible(timeout=20_000)
+    screen.says("Cambia el orden, los recortes, los textos y los efectos. Gratis.")
+    button.scroll_into_view_if_needed()
+    screen.look("b-15-detalle-con-boton")
+    assert button.evaluate("el => el.getBoundingClientRect().height") >= 43.5
+    button.click()
     expect(screen.blocks).to_have_count(3, timeout=60_000)
     screen.take_out("block-2", 2)
     page.go_back()

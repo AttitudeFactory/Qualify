@@ -159,7 +159,8 @@ def test_where_it_is_off_the_address_goes_back_to_the_piece(
 ) -> None:
     if off == "editor":
         monkeypatch.setattr(clip_editor_vm, "CLIP_EDITOR_ON", False)
-    else:
+    else:  # with the button off for everybody
+        monkeypatch.setattr(editor, "BUTTON_ON", False)
         monkeypatch.setenv("QUALIFY_DEPLOY_ENV", "production")
     state = S()
     (event,) = S.sync_url.fn(state)
@@ -966,8 +967,20 @@ def test_a_measured_video_can_be_made_longer_than_its_cut(world: _World) -> None
 # -- the button and the screen -------------------------------------------------------------
 
 
-def test_the_button_is_off_and_reads_nothing(world: _World) -> None:
-    assert editor.BUTTON_ON is False
+def test_the_button_needs_the_editors_own_switch(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert editor.BUTTON_ON is True
+    monkeypatch.setattr(clip_editor_vm, "CLIP_EDITOR_ON", False)
+    state = S()
+    asyncio.run(S.load_entry.fn(state, _CLIP))
+    assert world.reads == [] and state.entry_piece == ""
+
+
+def test_with_the_button_off_nothing_is_offered_nor_read(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(editor, "BUTTON_ON", False)
     assert editor.EDIT_VIDEO not in str(view.edit_video_entry())
     state = S()
     asyncio.run(S.load_entry.fn(state, _CLIP))

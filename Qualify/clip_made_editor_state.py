@@ -55,10 +55,9 @@ from .upload_preview_state import read_strips, strip_video_keys
 
 logger = logging.getLogger(__name__)
 
-#: Off for everybody until texts and effects can be changed too: then this is turned on and
-#: «Recortar partes» leaves the pieces it covers. Off, nothing is read on the detail and the
-#: address opens the editor only outside production.
-BUTTON_ON: Final = False
+#: On where `QUALIFY_CLIP_EDITOR` is: «Recortar partes» leaves the pieces it covers. Off,
+#: nothing is read on the detail and the address opens the editor only outside production.
+BUTTON_ON: Final = True
 
 EDIT_PARAM: Final = "editar"
 EDIT_VALUE: Final = "video"
