@@ -395,7 +395,7 @@ class MenuMapAsking(rx.State, mixin=True):
         elif await self._map_store() != store or self._ask_seen() != seen:
             self._answer(vm.said(vm.STALE))
         else:
-            return self._apply_ask(edit)
+            return self._tell_ask(self._apply_ask(edit))
         return _focus_if_lost(ASK_FIELD_ID)
 
     @rx.event
