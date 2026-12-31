@@ -229,8 +229,122 @@ def test_every_visible_line_is_read_and_the_data_is_not() -> None:
 
 
 def test_a_line_that_was_not_read_is_not_accepted() -> None:
-    lines = {"linea_1": ("Hecho a mano",)}
-    assert judged_problems(lines, {}, DATA)
+    assert judged_problems(_page("<p>Hecho a mano</p>"), {}, DATA)
+
+
+HEADLINES = {
+    "horario": "Lun a dom 4 p. m. a 11 p. m.",
+    "direccion": "Korner Club, Paramillo, San Cristóbal",
+    "lo_que_escribio_el_dueno": [
+        "Hoy abrimos, te esperamos esta noche.",
+        "Dónde estamos: nuestra dirección, para que lleguen fácil.",
+    ],
+}
+#: how Haiku labelled each line of the real designs, taken alone
+KINDS = {"HOY": "condicion", "ESTA": "condicion", "NOCHE": "condicion"}
+
+
+def _judged(*blocks: str, unread: str = "", data: dict = HEADLINES) -> list[str]:
+    body = "".join(f"<p>{block}</p>" for block in blocks)
+    page = build_page(body, {**FACTS, "direccion": HEADLINES["direccion"]}, ())
+    read = {
+        slot: [{"frase": text, "tipo": KINDS.get(text, "servicio")}]
+        for slot, text in slots(lines_of(page)).items()
+        if text != unread
+    }
+    return judged_problems(page, read, data)
+
+
+@pytest.mark.parametrize(
+    "blocks",
+    [
+        ("HOY", "ABRIMOS"),
+        ("ESTA", "NOCHE"),
+        ("DÓNDE", "ESTAMOS"),
+        ("ESTAMOS", "AQUÍ", "{{direccion}}"),
+        ("AQUÍ", "ESTAMOS", "{{direccion}}"),
+        ("TE", "ESPERAMOS", "ESTA NOCHE"),
+    ],
+)
+def test_a_headline_split_over_lines_is_read_as_one(blocks: tuple[str, ...]) -> None:
+    assert _judged(*blocks) == []
+
+
+@pytest.mark.parametrize(
+    "blocks",
+    [
+        ("HOY", "GRATIS"),
+        ("ABRIMOS", "24 HORAS"),
+        ("ENVÍO", "GRATIS"),
+        ("HOY", "CERRADO"),
+        ("HOY NO", "ABRIMOS"),
+        ("ABRIMOS", "MAÑANA"),
+        ("SOLO", "HOY"),
+        ("LOS MEJORES", "ABRIMOS"),
+        ("HOY", "SHAWARMAS"),
+        ("SOMOS EL ÚNICO", "ABRIMOS"),
+        ("EL MÁS", "ABRIMOS"),
+        ("NUNCA", "ABRIMOS"),
+        ("SOLO", "HOY", "ABRIMOS"),
+        ("HOY", "{{horario}}", "ABRIMOS"),
+    ],
+)
+def test_joining_lines_does_not_back_a_false_claim(blocks: tuple[str, ...]) -> None:
+    assert _judged(*blocks)
+
+
+NAMED = ("{{producto}}", "Con picante", "Sin tomate", "{{precio}}")
+
+
+@pytest.mark.parametrize(
+    ("typed", "blocks"),
+    [
+        ("Hoy abrimos, te esperamos esta noche.", ("HASTA HOY", "ABRIMOS")),
+        ("Hoy abrimos, mañana no.", ("HOY NO", "ABRIMOS")),
+        ("Hoy abrimos, mañana no.", ("MAÑANA ABRIMOS", "HOY NO")),
+        ("Hoy no abrimos, mañana sí.", ("MAÑANA NO", "HOY SÍ ABRIMOS")),
+        ("Con queso, sin cebolla.", ("SIN QUESO", "CON CEBOLLA")),
+        ("Carne de res, no de cerdo.", ("CARNE DE CERDO", "NO DE RES")),
+        (
+            "Tenemos parqueadero para motos, no para carros.",
+            ("PARQUEADERO PARA CARROS", "NO PARA MOTOS"),
+        ),
+        (
+            "Cerramos la sede de Paramillo y abrimos en Barrio Obrero.",
+            ("ABRIMOS EN PARAMILLO", "CERRAMOS BARRIO OBRERO"),
+        ),
+        ("Hoy abrimos hasta tarde.", ("DESDE TARDE", "ABRIMOS HOY")),
+        ("No tenemos parqueadero.", ("TENEMOS", "PARQUEADERO")),
+        ("Hoy abrimos solo hasta las 3.", ("HOY", "ABRIMOS")),
+        ("Abrimos hoy si no llueve.", ("ABRIMOS", "HOY")),
+        ("Hoy abrimos la sede de Paramillo.", ("HOY", "ABRIMOS")),
+        ("Hoy abrimos, pero solo para llevar.", ("HOY", "ABRIMOS")),
+        ("Hoy abrimos, aunque sin domicilios.", ("HOY", "ABRIMOS")),
+        ("Creemos que hoy abrimos.", ("HOY", "ABRIMOS")),
+        ("Nadie dijo que hoy abrimos.", ("HOY", "ABRIMOS")),
+        ("Abrimos en diciembre.", ("ABRIMOS", "EN")),
+        ("Hoy abrimos.", ("ESTAMOS", "AQUÍ")),
+        ("Hoy abrimos.", ("YA NO", "ESTAMOS AQUÍ", "{{direccion}}")),
+    ],
+)
+def test_joined_lines_say_only_what_the_owner_said_in_that_order(
+    typed: str, blocks: tuple[str, ...]
+) -> None:
+    assert _judged(*blocks, data={**HEADLINES, "lo_que_escribio_el_dueno": [typed]})
+
+
+def test_words_of_a_description_are_not_reordered_beside_the_name() -> None:
+    saved = "Pollo asado con tomate y salsa de ajo, sin picante."
+    assert _judged(*NAMED, data={**HEADLINES, "descripcion": saved})
+
+
+def test_here_we_are_needs_a_saved_address() -> None:
+    data = {key: value for key, value in HEADLINES.items() if key != "direccion"}
+    assert _judged("ESTAMOS", "AQUÍ", "{{direccion}}", data=data)
+
+
+def test_joining_lines_does_not_rescue_an_unread_one() -> None:
+    assert any("«HOY»" in problem for problem in _judged("HOY", "ABRIMOS", unread="HOY"))
 
 
 def test_the_phrases_of_the_example_are_not_repeated() -> None:

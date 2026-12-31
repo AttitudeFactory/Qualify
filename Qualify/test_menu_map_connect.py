@@ -17,6 +17,7 @@ from qualify_api.whatsapp.menus.edit import Refusal
 from . import menu_map_vm as vm
 from .menu_map_vm import MENU_MAP_SWITCH
 from .test_menu_map import _buttons, _draft, _form, _node
+from .test_whatsapp_menu_guided import TENANT
 from .test_whatsapp_menu_map import (  # noqa: F401 — fixtures
     _move,
     _seen,
@@ -220,7 +221,7 @@ def test_connecting_moves_no_step_and_changes_no_height(action: Any) -> None:
         return {s["id"]: (s["x"], s["y"], s["h"], s["lane"]) for s in of["steps"]}
 
     assert boxes(held) == boxes(picture)
-    assert held["lanes"] == picture["lanes"]
+    assert [(x["y"], x["h"]) for x in held["lanes"]] == [(x["y"], x["h"]) for x in picture["lanes"]]
     places = [sorted((e["x"], e["y"]) for e in of["entries"]) for of in (held, picture)]
     assert places[0] == places[1]
     assert {(e["source"], e["row"], e["target"]) for e in held["edges"]} == {
@@ -228,15 +229,14 @@ def test_connecting_moves_no_step_and_changes_no_height(action: Any) -> None:
     }
 
 
-def test_a_change_of_the_steps_is_ordered_again() -> None:
+def test_a_change_inside_a_step_is_ordered_again() -> None:
     form = _every_kind()
     before = _draft(form, edits=True).shape
     picture = vm.map_picture(before)
-    fewer = replace(form, nodes=form.nodes[:-2])
     kind = replace(form, nodes=[*form.nodes[:-1], _node(KIND_COLLECT, "fin")])
     option = replace(form, nodes=[_buttons("a", "b", "", "b"), *form.nodes[1:]])
     keyword = replace(form, keywords=[KeywordForm("hora", "b")])
-    for changed in (fewer, kind, option, keyword):
+    for changed in (kind, option, keyword):
         assert vm.held_picture(before, picture, _draft(changed, edits=True).shape) is None
 
 
@@ -283,7 +283,7 @@ def test_a_connection_is_one_change_with_its_message(
     assert edit.map_said["undo"] and edit.map_said["text"].startswith("Ahora «")
     assert (edit.map_said["step"], edit.map_said["exit"]) == (step, exit_)
     [line] = [r.message for r in caplog.records if "map_edit" in r.message]
-    assert line == "whatsapp_menu_map_edit tenant=t-1 kind=connect"
+    assert line == f"whatsapp_menu_map_edit tenant={TENANT} kind=connect"
     # A render that is not a change leaves the message; one more connection of the same exit is
     # one more change.
     edit._apply(edit._form(), edited=False)
@@ -617,6 +617,6 @@ def test_a_destination_typed_with_spaces_is_written() -> None:
 
 def test_editing_leaves_the_tip_of_shift_to_the_accessible_description() -> None:
     canvas = (Path(__file__).parent / "menu_map_canvas.jsx").read_text(encoding="utf-8")
-    hint = "Arrastra o toca el punto de una opción para cambiar a dónde lleva."
-    assert f'"{hint} Arrastra un paso para acomodar el mapa."' in canvas
+    hint = "para agregar un paso ahí o cambiar a dónde lleva."
+    assert f'{hint} Arrastra un paso para acomodar el mapa.";' in canvas
     assert "Mayús y las flechas" in canvas and "ARROWS + (edits ? EXIT_KEYS" in canvas

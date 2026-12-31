@@ -9,8 +9,10 @@ from __future__ import annotations
 import reflex as rx
 
 from .menu_map import MenuMap
+from .menu_map_vm import GO_PUBLISH
 from .ui import back_link, callout, card
 from .ui import tokens as T
+from .whatsapp_menu_ask_ui import ask_card
 from .whatsapp_menu_map_state import (
     ORIGIN_GUIDED,
     PANEL_PREVIEW,
@@ -20,6 +22,7 @@ from .whatsapp_menu_map_state import (
     TOOLBAR_ELEMENT_ID,
 )
 from .whatsapp_menu_state import WhatsAppMenuState as S
+from .whatsapp_menu_vm import KIND_FLOW, NODE_KINDS
 
 MAP_TITLE = "El mapa de tu menú"
 MAP_HELP = (
@@ -27,10 +30,14 @@ MAP_HELP = (
     " Arrástralo o usa Mayús y las flechas para acomodar el mapa: tu menú no cambia."
 )
 ONE_STEP = "Agrega otro paso para ver el recorrido."
+#: On a phone «Agregar paso» is not on the map.
+ONE_STEP_PHONE = "Tu menú tiene un solo paso. Para agregar otro, toca «Lista»."
 OPEN_AS_MAP = "Ver mi menú como mapa"
-GO_PUBLISH = "Listo, ir a publicar"
 TO_LIST = "Ir a la lista"
 BACK_TO_MAP = "Mapa"
+
+#: m-25362556: the order-form option of «Agregar paso» says when the business has no form yet.
+ORDER_FORM_MISSING_SUFFIX = " (todavía no lo tienes)"
 
 MAP_VIEW_CLASS = "q-map-view"
 STEP_VIEW_CLASS = "q-map-step"
@@ -43,6 +50,12 @@ _NEUTRAL = {"min_height": T.TAP, **T.tone_scheme("neutral")}
 UNDER_LG_NOW = rx.Var("!window.matchMedia('(min-width: 80em)').matches", _var_type=bool)
 
 _UNDER_LG = rx.breakpoints(initial="flex", lg="none")
+
+
+def kind_label(kind: str, label: str) -> rx.Var | str:
+    if kind != KIND_FLOW:
+        return label
+    return rx.cond(S.order_form_ready, label, label + ORDER_FORM_MISSING_SUFFIX)
 
 
 def _segments(label: str, value: rx.Var, on_change: object, *items: tuple[str, str]):  # noqa: ANN202
@@ -113,7 +126,7 @@ def menu_map() -> rx.Component:
             S.map_broken | no_help,  # broken: no map to look at, and the list is already below
             rx.fragment(),
             rx.text(
-                rx.cond(one_step, ONE_STEP, MAP_HELP),
+                rx.cond(one_step, rx.cond(S.map_phone, ONE_STEP_PHONE, ONE_STEP), MAP_HELP),
                 size="2",
                 color=T.TEXT_MUTED,
                 display=rx.breakpoints(initial=rx.cond(one_step, "block", "none"), lg="block"),
@@ -129,7 +142,8 @@ def menu_map() -> rx.Component:
                     ],
                     callout(S.map_line[0], "info", live=False),
                 ),
-                role="status",
+                # One voice at a time: with an answer of «¿Qué quieres cambiar?», that one tells it.
+                role=rx.cond(S.ask_busy | (S.ask_answer.state != ""), "none", "status"),
                 flex="1 1 18rem",
                 min_width="0",
             ),
@@ -170,6 +184,8 @@ def menu_map() -> rx.Component:
                 moves=S.map_moves,
                 edits=S.map_edits,
                 said=S.map_said,
+                place=S.map_place,
+                kinds=[[kind, kind_label(kind, label)] for kind, label in NODE_KINDS],
                 on_select=S.map_select,
                 on_edit=S.map_edit,
                 on_entry=S.map_entry,
@@ -178,6 +194,8 @@ def menu_map() -> rx.Component:
                 on_connect=S.map_connect,
                 on_disconnect=S.map_disconnect,
                 on_start=S.map_start,
+                on_add=S.map_add,
+                on_remove=S.map_remove,
                 on_undo=S.map_undo,
                 on_fail=S.map_failed,
                 on_ready=S.map_ready,
@@ -189,7 +207,9 @@ def menu_map() -> rx.Component:
             ),
             width="100%",
             class_name="q-map-box",
+            scroll_margin_top=T.SCROLL_MARGIN_TOP,
         ),
+        rx.cond(S.map_ai_on & S.map_phone & ~S.map_broken, ask_card(), rx.fragment()),
         rx.cond(
             S.map_broken,
             rx.fragment(),
@@ -203,7 +223,11 @@ def menu_map() -> rx.Component:
 def map_side(step: rx.Component, preview: rx.Component) -> rx.Component:
     """The right column: «Cambiar paso» or «Vista previa», one at a time."""
     editing = (S.map_editing != "") & (S.map_panel == PANEL_STEP)
+    # With the field of the changes or the preview in it, the column is as tall as the window and
+    # scrolls: the field of the chat and the map are in sight at once. A step alone does it itself.
+    asks = S.map_ai_on & ~S.map_phone
     return rx.vstack(
+        rx.cond(asks, ask_card(), rx.fragment()),
         card(
             _segments(
                 "Qué ver al lado del mapa",
@@ -213,6 +237,7 @@ def map_side(step: rx.Component, preview: rx.Component) -> rx.Component:
                 ("Vista previa", PANEL_PREVIEW),
             ),
             padding="0.5rem",
+            flex="none",
         ),
         rx.cond(
             editing,
@@ -254,4 +279,5 @@ def map_side(step: rx.Component, preview: rx.Component) -> rx.Component:
         ),
         spacing="3",
         width="100%",
+        class_name=rx.cond(~S.map_phone & (S.map_ai_on | ~editing), "q-map-asks", ""),
     )

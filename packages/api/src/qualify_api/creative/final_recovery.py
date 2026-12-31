@@ -362,10 +362,15 @@ def close_lost_final(
     asset_id: UUID,
     brand_id: UUID,
     usage: Sequence[Any],
-) -> None:
+    only_if_failed: bool = False,
+) -> bool:
     """The file will not come: the spend, the failure and the refund, all or nothing. Again
     for the same job it writes nothing new. A video ordered again since, or no longer waiting
-    for this attempt, is left as it is: only the spend."""
+    for this attempt, is left as it is: only the spend.
+
+    `only_if_failed` (m-25434896): the caller decided to close ONLY because the video read
+    `failed`. When an approval made it wait for this job again meanwhile, nothing at all is
+    written and the answer is False: the job is asked again and delivers it."""
     from qualify_api.creative.service import _add_usage  # noqa: PLC0415
 
     now = datetime.now(UTC)
@@ -381,9 +386,11 @@ def close_lost_final(
         ).one_or_none()
         if job is None:
             raise ValueError("the final no longer belongs to this claim")
-        _add_usage(session, tenant_id, brand_id, draft_id, usage)
         asset = session.get(orm.ImageAsset, asset_id, with_for_update=True, populate_existing=True)
         block = dict(draft_state(asset.params) or {}) if asset is not None else {}
+        if only_if_failed and block.get("status") != DRAFT_FAILED:
+            return False
+        _add_usage(session, tenant_id, brand_id, draft_id, usage)
         if (
             asset is not None
             and block.get("status") in _WAITING
@@ -408,6 +415,7 @@ def close_lost_final(
             {"j": job_id, "lost": FINAL_LOST},
         )
     logger.warning("creative.final_recovery.lost job_id=%s", job_id)
+    return True
 
 
 def record_spend(*, tenant_id: UUID, draft_id: UUID, brand_id: UUID, usage: Sequence[Any]) -> None:

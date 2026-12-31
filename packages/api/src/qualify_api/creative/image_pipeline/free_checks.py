@@ -5,15 +5,20 @@ in words («diez mil pesos», «dos por uno»), claims that rest on nothing, and
 the example piece. The rules are the ones of the brand's style (`style_check`): Haiku only splits
 each line in phrases and names their kind, and what proves a claim is decided here.
 
-Each visible line is judged apart, with the facts as «…»: the system wrote those. The free rules
-also read two and three lines together, because a design may put «dos» and «por uno» in two blocks.
+Each visible line is judged alone, with the facts as «…»: the system wrote those. A headline is
+often split over blocks («HOY», «ABRIMOS»), so a line refused alone also passes when the two or
+three lines in a row around it pass as one claim whose words one clause of the saved data has, in
+the same order; a line with a fact is never joined. The one exception to those words is «estamos
+aquí» or «aquí estamos» on a page that shows the saved address. The free rules also read two and
+three lines together, because a design may put «dos» and «por uno» in two blocks.
 A line made only of facts has no words to judge, and is not sent to Haiku: what can go wrong there
 is two bare figures side by side with nothing that says what each one is, and a rule sees it.
 
 What this cannot see, and the person who approves still has to: a claim that Haiku takes for an
 invitation and no rule knows; one split over more than three blocks, or put together only by the
 layout; words drawn as shapes or already printed in a photo; a phrase of the example with one word
-changed.
+changed; words cut from a clause that lose a doubt or a verb before them («Tal vez hoy abrimos»,
+«Cancelamos la música en vivo»), as already happens on one line.
 """
 
 from __future__ import annotations
@@ -48,6 +53,7 @@ from qualify_api.creative.image_pipeline.style_check import (
     promises,
     proof,
     read_texts,
+    said_in_order,
     seen_by_rules,
 )
 
@@ -95,6 +101,8 @@ _MONEY_AFTER = re.compile(rf"[^\w$€]*{_MONEY}", re.IGNORECASE)
 _MONEY_BEFORE = re.compile(rf"{_MONEY}[^\w$€]*$", re.IGNORECASE)
 #: a run of words is a phrase of the example from here on
 _COPIED = 3
+#: joined lines that need not be the owner's words, when the page shows the address
+_HERE = (["estamos", "aqui"], ["aqui", "estamos"])
 
 
 def lines_of(page: Page) -> dict[str, tuple[str, ...]]:
@@ -243,16 +251,45 @@ def _unproven(
     return None
 
 
+def _backed_together(page: Page, data: Mapping[str, Any]) -> set[str]:
+    """The lines that pass with their neighbours, two or three in a row, read as one claim."""
+    shows_address = bool(data.get("direccion")) and "direccion" in page.keys
+    found: set[str] = set()
+    for reading in page.written:
+        written = reading.split("\n")
+        for size in (2, 3):
+            for i in range(len(written) - size + 1):
+                run = written[i : i + size]
+                if any(_MARK in line or not any(c.isalpha() for c in line) for line in run):
+                    continue
+                joined = " ".join(run)
+                # «servicio», the strict kind: the stored price proves nothing here
+                if not judge(joined, [{"frase": joined, "tipo": "servicio"}], data).accepted:
+                    continue
+                # `judge` takes a bag of words: reordered, «hoy no, mañana sí» says the opposite
+                here = shows_address and tokens(joined) in _HERE
+                if here or said_in_order(joined, data):
+                    found.update(run)
+    return found
+
+
 def judged_problems(
-    lines: Mapping[str, tuple[str, ...]],
+    page: Page,
     read: Mapping[str, Sequence[Any]],
     data: Mapping[str, Any],
 ) -> list[str]:
-    """The verdict of every line, from the phrases Haiku read in it."""
+    """The verdict of every line of `lines_of`, from the phrases Haiku read in it."""
+    lines = lines_of(page)
     texts, found = slots(lines), []
+    together = _backed_together(page, data)
     for slot, readings in lines.items():
         mine = [name for name in (slot, f"{slot}_junto") if name in texts]
-        if not any(judge(texts[name], read.get(name) or (), data).accepted for name in mine):
+        if not any(
+            judge(texts[name], read.get(name) or (), data).accepted
+            # joining never rescues a reading Haiku did not read
+            or (read.get(name) and texts[name] in together)
+            for name in mine
+        ):
             found.append(
                 f"sin respaldo en los datos: «{_short(readings[0])}». Quítalo o dilo con los datos"
             )

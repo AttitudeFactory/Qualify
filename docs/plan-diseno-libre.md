@@ -93,6 +93,12 @@ Docker de producción construida en local (Linux arm64), 1.536 MB, uno a la vez 
 ([DISENOLIBRE-003](modelos-generativos/pruebas.md#disenolibre-003)): US$0,459 y 216 s de media, datos correctos. No fue a ciegas, hubo un solo juez
 y nada se publicó, así que no cuentan para las 10 de arriba. Encontró tres fallos: dos corregidos, y «LAS DOS» se sigue devolviendo (§8.6).
 
+**Las 10 piezas en producción (2026-12-30): no pasa.** Publicarías 7 de 10, dos cayeron al módulo de antes y la 04 llevaba una etiqueta de refresco inventada
+([DISENOLIBRE-004](modelos-generativos/pruebas.md#disenolibre-004)): US$0,554 y 288,5 s de media. Toca corregir una vez y repetir.
+
+La corrección quedó escrita como `diseno-libre-4`: los renglones de un titular partido solo se juntan cuando son las palabras de una frase de los datos guardados, en su orden, con una única excepción, «estamos aquí» con la dirección a la vista.
+Se comprobó sin conexión, con respuestas guardadas; la prueba pagada no se repitió.
+
 ### Fase 2 — Fotos de celular (S, prueba sin construir pantalla)
 
 Va antes de las 4 opciones porque puede cambiar o cancelar lo que sigue.

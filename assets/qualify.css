@@ -1498,6 +1498,12 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   background: linear-gradient(var(--accent-a3), var(--accent-a3)), var(--q-card-fill);
   box-shadow: inset 0 0 0 2px var(--accent-9), inset 0 1px 0 var(--q-card-hi), 0 0 0 4px var(--accent-a3), var(--q-elev-island);
 }
+/* Muted ink on the dark accent wash stays under 4.5:1 at step 11: the chosen card takes 12
+   (m-25453296). */
+:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme), .radix-themes:is(.dark, .dark-theme)) .q-choice-card--on {
+  --gray-11: var(--gray-12);
+  --gray-a11: var(--gray-a12);
+}
 .q-choice-card--off {
   cursor: not-allowed;
   opacity: 0.6;
@@ -2273,7 +2279,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-field-fill-focus: rgba(255, 255, 255, 0.92);
   --q-overlay-fill: rgba(255, 255, 255, 0.82);
   --q-dialog-fill: rgba(255, 255, 255, 0.88);
-  --q-header-fill: rgba(255, 255, 255, 0.62);
+  /* Pinned over whatever scrolls (photos, video): under 0.9 its gray text drops below 4.5:1
+     on a black picture (m-25453296). Dark takes the dialog's fill. */
+  --q-header-fill: rgba(255, 255, 255, 0.9);
   --q-tooltip-fill: rgba(8, 11, 22, 0.92); /* the kit's tooltip is dark in both themes */
   --q-tooltip-edge: rgba(255, 255, 255, 0.14);
 }
@@ -2297,7 +2305,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-field-fill-focus: rgba(2, 5, 14, 0.42);
   --q-overlay-fill: rgba(12, 17, 31, 0.78);
   --q-dialog-fill: rgba(10, 14, 27, 0.84);
-  --q-header-fill: rgba(12, 17, 31, 0.55);
+  --q-header-fill: var(--q-dialog-fill);
 }
 
 /* ══ Liquid Glass: Radix skin ═════════════════════════════════════════════════
@@ -2328,6 +2336,32 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-map-error-ink: var(--tomato-11);
 }
 
+/* The right column of the map with «¿Qué quieres cambiar?» on top (m-25434965) or the preview
+   (m-25434837): as tall as what is left of the window under the header, and it scrolls. It goes a
+   little past its cards, or what scrolls would cut their shadow. */
+@media (min-width: 80em) {
+  .q-map-asks.q-map-asks {
+    width: calc(100% + 1rem);
+    max-height: calc(100vh - var(--q-sticky-header-height, 8rem) - 2rem);
+    margin: 0 -0.5rem;
+    padding: 0 0.5rem 0.5rem;
+    overflow-y: auto;
+  }
+  /* The one scroll of this side: the step is as tall as it is. */
+  .q-map-asks.q-map-asks > .q-map-step { max-height: none; overflow: visible; }
+  /* While there is more below, its end fades; at the end it lies on the empty foot. */
+  .q-map-asks::after {
+    content: "";
+    position: sticky;
+    bottom: -0.5rem;
+    z-index: 1;
+    flex: none;
+    height: 2rem;
+    pointer-events: none;
+    background: linear-gradient(to bottom, transparent, var(--color-background));
+  }
+}
+
 /* The map on a phone (m-25434831): it takes the whole view and the editor goes over it, both in
    their place in the page, so the map keeps its place and zoom behind the editor. The rest is
    hidden, for the eye, the keyboard and the reader; the drawers and lists that open are outside
@@ -2337,6 +2371,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .radix-themes :is(.q-map-view, .q-map-step, [data-sonner-toaster]) { visibility: visible; }
   /* `!important`: React Flow writes the visibility of each step on it. */
   .radix-themes:has(.q-map-step) :is(.q-map-view, .q-map-view *) { visibility: hidden !important; }
+  /* What is left to do of a change that was asked for is told while a step is edited. */
+  .radix-themes:has(.q-map-step) .q-map-view .q-ask-spoken { visibility: visible !important; }
   .q-map-view.q-map-view, .q-map-step.q-map-step {
     position: fixed;
     inset: 0;
@@ -2369,6 +2405,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-map-view > .rt-Flex { gap: 0.5rem; }
   .q-map-view .rt-Flex:has(> .q-map-box) { flex: 1; min-height: 0; gap: 0.5rem; }
   .q-map-view.q-map-view .q-map-box { flex: 1; height: auto; min-height: 11rem; }
+  /* With «¿Qué quieres cambiar?» under it, the view scrolls before the step that changed is cut. */
+  .q-map-view:has(#whatsapp-menu-ask-card) .q-map-box { min-height: 22rem; }
   .q-map-view .q-map-skip:not(:focus-visible) {
     position: absolute;
     width: 1px;
@@ -2404,7 +2442,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   /* identity only (`--kind-ink`, `--tint-ink`): no component takes these as its accent */
   --cyan-ink: var(--cyan-12);
   --orange-ink: var(--orange-12);
-  /* A big figure wears step 10 in dark (`T.figure_color`). */
+  /* A big figure: step 12 here; `T.figure_color` falls back to step 10 where unset. */
   --q-figure-accent: var(--accent-12);
   --q-figure-grass: var(--grass-12);
   --q-figure-amber: var(--amber-12);
@@ -2422,8 +2460,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --blue-ink-a: var(--blue-a11);
   --cyan-ink: var(--cyan-11);
   --orange-ink: var(--orange-11);
-  --q-figure-accent: initial;
-  --q-figure-grass: initial;
+  /* teal step 10 reads 4.45:1 on the tinted glass (m-25453296) */
+  --q-figure-accent: var(--accent-11);
+  --q-figure-grass: var(--grass-11); /* step 10: 4.48:1 there */
   --q-figure-amber: initial;
 }
 :where([data-accent-color]:not([data-accent-color=""])) { --q-mark: initial; }
@@ -2485,10 +2524,19 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   ):not(:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) *, .radix-themes:is(.dark, .dark-theme) *)) {
   text-decoration-line: underline;
 }
-/* Reflex paints every `rx.link` in step 8 on hover, which light text cannot be read in. */
-.radix-themes .rt-Link.rt-underline-auto:hover:not(:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) *, .radix-themes:is(.dark, .dark-theme) *)) {
-  color: var(--accent-11);
-}
+/* Reflex paints every `rx.link` in `--accent-8` on hover, under 4.5:1 in both themes, so a
+   hovered link keeps its rest ink (m-25453296). Only `color` is set: a custom property would reach
+   what the link wraps. A link drawn as a button keeps the ink Radix gives its variant at rest.
+   `q-link-inherit` marks a link that inherits its colour; its rule goes last, to win.
+   In no `@media`: Reflex's hover has none, and a tapped link on a phone stays `:hover`. */
+.radix-themes .rt-Link:hover:not(.rt-BaseButton, .q-link-inherit) { color: var(--accent-a11); }
+.radix-themes .rt-Link.rt-high-contrast:hover:not(.rt-BaseButton, .q-link-inherit) { color: var(--accent-12); }
+.radix-themes .rt-Link.rt-BaseButton:hover:where(.rt-variant-soft, .rt-variant-ghost, .rt-variant-outline, .rt-variant-surface) { color: var(--accent-a11); }
+.radix-themes .rt-Link.rt-BaseButton:hover:where(.rt-variant-solid, .rt-variant-classic) { color: var(--accent-contrast); }
+.radix-themes .rt-Link.rt-BaseButton.rt-high-contrast:hover:where(.rt-variant-soft, .rt-variant-ghost, .rt-variant-outline, .rt-variant-surface) { color: var(--accent-12); }
+.radix-themes .rt-Link.rt-BaseButton.rt-high-contrast:hover:where(.rt-variant-solid) { color: var(--accent-contrast); }
+.radix-themes .rt-Link.rt-BaseButton.rt-high-contrast:hover:where(.rt-variant-classic) { color: var(--gray-1); }
+.radix-themes .rt-Link.q-link-inherit:hover { color: inherit; }
 .radix-themes .q-underline-light {
   text-decoration-color: color-mix(in oklab, var(--accent-a5), var(--gray-a6));
   text-underline-offset: calc(0.025em + 2px);

@@ -30,6 +30,7 @@ izquierda a derecha.
 | Qualify | Texto, Botones, Lista de opciones, Productos del catálogo, Resumen del pedido |
 | Tu equipo | Pasar a una persona |
 | Pasos sueltos | Los pasos a los que no se llega desde ninguna entrada. Abajo, y solo si hay |
+| Por acomodar | El mismo carril de los sueltos, mientras tiene un paso que ya se conectó y sigue ahí. Debajo dice «Ordena el mapa» |
 
 **Paso.** Una sola tarjeta para los 8 tipos, de 240 px de ancho. De arriba abajo:
 
@@ -51,7 +52,7 @@ El color del ícono agrupa por familia y nunca es la única pista: el tipo siemp
 muestra el primero de cada lista:
 
 - **Línea del tipo:** «Aquí no cabe», «Moviendo», «No se puede» (en las entradas), «Suelta aquí» al
-  arrastrar, «Llevar aquí» al elegir con clic o teclado, «Ya lleva aquí», «Editando ahora», «Nadie llega aquí».
+  arrastrar, «Llevar aquí» al elegir con clic o teclado, «Ya lleva aquí», «Vas por aquí», «Nadie llega aquí», «Editando ahora».
   El paso por donde empieza el menú agrega «· Inicio» («Botones · Inicio»), la palabra de la lista;
   también en la tarjeta simple.
 - **Aviso de abajo:** «Revisar» y después «Falta completar».
@@ -75,7 +76,8 @@ el resto.
 - **Tres maneras:** arrastrar el punto; tocar el punto (o el renglón del paso elegido) y después el
   paso; o «Lleva a» en el editor. Soltar en el fondo, o Escape, no cambia nada.
 - **Con teclado:** Espacio elige el paso y entra a sus opciones, ↑ y ↓ pasan de una a otra, Entrar toma
-  una, las flechas van al paso y Entrar conecta. El foco vuelve a la opción, y el mapa se corre para
+  una, las flechas van al paso y Entrar conecta; Escape la deja como estaba, y eso lo dice solo la
+  descripción accesible. El foco vuelve a la opción, y el mapa se corre para
   que la opción enfocada siempre se vea. Las opciones no son otra parada del tabulador. Mientras se
   elige, el nombre accesible de cada paso dice «Llevar aquí», «Ya lleva aquí» o «No se puede».
 - **Para un paso lejos:** «Ir a un paso» lo busca sin soltar la opción. Al arrastrar, el mapa se corre
@@ -90,89 +92,127 @@ el resto.
   ayuda, la franja dice en una línea cómo se usa, y Mayús con las flechas queda en la descripción
   accesible. Los botones del mapa son de tamaño 2 (32 px) y no pasan a otra fila: «Ordenar
   automáticamente» va sin borde, y con menos de 680 px de ancho «Alejar» y «Acercar» son íconos.
-- **El orden automático no se calcula de nuevo al conectar**, ni si un paso queda sin llegada. Se
-  calcula al agregar o quitar pasos, opciones o entradas, al abrir otra vez el mapa, o con «Ordenar
-  automáticamente», que por eso aparece después de conectar.
+- **El orden automático no se calcula de nuevo al conectar, agregar o quitar pasos**, ni si un paso
+  queda sin llegada. Se calcula al cambiar las opciones o las entradas, al abrir otra vez el mapa, o
+  con «Ordenar automáticamente», que por eso aparece después de esos cambios. Al ordenar, el paso
+  elegido queda a la vista.
+- **Un paso suelto que se conecta no cambia de lugar:** su carril pasa a llamarse «Por acomodar», y los
+  que siguen sin llegada lo dicen en su tarjeta.
+- **El aviso de arriba del mapa nombra lo que falta para guardar:** «Para guardar, completa «Botones» y 1
+  paso más.» Si falta algo en las entradas: «Para guardar, completa lo marcado en rojo en «Entrada»,
+  debajo del mapa.» Si no hay ningún paso ni entrada marcados, el aviso dice el error del menú (por
+  ejemplo, dos pasos «Resumen del pedido»). La lista conserva su aviso.
 
-**Al alejar.** Por debajo de un acercamiento de 0.78 la tarjeta completa se cambia por una simple:
-ícono, nombre legible y marca de aviso. Por debajo de 0.3 se ven grupos: un nombre y cuántos pasos
-tiene, y al tocarlo el mapa se acerca. En esa vista no se dibujan las líneas. Nada cambia de lugar.
-El mapa abre en 0.95, para que un solo «Alejar» no quite los textos ni «Editar»; tocar una tarjeta
-simple la elige y se acerca a ella. El grupo cuenta los pasos «por revisar» o, si no hay, los que están
-«por completar»; los sueltos no cuentan.
+**Agregar y quitar pasos** (m-25434836; solo en el computador y con `QUALIFY_MENU_MAP=edit`).
 
-**En el celular** (m-25434831). «‹ Mapa» se queda arriba mientras el editor se desplaza. En cada opción,
-el nombre del botón tiene prioridad y el destino se corta primero. La tarjeta no lleva el ícono de
-información. En la vista de grupos, «Toca un grupo para acercarte y ver sus pasos.» va sobre el dibujo,
-abajo a la izquierda. Las opciones de «Ir a un paso» miden 44 px, también con el celular acostado.
-Volver del editor deja el mapa en el mismo lugar y acercamiento.
+- **«Agregar paso»** ofrece los mismos 8 tipos que la lista y deja el paso suelto. **«Agregar un paso
+  aquí»** sale en la franja al tocar el punto de una opción, y conecta esa opción con el paso nuevo.
+- **En medio de una conexión**, la primera salida del paso nuevo sigue al destino que había; las demás
+  quedan por elegir. Si el paso nuevo termina la conversación, la franja lo avisa antes y pregunta
+  «Agregar» o «No agregar».
+- **El paso nuevo** queda elegido, a la vista, con el foco en su texto y con «Falta completar». Se
+  dibuja cerca de donde se agregó, sin tapar a otros y sin mover ninguno.
+- **«Quitar este paso»** está en la franja; Suprimir o Retroceso hacen lo mismo solo con el foco en el
+  paso, nunca en una opción ni al escribir. El último paso no se quita.
+- **Si el paso estuvo en alguna versión publicada**, primero se avisa que los botones de mensajes viejos
+  dejan de funcionar. Si no se puede saber, también se avisa. El foco empieza en «No quitar».
+- **El mensaje dice qué quedó sin destino,** con los nombres de «Entrada»: cuántas opciones, el paso
+  inicial, las palabras clave, las preguntas iniciales y los comandos. Con más de 3 nombres dice cuántos
+  hay de cada uno. El foco pasa a un paso cercano y el mapa queda a la vista.
+- **Un «sí» vale una vez** y solo para la pregunta que está en la franja: si el menú cambió o se abrió
+  otra versión, no hace nada. El segundo clic de un doble clic en la franja tampoco.
+- **Cada acción es un solo «Deshacer»**, con sus conexiones; el paso quitado vuelve a su lugar.
+- **Con menos de 680 px de ancho**, «Empezar por este paso» es siempre un ícono; con un mensaje y menos
+  de 900 px, también «Quitar este paso». Conservan su nombre accesible.
 
-**Tokens.** Son las variables `--q-map-*` de `react-flow-src/src/tokens.css`. Copia esas y **no** la
-lista de colores en hexadecimal del mismo archivo: Qualify ya carga esos colores (Radix). Dos cuidados:
+**Cambios con IA** (m-25434965; en el computador y en el celular, con `QUALIFY_MENU_MAP=edit` y
+`QUALIFY_MENU_MAP_AI=on`, que viene apagado). El servidor lee los dos otra vez en cada pedido.
 
-- `--q-map-edge-dim` cambia con el tema: `slate-10` en claro y `slate-9` en oscuro. Está junto a la
-  lista de colores y es fácil olvidarla.
-- `mapa.css` y `ajustes.css` usan además nombres propios de la maqueta, que en Qualify no existen.
-  Cámbialos por estos:
+- **«¿Qué quieres cambiar?»** va arriba de la columna derecha, para no quitarle alto al mapa; en el
+  celular, debajo del mapa. Es el único cambio del menú que se puede hacer desde el mapa del celular.
+  Nada se envía sin «Hacer el cambio», y un doble clic pide una sola vez.
+- **Mientras trabaja** se puede leer y mover el mapa, y hay «Cancelar». Si en ese tiempo cambió el
+  borrador, el menú, la versión o el número, no se aplica nada y se dice. **Salir del mapa** (a la lista,
+  «‹ Pasos», «Listo, ir a publicar» o atrás) descarta el pedido o la pregunta, y al volver se dice. Abrir
+  un paso no es salir: en el celular su hoja va sobre el mapa y el pedido sigue.
+- **Lo que escribió el dueño no se pierde:** el campo se vacía solo cuando el cambio ya está en el
+  borrador, y al deshacer vuelve.
+- **El resultado queda sin guardar**, como un solo «Deshacer» que devuelve el borrador exacto. El
+  «Deshacer» de la tarjeta sale mientras ese cambio sea el último; el de arriba del mapa sirve igual.
+- **El mensaje dice siempre que no está guardado** y qué sigue: tocar «Listo, ir a publicar», completar lo
+  que está entre `[ ]`, o completar lo que falta para poder guardar. Si publicar está detenido por algo que
+  la lista no nombra (formulario de pedido, nombres repetidos, otra versión más nueva), dice «Revisa lo que
+  falta antes de publicar.» Sale de lo mismo que miran los botones: `error_count`, `_gap_places` y
+  `publish_held`, que también usa `can_publish`. «Listo, ir a publicar» está arriba del mapa en el
+  computador y al final del mapa en el celular, que se corre para que el mensaje y el botón se vean.
+- **La lista empieza por «Te falta completar:»**, con un renglón por paso para los `[…]`, uno por opción
+  sin destino con las palabras del mapa («Falta elegir a dónde lleva») y «Nadie llega aquí». El último
+  nombra lo demás del menú que no deja guardar o publicar, aunque no sea del cambio: «En tu menú también
+  falta completar: «Saludo» y «Horario»» (sin «también» si es el único; hasta tres pasos por nombre). Un
+  error que no es de un paso se dice como en `save_line`. Debajo, un
+  renglón por tipo de cambio: Cambiado, Nuevo, Quitado e Inicio. Se calcula otra vez con cada cambio del
+  borrador (`vm.done`): lo que el dueño arregla sale, y si lo deshace vuelve.
+- **Una sola voz.** El lector de pantalla oye el mensaje y la lista completos una vez (`ask_spoken`);
+  después, solo cuánto queda («Quedan 3 cosas por completar.»); «Ya no falta nada por completar.» solo si
+  ya se puede publicar. Si el cambio se hizo en el mapa, lo dice la
+  franja junto con su mensaje. Con una respuesta en pantalla, la línea fija y los avisos de la vista
+  previa no se anuncian; en la lista, donde la tarjeta no está, sí (`ask_heard`).
+- **La columna derecha tiene un solo desplazamiento** y su final se desvanece mientras haya más. Al abrir
+  un paso, su título queda arriba y su texto a la vista. No le pongas alto propio al paso ni a la lista.
+- **En el celular**, «Cancelar» y las preguntas se corren hasta quedar a la vista, y «Deshacer» está junto
+  a «Lista | Mapa» (solo con `QUALIFY_MENU_MAP_AI=on`).
+- **Lo que no se pudo hacer** lleva el ícono de aviso. Cancelar, no quitar y deshacer no llevan ícono.
+- **La marca en el mapa** es una etiqueta con ícono y palabra, «Nuevo» o «Cambiado», antes del tipo del
+  paso; también en la tarjeta simple y en el nombre accesible. Con otro aviso en ese renglón se ven los
+  dos, menos con «Editando ahora», que no cabe al lado: ahí la marca queda solo en el nombre accesible. Se
+  quita al guardar, al deshacer o al abrir otra versión.
+- **Si quita un paso que estuvo publicado**, pregunta antes de aplicar cualquier cosa, con «No quitar» y
+  «Quitar». Si el pedido trae otros cambios, dice que sin quitar el paso no se hace ninguno. Un «sí» vale
+  una vez y solo para esa pregunta y ese borrador, que guarda el servidor.
+- **Si no se puede,** no cambia nada y dice el motivo. Las palabras de cada código están en
+  `whatsapp_menu_ask_vm.py` y en `REFUSED`.
+- **Un paso nuevo** se dibuja junto al que lleva a él; con varios, o si cambian las opciones de un paso,
+  el orden automático se calcula de nuevo. Lo que el dueño movió a mano no se mueve.
+- **Procedencia:** la versión guarda el modelo y la versión de las instrucciones (`save_version(ai=…)`)
+  del último cambio con IA que siga en el borrador. Al deshacer vuelve la que había; sin ninguna, no se
+  guarda nada. Una versión que ya la tenía la conserva al abrirla y guardar otra. Reescribir a mano todo lo
+  que escribió la IA no la quita: aceptado.
+- **Registro:** `log_map_ai_edit(tenant_id, actions=…, undone=…)`, al aplicar y al deshacer. No lleva el
+  pedido ni los textos.
 
-| En la maqueta | En Python | En CSS o en el `.jsx` |
-| --- | --- | --- |
-| `--ink`, `--ink-muted` | `T.TEXT_STRONG`, `T.TEXT_MUTED` | `--gray-12`, `--gray-11` |
-| `--ground`, `--panel` | `T.GROUND`, `T.SURFACE_BG` | `--color-background`, `--color-panel-solid` |
-| `--card`, `--raised` | `T.CARD_BG`, `T.SURFACE_BG_RAISED` | `--gray-2`, `--gray-3` |
-| `--line` | el color de `T.BORDER` | `--gray-5` |
-| `--control-line`, en la hoja «Editar» | — | `--gray-10` |
-| `--accent-ink`, `--warn-ink`, `--error-ink`, `--info-ink`, `--ok-ink` | — | `teal`, `amber`, `tomato`, `blue` y `grass`: paso 12 en claro y 11 en oscuro |
+**Conversación de prueba** (m-25434837; con `QUALIFY_MENU_MAP` en `view` o en `edit`). El mapa muestra en
+qué paso va la vista previa. Solo lee: no elige el paso, no envía nada y no muestra chats reales.
 
-## 3. Cómo pasarlo al código que ya existe
-
-La base está en `main` desde el PR #1280, apagada con `QUALIFY_MENU_MAP=off`.
-
-| Archivo | Qué hacer |
-| --- | --- |
-| `Qualify/menu_map_canvas.jsx` | Reemplazar `PlainStep` por la tarjeta: `Paso` en `react-flow-src/src/mapa.jsx`. Agregar carriles (`Carriles`, `Franja`) y líneas (`Linea`). Conservar `isConnectable` en cada punto y los estilos de la librería con `?inline` |
-| `Qualify/menu_map_vm.py` | Hoy manda nombre, tipo, posición y regresos. Faltan: el texto (está en el borrador, `NodeForm`), las opciones y el final (salidas de `menu_route`), el aviso, el carril (sale del tipo), las entradas y, en cada línea, la opción de la que sale (`sourceHandle`). El navegador no calcula recorridos |
-| `Qualify/menu_map_layout.py` | Hoy todos los pasos miden lo mismo y no hay carriles. Necesita **un alto por paso** y **un carril por paso**, el lugar de las entradas a la izquierda y los pasos sueltos abajo |
-| `Qualify/menu_map_layout.py`, de arriba abajo | En el celular (m-25434831): **una sola columna** en el orden de la conversación, sin carriles, con las entradas arriba y los sueltos al final. Las líneas salen y entran por la derecha, en un margen propio, y nunca pasan por debajo de una tarjeta. El tipo de cada paso ya está escrito en su tarjeta |
-| `Qualify/menu_map_moves.mjs` | Pone en ese orden los pasos que alguien movió (m-25434838). Corre en el navegador para que arrastrar no mande nada |
-| `assets/qualify.css` | Declarar ahí los `--q-map-*`, en claro y oscuro |
-
-**El orden lo calcula Python** (ADR 54). La maqueta lo calcula en el navegador solo porque no tiene
-servidor: `react-flow-src/src/calculo.js` sirve de referencia para portarlo, no para copiarlo.
-Portarlo a Python **no se ha probado**.
-
-**Los textos que ya existen mandan sobre los de la maqueta.** Usa los de
-`Qualify/whatsapp_menu_route.py` para que lista y mapa digan lo mismo:
-
-| La maqueta dice | Usa |
-| --- | --- |
-| «Aquí termina» | «Termina aquí» |
-| «Al enviarlo, te llega al chat» | «Te llega el pedido al chat» |
-| «falta el paso», «Falta elegir el paso» | «Falta elegir a dónde lleva» |
-| «Cuando responde», en las preguntas | «Después» |
-| «Nadie llega aquí» | Sirve como aviso corto en la tarjeta; la explicación es la de la lista («Ningún cliente nuevo llega a este paso…») |
-| «Ordenar el mapa» | «Ordenar automáticamente», el texto de m-25434838 |
-
-## 4. Reglas que no se rompen
-
-1. **Conectar no mueve ningún paso.** Solo el botón de ordenar los cambia de lugar.
-2. **Arrastrar y acercar no mandan nada al servidor.** Soltar, conectar, ordenar o deshacer manda un
-   mensaje.
-3. **Todo cambio dice qué pasó** y qué pasa con los clientes, junto al mapa y con «Deshacer».
-4. **«Lleva a» solo cambia al elegir** con Enter o con un toque. Escribir busca; Escape cancela.
-5. **Nada depende solo del color.** Siempre hay un ícono con texto o un cambio de forma.
-6. **«Editar» en un solo paso a la vez**, sin tapar el texto ni las salidas.
-7. **Sin sombras, filtros ni líneas animadas** en pasos y líneas: con 60 pasos se nota.
-8. **La lista siempre funciona**, y en el celular es la vista con la que se abre.
-9. **Lo que se toca mide 44 px o más** en el celular, y el texto 12 px o más al tamaño normal.
-10. **La marca «React Flow» queda visible** y legible.
-11. **El mapa es una sola parada del tabulador.** Adentro se pasa de un paso a otro con las flechas.
-    Con **Mayús y las flechas** se mueve el paso: se guarda al soltar Mayús y Escape lo devuelve.
-12. **Mover un paso no cambia el menú** (m-25434838): ni el borrador, ni las versiones, ni «Deshacer».
-    Un paso solo se mueve dentro de su carril, que crece si hace falta, y sus líneas lo siguen. Se
-    guarda la distancia al borde de arriba del carril, no al del mapa. Donde no cabe, vuelve a su
-    lugar. Los que nadie movió se acomodan solos y hacen sitio. Las entradas no se mueven, ni un paso
-    con el dedo.
+- **«Vas por aquí»** es una etiqueta con ícono y palabra en la línea del tipo, en negro sobre claro (al
+  revés en oscuro). No es el anillo: un paso puede estar elegido, señalado, las dos cosas o ninguna.
+- **Cuál se ve si no caben todas:** primero lo que pasa al arrastrar o conectar, después «Vas por aquí» y
+  después las demás («Nadie llega aquí», «Editando ahora», «Nuevo», «Cambiado», «· Inicio»). A su lado
+  solo cabe el tipo. La que no se ve queda en el nombre accesible.
+- **El paso lo dice el motor** (`step_with_place`, en `qualify_api.whatsapp.menus.engine`), nunca el texto
+  del mensaje. En un final es el paso final; con un formulario, el paso del formulario: la vista previa no
+  inventa el envío.
+- **Mientras se pregunta el pago** se marca, dentro de la tarjeta, la nota «Antes de pasarte el chat, le
+  preguntamos cómo quiere pagar.», con contorno e ícono, además de la etiqueta del paso. Si la tarjeta no tiene esa nota (el mapa no
+  cambia de alto lo que ya dibujó, o el pago se vuelve a preguntar desde un paso fuera del camino de
+  «Confirmar»), la nota ocupa el lugar del texto mientras se pregunta. Ninguna tarjeta cambia de alto.
+- **De lejos**, la tarjeta simple lleva la etiqueta arriba del nombre y el grupo dice «Vas por aquí · 3 pasos».
+  El nombre ocupa dos líneas como máximo, o una si no caben, y termina en «…»; completo queda en el
+  nombre accesible.
+- **La vista se mueve** con cada respuesta solo si el paso no está a la vista. No quita el foco del campo
+  del chat. Con movimiento reducido llega de una vez. Deshacer un cambio no la mueve.
+- **El chat baja a la última respuesta** en cada turno, también sin el mapa. Se mueve solo su caja, nunca
+  la página ni el foco.
+- **Junto al mapa**, la columna de la vista previa es tan alta como la ventana y se desplaza sola; el chat
+  se acorta para que su campo y el mapa se vean a la vez. Con la tarjeta de la IA encima, hay que bajar
+  dentro de la columna.
+- **Si el menú cambia** (a mano, con la IA, al deshacer), la señal se quita y queda «Cambiaste el menú.
+  Reinicia para probar los cambios.» Si se deshace hasta el menú que se estaba probando, vuelve sin
+  anunciarse. «Reiniciar» y cambiar de menú, versión, marca o negocio también la quitan.
+- **Una sola voz:** junto al mapa, cada respuesta se anuncia una vez («Vas por aquí: «Horario».») en la
+  línea de la vista previa, que también dice la pausa. La tarjeta de la IA no la repite ni la calla.
+- **En el celular**, «Ver en el mapa» está debajo del chat, solo si hay un paso que señalar. Abre el mapa
+  en ese paso, con el foco en su tarjeta. «‹ Vista previa» vuelve a la conversación como estaba.
+  Las opciones del chat, el campo y «Enviar» miden al menos 44 px, también sin el mapa.
 
 ## 5. Qué toma cada historia
 
@@ -183,10 +223,10 @@ Portarlo a Python **no se ha probado**.
 | m-25434831 · Celular, teclado y lector | Lista en el orden de la conversación, con el carril de cada paso, hoja «Editar», foco por fuera del anillo, «Lleva a» con búsqueda (`elegir.jsx`) | La maqueta mueve el mapa con dos dedos; el ticket pide el mapa a pantalla completa con un dedo y de arriba abajo: **manda el ticket**. De arriba abajo va en una columna, sin carriles |
 | m-25434832 · Formulario y pago | Aviso y final del paso | Las notas del pago dentro del paso no están diseñadas; usa el renglón de final y no agregues pasos |
 | m-25434835 · Conectar | Punto de salida por opción, línea cortada, «Suelta aquí», motivo cuando no se puede, mensaje con «Deshacer» | Los textos finales son los del ticket. La acción es `qualify_api.whatsapp.menus.edit`: la pantalla solo la llama |
-| m-25434836 · Agregar y quitar | Paso nuevo con «Falta completar»; pasos sueltos abajo | El paso nuevo no mueve los que ya estaban |
+| m-25434836 · Agregar y quitar | Paso nuevo con «Falta completar»; pasos sueltos abajo; aviso antes de cortar una conexión o de quitar un paso publicado | Las acciones son `AddStep` y `RemoveStep` de `qualify_api.whatsapp.menus.edit` |
 | m-25434833 · Encender para todos | Esta guía, para revisar claro, oscuro y 360 px | Los pendientes de la sección 7 |
-| m-25434965 · Cambios con la IA | El mismo mensaje con «Deshacer» | La marca de «cambiado por la IA» no está diseñada |
-| m-25434837 · Conversación de prueba | La línea del tipo, para «Vas por aquí» | Ese estado no está diseñado; no uses el anillo de elegido |
+| m-25434965 · Cambios con la IA | La etiqueta «Nuevo» o «Cambiado» y la lista de la sección 2 | La etiqueta va con palabra e ícono, nunca solo con color |
+| m-25434837 · Conversación de prueba | «Conversación de prueba», en la sección 2 | «Vas por aquí» no es el anillo de elegido: son independientes |
 
 ## 6. Propuesto, todavía no aprobado
 
@@ -237,3 +277,42 @@ visibles pasan de 4.5:1 y los controles táctiles miden 44 px o más. Al ver tod
 - Qualify: la maqueta no está conectada a Reflex ni a un menú guardado;
 - el orden calculado en Python;
 - dueños de negocio.
+
+## 8. Encender el mapa
+
+El mapa está encendido para todos los negocios, en modo `view`, sin definir ninguna variable
+(m-25434833). Dos variables, que el servidor lee en cada pedido, sirven para apagarlo de emergencia o
+limitarlo:
+
+| Variable | Valores | Si falta o está vacía |
+| --- | --- | --- |
+| `QUALIFY_MENU_MAP` | `off`, `view` (ver el mapa y editar un paso con el mismo editor de la lista, que también cambia «Lleva a» y quita opciones; en el computador, «Agregar paso» sigue arriba) o `edit` (en el computador, también conectar, agregar y quitar pasos sobre el dibujo). Cualquier otro valor cuenta como `off` | `view` |
+| `QUALIFY_MENU_MAP_TENANTS` | `all`, o UUID de negocios separados por comas. Una sola entrada inválida, o solo comas, apaga todas; la entrada inválida deja un aviso en el registro sin el valor | Todos los negocios |
+
+Un negocio ve el mapa solo si el modo es `view` o `edit` **y** está en la lista. Los demás no ven el botón
+ni pueden abrirlo por su dirección. «Pídele un cambio a la IA» pide además `edit` y
+`QUALIFY_MENU_MAP_AI=on`.
+
+En producción no hace falta definirlas. Si hay que cambiarlas, se usa `just env-push`, sin construir una
+imagen nueva (README, «Cambiar un secreto»): copia del `.env` local solo las claves nombradas y recrea los
+servicios que las leen: la app se corta cerca de un minuto para todos los negocios y, si un servicio está
+terminando un trabajo, el cambio puede tardar unos 5 minutos más (`docs/despliegue-hetzner.md` §7.5). Mejor
+hacerlo sin trabajos en curso. Primero con `--dry-run`. Una clave que producción todavía no tiene necesita
+el sí del fundador (`qualify-prod-ops`). El código que las lee ya tiene que estar desplegado.
+
+```bash
+just env-push qualify-prod --dry-run QUALIFY_MENU_MAP QUALIFY_MENU_MAP_TENANTS
+just env-push qualify-prod QUALIFY_MENU_MAP QUALIFY_MENU_MAP_TENANTS
+```
+
+- **Ojo:** si producción ya tiene `QUALIFY_MENU_MAP=off`, ese valor gana y el mapa sigue apagado hasta
+  cambiarlo. Lo mismo pasa con una lista en `QUALIFY_MENU_MAP_TENANTS`: solo esos negocios lo ven.
+- **Limitarlo a unos negocios:** poner sus UUID en `QUALIFY_MENU_MAP_TENANTS`. No los escribas en el
+  repositorio. Para volver a todos: `all`.
+- **Apagarlo:** poner `QUALIFY_MENU_MAP=off` en el `.env` local y hacer `env-push` de esa clave. El mapa
+  sigue a la vista hasta que la app se reinicia. `env-push` no acepta un valor vacío.
+- **Apagarlo sin variables:** revertir el PR que lo encendió para todos. Cuando ese cambio se despliegue
+  (solo, si `QUALIFY_AUTO_DEPLOY` lo permite), y sin variables, el mapa vuelve a quedar apagado.
+
+Al apagarlo no se pierde ningún menú: el mapa es otra vista del mismo borrador y de las mismas
+versiones, y el lugar de cada paso queda guardado para cuando se vuelva a encender.

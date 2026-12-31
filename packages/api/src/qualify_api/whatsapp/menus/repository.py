@@ -27,6 +27,9 @@ Invariants that live HERE because they are properties of the write itself:
   one raises `MenuVersionConflict` and writes nothing. Saving again exactly what the newest
   version holds returns that version (the retry of a save whose answer was lost). `None`
   means the caller has nothing to compare and appends.
+- **Which AI changed it (m-25434965; migration 0219).** `save_version(ai=...)` stores the
+  model and instructions of the last AI change the saved draft holds. `None`: none, or one the
+  owner undid before saving.
 - **Publishing is atomic and exclusive per number.** `publish_version` stamps the
   version (`published_at`/`published_by_user_id`, only the first time), demotes any
   other published menu on the same number and points the menu at the version — one
@@ -69,6 +72,7 @@ from sqlalchemy.orm import Session
 
 from qualify_api.tenancy.acting import require_acting_member
 from qualify_api.whatsapp.flows import find_order_flow
+from qualify_api.whatsapp.menus.edit import AiSource
 from qualify_api.whatsapp.menus.engine import ENGINE_VERSION
 from qualify_api.whatsapp.menus.schema import _NODE_ID_RE, MenuDefinition
 from qualify_api.whatsapp.models import (
@@ -159,6 +163,7 @@ class MenuVersionRecord:
     published_at: datetime | None
     published_by_user_id: UUID | None
     created_at: datetime
+    ai: AiSource | None = None
 
 
 def coerce_definition(definition: MenuDefinition | Mapping[str, Any]) -> MenuDefinition:
@@ -217,6 +222,7 @@ class MenuRepository(Protocol):
         menu_id: UUID,
         definition: MenuDefinition | Mapping[str, Any],
         expected_latest: int | None,
+        ai: AiSource | None = None,
     ) -> MenuVersionRecord: ...
 
     def list_versions(self, *, tenant_id: UUID, menu_id: UUID) -> list[MenuVersionRecord]: ...
@@ -348,6 +354,7 @@ class MemoryMenuRepository:
         menu_id: UUID,
         definition: MenuDefinition | Mapping[str, Any],
         expected_latest: int | None,
+        ai: AiSource | None = None,
     ) -> MenuVersionRecord:
         self._require(tenant_id, menu_id)
         parsed = coerce_definition(definition)
@@ -371,6 +378,7 @@ class MemoryMenuRepository:
             published_at=None,
             published_by_user_id=None,
             created_at=_now(None),
+            ai=ai,
         )
         self._versions[record.id] = record
         return record
@@ -550,6 +558,7 @@ def _version_record(row: WhatsAppMenuVersion) -> MenuVersionRecord:
         published_at=row.published_at,
         published_by_user_id=row.published_by_user_id,
         created_at=row.created_at,
+        ai=AiSource(row.ai_model_id, row.ai_prompt_version or "") if row.ai_model_id else None,
     )
 
 
@@ -646,6 +655,7 @@ class PostgresMenuRepository:
         menu_id: UUID,
         definition: MenuDefinition | Mapping[str, Any],
         expected_latest: int | None,
+        ai: AiSource | None = None,
     ) -> MenuVersionRecord:
         parsed = coerce_definition(definition)
         with tenant_session(tenant_id) as session:
@@ -673,6 +683,8 @@ class PostgresMenuRepository:
                 version=current + 1,
                 definition=payload,
                 engine_version=ENGINE_VERSION,
+                ai_model_id=ai.model_id if ai else None,
+                ai_prompt_version=ai.prompt_version if ai else None,
             )
             session.add(row)
             session.flush()

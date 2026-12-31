@@ -1,7 +1,7 @@
 # Claude Sonnet 5.6: la IA de texto y de fotos de la app
 
 Reemplaza a Sonnet 5 y Sonnet 5.5 desde el 2026-12-21. Medido el 2026-12-22 en siete usos (tabla de
-abajo). **Los demás usos siguen sin medir:** rubro de la marca, tono de voz, lectura del brief,
+abajo). **Los demás usos siguen sin medir:** rubro de la marca, lectura del brief,
 tipografía, sugerencia y carga del menú de WhatsApp, y bot de Lark. Sus medidas están en las fichas
 anteriores ([Sonnet 5](claude-sonnet-5.md), [Sonnet 5.5](claude-sonnet-5-5.md)) y no se pueden
 atribuir a este modelo.
@@ -21,6 +21,11 @@ atribuir a este modelo.
 217 llamadas, sin errores, cortes ni `schema_enforcement_failed`. Detalle, límites y clases:
 [pruebas.md#claude-56-001](pruebas.md#claude-56-001).
 
+**Tono desde las publicaciones (TONO-PUB-001, 2026-12-30):** 30 propuestas sobre diez negocios
+inventados, 120/120 ejes con prueba válida, 0 en el polo contrario a unas etiquetas de Opus 5.6,
+US$0,00497 de media. Sin textos de clientes ni revisión de una persona:
+[pruebas.md](pruebas.md).
+
 | Campo | Valor |
 |---|---|
 | Proveedor | Anthropic (Messages API), clave `QUALIFY_ANTHROPIC_API_KEY` |
@@ -39,7 +44,7 @@ atribuir a este modelo.
 | Revisión de referentes | `referentes/ai.py` | `low` | 16.000 |
 | Revisión de reels de referentes | `referentes/reels_ai.py` | `low` | 16.000 |
 | Ángulos | `creative/angles_ai.py` | `medium` | 6.000 |
-| Tono de voz | `creative/voice_analysis.py` | `low` | 16.000 |
+| Tono propuesto desde las publicaciones | `creative/tone_proposal.py` | `low` | 4.000 |
 | Lectura del brief | `creative/brief_ai.py` | `medium` | 16.000 |
 | Tipografía | `creative/font_ai.py` | `medium` | 2.000 |
 | «Proponerme las partes» | `creative/parts_ai.py` | `medium` | 4.000 |
@@ -49,6 +54,7 @@ atribuir a este modelo.
 | «Sugerir con IA» del menú de WhatsApp | `whatsapp/menus/suggest_ai.py` | `low` | 3.072 |
 | Cargar el menú desde foto o página | `whatsapp/menus/import_ai.py` | `low` | 8.000 |
 | Proponer el menú de WhatsApp completo (sin medir) | `whatsapp/menus/propose_ai.py` | `low` | 10.000 |
+| Cambiar el menú de WhatsApp con un pedido (apagado, sin medir) | `whatsapp/menus/edit_ai.py` | `low` | 5.000 |
 | Borrador de tickets del bot de Lark | `larkbot/draft.py` | `low` | 4.000 |
 
 ## Comportamiento que cambia el código

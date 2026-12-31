@@ -791,6 +791,12 @@ eval-mejorar-texto *args:
 eval-menu-whatsapp *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/menu_whatsapp/run_experiment.py {{args}}
 
+# m-25434965: «Pídele un cambio a la IA» — 42 fictional requests, three runs, against the agreed
+# minimums: the right changes, unrequested ones, invented data, cost per request. Spends an
+# estimated USD 1.3-3.2 (never measured); stops at `--cap-usd`. `--verdict` judges again for free.
+eval-menu-whatsapp-cambios *args:
+    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/menu_whatsapp_edit/run_experiment.py {{args}}
+
 # m-25026482: awareness levels + business perks — angles, copy and video by parts, baseline
 # vs change, Haiku 5.5 judge. `--suite identity` is free; a paid run stops at `--cap-usd`.
 eval-niveles *args:
@@ -807,6 +813,12 @@ eval-capa-estilo *args:
 # kept in `~/.qualify-evals/estilo_propuestas.jsonl` (created once with `--create-ledger`).
 eval-estilo-propuestas *args:
     PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/estilo_propuestas/run.py {{args}}
+
+# m-25446178: the tone proposed from the publications, on SYNTHETIC businesses, against labels
+# frozen first by a stronger Claude model. Without `--i-have-spend-authorization` it only quotes;
+# US$1.00 is the cap of every run together (`--create-ledger` makes its ledger once).
+eval-tono *args:
+    PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/tono_publicaciones/run.py {{args}}
 
 # VE-14 (m-24921071): «Proponerme las partes» over REAL briefs (cases.json, git-ignored).
 # `--dry-run` quotes and sends nothing; a paid run stops at `--cap-usd` (default 1.50).

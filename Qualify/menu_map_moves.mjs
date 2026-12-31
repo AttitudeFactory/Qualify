@@ -37,7 +37,8 @@ const entriesOf = ({ entries }) => entries.map(({ x, y, h }) => ({ lane: 0, x, y
 const autoOf = ({ lanes }, step) => ({ x: step.x, y: step.y - lanes[step.lane].y });
 
 // The place of every step: the moved ones where they were left, the others where the automatic
-// order puts them, and whoever finds the place taken goes down until it fits.
+// order puts them, and whoever finds the place taken goes down until it fits. The ones `added`
+// since that order go last: they move nobody.
 export function settle(picture, moved) {
   const places = new Map();
   if (picture.direction === "TB") return places;
@@ -52,7 +53,7 @@ export function settle(picture, moved) {
   for (const step of picture.steps.filter(chosen)) put(step, inLane(...moved[step.id]));
   picture.steps
     .filter((s) => !chosen(s))
-    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .sort((a, b) => !!a.added - !!b.added || a.y - b.y || a.x - b.x)
     .forEach((step) => put(step, autoOf(picture, step)));
   return places;
 }

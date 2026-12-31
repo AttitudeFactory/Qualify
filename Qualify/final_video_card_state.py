@@ -30,7 +30,12 @@ from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.final_video import RecreateRefused
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.local_cap import LocalDailyCapReached
-from qualify_api.creative.part_final import PartFailed, PartsNotReady, StaleJoinedPreview
+from qualify_api.creative.part_final import (
+    PartCannotBeAsked,
+    PartFailed,
+    PartsNotReady,
+    StaleJoinedPreview,
+)
 from qualify_api.creative.parts import (
     PART_FINAL_IN_FLIGHT_TEXT,
     PART_PUBLISHING_TEXT,
@@ -124,6 +129,12 @@ RECREATE_REFUSED_TEXT = (
 REJOIN_REFUSED_TEXT = (
     "Este video ya no se puede juntar otra vez. Vuelve a Por aprobar y ábrelo de nuevo."
 )
+#: m-25434896 (the founder's approved words): approving refused. `PartCannotBeAsked`, then any other
+PART_CANNOT_BE_ASKED_TEXT = (
+    "No pudimos preparar la parte {n} y ya no podemos volver a pedirla. "
+    "Cámbiala para aprobar tu video. No te descontamos segundos."
+)
+CHANGED_TEXT = "Tu video cambió y ya no se puede aprobar desde aquí. Mira cómo está ahora."
 PART_BUSY_TEXT = "Esta parte todavía se está creando. Espera a que termine para cambiarla."
 CHOOSE_PART_TEXT = "Elige qué parte quieres cambiar."
 READY_ANNOUNCE = "Tu video completo está listo para aprobar."
@@ -249,8 +260,10 @@ def refusal_text(
         return EXPIRED_TEXT
     if isinstance(exc, UnknownDraft | UnknownVariant):
         return NOT_FOUND_TEXT
+    if isinstance(exc, PartCannotBeAsked):
+        return PART_CANNOT_BE_ASKED_TEXT.format(n=exc.number)
     if isinstance(exc, InvalidTransition):
-        return PART_SCHEDULED_TEXT if action == APPROVE else PART_BUSY_TEXT
+        return CHANGED_TEXT if action == APPROVE else PART_BUSY_TEXT
     return FAILED_TEXT.get(action, READ_FAILED_TEXT)
 
 

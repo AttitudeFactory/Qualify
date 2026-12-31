@@ -275,8 +275,8 @@ def test_the_lost_texts_and_how_the_screen_knows_them() -> None:
     ):
         assert draft_mode.says_lost(words) and words.startswith(vm.LOST_WORDS_START)
     lost_clip = vm.clip_final_video_vm(cf.ClipFinalView("expired", _PART_LOST))
-    assert lost_clip.lost and not lost_clip.can_retry and lost_clip.final_expired
-    assert not vm.clip_final_video_vm(cf.ClipFinalView("expired", cf.CHILD_EXPIRED_TEXT)).lost
+    assert lost_clip.no_final and not lost_clip.can_retry and lost_clip.final_expired
+    assert not vm.clip_final_video_vm(cf.ClipFinalView("expired", cf.CHILD_EXPIRED_TEXT)).no_final
 
 
 @pytest.mark.parametrize("given_back", [True, False])
@@ -377,11 +377,11 @@ def test_the_review_panel_says_a_blocked_tap_cannot_be_done_yet() -> None:
 
 
 def test_a_video_by_parts_page_says_a_lost_final_above_its_card() -> None:
-    assert "lost_final_note" in str(creative_pages._parts_parent_made().render())
+    assert "no_final_note" in str(creative_pages._parts_parent_made().render())
     state = SimpleNamespace(draft=SimpleNamespace(video_draft=_recovering()))
-    read = CreativeState.computed_vars["lost_final_note"]._fget
+    read = CreativeState.computed_vars["no_final_note"]._fget
     assert read(state) == ""
-    state.draft.video_draft = vm.VideoDraftVM("failed", "", "warn", _PART_LOST, lost=True)
+    state.draft.video_draft = vm.VideoDraftVM("failed", "", "warn", _PART_LOST, no_final=True)
     assert read(state) == _PART_LOST
 
 
@@ -390,7 +390,7 @@ def test_the_events_panel_says_what_the_card_says_of_the_video(
     case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     video = {
-        "lost": vm.VideoDraftVM("failed", "", "warn", _PART_LOST, lost=True),
+        "lost": vm.VideoDraftVM("failed", "", "warn", _PART_LOST, no_final=True),
         "ready": vm.VideoDraftVM("final_ready", "", "warn", ""),
     }.get(case, _recovering())
     item = planner_vm.CardInput(
@@ -411,7 +411,7 @@ def test_the_events_panel_says_what_the_card_says_of_the_video(
         detail_href="",
         final_state=video.state,
         final_note=video.note,
-        final_lost=video.lost,
+        final_lost=video.no_final,
         overdue=case == "late",
         expired=case in ("very_late", "lost"),
     )

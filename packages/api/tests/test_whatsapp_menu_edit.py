@@ -1,4 +1,5 @@
-"""m-25434835: connecting steps of a draft by id. The draft may be half written."""
+"""m-25434835, m-25434836, m-25434965: connecting, adding, removing and writing the steps of a
+draft by id. The draft may be half written."""
 
 from __future__ import annotations
 
@@ -8,13 +9,25 @@ from typing import Any
 import pytest
 
 from qualify_api.whatsapp.menus.edit import (
+    FINAL,
+    KINDS,
     Action,
+    AddOption,
+    AddStep,
     Connect,
     Disconnect,
+    Pointing,
     Refusal,
+    RemoveOption,
+    RemoveStep,
+    SetOptionLabel,
     SetStart,
+    SetText,
+    SetWelcome,
     apply_actions,
+    cuts,
     exit_slots,
+    pointing_at,
 )
 from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
 from qualify_api.whatsapp.menus.schema import MenuDefinition
@@ -181,3 +194,349 @@ def test_a_draft_without_steps_has_none(draft: dict[str, Any]) -> None:
 def test_a_step_that_is_null_leads_nowhere() -> None:
     draft = {"nodes": {"a": None, "b": {"kind": "text", "next": None}}}
     assert apply_actions(draft, [Connect("b", "next", "a")]).refusal == Refusal.TARGET_GONE
+
+
+# -- adding and removing (m-25434836) ---------------------------------------------------
+
+
+def _exits(step: dict[str, Any]) -> list[Any]:
+    return [holder[key] for _id, holder, key in exit_slots(step)]
+
+
+def test_the_kinds_are_the_ones_of_the_menu() -> None:
+    from typing import get_args
+
+    from qualify_api.whatsapp.menus import schema
+
+    union = get_args(get_args(schema.Node)[0])
+    assert KINDS == {get_args(node.model_fields["kind"].annotation)[0] for node in union}
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+def test_a_step_added_by_itself_leads_nowhere_and_touches_nothing(kind: str) -> None:
+    draft = _draft()
+    edited = apply_actions(draft, [AddStep(kind, "Mi paso")])
+    [new] = edited.added
+    assert edited.ok and new.startswith("mi-paso-") and draft == _draft()
+    step = edited.draft["nodes"].pop(new)
+    assert edited.draft == draft
+    assert (step["kind"], step["title"]) == (kind, "Mi paso")
+    assert not any(_exits(step))
+
+
+@pytest.mark.parametrize(
+    ("kind", "leads"),
+    [
+        ("text", ["persona"]),
+        ("collect", ["persona"]),
+        ("products", ["persona"]),
+        ("buttons", ["persona"]),
+        ("list", ["persona"]),
+        ("order_summary", ["persona", "", ""]),  # the first one keeps it, the rest to choose
+        ("handoff", []),
+        ("flow", []),
+    ],
+)
+def test_a_step_on_a_connection_goes_on_to_where_it_led(kind: str, leads: list[str]) -> None:
+    draft = _draft()
+    action = AddStep(kind, "Nuevo", ("resumen", "confirm_next"))
+    edited = apply_actions(draft, [action])
+    [new] = edited.added
+    assert _exits(edited.draft["nodes"][new]) == leads
+    before, after = _destinations(draft), _destinations(edited.draft)
+    assert after["resumen", "confirm_next"] == new
+    assert {k for k in before if after[k] != before[k]} == {("resumen", "confirm_next")}
+    assert all(e for e, _, _ in exit_slots(edited.draft["nodes"][new]))
+    assert cuts(draft, action) == ("persona" if kind in FINAL else "")
+
+
+@pytest.mark.parametrize("after", [("hola", "ver"), ("hola", "hora"), ("texto", "next")])
+def test_from_an_exit_that_led_nowhere_there_is_nothing_to_keep(after: tuple[str, str]) -> None:
+    """Empty, to a step that is gone, or the end of a text."""
+    for kind in KINDS:
+        action = AddStep(kind, "Nuevo", after)
+        edited = apply_actions(_draft(), [action])
+        [new] = edited.added
+        assert _destinations(edited.draft)[after] == new
+        assert not any(_exits(edited.draft["nodes"][new]))
+        assert cuts(_draft(), action) == ""
+
+
+def test_a_new_id_is_none_that_the_menu_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nor one of a step that is gone and something still names: it would lead to the new one."""
+    from qualify_api.whatsapp.menus import ids
+
+    monkeypatch.setattr(ids.new_node_id, "__kwdefaults__", {"token": lambda: "00"})
+    draft = _draft()
+    draft["nodes"]["nuevo-00"] = {"kind": "text", "next": "nuevo-002"}
+    draft["entry"] = {"keywords": {"menu": "nuevo-003"}, "commands": [None, {"node": "nuevo-004"}]}
+    edited = apply_actions(draft, [AddStep("text", "Nuevo")] * 2, taken=["nuevo-005"])
+    assert edited.added == ("nuevo-006", "nuevo-007")
+
+
+def test_an_action_after_it_can_name_the_new_step() -> None:
+    one = apply_actions(_draft(), [AddStep("text", "Nuevo", ("hola", "ver"))])
+    two = apply_actions(one.draft, [Connect(one.added[0], "next", "lista"), SetStart(*one.added)])
+    assert two.ok and two.draft["nodes"][one.added[0]]["next"] == "lista"
+
+
+@pytest.mark.parametrize(
+    ("action", "refusal"),
+    [
+        (AddStep("otro"), Refusal.KIND_UNKNOWN),
+        (AddStep("text", "", ("no", "ver")), Refusal.STEP_GONE),
+        (AddStep("text", "", ("hola", "no")), Refusal.EXIT_GONE),
+        (AddStep("text", "", ("persona", "next")), Refusal.EXIT_GONE),
+        (AddStep("text", "", ("doble", "x")), Refusal.EXIT_REPEATED),
+        (RemoveStep("no"), Refusal.STEP_GONE),
+    ],
+)
+def test_what_cannot_be_added_or_removed(action: Action, refusal: Refusal) -> None:
+    draft = _draft()
+    edited = apply_actions(draft, [AddStep("text"), action])
+    assert (edited.refusal, edited.refused_at, edited.added) == (refusal, 1, ())
+    assert edited.draft == draft == _draft()
+
+
+def test_a_removed_step_leaves_what_led_to_it_asking_for_another() -> None:
+    draft = _draft()
+    draft["entry"] = {
+        "keywords": {"menu": "hola", "hora": "texto"},
+        "ice_breakers": [{"text": "¿Qué venden?", "node": "hola"}, None],
+        "commands": [{"name": "inicio", "node": "hola"}, {"name": "x", "node": "texto"}],
+        "fallback_node": "hola",
+    }
+    draft["nodes"]["hola"]["options"][0]["next"] = "hola"  # its own goes with it
+    lost = pointing_at(draft, "hola")
+    assert lost == Pointing(
+        exits=(
+            ("lista", "uno"),
+            ("lista", "dos"),
+            ("pregunta", "next"),
+            ("resumen", "cancel_next"),
+        ),
+        start=True,
+        keywords=("menu",),
+        ice_breakers=("¿Qué venden?",),
+        commands=("inicio",),
+        fallback=True,
+    )
+    edited = apply_actions(draft, [RemoveStep("hola")])
+    assert edited.ok and "hola" not in edited.draft["nodes"]
+    left = deepcopy(draft)
+    del left["nodes"]["hola"]
+    assert edited.draft == left
+    assert pointing_at(draft, "formulario") == Pointing()
+
+
+def test_the_last_step_stays() -> None:
+    draft = {"nodes": {"a": {"kind": "text"}, "b": None}}
+    assert apply_actions(draft, [RemoveStep("a")]).refusal == Refusal.LAST_STEP
+    both = {"nodes": {"a": {"kind": "text"}, "b": {"kind": "text"}}}
+    edited = apply_actions(both, [RemoveStep("a"), RemoveStep("b")])
+    assert (edited.refusal, edited.refused_at) == (Refusal.LAST_STEP, 1)
+
+
+@pytest.mark.parametrize("draft", [{}, {"nodes": None}, {"nodes": {"a": None}, "entry": None}])
+def test_a_step_is_added_to_a_draft_without_any(draft: dict[str, Any]) -> None:
+    edited = apply_actions(draft, [AddStep("text", "Hola")])
+    assert edited.ok and edited.draft["nodes"][edited.added[0]]["kind"] == "text"
+    assert pointing_at(draft, "a") == Pointing()
+    assert cuts(draft, AddStep("flow", "", ("a", "next"))) == ""
+
+
+def test_half_written_tables_are_read() -> None:
+    draft = {
+        "nodes": {"a": {"kind": None}, "b": {"kind": "buttons", "options": [None]}},
+        "entry": {"keywords": None, "ice_breakers": [None], "commands": [{"node": "a"}]},
+    }
+    assert pointing_at(draft, "a").commands == ("",)
+    assert apply_actions(draft, [AddStep("list", "", None)]).ok
+
+
+# -- what the steps say, and their options (m-25434965) ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("step", "field", "text"),
+    [
+        ("hola", "body", "¡Hola!"),
+        ("lista", "body", "Elige"),
+        ("texto", "body", "Abrimos a las 8"),
+        ("pregunta", "prompt", "¿Tu nombre?"),
+        ("productos", "body", "Mira"),
+        ("resumen", "body", "Son {total}"),
+        ("persona", "message", "Ya te atienden"),
+        ("formulario", "body", "Llena esto"),
+    ],
+)
+def test_writing_a_step_changes_what_it_says_and_nothing_else(
+    step: str, field: str, text: str
+) -> None:
+    draft = _draft()
+    edited = apply_actions(draft, [SetText(step, f" {text}\n")])
+    assert edited.ok and draft == _draft()
+    assert edited.draft["nodes"][step][field] == text
+    draft["nodes"][step][field] = text
+    assert edited.draft == draft
+
+
+def test_the_welcome_is_written_and_removed() -> None:
+    edited = apply_actions({"nodes": {}}, [SetWelcome(" Hola ")])
+    assert edited.draft["entry"] == {"welcome": "Hola"}
+    assert apply_actions(edited.draft, [SetWelcome(" ")]).draft["entry"] == {"welcome": None}
+    assert apply_actions({}, [SetWelcome("a" * 1025)]).refusal == Refusal.TEXT_TOO_LONG
+
+
+def test_an_option_is_renamed_where_it_is() -> None:
+    edited = apply_actions(
+        _draft(),
+        [
+            SetOptionLabel("hola", "ver", " Ver carta "),
+            SetOptionLabel("lista", "dos", "Domicilios"),
+            SetOptionLabel("resumen", "cancel_next", "No, gracias"),
+        ],
+    )
+    expected = _draft()
+    expected["nodes"]["hola"]["options"][0]["label"] = "Ver carta"
+    expected["nodes"]["lista"]["sections"][1]["rows"][0]["title"] = "Domicilios"
+    expected["nodes"]["resumen"]["cancel_label"] = "No, gracias"
+    assert edited.ok and edited.draft == expected
+    # Its own words again are not another option's.
+    assert apply_actions(edited.draft, [SetOptionLabel("hola", "ver", "ver carta")]).ok
+
+
+def test_an_option_is_added_last_and_removed() -> None:
+    edited = apply_actions(
+        _draft(), [AddOption("hola", "Domicilios", "texto"), AddOption("lista", "Otra", "texto")]
+    )
+    *before, button = edited.draft["nodes"]["hola"]["options"]
+    row = edited.draft["nodes"]["lista"]["sections"][1]["rows"][1]
+    assert before == _draft()["nodes"]["hola"]["options"]
+    assert (button["label"], button["next"]) == ("Domicilios", "texto")
+    assert (row["title"], row["next"]) == ("Otra", "texto")
+    undone = apply_actions(
+        edited.draft, [RemoveOption("hola", button["id"]), RemoveOption("lista", row["id"])]
+    )
+    assert undone.draft == _draft()
+
+
+def test_a_section_goes_with_its_last_row() -> None:
+    edited = apply_actions(_draft(), [RemoveOption("lista", "uno")])
+    assert [s["title"] for s in edited.draft["nodes"]["lista"]["sections"]] == ["B"]
+    assert apply_actions(edited.draft, [RemoveOption("lista", "dos")]).refusal == (
+        Refusal.LAST_OPTION
+    )
+
+
+@pytest.mark.parametrize(
+    ("action", "refusal"),
+    [
+        (SetText("no", "a"), Refusal.STEP_GONE),
+        (SetText("texto", " "), Refusal.TEXT_EMPTY),
+        (SetText("texto", "a" * 1025), Refusal.TEXT_TOO_LONG),
+        (SetText("resumen", "Tu pedido"), Refusal.TOTAL_NEEDED),
+        (SetOptionLabel("hola", "no", "a"), Refusal.EXIT_GONE),
+        (SetOptionLabel("doble", "x", "a"), Refusal.EXIT_REPEATED),
+        (SetOptionLabel("texto", "next", "a"), Refusal.NO_OPTIONS),
+        (SetOptionLabel("hola", "hora", " VER "), Refusal.LABEL_REPEATED),
+        (SetOptionLabel("hola", "hora", ""), Refusal.TEXT_EMPTY),
+        (SetOptionLabel("hola", "hora", "a" * 21), Refusal.TEXT_TOO_LONG),
+        (SetOptionLabel("lista", "uno", "a" * 25), Refusal.TEXT_TOO_LONG),
+        (SetOptionLabel("resumen", "confirm_next", "a" * 21), Refusal.TEXT_TOO_LONG),
+        (AddOption("texto", "a", "hola"), Refusal.NO_OPTIONS),
+        (AddOption("resumen", "a", "hola"), Refusal.NO_OPTIONS),
+        (AddOption("hola", "a", "no"), Refusal.TARGET_GONE),
+        (AddOption("hola", "a", ""), Refusal.TARGET_GONE),
+        (AddOption("hola", "Vér", "texto"), Refusal.LABEL_REPEATED),
+        (RemoveOption("hola", "no"), Refusal.EXIT_GONE),
+        (RemoveOption("sin_id", ""), Refusal.EXIT_GONE),
+        (RemoveOption("resumen", "cancel_next"), Refusal.NO_OPTIONS),
+        (AddStep("text", text="a" * 1025), Refusal.TEXT_TOO_LONG),
+        (AddStep("order_summary", text="Listo"), Refusal.TOTAL_NEEDED),
+    ],
+)
+def test_what_cannot_be_written(action: Action, refusal: Refusal) -> None:
+    draft = _draft()
+    edited = apply_actions(draft, [SetWelcome("Hola"), action])
+    assert (edited.refusal, edited.refused_at, edited.done) == (refusal, 1, ())
+    assert edited.draft == draft == _draft()
+
+
+def test_a_step_without_a_kind_says_nothing() -> None:
+    draft = {"nodes": {"a": {"kind": None}, "b": {}}}
+    for step in ("a", "b"):
+        assert apply_actions(draft, [SetText(step, "x")]).refusal == Refusal.KIND_UNKNOWN
+        assert apply_actions(draft, [AddOption(step, "x", "a")]).refusal == Refusal.NO_OPTIONS
+
+
+@pytest.mark.parametrize(("step", "limit"), [("hola", 3), ("lista", 10)])
+def test_a_full_step_takes_no_more(step: str, limit: int) -> None:
+    more = [AddOption(step, f"Nueva {n}", "texto") for n in range(limit - 1)]
+    edited = apply_actions(_draft(), more)
+    assert (edited.refusal, edited.refused_at) == (Refusal.OPTIONS_FULL, limit - 2)
+
+
+def test_a_later_action_names_a_new_step_by_its_ref() -> None:
+    draft = _draft()
+    edited = apply_actions(
+        draft,
+        [
+            AddStep("text", "Domicilios", text="Llevamos a todo el barrio", ref="n1"),
+            AddStep("handoff", "Persona", ("n1", "next"), text="Ya te atienden", ref="n2"),
+            AddOption("hola", "Domicilios", "n1"),
+            SetText("n1", "Llevamos cerca"),
+            Connect("hola", "ver", "n2"),
+        ],
+    )
+    first, second = edited.added
+    nodes = edited.draft["nodes"]
+    assert edited.ok and draft == _draft()
+    assert nodes[first] == {
+        "kind": "text",
+        "title": "Domicilios",
+        "next": second,
+        "body": "Llevamos cerca",
+    }
+    assert nodes[second]["message"] == "Ya te atienden" and nodes[second]["reason"]
+    assert (nodes["hola"]["options"][2]["next"], nodes["hola"]["options"][0]["next"]) == (
+        first,
+        second,
+    )
+    assert edited.done[2:] == (
+        AddOption("hola", "Domicilios", first),
+        SetText(first, "Llevamos cerca"),
+        Connect("hola", "ver", second),
+    )
+
+
+@pytest.mark.parametrize(
+    ("actions", "refusal", "at"),
+    [
+        ([Connect("texto", "next", "n1"), AddStep("text", ref="n1")], Refusal.TARGET_GONE, 0),
+        ([AddStep("text", ref="n1"), AddStep("text", ref="n1")], Refusal.REF_REPEATED, 1),
+        ([AddStep("text", ref="hola")], Refusal.REF_REPEATED, 0),
+        ([AddStep("text", ref="ya_no_existe")], Refusal.REF_REPEATED, 0),
+    ],
+)
+def test_a_ref_names_one_new_step_from_then_on(
+    actions: list[Action], refusal: Refusal, at: int
+) -> None:
+    edited = apply_actions(_draft(), actions)
+    assert (edited.refusal, edited.refused_at) == (refusal, at)
+
+
+def test_a_list_and_buttons_written_from_nothing_are_a_menu() -> None:
+    edited = apply_actions(
+        {},
+        [
+            AddStep("handoff", "Persona", text="Ya te atienden", ref="p"),
+            AddStep("list", "Más", text="Elige", ref="l"),
+            AddOption("l", "Hablar", "p"),
+            AddStep("buttons", "Inicio", text="Hola", ref="b"),
+            AddOption("b", "Más", "l"),
+            SetStart("b"),
+        ],
+    )
+    assert edited.ok
+    MenuDefinition.model_validate(edited.draft)
