@@ -146,14 +146,15 @@ def discard_failed_final(
         )
         # on its videos, with the revision: a restored piece discarded some other way
         # later does not repeat these
-        session.execute(
-            text("""
-            UPDATE image_assets SET params = jsonb_set(
-                coalesce(params, '{}'::jsonb), '{discarded_seconds}', CAST(:said AS jsonb))
-            WHERE draft_id = :d
-            """),
-            {"said": json.dumps([record.revision, *seconds]), "d": draft_id},
-        )
+        if any(seconds):
+            session.execute(
+                text("""
+                UPDATE image_assets SET params = jsonb_set(
+                    coalesce(params, '{}'::jsonb), '{discarded_seconds}', CAST(:said AS jsonb))
+                WHERE draft_id = :d
+                """),
+                {"said": json.dumps([record.revision, *seconds]), "d": draft_id},
+            )
     logger.info("draft %s rejected by user %s: %s", draft_id, user_id, reason)
     review.score_rejection(draft_id=draft_id, revision=record.revision, reason=reason)
     return seconds

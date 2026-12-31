@@ -672,3 +672,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | programador | qualify-reflex | m-25434833 | partial | model=sonnet; design=none; escalated=no; the menu map on for every business by default; its new browser test expected `view` to hide «Agregar paso», which it does not |
 | 2026-12-31 | revisor | review-agent | m-25434833 | success | model=opus; design=none; escalated=no; no blockers; the docs understated what `view` allows and the switched-off notice misses some paths |
 | 2026-12-31 | ux-designer | qualify-ux | m-25434833 | success | model=opus; design=none; escalated=no; code only; a phone was asked for a button its map does not have |
+| 2026-12-30 | programador | - | m-25434896 discard review fixes: both ways out in the panel, one seconds figure, discarded video by parts closed | success | model=sonnet |

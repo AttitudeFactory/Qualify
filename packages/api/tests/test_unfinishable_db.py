@@ -396,7 +396,7 @@ def test_a_pass_and_a_discard_at_once_give_back_once_db(
         ),
     )
     assert isinstance(closed, int), closed
-    assert isinstance(discarded, int), discarded
+    assert isinstance(discarded, tuple), discarded
     assert closed + _settle(service, tenant, parent) in (0, len(ids))
     _all_closed_once(tenant, ids)
     assert byparts._seconds_left(brand, tenant) == before
