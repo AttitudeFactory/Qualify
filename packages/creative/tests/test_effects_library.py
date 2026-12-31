@@ -171,6 +171,10 @@ def test_recipe_refusals_are_pinned() -> None:
         "reference_audios_too_long",
         # m-25188613: appended, never reordered
         "extend_own_video_past_end",
+        # m-25454614 (the Clip editor's logo): appended, never reordered
+        "logo_without_file",
+        "logo_not_of_brand",
+        "logo_unreadable",
     )
 
 

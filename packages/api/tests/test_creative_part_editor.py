@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
-from qualify_creative.schemas import ContentBrief, PartRef, VideoPartPlan
+from qualify_creative.schemas import ClipLogo, ContentBrief, PartRef, VideoPartPlan
 
 from qualify_api.creative import part_media
 from qualify_api.creative.media import BrandReferenceError, _key_problems
@@ -822,3 +822,14 @@ def test_duration_probe_refuses_a_purged_local_file_before_reading(monkeypatch, 
     monkeypatch.setattr(part_media, "_saved_seconds", lambda *a: None)
     monkeypatch.setattr(purged_media, "is_purged_object", lambda tenant, key: False)
     assert part_media.part_video_seconds(tenant_id=TENANT_ID, key=VIDEO) == pytest.approx(4, 0.1)
+
+
+def test_a_part_never_takes_the_clips_logo() -> None:
+    """m-25454614: the joined video carries the logo once, never a part."""
+    plan = VideoPartPlan()
+    parent = parent_brief(plan)
+    media = parent.media.model_copy(
+        update={"clip_logo": ClipLogo(x=0.5, y=0.2, width=0.3), "brand_logo_key": PHOTO}
+    )
+    child = _child_brief(parent.model_copy(update={"media": media}), plan, 1, None)
+    assert child.media.clip_logo is None and child.media.brand_logo_key is None
