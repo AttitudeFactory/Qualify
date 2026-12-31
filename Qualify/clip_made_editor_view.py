@@ -64,15 +64,16 @@ _FOLLOW_PANEL = """(() => {
     wide = across;
   });
   box.__qFollow.observe(box);
-  // «Listo» with the keyboard up: leaving the field brings the foot back and moves the
-  // button from under the finger. The field is left once the tap is done, and before the
-  // button acts: that is when it hands over the last letters.
-  const done = e => e.target.closest('.q-text-panel__done');
-  box.addEventListener('mousedown', e => { if (done(e)) e.preventDefault(); });
-  box.addEventListener('click', e => {
+  // A button of the panel with the keyboard up: leaving the field brings the foot back and
+  // moves the button from under the finger. The field is left once the tap is done, and
+  // before the button acts: that is when it hands over the last letters.
+  const typing = e => {
     const field = document.activeElement;
-    if (done(e) && field && field.matches('input, textarea')) field.blur();
-  }, true);
+    const typed = field && field.matches('.q-tl-panel input.rt-TextFieldInput');
+    return typed && e.target.closest('.q-tl-panel button') ? field : null;
+  };
+  box.addEventListener('mousedown', e => { if (typing(e)) e.preventDefault(); });
+  box.addEventListener('click', e => { typing(e)?.blur(); }, true);
 })()"""
 #: The drawer of effects closed: the focus goes back first, and then the panel of the effect
 #: just put comes into view (the other way round, the focus stops the scroll half way).
