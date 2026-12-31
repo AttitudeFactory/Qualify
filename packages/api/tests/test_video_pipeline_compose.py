@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -17,6 +18,7 @@ import pytest
 from PIL import Image
 from qualify_creative.render.client import RenderJob, RenderServiceError
 from qualify_creative.schemas import VideoTextLayer
+from qualify_creative.video.logo_layer import draw_logo
 from qualify_creative.video.text_overlay import decoded_frame_hashes
 
 from qualify_api.creative.video_pipeline.compose import (
@@ -446,3 +448,91 @@ def test_a_moved_text_is_asked_for_where_it_goes_and_recorded(tmp_path: Path) ->
     assert moved["place"] == "bottom"
     asked = service.calls[1]["props"]["texts"]
     assert (asked["position_x"], asked["position_y"]) == (0.5, 0.4)
+
+
+# ---------------------------------------------------------------------------
+# m-25454614: the Clip's logo
+
+
+def _logo(x: float = 0.3, y: float = 0.18, width: float = 0.5) -> Any:
+    out = io.BytesIO()
+    Image.new("RGB", (100, 100), (255, 0, 0)).save(out, format="PNG")
+    return draw_logo(out.getvalue(), x, y, width)
+
+
+def _rgb(path: Path, index: int) -> Any:
+    with av.open(str(path)) as src:
+        frames = [f.to_ndarray(format="rgb24") for f in src.decode(src.streams.video[0])]
+    return frames[index]
+
+
+def _is_red(pixel: Any) -> bool:
+    return pixel[0] > 180 and pixel[1] < 80 and pixel[2] < 80
+
+
+def test_a_logo_without_texts_is_laid_with_no_render_client(tmp_path: Path) -> None:
+    def factory() -> Any:
+        raise AssertionError("no render client without a text")
+
+    src = _video(tmp_path / "in.mp4", 1.0)
+    result = compose_text_layers(
+        src, tmp_path / "out.mp4", (), BRAND, render_client=factory, logo=_logo()
+    )
+    assert result.composed and "text_layers" not in result.params
+    record = result.params["logo"]
+    assert record["box"] == [64, 270, 540, 540] and record["source_size"] == [100, 100]
+    assert record["frames"] == 30 and len(record["source_sha256"]) == 64
+    for index in (0, 29):  # from the first frame to the last
+        assert _is_red(_rgb(result.path, index)[100, 40])
+        assert not _is_red(_rgb(result.path, index)[300, 180])
+
+
+def test_a_text_is_laid_over_the_logo(tmp_path: Path) -> None:
+    src = _video(tmp_path / "in.mp4")
+    words = (VideoTextLayer(text="Pan fresco", place="top"),)
+    result = compose_text_layers(
+        src, tmp_path / "out.mp4", words, BRAND, render_client=FakeService, logo=_logo()
+    )
+    frame = _rgb(result.path, 45)
+    assert frame[68, 40].min() > 200  # the white letters, over the logo
+    assert _is_red(frame[140, 40])
+    assert result.params["logo"]["cost_usd"] == "0" and "frames" not in result.params["logo"]
+
+
+def test_the_texts_provenance_is_the_same_with_and_without_a_logo(tmp_path: Path) -> None:
+    src = _video(tmp_path / "in.mp4")
+    plain = compose_text_layers(src, tmp_path / "a.mp4", _three(), BRAND, render_client=FakeService)
+    with_logo = compose_text_layers(
+        src, tmp_path / "b.mp4", _three(), BRAND, render_client=FakeService, logo=_logo()
+    )
+    assert plain.params == {"text_layers": with_logo.params["text_layers"]}
+
+
+def test_a_logo_and_effects_take_one_single_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qualify_creative.video import layer_overlay
+
+    from qualify_api.creative.video_pipeline import compose
+
+    calls: list[tuple[Any, list[Any]]] = []
+
+    def both(video: Path, out: Path, effects: Any, texts: Any) -> Any:
+        calls.append((effects, list(texts)))
+        return SimpleNamespace(path=out, frames=30, fps=30.0, width=216, height=384)
+
+    monkeypatch.setattr(layer_overlay, "overlay_layers_and_texts", both)
+    monkeypatch.setattr(compose, "overlay_text_layers", lambda *_: pytest.fail("a second pass"))
+    logo, smoke = _logo(), object()
+    src = _video(tmp_path / "in.mp4", 0.5)
+    compose_text_layers(
+        src,
+        tmp_path / "out.mp4",
+        (),
+        BRAND,
+        render_client=FakeService,
+        effect_layers=(smoke,),
+        logo=logo,
+    )
+    ((effects, texts),) = calls
+    assert effects == (smoke,) and [t.png for t in texts] == [logo.png]
