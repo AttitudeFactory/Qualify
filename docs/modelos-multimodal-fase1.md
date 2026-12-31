@@ -1,5 +1,7 @@
 # Selección de checkpoints para la cascada multimodal (Fase 1, Parte 1)
 
+> **Histórico.** Los modelos locales de este documento se retiraron el 2026-12-25 (m-24854498). El sentimiento lo da Claude Haiku (ADR 55 en `docs/arquitectura.md` §6).
+
 > ⚠️ **No describir este stack como "open-weight" de forma uniforme.** Tres de los cuatro
 > checkpoints comprometidos son licencias OSI estándar (Apache-2.0 / MIT), pero el de visión
 > **no lo es** (BSL 1.1) y el de sentiment **no declara licencia**. Ver la corrección de la

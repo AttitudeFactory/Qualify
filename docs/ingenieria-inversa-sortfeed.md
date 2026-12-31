@@ -224,7 +224,7 @@ feed), no de *mercado*.
 | Persistencia | Nula (CSV y olvida) | ClickHouse + FTS + embeddings |
 | Multimodal | Solo ASR | CLIP + VLM + ASR + sentiment |
 | Cross-cuenta | No (perfil a perfil) | Sí (share of voice, competencia) |
-| Sentiment / comentarios | No | Sí (robertuito + zero-shot) |
+| Sentiment / comentarios | No | Sí (Claude Haiku, ADR 55) |
 | Alertas / crisis | No | Sí (Fase 3) |
 
 ### 4.2 Competidores adyacentes de Sort Feed [S] (acceso 2026-07-24)

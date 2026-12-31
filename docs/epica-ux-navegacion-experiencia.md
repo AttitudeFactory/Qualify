@@ -869,7 +869,7 @@ Criterios de aceptación:
 - Un comentario nuevo aparece ordenado y con borrador sin abrir la pantalla: ≤ 2 min con webhook, ≤ 15 min por sondeo.
 - «Analizar sentimiento», «Analizar intención» y «Generar borradores» dejan de ser pasos obligatorios; queda «Buscar ahora».
 - Ningún comentario se responde sin aprobación (N13); se respeta el tope diario; procedencia (modelo y versión del prompt) en cada fila.
-- Se mide la memoria de robertuito en el worker (o se retira si ATENDER-4a (m-24848532) lo reemplaza) y el costo sobre el volumen real antes de activarlo.
+- Se mide la memoria de robertuito en el worker (o se retira si ATENDER-4a (m-24848532) lo reemplaza) y el costo sobre el volumen real antes de activarlo. *(Resuelto: robertuito se retiró y el sentimiento lo da Claude Haiku, ADR 55.)*
 
 Evidencia: `docs/ux-auditoria-2026-10/m5 hallazgo 6, historia 6`; `docs/ux-auditoria-2026-10.md §3`
 
