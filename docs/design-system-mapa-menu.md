@@ -21,6 +21,11 @@ Si algo no coincide, manda en este orden: el ticket de la historia, este documen
 
 ## 2. Las piezas
 
+**El mapa es la única forma de editar los pasos** (m-25434833). Herwin lo decidió el 2026-12-31: «quiero que
+elimines ya definitivamente lista y dejar solo el mapa». Reemplaza la decisión anterior, «el mapa se suma a
+la lista». «Más opciones», el enlace de lo que falta, recargar y «atrás» abren el mapa, en el computador y
+en el celular. Los 4 pasos guiados no cambian.
+
 **Carriles, «Por quién actúa».** Cada paso va en el carril de quien actúa y la conversación avanza de
 izquierda a derecha.
 
@@ -52,8 +57,9 @@ El color del ícono agrupa por familia y nunca es la única pista: el tipo siemp
 muestra el primero de cada lista:
 
 - **Línea del tipo:** «Aquí no cabe», «Moviendo», «No se puede» (en las entradas), «Suelta aquí» al
-  arrastrar, «Llevar aquí» al elegir con clic o teclado, «Ya lleva aquí», «Vas por aquí», «Nadie llega aquí», «Editando ahora».
-  El paso por donde empieza el menú agrega «· Inicio» («Botones · Inicio»), la palabra de la lista;
+  arrastrar, «Llevar aquí» al elegir con clic o teclado, «Ya lleva aquí», «Vas por aquí», «Nadie llega aquí»,
+  «Editando ahora».
+  El paso por donde empieza el menú agrega «· Inicio» («Botones · Inicio»);
   también en la tarjeta simple.
 - **Aviso de abajo:** «Revisar» y después «Falta completar».
 - **Elegido** es un anillo. El **foco del teclado** se dibuja por fuera del anillo y se suma siempre.
@@ -62,14 +68,15 @@ muestra el primero de cada lista:
 conecta, la línea es cortada; si no se puede, roja y con el motivo escrito. Un regreso no es una
 línea, es la etiqueta «Vuelve a…». La salida de un paso suelto hacia el recorrido tampoco es línea en
 Qualify, es la etiqueta «Lleva a…»; la maqueta la dibuja como línea, pero **manda lo de Qualify**.
-Las opciones que no se ven salen juntas de «y {n} más». Con más de 15 pasos se dibujan las entradas y las líneas del paso elegido, y «Ver todas las líneas» muestra
+Las opciones que no se ven salen juntas de «y {n} más». Con más de 15 pasos se dibujan las entradas y las
+líneas del paso elegido, y «Ver todas las líneas» muestra
 el resto.
 
 **Conectar** (m-25434835; solo en el computador y con `QUALIFY_MENU_MAP=edit`).
 
 - **Cada opción tiene su punto**, también las que vuelven a un paso anterior o terminan ahí. El punto
   mide 10 px, pero se acierta en todo el alto del renglón. «Pasar a una persona» y el formulario no
-  tienen. Dos opciones con el mismo identificador tampoco: se arreglan en la lista.
+  tienen. Dos opciones con el mismo identificador tampoco: se arreglan en el panel.
 - **Con más de 3 opciones, el paso elegido las muestra todas** por encima de lo que tiene debajo. El
   alto con el que se acomoda el mapa no cambia: nada se corre al elegir. Mientras se conecta se
   recogen, para no tapar otros pasos.
@@ -81,9 +88,11 @@ el resto.
   que la opción enfocada siempre se vea. Las opciones no son otra parada del tabulador. Mientras se
   elige, el nombre accesible de cada paso dice «Llevar aquí», «Ya lleva aquí» o «No se puede».
 - **Para un paso lejos:** «Ir a…» lo busca sin soltar la opción. Fuera de una conexión también
-  lista las entradas («Entrada» y «Pasos»); elegir una la trae a la vista y le da el foco. Al arrastrar, el mapa se corre
+  lista las entradas («Entrada» y «Pasos»); elegir una la trae a la vista y le da el foco. Cada entrada dice a dónde
+  lleva («3 palabras clave → Saludo»): nunca hay dos nombres iguales. Al arrastrar, el mapa se corre
   solo con la mano a menos de 24 px del borde, y a 6 px por cuadro como máximo.
-- **La franja de arriba del mapa** mide siempre 54 px. Dice qué hacer, qué cambió y «Deshacer», y el
+- **La franja, debajo del dibujo,** solo ocupa sitio cuando tiene algo que decir o hay un paso elegido; mide
+  54 px, y el dibujo toma ese alto el resto del tiempo. Dice qué hacer, qué cambió y «Deshacer», y el
   lector de pantalla la anuncia. El mensaje dura hasta el siguiente cambio del menú, también si se
   escribe en el editor, o hasta abrir otra versión. Ahí van también «Empezar por este paso»,
   «Cancelar» y «Quitar conexión», que solo sale en «Después» de un texto.
@@ -104,8 +113,9 @@ el resto.
 - **El aviso de arriba del mapa nombra lo que falta para guardar:** «Para guardar, completa «Botones» y 1
   paso más.» Si falta algo en las entradas: «Para guardar, completa lo marcado en rojo en
   «Palabras clave», al inicio del mapa.» Su botón nombra lo primero que dice el aviso y lo abre:
-  «Completar «Saludo»» o «Completar palabras clave». Si no hay ningún paso ni entrada marcados, el aviso dice el error del menú (por
-  ejemplo, dos pasos «Resumen del pedido»). La lista conserva su aviso.
+  «Completar «Saludo»» o «Completar palabras clave». Si no hay ningún paso ni entrada marcados, el aviso dice
+  el error del menú (por
+  ejemplo, dos pasos «Resumen del pedido»).
 
 **Mapa grande y panel** (m-25434833; con `QUALIFY_MENU_MAP` en `view` o en `edit`).
 
@@ -121,21 +131,35 @@ el resto.
   escrito ni la conversación de prueba. «Editar» sin nada elegido abre el paso inicial.
 - **Las entradas se editan como un paso:** «Cuando te escriben», «Palabras clave», «Preguntas iniciales»,
   «Comandos» y «Si seguimos sin entender». Cada una abre solo lo suyo. La que no tiene nada sale con
-  borde punteado y «Agregar …». La que se tocó queda marcada, solo ella, y su renglón se trae a la
-  vista; si cambia a dónde lleva, sigue siendo la misma y el foco vuelve a ella. En la lista, la tarjeta «Entrada» sigue en su lugar.
-- **En el celular** el panel es la misma hoja del paso, a pantalla completa, con «‹ Mapa».
+  borde punteado y «Agregar …»; al abrirla dice para qué sirve, con un botón de agregar a todo el ancho y
+  sin contador en cero. La que se tocó queda marcada, solo ella, y su renglón se trae a la
+  vista; si cambia a dónde lleva, sigue siendo la misma y el foco vuelve a ella.
+- **En el celular** el panel es la misma hoja del paso, a pantalla completa, con «‹ Mapa». Lo que se
+  escribió se guarda en el borrador al volver, aunque enseguida se abra otro paso. «‹ …» en el mapa vuelve a
+  donde se entró: el paso guiado o la página de menús.
+- **Guardar:** en el computador, la barra de guardar y las versiones van arriba del mapa. En el celular el mapa
+  las tapa: «Listo, ir a publicar» lleva al paso 4, que las tiene, y lo que se dijo al guardar sale también en
+  un aviso corto.
 - **Con movimiento reducido** el panel aparece de una vez.
 
-**Agregar y quitar pasos** (m-25434836; solo en el computador y con `QUALIFY_MENU_MAP=edit`).
+**Sin el dibujo** (m-25434833; con `QUALIFY_MENU_MAP=off`, o si el mapa no carga). No es la lista de antes:
+un mensaje, «Intentar de nuevo» (no sale con `off`) y el selector «Qué quieres cambiar», con las entradas y
+los pasos. Cada uno abre el mismo panel, o la misma hoja en el celular. También se agrega, se quita, se
+deshace, se prueba, se guarda y se publica.
 
-- **«Agregar paso»** ofrece los mismos 8 tipos que la lista y deja el paso suelto. **«Agregar un paso
-  aquí»** sale en la franja al tocar el punto de una opción, y conecta esa opción con el paso nuevo.
+**Agregar y quitar pasos** (m-25434836). Se puede en el computador y en el celular, en `view` y en `edit`.
+En `view`, «Lleva a» conecta los pasos; hacerlo sobre el dibujo pide `edit` y un computador.
+
+- **«Agregar paso»**, junto a «Deshacer», ofrece los 8 tipos y deja el paso suelto. **«Agregar un paso
+  aquí»** (solo en `edit`) sale en la franja al tocar el punto de una opción, y conecta esa opción con el paso
+  nuevo.
 - **En medio de una conexión**, la primera salida del paso nuevo sigue al destino que había; las demás
   quedan por elegir. Si el paso nuevo termina la conversación, la franja lo avisa antes y pregunta
   «Agregar» o «No agregar».
 - **El paso nuevo** queda elegido, a la vista, con el foco en su texto y con «Falta completar». Se
   dibuja cerca de donde se agregó, sin tapar a otros y sin mover ninguno.
-- **«Quitar este paso»** está en la franja; Suprimir o Retroceso hacen lo mismo solo con el foco en el
+- **«Quitar este paso»** está en la franja; en el celular y sin el dibujo, al final del paso abierto. Suprimir
+  o Retroceso hacen lo mismo solo con el foco en el
   paso, nunca en una opción ni al escribir. El último paso no se quita.
 - **Si el paso estuvo en alguna versión publicada**, primero se avisa que los botones de mensajes viejos
   dejan de funcionar. Si no se puede saber, también se avisa. El foco empieza en «No quitar».
@@ -152,11 +176,11 @@ el resto.
 `QUALIFY_MENU_MAP_AI=on`, que viene apagado). El servidor lee los dos otra vez en cada pedido.
 
 - **«¿Qué quieres cambiar?»** va arriba de «Editar», en el panel, y «Pedir un cambio» lo abre sin
-  ningún paso abierto; en el celular, debajo del mapa. Es el único cambio del menú que se puede hacer desde el mapa del celular.
+  ningún paso abierto; en el celular, debajo del mapa.
   Nada se envía sin «Hacer el cambio», y un doble clic pide una sola vez.
 - **Mientras trabaja** se puede leer y mover el mapa, y hay «Cancelar». Si en ese tiempo cambió el
-  borrador, el menú, la versión o el número, no se aplica nada y se dice. **Salir del mapa** (a la lista,
-  «‹ Pasos», «Listo, ir a publicar» o atrás) descarta el pedido o la pregunta, y al volver se dice. Abrir
+  borrador, el menú, la versión o el número, no se aplica nada y se dice. **Salir del mapa** («‹ Volver…»,
+  «Listo, ir a publicar» o atrás) descarta el pedido o la pregunta, y al volver se dice. Abrir
   un paso no es salir: en el celular su hoja va sobre el mapa y el pedido sigue.
 - **Con el panel cerrado o en «Vista previa»**, el pedido sigue: «Pedir un cambio» dice «Haciendo el
   cambio…», la franja del mapa cuenta el resultado o el error, y una pregunta abre el panel.
@@ -166,26 +190,26 @@ el resto.
   «Deshacer» de la tarjeta sale mientras ese cambio sea el último; el de arriba del mapa sirve igual.
 - **El mensaje dice siempre que no está guardado** y qué sigue: tocar «Listo, ir a publicar», completar lo
   que está entre `[ ]`, o completar lo que falta para poder guardar. Si publicar está detenido por algo que
-  la lista no nombra (formulario de pedido, nombres repetidos, otra versión más nueva), dice «Revisa lo que
+  la respuesta no nombra (formulario de pedido, nombres repetidos, otra versión más nueva), dice «Revisa lo que
   falta antes de publicar.» Sale de lo mismo que miran los botones: `error_count`, `_gap_places` y
   `publish_held`, que también usa `can_publish`. «Listo, ir a publicar» está arriba del mapa en el
   computador y al final del mapa en el celular, que se corre para que el mensaje y el botón se vean.
-- **La lista empieza por «Te falta completar:»**, con un renglón por paso para los `[…]`, uno por opción
+- **La respuesta empieza por «Te falta completar:»**, con un renglón por paso para los `[…]`, uno por opción
   sin destino con las palabras del mapa («Falta elegir a dónde lleva») y «Nadie llega aquí». El último
   nombra lo demás del menú que no deja guardar o publicar, aunque no sea del cambio: «En tu menú también
   falta completar: «Saludo» y «Horario»» (sin «también» si es el único; hasta tres pasos por nombre). Un
   error que no es de un paso se dice como en `save_line`. Debajo, un
   renglón por tipo de cambio: Cambiado, Nuevo, Quitado e Inicio. Se calcula otra vez con cada cambio del
   borrador (`vm.done`): lo que el dueño arregla sale, y si lo deshace vuelve.
-- **Una sola voz.** El lector de pantalla oye el mensaje y la lista completos una vez (`ask_spoken`);
+- **Una sola voz.** El lector de pantalla oye la respuesta completa una vez (`ask_spoken`);
   después, solo cuánto queda («Quedan 3 cosas por completar.»); «Ya no falta nada por completar.» solo si
   ya se puede publicar. Si el cambio se hizo en el mapa, lo dice la
   franja junto con su mensaje. Con una respuesta en pantalla, la línea fija y los avisos de la vista
-  previa no se anuncian; en la lista, donde la tarjeta no está, sí (`ask_heard`).
+  previa no se anuncian; donde la tarjeta no está, sí (`ask_heard`).
 - **El panel tiene un solo desplazamiento** y su final se desvanece mientras haya más. Al abrir
-  un paso, su título queda arriba y su texto a la vista. No le pongas alto propio al paso ni a la lista.
-- **En el celular**, «Cancelar» y las preguntas se corren hasta quedar a la vista, y «Deshacer» está junto
-  a «Lista | Mapa» (solo con `QUALIFY_MENU_MAP_AI=on`).
+  un paso, su título queda arriba y su texto a la vista. No le pongas alto propio al paso.
+- **En el celular**, «Cancelar» y las preguntas se corren hasta quedar a la vista, y «Deshacer» está arriba,
+  junto a «Agregar paso».
 - **Lo que no se pudo hacer** lleva el ícono de aviso. Cancelar, no quitar y deshacer no llevan ícono.
 - **La marca en el mapa** es una etiqueta con ícono y palabra, «Nuevo» o «Cambiado», antes del tipo del
   paso; también en la tarjeta simple y en el nombre accesible. Con otro aviso en ese renglón se ven los
@@ -217,7 +241,8 @@ qué paso va la vista previa. Solo lee: no elige el paso, no envía nada y no mu
   del mensaje. En un final es el paso final; con un formulario, el paso del formulario: la vista previa no
   inventa el envío.
 - **Mientras se pregunta el pago** se marca, dentro de la tarjeta, la nota «Antes de pasarte el chat, le
-  preguntamos cómo quiere pagar.», con contorno e ícono, además de la etiqueta del paso. Si la tarjeta no tiene esa nota (el mapa no
+  preguntamos cómo quiere pagar.», con contorno e ícono, además de la etiqueta del paso. Si la tarjeta no
+  tiene esa nota (el mapa no
   cambia de alto lo que ya dibujó, o el pago se vuelve a preguntar desde un paso fuera del camino de
   «Confirmar»), la nota ocupa el lugar del texto mientras se pregunta. Ninguna tarjeta cambia de alto.
 - **De lejos**, la tarjeta simple lleva la etiqueta arriba del nombre y el grupo dice «Vas por aquí · 3 pasos».
@@ -235,7 +260,7 @@ qué paso va la vista previa. Solo lee: no elige el paso, no envía nada y no mu
 - **Una sola voz:** junto al mapa, cada respuesta se anuncia una vez («Vas por aquí: «Horario».») en la
   línea de la vista previa, que también dice la pausa. La tarjeta de la IA no la repite ni la calla.
 - **En el celular**, el botón «Vista previa» del mapa abre la conversación sobre él, con «‹ Mapa» para
-  volver. En la lista, «Ver en el mapa» está debajo del chat, solo si hay un paso que señalar. Abre el mapa
+  volver. En el paso 4, «Ver en el mapa» está debajo del chat, solo si hay un paso que señalar. Abre el mapa
   en ese paso, con el foco en su tarjeta. «‹ Vista previa» vuelve a la conversación como estaba.
   Las opciones del chat, el campo y «Enviar» miden al menos 44 px, también sin el mapa.
 
@@ -280,7 +305,7 @@ construya cada historia decide si los corrige al pasarlos al producto.
 | Avisos | No hay un resumen de cuántos pasos dicen «Falta completar» o «Revisar». Un mensaje viejo puede seguir a la vista | m-25434829 |
 | Deshacer | Si se deshace mientras el mapa se ordena, el orden se cancela sin decirlo. No hay «Rehacer» | m-25434838 |
 | Flechas | Resuelto en m-25434831: ← y → recorren todos los pasos en el orden de la conversación; ↑ y ↓ van al paso más cercano de ese lado | — |
-| Celular | El mapa va en una columna, sin franja ni instrucciones de teclado (m-25434831). Falta: la lista es larga con 60 pasos | Sin ticket |
+| Celular | El mapa va en una columna, sin franja ni instrucciones de teclado (m-25434831). Falta: la columna es larga con 60 pasos; «Ir a…» lleva a uno | Sin ticket |
 | Lector de pantalla | El mensaje dentro de la hoja «Editar» aparece ya escrito, y algunos lectores no lo anuncian | m-25434831 |
 | Lector de pantalla | El formulario se anuncia como «Aquí termina» y un paso suelto, con el carril de su tipo | m-25434831 |
 | Entradas | Al alejar el mapa pierden su texto y queda el ícono | m-25434829 |
@@ -311,11 +336,11 @@ limitarlo:
 
 | Variable | Valores | Si falta o está vacía |
 | --- | --- | --- |
-| `QUALIFY_MENU_MAP` | `off`, `view` (ver el mapa y editar un paso con el mismo editor de la lista, que también cambia «Lleva a» y quita opciones; en el computador, «Agregar paso» sigue arriba) o `edit` (en el computador, también conectar, agregar y quitar pasos sobre el dibujo). Cualquier otro valor cuenta como `off` | `view` |
+| `QUALIFY_MENU_MAP` | `off`, `view` (el mapa con todo lo necesario para editar el menú: abrir, agregar, conectar con «Lleva a» y quitar pasos) o `edit` (en el computador, además conectar y agregar sobre el dibujo). Cualquier otro valor cuenta como `off`: sin el dibujo, con el selector de la sección 2 | `view` |
 | `QUALIFY_MENU_MAP_TENANTS` | `all`, o UUID de negocios separados por comas. Una sola entrada inválida, o solo comas, apaga todas; la entrada inválida deja un aviso en el registro sin el valor | Todos los negocios |
 
-Un negocio ve el mapa solo si el modo es `view` o `edit` **y** está en la lista. Los demás no ven el botón
-ni pueden abrirlo por su dirección. «Pídele un cambio a la IA» pide además `edit` y
+Un negocio ve el mapa solo si el modo es `view` o `edit` **y** está en la lista. Los demás editan con
+el selector de «Sin el dibujo». «Pídele un cambio a la IA» pide además `edit` y
 `QUALIFY_MENU_MAP_AI=on`.
 
 En producción no hace falta definirlas. Si hay que cambiarlas, se usa `just env-push`, sin construir una
@@ -334,10 +359,11 @@ just env-push qualify-prod QUALIFY_MENU_MAP QUALIFY_MENU_MAP_TENANTS
   cambiarlo. Lo mismo pasa con una lista en `QUALIFY_MENU_MAP_TENANTS`: solo esos negocios lo ven.
 - **Limitarlo a unos negocios:** poner sus UUID en `QUALIFY_MENU_MAP_TENANTS`. No los escribas en el
   repositorio. Para volver a todos: `all`.
-- **Apagarlo:** poner `QUALIFY_MENU_MAP=off` en el `.env` local y hacer `env-push` de esa clave. El mapa
-  sigue a la vista hasta que la app se reinicia. `env-push` no acepta un valor vacío.
+- **Apagarlo:** poner `QUALIFY_MENU_MAP=off` en el `.env` local y hacer `env-push` de esa clave. Los
+  negocios siguen editando, guardando y publicando, con el selector. El mapa sigue a la vista hasta que la app
+  se reinicia. `env-push` no acepta un valor vacío.
 - **Apagarlo sin variables:** revertir el PR que lo encendió para todos. Cuando ese cambio se despliegue
   (solo, si `QUALIFY_AUTO_DEPLOY` lo permite), y sin variables, el mapa vuelve a quedar apagado.
 
-Al apagarlo no se pierde ningún menú: el mapa es otra vista del mismo borrador y de las mismas
+Al apagarlo no se pierde ningún menú: el mapa y el selector editan el mismo borrador y las mismas
 versiones, y el lugar de cada paso queda guardado para cuando se vuelva a encender.
