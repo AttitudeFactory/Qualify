@@ -3,6 +3,8 @@ and every other prop handed to Radix untouched. Pure construction, offline."""
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -12,6 +14,49 @@ from Qualify import catalog_cut_page
 from Qualify.ui import slider
 
 _SCRIPT = Path(__file__).parent.parent / "assets" / "slider-name.js"
+_NODE = shutil.which("node")
+#: A document that only knows its slider roots, and the observer the script installs.
+_FAKE_DOM = """
+const assert = require("assert");
+const code = require("fs").readFileSync(process.argv[1], "utf8");
+let roots = [], live = null;
+function element(attrs, thumbs) {
+  return {
+    getAttribute: (k) => (k in attrs ? attrs[k] : null),
+    setAttribute: (k, v) => { attrs[k] = v; },
+    querySelectorAll: () => thumbs,
+  };
+}
+const slider = (label, count) => {
+  const thumbs = Array.from({ length: count }, () => element({}, []));
+  return { root: element({ "aria-label": label }, thumbs), thumbs };
+};
+global.window = {};
+global.document = { documentElement: {}, querySelectorAll: () => roots };
+global.MutationObserver = class {
+  constructor(run) { this.run = run; }
+  observe() { live = this; }
+  disconnect() { if (live === this) live = null; }
+};
+const run = () => eval(code);
+
+const one = slider("uno", 1), range = slider("rango", 2);
+roots = [one.root, range.root];
+run();
+assert.strictEqual(one.thumbs[0].getAttribute("aria-label"), "uno");
+assert.strictEqual(range.thumbs[0].getAttribute("aria-label"), null);
+
+roots = [];
+live.run();
+assert.strictEqual(live, null);
+assert.strictEqual(window.__qSliderName, false);
+
+const next = slider("otro", 1);
+roots = [next.root];
+run();
+assert.strictEqual(next.thumbs[0].getAttribute("aria-label"), "otro");
+assert.ok(live);
+"""
 
 
 def test_a_slider_cannot_be_built_without_a_name() -> None:
@@ -42,8 +87,18 @@ def test_the_name_is_copied_onto_the_element_with_the_slider_role() -> None:
     mounts = slider(aria_label="x").children[0]
     assert "__qSliderName" in str(mounts.event_triggers["on_mount"])
     script = _SCRIPT.read_text(encoding="utf-8")
-    assert '.rt-SliderRoot[aria-label] [role="slider"]' in script
     assert 'setAttribute("aria-label"' in script
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+def test_the_observer_leaves_with_the_last_slider_and_comes_back_with_the_next() -> None:
+    subprocess.run([_NODE, "-e", _FAKE_DOM, str(_SCRIPT)], check=True, timeout=30)
+
+
+def test_the_editor_sliders_go_through_the_primitive() -> None:
+    ui = Path(__file__).parent / "ui"
+    for name in ("text_panel.py", "timeline.py"):
+        assert "rx.slider(" not in (ui / name).read_text(encoding="utf-8")
 
 
 def test_the_cut_line_is_still_uncontrolled_and_remounts_by_key() -> None:

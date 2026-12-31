@@ -2,23 +2,33 @@
    `aria-label` given to `rx.slider` stays on the root `<span>` (no role) and the element
    with `role="slider"` has no name. This copies it onto the thumb, also after a remount
    (`key`) or when the words change. Sent by `rx.call_script` when a slider mounts; the
-   guard keeps one observer. */
+   flag keeps one observer, which leaves once the document has no slider, so the next mount
+   installs it again. A slider with several thumbs keeps Radix's own names. */
 (function () {
   "use strict";
   if (window.__qSliderName) return;
   window.__qSliderName = true;
 
+  var watch = new MutationObserver(name);
+
   function name() {
-    var thumbs = document.querySelectorAll('.rt-SliderRoot[aria-label] [role="slider"]');
-    for (var i = 0; i < thumbs.length; i++) {
-      var words = thumbs[i].closest(".rt-SliderRoot").getAttribute("aria-label");
-      if (thumbs[i].getAttribute("aria-label") !== words) {
-        thumbs[i].setAttribute("aria-label", words);
+    var roots = document.querySelectorAll(".rt-SliderRoot");
+    if (!roots.length) {
+      watch.disconnect();
+      window.__qSliderName = false;
+      return;
+    }
+    for (var i = 0; i < roots.length; i++) {
+      var words = roots[i].getAttribute("aria-label");
+      var thumbs = roots[i].querySelectorAll('[role="slider"]');
+      if (!words || thumbs.length !== 1) continue;
+      if (thumbs[0].getAttribute("aria-label") !== words) {
+        thumbs[0].setAttribute("aria-label", words);
       }
     }
   }
 
-  new MutationObserver(name).observe(document.documentElement, {
+  watch.observe(document.documentElement, {
     subtree: true,
     childList: true,
     attributes: true,

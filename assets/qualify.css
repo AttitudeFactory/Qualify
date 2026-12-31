@@ -2853,10 +2853,14 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --slider-track-size: 5px;
   --slider-thumb-size: 18px;
   --q-slider-thumb-edge: var(--white-a11);
+  --q-slider-row: 24px;
 }
+/* A 24 px row is what takes the pointer: Radix changes the value on `pointerdown`, so a
+   taller band would change it under a finger that only scrolls. */
+.radix-themes .rt-SliderRoot[data-orientation="horizontal"] { height: var(--q-slider-row); }
 .radix-themes .rt-SliderTrack {
   border-radius: 99px;
-  background: linear-gradient(90deg, var(--accent-9), var(--accent-8));
+  background: linear-gradient(90deg, var(--accent-11), var(--accent-10)); /* ≥ 3:1 on white */
   box-shadow: none;
 }
 .radix-themes .rt-SliderRange {
@@ -2870,8 +2874,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 /* Radix's hit area is three thumbs wide (54 px here): it would reach over its neighbours. */
 .radix-themes .rt-SliderThumb::before {
-  width: var(--slider-thumb-size);
-  height: var(--slider-thumb-size);
+  width: var(--q-slider-row);
+  height: var(--q-slider-row);
 }
 .radix-themes .rt-SliderThumb::after {
   inset: 0;
@@ -2898,10 +2902,12 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   box-shadow: 0 0 0 1px var(--black-a6);
   cursor: not-allowed;
 }
-/* A finger gets 44 px (N12): the root takes the height, so nothing reaches over a neighbour;
-   the track and the thumb stay the size they are, centred in it. */
+/* A finger gets 44 px on the thumb (N12), not on the whole row; the margin is what that
+   target sticks out, so it never reaches over a neighbour. */
 @media (max-width: 640px), (any-pointer: coarse) {
-  .radix-themes .rt-SliderRoot[data-orientation="horizontal"] { height: var(--q-tap); }
+  .radix-themes .rt-SliderRoot[data-orientation="horizontal"] {
+    margin-block: calc((var(--q-tap) - var(--q-slider-row)) / 2);
+  }
   .radix-themes .rt-SliderThumb::before {
     width: var(--q-tap);
     height: var(--q-tap);
