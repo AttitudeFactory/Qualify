@@ -29,6 +29,7 @@ owner's «Enviar» (N13). Every target is at least 2.75 rem (44 px) tall (N12).
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 import reflex as rx
 
@@ -99,6 +100,7 @@ from .reply_box_vm import (
     FIELD_PLACEHOLDER,
     MENU_PAUSE_NOTE,
     TOOL_BUTTONS,
+    UNCONFIRMED_NOTICE,
     WA_REPLY_FIELD_ID,
     WHATSAPP_BOX,
     draws,
@@ -113,21 +115,25 @@ from .ui import (
     drawer,
     dropzone,
     empty_state,
+    fold,
     media_thumb,
     menu_item,
     mono,
     more_menu,
+    retry_callout,
     signal_pill,
     skeleton_rows,
+    tab_strip,
     tone_badge,
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
-from .ui.steps import step_progress
+from .ui.steps import step_foot, step_progress
 from .whatsapp_chats_state import UNASSIGNED, WhatsAppChatsState
 from .whatsapp_chats_vm import (
     ADD_PHOTO_LABEL,
     ADD_PRODUCT_LABEL,
+    ALREADY_QUEUED_NOTICE,
     ASK_CONSENT_LABEL,
     COMPOSE_BUTTONS,
     CONFIRM_ORDER_LABEL,
@@ -491,22 +497,15 @@ def _previous_orders() -> rx.Component:
     order = S.order
     return rx.cond(
         order.previous.length() > 0,
-        rx.el.details(
-            rx.el.summary(
-                rx.text(order.previous_label, size="2", as_="span"),
-                # list-item keeps the native ▸/▾ marker (flex would hide it); the padding
-                # brings the tap target to 44 px.
-                min_height="44px",
-                padding_y="0.75rem",
-                cursor="pointer",
-            ),
+        fold(
+            rx.text(order.previous_label, size="2"),
             rx.vstack(
                 rx.foreach(order.previous, _previous_order),
                 spacing="3",
                 width="100%",
                 padding_top="0.25rem",
             ),
-            width="100%",
+            value="previous",
             padding_top="0.25rem",
             border_top=T.BORDER,
         ),
@@ -534,20 +533,15 @@ def _customer_note() -> rx.Component:
             rx.text(order.note, size="2", white_space="pre-line", overflow_wrap="anywhere"),
             rx.cond(
                 order.note_rest != "",
-                rx.el.details(
-                    rx.el.summary(
-                        rx.text(NOTE_MORE_LABEL, size="2", as_="span"),
-                        min_height="44px",
-                        padding_y="0.75rem",
-                        cursor="pointer",
-                    ),
+                fold(
+                    rx.text(NOTE_MORE_LABEL, size="2"),
                     rx.text(
                         order.note_rest,
                         size="2",
                         white_space="pre-line",
                         overflow_wrap="anywhere",
                     ),
-                    width="100%",
+                    value="note",
                 ),
             ),
             spacing="1",
@@ -1550,36 +1544,40 @@ def _templates_body() -> rx.Component:
     )
 
 
+def _send_notice(message: rx.Var) -> rx.Component:
+    """A send panel's notice: a doubt warns, a failure is an error (m-25453522)."""
+    return rx.cond(
+        (message == UNCONFIRMED_NOTICE) | (message == ALREADY_QUEUED_NOTICE),
+        callout(message, "warn"),
+        callout(message, "error"),
+    )
+
+
 def _templates_footer() -> rx.Component:
-    return rx.vstack(
-        _account_blocked(),
-        rx.cond(S.tpl_error != "", callout(S.tpl_error, "error")),
-        rx.cond(S.tpl_hint != "", rx.text(S.tpl_hint, size="1", color=T.TEXT_MUTED)),
-        rx.cond(
-            (S.tpl_selected != "") & S.tpl_reviewing,
-            rx.hstack(
-                rx.button(
-                    rx.icon("arrow-left", size=T.ICON_SM),
-                    TEMPLATE_BACK_LABEL,
-                    on_click=S.back_to_templates,
-                    variant="soft",
-                    size="3",
-                    min_height=T.TAP,
-                    **T.tone_scheme("neutral"),
-                ),
-                rx.spacer(),
-                rx.button(
-                    rx.icon("send", size=T.ICON_SM),
-                    "Enviar",
-                    on_click=S.send_template,
-                    loading=S.tpl_sending,
-                    disabled=~S.can_send_template,
-                    size="3",
-                    min_height=T.TAP,
-                ),
-                width="100%",
-                align="center",
-            ),
+    def notices() -> list[rx.Component]:
+        return [
+            _account_blocked(),
+            rx.cond(S.tpl_error != "", _send_notice(S.tpl_error)),
+        ]
+
+    return rx.cond(
+        (S.tpl_selected != "") & S.tpl_reviewing,
+        step_foot(
+            S.tpl_send_label,
+            step=2,
+            on_primary=S.send_template,
+            on_back=S.back_to_templates,
+            back_label=TEMPLATE_BACK_LABEL,
+            primary_loading=S.tpl_sending,
+            primary_disabled=~S.can_send_template,
+            primary_icon="send",
+            reason=S.tpl_hint,
+            above=rx.vstack(*notices(), spacing="2", width="100%"),
+            in_drawer=True,
+        ),
+        rx.vstack(
+            *notices(),
+            rx.cond(S.tpl_hint != "", rx.text(S.tpl_hint, size="1", color=T.TEXT_MUTED)),
             rx.dialog.close(
                 rx.button(
                     rx.cond(S.tpl_no_permission, "Cerrar", "Cancelar"),
@@ -1590,9 +1588,9 @@ def _templates_footer() -> rx.Component:
                     **T.tone_scheme("neutral"),
                 ),
             ),
+            spacing="2",
+            width="100%",
         ),
-        spacing="2",
-        width="100%",
     )
 
 
@@ -1760,12 +1758,12 @@ def _pick_pieces() -> rx.Component:
         rx.vstack(
             rx.cond(
                 S.pick_pieces.length() > 0,
-                rx.segmented_control.root(
-                    *[rx.segmented_control.item(label, value=key) for key, label in PIECE_TABS],
+                tab_strip(
+                    PIECE_TABS,
                     value=S.pick_piece_tab,
                     on_change=S.set_piece_tab,
-                    size="3",
-                    width="100%",
+                    label="Qué publicaciones ver",
+                    short=True,
                 ),
             ),
             rx.cond(
@@ -2043,20 +2041,7 @@ def _pick_media() -> rx.Component:
 
 def _pick_seasonal_failed() -> rx.Component:
     """The list could not be read: say so and retry (never «Aún no tienes»)."""
-    return rx.vstack(
-        callout(SEASONAL_FAILED, "error"),
-        rx.button(
-            rx.icon("refresh-cw", size=T.ICON_SM),
-            RETRY_LABEL,
-            on_click=S.retry_pick_list,
-            variant="soft",
-            size="3",
-            min_height=T.TAP,
-            **T.tone_scheme("neutral"),
-        ),
-        spacing="2",
-        width="100%",
-    )
+    return retry_callout(SEASONAL_FAILED, S.retry_pick_list)
 
 
 def _pick_seasonal_empty() -> rx.Component:
@@ -2130,13 +2115,12 @@ def _pick_seasonal() -> rx.Component:
     return rx.vstack(
         rx.cond(
             S.pick_seasonal_both,
-            rx.segmented_control.root(
-                rx.segmented_control.item(SEASONAL_STICKERS_TAB, value="sticker"),
-                rx.segmented_control.item(SEASONAL_VIDEOS_TAB, value="video"),
+            tab_strip(
+                (("sticker", SEASONAL_STICKERS_TAB), ("video", SEASONAL_VIDEOS_TAB)),
                 value=S.pick_seasonal_tab,
                 on_change=S.set_seasonal_tab,
-                size="3",
-                width="100%",
+                label="Qué ver",
+                short=True,
             ),
         ),
         rx.cond(
@@ -2285,68 +2269,64 @@ def _pick_body() -> rx.Component:
 
 
 def _pick_footer() -> rx.Component:
-    return rx.vstack(
-        rx.cond(
-            S.pick_window_closed,
-            rx.vstack(
-                rx.cond(
-                    (S.pick_send_error != "") & (S.pick_send_error != S.account_blocked_notice),
-                    callout(S.pick_send_error, "warn"),
-                ),
-                # m-25418735: disconnected, the approved message is no way out either.
-                _account_blocked(),
-                rx.cond(
-                    S.account_blocked_notice == "",
-                    rx.text(WINDOW_CLOSED_NOTICE, size="2", color=T.TEXT_MUTED),
-                ),
-                rx.button(
-                    rx.icon("message-square-text", size=T.ICON_SM),
-                    SEND_APPROVED_LABEL,
-                    on_click=S.pick_to_templates,
-                    disabled=S.account_blocked_notice != "",
-                    size="3",
-                    min_height=T.TAP,
+    def notices() -> rx.Component:
+        return rx.vstack(
+            rx.cond(
+                S.pick_window_closed,
+                rx.vstack(
+                    rx.cond(
+                        (S.pick_send_error != "") & (S.pick_send_error != S.account_blocked_notice),
+                        callout(S.pick_send_error, "warn"),
+                    ),
+                    # m-25418735: disconnected, the approved message is no way out either.
+                    _account_blocked(),
+                    rx.cond(
+                        S.account_blocked_notice == "",
+                        rx.text(WINDOW_CLOSED_NOTICE, size="2", color=T.TEXT_MUTED),
+                    ),
+                    rx.button(
+                        rx.icon("message-square-text", size=T.ICON_SM),
+                        SEND_APPROVED_LABEL,
+                        on_click=S.pick_to_templates,
+                        disabled=S.account_blocked_notice != "",
+                        size="3",
+                        min_height=T.TAP,
+                        width="100%",
+                    ),
+                    spacing="2",
                     width="100%",
                 ),
-                spacing="2",
-                width="100%",
+                rx.cond(S.pick_send_error != "", _send_notice(S.pick_send_error)),
             ),
-            rx.cond(S.pick_send_error != "", callout(S.pick_send_error, "error")),
-        ),
-        rx.cond(
-            S.pick_reviewing & S.pick_selected_piece.unapproved,
-            callout(UNAPPROVED_WARNING, "warn"),
-        ),
-        rx.hstack(
-            rx.button(
-                rx.icon(rx.cond(S.pick_step <= 1, "chevron-left", "arrow-left"), size=T.ICON_SM),
-                rx.cond(S.pick_step <= 1, PICK_BACK_TO_CHAT, PICK_BACK),
-                on_click=S.pick_back,
-                variant="soft",
-                size="3",
-                min_height=T.TAP,
-                **T.tone_scheme("neutral"),
-            ),
-            rx.spacer(),
             rx.cond(
-                S.pick_reviewing & ~S.pick_window_closed,
-                rx.button(
-                    rx.icon("send", size=T.ICON_SM),
-                    rx.cond(
-                        (S.pick_send_error != "") & ~S.pick_sending, RETRY_LABEL, S.pick_send_label
-                    ),
-                    on_click=S.send_pick,
-                    disabled=~S.pick_can_send,
-                    aria_busy=rx.cond(S.pick_sending, "true", "false"),
-                    size="3",
-                    min_height=T.TAP,
-                ),
+                S.pick_reviewing & S.pick_selected_piece.unapproved,
+                callout(UNAPPROVED_WARNING, "warn"),
             ),
+            spacing="2",
             width="100%",
-            align="center",
+        )
+
+    def foot(label: str | rx.Var[str] | None, **options: Any) -> rx.Component:
+        return step_foot(
+            label,
+            step=2,  # «Atrás» is on every step: on the first one it goes back to the chat
+            on_primary=S.send_pick,
+            on_back=S.pick_back,
+            back_label=rx.cond(S.pick_step <= 1, PICK_BACK_TO_CHAT, PICK_BACK),
+            above=notices(),
+            in_drawer=True,
+            **options,
+        )
+
+    return rx.cond(
+        S.pick_reviewing & ~S.pick_window_closed,
+        foot(
+            rx.cond(S.pick_send_failed & ~S.pick_sending, RETRY_LABEL, S.pick_send_label),
+            primary_disabled=~S.pick_can_send,
+            primary_icon="send",
+            primary_props={"aria_busy": rx.cond(S.pick_sending, "true", "false")},
         ),
-        spacing="2",
-        width="100%",
+        foot(None),
     )
 
 

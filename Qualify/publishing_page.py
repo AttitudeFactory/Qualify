@@ -27,7 +27,6 @@ import reflex as rx
 
 from .publish_hub_state import PublishHubState, link_guard_script
 from .publish_wizard_vm import (
-    BACK,
     BEFORE_TILE,
     CAPTION_EXAMPLE,
     CAPTION_HELP,
@@ -77,6 +76,7 @@ from .ui import (
     card,
     choice_card,
     choice_card_check,
+    confirm_dialog,
     dropzone,
     empty_state,
     loading_spinner,
@@ -1074,55 +1074,27 @@ def _review_step() -> rx.Component:
 
 
 def _leave_dialog() -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(LEAVE_TITLE),
-            rx.alert_dialog.description(P.leave_text, size="2"),
-            rx.flex(
-                rx.button(
-                    LEAVE_STAY, on_click=H.stay, size="3", min_height=_TARGET, auto_focus=True
-                ),
-                rx.button(
-                    LEAVE_GO,
-                    on_click=H.leave_anyway,
-                    variant="soft",
-                    size="3",
-                    min_height=_TARGET,
-                ),
-                direction=rx.breakpoints(initial="column", sm="row-reverse"),
-                gap="0.75rem",
-                margin_top="1rem",
-            ),
-        ),
+    return confirm_dialog(
+        LEAVE_TITLE,
+        P.leave_text,
+        confirm=LEAVE_GO,
+        on_confirm=H.leave_anyway,
+        confirm_props={"variant": "soft"},  # it stops the remaining posts: never the solid verb
+        cancel=LEAVE_STAY,
+        on_cancel=H.stay,
+        close_on_confirm=False,
         open=H.leave_open,
     )
 
 
 def _keep_dialog() -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(KEEP_AS_IS_TITLE),
-            rx.alert_dialog.description(P.keep_as_is_text, size="2"),
-            rx.flex(
-                rx.button(
-                    KEEP_AS_IS,
-                    on_click=H.confirm_keep_as_is,
-                    size="3",
-                    min_height=_TARGET,
-                ),
-                rx.button(
-                    BACK,
-                    on_click=H.cancel_keep_as_is,
-                    variant="soft",
-                    size="3",
-                    min_height=_TARGET,
-                    auto_focus=True,
-                ),
-                direction=rx.breakpoints(initial="column", sm="row-reverse"),
-                gap="0.75rem",
-                margin_top="1rem",
-            ),
-        ),
+    return confirm_dialog(
+        KEEP_AS_IS_TITLE,
+        P.keep_as_is_text,
+        confirm=KEEP_AS_IS,
+        on_confirm=H.confirm_keep_as_is,
+        on_cancel=H.cancel_keep_as_is,
+        close_on_confirm=False,
         open=H.keep_open,
     )
 

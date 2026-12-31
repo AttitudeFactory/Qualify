@@ -15,7 +15,9 @@ with `meegle-ticket`.
 1. **Historia** — «Como [dueño/a o equipo de un negocio concreto: el local de comida, la
    inmobiliaria, la agencia de viajes…], quiero…, para…». User value, not a task.
 2. **Criterios de aceptación** verificables — including the exact Spanish copy the client will
-   read (`qualify-copy-es`), tenant isolation, and green `ci` tests for code.
+   read (`qualify-copy-es`), tenant isolation, and green `ci` tests for code. For anything that
+   charges, sends or publishes, cover the cases in «Qué pasa si falla»
+   (`docs/formato-tickets-meegle.md` §4).
 3. **Evidencia** — doc + section, client request, or founder decision.
 4. **Prioridad** (P0-P3 per the format doc) **y tamaño** (S/M/L), **dependencias**, and the
    **owner area** (backend / creative / ui / platform / datasci).

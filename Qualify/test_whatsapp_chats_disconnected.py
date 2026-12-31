@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import re
 from datetime import UTC, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
@@ -63,6 +63,7 @@ from .whatsapp_chats_state import (
 from .whatsapp_chats_vm import (
     ACCOUNT_BLOCKED_NOTICE,
     ACCOUNT_DISCONNECTED_LABEL,
+    ALREADY_QUEUED_NOTICE,
     DISCONNECTED_LINE,
     EMPTY_ORDER,
     EMPTY_THREAD,
@@ -70,6 +71,7 @@ from .whatsapp_chats_vm import (
     PAYMENT_PAID_DISCONNECTED_TOAST,
     PAYMENT_UNCONFIRMED,
     PAYMENT_WINDOW_CLOSED,
+    RETRY_LABEL,
     UNSENT_DISCONNECTED,
     WINDOW_CLOSED_NOTICE,
     UnsentItem,
@@ -794,6 +796,11 @@ async def test_the_doubt_stays_after_another_send_or_with_the_composers_own(
     await _back_by_address(monkeypatch, state, "follow_address")
     if not composer_doubt:  # a new intent of the same drawer: another key
         setattr(state, f"_{_KEY[kind]}_request_key", "another")
+        # and other content: the same content would keep the doubted key (m-25453522)
+        if kind == "template":
+            state.set_template_value(state.tpl_fields[0].id, "otra cosa")
+        elif kind == "pick":
+            state.pick_caption = "otra cosa"
 
     await _drain(handler(state))
     state.set_payment_confirm_open(False)
@@ -1858,19 +1865,14 @@ async def test_an_approved_message_refused_as_disconnected_goes_down_on_the_retr
     assert state.banner == ""
 
 
-def test_what_a_pick_is_about(tmp_path: Path) -> None:
+def test_what_a_pick_is_about() -> None:
     def about(source: str, item: str = "", photo: str = "") -> str:
-        plan = PickSend(1, source, "t", "c", "k", item_id=item, photo_path=photo)
+        plan = PickSend(1, source, "t", "c", "k", item_id=item, photo_hash=photo)
         return pick_about(plan)
-
-    one, again, other = tmp_path / "a", tmp_path / "b", tmp_path / "c"
-    one.write_bytes(b"foto"), again.write_bytes(b"foto"), other.write_bytes(b"otra")
 
     assert about("products", "1") == about("products", "1") != about("products", "2")
     assert about("products", "1") != about("pieces", "1")
-    assert about("photo", photo=str(one)) == about("photo", photo=str(again))
-    assert about("photo", photo=str(one)) != about("photo", photo=str(other))
-    assert about("photo", photo=str(tmp_path / "gone")) == ""
+    assert about("photo", photo="a") == about("photo", photo="a") != about("photo", photo="b")
 
 
 @pytest.mark.parametrize("hide", _HIDE)
@@ -2399,3 +2401,17 @@ async def test_a_queued_message_chosen_again_mid_send_is_not_left_ready_to_send(
     assert state.tpl_selected == ("" if closed else chosen)
     assert (thread in state._tpl_sent_threads) is closed
     assert any("mensaje-chat" in str(event) for event in events) is closed
+
+
+@pytest.mark.parametrize("footer", ["_templates_footer", "_pick_footer"])
+def test_a_doubt_warns_and_a_failure_is_an_error(footer: str) -> None:
+    drawn = str(getattr(whatsapp_tab_chats, footer)())
+    # The two notices are told apart to be drawn as warnings (the JSX escapes accents).
+    assert all(
+        json.dumps(notice) in drawn for notice in (UNCONFIRMED_NOTICE, ALREADY_QUEUED_NOTICE)
+    )
+
+
+def test_retry_is_only_offered_after_a_send_that_just_failed() -> None:
+    drawn = str(whatsapp_tab_chats._pick_footer())
+    assert "pick_send_failed_rx_state_" in drawn and RETRY_LABEL in drawn

@@ -40,9 +40,18 @@ from .catalog_group_vm import (
     LeftoverVM,
 )
 from .catalog_order_vm import BACK_TO_GALLERY, BACK_TO_WHATSAPP, ORDER_BUTTON
-from .ui import callout, card, choice_card, choice_card_check, drawer, skeleton_rows, tone_badge
+from .ui import (
+    back_link,
+    callout,
+    card,
+    choice_card,
+    choice_card_check,
+    drawer,
+    skeleton_rows,
+    tone_badge,
+)
 from .ui import tokens as T
-from .ui.steps import step_progress
+from .ui.steps import step_foot, step_progress
 
 _G = CatalogGroupState
 _BIG = {"size": "3", "min_height": T.TAP}
@@ -219,16 +228,7 @@ def _step_leftovers() -> rx.Component:
     return rx.vstack(
         rx.cond(
             _G.with_groups,
-            rx.button(
-                rx.icon("chevron-left", size=T.ICON_SM),
-                BACK_TO_GROUPS,
-                on_click=_G.back_to_groups,
-                variant="ghost",
-                size="2",
-                min_height=T.TAP,
-                type="button",
-                **T.tone_scheme("neutral"),
-            ),
+            back_link("Grupos", aria_label=BACK_TO_GROUPS, on_click=_G.back_to_groups),
         ),
         rx.heading(STEP2_TITLE, size="4", as_="h3"),
         rx.text(STEP2_HELP, size="2", color=T.TEXT_MUTED),
@@ -377,23 +377,14 @@ def _footer() -> rx.Component:
         _G.step,
         (
             STEP_GROUPS,
-            rx.vstack(
-                rx.cond(_G.left_text != "", rx.text(_G.left_text, size="2", color=T.TEXT_MUTED)),
-                rx.hstack(
-                    rx.spacer(),
-                    rx.button(
-                        NEXT,
-                        rx.icon("arrow-right", size=T.ICON_SM),
-                        on_click=_G.store_groups,
-                        loading=_G.busy,
-                        disabled=_G.loading,
-                        type="button",
-                        **_BIG,
-                    ),
-                    width="100%",
-                ),
-                spacing="2",
-                width="100%",
+            step_foot(
+                NEXT,
+                step=1,
+                on_primary=_G.store_groups,
+                primary_loading=_G.busy,
+                primary_disabled=_G.loading,
+                reason=_G.left_text,
+                in_drawer=True,
             ),
         ),
         (
@@ -401,19 +392,14 @@ def _footer() -> rx.Component:
             rx.cond(
                 _G.sheet_open,
                 _put_sheet(),
-                rx.hstack(
-                    rx.text(_G.chosen_text, size="2", class_name="q-nums", aria_live="polite"),
-                    rx.spacer(),
-                    rx.button(
-                        PUT_IN,
-                        on_click=_G.open_sheet,
-                        disabled=~_G.has_checked | _G.busy,
-                        loading=_G.busy,
-                        type="button",
-                        **_BIG,
-                    ),
-                    align="center",
-                    width="100%",
+                step_foot(
+                    PUT_IN,
+                    step=2,
+                    on_primary=_G.open_sheet,
+                    primary_disabled=~_G.has_checked | _G.busy,
+                    primary_loading=_G.busy,
+                    reason=_G.chosen_text,
+                    in_drawer=True,
                 ),
             ),
         ),

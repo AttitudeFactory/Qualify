@@ -35,7 +35,7 @@ whatever database `QUALIFY_WEBHOOK_WORKER_DSN` names (by default the local devel
 `qualify`).
 
 Loop mode also sweeps mention sentiment still pending, once at start and then every
-`SENTIMENT_SWEEP_EVERY` (QUA-152; each mention is normally analyzed right after ingest).
+`SENTIMENT_SWEEP_EVERY` (QUA-152): that is when a new mention gets its label.
 
 Loop mode also prioritizes the comments of Interacciones on the same cadence
 (m-24852204): sentiment, commercial intent and the queries they open, a bounded batch per
@@ -43,8 +43,9 @@ Instagram connection (`comment_analysis.sweep_pending_comment_analysis`). Each c
 normally analyzed right after the sync that brought it; the sweep catches backlogs,
 failures and model outages. It never calls Meta and never sends anything.
 
-**Sentiment has no model configured** (m-24854498), so neither sweep nor the after-ingest
-pass of a mention analyzes it; commercial intent (Claude Haiku) and the queries it opens run.
+**Both sweeps pay for sentiment** (Claude Haiku, m-24854496) only with
+`QUALIFY_SENTIMENT_PROVIDER=haiku` and `QUALIFY_SENTIMENT_MAX_USD_PER_DAY`: at most that much
+per business and day. Without them it is skipped; commercial intent and its queries still run.
 
 Every `PREFILL_EVERY` in loop mode (and after the batch of `--once`) the worker also
 drains the Brand Kit prefill jobs of Meegle Altas (PB-4, m-24852198;
@@ -59,14 +60,18 @@ settled/failed changes older than `RETENTION`, never `pending`/`processing`.
 The explicit `--purge` / `--purge-account` commands are DRY RUNS unless `--execute`: they
 print what they would delete and delete nothing.
 
-**Messages first (m-25017174).** Each loop pass processes the message batch BEFORE anything
-else, and runs every `DEFAULT_INTERVAL_SECONDS` (5 s; was 30 s, which made an Instagram or
-WhatsApp message wait up to half a minute before it reached Conversaciones). The work that
-shares the loop runs after the batch and keeps its own clock, so the shorter tick does not
-make it run more often: the purge every `PURGE_EVERY`, the two sweeps every
-`SENTIMENT_SWEEP_EVERY`, the Alta prefill drain every `PREFILL_EVERY` (30 s, the cadence it
-had when it ran after every 30 s batch). A sweep still holds the loop while it runs, so a
-message that arrives during one waits for it; `*.sweep … duration_s=` measures that.
+**Messages first (m-25017174, m-24854496).** Each loop pass processes the message batch and
+runs every `DEFAULT_INTERVAL_SECONDS` (5 s; was 30 s, which made an Instagram or
+WhatsApp message wait up to half a minute before it reached Conversaciones). The other
+work runs beside the batches, in one task of its own that starts after the first batch: a
+message never waits for a sweep, a Claude call or a prefill, only for the next tick. That
+task does one job at a time and each keeps its own clock: the purge every `PURGE_EVERY`, the
+two sweeps every `SENTIMENT_SWEEP_EVERY`, the Alta prefill drain every `PREFILL_EVERY` (30 s,
+later while a sweep runs; `*.sweep … duration_s=` measures that). A sweep takes a bounded
+batch of each business, so a backlog of one does not hold the others.
+
+Stopping the worker in the middle of a sweep loses nothing: what was answered is recorded,
+the call in flight stays on the ledger at its worst cost and its texts stay pending.
 
 A batch that raises is logged and the loop continues; a crash loses nothing (claimed rows
 go stale and are reclaimed). Several workers at once are safe (`FOR UPDATE SKIP LOCKED`,
@@ -104,9 +109,10 @@ PURGE_EVERY = timedelta(hours=24)
 # With a 5 s tick it keeps that cadence on its own clock (a DB poll when idle; a job is
 # run once whatever the cadence, so the paid calls do not depend on it).
 PREFILL_EVERY = timedelta(seconds=30)
-# QUA-152: how often the loop re-tries mention sentiment still pending. Each mention is
-# normally analyzed right after ingest; the sweep catches failures and model outages.
+# QUA-152: how often the loop analyzes the mentions and comments still pending.
 SENTIMENT_SWEEP_EVERY = timedelta(minutes=10)
+#: Housekeeping running longer than this is worth a line in the log: nothing else would say it.
+CHORES_LATE = timedelta(minutes=15)
 
 
 def _load_dotenv() -> None:
@@ -188,12 +194,14 @@ def _auto_purge(queue: WebhookQueue) -> None:
 async def _sentiment_sweep() -> None:
     """QUA-152: analyze mentions still pending (never analyzed, or failed below the
     attempt limit). The sweep itself never raises; this guard is belt and braces."""
+    from qualify_api.comment_analysis import install_sentiment_provider  # noqa: PLC0415
     from qualify_api.mentions.composition import (  # noqa: PLC0415
         sweep_pending_mention_sentiment,
     )
 
     started = time.monotonic()
     try:
+        install_sentiment_provider()
         report = await asyncio.to_thread(sweep_pending_mention_sentiment)
         if report.skipped:
             # No sentiment provider — nothing read.
@@ -273,7 +281,7 @@ async def _process_batch(processor: _Batches, *, limit: int) -> None:
 
 
 class _Housekeeping:
-    """The time-gated work that shares the loop with the batches (purge, sweeps, Alta
+    """The time-gated work that runs beside the batches (purge, sweeps, Alta
     prefill). Each job keeps its own deadline, so the loop's tick does not change how
     often it runs; every job is due on the first pass, as before m-25017174."""
 
@@ -303,7 +311,7 @@ class _Housekeeping:
     async def run_due(self) -> None:
         now = self._monotonic()
         if now >= self._next_purge:
-            self._purge(self._queue)
+            await asyncio.to_thread(self._purge, self._queue)
             self._next_purge = now + PURGE_EVERY.total_seconds()
         if now >= self._next_sweep:
             await self._sentiment_sweep()
@@ -324,14 +332,39 @@ async def run_loop(
     monotonic: Callable[[], float] = time.monotonic,
     max_passes: int | None = None,
 ) -> None:
-    """m-25017174: the message batch first, then whatever housekeeping is due."""
+    """The message batch every `interval`; the housekeeping that is due, one run at a time,
+    beside it. Its jobs only share Postgres with the batches, as two workers already do."""
     passes = 0
-    while max_passes is None or passes < max_passes:
-        started = monotonic()
-        await _process_batch(processor, limit=limit)
+    chores: asyncio.Task[None] | None = None
+    chores_since, chores_late = 0.0, False
+    try:
+        while max_passes is None or passes < max_passes:
+            started = monotonic()
+            await _process_batch(processor, limit=limit)
+            if chores is None or chores.done():
+                chores = asyncio.create_task(_run_chores(housekeeping))
+                chores_since, chores_late = started, False
+            elif not chores_late and started - chores_since > CHORES_LATE.total_seconds():
+                chores_late = True  # once per run, not once per tick
+                logger.warning(
+                    "webhooks.housekeeping still running after %.0f min",
+                    (started - chores_since) / 60,
+                )
+            passes += 1
+            await sleep(max(0.0, interval - (monotonic() - started)))
+        if chores is not None:
+            await chores
+    finally:
+        if chores is not None:
+            chores.cancel()
+
+
+async def _run_chores(housekeeping: _Housekeeping) -> None:
+    """Never raises: nobody awaits this task while the loop runs."""
+    try:
         await housekeeping.run_due()
-        passes += 1
-        await sleep(max(0.0, interval - (monotonic() - started)))
+    except Exception:  # noqa: BLE001 — the next pass runs what is due again
+        logger.exception("webhooks.housekeeping failed")
 
 
 async def _run_loop(*, interval: int, limit: int) -> None:

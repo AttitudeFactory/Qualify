@@ -157,6 +157,7 @@ def test_guard_sees_the_app() -> None:
 # `styleguide_page.py`; a new component without a sample fails the test below.
 _NO_SAMPLE_NEEDED: dict[str, str] = {
     "LANDING_URL": "constant (a URL), not a component",
+    "TONE_NOTICE": "constant: the text of `tone_notice`",
     "NAV_BUSINESS": "constant: the business zone's menu data",
     "NAV_ITEMS": "constant: the menu's rows, rendered by `sidebar` on every page",
     "NAV_ZONES": "constant: the menu's zones, rendered by `sidebar` on every page",
@@ -164,7 +165,6 @@ _NO_SAMPLE_NEEDED: dict[str, str] = {
     "tenant_block": "needs tenant data; it is the sidebar's header, shown by `app_shell`",
     "sidebar": "the whole /design page is drawn inside `app_shell`, which renders it",
     "session_badge": "deprecated no-op kept for imports: renders an empty fragment",
-    "unsaved_dialog": "an alert dialog driven by a state's open flag (Galería, Tu marca)",
     "step_sync": "script helper that keeps the browser's step in sync, draws nothing",
     "SortHandle": "trigger class behind `sort_handle`, which has its sample",
     "tokens": "the module of design tokens (imported as `T` in the page)",

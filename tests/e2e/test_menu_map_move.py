@@ -300,7 +300,7 @@ def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
     expect(added).to_have_count(0)
     sent, _got = socket.of(page, page.mouse.up)
     assert not [m for m in sent if "map_move" in m] and _places(tenant) == before
-    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("combobox", name="Ir a…").click()
     page.get_by_role("option", name="Saludo").first.click()
     page.wait_for_timeout(700)
     _drag(page, start, 0, 40)

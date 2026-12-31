@@ -197,7 +197,6 @@ def test_ten_figures_in_order_and_no_banned_words() -> None:
         [
             *(t for pair in vm.ROW_TEXT.values() for t in pair),
             vm.INTRO,
-            vm.BACK,
             vm.WEEKLY_ADD,
             vm.WEEKLY_ON,
             vm.WEEKLY_FULL,

@@ -118,7 +118,7 @@ def _open(page: Page, *, width: int = 1760, height: int = 1000) -> Locator:
 def _go(page: Page, name: str) -> None:
     # The whole map in sight: under the page's fixed header the click would scroll the page away.
     page.locator(".qm").first.evaluate("e => e.scrollIntoView({block: 'center'})")
-    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("combobox", name="Ir a…").click()
     page.get_by_role("option", name=re.compile(f"^{name}")).first.click()
     page.wait_for_timeout(700)
 
@@ -217,9 +217,7 @@ def test_connecting_with_the_mouse(chats_page: Page) -> None:
     # Two clicks. Before the second, the background gives it up.
     _go(page, "Saludo")
     first.click()
-    expect(said).to_have_text(
-        f"¿A dónde lleva «{label}»? Toca el paso o búscalo en «Ir a un paso»."
-    )
+    expect(said).to_have_text(f"¿A dónde lleva «{label}»? Toca el paso o búscalo en «Ir a…».")
     page.mouse.click(*_empty(page))
     expect(page.locator(".qm-row.is-from")).to_have_count(0)
     first.click()
@@ -370,7 +368,7 @@ def test_connecting_with_the_keyboard_and_a_long_list(chats_page: Page) -> None:
     # What was being typed is not lost by a connection made at once.
     page.keyboard.press("Enter")
     expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
-    body = page.locator("#whatsapp-menu-step-panel textarea").first
+    body = page.locator("#whatsapp-menu-step-panel textarea:not(#whatsapp-menu-ask)").first
     page.set_viewport_size({"width": 1760, "height": 1000})
     page.get_by_role("button", name="Alejar").click()  # room for another step
     page.wait_for_timeout(700)
@@ -427,7 +425,7 @@ def test_the_map_has_room_and_its_message_is_whole_at_1280(chats_page: Page, ste
     assert page.evaluate(_MESSAGE_CUT) <= 0  # how to use it
     expect(page.get_by_text("usa Mayús")).to_have_count(0)
 
-    # A connection by «Ir a un paso», also with more than 15 steps.
+    # A connection by «Ir a…», also with more than 15 steps.
     places = _places(page)
     _go(page, "Más preguntas")
     more = _step(page, "mas_preguntas")

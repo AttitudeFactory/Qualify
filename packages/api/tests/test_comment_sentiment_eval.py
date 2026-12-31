@@ -738,15 +738,14 @@ def test_failed_batches_spend_the_cap_at_their_ceiling(monkeypatch: pytest.Monke
     assert run["cost"]["failed_batches_usd_at_most"] > floor
 
 
-def test_candidate_prompt_only_adds_the_guide_rules_and_stays_out_of_production() -> None:
+def test_candidate_prompt_only_adds_the_guide_rules_and_is_the_one_in_production() -> None:
     from qualify_api.replies.triage import TRIAGE_PROMPTS
 
     candidates = _module("candidate_prompts")
     prompt = candidates.CANDIDATE_PROMPTS["atender4a.3-conf"]
     assert prompt.with_confidence
     assert prompt.system.replace(candidates._GUIDE_RULES, "") == SYSTEM_PROMPT_CONFIDENCE
-    known = TRIAGE_PROMPTS.get("atender4a.3-conf")
-    assert known is None or known == prompt  # once moved to production, word for word
+    assert TRIAGE_PROMPTS["atender4a.3-conf"] == prompt  # word for word
     with pytest.raises(ValueError, match="prompt changed"):
         candidates._with_guide_rules("otro texto")
 

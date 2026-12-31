@@ -44,7 +44,6 @@ from .product_sticker_vm import (
     OWN_MESSAGE_LABEL,
     PREPARING_LABEL,
     PRODUCT_HELP,
-    RETRY_LABEL,
     SEARCH_LABEL,
     SEASON_INSTEAD_LABEL,
     START_BUTTON,
@@ -75,12 +74,13 @@ from .ui import (
     drawer,
     empty_state,
     media_thumb,
+    retry_callout,
     signal_pill,
     skeleton_rows,
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
-from .ui.steps import step_progress
+from .ui.steps import step_foot, step_progress
 
 P = ProductStickerState
 _OWN_ID = "product-sticker-own"
@@ -594,44 +594,56 @@ def _step_review() -> rx.Component:
 
 
 def _footer() -> rx.Component:
-    return rx.vstack(
-        rx.cond(P.flow_error != "", callout(P.flow_error, "warn")),
-        rx.hstack(
-            _button(
-                BACK_LABEL,
-                P.flow_back,
-                icon="chevron-left",
-                disabled=P.creating | P.asking | P.picking,
+    def foot(label: str | rx.Var[str] | None, on_primary: Any, **options: Any) -> rx.Component:
+        return step_foot(
+            label,
+            step=2,  # «Atrás» is on every step: on the first one it closes the drawer
+            on_primary=on_primary,
+            on_back=P.flow_back,
+            back_label=BACK_LABEL,
+            back_disabled=P.creating | P.asking | P.picking,
+            above=rx.cond(P.flow_error != "", callout(P.flow_error, "warn")),
+            in_drawer=True,
+            **options,
+        )
+
+    # why «Siguiente» is off; "" while it is only busy
+    missing = rx.cond(
+        P.can_go_on | P.picking,
+        "",
+        rx.match(
+            P.flow_step,
+            (STEP_PRODUCT, "Elige un producto."),
+            (STEP_DRAWING, "Elige un dibujo que ya esté listo."),
+            (
+                STEP_MESSAGE,
+                rx.cond(P.own_error != "", "Revisa tu mensaje.", "Elige o escribe un mensaje."),
             ),
-            rx.spacer(),
-            rx.cond(
-                P.flow_step < FLOW_STEPS,
-                rx.cond(
-                    P.no_products & (P.flow_step == STEP_PRODUCT),
-                    rx.fragment(),
-                    _button(
-                        NEXT_LABEL,
-                        P.flow_next,
-                        solid=True,
-                        disabled=~P.can_go_on,
-                        aria_busy=rx.cond(P.picking, "true", "false"),
-                    ),
-                ),
-                _button(
-                    rx.cond(P.creating, PREPARING_LABEL, P.prepare_button),
-                    P.create,
-                    icon="sticker",
-                    solid=True,
-                    disabled=~P.can_go_on,
-                    aria_busy=rx.cond(P.creating, "true", "false"),
-                ),
-            ),
-            width="100%",
-            align="center",
-            spacing="2",
+            (STEP_MOTION, "Elige con movimiento, quieto o los dos."),
+            "",
         ),
-        spacing="2",
-        width="100%",
+    )
+    return rx.cond(
+        P.flow_step < FLOW_STEPS,
+        rx.cond(
+            P.no_products & (P.flow_step == STEP_PRODUCT),
+            foot(None, P.flow_next),
+            foot(
+                NEXT_LABEL,
+                P.flow_next,
+                primary_disabled=~P.can_go_on,
+                primary_busy=P.picking,
+                reason=missing,
+            ),
+        ),
+        foot(
+            rx.cond(P.creating, PREPARING_LABEL, P.prepare_button),
+            P.create,
+            primary_disabled=~P.can_go_on,
+            reason=rx.cond((P.total == 0) & ~P.creating, "Elige un mensaje y cómo lo quieres.", ""),
+            primary_busy=P.creating,
+            primary_icon="sticker",
+        ),
     )
 
 
@@ -641,12 +653,7 @@ def _body() -> rx.Component:
         skeleton_rows(3, height="6rem"),
         rx.cond(
             P.load_error != "",
-            rx.vstack(
-                callout(P.load_error, "error"),
-                _button(RETRY_LABEL, P.open_flow, icon="refresh-cw"),
-                spacing="2",
-                width="100%",
-            ),
+            retry_callout(P.load_error, P.open_flow),
             rx.match(
                 P.flow_step,
                 (STEP_PRODUCT, _step_product()),

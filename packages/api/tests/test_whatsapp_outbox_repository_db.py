@@ -560,6 +560,25 @@ def _set_status(item_id: UUID, status: str) -> None:
         session.get(WhatsAppOutboxItem, item_id).status = status
 
 
+@pytest.mark.parametrize(
+    ("status", "state"),
+    [
+        ("pending", "queued"),
+        ("sending", "queued"),
+        ("sent", "queued"),
+        ("failed", "unsent"),
+        ("dead", "unsent"),
+    ],
+)
+def test_what_became_of_a_request_key(seeded, status: str, state: str) -> None:
+    repo = PostgresOutboxRepository()
+    key = f"tap-{uuid4()}"
+    _set_status(_keyed_reply(repo, seeded, key), status)
+    assert repo.request_key_state(tenant_id=TENANT, request_key=key) == state
+    assert repo.request_key_state(tenant_id=uuid4(), request_key=key) == "none"  # RLS
+    assert repo.request_key_state(tenant_id=TENANT, request_key=f"tap-{uuid4()}") == "none"
+
+
 @pytest.mark.parametrize("status", ["failed", "dead"])
 def test_releasing_the_key_of_an_unsent_row_lets_it_queue_again(seeded, status: str) -> None:
     repo = PostgresOutboxRepository()

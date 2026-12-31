@@ -3,21 +3,24 @@
 
 `analyze_pending_comments` below is the published seam: a plain function over ids, no
 HTTP hop, same role `inbox.composition.sync_comments`/`connections.composition.
-check_connection_health` have for their own modules. Its callers are
-`http/sentiment_routes.py` and, since m-24852204, `qualify_api.comment_analysis` — the
-automatic pass after every comment sync plus the webhook worker's sweep. Chaining and
-scheduling live there, not here.
+check_connection_health` have for their own modules. Its caller
+is `qualify_api.comment_analysis`: the automatic pass after every comment sync, the webhook
+worker's sweep and `POST /api/sentiment/analyze`. Chaining, scheduling and the lock live
+there, not here.
 """
 
 from __future__ import annotations
 
-from functools import cache
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Final
 from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
+from sqlalchemy import text
 
 from qualify_api.connections.models import SocialConnection
-from qualify_api.sentiment import service as sentiment_service
+from qualify_api.sentiment import provider as sentiment_provider
 from qualify_api.sentiment.repository import (
     DEFAULT_COMMENT_PAGE_SIZE,
     DEFAULT_REEL_PAGE_SIZE,
@@ -30,34 +33,22 @@ from qualify_api.sentiment.repository import (
     ReelSummary,
 )
 from qualify_api.sentiment.service import AnalysisSummary, SentimentDisabled, SentimentService
+from qualify_api.sentiment.versions import COMMENTS_PIPELINE_VERSION, current_version
+
+#: Pending comments of a connection that one pass takes, newest first.
+ANALYSIS_BATCH: Final = 100
 
 
-@cache
+def analysis_lock_key(connection_id: UUID) -> str:
+    """One pass per connection at a time: two would pay for the same comments."""
+    return f"m-24852204:comment-analysis:{connection_id}"
+
+
 def current_analysis_version() -> AnalysisVersion:
-    """The version this deployment analyzes under today. Lazy on purpose, like
-    `build_production_publish_service`/`build_production_content_service` in
-    `http/app.py`: `qualify_models` is not installed by the default `backend` sync (see
-    the root `pyproject.toml`'s `default-groups`), so `qualify_api` must never import it
-    at module load time. `sentiment/__init__.py` re-exports this function, not a
-    constant, for the same reason.
-
-    The model constants are frozen: they name the stored rows (robertuito, retired), and
-    `model_revision=None` is what those rows hold. Bumping any of these fields makes every
-    previously-analyzed comment
-    "pending" again under the new version, by construction of
-    `list_pending_for_analysis` — no backfill flag needed.
-    """
-    from qualify_models.sentiment import DETECTOR_VERSION, MODEL_ID  # noqa: PLC0415
-    from qualify_models.social.ig_comments import (  # noqa: PLC0415
-        OWNED_COMMENTS_PIPELINE_VERSION,
-    )
-
-    return AnalysisVersion(
-        detector_version=DETECTOR_VERSION,
-        pipeline_version=OWNED_COMMENTS_PIPELINE_VERSION,
-        model_id=MODEL_ID,
-        model_revision=None,
-    )
+    """The version comments are analyzed under today, and the older one that still counts
+    (`sentiment.versions`). A new detector or model makes every comment without a row under
+    an accepted version "pending", by construction of `list_pending_for_analysis`."""
+    return current_version(COMMENTS_PIPELINE_VERSION)
 
 
 class UnknownSentimentConnection(Exception):
@@ -81,16 +72,13 @@ def _require_connection_visible(*, tenant_id: UUID, connection_id: UUID) -> None
         )
 
 
-@cache
 def production_sentiment_service() -> SentimentService:
-    """Cached like `production_publish_service()` — rebuilding per call would be
-    pointless since nothing here holds a per-request credential (this module never
-    talks to Meta). No `provider` yet, so analysis is disabled; a model is plugged in
-    through `configured_sentiment_provider()` (m-24854496)."""
+    """Built per call: it holds nothing, and the provider is the one in force now
+    (`sentiment.provider`), not the one of the first call."""
     return SentimentService(
         repository=PostgresSentimentRepository(),
         version=current_analysis_version(),
-        provider=sentiment_service.configured_sentiment_provider(),
+        provider=sentiment_provider.configured_sentiment_provider(),
     )
 
 
@@ -102,12 +90,38 @@ def analyze_pending_comments(
     `UnknownSentimentConnection` if the connection id is not visible to this tenant, and
     `SentimentDisabled` when no provider is configured, checked first so nothing reads
     the database."""
-    if sentiment_service.configured_sentiment_provider() is None:
+    if sentiment_provider.configured_sentiment_provider() is None:
         raise SentimentDisabled("no sentiment provider is configured")
     _require_connection_visible(tenant_id=tenant_id, connection_id=connection_id)
     return production_sentiment_service().analyze_pending_comments(
         tenant_id=tenant_id, connection_id=connection_id, limit=limit
     )
+
+
+class AnalysisBusy(Exception):
+    """Another pass is already analyzing the same comments, or the same mentions."""
+
+
+@contextmanager
+def analysis_lock(*, tenant_id: UUID, key: str) -> Iterator[None]:
+    """Hold `key` for the block, or raise `AnalysisBusy` at once. The lock of
+    `planner.locks.PostgresAdvisoryLock`, which the automatic pass over comments holds:
+    importing it here would close an import cycle."""
+    with tenant_session(tenant_id) as session:
+        if not session.scalar(
+            text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
+        ):
+            raise AnalysisBusy(key)
+        yield
+
+
+def analyze_connection_now(*, tenant_id: UUID, connection_id: UUID) -> AnalysisSummary:
+    """`POST /api/sentiment/analyze`: one pass under the same lock and bound as the automatic
+    one. Raises `AnalysisBusy`, or what `analyze_pending_comments` raises."""
+    with analysis_lock(tenant_id=tenant_id, key=analysis_lock_key(connection_id)):
+        return analyze_pending_comments(
+            tenant_id=tenant_id, connection_id=connection_id, limit=ANALYSIS_BATCH
+        )
 
 
 def list_reel_summaries(

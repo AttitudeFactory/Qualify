@@ -53,6 +53,7 @@ from .ui import (
     button_link,
     callout,
     card,
+    confirm_dialog,
     dropzone,
     empty_state,
     form_field,
@@ -1109,40 +1110,20 @@ def _qr_create_card() -> rx.Component:
 
 
 def _qr_delete_action(qr: QrCodeVM) -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.trigger(
-            rx.button(
-                rx.icon("trash-2", size=T.ICON_SM),
-                "Eliminar",
-                loading=WhatsAppState.qr_deleting_code == qr.code,
-                variant="soft",
-                size="2",
-                **_TAP,
-                **T.tone_scheme("neutral"),
-            ),
-        ),
-        rx.alert_dialog.content(
-            rx.alert_dialog.title("Eliminar código QR"),
-            rx.alert_dialog.description(
-                "Los códigos ya impresos dejarán de abrir el chat. Esta acción no se puede "
-                "deshacer."
-            ),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button("Cancelar", variant="soft", **_TAP, **T.tone_scheme("neutral")),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        "Eliminar",
-                        on_click=WhatsAppState.delete_qr(qr.code),
-                        **_TAP,
-                        **T.tone_scheme("error"),
-                    ),
-                ),
-                spacing="3",
-                margin_top="1rem",
-                justify="end",
-            ),
+    return confirm_dialog(
+        "Eliminar código QR",
+        "Los códigos ya impresos dejarán de abrir el chat. Esta acción no se puede deshacer.",
+        confirm="Eliminar",
+        on_confirm=WhatsAppState.delete_qr(qr.code),
+        tone="error",
+        trigger=rx.button(
+            rx.icon("trash-2", size=T.ICON_SM),
+            "Eliminar",
+            loading=WhatsAppState.qr_deleting_code == qr.code,
+            variant="soft",
+            size="2",
+            **_TAP,
+            **T.tone_scheme("neutral"),
         ),
     )
 

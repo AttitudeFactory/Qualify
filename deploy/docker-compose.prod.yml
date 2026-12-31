@@ -346,6 +346,12 @@ services:
     environment:
       <<: *app-env
       QUALIFY_PROCESS_NAME: reflex
+      # Sentiment of comments and mentions with Claude Haiku (m-24854496). ON here and only
+      # here: the code's own default is off. `QUALIFY_SENTIMENT_PROVIDER=off` in .env.prod turns
+      # it off (an empty value does not: it takes this default). The cap is US$ per business and
+      # day. Same two lines in webhook-worker, the other service that runs it.
+      QUALIFY_SENTIMENT_PROVIDER: ${QUALIFY_SENTIMENT_PROVIDER:-haiku}
+      QUALIFY_SENTIMENT_MAX_USD_PER_DAY: ${QUALIFY_SENTIMENT_MAX_USD_PER_DAY:-0.10}
       # The embedded calendar worker (QUA-111) is FORCED off here: publishing runs in the
       # dedicated `calendar-worker` service, and a second copy inside the UI process would
       # only add load to the one Reflex worker.
@@ -442,6 +448,9 @@ services:
     environment:
       <<: *app-env
       QUALIFY_PROCESS_NAME: webhook-worker
+      # See the same two lines in `reflex`.
+      QUALIFY_SENTIMENT_PROVIDER: ${QUALIFY_SENTIMENT_PROVIDER:-haiku}
+      QUALIFY_SENTIMENT_MAX_USD_PER_DAY: ${QUALIFY_SENTIMENT_MAX_USD_PER_DAY:-0.10}
     command:
       - python
       - -m

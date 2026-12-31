@@ -190,14 +190,9 @@ class PipelineExecutor:
         if job.kind == q.KIND_FINAL and final_deadline_passed(job.deadline, datetime.now(UTC)):
             raise FinalDeadlineExpired(FINAL_EXPIRED_TEXT)
         with tenant_session(job.tenant_id) as session:
-            session.execute(
-                text("""
-                UPDATE creative_pipeline_steps SET error='submitting'
-                WHERE job_id=:j AND result IS NULL AND error IS NULL
-            """),
-                {"j": job.job_id},
-            )
-            session.execute(
+            # first, under the job's lock: a video closed since it was claimed cancels
+            # its job (m-25434896), and then nothing is asked
+            held = session.execute(
                 text(
                     "UPDATE creative_jobs SET not_before=:until WHERE id=:j "
                     "AND claim_token=:token AND status='claimed' AND vendor_task_id IS NULL"
@@ -207,6 +202,15 @@ class PipelineExecutor:
                     "token": job.claim_token,
                     "until": datetime.now(UTC) + q.SUBMIT_FENCE,
                 },
+            ).rowcount
+            if not held and job.kind == q.KIND_FINAL:
+                raise ValueError("job no longer belongs to the current piece revision")
+            session.execute(
+                text("""
+                UPDATE creative_pipeline_steps SET error='submitting'
+                WHERE job_id=:j AND result IS NULL AND error IS NULL
+            """),
+                {"j": job.job_id},
             )
         request = replace(request, observer=SubmissionRecorder(job))
         try:

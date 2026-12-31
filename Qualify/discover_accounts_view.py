@@ -44,7 +44,16 @@ from .auth_state import AuthState
 from .creative_provider import default_brand_id
 from .fresh_mark import fresh_mark, mark_field
 from .tenant import tenant_uuid
-from .ui import callout, drawer, loading_spinner, progress_panel, skeleton_card
+from .ui import (
+    back_link,
+    callout,
+    drawer,
+    empty_state,
+    loading_spinner,
+    progress_panel,
+    retry_callout,
+    skeleton_card,
+)
 from .ui import card as ui_card
 from .ui import tokens as T
 
@@ -1050,16 +1059,14 @@ def _notice_line() -> rx.Component:
         # centred in its column: under the full-width button on a phone, beside it on a
         # wide screen — the two halves read as one balanced line (Deivid, 2026-11-27)
         rx.text(vm.VIEW_NOTICE, size="2", align_self="center", text_align="center"),
-        rx.button(
-            rx.icon("arrow-left", size=T.ICON_SM, aria_hidden="true"),
-            rx.cond(S.opened_side == "competencia", vm.BACK_TO_COMPETITORS, vm.BACK_LABEL),
-            type="button",
-            variant="soft",
-            size="2",
-            width="100%",
-            min_height=_TARGET,
-            margin="0",
+        back_link(
+            rx.cond(S.opened_side == "competencia", vm.COMPETITORS_PLACE, vm.BACK_PLACE),
+            aria_label=rx.cond(
+                S.opened_side == "competencia", vm.BACK_TO_COMPETITORS, vm.BACK_LABEL
+            ),
             on_click=S.leave,
+            justify_self="center",
+            margin="0",
         ),
         display="grid",
         grid_template_columns=_NOTICE_COLUMNS,
@@ -1139,23 +1146,18 @@ def _status() -> rx.Component:
 def _empty() -> rx.Component:
     """The ticket's sentence when nothing matches (no card at all), with «Cambiar
     filtros» — the drawer again."""
-    return rx.center(
-        rx.vstack(
-            rx.icon("search-x", size=T.ICON_LG, color=T.TEXT_FAINT, aria_hidden="true"),
-            rx.text(vm.EMPTY, size="3", text_align="center"),
-            rx.button(
-                rx.icon("sliders-horizontal", size=T.ICON_SM, aria_hidden="true"),
-                vm.CHANGE_FILTERS,
-                variant="soft",
-                size="2",
-                min_height=_TARGET,
-                on_click=open_event(ENTRY_ID),
-            ),
-            spacing="3",
-            align="center",
+    return empty_state(
+        "search-x",
+        vm.EMPTY,
+        None,
+        rx.button(
+            rx.icon("sliders-horizontal", size=T.ICON_SM, aria_hidden="true"),
+            vm.CHANGE_FILTERS,
+            variant="soft",
+            size="2",
+            min_height=_TARGET,
+            on_click=open_event(ENTRY_ID),
         ),
-        padding="1.5rem 0.5rem",
-        width="100%",
     )
 
 
@@ -1235,20 +1237,7 @@ def new_accounts_view() -> rx.Component:
     )
     body = rx.cond(
         S.load_error != "",
-        rx.vstack(
-            callout(S.load_error, "error"),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_SM, aria_hidden="true"),
-                vm.RETRY,
-                variant="soft",
-                size="2",
-                min_height=_TARGET,
-                on_click=S.show_new,
-            ),
-            spacing="3",
-            width="100%",
-            align_items="start",
-        ),
+        retry_callout(S.load_error, S.show_new),
         rx.cond(
             S.missing_rubro,
             rx.vstack(

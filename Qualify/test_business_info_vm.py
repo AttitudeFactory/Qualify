@@ -222,7 +222,7 @@ def test_the_website_screen_in_its_literal_words() -> None:
         "Quitar mi página web",
         "¿Quitar tu página web?",
         "Tus publicaciones de contacto nuevas dejan de mostrarla. Las que ya creaste no cambian.",
-        "Conservar",
+        "Cancelar",
         "Quitar página web",
         "Tienes cambios sin guardar en tu página web.",
     ):

@@ -49,3 +49,19 @@ def test_no_new_service_for_the_conversations_poll() -> None:
     command = SERVICES["conversations-worker"]["command"]
     assert "--sync" in command and "--sync-only" not in command
     assert not any("sync" in name and name != "conversations-worker" for name in SERVICES)
+
+
+def test_the_two_services_that_run_sentiment_ship_it_on_with_a_cap() -> None:
+    """m-24854496: on through the compose defaults, off with one line in the server's env."""
+    on = {name for name, s in SERVICES.items() if _sentiment(s)}
+    assert on == {"reflex", "webhook-worker"}
+    for name in on:
+        assert _sentiment(SERVICES[name]) == {
+            "QUALIFY_SENTIMENT_PROVIDER": "${QUALIFY_SENTIMENT_PROVIDER:-haiku}",
+            "QUALIFY_SENTIMENT_MAX_USD_PER_DAY": "${QUALIFY_SENTIMENT_MAX_USD_PER_DAY:-0.10}",
+        }
+
+
+def _sentiment(service: dict) -> dict:
+    env = service.get("environment") or {}
+    return {k: v for k, v in env.items() if k.startswith("QUALIFY_SENTIMENT_")}

@@ -3880,7 +3880,7 @@ Cristóbal»: la dirección leída ya traía la ciudad y la plantilla la agrega 
 | Fecha | Preparación 2026-10-25; medición 2026-12-29 |
 | Quién | Agente data-scientist-fde (Claude Code). Ticket [m-24854495](https://project.larksuite.com/5h2wsx/issue/detail/24854495) |
 | Candidato | `claude-haiku-5-5` (la API devuelve el mismo alias, sin revisión fija), esfuerzo `low`, herramienta estricta `registrar_comentarios`, `tool_choice: auto`, lotes de 25 |
-| Prompts | `atender4a.1-conf` (en `replies/triage.py`) y `atender4a.3-conf`, el final: el mismo texto más un bloque con dos fuentes: las reglas S1, S3, S5, S6 y S7 de la guía, y aclaraciones sacadas de los errores de la primera corrida en `dev` (pedir que le escriban, aclarar un dato o preguntar cómo se consigue algo, sin molestia, es `neu`; el espacio cuenta como queja concreta). sha256 del texto de `atender4a.3-conf`: `e63be8fda27046eadf53a3fcdff3c5e0cb837002cd28982f3f6ae53d7986fc57`. Está en [`candidate_prompts.py`](../../packages/api/evals/replies_ai/candidate_prompts.py), **no en producción**. No se llama `atender4a.2-conf` porque `atender4a.2` es el prompt de borradores |
+| Prompts | `atender4a.1-conf` (en `replies/triage.py`) y `atender4a.3-conf`, el final: el mismo texto más un bloque con dos fuentes: las reglas S1, S3, S5, S6 y S7 de la guía, y aclaraciones sacadas de los errores de la primera corrida en `dev` (pedir que le escriban, aclarar un dato o preguntar cómo se consigue algo, sin molestia, es `neu`; el espacio cuenta como queja concreta). sha256 del texto de `atender4a.3-conf`: `e63be8fda27046eadf53a3fcdff3c5e0cb837002cd28982f3f6ae53d7986fc57`. Está en [`candidate_prompts.py`](../../packages/api/evals/replies_ai/candidate_prompts.py) y, desde m-24854496, con el mismo texto en `replies/triage.py`, para producción. No se llama `atender4a.2-conf` porque `atender4a.2` es el prompt de borradores |
 | Conjunto | Los 408 comentarios públicos anonimizados, división `dev`/`test` de siempre (203/205). Etiquetado: [`sentiment_golden_v1.public.claude.jsonl`](../../packages/api/eval_data/sentiment_golden_v1.public.claude.jsonl), sha256 medido `c4a3384f79f1fe4dabfc1a4d72e0d5e8dd39eef647a6dd5dae4990ba1cc1f05c`, sha256 actual `7afcee5a2b5a9ee43db59e011aabb765ce00184bf14ad661940a9e4cf2041cca` (ver «Teléfonos tapados») |
 | Herramientas | `just sentiment-kit build, merge, publish`; `just eval-replies --sentiment --split dev`; métricas en `qualify_api/evals/comment_sentiment.py` |
 | Informes | `~/qualify-eval-data/sentiment/results-claude-20261229/` (fuera del repositorio) |
@@ -3963,7 +3963,7 @@ Dice que Haiku entiende quejas claras con palabras de los tres países, incluida
 
 **Qué se propone.**
 
-1. Si se enciende, usar `atender4a.3-conf`, el único medido en `test`, y llevarlo palabra por palabra a `TRIAGE_PROMPTS`.
+1. Si se enciende, usar `atender4a.3-conf`, el único medido en `test`, y llevarlo palabra por palabra a `TRIAGE_PROMPTS`. **Hecho en m-24854496**, junto con los puntos 2 y 3.
 2. Mostrar `neg` como «no fiable»: ni «no hay quejas» ni un conteo de quejas pueden descansar en este dato. No poner un mínimo de confianza a `neg`.
 3. Mostrar `pos` y `neu` con menos de 0,7 como «sin certeza».
 4. No ajustar más el prompt contra este `test`, que ya se vio. Para volver a medir `neg` hacen falta quejas nuevas: al menos 30 en `test`.
@@ -4325,3 +4325,15 @@ La joyería es la única diferencia clara: textos muy cortos, sin trato de tú n
 
 - **Costo estimado en la app:** unos US$0,005 por propuesta con 3 a 5 textos; con doce sube algo, sin medir. El peor caso que se aparta antes de llamar es de unos US$0,06 (doce textos largos). Con el límite de 3 al día por negocio, 90 propuestas al mes serían unos US$0,45 al costo medido, y US$5,40 si todas costaran el peor caso; lo esperado es una propuesta y muy de vez en cuando otra.
 - **Cómo correrla:** `just eval-tono --create-ledger` una vez; luego `just eval-tono --etiquetar --i-have-spend-authorization`, `just eval-tono --proponer --veces 3 --i-have-spend-authorization` y `just eval-tono --resumen` (gratis). Tope de US$1,00 entre todas las corridas, en `~/.qualify-evals/tono_publicaciones.jsonl`: antes de cada llamada se aparta su peor caso, y si no cabe, se detiene. Cada respuesta pagada se guarda antes de pedir la siguiente: si la corrida se corta, repetir el comando pide solo lo que falta, y nunca escribe encima de resultados hechos con otro modelo, otro prompt u otros casos. En una copia de trabajo sin `.env` propio, el comando necesita la ruta del `.env` de la copia principal.
+
+## TONO-PUB-002 — La propuesta de tono con un negocio real (m-25446178, m-25456231) — 2026-12-31
+
+**Una corrida, una llamada, autorizada por el fundador (tope US$0,10), en producción con el código ya integrado.** Los cuatro ejes llegaron con un fragmento literal válido y apareció un defecto en la regla de la prueba.
+
+- **Modelo y prompt:** `claude-sonnet-5-6` `low`, `tono-publicaciones-v1`.
+- **Cómo se corrió:** no desde la pantalla. Se llamó directamente al código que lee las publicaciones y a `read_tone`, así que no se ejercitaron el apartado del costo ni el límite diario; no se guardó nada en la marca.
+- **Material:** 11 publicaciones de un negocio real, leídas en vivo de su Instagram; la fuente es la lectura de Meta. 9 de las 11 también figuran como publicadas a través de Qualify, que pudo haberlas redactado.
+- **Resultado:** 4 de 4 ejes con un fragmento literal válido. Frente al tono que la marca ya tenía guardado, los cuatro caen del mismo lado, con diferencias de 8 a 9 puntos (sin los valores ni los textos aquí, porque este repositorio es público). No se revisó quién puso los valores guardados ni cómo: **es coincidencia, no acierto comprobado**.
+- **Costo:** US$0,010727 (1.337 tokens de entrada, 1.489 escritos en caché y 433 de salida). El peor caso que se habría apartado es de US$0,056825. Es más que los US$0,005 de media de TONO-PUB-001: hubo más textos, y las instrucciones se escribieron en caché, que no se reutilizó.
+- **Defecto encontrado:** el fragmento de «breve / elaborado» tenía solo dos palabras y no mostraba nada. Corregido en m-25456231: un fragmento de menos de 3 palabras no es prueba y ese control queda sin sugerencia. Releída con la regla nueva, esta respuesta deja 3 de 4 ejes; las 120 lecturas de TONO-PUB-001 siguen siendo válidas.
+- **Límites:** un negocio, una corrida, sin medir la repetición, y ningún dueño la ha juzgado.

@@ -74,7 +74,8 @@ _FIT = """
 }
 """
 #: m-25029798: the wide open chat — header and messages heights, the messages' share of
-#: the window, whether the reply box is fully inside it and whether the page scrolls.
+#: the window, whether the reply box is fully inside it, whether the page scrolls (down or
+#: sideways) and whether the text box and «Enviar» are whole, in the window, uncovered.
 _ROOM = """
 () => {
   const r = (sel) => {
@@ -86,6 +87,14 @@ _ROOM = """
   const box = r('.q-chat-thread .q-wa-composer');
   const panel = document.querySelector('main.q-panel');
   const vh = window.innerHeight;
+  const whole = (sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return false;
+    const b = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+    return b.height >= 44 && b.top >= 0 && b.bottom <= vh && b.right <= window.innerWidth
+      && !!hit && el.contains(hit);
+  };
   return {
     vh,
     header: head ? Math.round(head.height) : null,
@@ -93,11 +102,19 @@ _ROOM = """
     share: msgs ? Math.round((msgs.height / vh) * 100) : null,
     boxVisible: !!box && box.top >= 0 && box.bottom <= vh,
     pageScrolls: panel.scrollHeight > panel.clientHeight + 2,
+    sideways: panel.scrollWidth - panel.clientWidth,
+    send: whole('.q-chat-thread .q-reply-send'),
+    field: whole('.q-chat-thread .q-reply-field'),
   };
 }
 """
 #: 1280×860 is just over the height where the page header gives up its subtitle (850 px).
-WIDE = [(1280, 800), (1280, 860), (1512, 664), (1024, 768)]
+#: m-25453527: 1280×720 and 1366×660 are the short laptop windows that scrolled the page.
+WIDE = [(1280, 720), (1366, 660), (1280, 800), (1280, 860), (1512, 664), (1024, 768)]
+#: m-25453527: one size just above each height limit of the short-window rules (660, 760,
+#: 860 from 1440 wide, 930 under 1280), so a limit set too low scrolls here; 1440×851 is
+#: the first height that shows the page's subtitle again, still inside its limit.
+JUST_ABOVE = [(1366, 661), (1280, 761), (1440, 851), (1440, 861), (1024, 931)]
 
 
 def _origin(page) -> str:  # noqa: ANN001
@@ -187,12 +204,11 @@ def test_capture_whatsapp_in_inbox(chats_page) -> None:  # noqa: ANN001
 def test_the_wide_open_chat_gives_the_messages_the_room(chats_page) -> None:  # noqa: ANN001
     """m-25029798: on a wide screen the open chat (either channel) fills the window below
     the tabs: a compact header (≤ about 7rem, no back row: the list is beside it), the
-    messages take what is left (never under 14rem) and the reply box rests inside the
-    window without scrolling the page — when the window is tall enough for header +
-    14rem + box; a shorter one scrolls the page. Nothing pins under the page header any
-    more: the page does not scroll."""
+    messages take what is left (never under 12rem) and the reply box rests inside the
+    window without scrolling the page. m-25453527: that holds on short laptop windows
+    too, with the text box and «Enviar» whole."""
     page = chats_page
-    for width, height in WIDE:
+    for width, height in WIDE + JUST_ABOVE:
         page.set_viewport_size({"width": width, "height": height})
         _list(page, "&filtro=todos")
         for name in ("Laura Gómez", "Camila Ríos"):
@@ -209,14 +225,22 @@ def test_the_wide_open_chat_gives_the_messages_the_room(chats_page) -> None:  # 
             assert where["backs"] == 0, (width, height, name, where)
             if width >= 1280:  # at 1024 the line under the name wraps
                 assert room["header"] <= 7.5 * 16, (width, height, name, room)
-            assert room["messages"] >= 14 * 16 - 2, (width, height, name, room)
-            # where the page does not scroll, the box is in the window; the window is tall
-            # enough for that at 1280×800 and 1280×860. 1512×664 and 1024×768 still scroll
-            # with either chat: the messages are at their 14rem floor
-            if not room["pageScrolls"] or height >= 800:
-                assert room["boxVisible"] and not room["pageScrolls"], (width, height, name, room)
+            assert room["messages"] >= 12 * 16 - 2, (width, height, name, room)
+            assert room["boxVisible"] and not room["pageScrolls"], (width, height, name, room)
+            assert room["send"] and room["field"], (width, height, name, room)
+            assert room["sideways"] <= 0, (width, height, name, room)
             print("ROOM", width, height, name, room)
         expect(page.get_by_text("Quién te espera")).to_have_count(0)
+    # m-25453527: lower than anything fits, the page scrolls and the reply box stays at the
+    # foot of the window
+    page.set_viewport_size({"width": 1366, "height": 560})
+    _list(page, "&filtro=todos")
+    _row(page, "Laura Gómez").click()
+    _thread_ready(page)
+    page.evaluate("() => { document.querySelector('main.q-panel').scrollTop = 0; }")
+    page.wait_for_timeout(300)
+    room = page.evaluate(_ROOM)
+    assert room["pageScrolls"] and room["send"] and room["field"], room
     # The order card unfolded is taller than the window allows: the chat grows (the page
     # scrolls) and the reply box stays inside the chat's card, never spilling out of it.
     page.set_viewport_size(DESKTOP)
@@ -246,6 +270,59 @@ def test_the_wide_open_chat_gives_the_messages_the_room(chats_page) -> None:  # 
     expect(page.get_by_text("Quién te espera")).to_be_visible()
 
 
+#: The reply tools' row: how many lines they take and how much is off to the side.
+_TOOLS = """
+() => {
+  const row = document.querySelector('.q-chat-thread .q-reply-tools');
+  const tools = [...row.querySelectorAll('.q-reply-tool')];
+  return {
+    count: tools.length,
+    lines: new Set(tools.map((el) => Math.round(el.getBoundingClientRect().top))).size,
+    aside: row.scrollWidth - row.clientWidth,
+  };
+}
+"""
+#: The focused control if it is in the tools' row: its name, and whether it is whole and
+#: clear of the 2rem fade at the row's edge.
+_FOCUSED_TOOL = """
+() => {
+  const row = document.querySelector('.q-chat-thread .q-reply-tools');
+  const el = document.activeElement;
+  if (!el || !row.contains(el)) return null;
+  const box = row.getBoundingClientRect();
+  const item = el.getBoundingClientRect();
+  return {
+    name: el.getAttribute('aria-label') || el.textContent.trim(),
+    clear: item.left >= box.left - 1 && item.right <= box.right - 32 + 1,
+  };
+}
+"""
+
+
+def test_a_short_window_keeps_the_reply_tools_in_one_row(chats_page) -> None:  # noqa: ANN001
+    """m-25453527: on a short window the tools take one row that scrolls sideways; Tab
+    reaches every one, in sight and clear of the fade. A list with nothing below has no
+    fade of its own."""
+    page = chats_page
+    page.set_viewport_size({"width": 1366, "height": 660})
+    _list(page, "&filtro=todos")  # two chats: nothing below the fold, no fade
+    assert not page.evaluate(
+        "() => document.getElementById('q-inbox-list').hasAttribute('data-more')"
+    )
+    _row(page, "Camila Ríos").click()
+    _thread_ready(page)
+    seen = page.evaluate(_TOOLS)
+    assert seen["count"] > 3 and seen["lines"] == 1 and seen["aside"] > 0, seen
+    page.locator(".q-chat-thread .q-reply-tools button").first.focus()
+    reached: list[dict] = []
+    while (focused := page.evaluate(_FOCUSED_TOOL)) is not None and len(reached) < 20:
+        reached.append(focused)
+        page.keyboard.press("Tab")
+        page.wait_for_timeout(100)
+    assert all(tool["clear"] for tool in reached), reached
+    assert reached[-1]["name"] == "Enviar un corazón", reached
+
+
 #: The list beside the open chat: its rows' box, how much they hold, and the chat's foot.
 _LONG_LIST = """
 () => {
@@ -259,6 +336,152 @@ _LONG_LIST = """
   };
 }
 """
+
+
+#: The open chat's row in the list: whether it is whole inside the list, how far the list is
+#: scrolled and how much is left below, the fade, and the page's own scroll.
+_SELECTED = """
+() => {
+  const list = document.getElementById('q-inbox-list');
+  const panel = document.querySelector('main.q-panel');
+  const row = list.querySelector('[aria-current="true"]');
+  const box = list.getBoundingClientRect();
+  const item = row && row.getBoundingClientRect();
+  return {
+    name: row ? row.textContent : '',
+    shown: !!item && item.top >= box.top - 1 && item.bottom <= box.bottom + 1,
+    top: Math.round(list.scrollTop),
+    below: Math.round(list.scrollHeight - list.clientHeight - list.scrollTop),
+    fade: list.hasAttribute('data-more') && getComputedStyle(list).maskImage !== 'none',
+    page: panel.scrollTop,
+  };
+}
+"""
+
+
+def _selected(page, name: str) -> dict:  # noqa: ANN001
+    """What `_SELECTED` sees once the open chat's row is `name`'s and the layout rested."""
+    expect(page.locator('#q-inbox-list [aria-current="true"]')).to_contain_text(
+        name, timeout=60_000
+    )
+    _thread_ready(page)
+    return page.evaluate(_SELECTED)
+
+
+def _list_to(page, where: str) -> None:  # noqa: ANN001
+    """The owner scrolls the list (`where` is JS for the new `scrollTop`)."""
+    page.evaluate(
+        f"() => {{ const l = document.getElementById('q-inbox-list'); l.scrollTop = {where}; }}"
+    )
+    page.wait_for_timeout(300)
+
+
+def test_the_open_chat_shows_its_row_in_a_long_list(chats_page) -> None:  # noqa: ANN001
+    """m-25453527: the list alone scrolls to the open chat's row (by address, keyboard or
+    after a resize), leaves an owner who scrolled away where they are, fades its foot while
+    there are more chats and gives back its place when the chat closes."""
+    page = chats_page
+    ids = page._qualify_e2e_chats
+    more = seed_more_whatsapp_chats(page._qualify_e2e_tenant_id, ids["whatsapp_connection"], 20)
+    page.set_viewport_size({"width": 1366, "height": 660})
+    # by its address: a chat far down the list
+    _list(
+        page,
+        f"&filtro=todos&cuenta={ids['whatsapp_connection']}&chat={more[15]}",
+    )
+    seen = _selected(page, "Cliente 16")
+    assert seen["shown"] and seen["top"] > 0 and seen["page"] == 0, seen
+    assert seen["below"] > 1 and seen["fade"], seen
+    # to the end: no fade; back to the top: the fade again
+    _list_to(page, "l.scrollHeight")
+    end = page.evaluate(_SELECTED)
+    assert end["below"] <= 1 and not end["fade"], end
+    _list_to(page, "0")
+    away = page.evaluate(_SELECTED)
+    assert away["fade"] and not away["shown"], away
+    # the owner's place is theirs: through a resize and the 15 s refresh
+    page.set_viewport_size({"width": 1366, "height": 720})
+    page.wait_for_timeout(16_000)
+    assert page.evaluate(_SELECTED)["top"] == 0
+    # by keyboard
+    row = _row(page, "Cliente 12")
+    row.focus()
+    tapped_at = page.evaluate(_SELECTED)["top"]
+    row.press("Enter")
+    seen = _selected(page, "Cliente 12")
+    assert seen["shown"] and seen["page"] == 0, seen
+    # a lower window: the row that was in sight stays in sight
+    page.set_viewport_size({"width": 1366, "height": 660})
+    page.wait_for_timeout(400)
+    seen = page.evaluate(_SELECTED)
+    assert seen["shown"] and seen["page"] == 0, seen
+    # closing gives the list its place back (where it was at the tap)
+    close = page.locator(".q-chat-head").first.get_by_role("button", name="Volver a Por responder")
+    at = "(y) => Math.round(document.getElementById('q-inbox-list').scrollTop) === y"
+    assert tapped_at > 0
+    _list_to(page, "0")  # somewhere else, so that coming back is seen
+    close.click()
+    expect(page.locator(".q-chat-thread")).to_have_count(0)
+    page.wait_for_function(at, arg=tapped_at)
+    _list_to(page, "200")
+    page.evaluate("() => document.querySelector('#q-inbox-list [data-opens-chat]').click()")
+    seen = _selected(page, "Laura Gómez")
+    assert seen["shown"] and seen["top"] < 200, seen
+    close.click()
+    expect(page.locator(".q-chat-thread")).to_have_count(0)
+    page.wait_for_function(at, arg=200)
+
+
+#: The messages' floor, and whether the newest one ends inside its box, above the reply box.
+_FLOOR = "() => getComputedStyle(document.querySelector('.q-chat-thread .q-chat-scroll')).minHeight"
+_NEWEST_IN_SIGHT = """
+() => {
+  const thread = document.querySelector('.q-chat-thread');
+  const box = thread.querySelector('.q-chat-scroll').getBoundingClientRect();
+  const reply = thread.querySelector('.q-wa-composer').getBoundingClientRect();
+  const newest = Math.max(
+    ...[...thread.querySelectorAll('.q-chat-msg')].map((el) => el.getBoundingClientRect().bottom));
+  return newest <= Math.min(box.bottom, reply.top) + 1;
+}
+"""
+
+
+def test_the_buttons_editor_takes_the_messages_room(chats_page) -> None:  # noqa: ANN001
+    """m-25453527: «Botones» open (WhatsApp marks the tool pressed, Instagram expanded):
+    when the window runs out the messages give their room, down to 5.5rem, instead of the
+    page scrolling, with the newest one still above the reply box. «Mensajes guardados»
+    opens a popover and takes none. 1280×800 is above the short-window limits, where
+    Instagram fits only with «Qualify te sugiere» closed."""
+    page = chats_page
+    for width, height in ((1366, 660), (1280, 720), (1280, 800)):
+        page.set_viewport_size({"width": width, "height": height})
+        for name in ("Laura Gómez", "Camila Ríos"):
+            _list(page, "&filtro=todos")
+            _row(page, name).click()
+            head = page.locator(".q-chat-thread .q-chat-head")
+            expect(head.get_by_role("heading", name=name)).to_be_visible(timeout=60_000)
+            _thread_ready(page)
+            if height == 800 and name == "Camila Ríos":
+                page.locator(".q-assist-close").first.click()
+                expect(page.locator(".q-assist")).to_have_attribute("data-open", "false")
+            tools = page.locator(".q-chat-thread .q-reply-tools")
+            if name == "Camila Ríos":
+                tools.get_by_role("button", name="Mensajes guardados").click()
+                expect(page.get_by_role("dialog")).to_be_visible()
+                assert page.evaluate(_FLOOR) == "192px", (width, height, name)
+                page.keyboard.press("Escape")
+                expect(page.get_by_role("dialog")).to_have_count(0)
+            buttons = tools.get_by_role("button", name="Botones")
+            buttons.click()
+            page.wait_for_function(f"() => ({_FLOOR})() === '88px'")
+            page.evaluate("() => { document.querySelector('main.q-panel').scrollTop = 0; }")
+            page.wait_for_timeout(500)
+            room = page.evaluate(_ROOM)
+            assert not room["pageScrolls"], (width, height, name, room)
+            assert room["send"] and room["field"], (width, height, name, room)
+            assert page.evaluate(_NEWEST_IN_SIGHT), (width, height, name, room)
+            buttons.click()  # closed again: the floor comes back
+            page.wait_for_function(f"() => ({_FLOOR})() === '192px'")
 
 
 def test_a_long_list_scrolls_inside_beside_the_open_chat(chats_page) -> None:  # noqa: ANN001

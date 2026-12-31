@@ -892,7 +892,7 @@ def test_a_failed_load_never_says_al_dia_and_the_filters_wait_for_posts() -> Non
     pending = inspect.getsource(cp._pending_posts)
     assert "load_error()" in pending and "GalleryState.error" in pending
     assert "GalleryState.pending_count > 0, _gallery_toolbar()" in pending
-    assert "Reintentar" in inspect.getsource(cp.load_error)
+    assert "retry_callout(" in inspect.getsource(cp.load_error)
     assert "pending_count > 0" in inspect.getsource(cp._gallery_empty)
 
 
@@ -1011,7 +1011,7 @@ def test_the_discarded_fold_shows_its_arrow() -> None:
     from .creative_pages import drafts_index
 
     page = str(drafts_index())
-    assert "q-fold" in page and "q-fold-chevron" in page and "LucideChevronRight" in page
+    assert "RadixAccordion" in page and "Descartadas (" in page
     assert 'htmlFor:"drafts-kind-filter"' in page  # «Tipo» labels the select
 
 

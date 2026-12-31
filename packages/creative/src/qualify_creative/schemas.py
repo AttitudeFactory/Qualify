@@ -827,6 +827,11 @@ VIDEO_TEXT_LAYOUTS: tuple[str, ...] = ("scrim", "band", "brand_fill", "shadow")
 #: box's corner radius (`brand_fill` only).
 VIDEO_TEXT_BOX_PAD_PX = 48
 VIDEO_TEXT_BOX_RADIUS_PX = 24
+#: «Sombra» on a moved text is a soft spot behind the letters only: their box
+#: grown by `SPREAD`, blurred by `BLUR` (two sigmas of margin). The render's `layout.ts`
+#: `SHADE_SPREAD` / `SHADE_BLUR` copy these, pinned by the parity test.
+VIDEO_TEXT_SHADE_SPREAD_PX = 72
+VIDEO_TEXT_SHADE_BLUR_PX = 36
 #: ED-13: how a text enters («Aparece», «Sube», «Crece», «Letra por letra») and leaves
 #: («Desaparece», «Baja», «Se encoge», «De golpe»). The type's defaults are what a text
 #: stored before them looks like (fades in, cut at the end); the editor writes `fade`/`fade`.
@@ -966,6 +971,21 @@ class EffectUse(BaseModel):
         return self
 
 
+class VideoTextPosition(BaseModel):
+    """Where the owner dragged a text: the CENTRE of its block of letters, as fractions of
+    the 1080×1920 canvas, to 4 decimals."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    x: float = Field(ge=0, le=1, allow_inf_nan=False)
+    y: float = Field(ge=0, le=1, allow_inf_nan=False)
+
+    @field_validator("x", "y")
+    @classmethod
+    def _rounded(cls, value: float) -> float:
+        return round(value, 4)
+
+
 class VideoTextLayer(BaseModel):
     """The owner's text over the video (EF-02; drawn by the compose step, D1): what it
     says, where (`top`/`middle`/`bottom`, inside the safe zones) and when it shows.
@@ -1020,6 +1040,11 @@ class VideoTextLayer(BaseModel):
     #: ED-13 round 4 (Deivid, 2026-11-23): the letters' size (`VIDEO_TEXT_SIZES`); «Mediana»
     #: is what every text looked like before. Not serialized while `medium`, as `box_color`.
     text_size: VideoTextSize = "medium"
+    #: Where the owner moved the text (None = it sits at its `place`). `place` does NOT change
+    #: when a text is moved: it is where it came from and still decides the letters' size and
+    #: line breaks (the room for `bottom` is smaller than for `top`, so a `place` that
+    #: followed the drag would resize the text). Not serialized while None, as `box_color`.
+    position: VideoTextPosition | None = None
 
     @field_validator("text_size", mode="before")
     @classmethod
@@ -1068,7 +1093,27 @@ class VideoTextLayer(BaseModel):
                 data.pop("prompt_version", None)
             if self.model_id is None:
                 data.pop("model_id", None)
+            if self.position is None:
+                data.pop("position", None)
         return data
+
+    @property
+    def effective_position(self) -> VideoTextPosition | None:
+        """Where a moved text is drawn: `position`, except that «Franja» (`band`) spans the
+        width and only goes up and down, so its x is the centre (the stored one is kept)."""
+        if self.position is None or self.layout_id != "band":
+            return self.position
+        return VideoTextPosition(x=0.5, y=self.position.y)
+
+    @property
+    def nearest_place(self) -> str:
+        """The place the text is closest to: `place`, or for a moved one the third of the
+        canvas its centre is in."""
+        if self.position is None:
+            return self.place
+        if self.position.y < 1 / 3:
+            return "top"
+        return "bottom" if self.position.y > 2 / 3 else "middle"
 
     @property
     def effective_box_color(self) -> str | None:

@@ -5,11 +5,13 @@ model weights. Mirrors `test_inbox_service.py`'s fake-repository style.
 from __future__ import annotations
 
 import dataclasses
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
 
+from qualify_api.sentiment.provider import SentimentPaused, batches
 from qualify_api.sentiment.repository import (
     SENTIMENT_FILTER_PENDING,
     AnalysisVersion,
@@ -19,6 +21,8 @@ from qualify_api.sentiment.repository import (
 )
 from qualify_api.sentiment.service import SentimentDisabled, SentimentService
 
+from .sentiment_fake import TextProvider
+
 TENANT_ID = uuid4()
 CONNECTION_ID = uuid4()
 
@@ -27,16 +31,9 @@ VERSION = AnalysisVersion(
 )
 
 
-class StubProvider:
-    model_id = "stub/deterministic"
-
-    def classify(self, text: str) -> tuple[str, float]:
-        return ("NEG", 0.9) if "mal" in text.lower() else ("POS", 0.9)
-
-
 def _service() -> tuple[SentimentService, MemorySentimentRepository]:
     repo = MemorySentimentRepository()
-    return SentimentService(repository=repo, version=VERSION, provider=StubProvider()), repo
+    return SentimentService(repository=repo, version=VERSION, provider=TextProvider()), repo
 
 
 def test_analyzes_a_pending_comment_and_persists_it() -> None:
@@ -121,9 +118,7 @@ def test_a_different_connection_is_isolated() -> None:
 # --- m-24852236: one comment's failure never fails the rest of the pass ---------------
 
 
-class _FailsOnMarkerProvider:
-    model_id = "stub/fails-on-marker"
-
+class _FailsOnMarkerProvider(TextProvider):
     def __init__(self, error: Exception) -> None:
         self._error = error
 
@@ -139,11 +134,8 @@ def _failing_service(error: Exception) -> tuple[SentimentService, MemorySentimen
     return SentimentService(repository=repo, version=VERSION, provider=provider), repo
 
 
-@pytest.mark.parametrize("error", [IndexError("idx"), RuntimeError("x"), TimeoutError()])
-def test_a_failing_comment_does_not_fail_the_batch(
-    error: Exception, caplog: pytest.LogCaptureFixture
-) -> None:
-    service, repo = _failing_service(error)
+def test_a_failing_comment_does_not_fail_the_batch(caplog: pytest.LogCaptureFixture) -> None:
+    service, repo = _failing_service(ValueError())
     bad_id = uuid4()
     repo.seed_message(message_id=uuid4(), connection_id=CONNECTION_ID, source_id="a", text="hola")
     repo.seed_message(
@@ -161,7 +153,6 @@ def test_a_failing_comment_does_not_fail_the_batch(
     assert summary.new_results == 2
     assert summary.failed == 1
     assert str(bad_id) in caplog.text
-    assert type(error).__name__ in caplog.text
     assert "privado" not in caplog.text  # never the comment's text
 
     # Nothing was recorded for it, so it stays pending and the next pass retries only it.
@@ -169,14 +160,74 @@ def test_a_failing_comment_does_not_fail_the_batch(
     assert (retry.comments_checked, retry.new_results, retry.failed) == (1, 0, 1)
 
 
-@pytest.mark.parametrize("error", [ModuleNotFoundError("transformers"), OSError("no weights")])
-def test_an_environment_error_still_stops_the_pass(error: Exception) -> None:
-    """Missing runtime or weights is not one comment's fault: it propagates as before."""
-    service, repo = _failing_service(error)
-    repo.seed_message(message_id=uuid4(), connection_id=CONNECTION_ID, source_id="b", text="ROMPE")
+def test_a_paused_provider_ends_the_pass_and_keeps_what_it_recorded() -> None:
+    class PausesAfterOneBatch(TextProvider):
+        batches: list[int] = []
 
-    with pytest.raises(type(error)):
+        def classify_batch(self, texts, **kwargs):  # noqa: ANN001, ANN003, ANN202
+            if self.batches:
+                raise SentimentPaused("the cap is reached")
+            self.batches.append(len(texts))
+            return super().classify_batch(texts, **kwargs)
+
+    repo = MemorySentimentRepository()
+    service = SentimentService(repository=repo, version=VERSION, provider=PausesAfterOneBatch())
+    for n in range(30):
+        repo.seed_message(
+            message_id=uuid4(), connection_id=CONNECTION_ID, source_id=f"c{n}", text="hola"
+        )
+
+    summary = service.analyze_pending_comments(tenant_id=TENANT_ID, connection_id=CONNECTION_ID)
+
+    assert (summary.new_results, summary.failed) == (25, 0)
+    left = repo.list_pending_for_analysis(
+        tenant_id=TENANT_ID, connection_id=CONNECTION_ID, version=VERSION
+    )
+    assert len(left) == 5
+
+
+def test_a_comment_the_model_cannot_read_ends_up_alone_and_is_then_left_out() -> None:
+    """Fewer neighbours on each try, so it never uses up theirs, and three tries in all."""
+
+    class Counting(TextProvider):
+        def __init__(self) -> None:
+            self.sizes: list[int] = []
+            self.tries: Counter[str] = Counter()
+
+        def classify_batch(self, texts, *, tenant_id, refs):  # noqa: ANN001, ANN202
+            self.sizes.append(len(texts))
+            if any("ROMPE" in text for text in texts):
+                self.tries.update(refs)
+                return [None] * len(texts)
+            return super().classify_batch(texts, tenant_id=tenant_id, refs=refs)
+
+        def failed_attempts(self, *, tenant_id):  # noqa: ANN001, ANN202
+            return dict(self.tries)
+
+    repo = MemorySentimentRepository()
+    provider = Counting()
+    service = SentimentService(repository=repo, version=VERSION, provider=provider)
+    for n in range(20):
+        repo.seed_message(
+            message_id=uuid4(),
+            connection_id=CONNECTION_ID,
+            source_id=f"c{n}",
+            text="ROMPE" if n == 7 else "hola",
+        )
+
+    summaries = [
         service.analyze_pending_comments(tenant_id=TENANT_ID, connection_id=CONNECTION_ID)
+        for _ in range(4)
+    ]
+
+    assert [s.new_results for s in summaries] == [0, 15, 4, 0]
+    assert provider.sizes == [20, 5, 5, 5, 5, 1, 1, 1, 1, 1]
+    assert summaries[-1].comments_checked == 0
+
+
+def test_a_batch_is_also_bounded_by_its_size_in_bytes() -> None:
+    found = batches(["ñ" * 20_000] * 3, text=str, ref=str, attempts={})
+    assert [len(batch) for batch in found] == [1, 1, 1]
 
 
 # --- list_reel_summaries / global_sentiment_summary / list_comments_for_thread (QUA-93) --

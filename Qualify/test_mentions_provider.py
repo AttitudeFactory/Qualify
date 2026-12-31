@@ -325,14 +325,14 @@ async def test_refresh_scope_hands_the_scope_query_through(
 def test_a_negative_mention_says_what_to_do_and_names_the_network() -> None:
     vm = _vm(_record(state="NEG", permalink="https://www.instagram.com/p/abc/"))
 
-    assert vm.reply_hint == "Esta persona no quedó contenta. Respóndele desde Instagram."
+    assert vm.reply_hint == "Puede ser una queja. Léela y, si lo es, respóndele desde Instagram."
     assert vm.link_label == "Ver y responder en Instagram"
 
 
 def test_a_facebook_negative_mention_points_to_facebook() -> None:
     vm = _vm(replace(_record(state="NEG"), platform="facebook"))
 
-    assert vm.reply_hint == "Esta persona no quedó contenta. Respóndele desde Facebook."
+    assert vm.reply_hint == "Puede ser una queja. Léela y, si lo es, respóndele desde Facebook."
     assert vm.link_label == "Ver y responder en Facebook"
 
 
@@ -411,3 +411,17 @@ def test_a_username_stored_with_or_without_at_shows_one(
 
     assert mentions_provider.account_labels(TENANT) == {CONNECTION: "@qualifymkt.co"}
     assert _vm(replace(_record(), author_username=stored)).author == "@qualifymkt.co"
+
+
+# --- m-24854496: complaints are «no fiable», low confidence is «sin certeza» -----------
+
+
+@pytest.mark.parametrize("uncertain", [True, False])
+def test_a_mention_carries_whether_its_tone_is_sure(uncertain: bool) -> None:
+    record = replace(_record(state="POS"), sentiment_uncertain=uncertain)
+
+    assert _vm(record).sentiment_uncertain is uncertain
+
+
+def test_a_negative_never_states_as_a_fact_that_the_person_is_unhappy() -> None:
+    assert _vm(_record(state="NEG")).reply_hint.startswith("Puede ser una queja.")
