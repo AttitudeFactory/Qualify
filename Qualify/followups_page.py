@@ -58,7 +58,10 @@ from .ui import (
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
-from .ui.steps import step_progress
+from .ui.steps import (
+    step_back_button,
+    step_progress,
+)
 
 F = FollowupsState
 
@@ -272,23 +275,15 @@ def _row(*children: rx.Component) -> rx.Component:
 
 
 def _back(c: FollowupCardVM, step: int) -> rx.Component:
-    return rx.button(
-        rx.icon("arrow-left", size=T.ICON_SM),
-        "Atrás",
-        variant="soft",
-        color_scheme="gray",
-        size="2",
-        disabled=F.busy_id != "",
-        on_click=F.go_step(c.followup_id, step),
-        **_TAP,
-    )
+    return step_back_button(F.go_step(c.followup_id, step), disabled=F.busy_id != "")
 
 
-def _forward(c: FollowupCardVM, step: int, blank: rx.Var | bool = False) -> rx.Component:
+def _forward(
+    c: FollowupCardVM, step: int, blank: rx.Var | bool = False, *, size: str = "3"
+) -> rx.Component:
     return rx.button(
         "Siguiente",
-        rx.icon("arrow-right", size=T.ICON_SM),
-        size="2",
+        size=size,
         disabled=(F.busy_id != "") | blank,
         on_click=F.go_step(c.followup_id, step),
         **_TAP,
@@ -298,7 +293,6 @@ def _forward(c: FollowupCardVM, step: int, blank: rx.Var | bool = False) -> rx.C
 def _to_comments() -> rx.Component:
     """Step 1 when nobody can be written to: a way out instead of two dead steps."""
     return button_link(
-        rx.icon("arrow-left", size=T.ICON_SM),
         "Volver a comentarios",
         variant="soft",
         size="2",
@@ -332,7 +326,7 @@ def _step_asked_actions(c: FollowupCardVM) -> rx.Component:
             **_TAP,
         ),
         rx.spacer(),
-        rx.cond(c.route_available, _forward(c, STEP_REPLY), _to_comments()),
+        rx.cond(c.route_available, _forward(c, STEP_REPLY, size="2"), _to_comments()),
     )
 
 
@@ -366,7 +360,7 @@ def _step_reply_actions(c: FollowupCardVM) -> rx.Component:
             rx.icon("refresh-cw", size=T.ICON_SM),
             ANOTHER_IDEA,
             variant="soft",
-            size="2",
+            size="3",
             loading=busy & (F.busy_action == "regenerate"),
             disabled=acting,
             on_click=F.regenerate(c.followup_id),
@@ -376,7 +370,7 @@ def _step_reply_actions(c: FollowupCardVM) -> rx.Component:
             rx.icon("sparkles", size=T.ICON_SM),
             SUGGEST_ONE,
             variant="soft",
-            size="2",
+            size="3",
             loading=busy & (F.busy_action == "generate"),
             disabled=acting,
             on_click=F.generate(c.followup_id),
@@ -430,7 +424,7 @@ def _step_review_actions(c: FollowupCardVM) -> rx.Component:
         rx.button(
             rx.icon("send", size=T.ICON_SM),
             "Aprobar y enviar",
-            size="2",
+            size="3",
             loading=busy & (F.busy_action == "approve"),
             disabled=(F.busy_id != "") | ~c.route_available,
             on_click=F.approve(c.followup_id),

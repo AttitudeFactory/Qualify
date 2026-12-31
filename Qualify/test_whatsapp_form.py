@@ -1166,7 +1166,9 @@ def test_opening_another_form_is_red_only_when_something_is_lost() -> None:
     from .whatsapp_form_ui import _switch_dialog
 
     drawn = str(_switch_dialog())
-    assert drawn.count(f'"{vm.SWITCH_OPEN}"') == 2 and drawn.count('color:"tomato"') == 1
+    # one button whose colour follows `dirty`; "" falls back to the accent
+    assert drawn.count(f'"{vm.SWITCH_OPEN}"') == 1 and drawn.count('"tomato"') == 1
+    assert 'dirty_rx_state_ ? "tomato" : ""' in drawn
 
 
 async def test_leaving_the_page_closes_the_switch_dialog(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -137,8 +137,8 @@ def test_the_plain_empty_text_needs_the_tone_to_be_the_only_filter() -> None:
 
 
 def test_the_tone_menus_have_targets_a_thumb_can_hit() -> None:
-    for select in (inbox_page._sentiment_filter_select(), components._sentiment_select()):
-        assert "q-tap-phone" in _text(select)
+    assert "q-tap-phone" in _text(components._sentiment_select())
+    assert _text(inbox_page._sentiment_filter_chips()).count("var(--q-tap)") >= 3  # every chip
 
 
 def test_no_screen_says_there_are_no_complaints() -> None:

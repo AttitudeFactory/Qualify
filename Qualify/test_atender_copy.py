@@ -129,9 +129,9 @@ def test_the_filters_and_summary_use_the_new_words() -> None:
         "Todos los comentarios",
         "Quieren comprar",
     ]
-    assert 'aria_label="Filtrar por tono"' in inspect.getsource(inbox_page._sentiment_filter_select)
-    assert 'aria_label="Filtrar por interés en comprar"' in inspect.getsource(
-        inbox_page._intent_filter_select
+    assert 'label="Filtrar por tono"' in inspect.getsource(inbox_page._sentiment_filter_chips)
+    assert 'label="Filtrar por interés en comprar"' in inspect.getsource(
+        inbox_page._intent_filter_chips
     )
     assert '"Resumen de tus comentarios"' in inspect.getsource(inbox_page._global_summary_widget)
 

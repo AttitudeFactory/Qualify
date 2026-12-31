@@ -380,7 +380,6 @@ def _closed() -> rx.Component:
         callout(S.closed, "info"),
         rx.flex(
             rx.button(
-                rx.icon("arrow-left", size=T.ICON_SM),
                 state.BACK_TO_PIECE,
                 type="button",
                 size="3",

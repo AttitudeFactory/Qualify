@@ -88,6 +88,8 @@ VIEW_NOTICE = "Estás viendo reels de cuentas que aún no sigues."
 #: The way back names the side the view was opened from (ux-designer, 2026-11-30).
 BACK_LABEL = "Volver a tus inspiraciones"
 BACK_TO_COMPETITORS = "Volver a tus competidores"
+BACK_PLACE = "Tus inspiraciones"  # shown after «‹»; the phrases above are its names
+COMPETITORS_PLACE = "Tus competidores"
 CHANGE_FILTERS = "Cambiar filtros"
 #: While their reels are brought (`progress_panel`).
 BRINGING_TITLE = "Trayendo reels de cuentas nuevas: {done} de {total}"
@@ -121,7 +123,6 @@ FOLLOWED_COMPETITOR = "Listo: ahora {handle} está entre tus competidores."
 ALREADY_FOLLOWED = "{handle} ya estaba entre tus cuentas."
 FOLLOW_FAILED = "No pudimos seguir esta cuenta. Inténtalo de nuevo."
 LOAD_ERROR = "No pudimos cargar las cuentas. Inténtalo de nuevo."
-RETRY = "Intentar de nuevo"
 DONE_LABEL = "Listo"
 RESET_LABEL = "Quitar filtros"
 FILTERS_LABEL = "Filtros"

@@ -44,8 +44,10 @@ from .chat_thread_vm import (
     thread_style,
 )
 from .ui import (
+    back_link,
     card,
     chat_bubble,
+    fold,
     retry_callout,
     signal_pill,
     skeleton_rows,
@@ -163,17 +165,7 @@ def phone_menu_rows(subtitle: rx.Var[str], *actions: rx.Component) -> rx.Compone
 
 def back_button(on_click: Any, *, label: str = INBOX_BACK_LABEL, **props: Any) -> rx.Component:
     """N7: the button names where it goes — «‹ Por responder» — never a bare arrow."""
-    return rx.button(
-        rx.icon("chevron-left", size=T.ICON_MD),
-        label,
-        on_click=on_click,
-        variant="ghost",
-        size="2",
-        min_height="44px",
-        type="button",
-        **T.tone_scheme("neutral"),
-        **props,
-    )
+    return back_link(label, on_click=on_click, **props)
 
 
 def _channel_glyph(channel: str) -> rx.Component:
@@ -487,20 +479,14 @@ def order_strip(label: rx.Var[str], content: rx.Component) -> rx.Component:
     """«Pedido · 3 productos · $45.000 COP · Pago por revisar», folded; one tap opens the
     order card of today, unchanged (UX §4 point 9). Radix's accordion: a real button
     with `aria-expanded`, Enter and Space."""
-    return rx.accordion.root(
-        rx.accordion.item(
-            header=rx.hstack(
-                rx.icon("shopping-bag", size=T.ICON_MD, aria_hidden="true", flex_shrink="0"),
-                rx.text(label, size="2", weight="medium", text_align="left"),
-                spacing="2",
-                align="center",
-            ),
-            content=content,
-            value="order",
+    return fold(
+        rx.hstack(
+            rx.icon("shopping-bag", size=T.ICON_MD, aria_hidden="true", flex_shrink="0"),
+            rx.text(label, size="2", weight="medium", text_align="left"),
+            spacing="2",
+            align="center",
         ),
-        collapsible=True,
-        type="single",
-        variant="ghost",
-        width="100%",
+        content,
+        value="order",
         class_name="q-chat-order",
     )

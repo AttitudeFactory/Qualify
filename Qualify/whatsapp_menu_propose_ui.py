@@ -12,12 +12,12 @@ from qualify_api.whatsapp.menus.propose_ai import MAX_DESCRIPTION_CHARS
 from . import whatsapp_menu_propose_vm as vm
 from .ui import callout, card, skeleton_card, tone_badge
 from .ui import tokens as T
-from .ui.steps import step_progress
+from .ui.steps import step_back_button, step_progress
 from .whatsapp_menu_map_ui import open_as_map
 from .whatsapp_menu_propose_state import HEADING_ID
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_upgrade_ui import _COLUMN, _button
-from .whatsapp_menu_upgrade_vm import BACK_BUTTON, NEXT_BUTTON, OFFER_SAVE
+from .whatsapp_menu_upgrade_vm import NEXT_BUTTON, OFFER_SAVE
 from .whatsapp_menu_vm import CANCEL_BUTTON, IMPORT_PHOTO, IMPORT_PRIVACY, SAVE_ONLY_BUTTON
 
 _COUNT_ID = "whatsapp-menu-propose-count"
@@ -122,7 +122,7 @@ def _list(sources: Sequence[rx.Component]) -> rx.Component:
             role="status",
         ),
         _foot(
-            _button(BACK_BUTTON, S.propose_back, **_QUIET),
+            step_back_button(S.propose_back),
             _button(
                 vm.WITHOUT_LIST,
                 S.propose_without_list,
@@ -186,7 +186,7 @@ def _failed() -> rx.Component:
             (
                 vm.FAILED_AI,
                 _foot(
-                    _button(BACK_BUTTON, S.propose_back, **_QUIET),
+                    step_back_button(S.propose_back),
                     _button(vm.TRY_AGAIN, S.build_proposal, disabled=S.suggest_busy != ""),
                 ),
             ),
@@ -244,7 +244,7 @@ def _review() -> rx.Component:
         rx.foreach(S.propose_cards, _card),
         _said(),
         _foot(
-            _button(BACK_BUTTON, S.propose_back, disabled=S.saving, **_QUIET),
+            step_back_button(S.propose_back, disabled=S.saving),
             _button(SAVE_ONLY_BUTTON, S.save_proposal, loading=S.saving),
         ),
         **_COLUMN,

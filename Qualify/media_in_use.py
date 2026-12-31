@@ -16,6 +16,7 @@ from uuid import UUID
 
 import reflex as rx
 
+from .ui import confirm_dialog
 from .ui import tokens as T
 
 #: The draft status «Descartar» applies to: generated and not approved yet.
@@ -140,18 +141,12 @@ def discard_dialog(
     label: rx.Var[str] | str,
 ) -> rx.Component:
     """«¿Descartar el borrador?» — nothing goes until the owner confirms."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title("¿Descartar el borrador?"),
-            rx.alert_dialog.description(text),
-            rx.hstack(
-                rx.alert_dialog.cancel(rx.button("Cancelar", variant="soft", color_scheme="gray")),
-                rx.alert_dialog.action(rx.button(label, color_scheme="red", on_click=on_confirm)),
-                spacing="3",
-                justify="end",
-                margin_top="16px",
-            ),
-        ),
+    return confirm_dialog(
+        "¿Descartar el borrador?",
+        text,
+        confirm=label,
+        on_confirm=on_confirm,
+        tone="error",
         open=open_,
         on_open_change=on_open_change,
     )

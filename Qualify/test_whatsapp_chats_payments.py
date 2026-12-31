@@ -438,9 +438,9 @@ def test_the_way_back_is_one_link_not_a_button_inside_a_link() -> None:
     from . import whatsapp_tab_payments
 
     back = str(whatsapp_tab_payments.payments_tab().children[1])
-    assert "jsx(RadixThemesButton,{asChild:true" in back
+    assert "asChild:true" in back
     # the link is inside the button (as_child renders the <a> only), never the reverse
-    assert back.index("RadixThemesButton") < back.index("RadixThemesLink")
+    assert back.index("RadixThemesButton") < back.index("ReactRouterLink")
     assert back.count("RadixThemesButton") == 1
 
 

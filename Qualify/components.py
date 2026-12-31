@@ -38,6 +38,7 @@ from .ui import (
     card,
     drawer,
     empty_state,
+    filter_select,
     mono,
     platform_badge,
     refresh_button,
@@ -184,6 +185,7 @@ def stats_row() -> rx.Component:
 
 
 def _filter_select(
+    select_id: str,
     label: str,
     items: list[str] | rx.Var,
     value: rx.Var,
@@ -201,17 +203,18 @@ def _filter_select(
         if isinstance(items, rx.Var)
         else [rx.select.item((shown_as or {}).get(item, item), value=item) for item in items]
     )
-    content_props = {"position": "popper"} if in_panel else {}
-    return rx.vstack(
-        rx.text(label, size="1", color=T.TEXT_MUTED, weight="medium"),
-        rx.select.root(
-            rx.select.trigger(min_height=_TARGET, width="100%", aria_label=label),
-            rx.select.content(*options, class_name=menu_class, **content_props),
+    return rx.box(
+        filter_select(
+            label,
+            *options,
+            select_id=select_id,
             value=value,
             on_change=on_change,
-            size="3",
+            min_width="0",
+            stacked=True,
+            popper=in_panel,
+            menu_class=menu_class,
         ),
-        spacing="1",
         **props,
     )
 
@@ -220,6 +223,7 @@ def _account_select(*, in_panel: bool = False, **props) -> rx.Component:
     return rx.cond(
         DashboardState.show_account_filter,
         _filter_select(
+            "q-mentions-account-panel" if in_panel else "q-mentions-account",
             "Cuenta",
             DashboardState.account_options,
             DashboardState.account_filter,
@@ -230,8 +234,9 @@ def _account_select(*, in_panel: bool = False, **props) -> rx.Component:
     )
 
 
-def _period_select(**props) -> rx.Component:
+def _period_select(select_id: str = "q-mentions-period", **props) -> rx.Component:
     return _filter_select(
+        select_id,
         "Periodo",
         list(PERIOD_OPTIONS),
         DashboardState.period_filter,
@@ -242,6 +247,7 @@ def _period_select(**props) -> rx.Component:
 
 def _origin_select(*, in_panel: bool = False, **props) -> rx.Component:
     return _filter_select(
+        "q-mentions-origin-panel" if in_panel else "q-mentions-origin",
         "Origen",
         list(ORIGIN_OPTIONS),
         DashboardState.origin_filter,
@@ -253,6 +259,7 @@ def _origin_select(*, in_panel: bool = False, **props) -> rx.Component:
 
 def _sentiment_select(*, in_panel: bool = False, **props) -> rx.Component:
     return _filter_select(
+        "q-mentions-sentiment-panel" if in_panel else "q-mentions-sentiment",
         "Sentimiento",
         list(SENTIMENT_OPTIONS),
         DashboardState.sentiment_filter,
@@ -322,7 +329,7 @@ def filter_bar() -> rx.Component:
         ),
         rx.box(
             rx.hstack(
-                _period_select(flex="1", min_width="0"),
+                _period_select("q-mentions-period-compact", flex="1", min_width="0"),
                 rx.button(
                     rx.icon("sliders-horizontal", size=T.ICON_SM),
                     DashboardState.more_filters_label,

@@ -34,6 +34,7 @@ from .ui import (
     card,
     choice_chip,
     filter_row,
+    fold,
     kv,
     page_body,
     page_header,
@@ -246,57 +247,52 @@ def _labelled(label: str, field_id: str, control: rx.Component) -> rx.Component:
 
 def _team_fields() -> rx.Component:
     """The team's two fields + «Guardar», folded: the owner never needs to open it."""
-    return rx.accordion.root(
-        rx.accordion.item(
-            header=rx.hstack(
-                rx.text(W.TEAM_FOLD, size="2", color=T.TEXT_MUTED),
-                min_height=T.TAP,
-                align="center",
-            ),
-            content=rx.vstack(
-                rx.text(W.TEAM_FOLD_HINT, size="1", color=T.TEXT_MUTED),
-                _labelled(
-                    W.FIELD_PROJECT,
-                    "q-website-project",
-                    rx.input(
-                        id="q-website-project",
-                        value=ClarityState.form_project_id,
-                        on_change=ClarityState.set_form_project_id,
-                        custom_attrs={"autoComplete": "off"},
-                        size="3",
-                        width="100%",
-                    ),
-                ),
-                _labelled(
-                    W.FIELD_KEY,
-                    "q-website-key",
-                    rx.input(
-                        id="q-website-key",
-                        value=ClarityState.form_api_token,
-                        on_change=ClarityState.set_form_api_token,
-                        type="password",
-                        custom_attrs={"autoComplete": "new-password"},
-                        size="3",
-                        width="100%",
-                    ),
-                ),
-                rx.button(
-                    W.SAVE,
-                    on_click=ClarityState.save_settings,
-                    loading=ClarityState.is_saving,
-                    variant="soft",
-                    size="3",
-                    min_height=T.TAP,
-                ),
-                spacing="3",
-                align_items="start",
-                width="100%",
-            ),
-            value="team",
+    return fold(
+        rx.hstack(
+            rx.text(W.TEAM_FOLD, size="2", color=T.TEXT_MUTED),
+            min_height=T.TAP,
+            align="center",
         ),
-        collapsible=True,
-        variant="ghost",
-        width="100%",
+        rx.vstack(
+            rx.text(W.TEAM_FOLD_HINT, size="1", color=T.TEXT_MUTED),
+            _labelled(
+                W.FIELD_PROJECT,
+                "q-website-project",
+                rx.input(
+                    id="q-website-project",
+                    value=ClarityState.form_project_id,
+                    on_change=ClarityState.set_form_project_id,
+                    custom_attrs={"autoComplete": "off"},
+                    size="3",
+                    width="100%",
+                ),
+            ),
+            _labelled(
+                W.FIELD_KEY,
+                "q-website-key",
+                rx.input(
+                    id="q-website-key",
+                    value=ClarityState.form_api_token,
+                    on_change=ClarityState.set_form_api_token,
+                    type="password",
+                    custom_attrs={"autoComplete": "new-password"},
+                    size="3",
+                    width="100%",
+                ),
+            ),
+            rx.button(
+                W.SAVE,
+                on_click=ClarityState.save_settings,
+                loading=ClarityState.is_saving,
+                variant="soft",
+                size="3",
+                min_height=T.TAP,
+            ),
+            spacing="3",
+            align_items="start",
+            width="100%",
+        ),
+        value="team",
     )
 
 

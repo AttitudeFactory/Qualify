@@ -51,9 +51,11 @@ from .brand_style_choice_vm import STARTED_BY_LOGO
 from .brand_style_ui import brand_style_section
 from .business_info_page import business_info_card
 from .catalog_vm import (
+    CHATS_RETURN_LABEL,
     IDEAS_RETURN_LABEL,
     REFERENTES_SECTION,
     RETURN_LABEL,
+    STYLE_RETURN_LABEL,
     return_label_for,
     return_path_from_query,
 )
@@ -89,10 +91,11 @@ from .ui import (
     asset_script,
     assistant_panel,
     assistant_toggle,
-    button_link,
+    back_link,
     callout,
     card,
     change_button,
+    confirm_dialog,
     page_body,
     page_header,
     progress_panel,
@@ -1592,38 +1595,19 @@ def _refresh_button() -> rx.Component:
     """«Buscar de nuevo» and its confirmation (§ request 2026-11-03): the search run
     again from today's accounts (`BrandConnectState.refresh_discovery`). Disabled while
     a search runs, so a second tap cannot spend twice."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.trigger(
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_SM),
-                REFRESH_BUTTON,
-                variant="soft",
-                size="3",
-                disabled=BrandConnectState.discovering,
-                flex_shrink="0",
-            ),
-        ),
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(REFRESH_TITLE),
-            rx.alert_dialog.description(REFRESH_BODY, size="2"),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button("Ahora no", variant="soft", color_scheme="gray", size="3"),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        rx.icon("refresh-cw", size=T.ICON_SM),
-                        REFRESH_BUTTON,
-                        size="3",
-                        on_click=BrandConnectState.refresh_discovery,
-                    ),
-                ),
-                justify="end",
-                gap="0.75rem",
-                margin_top="1.25rem",
-                wrap="wrap",
-            ),
-            max_width="28rem",
+    return confirm_dialog(
+        REFRESH_TITLE,
+        REFRESH_BODY,
+        confirm=REFRESH_BUTTON,
+        on_confirm=BrandConnectState.refresh_discovery,
+        icon="refresh-cw",
+        trigger=rx.button(
+            rx.icon("refresh-cw", size=T.ICON_SM),
+            REFRESH_BUTTON,
+            variant="soft",
+            size="3",
+            disabled=BrandConnectState.discovering,
+            flex_shrink="0",
         ),
     )
 
@@ -1776,18 +1760,17 @@ def _to_ideas() -> rx.Var[bool]:
 
 
 def _return_link() -> rx.Component:
-    """The way back, saying where it leads: «‹ Ideas de videos» or «Volver a tu
-    publicación»."""
-    return button_link(
-        rx.cond(
-            _to_ideas(),
-            rx.icon("chevron-left", size=T.ICON_SM),
-            rx.icon("arrow-left", size=T.ICON_SM),
+    """The way back, naming the place it leads to (§12.2). The accessible name stays the
+    way back's own words (`catalog_vm.return_label_for`)."""
+    return back_link(
+        rx.match(
+            BrandEditState.return_label,
+            (IDEAS_RETURN_LABEL, IDEAS_RETURN_LABEL),
+            (CHATS_RETURN_LABEL, "Por responder"),
+            (STYLE_RETURN_LABEL, "Tu estilo"),
+            "Tu publicación",
         ),
-        BrandEditState.return_label,
-        variant="outline",
-        size="3",
-        min_height="44px",
+        aria_label=BrandEditState.return_label,
         href=BrandEditState.return_to,
     )
 

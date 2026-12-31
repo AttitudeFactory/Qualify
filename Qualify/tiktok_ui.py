@@ -49,6 +49,7 @@ from .ui import (
     button_link,
     callout,
     card,
+    confirm_dialog,
     loading_spinner,
     platform_badge,
     retry_callout,
@@ -129,47 +130,20 @@ def tiktok_notices() -> rx.Component:
 
 def _disconnect(account: TikTokAccountVM) -> rx.Component:
     """Disconnect with confirmation (§6.2): same verb on the button, title and result."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.trigger(
-            rx.button(
-                rx.icon("unplug", size=15),
-                "Desconectar",
-                variant="soft",
-                size="3",
-                min_height=T.TAP,
-                loading=TikTokConnectionsState.busy_ids.contains(account.id),
-                **T.tone_scheme("neutral"),
-            ),
-        ),
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(DISCONNECT_TITLE),
-            rx.alert_dialog.description(
-                rx.text(rx.text.strong(account.name), ". ", DISCONNECT_BODY, as_="span"),
-            ),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        "Cancelar",
-                        variant="soft",
-                        size="3",
-                        min_height=T.TAP,
-                        **T.tone_scheme("neutral"),
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        "Desconectar",
-                        on_click=TikTokConnectionsState.disconnect(account.id),
-                        size="3",
-                        min_height=T.TAP,
-                        **T.tone_scheme("error"),
-                    ),
-                ),
-                spacing="3",
-                margin_top="1rem",
-                justify="end",
-                wrap="wrap",
-            ),
+    return confirm_dialog(
+        DISCONNECT_TITLE,
+        rx.text(rx.text.strong(account.name), ". ", DISCONNECT_BODY, as_="span"),
+        confirm="Desconectar",
+        on_confirm=TikTokConnectionsState.disconnect(account.id),
+        tone="error",
+        trigger=rx.button(
+            rx.icon("unplug", size=15),
+            "Desconectar",
+            variant="soft",
+            size="3",
+            min_height=T.TAP,
+            loading=TikTokConnectionsState.busy_ids.contains(account.id),
+            **T.tone_scheme("neutral"),
         ),
     )
 
