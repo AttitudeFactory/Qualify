@@ -251,6 +251,20 @@ class _Business:
                 {"d": draft},
             )
 
+    def in_1080p(self, draft: uuid.UUID) -> None:
+        """Its video is already the final one: the editor is not offered."""
+        from qualify_shared.db.session import tenant_session
+        from sqlalchemy import text
+
+        with tenant_session(self.tenant) as session:
+            session.execute(
+                text(
+                    "UPDATE image_assets SET params = params || "
+                    "CAST(:p AS jsonb) WHERE draft_id = :d"
+                ),
+                {"p": '{"draft": {"status": "final"}}', "d": draft},
+            )
+
     def spend_the_day(self, draft: uuid.UUID) -> int:
         """Every change of today used. How many a day has."""
         from qualify_api.creative.local_cap import local_daily_cap
@@ -742,6 +756,29 @@ _UNDER_THE_VIDEO = """() => {
   return [top(document.querySelector('.q-rv-stage video')) < top(button),
           innerWidth > 600 || top(button) < top(text)];
 }"""
+
+
+#: What is under the video and its file card takes no room when it says nothing.
+_NOTHING_LEFT = """() => [...document.querySelectorAll('.q-rv-stage > *')].slice(1).every(el => {
+  const s = getComputedStyle(el);
+  return el.getBoundingClientRect().height + parseFloat(s.marginTop) + parseFloat(s.marginBottom)
+    === 0;
+})"""
+
+
+def test_without_the_button_nothing_is_left_under_the_video(
+    screen: _Screen, business: _Business
+) -> None:
+    clip = business.clip()
+    business.in_1080p(clip)
+    page = screen.page
+    page.goto(f"{screen.base}/drafts/{clip}")
+    expect(page.locator(".q-rv-stage video").first).to_be_visible(timeout=60_000)
+    page.wait_for_function(_NOTHING_LEFT, timeout=20_000)  # its place goes once it is read
+    expect(page.get_by_role("button", name="Editar video", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Descargar").first.scroll_into_view_if_needed()
+    screen.look("b-23-detalle-sin-boton")
+    screen.clean()
 
 
 def test_an_open_text_edit_is_kept(screen: _Screen, business: _Business) -> None:

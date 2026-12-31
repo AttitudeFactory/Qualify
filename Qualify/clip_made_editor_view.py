@@ -573,6 +573,7 @@ def edit_video_entry(on: bool | None = None) -> rx.Component:
         spacing="2",
         align_items="start",
         width="100%",
+        margin_top="0.75rem",  # here and not in the box: with no button nothing is left
     )
     # its place while it is read: it must not push what he is about to touch
     place = rx.vstack(
@@ -582,6 +583,7 @@ def edit_video_entry(on: bool | None = None) -> rx.Component:
         aria_hidden="true",
         visibility="hidden",
         width="100%",
+        margin_top="0.75rem",
     )
     return rx.cond(
         _waiting_for_approval(),
@@ -594,6 +596,5 @@ def edit_video_entry(on: bool | None = None) -> rx.Component:
             key=draft.draft_id,
             on_mount=S.load_entry(draft.draft_id),
             width="100%",
-            margin_top="0.75rem",
         ),
     )

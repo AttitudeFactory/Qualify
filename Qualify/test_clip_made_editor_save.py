@@ -177,6 +177,26 @@ def test_the_wait_does_not_list_a_part_taken_out(monkeypatch: pytest.MonkeyPatch
     assert creative_provider.clip_parts_wait_read(_TENANT, _CLIP) is None
 
 
+def test_on_its_first_create_every_part_is_listed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It waits for all of them and its video plays none yet: none was taken out."""
+    parts = [AiPartView(uuid4(), n, "reference", "creating") for n in (1, 2)]
+    _seen(monkeypatch, "drafting", *parts, out=parts[1].part_id)
+    segments = tuple(SimpleNamespace(kind="ai_part", key=f"ai_part:{n}") for n in (0, 1))
+    media = SimpleNamespace(segments=segments, derived_from_brief_id=None, clip_avatar_plan=None)
+    clip = SimpleNamespace(brief_id=uuid4(), brand_id=_TENANT, active_version_id=None)
+    repo = SimpleNamespace(
+        get_draft=lambda **_k: clip,
+        get_brief=lambda **_k: SimpleNamespace(media=media),
+        unplayed_parts=lambda **_k: frozenset({parts[1].part_id}),
+    )
+    view = ClipAiPartsView(_CLIP, "drafting", True, tuple(parts))
+    monkeypatch.setattr(creative_provider, "_plain_repository", lambda: repo)
+    monkeypatch.setattr(creative_provider, "clip_ai_part_reader", lambda *_a: view)
+
+    read = creative_provider.clip_parts_wait_read(_TENANT, _CLIP)
+    assert read is not None and [p.slot for p in read.parts] == [1, 2]
+
+
 def test_a_part_taken_out_is_not_offered_to_make_again(monkeypatch: pytest.MonkeyPatch) -> None:
     """The server gives it no actions (`parts_view`): nothing else to leave out here."""
     kept, out = uuid4(), uuid4()

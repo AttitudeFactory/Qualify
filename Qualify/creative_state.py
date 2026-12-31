@@ -19035,13 +19035,13 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
     def _keeps_text_edit(self) -> bool:
         """This address change goes to «Editar video» over an open text edit, or comes back
         from there (`ClipMadeEditorState.sync_url` turns it round): nothing is read, or what
-        he typed would be lost."""
+        he typed would be lost. Only the way back uses the mark up: `sync_url` may set it
+        before or after this runs for the editor's address."""
+        mine = self.draft is not None and self.draft.draft_id == str(self._route_draft_id())
+        if self.edit_mode and mine and self._asks_for_editor():
+            return True
         kept, self._edit_kept = self._edit_kept, False
-        if not self.edit_mode or self.draft is None:
-            return False
-        if self.draft.draft_id != str(self._route_draft_id()):
-            return False
-        return kept or self._asks_for_editor()
+        return kept and self.edit_mode and mine
 
     def _live_poll(self, clip_id: str) -> bool:
         polls = (
