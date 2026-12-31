@@ -69,6 +69,7 @@ Say which components the PR used, and which kit one would have fitted better (or
 | Content loading | `skeleton_card`, `skeleton_rows`, `skeleton_grid` | ready |
 | Work in progress (ring; blocking wait with bar) | `loading_spinner`, `progress_panel`, `progress_step_row` | ready |
 | Field with label, help and error | `form_field`, `field_error` | ready |
+| Value on a scale (range slider) | `slider` | ready |
 | Optional fields or section folded | `more_options`, `fold` | ready |
 | Upload or drop files | `dropzone` | ready |
 | Choose a card (selected, check, order number) | `choice_card`, `choice_card_check`, `choice_card_number` | ready |
@@ -97,7 +98,6 @@ equivalent or the reason it was discarded: [references/kit.md](references/kit.md
 
 | Need | Kit component | State → screen that would use it |
 |---|---|---|
-| Value on a scale | `lq-range` | pending → `creative_wizard_pages.py`, `catalog_cut_page.py` |
 | Card that leans to the pointer | `lq-tilt` | pending, low value → `brand_style_choice_page.py` |
 | Small quantity | stepper − 1 + | pending → `planner_drawer.py` |
 | Check, radio, task list | `lq-check`, `lq-radio` | pending (skin; only the fill colour is ours) → `ad_forms_page.py`, `promotion_audience_ui.py`, `content_generator.py` |
