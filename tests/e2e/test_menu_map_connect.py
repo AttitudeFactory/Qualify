@@ -108,7 +108,6 @@ def _open(page: Page, *, width: int = 1760, height: int = 1000) -> Locator:
     page.set_viewport_size({"width": width, "height": height})
     page.goto(f"{base}/chats/ajustes/whatsapp")
     page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
-    page.get_by_role("radio", name="Mapa", exact=True).click()
     canvas = _canvas(page)
     canvas.evaluate("e => e.scrollIntoView({block: 'center'})")
     page.wait_for_timeout(500)

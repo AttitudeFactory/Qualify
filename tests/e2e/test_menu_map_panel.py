@@ -18,6 +18,7 @@ from .test_menu_map import (  # noqa: E402
     _SHOTS,
     _canvas,
     _errors,
+    _leave,
     _menu,
     _panel,
     _save,
@@ -25,7 +26,7 @@ from .test_menu_map import (  # noqa: E402
 )
 from .test_menu_map_ai import _both_themes  # noqa: E402
 from .test_menu_map_build import _real  # noqa: E402
-from .test_menu_map_phone import _LAGGED, _big_enough, _fingers, _inside, _open_list  # noqa: E402
+from .test_menu_map_phone import _LAGGED, _big_enough, _fingers, _inside, _open_editor  # noqa: E402
 from .test_menu_map_preview import _at, _chat, _marks, _say  # noqa: E402
 from .test_menu_order_form_upgrade import _seed  # noqa: E402
 
@@ -61,7 +62,7 @@ def _start(page: Page, size: tuple[int, int]) -> object:
     page.set_viewport_size({"width": size[0], "height": size[1]})
     if size[0] < 1280:
         _fingers(page)
-    _open_list(page, re.match(r"https?://[^/]+", page.url)[0])
+    _open_editor(page, re.match(r"https?://[^/]+", page.url)[0])
     page.get_by_role("radio", name="Mapa", exact=True).click()
     _canvas(page)
     page.wait_for_timeout(1_000)  # the page goes to the map
@@ -111,19 +112,19 @@ def test_the_map_takes_the_page(
     assert body[0] >= 1000 or width < 1366
     # Opening it left the card in the window, whole, and the header out of it.
     assert 0 <= page.evaluate(_TOP) <= 24 and page.evaluate(_FOOT) >= 0
-    names = ["Lista", "Mapa", "Alejar", "Acercar", "Ver todo el menú", "Vista previa"]
+    names = ["Deshacer", "Agregar paso", "Alejar", "Acercar", "Ver todo el menú", "Vista previa"]
     for name in names:
-        role = "radio" if name in ("Lista", "Mapa") else "button"
-        expect(page.get_by_role(role, name=name, exact=True)).to_be_in_viewport(ratio=1)
+        expect(page.get_by_role("button", name=name, exact=True)).to_be_in_viewport(ratio=1)
+    for gone in ("Lista", "Mapa"):
+        expect(page.get_by_role("radio", name=gone, exact=True)).to_have_count(0)
     expect(page.get_by_role("combobox", name="Ir a…")).to_be_in_viewport(ratio=1)
     expect(page.locator(".q-page-header")).not_to_be_in_viewport()
     expect(page.get_by_text("Vista previa", exact=True)).to_have_count(1)
     expect(page.locator("#whatsapp-menu-entry")).to_have_count(0)
     # Without the map the header stays again.
-    page.get_by_role("radio", name="Lista", exact=True).click()
+    _leave(page)
     header = page.locator(".q-page-header")
     expect(header).to_have_css("position", "sticky")
-    expect(page.locator("#whatsapp-menu-entry")).to_be_visible()
     page.wait_for_function(f"() => ({_HEADER})() > 40")
 
 
@@ -219,7 +220,6 @@ def test_each_way_in_is_edited_from_its_place(chats_page: Page, size: tuple[int,
     phone, panel = size == PHONE, _panel(page)
 
     def undo() -> None:
-        """On a phone that draft is undone in the list, as always."""
         page.get_by_role("button", name="Deshacer", exact=True).first.click()
 
     # Each kind opens with its own settings only.
@@ -273,14 +273,7 @@ def test_each_way_in_is_edited_from_its_place(chats_page: Page, size: tuple[int,
     added = page.locator(".qm-entry", has_text="¿Hacen domicilios?")
     expect(added).to_have_count(1)
     expect(empty).to_have_count(1)
-    if phone:
-        page.get_by_role("radio", name="Lista", exact=True).click()
-        undo()
-        page.wait_for_timeout(500)
-        page.get_by_role("radio", name="Mapa", exact=True).click()
-        _canvas(page)
-    else:
-        undo()
+    undo()
     expect(added).to_have_count(0)
     assert _versions(tenant) == versions, "it saved something"
     assert not _real(errors), errors

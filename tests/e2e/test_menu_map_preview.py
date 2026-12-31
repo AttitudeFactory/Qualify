@@ -35,7 +35,7 @@ from .test_menu_map_build import _real  # noqa: E402
 from .test_menu_map_connect import _open as _open_map  # noqa: E402
 from .test_menu_map_connect import _step  # noqa: E402
 from .test_menu_map_move import _rows  # noqa: E402
-from .test_menu_map_phone import TITLE, _big_enough, _fingers, _inside, _open_list  # noqa: E402
+from .test_menu_map_phone import TITLE, _big_enough, _fingers, _inside, _open_editor  # noqa: E402
 from .test_menu_order_form_upgrade import _seed  # noqa: E402
 
 pytestmark = pytest.mark.e2e
@@ -428,7 +428,10 @@ def test_see_it_on_the_map_on_a_phone_and_go_back(chats_page: Page, size: Any) -
     before, errors = _outbox(tenant), _errors(page)
     page.set_viewport_size({"width": size[0], "height": size[1]})
     _fingers(page)
-    _open_list(page, re.match(r"https?://[^/]+", page.url)[0])
+    page.goto(re.match(r"https?://[^/]+", page.url)[0] + "/chats/ajustes/whatsapp")
+    for step in (2, 3, 4):  # the last one has the preview, and no map
+        page.get_by_role("button", name="Siguiente", exact=True).click(timeout=60_000)
+        expect(page.get_by_text(f"Paso {step} de 4")).to_be_visible()
     see = page.get_by_role("button", name="Ver en el mapa")
     expect(_chat(page)).to_have_count(1)
     expect(see).to_have_count(0)
@@ -504,7 +507,8 @@ def test_without_the_map_the_preview_is_the_same_and_shows_the_answer(
     _MODE.write_text("off", encoding="utf-8")
     _start(page)
     page.set_viewport_size({"width": size[0], "height": size[1]})
-    _open_list(page, re.match(r"https?://[^/]+", page.url)[0])
+    _open_editor(page, re.match(r"https?://[^/]+", page.url)[0])
+    page.get_by_role("button", name="Vista previa", exact=True).click()
     for words in ("hola", "horario", "hola"):
         _say(page, words)
         _last_seen(page)

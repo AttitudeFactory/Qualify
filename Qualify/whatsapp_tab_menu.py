@@ -305,7 +305,7 @@ _UNDER_HEADER = f"calc({T.SCROLL_MARGIN_TOP} + 1rem)"
 #: The rows' pointer script (`ui.asset_script`, guarded against running twice).
 _RANK_DRAG_JS = asset_script("rank-drag.js")
 
-#: m-25434821: Ctrl/Cmd+Z presses this hidden button, in the list and the guided view.
+#: m-25434821: Ctrl/Cmd+Z presses this hidden button, in the map and the guided view.
 UNDO_KEY_ID = "q-menu-undo-key"
 # In a text field the browser's own undo rules; behind a dialog or a menu, nothing.
 _UNDO_KEY_ARM = (

@@ -229,7 +229,11 @@ def _choose() -> rx.Component:
         rx.text(CHOOSE_LABEL, size="2", weight="medium", as_="label", html_for=CHOOSE_ID),
         rx.select.root(
             rx.select.trigger(
-                placeholder=CHOOSE_PLACEHOLDER, id=CHOOSE_ID, width="100%", min_height=T.TAP
+                placeholder=CHOOSE_PLACEHOLDER,
+                id=CHOOSE_ID,
+                aria_label=CHOOSE_LABEL,
+                width="100%",
+                min_height=T.TAP,
             ),
             rx.select.content(
                 group("Entrada", S.map_entry_choices),

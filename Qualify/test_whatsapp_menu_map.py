@@ -580,6 +580,38 @@ def test_publish_goes_to_step_4_from_wherever_the_map_was_opened(
             assert _at(state) == (4, False)
 
 
+@pytest.mark.parametrize("known", [MAP, EDITOR], ids=["landed", "not-landed"])
+def test_a_late_pass_does_not_reopen_the_map_left_to_publish(
+    state: WhatsAppMenuState,
+    address: dict[str, Any],
+    visit: Callable[..., None],
+    known: dict[str, Any],
+) -> None:
+    """«‹ Mapa» and at once «Listo, ir a publicar»."""
+    _go(address, {**STEP_4, "paso": "1"})
+    state.guided_step = 1
+    state.open_map(True)
+    _go(address, MAP)
+    visit(state.flow_move)
+    state.restore_flow()
+    state.map_edit(_ids(state)[1])
+    _go(address, EDITOR)
+    state.map_close_step()
+    left = state.flow_move
+    _go(address, known)
+    state.publish_from_map()
+    _go(address, MAP)
+    for opening in (left, ""):
+        state.flow_ready = False
+        visit(opening)
+        state.restore_flow()
+        assert _at(state) == (4, False) and state.flow_ready
+    # A real «atrás» from step 4 does open it.
+    visit(state.flow_move)
+    state.restore_flow()
+    assert state.map_shown
+
+
 @pytest.mark.parametrize("how", ["reload", "forward", "page", "menu", "number"])
 def test_what_a_button_did_does_not_outlive_it(
     state: WhatsAppMenuState, address: dict[str, Any], visit: Callable[..., None], how: str

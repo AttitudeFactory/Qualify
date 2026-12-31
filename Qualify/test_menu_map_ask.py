@@ -506,6 +506,25 @@ def test_the_order_form_and_a_newer_version_also_hold_it(
     assert state.ask_answer.text == vm.DONE_CHECK and not state.can_publish
 
 
+def test_what_the_page_says_of_a_save_is_not_left_behind_the_map(
+    open_map: WhatsAppMenuState,
+) -> None:
+    state = open_map
+    state.banner, state.banner_tone = "Guardamos la versión 2.", "ok"
+    assert state._told_over_map() is None, "on a computer the notice is above the map"
+    state._show_conflict()
+    assert state.map_shown
+    state.leave_map()
+    state.open_map(True)
+    assert "Guardamos la versión 2." in str(state._told_over_map())
+    state.map_broken = True
+    assert state.map_plain and state._told_over_map() is None
+    state.map_choose("step:horario")
+    assert state._told_over_map(), "the step covers the page also without the drawing"
+    state._show_conflict()
+    assert not state.map_shown and state.guided_step == 4, "the choice is where a menu is saved"
+
+
 def test_the_card_tells_the_change_only_where_it_is_on_screen(open_map: WhatsAppMenuState) -> None:
     state = open_map
     assert not state.ask_heard

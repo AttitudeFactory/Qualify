@@ -385,6 +385,17 @@ class MenuMapView(rx.State, mixin=True):
         """What a change did has no place beside the map: on a phone, or without the drawing."""
         return self.map_phone or self.map_plain
 
+    def _page_covered(self) -> bool:
+        """On a phone the map, or what was opened from it, is over the notices of the page."""
+        return self.map_shown and self.map_phone and (not self.map_plain or self.map_panel != "")
+
+    def _told_over_map(self) -> rx.event.EventSpec | None:
+        """The notice of the page, where the owner is looking."""
+        if not self._page_covered() or not self.banner:
+            return None
+        toasts = {"ok": rx.toast.success, "error": rx.toast.error}
+        return toasts.get(self.banner_tone, rx.toast.warning)(self.banner)
+
     def _leave_page(self) -> None:
         self._close_map()
         self._just_moved = False
@@ -746,7 +757,12 @@ class MenuMapView(rx.State, mixin=True):
         if self.map_from_step == GUIDED_STEPS:
             return self.leave_map()
         self._close_map()
-        return self.guided_go(GUIDED_STEPS)
+        gone = self.guided_go(GUIDED_STEPS)
+        params = self._flow_params()
+        if params.get("flujo") == MAP_FLOW:
+            # Tapped right after «‹ Mapa»: the late pass is the one of the map without a step.
+            self._moved_from = {**params, "paso": "1"}
+        return gone
 
     @rx.event
     def map_width(self, phone: bool) -> None:

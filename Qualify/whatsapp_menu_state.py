@@ -3314,6 +3314,8 @@ class WhatsAppMenuState(
         saved = await self._save_now()
         if not isinstance(saved, bool):
             yield saved
+        elif told := self._told_over_map():
+            yield told
 
     @rx.event(background=True)
     async def keep_mine(self) -> AsyncIterator[rx.event.EventSpec]:
@@ -3470,6 +3472,9 @@ class WhatsAppMenuState(
         self._drop_import()
         self._drop_upgrade()
         self.publish_confirm_open = self.strip_confirm_open = self.new_open = False
+        if self._page_covered():
+            self._close_map()
+            self.guided_go(GUIDED_STEPS)  # where a menu is saved on a phone
         return _focus_conflict()
 
     async def _save_now(self) -> bool | rx.event.EventSpec:

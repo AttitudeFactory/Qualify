@@ -1,5 +1,5 @@
 """m-25434832: the steps of the menu say how the order form is and what happens when a customer
-orders: in the list on a phone, and in the list and the map on a computer.
+orders: in the card of the step and in its editor, on a phone and on a computer.
 
 `whatsapp-graph` (`stubs/switches_fake.py`) stands for Meta, so the form is published for real
 in this run's database and nothing leaves the machine. Pictures when `QUALIFY_E2E_SHOTS` is
@@ -19,7 +19,14 @@ pytest.importorskip("playwright")
 from playwright.sync_api import Locator, Page  # noqa: E402
 
 from .conftest import FAKE_ENV, SWITCHES_DIR, expect  # noqa: E402
-from .test_menu_map import _CARD, _canvas, _looks_right, _panel, _toggle_theme  # noqa: E402
+from .test_menu_map import (  # noqa: E402
+    _CARD,
+    _canvas,
+    _looks_right,
+    _panel,
+    _toggle_theme,
+)
+from .test_menu_map_ai import _both_themes  # noqa: E402
 
 FAKE_ENV["QUALIFY_MENU_MAP"] = "view"
 FAKE_ENV["QUALIFY_MENU_MAP_TENANTS"] = "all"
@@ -48,6 +55,9 @@ def _shot(page: Page, name: str, seen: Locator | None = None) -> None:
         return
     if seen:
         seen.evaluate("e => e.scrollIntoView({block: 'center'})")
+    if page.viewport_size["width"] < 1280:  # the theme button is behind the map
+        page.wait_for_timeout(500)
+        return _both_themes(page, name)
     for scheme in ("dark", "light"):
         if scheme == "light":
             _toggle_theme(page)
@@ -124,6 +134,20 @@ def _open_steps(page: Page, width: int, *, connected: bool = True, flow_status: 
     page.set_viewport_size({"width": width, "height": 800})
     page.goto(f"{base}/chats/ajustes/whatsapp")
     page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
+    _canvas(page)
+    page.wait_for_timeout(1_000)
+
+
+def _open_step(page: Page, step: str, name: str) -> Locator:
+    """The card, with its editor open."""
+    if _panel(page).count():
+        close = "Volver al mapa" if page.viewport_size["width"] < 1280 else "Cerrar panel"
+        page.get_by_role("button", name=close).click()
+        expect(_panel(page)).to_have_count(0)
+    card = _go_to(page, step, name)
+    page.keyboard.press("Enter")
+    expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
+    return card
 
 
 def _publish_the_form(page: Page) -> None:
@@ -165,52 +189,47 @@ def _go_to(page: Page, step: str, name: str) -> Locator:
     return card
 
 
-def test_the_list_says_how_the_form_is_on_a_phone(chats_page: Page) -> None:
+def test_the_map_says_how_the_form_is_on_a_phone(chats_page: Page) -> None:
     page = chats_page
     _open_steps(page, 360)
-    row = page.get_by_role("radio", name=re.compile("^Formulario de pedido"))
-    expect(row).to_contain_text(MISSING)
-    expect(row).to_contain_text("Revisar")
-    row.click()
-    make = page.get_by_role("button", name="Armar mi formulario")
+    card = _go_to(page, "formulario", "Formulario de pedido")
+    expect(card).to_contain_text(MISSING)
+    _notes_fit(page)
+    _shot(page, "mapa-360-falta")
+    _open_step(page, "formulario", "Formulario de pedido")
+    panel = _panel(page)
+    make = panel.get_by_role("button", name="Armar mi formulario")
     expect(make).to_have_count(1)
     assert make.bounding_box()["height"] >= 43.5
-    expect(page.get_by_text("Tu cliente escribe lo que quiere.")).to_be_visible()
-    expect(page.get_by_role("listitem").filter(has_text="Te llega el pedido")).to_be_visible()
+    expect(panel.get_by_text("Tu cliente escribe lo que quiere.")).to_be_visible()
+    expect(panel.get_by_role("listitem").filter(has_text="Te llega el pedido")).to_be_visible()
     _fits(page)
-    _shot(page, "lista-360-falta-fila", row)
-    _shot(page, "lista-360-falta", make)
+    _shot(page, "paso-360-falta", make)
 
     make.click()
     _publish_the_form(page)
-    expect(row).to_contain_text(READY)
-    expect(row).not_to_contain_text("Revisar")
-    expect(page.get_by_role("button", name="Cambiar mi formulario")).to_be_visible()
-    _shot(page, "lista-360-listo")
+    expect(panel.get_by_role("button", name="Cambiar mi formulario")).to_be_visible()
+    expect(panel.get_by_text(READY)).to_be_visible()
+    _shot(page, "paso-360-listo")
+    expect(card).to_contain_text(READY)
+    expect(card).not_to_contain_text(MISSING)
 
-    page.get_by_role("radio", name=re.compile("^Pedir la dirección")).click()
-    expect(page.get_by_text(BEFORE)).to_be_visible()
-    _shot(page, "lista-360-antes-de-la-persona", page.get_by_text(BEFORE))
-    page.get_by_role("radio", name=re.compile("^Pedido confirmado")).click()
-    expect(page.get_by_text(INSTEAD)).to_be_visible()
+    _open_step(page, "direccion", "Pedir la dirección")
+    expect(panel.get_by_text(BEFORE)).to_be_visible()
+    _shot(page, "paso-360-antes-de-la-persona", panel.get_by_text(BEFORE))
+    _open_step(page, "pedido_confirmado", "Pedido confirmado")
+    expect(panel.get_by_text(INSTEAD)).to_be_visible()
     _fits(page)
-    _shot(page, "lista-360-persona", page.get_by_text(INSTEAD))
+    _shot(page, "paso-360-persona", panel.get_by_text(INSTEAD))
 
 
 def test_the_map_says_how_the_form_is_and_is_told_when_it_changes(chats_page: Page) -> None:
     page = chats_page
     _open_steps(page, 1280)
-    row = page.get_by_role("radio", name=re.compile("^Formulario de pedido"))
-    expect(row).to_contain_text(MISSING)
-    row.click()
-    _shot(page, "lista-1280-falta")
-    page.get_by_role("radio", name="Mapa", exact=True).click()
-    _canvas(page)
     card = page.locator(_CARD.format("formulario"))
     expect(card).to_contain_text(MISSING)
     expect(page.locator(_CARD.format("direccion"))).to_contain_text(BEFORE)
     expect(page.locator(_CARD.format("pedido_confirmado"))).to_contain_text(INSTEAD)
-    page.wait_for_timeout(1_000)
     _looks_right(page)
     _notes_fit(page)
     _shot(page, "mapa-1280-falta")
@@ -243,12 +262,6 @@ def test_a_form_whatsapp_blocked_can_be_read_whole(chats_page: Page) -> None:
     happen."""
     page = chats_page
     _open_steps(page, 1280, flow_status="BLOCKED")
-    row = page.get_by_role("radio", name=re.compile("^Formulario de pedido"))
-    expect(row).to_contain_text("WhatsApp bloqueó")
-    row.click()
-    page.get_by_role("radio", name="Mapa", exact=True).click()
-    _canvas(page)
-    page.wait_for_timeout(1_000)
     _looks_right(page)
     card = _go_to(page, "formulario", "Formulario de pedido")
     expect(card).to_contain_text("WhatsApp bloqueó")
@@ -265,34 +278,29 @@ def test_a_form_whatsapp_blocked_can_be_read_whole(chats_page: Page) -> None:
 def test_a_form_whatsapp_limited_is_marked_and_can_be_changed(chats_page: Page, width: int) -> None:
     page = chats_page
     _open_steps(page, width, flow_status="THROTTLED")
-    row = page.get_by_role("radio", name=re.compile("^Formulario de pedido"))
-    expect(row).to_contain_text("WhatsApp limitó")
-    expect(row).to_contain_text("Revisar")
-    row.click()
-    change = page.get_by_role("button", name="Cambiar mi formulario")
-    expect(change).to_be_visible()
-    _fits(page)
-    _shot(page, f"lista-{width}-limitado-fila", row)
-    _shot(page, f"lista-{width}-limitado", change)
-    if width < 1280:
-        return
-    page.get_by_role("radio", name="Mapa", exact=True).click()
-    _canvas(page)
-    page.wait_for_timeout(1_000)
     _looks_right(page)
     card = _go_to(page, "formulario", "Formulario de pedido")
+    expect(card).to_contain_text("WhatsApp limitó")
     expect(card).to_contain_text("toma ahí los pedidos que falten.")
     _notes_fit(page)
     page.wait_for_timeout(600)
-    _shot(page, "mapa-1280-limitado")
+    _shot(page, f"mapa-{width}-limitado")
+    _open_step(page, "formulario", "Formulario de pedido")
+    change = _panel(page).get_by_role("button", name="Cambiar mi formulario")
+    expect(change).to_be_visible()
+    _fits(page)
+    _shot(page, f"paso-{width}-limitado", change)
 
 
 @pytest.mark.parametrize("width", [360, 1280])
 def test_a_loose_form_is_told_before_and_after_publishing(chats_page: Page, width: int) -> None:
     page = chats_page
     _open_steps(page, width, connected=False)
-    page.get_by_role("button", name="Armar mi formulario").first.click()
+    _open_step(page, "formulario", "Formulario de pedido")
+    _panel(page).get_by_role("button", name="Armar mi formulario").click()
     _publish_the_form(page)
+    page.get_by_role("button", name="Volver al mapa" if width < 1280 else "Cerrar panel").click()
+    page.get_by_role("button", name="Listo, ir a publicar").filter(visible=True).click()
     publish = page.get_by_role("button", name="Publicar en mi WhatsApp").first
     expect(publish).to_be_enabled()
     window = page.get_by_role("alertdialog")
@@ -310,21 +318,18 @@ def test_a_loose_form_is_told_before_and_after_publishing(chats_page: Page, widt
     window.get_by_role("button", name="Sí, publicar").click()
     expect(window).to_have_count(0)
     expect(page.get_by_text("ya está activo en WhatsApp").first).to_be_visible()
-    row = page.get_by_role("radio", name=re.compile("^Formulario de pedido"))
-    expect(row).to_contain_text(NOT_CONNECTED)
-    row.click()
-    expect(page.get_by_text(LOOSE)).to_have_count(0)  # said once, by the row
-    _fits(page)
-    connect = page.get_by_role("button", name="Usar mi formulario de pedido").first
-    assert connect.evaluate("e => e.scrollHeight <= e.clientHeight")  # a wrapped label fits
-    _shot(page, f"lista-{width}-suelto-publicado", row)
-    if width < 1280:
-        return
-    page.get_by_role("radio", name="Mapa", exact=True).click()
+    page.get_by_role("button", name="Más opciones (avanzado)").click()
     _canvas(page)
     page.wait_for_timeout(1_000)
     _looks_right(page)
     expect(_go_to(page, "formulario", "Formulario de pedido")).to_contain_text(NOT_CONNECTED)
     _notes_fit(page)
     page.wait_for_timeout(600)
-    _shot(page, "mapa-1280-suelto-publicado")
+    _shot(page, f"mapa-{width}-suelto-publicado")
+    _open_step(page, "formulario", "Formulario de pedido")
+    expect(page.get_by_text(LOOSE, exact=True)).to_have_count(0)  # said once, by the step
+    _fits(page)
+    connect = _panel(page).get_by_role("button", name="Usar mi formulario de pedido")
+    expect(connect).to_have_count(1)
+    assert connect.evaluate("e => e.scrollHeight <= e.clientHeight")  # a wrapped label fits
+    _shot(page, f"paso-{width}-suelto-publicado", connect)

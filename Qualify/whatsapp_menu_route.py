@@ -2,7 +2,7 @@
 
 Pure: no Reflex, database, network or positions. It takes the editor's `MenuForm`, even
 with errors, and describes what the engine does that is not written as an arrow, in the
-words the list and the map share. Everything is keyed by step id, never by list index.
+words the editor and the map share. Everything is keyed by step id, never by list index.
 """
 
 from __future__ import annotations
@@ -155,7 +155,7 @@ class RouteEntry:
     target: str | None  # None when `broken`, or on a fallback left to the engine
     broken: bool = False
     notes: tuple[str, ...] = ()
-    word: str = ""  # the keyword or ice breaker as typed, for the list to group or cut
+    word: str = ""  # the keyword or ice breaker as typed, to group or cut it
     row: int = field(default=-1, compare=False)  # its place in the table it is written in, if any
 
 
