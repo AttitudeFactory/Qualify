@@ -1457,18 +1457,19 @@ Qué pasó (en términos del operador) + qué hacer. Nunca el stack trace, nunca
 
 #### 9.1.1 La deuda hecha a mano solo baja (CONS-6, m-25418604)
 
-`Qualify/test_design_debt_guard.py` cuenta, en los mismos módulos de página, tres cosas que ya existen y que no deben crecer. El tope de cada archivo está en `Qualify/design_debt_caps.py`, una línea por archivo: `"catalog_page.py": (medidas, títulos, enlaces),`.
+`Qualify/test_design_debt_guard.py` cuenta, en los mismos módulos de página, cuatro cosas que ya existen y que no deben crecer. El tope de cada archivo está en `Qualify/design_debt_caps.py`, una línea por archivo: `"catalog_page.py": (medidas, títulos, enlaces, medidas indirectas),`.
 
 | Qué cuenta | Detalle | Qué usar |
 |---|---|---|
 | Medidas a mano | `width`, `height`, `min_*` y `max_*` con un número o con un texto en `px`, `rem`, `em`, `ch`, `vh`, `vw`, `dvh`, `dvw`, `svh`, `vmin`, `vmax` o `pt` (también dentro de `calc()`, `min()`, `clamp()`, de `style={…}` y `_hover={…}`, de `rx.cond`, de valores por tamaño de pantalla y de las dos ramas de una condición). No cuentan los porcentajes sueltos, `auto`, `fit-content`, `0` ni los tokens (`T.TAP`) | Un token de `Qualify/ui/tokens.py` o una pieza de `Qualify/ui/` |
 | Títulos | `title_size=` en una llamada | `ui.page_header` sin `title_size` |
 | Enlaces con botón | `rx.link` o `rx.el.a` con un botón como hijo directo | `ui.button_link` |
+| Medidas indirectas | La misma medida cuando no está escrita directamente en la propiedad: en una variable, un valor por defecto, algo importado de otra página, un diccionario de estilo guardado, `**{…}`, `_SIZES["sm"]`, una función de una sola línea de retorno, una cuenta entre números o una unidad pegada a un valor (`f"{n}px"`). Se cuenta una vez por archivo el lugar donde está escrita, aunque se use muchas veces. Lo que viene de `Qualify/ui/` no cuenta | Un token de `Qualify/ui/tokens.py` o una pieza de `Qualify/ui/` |
 
 - **El tope es exacto.** Si la cuenta sube, la prueba falla y dice en qué líneas. Si baja, también falla y pide «lower the cap to N»: se corrige el número en la misma línea, y la línea se borra cuando el archivo queda en cero.
 - **Un tope nunca sube.** Se compara con el de `main`. Un archivo nuevo (una pantalla partida o renombrada) puede traer deuda si el total de esa regla no crece.
 - **Una medida que de verdad hace falta** se define en `Qualify/ui/` (un token o una pieza) y la página la usa; no se escribe en la página.
-- **Lo que no detecta:** copias de una pieza compartida, un enlace armado con otra función o con el botón más adentro, medidas en `assets/*.css`, valores guardados en una variable, lo que se pasa con `**{…}`, medidas armadas en un f-string (`f"{n}px"`) y porcentajes.
+- **Lo que no detecta:** copias de una pieza compartida, un enlace armado con otra función o con el botón más adentro, medidas en `assets/*.css`, porcentajes, y medidas que llegan como argumento de una función propia, por un bucle, por un diccionario que se llena después, por funciones de varias instrucciones o armadas con `%`, `.format` o `join`.
 - **Dos PR en verde pueden romperla juntos** (los dos bajan el mismo tope): `just architecture-guard`, que `just merge` corre, ejecuta esta prueba sobre el PR combinado con el `main` del momento.
 
 ### 9.2 Cómo cambiar el sistema
