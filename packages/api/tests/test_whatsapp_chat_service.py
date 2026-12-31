@@ -382,6 +382,32 @@ def test_only_requeue_failed_queues_again_for_a_failed_row(
     assert len(outbox.rows) == rows
 
 
+@pytest.mark.parametrize(
+    ("status", "state"),
+    [
+        ("pending", "queued"),
+        ("sending", "queued"),
+        ("sent", "queued"),
+        ("failed", "unsent"),
+        ("dead", "unsent"),
+    ],
+)
+def test_what_became_of_a_request_key(
+    service: ChatService,
+    repo: MemoryChatRepository,
+    outbox: MemoryOutboxRepository,
+    status: str,
+    state: str,
+) -> None:
+    """m-25453522: the chat asks before it repeats the key of an earlier try."""
+    thread_id = _thread(repo, inbound_at=NOW - timedelta(hours=1))
+    item = service.send(TENANT, thread_id, USER, TextSend(text="Voy"), request_key="k")
+    outbox.rows[item].status = status
+    assert service.request_key_state(TENANT, "k") == state
+    assert service.request_key_state(uuid4(), "k") == "none"  # another business's key
+    assert service.request_key_state(TENANT, "never-queued") == "none"
+
+
 def test_release_leaves_a_template_reply_key_alone(outbox: MemoryOutboxRepository) -> None:
     item = outbox.enqueue(
         tenant_id=TENANT,

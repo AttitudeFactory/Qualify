@@ -82,6 +82,7 @@ from qualify_api.whatsapp.attachments import (
 )
 from qualify_api.whatsapp.chats import (
     AccountDisconnected,
+    KeyState,
     MediaExpired,
     MediaMessageNotFound,
     MediaNotCaptured,
@@ -106,6 +107,7 @@ from qualify_api.whatsapp.template_reply import (
 )
 from sqlalchemy.exc import SQLAlchemyError
 
+from . import whatsapp_send_doubts as send_doubts
 from .auth_state import AuthState
 from .catalog_vm import new_product_href
 from .chat_drafts import (
@@ -147,6 +149,7 @@ from .ui.steps import settle_step
 from .whatsapp_chats_provider import NoOrder, gateway
 from .whatsapp_chats_vm import (
     ACCOUNT_BLOCKED_NOTICE,
+    ALREADY_QUEUED_NOTICE,
     COMPOSE_BUTTONS,
     COMPOSE_TEXT,
     CONFIRM_ORDER_CHANGED,
@@ -222,6 +225,7 @@ from .whatsapp_chats_vm import (
     SEASONAL_EMPTY_CARD,
     SEASONAL_EMPTY_LINE,
     SEASONAL_LINE,
+    SEND_AGAIN_LABEL,
     SEND_LABEL,
     SEND_MENU_LABEL,
     SENDING_LABEL,
@@ -246,6 +250,7 @@ from .whatsapp_chats_vm import (
     TemplateFieldVM,
     ThreadRowVM,
     UnsentItem,
+    already_queued_toast,
     build_conversation,
     build_menu_preview,
     build_offer,
@@ -411,6 +416,8 @@ class PickSend:
     as_text: bool = False
     #: m-24976895: a seasonal video may carry a caption; a sticker never.
     caption_allowed: bool = True
+    #: m-25453522: the phone photo's hash, made where it was staged (`pick_about`).
+    photo_hash: str = ""
 
 
 def call_pick(
@@ -543,15 +550,14 @@ def send_about(*parts: object) -> str:
 
 
 def pick_about(plan: PickSend) -> str:
-    """`send_about` of one «+» send, with the caption that goes with it ("" → unknown).
-    A photo is its bytes: each pick of it gets a new temp file."""
-    try:
-        content = Path(plan.photo_path).read_bytes() if plan.photo_path else b""
-    except OSError:
-        return ""
+    """`send_about` of one «+» send, with the caption that goes with it. A photo is its
+    bytes (`photo_hash`): each pick of it gets a new temp file."""
     caption = plan.caption.strip() if plan.caption_allowed else ""
-    photo = hashlib.sha256(content).hexdigest()
-    return send_about(plan.source, plan.item_id, photo, caption, plan.as_text)
+    return send_about(plan.source, plan.item_id, plan.photo_hash, caption, plan.as_text)
+
+
+class _KeyUnread(RuntimeError):
+    """What became of an earlier try's key could not be read: nothing is sent (m-25453522)."""
 
 
 class PhotoTooLarge(ValueError):
@@ -584,6 +590,12 @@ def stage_photo(content: bytes) -> tuple[str, str]:
     with os.fdopen(fd, "wb") as handle:
         handle.write(content)
     return path, preview
+
+
+def stage_pick_photo(content: bytes) -> tuple[str, str, str]:
+    """`stage_photo`, plus the photo's hash for `pick_about` (blocking: run it in a thread)."""
+    path, preview = stage_photo(content)
+    return path, preview, hashlib.sha256(content).hexdigest()
 
 
 def discard_photo(path: str) -> None:
@@ -705,6 +717,8 @@ class WhatsAppChatsState(rx.State):
     pick_sending: bool = False
     #: Why the last «Enviar» did not go (above the button; what was written is kept).
     pick_send_error: str = ""
+    #: m-25453522: the notice above is this panel's send that just failed («Reintentar»).
+    pick_send_failed: bool = False
     #: The 24 h closed while choosing: the drawer offers «Enviar un mensaje aprobado».
     pick_window_closed: bool = False
 
@@ -777,6 +791,14 @@ class WhatsAppChatsState(rx.State):
     _drawer_doubts: dict[str, dict[str, bool]] = {}
     #: The approved message behind each request key in doubt there.
     _doubt_templates: dict[str, str] = {}
+    #: m-25453522: chat key → what a «+» or approved-message send in flight or unconfirmed
+    #: was about → [its request key, source, when, doubt]. Trying the same again asks what
+    #: became of that key, so closing the panel cannot make the customer get it twice
+    #: (`whatsapp_send_doubts`).
+    _send_doubts: dict[str, dict[str, list[str]]] = {}
+    #: m-25453522: keys a second try saw queued (or queued itself): an earlier one still out
+    #: has nothing left to warn of if its answer is lost.
+    _queued_keys: frozenset[str] = frozenset()
     #: m-25422579: what the chat's «no se envió» banner from a drawer is about, and its
     #: text: it goes once every one of them has gone ("" is one that cannot be told apart).
     _refused: tuple[frozenset[str], str] = (frozenset(), "")
@@ -795,6 +817,7 @@ class WhatsAppChatsState(rx.State):
     # Where the phone photo waits (a temp file; the browser gets `pick_photo_preview`).
     _pick_photo_path: str = ""
     _pick_photo_type: str = ""
+    _pick_photo_hash: str = ""
 
     # ==================================================================================
     # Computed vars
@@ -912,6 +935,10 @@ class WhatsAppChatsState(rx.State):
         if not self.tpl_selected or not self.tpl_reviewing:
             return TEMPLATE_PICK_HINT if self.tpl_choices else ""
         return "" if template_fields_complete(self.tpl_fields) else TEMPLATE_FILL_HINT
+
+    @rx.var
+    def tpl_send_label(self) -> str:
+        return SEND_AGAIN_LABEL if self.tpl_error == ALREADY_QUEUED_NOTICE else SEND_LABEL
 
     @rx.var
     def can_send_template(self) -> bool:
@@ -1154,6 +1181,7 @@ class WhatsAppChatsState(rx.State):
         self._unconfirmed = self._unconfirmed - {key}
         self._unconfirmed_drawers = self._unconfirmed_drawers - {key}
         self._drawer_doubts = {k: v for k, v in self._drawer_doubts.items() if k != key}
+        self._send_doubts = send_doubts.forget_chat(self._send_doubts, key)
 
     def _knows(self, key: str) -> bool:
         """m-25419953: a chat this tab still has (not one from before a logout)."""
@@ -2025,6 +2053,8 @@ class WhatsAppChatsState(rx.State):
         chosen = uuid_param(params, "objeto")
         if chosen and self._tpl_option(chosen) is not None:
             self._choose(chosen)
+        if requested == 1 and self.tpl_reviewing:
+            self.back_to_templates()  # the phone's «atrás»
         self.tpl_reviewing = requested == 2 and bool(self.tpl_selected)
         self.tpl_open = True
         self.flow_ready = True
@@ -2107,6 +2137,8 @@ class WhatsAppChatsState(rx.State):
             if self.open_thread_id != thread_id:
                 return
             self._apply_template_options(options)
+            if not keep_error:
+                self._say_template_doubt(self.tpl_selected)  # reopened on the same message
             self._apply_flow_step()
 
     def _choose(self, template_id: str) -> None:
@@ -2116,6 +2148,8 @@ class WhatsAppChatsState(rx.State):
             return
         if template_id and template_id == self.tpl_selected:
             # The same message again (after «Atrás»): back to step 2, values intact.
+            if not self.tpl_reviewing and self.tpl_error == UNCONFIRMED_NOTICE:  # the list's
+                self.tpl_error = ""
             self.tpl_reviewing = True
             self._say_template_doubt(template_id)
             return
@@ -2143,9 +2177,13 @@ class WhatsAppChatsState(rx.State):
 
     @rx.event
     def back_to_templates(self) -> None:
-        """«Atrás»: step 1 again; the choice and what was typed are kept."""
+        """«Atrás»: step 1 again; the choice and what was typed are kept. The list says, as
+        the «+» lists do, that an approved message may already have gone (m-25453522)."""
         self.tpl_reviewing = False
-        self.tpl_error = ""
+        doubted = send_doubts.has_source(
+            self._send_doubts, self.draft_chat, ("template",), now=self._now()
+        )
+        self.tpl_error = UNCONFIRMED_NOTICE if doubted else ""
 
     @rx.event
     def ask_consent(self) -> None:
@@ -2173,10 +2211,12 @@ class WhatsAppChatsState(rx.State):
         doubt: bool,
         request_key: str,
         about: str = "",
+        source: str = "",
     ) -> rx.event.EventSpec | None:
         """A drawer's send failed (m-25422579). `ours`: the drawer is still this send's and
         says it itself; otherwise the chat's banner does, unless that would take down
-        UNCONFIRMED_NOTICE. Returns the toast to yield, if any."""
+        UNCONFIRMED_NOTICE. With `source`, a doubt also keeps the key for what was sent
+        (m-25453522). Returns the toast to yield, if any."""
         banner = "" if ours else UNCONFIRMED_NOTICE if doubt else lost
         keeps_notice = not (ours or doubt) and self._holds_unconfirmed(thread_id, connection_id)
         if keeps_notice:
@@ -2194,6 +2234,15 @@ class WhatsAppChatsState(rx.State):
             self._drawer_doubts = {**self._drawer_doubts, key: {**doubts, request_key: warned}}
             if toast:
                 self._unconfirmed_drawers = self._unconfirmed_drawers | {key}
+            if source:
+                self._send_doubts = send_doubts.remember(
+                    self._send_doubts,
+                    key,
+                    about,
+                    request_key=request_key,
+                    source=source,
+                    now=self._now(),
+                )
         if keeps_notice:
             return rx.toast.error(lost, duration=_TOAST_MS * 2)
         return toast
@@ -2239,6 +2288,7 @@ class WhatsAppChatsState(rx.State):
         """A drawer's send went through, or a retry proved nothing was queued with its key:
         nothing left to check for it."""
         key = chat_key(connection_id, thread_id)
+        self._send_doubts = send_doubts.forget(self._send_doubts, key, request_key)
         doubts = self._drawer_doubts.get(key, {})
         if request_key not in doubts:
             return
@@ -2251,6 +2301,68 @@ class WhatsAppChatsState(rx.State):
         shown = key == self.draft_chat and self.banner == UNCONFIRMED_NOTICE
         if shown and key not in self._unconfirmed:
             self.banner = ""
+
+    def _claim_send_key(
+        self, chat: str, about: str, source: str, request_key: str
+    ) -> tuple[str, bool]:
+        """The key a drawer send goes out with (m-25453522), noted as it starts so that a
+        second try of the same content while it is in flight goes with it too, and never used
+        for other content. True: an earlier try holds it, so `_earlier_try` asks first."""
+        earlier = send_doubts.key_for(self._send_doubts, chat, about, now=self._now())
+        if earlier:
+            return earlier, True
+        if send_doubts.used_for_other(self._send_doubts, chat, about, request_key):
+            request_key = str(uuid4())
+        self._send_doubts = send_doubts.remember(
+            self._send_doubts,
+            chat,
+            about,
+            request_key=request_key,
+            source=source,
+            now=self._now(),
+            doubt=False,
+        )
+        return request_key, False
+
+    def _was_told(self, request_key: str) -> bool:
+        """Whether a second try saw this try's key queued (and said so). Read once."""
+        told = request_key in self._queued_keys
+        if told:
+            self._queued_keys = self._queued_keys - {request_key}
+        return told
+
+    def _release_send_key(self, chat: str, request_key: str) -> None:
+        """This try was refused before queuing: nothing to remember it by."""
+        self._send_doubts = send_doubts.release(self._send_doubts, chat, request_key)
+
+    async def _earlier_try(
+        self,
+        tenant_id: UUID,
+        thread_id: str,
+        connection_id: str,
+        about: str,
+        source: str,
+        request_key: str,
+    ) -> tuple[KeyState, str]:
+        """What became of the earlier try of this content, and the key to go on with. «none»:
+        nothing was queued, the same key goes. «unsent»: that row never goes, a new key does.
+        «queued»: it is on its way, so nothing is sent; the new key is for the next tap.
+        Raises `_KeyUnread` when it cannot be read."""
+        try:
+            found = await asyncio.to_thread(gateway().request_key_state, tenant_id, request_key)
+        except Exception as exc:  # noqa: BLE001 — not knowing, nothing goes out
+            logger.warning("whatsapp chats send key check failed: %s", type(exc).__name__)
+            raise _KeyUnread from exc
+        if found == "none":
+            return found, request_key
+        async with self:
+            self._drawer_settled(thread_id, connection_id, request_key)
+            if found == "queued":
+                self._queued_keys = self._queued_keys | {request_key}
+                self._drawer_went(thread_id, about)
+                return found, str(uuid4())
+            chat = chat_key(connection_id, thread_id)
+            return found, self._claim_send_key(chat, about, source, str(uuid4()))[0]
 
     def _warn_drawer_doubt(self) -> None:
         """The chat of a drawer's unconfirmed send is back on screen: said once."""
@@ -2286,11 +2398,14 @@ class WhatsAppChatsState(rx.State):
             self.tpl_sending = True
             self.tpl_error = ""
             thread_id, connection_id = self.open_thread_id, self._connection_id
+            chat = chat_key(connection_id, thread_id)
+            request_key, reused = self._claim_send_key(chat, about, "template", request_key)
+            self._tpl_request_key = request_key
             chat_title = self.thread_row.title
             tenant_id = await self._tenant()
             login = await self._login()
         thread, connection = _uuid(thread_id), _uuid(connection_id)
-        error, unknown = "", False
+        error, unknown, found, next_key = "", False, "none", request_key
         try:
             if tenant_id is None or thread is None or connection is None:
                 raise _NoSession
@@ -2298,17 +2413,27 @@ class WhatsAppChatsState(rx.State):
             if user is None:
                 error = _NO_USER
             else:
-                with acting_login(login):
-                    await asyncio.to_thread(
-                        gateway().send_template,
-                        tenant_id,
-                        connection,
-                        thread,
-                        user,
-                        template_id,
-                        values,
-                        request_key,
+                if reused:
+                    found, next_key = await self._earlier_try(
+                        tenant_id, thread_id, connection_id, about, "template", request_key
                     )
+                    if found == "unsent":
+                        async with self:
+                            if self._tpl_request_key == request_key:
+                                self._tpl_request_key = next_key
+                        request_key, reused = next_key, False
+                if found != "queued":
+                    with acting_login(login):
+                        await asyncio.to_thread(
+                            gateway().send_template,
+                            tenant_id,
+                            connection,
+                            thread,
+                            user,
+                            template_id,
+                            values,
+                            request_key,
+                        )
         except AccountDisconnected:
             # No `tpl_error`: the notice says it once, and the panel stays open.
             async with self:
@@ -2317,8 +2442,12 @@ class WhatsAppChatsState(rx.State):
                 ours = same_chat and self._tpl_request_key == request_key and self.tpl_open
                 if same_chat:
                     self.tpl_sending = False
-                # The key is looked up before this refusal: nothing was queued with it.
-                self._drawer_settled(thread_id, connection_id, request_key)
+                # The key is looked up before this refusal: nothing was queued with it. With
+                # a fresh key, a doubt on it is another try's: only this one's note goes.
+                if reused:
+                    self._drawer_settled(thread_id, connection_id, request_key)
+                else:
+                    self._release_send_key(chat, request_key)
                 self._mark_disconnected(thread_id)
                 lost = drawer_lost_toast(
                     chat_title, "el mensaje aprobado", ACCOUNT_BLOCKED_NOTICE, unknown=False
@@ -2354,6 +2483,32 @@ class WhatsAppChatsState(rx.State):
             # The key is kept: «Enviar» again retries the SAME intent and queues once.
             logger.error("whatsapp chats template send failed: %s", type(exc).__name__)
             error, unknown = _ACTION_FAILED, True
+        if found == "queued":
+            async with self:
+                same_chat = self.open_thread_id == thread_id
+                same_intent = same_chat and self._tpl_request_key == request_key
+                ours = same_intent and self.tpl_open
+                if same_chat:
+                    self.tpl_sending = False
+                if same_intent:  # panel open or not: the used key never goes out as new
+                    self._tpl_request_key = next_key
+                if ours:
+                    self.tpl_error = ALREADY_QUEUED_NOTICE
+            if not ours:
+                toast = already_queued_toast(chat_title, "el mensaje aprobado")
+                yield rx.toast.warning(toast, duration=_TOAST_MS * 2)
+            yield WhatsAppChatsState.refresh
+            yield _inbox_list_refresh()
+            return
+        async with self:
+            told = self._was_told(request_key) and unknown
+            same_key = self.open_thread_id == thread_id and self._tpl_request_key == request_key
+            if told and same_key:
+                self.tpl_sending = False
+        if told:  # a second try saw it queued and said so: nothing left to warn of
+            yield WhatsAppChatsState.refresh
+            yield _inbox_list_refresh()
+            return
         async with self:
             same_chat = self.open_thread_id == thread_id
             same_intent = same_chat and self._tpl_request_key == request_key
@@ -2375,12 +2530,15 @@ class WhatsAppChatsState(rx.State):
                     doubt=unknown,
                     request_key=request_key,
                     about=about,
+                    source="template",
                 )
                 if ours:
                     self.tpl_error = UNCONFIRMED_NOTICE if toast and unknown else error
                 elif unknown and same_chat and self.tpl_selected == str(template_id):
                     # Closed or chosen again meanwhile, still this message: never silently.
                     self.tpl_error = UNCONFIRMED_NOTICE
+                if not (unknown or reused):
+                    self._release_send_key(chat, request_key)
             else:
                 # Only a send known to be queued: a doubt leaves the panel reachable. Not
                 # while it is open on another message: its «atrás» still needs step 1.
@@ -2400,12 +2558,17 @@ class WhatsAppChatsState(rx.State):
                     self.flow_ready = False
                 if same_intent or again:  # it went: never left chosen, its panel open or not
                     self._clear_template_choice()
+                if reused:
+                    self._queued_keys = self._queued_keys | {request_key}
                 self._drawer_settled(thread_id, connection_id, request_key)
                 self._drawer_went(thread_id, about)
                 self._mark_paused(thread_id, True)
         if error:
             if toast:
                 yield toast
+            if unknown:  # it may be in the chat already
+                yield WhatsAppChatsState.refresh
+                yield _inbox_list_refresh()
             stale = (PROMOTIONS_NEED_CONSENT, _TEMPLATE_GONE, NO_PERMISSION_NOTICE)
             if ours and error in stale:
                 # The list on screen was stale: re-read it, keeping the reason visible.
@@ -2599,6 +2762,8 @@ class WhatsAppChatsState(rx.State):
     def pick_send_label(self) -> str:
         if self.pick_sending:
             return SENDING_LABEL
+        if self.pick_send_error == ALREADY_QUEUED_NOTICE:
+            return SEND_AGAIN_LABEL
         return SEND_MENU_LABEL if self.pick_source == PICK_MENU else SEND_LABEL
 
     @rx.var
@@ -2701,7 +2866,7 @@ class WhatsAppChatsState(rx.State):
         self.pick_payment_caption = ""
         self.pick_payment_loading = False
         self.pick_sending = False
-        self.pick_send_error = ""
+        self._set_pick_notice()
         self.pick_window_closed = False
         self._pick_thread = ""
         self._clear_pick_choice()
@@ -2720,11 +2885,32 @@ class WhatsAppChatsState(rx.State):
             discard_photo(self._pick_photo_path)
         self._pick_photo_path = ""
         self._pick_photo_type = ""
+        self._pick_photo_hash = ""
 
     def _new_pick_intent(self) -> None:
         """A new thing to send is a new «Enviar» intent: a new request key."""
         self._pick_request_key = str(uuid4())
-        self.pick_send_error = ""
+        self._say_chosen_doubt()
+
+    def _set_pick_notice(self, text: str = "", *, failed: bool = False) -> None:
+        self.pick_send_error, self.pick_send_failed = text, failed
+
+    def _say_list_doubt(self) -> None:
+        """m-25453522: on a list, or «¿De dónde?»: something sent from there may already have
+        gone to this chat."""
+        source = self.pick_source
+        sources = MEDIA_SOURCES if source == PICK_MEDIA else (source,)
+        if send_doubts.has_source(self._send_doubts, self.draft_chat, sources, now=self._now()):
+            self._set_pick_notice(UNCONFIRMED_NOTICE)
+        else:
+            self._set_pick_notice()
+
+    def _say_chosen_doubt(self) -> None:
+        """The panel's notice for what is chosen now: whether that very thing may already
+        have gone to this chat."""
+        about, now = pick_about(self._pick_plan()), self._now()
+        doubted = send_doubts.is_doubted(self._send_doubts, self.draft_chat, about, now=now)
+        self._set_pick_notice(UNCONFIRMED_NOTICE if doubted else "")
 
     def _close_picker(self) -> list[rx.event.EventSpec]:
         """Closed (Volver al chat, ✕, Esc, the backdrop): the focus goes back to the «+»."""
@@ -2765,6 +2951,7 @@ class WhatsAppChatsState(rx.State):
         elif source == PICK_MEDIA:
             # is anything approved? (the third «¿De dónde?» card says so)
             events.append(WhatsAppChatsState.load_pick_seasonal)
+        self._say_list_doubt()
         return events
 
     @rx.event
@@ -2785,6 +2972,7 @@ class WhatsAppChatsState(rx.State):
         self.pick_source = source
         self.pick_step = 2
         self.pick_error = ""
+        self._say_list_doubt()
         events: list[rx.event.EventSpec | rx.event.EventHandler] = [settle_step("drawer")]
         if source == PICK_PIECES and not self.pick_pieces_loaded:
             events.append(WhatsAppChatsState.load_pick_pieces)
@@ -2818,6 +3006,8 @@ class WhatsAppChatsState(rx.State):
             self.pick_selected = method_id
             self.pick_payment_caption = ""
             self._new_pick_intent()
+        else:
+            self._say_chosen_doubt()
         self.pick_step = 2
         return [settle_step("drawer"), WhatsAppChatsState.load_payment_preview]
 
@@ -2828,7 +3018,7 @@ class WhatsAppChatsState(rx.State):
         if self.pick_step == 1 and self.pick_source in MEDIA_SOURCES:
             self.pick_source = PICK_MEDIA
         self.pick_error = "" if self.pick_step == 1 else self.pick_error
-        self.pick_send_error = ""
+        self._say_list_doubt()
 
     @rx.event
     def pick_back(self) -> rx.event.EventSpec | list[rx.event.EventSpec]:
@@ -2890,6 +3080,8 @@ class WhatsAppChatsState(rx.State):
                 card.name, card.price_label, food=self._pick_food, description=card.description
             )
             self._new_pick_intent()
+        else:
+            self._say_chosen_doubt()
         self.pick_step = 2
         return settle_step("drawer")
 
@@ -2909,6 +3101,8 @@ class WhatsAppChatsState(rx.State):
             self.pick_selected = media_id
             self.pick_caption = ""  # a video's text is optional and starts empty
             self._new_pick_intent()
+        else:
+            self._say_chosen_doubt()
         self.pick_step = pick_total_steps(PICK_SEASONAL)
         return settle_step("drawer")
 
@@ -2967,6 +3161,8 @@ class WhatsAppChatsState(rx.State):
             self.pick_selected = piece_id
             self.pick_caption = card.caption
             self._new_pick_intent()
+        else:
+            self._say_chosen_doubt()
         self.pick_step = pick_total_steps(PICK_PIECES)
         return settle_step("drawer")
 
@@ -2999,7 +3195,7 @@ class WhatsAppChatsState(rx.State):
             self.pick_photo_error = refusal
             return None
         try:
-            path, preview = await asyncio.to_thread(stage_photo, data)
+            path, preview, digest = await asyncio.to_thread(stage_pick_photo, data)
         except PhotoTooLarge:
             self.pick_photo_error = PHOTO_TOO_LARGE
             return None
@@ -3011,6 +3207,7 @@ class WhatsAppChatsState(rx.State):
         discard_photo(self._pick_photo_path)  # «Elegir otra foto»: the old one goes
         self._pick_photo_path = path
         self._pick_photo_type = content_type
+        self._pick_photo_hash = digest
         self.pick_photo_preview = preview
         self.pick_photo_name = name[:120]
         self.pick_photo_error = ""
@@ -3265,7 +3462,11 @@ class WhatsAppChatsState(rx.State):
         if not self._pick_request_key:
             self._pick_request_key = str(uuid4())
         self.pick_sending = True
-        self.pick_send_error = ""
+        self._set_pick_notice()
+        return self._pick_plan()
+
+    def _pick_plan(self) -> PickSend:
+        """What the panel would send as it is now."""
         return PickSend(
             session=self._pick_session,
             source=self.pick_source,
@@ -3277,13 +3478,14 @@ class WhatsAppChatsState(rx.State):
             photo_path=self._pick_photo_path,
             photo_type=self._pick_photo_type,
             photo_name=self.pick_photo_name,
+            photo_hash=self._pick_photo_hash,
             as_text=self.pick_as_text,
             caption_allowed=not (
                 self.pick_source == PICK_SEASONAL and not self.pick_selected_seasonal.is_video
             ),
         )
 
-    def _finish_pick_send(self, plan: PickSend, error: str) -> bool:
+    def _finish_pick_send(self, plan: PickSend, error: str, *, failed: bool = True) -> bool:
         """Apply the outcome. False when it is stale (the drawer closed or the chat
         changed): nothing on screen moves, the refresh shows what really went."""
         if self._pick_session != plan.session or self.open_thread_id != plan.thread_id:
@@ -3293,7 +3495,7 @@ class WhatsAppChatsState(rx.State):
             return False
         self.pick_sending = False
         if error:
-            self.pick_send_error = error
+            self._set_pick_notice(error, failed=failed)
             self.pick_window_closed = error == PICK_WINDOW_CLOSED
             if self.pick_window_closed:
                 self._mark_window_closed(plan.thread_id)
@@ -3315,12 +3517,16 @@ class WhatsAppChatsState(rx.State):
             plan = self._begin_pick_send()
             if plan is None:
                 return
+            about = pick_about(plan)
+            chat = chat_key(plan.connection_id, plan.thread_id)
+            key, reused = self._claim_send_key(chat, about, plan.source, plan.request_key)
+            self._pick_request_key = key
+            plan = dataclasses.replace(plan, request_key=key)
             chat_title = self.thread_row.title
             tenant_id = await self._tenant()
             login = await self._login()
         thread, connection = _uuid(plan.thread_id), _uuid(plan.connection_id)
-        error, unknown = "", False
-        about = await asyncio.to_thread(pick_about, plan)  # before the photo can be dropped
+        error, unknown, found, next_key = "", False, "none", plan.request_key
         try:
             if tenant_id is None or thread is None or connection is None:
                 raise _NoSession
@@ -3328,10 +3534,27 @@ class WhatsAppChatsState(rx.State):
             if user is None:
                 error = _NO_USER
             else:
-                with acting_login(login):
-                    await asyncio.to_thread(
-                        call_pick, gateway(), plan, tenant_id, connection, thread, user
+                if reused:
+                    found, next_key = await self._earlier_try(
+                        tenant_id,
+                        plan.thread_id,
+                        plan.connection_id,
+                        about,
+                        plan.source,
+                        plan.request_key,
                     )
+                    if found == "unsent":
+                        async with self:
+                            intent = (self._pick_session, self._pick_request_key)
+                            if intent == (plan.session, plan.request_key):
+                                self._pick_request_key = next_key
+                        plan = dataclasses.replace(plan, request_key=next_key)
+                        reused = False
+                if found != "queued":
+                    with acting_login(login):
+                        await asyncio.to_thread(
+                            call_pick, gateway(), plan, tenant_id, connection, thread, user
+                        )
         except _NoSession:
             error = _NO_SESSION
         except NotAMember as gone:
@@ -3343,12 +3566,29 @@ class WhatsAppChatsState(rx.State):
             error = pick_send_error(exc, plan)
             # The fallback wording: no refusal `pick_send_error` knows.
             unknown = error == send_failed_message(plan.source, as_text=plan.as_text)
+        if found == "queued":
+            async with self:
+                chosen_since = self._pick_request_key != plan.request_key
+                ours = self._finish_pick_send(plan, ALREADY_QUEUED_NOTICE, failed=False)
+                if ours and chosen_since:
+                    self._say_chosen_doubt()  # «Atrás» and another thing: not about that one
+                elif ours:
+                    self._pick_request_key = next_key
+            if chosen_since or not ours:
+                toast = already_queued_toast(chat_title, "tu mensaje")
+                yield rx.toast.warning(toast, duration=_TOAST_MS * 2)
+            yield WhatsAppChatsState.refresh
+            yield _inbox_list_refresh()
+            return
         toast = None
         async with self:
+            if self._was_told(plan.request_key) and unknown:
+                error, unknown = "", False  # a second try saw it queued and said so
             if error:
                 ours = self._pick_session == plan.session and self.open_thread_id == plan.thread_id
                 # Both refusals come after the key is looked up: nothing was queued with it.
-                if error in (PICK_WINDOW_CLOSED, ACCOUNT_BLOCKED_NOTICE):
+                # With a fresh key, a doubt on it is another try's: that one stays.
+                if reused and error in (PICK_WINDOW_CLOSED, ACCOUNT_BLOCKED_NOTICE):
                     self._drawer_settled(plan.thread_id, plan.connection_id, plan.request_key)
                 unknown = unknown or self._drawer_unsure(
                     plan.thread_id, plan.connection_id, plan.request_key, ours=ours
@@ -3362,10 +3602,15 @@ class WhatsAppChatsState(rx.State):
                     doubt=unknown,
                     request_key=plan.request_key,
                     about=about,
+                    source=plan.source,
                 )
                 if error == PICK_WINDOW_CLOSED and not ours:
                     self._mark_window_closed(plan.thread_id)
+                if not (unknown or reused):
+                    self._release_send_key(chat, plan.request_key)
             else:
+                if reused:
+                    self._queued_keys = self._queued_keys | {plan.request_key}
                 self._drawer_settled(plan.thread_id, plan.connection_id, plan.request_key)
                 self._drawer_went(plan.thread_id, about)
             current = self._finish_pick_send(
@@ -3374,7 +3619,8 @@ class WhatsAppChatsState(rx.State):
         if error:
             if toast:
                 yield toast
-            if error in (PICK_WINDOW_CLOSED, ACCOUNT_BLOCKED_NOTICE):
+            # An unknown outcome too: it may be in the chat already.
+            if unknown or error in (PICK_WINDOW_CLOSED, ACCOUNT_BLOCKED_NOTICE):
                 yield WhatsAppChatsState.refresh
                 yield _inbox_list_refresh()
             return
