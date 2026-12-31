@@ -247,7 +247,9 @@ def test_the_entries_are_drawn_with_the_words_of_the_list() -> None:
         "entry:ice_breaker:b": ("Pregunta inicial «¿Precio?»", "b"),
         "entry:ice_breaker:": ("Pregunta inicial «¿Abren hoy?»", None),
         "entry:fallback:": (FALLBACK_UNSET, None),
+        "entry:command:": ("Agregar comandos", None),  # none yet: here the first one is added
     }
+    assert [k for k, text in drawn.texts.items() if text.get("empty")] == ["entry:command:"]
     assert drawn.texts["entry:ice_breaker:"]["broken"] == BROKEN_TARGET
     assert drawn.texts["entry:fallback:"]["broken"] == ""
     picture = vm.map_picture(drawn.shape)

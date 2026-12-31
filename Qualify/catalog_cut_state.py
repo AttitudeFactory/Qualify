@@ -348,7 +348,7 @@ class CatalogCutState(rx.State):
 
     @rx.event
     def stay(self) -> list[rx.event.EventSpec]:
-        """«Volver»: back to the cutter. If «atrás» had already taken `?cortar=` off the
+        """«Seguir editando»: back to the cutter. If «atrás» had already taken `?cortar=` off the
         address, put it back, so the next «atrás» asks again."""
         self.leave_open = False
         if self.open and self._url_cut() != self.media_id:
@@ -358,7 +358,7 @@ class CatalogCutState(rx.State):
 
     @rx.event
     def set_leave_open(self, value: bool) -> list[rx.event.EventSpec] | None:
-        """The dialog's own close (Esc) is «Volver»: the safe answer."""
+        """The dialog's own close (Esc) is «Seguir editando»: the safe answer."""
         return None if value else self.stay()
 
     @rx.event

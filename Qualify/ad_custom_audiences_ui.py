@@ -6,7 +6,7 @@ import reflex as rx
 
 from .ad_custom_audiences_vm import AUDIENCE_KIND_LABELS
 from .promotion_state import PromotionState as S
-from .ui import callout, loading_spinner, skeleton_rows
+from .ui import callout, fold, loading_spinner, skeleton_rows
 from .ui import tokens as T
 
 
@@ -55,8 +55,8 @@ def _seed(row: rx.Var) -> rx.Component:
 
 
 def _create_form() -> rx.Component:
-    return rx.el.details(
-        rx.el.summary("Crear un público de Instagram", min_height="44px", cursor="pointer"),
+    return fold(
+        "Crear un público de Instagram",
         rx.vstack(
             rx.el.label("Nombre para reconocerlo", html_for="custom-audience-name"),
             rx.input(
@@ -157,17 +157,12 @@ def _create_form() -> rx.Component:
             spacing="3",
             padding_top="3",
         ),
-        width="100%",
     )
 
 
 def custom_audiences() -> rx.Component:
-    return rx.el.details(
-        rx.el.summary(
-            "Personas que te conocen o se parecen a tu público (opcional)",
-            min_height="44px",
-            cursor="pointer",
-        ),
+    return fold(
+        "Personas que te conocen o se parecen a tu público (opcional)",
         rx.vstack(
             rx.text(
                 "Reúne a quienes interactuaron con tu Instagram o te escribieron. "
@@ -260,5 +255,4 @@ def custom_audiences() -> rx.Component:
             width="100%",
             padding_top="3",
         ),
-        width="100%",
     )

@@ -203,7 +203,6 @@ LEAVE_SAVE: Final = "Guardar y salir"
 REPLACE_TITLE: Final = "¿Reemplazar tu formulario?"
 REPLACE_BODY: Final = "Para probarlo hay que guardarlo, y reemplaza el formulario que ya tienes."
 REPLACE_SAVE: Final = "Guardar y probar"
-REPLACE_CANCEL: Final = "Cancelar"
 LEAVE_REPLACES: Final = (
     "Todavía no guardaste estas preguntas. Si las guardas, reemplazan el formulario que ya tienes."
 )
@@ -215,7 +214,6 @@ SWITCH_LOSES: Final = (
     "Para guardarlos, cancela y vuelve a ese número."
 )
 SWITCH_READY: Final = "Ya terminamos con el formulario de tu otro número. Puedes abrir este."
-SWITCH_CANCEL: Final = "Cancelar"
 SWITCH_OPEN: Final = "Abrir este formulario"
 
 CONFLICT: Final = (

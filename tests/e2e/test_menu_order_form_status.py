@@ -158,7 +158,7 @@ def _notes_fit(page: Page) -> None:
 
 
 def _go_to(page: Page, step: str, name: str) -> Locator:
-    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("combobox", name="Ir a…").click()
     page.get_by_role("option", name=re.compile(f"^{name}")).click()
     card = page.locator(_CARD.format(step))
     expect(card).to_be_focused()

@@ -28,7 +28,9 @@ from .ui import (
     callout,
     card,
     card_grid,
+    confirm_dialog,
     empty_state,
+    fold,
     page_body,
     page_header,
     retry_callout,
@@ -162,31 +164,15 @@ def _alerts() -> rx.Component:
                 rx.cond(S.alerts_notice != "", callout(S.alerts_notice, "ok")),
                 rx.cond(S.alerts_error != "", callout(S.alerts_error, "error")),
                 rx.foreach(S.alert_accounts, _alert_account),
-                rx.alert_dialog.root(
-                    rx.alert_dialog.content(
-                        rx.alert_dialog.title("¿Activar los avisos de Meta?"),
-                        rx.alert_dialog.description(
-                            "Meta nos avisará cuando revise o detenga un anuncio de la cuenta "
-                            + S.alert_target.name
-                            + ". No cambia tus anuncios ni tu presupuesto."
-                        ),
-                        rx.flex(
-                            rx.alert_dialog.cancel(
-                                rx.button("Ahora no", variant="outline", min_height="44px"),
-                            ),
-                            rx.button(
-                                "Activar avisos",
-                                on_click=S.confirm_alerts,
-                                disabled=S.alerts_busy,
-                                loading=S.alerts_busy,
-                                min_height="44px",
-                            ),
-                            direction=rx.breakpoints(initial="column", sm="row"),
-                            gap="3",
-                            margin_top="16px",
-                        ),
-                        max_width="480px",
-                    ),
+                confirm_dialog(
+                    "¿Activar los avisos de Meta?",
+                    "Meta nos avisará cuando revise o detenga un anuncio de la cuenta "
+                    + S.alert_target.name
+                    + ". No cambia tus anuncios ni tu presupuesto.",
+                    confirm="Activar avisos",
+                    on_confirm=S.confirm_alerts,
+                    loading=S.alerts_busy,
+                    close_on_confirm=False,
                     open=S.alert_target.id != "",
                     on_open_change=S.dismiss_alerts,
                 ),
@@ -282,8 +268,8 @@ def _daily(row: rx.Var[AdDayVM]) -> rx.Component:
                 spacing="4",
                 width="100%",
             ),
-            rx.el.details(
-                rx.el.summary("Ver costos y proporción de clics", min_height="44px"),
+            fold(
+                "Ver costos y proporción de clics",
                 rx.vstack(
                     _fact("Clics por cada 100 veces que se mostró", row.ctr),
                     _fact("Costo por clic", row.cpc),
@@ -292,7 +278,6 @@ def _daily(row: rx.Var[AdDayVM]) -> rx.Component:
                     spacing="3",
                     width="100%",
                 ),
-                width="100%",
             ),
             spacing="4",
             align_items="start",
@@ -303,31 +288,17 @@ def _daily(row: rx.Var[AdDayVM]) -> rx.Component:
 
 
 def _pause_confirmation() -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title("¿Pausar este anuncio?"),
-            rx.alert_dialog.description(
-                "Pediremos a Meta que deje de mostrarlo. La pausa no borra el gasto ya "
-                "realizado y puede tardar en reflejarse."
-            ),
-            rx.text(S.detail.promotion.title, size="2", class_name="q-clamp-3"),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button("Seguir viendo resultados", variant="outline", min_height="44px"),
-                    on_click=S.dismiss_pause(False),
-                ),
-                rx.button(
-                    "Confirmar pausa",
-                    on_click=S.confirm_pause,
-                    disabled=S.busy,
-                    min_height="44px",
-                ),
-                direction=rx.breakpoints(initial="column", sm="row"),
-                gap="3",
-                margin_top="16px",
-            ),
-            max_width="480px",
-        ),
+    return confirm_dialog(
+        "¿Pausar este anuncio?",
+        "Pediremos a Meta que deje de mostrarlo. La pausa no borra el gasto ya "
+        "realizado y puede tardar en reflejarse.",
+        rx.text(S.detail.promotion.title, size="2", class_name="q-clamp-3"),
+        confirm="Confirmar pausa",
+        on_confirm=S.confirm_pause,
+        cancel="Seguir viendo resultados",
+        on_cancel=S.dismiss_pause(False),
+        confirm_disabled=S.busy,
+        close_on_confirm=False,
         open=S.pause_open,
         on_open_change=S.dismiss_pause,
     )
@@ -764,10 +735,9 @@ def _detail() -> rx.Component:
                             size="3",
                             min_height="44px",
                         ),
-                        rx.el.details(
-                            rx.el.summary("Más detalles", min_height="44px"),
+                        fold(
+                            "Más detalles",
                             _detail_facts(),
-                            width="100%",
                         ),
                         spacing="3",
                         align_items="start",

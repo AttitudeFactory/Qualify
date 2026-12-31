@@ -11,7 +11,7 @@ from qualify_api.whatsapp.menus.edit import Pointing, Refusal, RemoveStep, point
 from qualify_api.whatsapp.menus.edit_ai import MAX_REQUEST_CHARS, MenuEdit, Why
 from qualify_api.whatsapp.menus.starter import ENTRY_SHORTCUTS, _texts, find_gaps
 
-from .menu_map_vm import GO_PUBLISH, LOOSE_SHORT, SAVE_ENTRY, SAVE_ENTRY_BELOW, steps_named
+from .menu_map_vm import GO_PUBLISH, LOOSE_SHORT, save_entry, steps_named
 from .whatsapp_menu_edit_vm import (
     LOST_START,
     NOW_STARTS,
@@ -382,7 +382,7 @@ def _others(
     gaps: Mapping[str, Sequence[str]],
     told: Mapping[str, Collection[str]],
     *,
-    below: bool,
+    on_map: bool,
 ) -> tuple[str, int]:
     """What else of the menu stops saving or publishing, and how many things that is. `told`: the
     names in `[ ]` that the list already has, by step; what leads to a step that the change removed
@@ -408,7 +408,7 @@ def _others(
     parts = [_WELCOME] if pending("") else []
     parts += [_SHORTCUTS] if pending(ENTRY_SHORTCUTS) else []
     if wrong(form.entry_errors, form, (*form.keywords, *form.ice_breakers, *form.commands)):
-        parts.append(SAVE_ENTRY + (SAVE_ENTRY_BELOW if below else ""))
+        parts.append(save_entry(form, on_map=on_map))
     said = [*steps_named(steps, _STEPS_SHOWN), *parts]
     return _listed(said) if said else "", len(steps) + len(parts)
 
@@ -421,13 +421,13 @@ def done(
     blocked: bool,
     gaps: Mapping[str, Sequence[str]],
     held: bool,
-    below: bool = True,
+    on_map: bool = True,
 ) -> AskAnswerVM:
     """The list, for the annotated draft on screen: first what is left to do, one line per step and
     one for the rest of the menu, and then what changed, one line per kind. A step that is gone is
     not listed. What stops each thing is what the buttons themselves look at. `blocked`: the draft
     has errors, so it cannot be saved; `gaps`: what is in `[ ]`, by step ("" for the welcome), so it
-    cannot be published; `held`: nor for another reason. `below`: «Entrada» is under the map."""
+    cannot be published; `held`: nor for another reason. `on_map`: the ways in are edited there."""
     names, draft = _names(form), form_to_payload(form)
     pending: list[AskRowVM] = []
     left = 0
@@ -447,7 +447,7 @@ def done(
     if alone := [names[i] for i in change.unreached if i in names and i in unreached]:
         pending.append(AskRowVM(ROW_PENDING, LOOSE_SHORT, _listed(alone)))
         left += len(alone)
-    others, count = _others(change, form, gaps, told, below=below)
+    others, count = _others(change, form, gaps, told, on_map=on_map)
     if others:
         pending.append(AskRowVM(ROW_PENDING, ALSO if pending else ONLY, others))
     elif blocked and not pending:  # of no step nor way in

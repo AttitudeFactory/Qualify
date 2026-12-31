@@ -260,6 +260,8 @@ class DraftVM:
     failure: str = ""
     failure_message: str = ""
     can_retry: bool = False
+    # m-24854496: the comment's tone was given with little confidence → «sin certeza».
+    sentiment_uncertain: bool = False
 
 
 class DraftLike(Protocol):
@@ -444,6 +446,7 @@ def build_draft_vm(
         review_by_edit_ok=bool(blocking) and all(c == "complaint" for c in blocking),
         source_id=record.source_id,
         sentiment_label=record.sentiment_label or "",
+        sentiment_uncertain=bool(getattr(record, "sentiment_uncertain", False)),
         comment_text=record.comment_text,
         generated_text=record.generated_text,
         final_text=record.final_text or "",

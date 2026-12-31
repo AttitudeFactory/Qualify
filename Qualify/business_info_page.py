@@ -27,6 +27,7 @@ from .ui import (
     card,
     change_button,
     choice_card,
+    confirm_dialog,
     drawer,
     page_body,
     page_header,
@@ -804,27 +805,13 @@ def _payments() -> rx.Component:
 
 
 def _remove_dialog(kind: str, title: str, body: Any, confirm: str) -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(title),
-            rx.alert_dialog.description(body, size="2"),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(vm.KEEP, variant="soft", color_scheme="gray", type="button", **_BIG),
-                ),
-                rx.button(
-                    confirm,
-                    color_scheme="red",
-                    type="button",
-                    on_click=S.confirm_remove,
-                    **_BIG,
-                ),
-                spacing="3",
-                wrap="wrap",
-                justify="end",
-                margin_top="1rem",
-            ),
-        ),
+    return confirm_dialog(
+        title,
+        body,
+        confirm=confirm,
+        on_confirm=S.confirm_remove,
+        tone="error",
+        close_on_confirm=False,  # `confirm_remove` closes it itself
         open=S.remove_open == kind,
         on_open_change=S.set_remove_open,
     )

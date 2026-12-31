@@ -122,12 +122,12 @@ from .catalog_whatsapp_page import (
     bulk_shown,
     card_badge,
     card_label,
-    confirm_dialog,
     delete_note,
     editor_block,
     lost_access_block,
     problems_filter,
     problems_shown,
+    whatsapp_confirm_dialog,
 )
 from .catalog_whatsapp_state import CatalogWhatsAppState
 from .media_in_use import discard_dialog, in_use_panel
@@ -139,10 +139,12 @@ from .ui import (
     asset_script,
     assistant_panel,
     assistant_toggle,
+    back_link,
     button_link,
     callout,
     card,
     card_grid,
+    confirm_dialog,
     drawer,
     dropzone,
     empty_state,
@@ -160,6 +162,7 @@ from .ui import (
     sort_handle,
     stepper,
     suggestion_card,
+    tab_strip,
     tag,
     tone_badge,
     unsaved_dialog,
@@ -167,7 +170,7 @@ from .ui import (
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
 from .ui.route_history import route_history
-from .ui.steps import step_progress
+from .ui.steps import step_foot, step_progress
 
 
 def _currency_select(currency: rx.Var[str], on_currency: object) -> rx.Component:
@@ -469,128 +472,103 @@ def _done_step() -> rx.Component:
     )
 
 
-def _photo_step_next(big: dict[str, str]) -> rx.Component:
-    """① Foto's verb: «Siguiente» with photos, «Sin foto por ahora» without."""
-    return rx.cond(
-        CatalogState.new_previews.length() > 0,
-        rx.button(
-            "Siguiente",
-            rx.icon("arrow-right", size=T.ICON_SM),
-            type="button",
-            on_click=CatalogState.next_new_step,
-            **big,
-        ),
-        rx.button(
-            "Sin foto por ahora",
-            rx.icon("arrow-right", size=T.ICON_SM),
-            variant="soft",
-            color_scheme="gray",
-            type="button",
-            on_click=CatalogState.next_new_step,
-            **big,
-        ),
-    )
-
-
 def _new_product_footer() -> rx.Component:
-    """One column of full-width buttons on a phone, the verb last (§7)."""
+    """Steps ① and ② are the drawer's step foot; ③ is two choices, one column of
+    full-width buttons on a phone, the verb last (§7)."""
     big = {"size": "3", "min_height": T.TAP, "width": "100%"}
-    return rx.box(
-        rx.match(
-            CatalogState.new_step,
-            (
-                STEP_PHOTO,
-                rx.fragment(
-                    # Coming from a publication (m-24842973, N4): the soft way back,
-                    # naming its destination, before the verb (§7).
-                    rx.cond(
-                        CatalogState.returning,
-                        button_link(
-                            rx.icon("arrow-left", size=T.ICON_SM),
-                            RETURN_WITHOUT_LABEL,
-                            variant="soft",
-                            color_scheme="gray",
-                            **big,
-                            href=CatalogState.return_to,
-                        ),
-                    ),
-                    _photo_step_next(big),
-                ),
-            ),
-            (
-                STEP_NAME,
-                rx.fragment(
-                    rx.button(
-                        rx.icon("arrow-left", size=T.ICON_SM),
-                        "Atrás",
+    with_photos = CatalogState.new_previews.length() > 0
+    return rx.match(
+        CatalogState.new_step,
+        (
+            STEP_PHOTO,
+            step_foot(
+                rx.cond(with_photos, "Siguiente", "Sin foto por ahora"),
+                step=1,
+                on_primary=CatalogState.next_new_step,
+                primary_variant=rx.cond(with_photos, "solid", "soft"),
+                # Coming from a publication (m-24842973, N4): the soft way back,
+                # naming its destination, before the verb (§7).
+                above=rx.cond(
+                    CatalogState.returning,
+                    button_link(
+                        RETURN_WITHOUT_LABEL,
                         variant="soft",
                         color_scheme="gray",
-                        type="button",
-                        on_click=CatalogState.back_new_step,
                         **big,
-                    ),
-                    rx.button(
-                        rx.icon("check", size=T.ICON_SM),
-                        "Guardar producto",
-                        type="button",
-                        on_click=CatalogState.submit_new_product,
-                        loading=CatalogState.saving,
-                        disabled=CatalogState.new_name.strip() == "",
-                        **big,
+                        href=CatalogState.return_to,
                     ),
                 ),
-            ),
-            (
-                STEP_DONE,
-                rx.fragment(
-                    rx.button(
-                        rx.icon("plus", size=T.ICON_SM),
-                        "Agregar otro producto",
-                        variant="soft",
-                        type="button",
-                        on_click=CatalogState.add_another_product,
-                        **big,
-                    ),
-                    # Live only once the photos are in; while they upload it says so;
-                    # with no photo (or a failed upload) it leads straight to adding one.
-                    rx.cond(
-                        CatalogState.created_ready,
-                        button_link(
-                            rx.icon(
-                                rx.cond(CatalogState.returning, "arrow-left", "sparkles"),
-                                size=T.ICON_SM,
-                            ),
-                            # m-24842973 (N4): back to the publication the owner left,
-                            # with this product chosen and their step as they left it
-                            rx.cond(CatalogState.returning, RETURN_LABEL, "Crear publicación"),
-                            **big,
-                            href=CatalogState.created_href,
-                        ),
-                        rx.cond(
-                            CatalogState.created_preparing,
-                            rx.button(
-                                rx.icon("hourglass", size=T.ICON_SM),
-                                "Preparando tu foto…",
-                                type="button",
-                                disabled=True,
-                                **big,
-                            ),
-                            rx.button(
-                                rx.icon("camera", size=T.ICON_SM),
-                                "Subirle una foto",
-                                type="button",
-                                on_click=CatalogState.upload_photo_for_created,
-                                **big,
-                            ),
-                        ),
-                    ),
-                ),
+                in_drawer=True,
             ),
         ),
-        display="grid",
-        grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", sm="repeat(2, 1fr)"),
-        gap="0.75rem",
-        width="100%",
+        (
+            STEP_NAME,
+            step_foot(
+                "Guardar producto",
+                step=2,
+                on_primary=CatalogState.submit_new_product,
+                on_back=CatalogState.back_new_step,
+                primary_loading=CatalogState.saving,
+                primary_disabled=CatalogState.new_name.strip() == "",
+                reason=rx.cond(
+                    CatalogState.new_name.strip() == "", "Escribe el nombre del producto.", ""
+                ),
+                primary_icon="check",
+                in_drawer=True,
+            ),
+        ),
+        (
+            STEP_DONE,
+            rx.box(
+                rx.button(
+                    rx.icon("plus", size=T.ICON_SM),
+                    "Agregar otro producto",
+                    variant="soft",
+                    type="button",
+                    on_click=CatalogState.add_another_product,
+                    **big,
+                ),
+                # Live only once the photos are in; while they upload it says so;
+                # with no photo (or a failed upload) it leads straight to adding one.
+                rx.cond(
+                    CatalogState.created_ready,
+                    button_link(
+                        rx.cond(
+                            CatalogState.returning,
+                            rx.fragment(),
+                            rx.icon("sparkles", size=T.ICON_SM),
+                        ),
+                        # m-24842973 (N4): back to the publication the owner left,
+                        # with this product chosen and their step as they left it
+                        rx.cond(CatalogState.returning, RETURN_LABEL, "Crear publicación"),
+                        **big,
+                        href=CatalogState.created_href,
+                    ),
+                    rx.cond(
+                        CatalogState.created_preparing,
+                        rx.button(
+                            rx.icon("hourglass", size=T.ICON_SM),
+                            "Preparando tu foto…",
+                            type="button",
+                            disabled=True,
+                            **big,
+                        ),
+                        rx.button(
+                            rx.icon("camera", size=T.ICON_SM),
+                            "Subirle una foto",
+                            type="button",
+                            on_click=CatalogState.upload_photo_for_created,
+                            **big,
+                        ),
+                    ),
+                ),
+                display="grid",
+                grid_template_columns=rx.breakpoints(initial="minmax(0, 1fr)", sm="repeat(2, 1fr)"),
+                gap="0.75rem",
+                width="100%",
+            ),
+        ),
+        rx.fragment(),
     )
 
 
@@ -923,7 +901,7 @@ def _create_with_product_button(product: rx.Var[ProductVM]) -> rx.Component:
     When the owner came from a publication (`?volver=`, m-24842973) it says «Volver a tu
     publicación» and goes back there with this product chosen (N4)."""
     label = rx.cond(CatalogState.returning, RETURN_LABEL, "Crear publicación con este producto")
-    icon = rx.icon(rx.cond(CatalogState.returning, "arrow-left", "sparkles"), size=T.ICON_SM)
+    icon = rx.cond(CatalogState.returning, rx.fragment(), rx.icon("sparkles", size=T.ICON_SM))
     big = {"size": "3", "min_height": T.TAP, "width": "100%"}
     return rx.vstack(
         rx.cond(
@@ -1086,8 +1064,8 @@ def _editor_drawer() -> rx.Component:
 
 
 def _leave_dialog() -> rx.Component:
-    """«¿Salir sin guardar?» (DS §6.2, m-24842976): the safe answer («Volver») first
-    and on Esc, «Guardar y salir» as the verb, and leaving without the changes as the
+    """«¿Salir sin guardar?» (DS §6.2, m-24842976): the safe answer («Seguir editando»)
+    first and on Esc, «Guardar y salir» as the verb, and leaving without the changes as the
     destructive one (`ui.unsaved_dialog`)."""
     return unsaved_dialog(
         LEAVE_TITLE,
@@ -1103,106 +1081,41 @@ def _leave_dialog() -> rx.Component:
 
 
 def _retire_product_dialog() -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title("¿Dejar de ofrecer este producto?"),
-            rx.alert_dialog.description(
-                "«" + CatalogState.retire_product_name + "» ya no saldrá en tu Galería, al "
-                "crear publicaciones ni en el menú que responde en tus chats de WhatsApp. "
-                "Guardamos sus fotos y sus datos: puedes volver a ofrecerlo cuando quieras "
-                "desde «Ya no se ofrecen», en Galería. Las publicaciones que ya hiciste con "
-                "él no cambian.",
+    return confirm_dialog(
+        "¿Dejar de ofrecer este producto?",
+        "«" + CatalogState.retire_product_name + "» ya no saldrá en tu Galería, al "
+        "crear publicaciones ni en el menú que responde en tus chats de WhatsApp. "
+        "Guardamos sus fotos y sus datos: puedes volver a ofrecerlo cuando quieras "
+        "desde «Ya no se ofrecen», en Galería. Las publicaciones que ya hiciste con "
+        "él no cambian.",
+        rx.cond(
+            CatalogState.edit_dirty,
+            rx.text(
+                "Tienes cambios sin guardar en este producto: se van a perder. Para "
+                "conservarlos, toca «Cancelar» y guárdalos primero.",
                 size="2",
+                weight="medium",
             ),
-            rx.cond(
-                CatalogState.edit_dirty,
-                rx.text(
-                    "Tienes cambios sin guardar en este producto: se van a perder. Para "
-                    "conservarlos, toca «Volver» y guárdalos primero.",
-                    size="2",
-                    weight="medium",
-                    margin_top="0.5rem",
-                ),
-            ),
-            delete_note(),
-            rx.box(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        rx.icon("arrow-left", size=T.ICON_SM),
-                        "Volver",
-                        variant="soft",
-                        color_scheme="gray",
-                        type="button",
-                        size="3",
-                        min_height=T.TAP,
-                        width="100%",
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        rx.icon("eye-off", size=T.ICON_SM),
-                        "Sí, dejar de ofrecer",
-                        type="button",
-                        size="3",
-                        min_height=T.TAP,
-                        width="100%",
-                        on_click=CatalogState.confirm_retire_product,
-                    ),
-                ),
-                display="grid",
-                grid_template_columns=rx.breakpoints(
-                    initial="minmax(0, 1fr)", sm="repeat(2, minmax(0, 1fr))"
-                ),
-                gap="0.75rem",
-                margin_top="1.25rem",
-                width="100%",
-            ),
-            max_width="28rem",
         ),
+        delete_note(),
+        confirm="Sí, dejar de ofrecer",
+        on_confirm=CatalogState.confirm_retire_product,
+        icon="eye-off",
         open=CatalogState.retire_product_name != "",
         on_open_change=CatalogState.set_retire_product_open,
     )
 
 
 def _remove_media_dialog() -> rx.Component:
-    """«¿Quitar esta foto?» (m-24842977): «Volver» first and on Esc, «Sí, quitar» as
-    the destructive verb. Stacked full-width on a phone (N12)."""
-    big = {"size": "3", "min_height": T.TAP, "width": "100%"}
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(CatalogState.remove_media_title_text),
-            rx.alert_dialog.description(CatalogState.remove_media_text, size="2"),
-            rx.box(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        rx.icon("arrow-left", size=T.ICON_SM),
-                        REMOVE_STAY,
-                        variant="soft",
-                        color_scheme="gray",
-                        type="button",
-                        **big,
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        rx.icon("trash-2", size=T.ICON_SM),
-                        REMOVE_CONFIRM,
-                        type="button",
-                        on_click=CatalogState.confirm_remove_media,
-                        **T.tone_scheme("error"),
-                        **big,
-                    ),
-                ),
-                display="grid",
-                grid_template_columns=rx.breakpoints(
-                    initial="minmax(0, 1fr)", sm="repeat(2, minmax(0, 1fr))"
-                ),
-                gap="0.75rem",
-                margin_top="1.25rem",
-                width="100%",
-            ),
-            max_width="28rem",
-        ),
+    """«¿Quitar esta foto?» (m-24842977): «Sí, quitar» as the destructive verb."""
+    return confirm_dialog(
+        CatalogState.remove_media_title_text,
+        CatalogState.remove_media_text,
+        confirm=REMOVE_CONFIRM,
+        on_confirm=CatalogState.confirm_remove_media,
+        cancel=REMOVE_STAY,
+        tone="error",
+        icon="trash-2",
         open=CatalogState.remove_media_open,
         on_open_change=CatalogState.set_remove_media_open,
     )
@@ -1792,14 +1705,15 @@ def _order_lists() -> rx.Component:
         width="100%",
     )
     return rx.vstack(
-        rx.segmented_control.root(
-            rx.segmented_control.item(TAB_CATEGORIES, value=TAB_CATEGORIES_VALUE),
-            rx.segmented_control.item(TAB_PRODUCTS, value=TAB_PRODUCTS_VALUE),
+        tab_strip(
+            (
+                (TAB_CATEGORIES_VALUE, TAB_CATEGORIES),
+                (TAB_PRODUCTS_VALUE, TAB_PRODUCTS),
+            ),
             value=_O.tab,
             on_change=_O.set_tab,
-            size="3",
-            aria_label="Qué quieres ordenar",
-            width=rx.breakpoints(initial="100%", sm="auto"),
+            label="Qué quieres ordenar",
+            short=True,
         ),
         rx.cond(_O.tab == TAB_PRODUCTS_VALUE, products, categories),
         spacing="3",
@@ -1808,29 +1722,11 @@ def _order_lists() -> rx.Component:
 
 
 def _order_back() -> rx.Component:
-    """«‹ Tu menú de WhatsApp» when the owner came from there (N7), else
-    «‹ Galería»."""
-    look = {
-        "variant": "ghost",
-        "size": "2",
-        "min_height": T.TAP,
-        **T.tone_scheme("neutral"),
-    }
+    """«‹ WhatsApp» when the owner came from there (N7), else «‹ Galería»."""
     return rx.cond(
         _O.returning,
-        button_link(
-            rx.icon("chevron-left", size=T.ICON_SM),
-            BACK_TO_WHATSAPP,
-            **look,
-            href=_O.return_to,
-        ),
-        rx.button(
-            rx.icon("chevron-left", size=T.ICON_SM),
-            BACK_TO_GALLERY,
-            on_click=_O.finish_order,
-            type="button",
-            **look,
-        ),
+        back_link("WhatsApp", aria_label=BACK_TO_WHATSAPP, href=_O.return_to),
+        back_link("Galería", aria_label=BACK_TO_GALLERY, on_click=_O.finish_order),
     )
 
 
@@ -2031,15 +1927,7 @@ def catalog_index() -> rx.Component:
             rx.cond(
                 # (not while ordering: that view names its own way back)
                 CatalogState.returning & ~CatalogState.form_open & ~CatalogOrderState.ordering,
-                button_link(
-                    rx.icon("arrow-left", size=T.ICON_SM),
-                    RETURN_LABEL,
-                    variant="soft",
-                    color_scheme=T.tone_scale("neutral"),
-                    size="3",
-                    min_height=T.TAP,
-                    href=CatalogState.return_to,
-                ),
+                back_link("Tu publicación", aria_label=RETURN_LABEL, href=CatalogState.return_to),
             ),
             _new_product_drawer(),
             _editor_drawer(),
@@ -2048,7 +1936,7 @@ def catalog_index() -> rx.Component:
             _leave_dialog(),
             _retire_product_dialog(),
             _remove_media_dialog(),
-            confirm_dialog(),
+            whatsapp_confirm_dialog(),
             # `?ordenar=1` (WhatsApp step 3's «Cambiar el orden») opens the ordering;
             # the drag script is the photos' own (it guards against running twice)
             rx.box(

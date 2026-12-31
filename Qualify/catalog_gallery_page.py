@@ -75,6 +75,7 @@ from .ui import (
     button_link,
     callout,
     card,
+    confirm_dialog,
     drawer,
     dropzone,
     fold,
@@ -669,44 +670,15 @@ def style_images_group() -> rx.Component:
 
 def _remove_dialog() -> rx.Component:
     """«¿Quitar este video de tu Galería? Las publicaciones que ya hiciste no
-    cambian.»: «Volver» first and on Esc, «Sí, quitar» as the destructive verb; stacked
-    full width on a phone."""
-    big = {"size": "3", "min_height": T.TAP, "width": "100%"}
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(G.remove_title_text),
-            rx.alert_dialog.description(REMOVE_DESCRIPTION, size="2"),
-            rx.box(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        rx.icon("arrow-left", size=T.ICON_SM),
-                        REMOVE_STAY,
-                        variant="soft",
-                        color_scheme=T.tone_scale("neutral"),
-                        type="button",
-                        **big,
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        rx.icon("trash-2", size=T.ICON_SM),
-                        REMOVE_CONFIRM,
-                        type="button",
-                        on_click=G.confirm_remove,
-                        **T.tone_scheme("error"),
-                        **big,
-                    ),
-                ),
-                display="grid",
-                grid_template_columns=rx.breakpoints(
-                    initial="minmax(0, 1fr)", sm="repeat(2, minmax(0, 1fr))"
-                ),
-                gap="0.75rem",
-                margin_top="1.25rem",
-                width="100%",
-            ),
-            max_width="28rem",
-        ),
+    cambian.»: «Sí, quitar» as the destructive verb."""
+    return confirm_dialog(
+        G.remove_title_text,
+        REMOVE_DESCRIPTION,
+        confirm=REMOVE_CONFIRM,
+        on_confirm=G.confirm_remove,
+        cancel=REMOVE_STAY,
+        tone="error",
+        icon="trash-2",
         open=G.remove_open,
         on_open_change=G.set_remove_open,
     )

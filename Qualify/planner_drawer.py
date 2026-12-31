@@ -48,6 +48,7 @@ from .planner_upload_vm import (
     ADD_TILE_LABEL,
     ADD_TILE_TITLE,
     BACK_TO_GRID,
+    BACK_TO_GRID_PLACE,
     CAPTION_LABEL,
     CAPTION_PLACEHOLDER,
     CHANGE_FILE,
@@ -125,12 +126,15 @@ from .promotion_vm import (
 from .r2_media import BACKEND_BASE
 from .story_mark_vm import STORY_MARK_LABEL
 from .ui import (
+    back_link,
     button_link,
     callout,
     choice_chip,
     drawer,
     dropzone,
+    empty_state,
     filter_row,
+    fold,
     loading_spinner,
     media_thumb,
     more_options,
@@ -649,14 +653,9 @@ def _own_upload_view() -> rx.Component:
     asks «¿Dónde quieres publicarlo?»."""
     has_file = PlannerState.own_upload_key != ""
     return rx.vstack(
-        rx.button(
-            rx.icon("chevron-left", size=16),
-            BACK_TO_GRID,
-            variant="ghost",
-            color_scheme="gray",
-            size="2",
-            # a 44 px tap target on the phone (the ghost button alone is ~32 px)
-            min_height="2.75rem",
+        back_link(
+            BACK_TO_GRID_PLACE,
+            aria_label=BACK_TO_GRID,
             disabled=PlannerState.own_upload_saving,
             on_click=PlannerState.close_own_upload,
         ),
@@ -708,20 +707,19 @@ def _own_upload_view() -> rx.Component:
 
 
 def _step_grid() -> rx.Component:
-    empty = rx.vstack(
-        rx.center(rx.icon("layout-grid", size=22), class_name="q-section-glyph q-glyph-lg"),
-        rx.text("No hay publicaciones para programar", size="3", weight="bold"),
-        rx.text(EMPTY_HINT, size="2", color=T.TEXT_MUTED, text_align="center"),
-        button_link(
-            rx.icon("sparkles", size=16),
-            "Crear una publicación",
-            variant="soft",
-            size="3",
-            href="/create",
+    empty = rx.box(
+        empty_state(
+            "layout-grid",
+            "No hay publicaciones para programar",
+            EMPTY_HINT,
+            button_link(
+                rx.icon("sparkles", size=16),
+                "Crear una publicación",
+                variant="soft",
+                size="3",
+                href="/create",
+            ),
         ),
-        align="center",
-        spacing="3",
-        padding="2.5rem 1rem",
         class_name="q-step-panel",
         width="100%",
     )
@@ -1285,75 +1283,71 @@ def _more_options(row) -> rx.Component:
     """Everything that is not the day and the hour (N6): format, where, accounts,
     campaign, tags and weekly repetition — closed by default, open on its own when what
     is missing is in here (`row.needs_more`)."""
-    return rx.accordion.root(
-        rx.accordion.item(
-            header=MORE_OPTIONS,
-            content=rx.vstack(
-                rx.cond(
-                    row.has_outputs,
-                    rx.box(
-                        _label("Formato"),
-                        rx.segmented_control.root(
-                            rx.foreach(
-                                row.outputs,
-                                lambda o: rx.segmented_control.item(o.label, value=o.port),
-                            ),
-                            value=row.output_port,
-                            on_change=lambda v: PlannerState.set_item_output(row.post_id, v),
-                            size="1",
-                        ),
-                        width="100%",
-                    ),
-                ),
-                _destination_selector(row),
-                # With no account at all, the warning and «Ir a Tus redes» sit above the
-                # fold (`_where_line`), so this box says nothing then.
-                rx.cond(
-                    PlannerState.connections.length() > 0,
-                    rx.box(
-                        _label("Canales"),
-                        rx.flex(
-                            rx.foreach(PlannerState.connections, lambda c: _account_chip(row, c)),
-                            wrap="wrap",
-                            gap="0.4rem",
-                        ),
-                        width="100%",
-                    ),
-                ),
-                rx.cond(~PlannerState.form_is_reschedule, _plan_campaign(row)),
+    return fold(
+        MORE_OPTIONS,
+        rx.vstack(
+            rx.cond(
+                row.has_outputs,
                 rx.box(
-                    _label("Etiquetas"),
-                    rx.flex(
-                        rx.foreach(PlannerState.tags, lambda t: _tag_chip(row, t)),
-                        rx.foreach(PlannerState.tag_suggestions, lambda s: _suggested_chip(row, s)),
-                        wrap="wrap",
-                        gap="0.35rem",
+                    _label("Formato"),
+                    rx.segmented_control.root(
+                        rx.foreach(
+                            row.outputs,
+                            lambda o: rx.segmented_control.item(o.label, value=o.port),
+                        ),
+                        value=row.output_port,
+                        on_change=lambda v: PlannerState.set_item_output(row.post_id, v),
+                        size="1",
                     ),
                     width="100%",
                 ),
-                _new_tag_box(),
-                rx.cond(~row.now, _repeat(row)),
-                rx.cond(
-                    PlannerState.form_count > 1,
-                    rx.button(
-                        rx.icon("copy", size=12),
-                        "Usar canales, etiquetas y campaña en todas",
-                        size="2",
-                        variant="ghost",
-                        on_click=PlannerState.apply_to_all(row.post_id),
+            ),
+            _destination_selector(row),
+            # With no account at all, the warning and «Ir a Tus redes» sit above the
+            # fold (`_where_line`), so this box says nothing then.
+            rx.cond(
+                PlannerState.connections.length() > 0,
+                rx.box(
+                    _label("Canales"),
+                    rx.flex(
+                        rx.foreach(PlannerState.connections, lambda c: _account_chip(row, c)),
+                        wrap="wrap",
+                        gap="0.4rem",
                     ),
+                    width="100%",
                 ),
-                spacing="4",
+            ),
+            rx.cond(~PlannerState.form_is_reschedule, _plan_campaign(row)),
+            rx.box(
+                _label("Etiquetas"),
+                rx.flex(
+                    rx.foreach(PlannerState.tags, lambda t: _tag_chip(row, t)),
+                    rx.foreach(PlannerState.tag_suggestions, lambda s: _suggested_chip(row, s)),
+                    wrap="wrap",
+                    gap="0.35rem",
+                ),
                 width="100%",
             ),
-            value="more",
+            _new_tag_box(),
+            rx.cond(~row.now, _repeat(row)),
+            rx.cond(
+                PlannerState.form_count > 1,
+                rx.button(
+                    rx.icon("copy", size=12),
+                    "Usar canales, etiquetas y campaña en todas",
+                    size="2",
+                    variant="ghost",
+                    on_click=PlannerState.apply_to_all(row.post_id),
+                ),
+            ),
+            spacing="4",
+            width="100%",
         ),
-        value=rx.cond(PlannerState.more_open.contains(row.post_id), "more", ""),
-        on_value_change=lambda v: PlannerState.set_item_more(row.post_id, v),
-        collapsible=True,
-        type="single",
-        variant="ghost",
-        width="100%",
+        value="more",
+        open=PlannerState.more_open.contains(row.post_id),
+        on_open_change=lambda opened: PlannerState.set_item_more(
+            row.post_id, rx.cond(opened, "more", "")
+        ),
         class_name="q-plan-more",
     )
 
@@ -1860,14 +1854,7 @@ def _step_confirm() -> rx.Component:
         rx.box(rx.foreach(PlannerState.plan_rows_by_time, _timeline_item), class_name="q-tl"),
         rx.cond(
             ~PlannerState.form_is_reschedule,
-            rx.accordion.root(
-                rx.accordion.item(header=MORE_OPTIONS_GOALS, content=_goals(), value="goals"),
-                collapsible=True,
-                type="single",
-                variant="ghost",
-                width="100%",
-                class_name="q-plan-more",
-            ),
+            fold(MORE_OPTIONS_GOALS, _goals(), value="goals", class_name="q-plan-more"),
         ),
         rx.cond(
             PlannerState.form_story_too_long_note != "",
@@ -1894,7 +1881,6 @@ def _assign_footer() -> rx.Component:
     common: dict[str, Any] = {
         "step": PlannerState.form_flow_step,
         "in_drawer": True,
-        "class_name": "q-step-foot--even",
     }
     return rx.cond(
         PlannerState.own_upload_view & (PlannerState.form_step == STEP_POST),
@@ -2380,9 +2366,12 @@ def _detail_body() -> rx.Component:
     )
 
 
-def _confirm_bar(text: str, action_label: str, on_confirm) -> rx.Component:
-    """The panel asks before cancelling or removing: the question on top, then «Volver»
-    and the red confirmation side by side — same size and shape as the actions."""
+def _confirm_bar(
+    text: str, action_label: str, on_confirm: Any, *, safe_label: str = "Cancelar"
+) -> rx.Component:
+    """The panel asks before cancelling or removing: the question on top, then the safe
+    answer and the red confirmation side by side — same size and shape as the actions.
+    Asking to cancel, the safe answer is never «Cancelar»."""
     return rx.vstack(
         rx.hstack(
             rx.icon("triangle-alert", size=16, color=T.tone_color("error", 11), flex_shrink="0"),
@@ -2393,8 +2382,7 @@ def _confirm_bar(text: str, action_label: str, on_confirm) -> rx.Component:
         ),
         rx.box(
             rx.button(
-                rx.icon("arrow-left", size=16),
-                "Volver",
+                safe_label,
                 variant="soft",
                 color_scheme="gray",
                 size="3",
@@ -2526,6 +2514,7 @@ def _detail_footer() -> rx.Component:
                 CANCEL_QUESTION,
                 "Sí, cancelar",
                 PlannerState.confirm_cancel,
+                safe_label="Dejarla programada",
             ),
         ),
         (
@@ -2562,13 +2551,9 @@ def event_panel() -> rx.Component:
         open=PlannerState.detail_open,
         on_open_change=PlannerState.set_detail_open,
         title=rx.el.span(
-            rx.button(
-                rx.icon("chevron-left", size=T.ICON_MD),
-                BACK_TO_WEEK,
-                variant="ghost",
-                size="3",
-                min_height="44px",
-                on_click=PlannerState.set_detail_open(False),
+            # the class sits on a wrapper: its `display: block` would stack arrow and word
+            rx.el.span(
+                back_link(BACK_TO_WEEK, on_click=PlannerState.set_detail_open(False)),
                 class_name="q-narrow-only",
             ),
             rx.el.span(
@@ -2579,7 +2564,8 @@ def event_panel() -> rx.Component:
                 )
             ),
             display="flex",
-            align_items="center",
+            flex_direction="column",
+            align_items="start",
             gap="0.5rem",
         ),
         icon="calendar-check",

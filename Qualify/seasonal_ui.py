@@ -62,7 +62,6 @@ from .seasonal_vm import (
     PREPARING,
     PRODUCT_SEASON_KEY,
     RESTORE_LABEL,
-    RETRY_LABEL,
     SECTION_HELP,
     SECTION_TITLE,
     SEND_HINT,
@@ -70,7 +69,6 @@ from .seasonal_vm import (
     SEND_LINK_LABEL,
     STICKER,
     TAP_TO_SEE,
-    TRY_AGAIN_LABEL,
     UPLOAD_LOGO_LABEL,
     VIDEO,
     AiPhotoVM,
@@ -84,37 +82,25 @@ from .ui import (
     card,
     choice_card,
     clear_filters_button,
+    confirm_dialog,
     drawer,
     empty_state,
     filter_select,
+    fold,
     media_thumb,
+    retry_callout,
     signal_pill,
     skeleton_card,
     tone_badge,
 )
 from .ui import tokens as T
 from .ui.route_history import route_history
-from .ui.steps import step_progress
+from .ui.steps import step_foot, step_progress
 
 S = SeasonalState
 _OTHER_ID = "seasonal-other-name"
 _OTHER_COUNT_ID = "seasonal-other-count"
 _KIND_ID = "approved-kind-filter"
-
-
-def fold_summary(label: str | rx.Var[str]) -> rx.Component:
-    """The summary row of a folded list (`rx.el.details(class_name="q-fold")`): a chevron
-    that turns when it opens (the flex row hides the browser's triangle) and the name with
-    its count, ≥ 44 px (m-24986801)."""
-    return rx.el.summary(
-        rx.icon("chevron-right", size=T.ICON_SM, class_name="q-fold-chevron", aria_hidden="true"),
-        rx.text(label, size="2", weight="medium", as_="span"),
-        cursor="pointer",
-        min_height=T.TAP,
-        display="flex",
-        align_items="center",
-        gap="0.35rem",
-    )
 
 
 def _button(
@@ -230,12 +216,7 @@ def brand_section() -> rx.Component:
                 skeleton_card(2),
                 rx.cond(
                     S.error != "",
-                    rx.vstack(
-                        callout(S.error, "error"),
-                        _button(RETRY_LABEL, S.load, icon="refresh-cw"),
-                        spacing="2",
-                        width="100%",
-                    ),
+                    retry_callout(S.error, S.load),
                     rx.cond(
                         S.is_empty,
                         empty_state(
@@ -252,11 +233,9 @@ def brand_section() -> rx.Component:
                             rx.foreach(S.shelf, _season_row),
                             rx.cond(
                                 S.archived.length() > 0,
-                                rx.el.details(
-                                    fold_summary(ARCHIVED_TITLE),
+                                fold(
+                                    ARCHIVED_TITLE,
                                     rx.vstack(rx.foreach(S.archived, _season_row), width="100%"),
-                                    width="100%",
-                                    class_name="q-fold",
                                 ),
                             ),
                             spacing="2",
@@ -440,62 +419,71 @@ def _step_review() -> rx.Component:
 
 
 def _flow_footer() -> rx.Component:
-    return rx.vstack(
-        rx.cond(S.flow_error != "", callout(S.flow_error, "warn")),
-        rx.cond(
-            S.flow_missing,
-            rx.flex(
-                _button(UPLOAD_LOGO_LABEL, S.upload_logo, icon="image-plus"),
-                rx.button(
-                    rx.link(
-                        rx.icon("images", size=T.ICON_SM),
-                        GO_DRAFTS_LABEL,
-                        href=DRAFTS_ROUTE,
-                        underline="none",
+    def foot(
+        label: str | rx.Var[str],
+        on_primary: Any,
+        **options: Any,
+    ) -> rx.Component:
+        return step_foot(
+            label,
+            step=2,  # «Atrás» is on every step: on the first one it closes the drawer
+            on_primary=on_primary,
+            on_back=S.flow_back,
+            back_label=BACK_LABEL,
+            back_disabled=S.creating,
+            above=rx.vstack(
+                rx.cond(S.flow_error != "", callout(S.flow_error, "warn")),
+                rx.cond(
+                    S.flow_missing,
+                    rx.flex(
+                        _button(UPLOAD_LOGO_LABEL, S.upload_logo, icon="image-plus"),
+                        rx.button(
+                            rx.link(
+                                rx.icon("images", size=T.ICON_SM),
+                                GO_DRAFTS_LABEL,
+                                href=DRAFTS_ROUTE,
+                                underline="none",
+                            ),
+                            as_child=True,
+                            variant="soft",
+                            size="2",
+                            min_height=T.TAP,
+                            **T.tone_scheme("neutral"),
+                        ),
+                        spacing="2",
+                        wrap="wrap",
                     ),
-                    as_child=True,
-                    variant="soft",
-                    size="2",
-                    min_height=T.TAP,
-                    **T.tone_scheme("neutral"),
                 ),
                 spacing="2",
-                wrap="wrap",
+                width="100%",
             ),
-        ),
-        rx.hstack(
-            _button(BACK_LABEL, S.flow_back, icon="chevron-left", disabled=S.creating),
-            rx.spacer(),
+            in_drawer=True,
+            **options,
+        )
+
+    # «Crear 3 videos · unos US$0,15»: no icon, one line at 375 px
+    create = rx.cond(S.creating, CREATING_LABEL, S.create_label)
+    missing = rx.cond(
+        S.flow_can_next,
+        "",
+        rx.cond(
+            S.flow_step == 1,
             rx.cond(
-                S.flow_step < FLOW_STEPS,
-                _button(NEXT_LABEL, S.flow_next, solid=True, disabled=~S.flow_can_next),
-                rx.cond(
-                    S.mode == MODE_AI,
-                    # «Crear 3 videos · unos US$0,15»: no icon, one line at 375 px
-                    _button(
-                        rx.cond(S.creating, CREATING_LABEL, S.create_label),
-                        S.create,
-                        solid=True,
-                        disabled=S.creating,
-                        aria_busy=rx.cond(S.creating, "true", "false"),
-                        white_space="nowrap",
-                    ),
-                    _button(
-                        rx.cond(S.creating, CREATING_LABEL, S.create_label),
-                        S.create,
-                        icon="plus",
-                        solid=True,
-                        disabled=S.creating,
-                        aria_busy=rx.cond(S.creating, "true", "false"),
-                    ),
-                ),
+                S.occasion_key == OTHER_KEY,
+                "Escribe el nombre de la ocasión.",
+                "Elige una ocasión.",
             ),
-            width="100%",
-            align="center",
-            spacing="2",
+            "Elige cómo lo creamos.",
         ),
-        spacing="2",
-        width="100%",
+    )
+    return rx.cond(
+        S.flow_step < FLOW_STEPS,
+        foot(NEXT_LABEL, S.flow_next, primary_disabled=~S.flow_can_next, reason=missing),
+        rx.cond(
+            S.mode == MODE_AI,
+            foot(create, S.create, primary_busy=S.creating),
+            foot(create, S.create, primary_busy=S.creating, primary_icon="plus"),
+        ),
     )
 
 
@@ -600,40 +588,21 @@ def _preview(item: SeasonalItemVM) -> rx.Component:
 def _delete_action(item: SeasonalItemVM, busy: rx.Var[bool]) -> rx.Component:
     """«Eliminar» (m-25016851) on every sticker and video, asked first in an alert dialog
     with the same verb on the title and the button (docs/design-system.md §6.2)."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.trigger(
-            rx.button(
-                rx.icon("trash-2", size=T.ICON_SM),
-                DELETE_LABEL,
-                variant="ghost",
-                size="2",
-                min_height=T.TAP,
-                disabled=busy,
-                aria_label=DELETE_LABEL + " " + item.alt,
-                **T.tone_scheme("neutral"),
-            ),
-        ),
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(item.delete_title),
-            rx.alert_dialog.description(item.delete_text, size="2"),
-            rx.flex(
-                rx.alert_dialog.cancel(_button(CANCEL_LABEL, rx.noop())),
-                rx.alert_dialog.action(
-                    rx.button(
-                        DELETE_LABEL,
-                        on_click=S.delete(item.id),
-                        variant="solid",
-                        size="2",
-                        min_height=T.TAP,
-                        **T.tone_scheme("error"),
-                    ),
-                ),
-                spacing="2",
-                justify="end",
-                margin_top="1rem",
-                wrap="wrap",
-            ),
-            max_width="26rem",
+    return confirm_dialog(
+        item.delete_title,
+        item.delete_text,
+        confirm=DELETE_LABEL,
+        on_confirm=S.delete(item.id),
+        tone="error",
+        trigger=rx.button(
+            rx.icon("trash-2", size=T.ICON_SM),
+            DELETE_LABEL,
+            variant="ghost",
+            size="2",
+            min_height=T.TAP,
+            disabled=busy,
+            aria_label=DELETE_LABEL + " " + item.alt,
+            **T.tone_scheme("neutral"),
         ),
     )
 
@@ -715,12 +684,7 @@ def _group(season: SeasonVM) -> rx.Component:
         ),
         rx.cond(
             season.all_failed,
-            rx.vstack(
-                callout(BATCH_FAILED, "error"),
-                _button(TRY_AGAIN_LABEL, S.load, icon="refresh-cw"),
-                spacing="2",
-                width="100%",
-            ),
+            retry_callout(BATCH_FAILED, S.load),
         ),
         # by the count it acts on, not after the cards that failed
         rx.cond(
@@ -745,21 +709,12 @@ def _group(season: SeasonVM) -> rx.Component:
 
 
 def _approve_ready_dialog() -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(APPROVE_READY_LABEL),
-            rx.alert_dialog.description(S.confirm_question),
-            rx.flex(
-                rx.alert_dialog.cancel(_button(CANCEL_LABEL, S.cancel_confirm)),
-                rx.alert_dialog.action(
-                    _button(APPROVE_LABEL, S.approve_ready, solid=True),
-                ),
-                spacing="2",
-                justify="end",
-                margin_top="1rem",
-                wrap="wrap",
-            ),
-        ),
+    return confirm_dialog(
+        APPROVE_READY_LABEL,
+        S.confirm_question,
+        confirm=APPROVE_LABEL,
+        on_confirm=S.approve_ready,
+        on_cancel=S.cancel_confirm,
         open=S.confirm_season != "",
     )
 
@@ -810,12 +765,7 @@ def drafts_section() -> rx.Component:
 
 
 def _load_error() -> rx.Component:
-    return rx.vstack(
-        callout(S.error, "error"),
-        _button(RETRY_LABEL, S.load, icon="refresh-cw"),
-        spacing="2",
-        width="100%",
-    )
+    return retry_callout(S.error, S.load)
 
 
 def _create_link(*, solid: bool = False) -> rx.Component:
@@ -914,11 +864,9 @@ def _send_hint() -> rx.Component:
 def _archived_fold() -> rx.Component:
     return rx.cond(
         S.archived.length() > 0,
-        rx.el.details(
-            fold_summary(S.archived_title),
+        fold(
+            S.archived_title,
             rx.vstack(rx.foreach(S.archived, _season_row), width="100%"),
-            width="100%",
-            class_name="q-fold",
         ),
     )
 

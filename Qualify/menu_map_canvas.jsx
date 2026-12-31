@@ -99,7 +99,7 @@ const NO_ENTRY = "No se puede: por aquí entran tus clientes. Elige un paso.";
 const START_HERE = "Empezar por este paso";
 const REMOVE = "Quitar este paso";
 const CONNECT_HELP =
-  "Toca el punto de una opción para agregar un paso ahí o cambiar a dónde lleva. Arrastra un paso para acomodar el mapa.";
+  "Toca el punto de una opción para agregar un paso ahí o cambiar a dónde lleva. Toca una entrada para cambiarla. Arrastra un paso para acomodar el mapa.";
 
 const KINDS = {
   text: [MessageSquareText, "answers"],
@@ -143,6 +143,9 @@ const exitsOf = (text) =>
 const hasMore = (text) => !!text?.more?.length;
 const onCard = (text, note) => !!text?.said.some((n) => n.text === note);
 const rowOf = (i) => Math.min(i, SHOWN);
+
+const kindOf = (id) => (id.startsWith("entry:") ? id.split(":")[1] : "");
+const entryOf = (picture, kind) => picture.entries.find((e) => kindOf(e.id) === kind)?.id;
 
 let landed = 0; // the last `place.landing` shown: drawing the map again does not go back there
 
@@ -364,10 +367,13 @@ const Step = memo(
     a.data.editing === b.data.editing,
 );
 
-function Entry({ data: { text, refuses } }) {
+// A way in. `empty`: there is none of its kind yet, and here the first one is added.
+function Entry({ data: { text, refuses, editing } }) {
+  const Icon = editing ? Pencil : text.empty ? Plus : LogIn;
+  const tone = `${refuses ? " is-refused" : ""}${editing ? " is-selected" : ""}`;
   return (
-    <div className={`qm-entry${refuses ? " is-refused" : ""}`}>
-      <LogIn />
+    <div className={`qm-entry${tone}${text.empty ? " is-empty" : ""}`}>
+      <Icon />
       <span>
         {text.title}
         {(refuses || text.broken) && <em>{refuses ? NOT_HERE : text.broken}</em>}
@@ -512,10 +518,14 @@ function Rail({ lanes }) {
 
 // «Editar», over the drawing and outside its zoom, in the free space above the card. Enter does
 // the same from the step, so it is not another tab stop. `point` lets the map say where the mouse
-// and the keyboard are without drawing itself again. On a phone it shows on the chosen step only.
-function EditButton({ steps, texts, selected, point, hidden, down, onEdit }) {
+// and the keyboard are without drawing itself again. On a phone it shows on the chosen step only: a
+// way in opens with one tap.
+function EditButton({ places, texts, selected, point, hidden, down, onEdit }) {
   // The chosen step with all its options is longer than its box.
-  const longer = (id) => (id === selected ? Math.max(0, exitsOf(texts[id]).length - SHOWN - 1) : 0);
+  const longer = (id) =>
+    id === selected && texts[id].options
+      ? Math.max(0, exitsOf(texts[id]).length - SHOWN - 1)
+      : 0;
   const { x, y, zoom } = useViewport();
   const [at, setAt] = useState({});
   const leaving = useRef();
@@ -529,26 +539,27 @@ function EditButton({ steps, texts, selected, point, hidden, down, onEdit }) {
     };
     return () => clearTimeout(leaving.current);
   }, [point]);
-  const near = down ? undefined : (steps.get(at.mouse) ?? steps.get(at.keyboard));
-  const step = near ?? steps.get(selected);
+  const near = down ? undefined : (places.get(at.mouse) ?? places.get(at.keyboard));
+  const step = near ?? places.get(selected);
   const tall = down ? FINGER : EDIT_H;
   if (hidden || !step || !texts[step.id] || zoom < READABLE) return null;
   const top = step.y * zoom + y;
   const bottom = (step.y + step.h + (longer(step.id) + !!texts[step.id].notice) * ROW_H) * zoom + y;
   if (bottom < 0) return null;
+  const word = texts[step.id].empty ? "Agregar" : "Editar";
   return (
     <button
       type="button"
       className="qm-edit"
       tabIndex={-1}
-      aria-label={`Editar ${texts[step.id].title}`}
+      aria-label={texts[step.id].empty ? texts[step.id].title : `Editar ${texts[step.id].title}`}
       style={{ left: (step.x + STEP_W) * zoom + x, top: top >= tall ? top - tall : bottom }}
       onMouseEnter={() => point.current("mouse", step.id)}
       onMouseLeave={() => point.current("mouse", "")}
       onClick={() => onEdit(step.id)}
     >
       <Pencil />
-      Editar
+      {word}
     </button>
   );
 }
@@ -683,7 +694,7 @@ function Strip({ said, left, prompt, onEscape, children }) {
   return (
     <div
       className={`qm-strip${text ? " is-saying" : ""}`}
-      onKeyDown={onEscape && ((event) => event.key === "Escape" && onEscape())}
+      onKeyDown={onEscape && ((event) => event.key === "Escape" && (event.preventDefault(), onEscape()))}
     >
       <div className="qm-strip-text">
         <p role="status">
@@ -746,6 +757,9 @@ function MenuMapView({
   patch,
   selected = "",
   editing = "",
+  entry = "",
+  entryKey = "",
+  testing = false,
   moves,
   place: { step: here = "", asks = "", turn = 0, landing = 0 } = {},
   edits = false,
@@ -822,7 +836,15 @@ function MenuMapView({
     () => new Map([...picture.entries, ...picture.steps].map((p) => [p.id, p])),
     [picture],
   );
-  const tab = [stop, current, picture.start].find((id) => places.has(id));
+  // The way in being edited: the one tapped or, reached another way, the last one that was. The
+  // id has the step it leads to: when that changes and nobody says which one it is, the first of
+  // its kind. Only the one tapped is marked, or the only one there is.
+  const lastWay = useRef("");
+  const isOf = (kind) => (id) => places.has(id) && kindOf(id) === kind;
+  const wayIn = entry && ([entryKey, lastWay.current].find(isOf(entry)) ?? entryOf(picture, entry));
+  const ofKind = picture.entries.filter((e) => entry && kindOf(e.id) === entry);
+  const marked = ofKind.length === 1 ? ofKind[0].id : places.has(entryKey) && entry ? entryKey : "";
+  const tab = [stop, wayIn, current, picture.start].find((id) => places.has(id));
   const source = begun && edits ? exitsOf(texts[begun.step])[begun.i] : null;
   const link = source && source.id === begun.id && places.has(begun.step) ? begun : null;
   // «answer» is a question until it is answered, or another step or exit is chosen.
@@ -879,6 +901,12 @@ function MenuMapView({
     setStop(selected);
     center(selected, Math.max(flow.getZoom(), READABLE));
   }, [selected]);
+  // Closing the panel gives the focus back to its way in, however it was opened. After the one
+  // above, which has no step to stop at.
+  useEffect(() => {
+    lastWay.current = wayIn || "";
+    if (wayIn) setStop(wayIn);
+  }, [wayIn]);
 
   // Each answer of the test conversation brings its step into view, when it is not there: no step is
   // chosen and the focus stays in the chat. The name of the step has to be seen, and the note of
@@ -914,6 +942,14 @@ function MenuMapView({
     setStop(id); // where the focus comes back to
     setRefused("");
     onEdit?.(id);
+  };
+  const openEntry = (id) => {
+    if (current) waiting.current.push("");
+    setDeclined(answer);
+    setCurrent("");
+    setStop(id);
+    setRefused("");
+    onEntry?.(id);
   };
 
   // `way`, only with the keyboard: who does not see the map hears where the step goes.
@@ -1001,7 +1037,7 @@ function MenuMapView({
       begin(node.id, Number(exit.dataset.exit), event.detail === 0 ? "keys" : "point");
       return;
     }
-    if (node.type === "entry") onEntry?.(node.id);
+    if (node.type === "entry") openEntry(node.id);
     else if (event.detail === 0) edit(node.id); // a screen reader, which was told «Editar»
     else {
       select(node.id);
@@ -1278,7 +1314,7 @@ function MenuMapView({
     }
     const ids = [...places.keys()];
     if (event.key === "Enter" || event.key === " ") {
-      if (!steps.has(id)) onEntry?.(id);
+      if (!steps.has(id)) openEntry(id);
       else if (event.key === "Enter") edit(id);
       else if (exitsOf(texts[id]).some((e) => e.id)) {
         if (!event.repeat) toExit(id, exitsOf(texts[id]).findIndex((e) => e.id));
@@ -1312,12 +1348,15 @@ function MenuMapView({
   const reveal = (place, duration, partly) => {
     if (!inFrame(place, partly)) center(place, flow.getZoom(), duration);
   };
-  // A phone that is turned: the chosen step stays in sight. Only the width says it: the browser's
-  // bars and the keyboard change the height.
+  // A phone that is turned, or the panel that opens or closes beside the map: what it edits, the
+  // step of its conversation or, without them, the chosen step stays in sight, as big as it was.
+  // Only the width says it: the browser's bars and the keyboard change the height.
   const turned = useRef(() => {});
   turned.current = () => {
-    const at = places.get(stop) ?? places.get(current);
-    if (down && at) reveal(at, 0);
+    const at = down
+      ? (places.get(stop) ?? places.get(current))
+      : (places.get(editing || wayIn || (testing && here)) ?? places.get(current));
+    if (at) reveal(at, down ? 0 : undefined);
   };
   useEffect(() => {
     let width = 0;
@@ -1328,6 +1367,13 @@ function MenuMapView({
     watch.observe(frame());
     return () => watch.disconnect();
   }, []);
+  // Opened with the panel already there, the width says nothing.
+  const opened = useRef("");
+  useEffect(() => {
+    const what = editing || entry;
+    if (opened.current && what && !down) turned.current();
+    opened.current = what || "closed";
+  }, [editing, entry]);
   const onFocus = (event) => {
     const node = event.target.closest(".react-flow__node");
     if (!node) return;
@@ -1389,10 +1435,15 @@ function MenuMapView({
           "entry",
           e,
           [port("source", "0", PORT_IN - 5)],
-          { text, refuses: link?.over === e.id },
+          { text, refuses: link?.over === e.id, editing: e.id === marked },
           {
             draggable: false,
-            ariaLabel: sentences(text.title, choosing && NOT_HERE, text.broken),
+            ariaLabel: sentences(
+              text.title,
+              choosing && NOT_HERE,
+              e.id === marked && "Editando ahora",
+              text.broken,
+            ),
             domAttributes: { "aria-description": sentences(...text.notes) },
           },
         );
@@ -1455,7 +1506,7 @@ function MenuMapView({
         );
       });
     return [...entries, ...cards];
-  }, [still, texts, current, editing, tab, all, few, down, edits, link, here, asks]);
+  }, [still, texts, current, editing, marked, tab, all, few, down, edits, link, here, asks]);
   // While a step moves, only what moves is made again.
   const shown = !lift
     ? nodes
@@ -1470,7 +1521,9 @@ function MenuMapView({
 
   const edges = useMemo(() => {
     // While connecting, only the exit and where it would lead stand out.
-    const own = (e) => !link && (e.source === current || e.target === current);
+    const own = (e) =>
+      !link &&
+      (e.source === current || e.target === current || (!!marked && e.source === marked));
     const some = !!link || still.edges.some(own);
     const entries = new Set(still.entries.map((e) => e.id));
     const near = (e) => [link?.step, answer?.step].includes(e.source) || e.source === current;
@@ -1501,7 +1554,7 @@ function MenuMapView({
         interactionWidth: 0,
         domAttributes: { "aria-hidden": true }, // each option says where it leads
       }));
-  }, [still, current, all, few, link, answer, texts, places]);
+  }, [still, current, marked, all, few, link, answer, texts, places]);
   const ways = lift && new Map(picture.edges.map((e) => [e.id, e.points]));
   const lines = !lift
     ? edges
@@ -1578,71 +1631,91 @@ function MenuMapView({
         ? `Suelta ${linkName} sobre el paso al que debe llevar.`
         : link.how === "keys"
           ? `¿A dónde lleva ${linkName}? Ve a un paso con las flechas y presiona Entrar.`
-          : `¿A dónde lleva ${linkName}? Toca el paso o búscalo en «Ir a un paso».`;
+          : `¿A dónde lleva ${linkName}? Toca el paso o búscalo en «Ir a…».`;
+
+  const choice = ({ id }) => (
+    <Select.Item key={id} value={id}>
+      {texts[id].title}
+      {(texts[id].notice?.text || texts[id].broken) &&
+        ` · ${texts[id].notice?.text || texts[id].broken}`}
+    </Select.Item>
+  );
+
+  // On a phone, over the map; on a computer in the one row of buttons, at its foot.
+  const tools = (
+    <>
+      <Select.Root
+        size={size}
+        value="" // always empty, so the same step can be chosen twice
+        onValueChange={(id) => {
+          jumped.current = true;
+          if (link) hover(id); // connecting: it is where the exit may lead
+          else if (steps.has(id)) select(id);
+          enter(id, true);
+        }}
+      >
+        <Select.Trigger className="qm-tap" placeholder="Ir a…" aria-label="Ir a…" />
+        <Select.Content
+          // A phone on its side is wider than `.q-tap-phone` reaches.
+          className={down ? "q-tap-phone qm-list-down" : "q-tap-phone"}
+          position="popper"
+          onCloseAutoFocus={(event) => {
+            if (jumped.current) event.preventDefault(); // the step takes the focus
+            jumped.current = false;
+          }}
+        >
+          {!link && (
+            <Select.Group>
+              <Select.Label>Entrada</Select.Label>
+              {picture.entries.filter((e) => texts[e.id]).map(choice)}
+            </Select.Group>
+          )}
+          <Select.Group>
+            <Select.Label>Pasos</Select.Label>
+            {picture.steps.filter((s) => texts[s.id]).map(choice)}
+          </Select.Group>
+        </Select.Content>
+      </Select.Root>
+      {!few && !down && (
+        <Button
+          className="qm-tap"
+          size={size}
+          color="gray"
+          variant={all ? "soft" : "outline"}
+          aria-label="Ver todas las líneas"
+          aria-pressed={all}
+          onClick={() => setAll(!all)}
+        >
+          {all && <Check />}
+          <span className="qm-wide">Ver todas las líneas</span>
+          <span className="qm-narrow">Líneas</span>
+        </Button>
+      )}
+      {arranged && (
+        <Button
+          className="qm-tap"
+          size={size}
+          color="gray"
+          variant={edits ? "ghost" : "outline"}
+          aria-label="Ordenar automáticamente"
+          onClick={tidy}
+        >
+          <LayoutGrid />
+          <span>
+            Ordenar<span className="qm-wide"> automáticamente</span>
+          </span>
+        </Button>
+      )}
+    </>
+  );
 
   return (
     <div className={`qm${down ? " is-down" : ""}${edits ? " is-edit" : ""}`} ref={box}>
       <style>{libraryCss + mapCss}</style>
-      <div className="qm-bar">
-        <Select.Root
-          size={size}
-          value="" // always empty, so the same step can be chosen twice
-          onValueChange={(id) => {
-            jumped.current = true;
-            if (link) hover(id); // connecting: it is where the exit may lead
-            else select(id);
-            enter(id, true);
-          }}
-        >
-          <Select.Trigger className="qm-tap" placeholder="Ir a un paso" aria-label="Ir a un paso" />
-          <Select.Content
-            // A phone on its side is wider than `.q-tap-phone` reaches.
-            className={down ? "q-tap-phone qm-list-down" : "q-tap-phone"}
-            position="popper"
-            onCloseAutoFocus={(event) => {
-              if (jumped.current) event.preventDefault(); // the step takes the focus
-              jumped.current = false;
-            }}
-          >
-            {picture.steps
-              .filter((s) => texts[s.id])
-              .map((s) => (
-                <Select.Item key={s.id} value={s.id}>
-                  {texts[s.id].title}
-                  {texts[s.id].notice && ` · ${texts[s.id].notice.text}`}
-                </Select.Item>
-              ))}
-          </Select.Content>
-        </Select.Root>
-        {!few && !down && (
-          <Button
-            className="qm-tap"
-            size={size}
-            color="gray"
-            variant={all ? "soft" : "outline"}
-            aria-pressed={all}
-            onClick={() => setAll(!all)}
-          >
-            {all && <Check />}
-            Ver todas las líneas
-          </Button>
-        )}
-        {arranged && (
-          <Button
-            className="qm-tap"
-            size={size}
-            color="gray"
-            variant={edits ? "ghost" : "outline"}
-            onClick={tidy}
-          >
-            <LayoutGrid />
-            Ordenar automáticamente
-          </Button>
-        )}
-        <p className="qm-spoken" role="status">
-          {said}
-        </p>
-      </div>
+      {down && <div className="qm-bar">{tools}</div>}
+      <p className="qm-spoken" role="status">
+        {said}
+      </p>
       {edits && (
         <Strip
           said={answer?.ask ? question?.text : answer?.text}
@@ -1818,18 +1891,19 @@ function MenuMapView({
             />
           </ReactFlow>
           <EditButton
-            steps={steps}
+            places={places}
             texts={texts}
             selected={current}
             point={point}
             hidden={!!lift || !!link}
             down={down}
-            onEdit={edit}
+            onEdit={(id) => (steps.has(id) ? edit(id) : openEntry(id))}
           />
           {down && <GroupsHint />}
         </div>
       </div>
       <div className="qm-bar">
+        {!down && tools}
         {controls.map(([name, Icon, onClick, short = name, narrow]) => (
           <Button
             key={name}

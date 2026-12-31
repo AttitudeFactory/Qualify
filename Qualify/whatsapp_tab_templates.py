@@ -10,6 +10,8 @@ number switch. The page never talks to the provider — only to the state.
 
 from __future__ import annotations
 
+from typing import Any
+
 import reflex as rx
 
 from .ui import (
@@ -31,7 +33,10 @@ from .ui import (
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
-from .ui.steps import step_progress
+from .ui.steps import (
+    step_foot,
+    step_progress,
+)
 from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
@@ -681,6 +686,19 @@ def _done() -> rx.Component:
 
 
 def _form_footer() -> rx.Component:
+    def foot(label: str, on_primary: Any, **props: Any) -> rx.Component:
+        return step_foot(
+            label,
+            step=S.step + 1,  # `step` counts from 0, «Atrás» from 1
+            on_primary=on_primary,
+            on_back=S.back,
+            back_disabled=S.submitting,
+            in_drawer=True,
+            **props,
+        )
+
+    # the banner says it when there is one
+    why = rx.cond(S.form_error != "", "", S.step_problem)
     return rx.cond(
         S.form_done,
         rx.hstack(
@@ -696,54 +714,23 @@ def _form_footer() -> rx.Component:
             width="100%",
         ),
         rx.vstack(
+            rx.cond(S.form_error != "", tone_banner(S.form_error, S.form_error_tone)),
             rx.cond(
-                S.form_error != "",
-                tone_banner(S.form_error, S.form_error_tone),
-                rx.cond(
-                    S.step_problem != "",
-                    rx.text(S.step_problem, size="1", color=T.TEXT_MUTED),
-                    rx.fragment(),
+                S.step == STEP_REVIEW,
+                foot(
+                    SUBMIT_LABEL,
+                    S.submit,
+                    primary_icon="send",
+                    primary_loading=S.submitting,
+                    primary_disabled=S.form_problem != "",
+                    reason=why,
                 ),
-            ),
-            rx.hstack(
-                rx.cond(
-                    S.step > STEP_KIND,
-                    rx.button(
-                        rx.icon("chevron-left", size=16),
-                        "Atrás",
-                        on_click=S.back,
-                        variant="soft",
-                        size="3",
-                        disabled=S.submitting,
-                        **_TAP,
-                        **T.tone_scheme("neutral"),
-                    ),
-                    rx.fragment(),
+                foot(
+                    "Siguiente",
+                    S.next_step,
+                    primary_disabled=S.step_problem != "",
+                    reason=why,
                 ),
-                rx.spacer(),
-                rx.cond(
-                    S.step == STEP_REVIEW,
-                    rx.button(
-                        rx.icon("send", size=16),
-                        SUBMIT_LABEL,
-                        on_click=S.submit,
-                        loading=S.submitting,
-                        disabled=S.form_problem != "",
-                        size="3",
-                        **_TAP,
-                    ),
-                    rx.button(
-                        "Siguiente",
-                        rx.icon("chevron-right", size=16),
-                        on_click=S.next_step,
-                        disabled=S.step_problem != "",
-                        size="3",
-                        **_TAP,
-                    ),
-                ),
-                align="center",
-                spacing="3",
-                width="100%",
             ),
             spacing="2",
             width="100%",

@@ -548,7 +548,7 @@ def test_blocks_are_moved_cut_joined_and_taken_out(screen: _Screen, business: _B
     page.get_by_role("button", name="Cancelar", exact=True).click()
     expect(screen.question).to_be_visible()
     screen.look("08-salir-con-cambios")
-    screen.question.get_by_role("button", name="Volver", exact=True).click()
+    screen.question.get_by_role("button", name="Seguir editando", exact=True).click()
     expect(screen.question).not_to_be_visible()
     assert screen.order() == ["block-1", "block-3"]
     page.get_by_role("button", name="Cancelar", exact=True).click()
@@ -712,7 +712,7 @@ def test_a_link_with_changes_asks_first(screen: _Screen, business: _Business) ->
     expect(screen.question).to_be_visible(timeout=20_000)
     expect(page).to_have_url(re.compile("editar=video"))
     screen.look("b-14-salir-por-el-menu")
-    screen.question.get_by_role("button", name="Volver", exact=True).click()
+    screen.question.get_by_role("button", name="Seguir editando", exact=True).click()
     expect(screen.question).not_to_be_visible()
     assert screen.order() == ["block-1", "block-3"]
     link.evaluate("el => el.click()")

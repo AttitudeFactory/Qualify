@@ -3,6 +3,8 @@ queue and the processor are replaced, so nothing touches a database."""
 
 from __future__ import annotations
 
+import asyncio
+import threading
 from datetime import timedelta
 
 import pytest
@@ -165,25 +167,139 @@ async def _noop() -> None:
     return None
 
 
+class _Held:
+    """Housekeeping that runs until it is let go, like a sweep waiting for Claude."""
+
+    def __init__(self) -> None:
+        self.runs = 0
+        self.go = threading.Event()
+
+    async def run_due(self) -> None:
+        self.runs += 1
+        await asyncio.to_thread(self.go.wait)
+
+
+async def test_messages_do_not_wait_for_a_sweep_and_sweeps_do_not_pile_up() -> None:
+    log: list[str] = []
+    held = _Held()
+
+    async def tick(_seconds: float) -> None:
+        await asyncio.sleep(0)
+        if len(log) == 10:
+            assert held.runs == 1  # ten batches went by while the same sweep was running
+            held.go.set()
+
+    await asyncio.wait_for(
+        worker.run_loop(
+            _Batches(log),
+            held,  # type: ignore[arg-type]
+            interval=5,
+            limit=10,
+            sleep=tick,
+            max_passes=10,
+        ),
+        timeout=10,
+    )
+    assert log == ["batch"] * 10
+
+
+async def test_a_message_waits_one_tick_at_most_while_a_sweep_runs() -> None:
+    """The whole wait is the tick: the loop asks to sleep `interval`, sweep or no sweep."""
+    held, slept = _Held(), []
+
+    async def tick(seconds: float) -> None:
+        slept.append(seconds)
+        await asyncio.sleep(0)
+        if len(slept) == 3:
+            held.go.set()
+
+    await worker.run_loop(
+        _Batches([]),
+        held,  # type: ignore[arg-type]
+        interval=5,
+        limit=10,
+        sleep=tick,
+        monotonic=lambda: 0.0,
+        max_passes=3,
+    )
+    assert slept == [5, 5, 5]
+
+
+async def test_a_sweep_that_runs_over_fifteen_minutes_is_logged_once(caplog) -> None:
+    held, now = _Held(), [0.0]
+
+    async def tick(_seconds: float) -> None:
+        now[0] += 5
+        if now[0] <= 900:
+            assert "still running" not in caplog.text
+        await asyncio.sleep(0)
+        if now[0] == 2_000:
+            held.go.set()
+
+    with caplog.at_level("WARNING"):
+        await worker.run_loop(
+            _Batches([]),
+            held,  # type: ignore[arg-type]
+            interval=5,
+            limit=10,
+            sleep=tick,
+            monotonic=lambda: now[0],
+            max_passes=400,
+        )
+    assert held.runs == 1
+    assert [r.getMessage() for r in caplog.records] == [
+        "webhooks.housekeeping still running after 15 min"
+    ]
+
+
+async def test_housekeeping_that_raises_does_not_stop_the_messages(caplog) -> None:
+    log: list[str] = []
+
+    class Broken:
+        async def run_due(self) -> None:
+            raise RuntimeError("boom")
+
+    await worker.run_loop(
+        _Batches(log),
+        Broken(),  # type: ignore[arg-type]
+        interval=5,
+        limit=10,
+        sleep=lambda _s: asyncio.sleep(0),
+        max_passes=5,
+    )
+    assert log == ["batch"] * 5
+    assert "webhooks.housekeeping failed" in caplog.text
+
+
+async def test_stopping_the_loop_stops_its_housekeeping() -> None:
+    cancelled = []
+
+    class Waiting:
+        async def run_due(self) -> None:
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.append(True)
+                raise
+
+    loop = asyncio.create_task(
+        worker.run_loop(_Batches([]), Waiting(), interval=5, limit=10)  # type: ignore[arg-type]
+    )
+    await asyncio.sleep(0.05)
+    loop.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await loop
+    await asyncio.sleep(0)
+    assert cancelled == [True]
+
+
 async def test_a_five_second_tick_does_not_run_the_sweeps_or_the_prefill_more_often() -> None:
     log: list[str] = []
     now = [0.0]
-    batches = _Batches(log)
     housekeeping = _housekeeping(log, now)
-
-    async def advance(seconds: float) -> None:
-        now[0] += 5  # one tick of the new default, whatever the computed sleep
-
-    await worker.run_loop(
-        batches,
-        housekeeping,
-        interval=5,
-        limit=10,
-        sleep=advance,
-        monotonic=lambda: now[0],
-        max_passes=121,  # t = 0 … 600 s
-    )
-    assert log.count("batch") == 121
+    for _ in range(121):  # t = 0 … 600 s
+        await housekeeping.run_due()
+        now[0] += 5
     assert log.count("purge") == 1  # every 24 h
     assert log.count("sentiment") == log.count("comments") == 2  # t = 0 and t = 600 (10 min)
     assert log.count("prefill") == 21  # t = 0, 30, …, 600: every 30 s, as before

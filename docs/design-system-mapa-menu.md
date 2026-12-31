@@ -80,7 +80,8 @@ el resto.
   descripción accesible. El foco vuelve a la opción, y el mapa se corre para
   que la opción enfocada siempre se vea. Las opciones no son otra parada del tabulador. Mientras se
   elige, el nombre accesible de cada paso dice «Llevar aquí», «Ya lleva aquí» o «No se puede».
-- **Para un paso lejos:** «Ir a un paso» lo busca sin soltar la opción. Al arrastrar, el mapa se corre
+- **Para un paso lejos:** «Ir a…» lo busca sin soltar la opción. Fuera de una conexión también
+  lista las entradas («Entrada» y «Pasos»); elegir una la trae a la vista y le da el foco. Al arrastrar, el mapa se corre
   solo con la mano a menos de 24 px del borde, y a 6 px por cuadro como máximo.
 - **La franja de arriba del mapa** mide siempre 54 px. Dice qué hacer, qué cambió y «Deshacer», y el
   lector de pantalla la anuncia. El mensaje dura hasta el siguiente cambio del menú, también si se
@@ -88,10 +89,12 @@ el resto.
   «Cancelar» y «Quitar conexión», que solo sale en «Después» de un texto.
 - **El mensaje se lee completo.** Con la franja angosta, «Empezar por este paso» queda solo con su
   ícono mientras hay un mensaje; conserva su nombre accesible. Al usarlo, el foco pasa al paso.
-- **El alto es para el dibujo:** a 1280 × 800 mide 300 px o más. Por eso aquí no va el párrafo de
+- **El alto es para el dibujo:** a 1280 × 800 mide 520 px o más. Por eso aquí no va el párrafo de
   ayuda, la franja dice en una línea cómo se usa, y Mayús con las flechas queda en la descripción
   accesible. Los botones del mapa son de tamaño 2 (32 px) y no pasan a otra fila: «Ordenar
-  automáticamente» va sin borde, y con menos de 680 px de ancho «Alejar» y «Acercar» son íconos.
+  automáticamente» va sin borde, y con menos de 680 px de ancho «Alejar» y «Acercar» son íconos,
+  «Ordenar automáticamente» dice «Ordenar» y «Ver todas las líneas» dice «Líneas». Conservan su nombre
+  accesible.
 - **El orden automático no se calcula de nuevo al conectar, agregar o quitar pasos**, ni si un paso
   queda sin llegada. Se calcula al cambiar las opciones o las entradas, al abrir otra vez el mapa, o
   con «Ordenar automáticamente», que por eso aparece después de esos cambios. Al ordenar, el paso
@@ -99,9 +102,29 @@ el resto.
 - **Un paso suelto que se conecta no cambia de lugar:** su carril pasa a llamarse «Por acomodar», y los
   que siguen sin llegada lo dicen en su tarjeta.
 - **El aviso de arriba del mapa nombra lo que falta para guardar:** «Para guardar, completa «Botones» y 1
-  paso más.» Si falta algo en las entradas: «Para guardar, completa lo marcado en rojo en «Entrada»,
-  debajo del mapa.» Si no hay ningún paso ni entrada marcados, el aviso dice el error del menú (por
+  paso más.» Si falta algo en las entradas: «Para guardar, completa lo marcado en rojo en
+  «Palabras clave», al inicio del mapa.» Su botón nombra lo primero que dice el aviso y lo abre:
+  «Completar «Saludo»» o «Completar palabras clave». Si no hay ningún paso ni entrada marcados, el aviso dice el error del menú (por
   ejemplo, dos pasos «Resumen del pedido»). La lista conserva su aviso.
+
+**Mapa grande y panel** (m-25434833; con `QUALIFY_MENU_MAP` en `view` o en `edit`).
+
+- **En el computador (80em o más) el mapa toma todo el ancho de la página y el alto de la ventana**, sin
+  nada debajo. El encabezado de la página se va al desplazarse, y al abrir el mapa la tarjeta queda
+  arriba. Medidas del dibujo sin nada abierto: 380 px de alto o más a 1366 × 640. Al salir del mapa, el
+  encabezado vuelve a quedar fijo.
+- **Todo se edita en un solo panel**, a la derecha, de 23rem, con «Editar» y «Vista previa». Viene
+  cerrado. Lo abren un paso, una entrada y el botón «Vista previa». El mapa se angosta, sin fondo oscuro
+  encima, conserva el zoom y deja a la vista lo elegido.
+- **Se cierra** con «Cerrar panel», con Escape (si no lo está usando un menú, una lista, un aviso o una
+  conexión) o con atrás. El foco vuelve a donde se abrió. Cambiar de vista o cerrarlo no borra lo
+  escrito ni la conversación de prueba. «Editar» sin nada elegido abre el paso inicial.
+- **Las entradas se editan como un paso:** «Cuando te escriben», «Palabras clave», «Preguntas iniciales»,
+  «Comandos» y «Si seguimos sin entender». Cada una abre solo lo suyo. La que no tiene nada sale con
+  borde punteado y «Agregar …». La que se tocó queda marcada, solo ella, y su renglón se trae a la
+  vista; si cambia a dónde lleva, sigue siendo la misma y el foco vuelve a ella. En la lista, la tarjeta «Entrada» sigue en su lugar.
+- **En el celular** el panel es la misma hoja del paso, a pantalla completa, con «‹ Mapa».
+- **Con movimiento reducido** el panel aparece de una vez.
 
 **Agregar y quitar pasos** (m-25434836; solo en el computador y con `QUALIFY_MENU_MAP=edit`).
 
@@ -116,7 +139,7 @@ el resto.
   paso, nunca en una opción ni al escribir. El último paso no se quita.
 - **Si el paso estuvo en alguna versión publicada**, primero se avisa que los botones de mensajes viejos
   dejan de funcionar. Si no se puede saber, también se avisa. El foco empieza en «No quitar».
-- **El mensaje dice qué quedó sin destino,** con los nombres de «Entrada»: cuántas opciones, el paso
+- **El mensaje dice qué quedó sin destino,** con los nombres de las entradas: cuántas opciones, el paso
   inicial, las palabras clave, las preguntas iniciales y los comandos. Con más de 3 nombres dice cuántos
   hay de cada uno. El foco pasa a un paso cercano y el mapa queda a la vista.
 - **Un «sí» vale una vez** y solo para la pregunta que está en la franja: si el menú cambió o se abrió
@@ -128,13 +151,15 @@ el resto.
 **Cambios con IA** (m-25434965; en el computador y en el celular, con `QUALIFY_MENU_MAP=edit` y
 `QUALIFY_MENU_MAP_AI=on`, que viene apagado). El servidor lee los dos otra vez en cada pedido.
 
-- **«¿Qué quieres cambiar?»** va arriba de la columna derecha, para no quitarle alto al mapa; en el
-  celular, debajo del mapa. Es el único cambio del menú que se puede hacer desde el mapa del celular.
+- **«¿Qué quieres cambiar?»** va arriba de «Editar», en el panel, y «Pedir un cambio» lo abre sin
+  ningún paso abierto; en el celular, debajo del mapa. Es el único cambio del menú que se puede hacer desde el mapa del celular.
   Nada se envía sin «Hacer el cambio», y un doble clic pide una sola vez.
 - **Mientras trabaja** se puede leer y mover el mapa, y hay «Cancelar». Si en ese tiempo cambió el
   borrador, el menú, la versión o el número, no se aplica nada y se dice. **Salir del mapa** (a la lista,
   «‹ Pasos», «Listo, ir a publicar» o atrás) descarta el pedido o la pregunta, y al volver se dice. Abrir
   un paso no es salir: en el celular su hoja va sobre el mapa y el pedido sigue.
+- **Con el panel cerrado o en «Vista previa»**, el pedido sigue: «Pedir un cambio» dice «Haciendo el
+  cambio…», la franja del mapa cuenta el resultado o el error, y una pregunta abre el panel.
 - **Lo que escribió el dueño no se pierde:** el campo se vacía solo cuando el cambio ya está en el
   borrador, y al deshacer vuelve.
 - **El resultado queda sin guardar**, como un solo «Deshacer» que devuelve el borrador exacto. El
@@ -157,7 +182,7 @@ el resto.
   ya se puede publicar. Si el cambio se hizo en el mapa, lo dice la
   franja junto con su mensaje. Con una respuesta en pantalla, la línea fija y los avisos de la vista
   previa no se anuncian; en la lista, donde la tarjeta no está, sí (`ask_heard`).
-- **La columna derecha tiene un solo desplazamiento** y su final se desvanece mientras haya más. Al abrir
+- **El panel tiene un solo desplazamiento** y su final se desvanece mientras haya más. Al abrir
   un paso, su título queda arriba y su texto a la vista. No le pongas alto propio al paso ni a la lista.
 - **En el celular**, «Cancelar» y las preguntas se corren hasta quedar a la vista, y «Deshacer» está junto
   a «Lista | Mapa» (solo con `QUALIFY_MENU_MAP_AI=on`).
@@ -202,15 +227,15 @@ qué paso va la vista previa. Solo lee: no elige el paso, no envía nada y no mu
   del chat. Con movimiento reducido llega de una vez. Deshacer un cambio no la mueve.
 - **El chat baja a la última respuesta** en cada turno, también sin el mapa. Se mueve solo su caja, nunca
   la página ni el foco.
-- **Junto al mapa**, la columna de la vista previa es tan alta como la ventana y se desplaza sola; el chat
-  se acorta para que su campo y el mapa se vean a la vez. Con la tarjeta de la IA encima, hay que bajar
-  dentro de la columna.
+- **Junto al mapa**, la vista previa es una de las dos vistas del panel. El chat toma el alto que queda,
+  para que su campo y el mapa se vean a la vez.
 - **Si el menú cambia** (a mano, con la IA, al deshacer), la señal se quita y queda «Cambiaste el menú.
   Reinicia para probar los cambios.» Si se deshace hasta el menú que se estaba probando, vuelve sin
   anunciarse. «Reiniciar» y cambiar de menú, versión, marca o negocio también la quitan.
 - **Una sola voz:** junto al mapa, cada respuesta se anuncia una vez («Vas por aquí: «Horario».») en la
   línea de la vista previa, que también dice la pausa. La tarjeta de la IA no la repite ni la calla.
-- **En el celular**, «Ver en el mapa» está debajo del chat, solo si hay un paso que señalar. Abre el mapa
+- **En el celular**, el botón «Vista previa» del mapa abre la conversación sobre él, con «‹ Mapa» para
+  volver. En la lista, «Ver en el mapa» está debajo del chat, solo si hay un paso que señalar. Abre el mapa
   en ese paso, con el foco en su tarjeta. «‹ Vista previa» vuelve a la conversación como estaba.
   Las opciones del chat, el campo y «Enviar» miden al menos 44 px, también sin el mapa.
 
@@ -262,7 +287,7 @@ construya cada historia decide si los corrige al pasarlos al producto.
 | Enlace «Saltar el mapa» | Al recibir el foco empuja el contenido 52 px | m-25434831 |
 | Contraste | En claro, con el mapa muy alejado, algunas líneas quedan un poco por debajo de 3:1 (2.84) | m-25434829 |
 | Grupos | En el computador, los de carriles bajos miden 28 px de alto. Con toque miden 44 | m-25434829 |
-| Franja de conectar | Resuelto: con 1280 × 800 el dibujo mide 322 px, con 12 y con 26 pasos (medía 206) | m-25434835 |
+| Franja de conectar | Resuelto: con 1280 × 800 el dibujo mide 542 px con la franja (medía 206) | m-25434833 |
 | Marca | «React Flow» tapa parte de una tarjeta al abrir | m-25434829 |
 
 **Comprobado** en Chromium, con ratón, teclado y toque simulado: conectar no mueve pasos (32

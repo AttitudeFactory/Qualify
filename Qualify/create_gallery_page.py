@@ -38,6 +38,7 @@ from .ui import (
     media_tile,
     page_body,
     page_header,
+    retry_callout,
     section,
     skeleton_rows,
     tone_badge,
@@ -234,22 +235,25 @@ def _body() -> rx.Component:
     return rx.vstack(
         rx.cond(
             S.error != "",
-            rx.vstack(
-                callout(S.error, "error"),
-                # every error says what to do next, with the button to do it
-                rx.cond(
-                    S.needs_brand,
-                    button_link(
-                        "Completar mi marca",
-                        size="3",
-                        min_height=T.TAP,
-                        href="/brand",
+            # every error says what to do next, with the button to do it
+            rx.cond(
+                S.load_failed & ~S.needs_brand,
+                retry_callout(S.error, S.load),
+                rx.vstack(
+                    callout(S.error, "error"),
+                    rx.cond(
+                        S.needs_brand,
+                        button_link(
+                            "Completar mi marca",
+                            size="3",
+                            min_height=T.TAP,
+                            href="/brand",
+                        ),
                     ),
-                    rx.cond(S.load_failed, _way_out("Intentar de nuevo", on_click=S.load)),
+                    spacing="3",
+                    align_items="start",
+                    width="100%",
                 ),
-                spacing="3",
-                align_items="start",
-                width="100%",
             ),
         ),
         rx.cond(

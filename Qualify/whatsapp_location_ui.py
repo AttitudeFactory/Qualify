@@ -6,7 +6,13 @@ from __future__ import annotations
 
 import reflex as rx
 
-from .ui import callout, retry_callout, skeleton_rows, tone_badge
+from .ui import (
+    back_link,
+    callout,
+    retry_callout,
+    skeleton_rows,
+    tone_badge,
+)
 from .ui import tokens as T
 from .whatsapp_location_state import WhatsAppLocationState
 from .whatsapp_location_vm import (
@@ -34,25 +40,12 @@ _LINK_HELP_ID = "wa-map-link-help"
 
 
 def back_to_chat_link() -> rx.Component:
-    """«‹ Volver al chat» when the owner came from «Cómo llegar» (one link, styled as a
-    button: screen readers hear it once)."""
+    """«‹ Chat» (heard as «Volver al chat») when the owner came from «Cómo llegar»."""
     return rx.fragment(
         rx.box(display="none", on_mount=L.read_return),
         rx.cond(
             L.return_to != "",
-            rx.button(
-                rx.link(
-                    rx.icon("chevron-left", size=T.ICON_SM),
-                    BACK_TO_CHAT,
-                    href=L.return_to,
-                    underline="none",
-                ),
-                as_child=True,
-                variant="ghost",
-                size="2",
-                min_height=T.TAP,
-                **T.tone_scheme("neutral"),
-            ),
+            back_link("Chat", href=L.return_to, aria_label=BACK_TO_CHAT),
         ),
     )
 

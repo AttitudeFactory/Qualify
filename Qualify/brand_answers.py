@@ -44,6 +44,7 @@ from .creative_wizard_pages import (
 )
 from .ui import callout, card, page_body, page_header
 from .ui import tokens as T
+from .ui.steps import step_foot
 
 logger = logging.getLogger(__name__)
 
@@ -357,10 +358,6 @@ def _button(label: str, on_click: Any, **props: Any) -> rx.Component:
     )
 
 
-#: The main action takes the whole width on a phone (the thumb's reach), its own from sm.
-_PRIMARY_WIDTH = rx.breakpoints(initial="100%", sm="auto")
-
-
 # -- the checklist (mockup frame 2) --------------------------------------------------------
 
 
@@ -556,76 +553,45 @@ def _question(key: str, question: str) -> rx.Component:
     return rx.vstack(*body, spacing="4", width="100%", class_name="q-settle")
 
 
-def _finish_button() -> rx.Component:
-    from .auth_state import AuthState
-
-    return rx.button(
-        rx.cond(AuthState.session_tenant_id != "", _FINISH_LABEL, _FINISH_DRAFT_LABEL),
-        rx.icon("check", size=T.ICON_SM),
-        type="button",
-        size="3",
-        radius=_CONTROL_RADIUS,
-        min_height="44px",
-        on_click=BrandAnswersState.finish,
-        loading=CreativeState.kit_saving,
-        disabled=~_can_continue(),
-        width=_PRIMARY_WIDTH,
-    )
-
-
 def _controls() -> rx.Component:
     """Atrás · Lo hago después · Continuar (on the last one, «Terminar mi marca»). With
     a draft card on screen its «Sí, así es» is the way forward, so no Continuar."""
-    forward = rx.cond(
+    from .auth_state import AuthState
+
+    def foot(label: str | rx.Var | None, on_primary: Any, **options: Any) -> rx.Component:
+        return step_foot(
+            label,
+            step=2,  # «Atrás» is on every question, the first one included
+            on_primary=on_primary,
+            on_back=BrandAnswersState.prev_step,
+            back_label=vm.BACK_LABEL,
+            secondary=(vm.LATER_LABEL, BrandAnswersState.save_for_later),
+            in_drawer=True,  # inside the card, not the page's fixed foot
+            **options,
+        )
+
+    # T27: a button that is off without a reason reads as «se trabó»
+    hint = rx.cond(~_can_continue(), vm.EMPTY_ANSWER_HINT, "")
+    return rx.cond(
         _draft_shown(),
-        rx.fragment(),
+        foot(None, BrandAnswersState.next_step),
         rx.cond(
             BrandAnswersState.step == vm.QUESTION_KEYS[-1],
-            _finish_button(),
-            rx.button(
+            foot(
+                rx.cond(AuthState.session_tenant_id != "", _FINISH_LABEL, _FINISH_DRAFT_LABEL),
+                BrandAnswersState.finish,
+                primary_disabled=~_can_continue(),
+                reason=hint,
+                primary_loading=CreativeState.kit_saving,
+                primary_icon="check",
+            ),
+            foot(
                 vm.CONTINUE_LABEL,
-                rx.icon("chevron-right", size=T.ICON_SM),
-                type="button",
-                size="3",
-                radius=_CONTROL_RADIUS,
-                min_height="44px",
-                on_click=BrandAnswersState.next_step,
-                disabled=~_can_continue(),
-                width=_PRIMARY_WIDTH,
+                BrandAnswersState.next_step,
+                primary_disabled=~_can_continue(),
+                reason=hint,
             ),
         ),
-    )
-    back = rx.button(
-        rx.icon("chevron-left", size=T.ICON_SM),
-        vm.BACK_LABEL,
-        type="button",
-        variant="ghost",
-        size="3",
-        radius=_CONTROL_RADIUS,
-        min_height="44px",
-        on_click=BrandAnswersState.prev_step,
-    )
-    later = _button(
-        vm.LATER_LABEL, BrandAnswersState.save_for_later, variant="ghost", color_scheme="gray"
-    )
-    return rx.vstack(
-        # T27: a button that is off without a reason reads as «se trabó»
-        rx.cond(
-            ~_draft_shown() & ~_can_continue(),
-            rx.text(vm.EMPTY_ANSWER_HINT, size="2", color=T.TEXT_MUTED, width="100%"),
-        ),
-        rx.flex(
-            rx.hstack(
-                back, rx.spacer(), later, align="center", spacing="2", width="100%", flex="1"
-            ),
-            forward,
-            direction=rx.breakpoints(initial="column-reverse", sm="row"),
-            align=rx.breakpoints(initial="stretch", sm="center"),
-            gap="0.5rem",
-            width="100%",
-        ),
-        spacing="2",
-        width="100%",
     )
 
 

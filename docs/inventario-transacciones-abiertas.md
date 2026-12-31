@@ -60,6 +60,10 @@ hasta 24 h después de su hora.
 | 12 | Lee los hashtags de la semana: `hashtags/weekly.py:997` (negocio) y `:866` (hashtag). `reels-worker` y CLI | ScrapeCreators, hasta 5 lecturas de 20 s | Recibe `BUSY` | **Dejarlo.** A propósito: no pagar dos veces |
 | 13 | Avisa por correo que se borrarán piezas: `creative/retention_mail.py:511` y `:544`. `calendar-worker` | Supabase Auth, una consulta por persona, y Resend, un envío por lote; 15 s cada una, sin tope total | **Espera**, si es el mismo negocio | **Dejarlo.** A propósito en parte. Separar el envío del registro arriesga un correo repetido |
 
+Posterior a esta revisión (m-24854496): el análisis de menciones, `mentions/composition.py`
+(`_locked_mention_pass`), retiene un candado por negocio como el caso 3 y por el mismo motivo. Cada
+llamada de sentimiento a Claude, de comentarios o menciones, espera 45 s como máximo y no reintenta.
+
 ### Filas bloqueadas
 
 | # | Qué hace y dónde | A quién espera y cuánto | Si otro intenta lo mismo | Propuesta |

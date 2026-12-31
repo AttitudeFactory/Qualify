@@ -13,8 +13,10 @@ import reflex as rx
 from .ui import (
     callout,
     card,
+    choice_chip,
     drawer,
     empty_state,
+    filter_row,
     form_field,
     mono,
     refresh_button,
@@ -333,12 +335,12 @@ def contacts_tab() -> rx.Component:
             size="2",
             color=T.TEXT_MUTED,
         ),
-        rx.segmented_control.root(
-            *[rx.segmented_control.item(label, value=key) for key, label in FILTERS],
-            value=S.view_filter,
-            on_change=S.set_filter,
-            size="2",
-            class_name="q-list-tabs",
+        filter_row(
+            *[
+                choice_chip(label, selected=S.view_filter == key, on_click=S.set_filter(key))
+                for key, label in FILTERS
+            ],
+            label="Qué clientes ver",
         ),
         _list(),
         _add_drawer(),
