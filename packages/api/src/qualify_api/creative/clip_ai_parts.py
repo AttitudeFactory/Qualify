@@ -1312,7 +1312,10 @@ def _retimed(
 ) -> Resolved:
     """`brief` with `segments` and its texts and effects moved from the planned timeline
     to the real one through `points` (`(planned, real)` at each block's end). The first
-    block never keeps a join (nothing before it to join with). Pure."""
+    block never keeps a join (nothing before it to join with), and a text or effect is
+    cut where the joined blocks end (`recipe.joined_end_s`). Pure."""
+    from qualify_api.creative.video_pipeline.recipe import joined_end_s  # noqa: PLC0415
+
     # m-25142725: the tracks fed the parts; the assembled Clip has none left, nor a
     # Pinterest origin of a photo only they held
     brief = without_tracks(brief)
@@ -1320,7 +1323,7 @@ def _retimed(
     segments = list(segments)
     if segments and segments[0].transition_in is not None:
         segments[0] = segments[0].model_copy(update={"transition_in": None})
-    total = points[-1][1]
+    total = joined_end_s(segments, points[-1][1])
     move = _mapper(points)
     moved = dropped = 0
     texts = []

@@ -1465,11 +1465,13 @@ def fit_plan(
     """The Clip's recipe with its blocks made (`made`: slot → its kept video; `keep`: the
     plan entries still in it): each block a stretch of its whole video at ×1, in its
     place; every text and effect timed on the estimated timeline moved to the real one
-    (a time inside a block keeps its place in it), cut at the new end, and dropped when it
-    would start at or after it. Over `LOCAL_TOTAL_MAX_S` (the WHOLE real length, the
-    owner's stretches after the blocks included — m-25129382): the slot of the block that
-    grew most over its estimate, whichever stretch is the one that crosses (a tie: the
-    later one on the timeline); nothing else. Pure."""
+    (a time inside a block keeps its place in it), cut at the new end — where the joined
+    blocks end (`recipe.joined_end_s`) —, and dropped when it would start at or after it.
+    The first block never keeps a join (nothing before it to join with). Over
+    `LOCAL_TOTAL_MAX_S` (the WHOLE real length, the owner's stretches after the blocks
+    included — m-25129382): the slot of the block that grew most over its estimate,
+    whichever stretch is the one that crosses (a tie: the later one on the timeline);
+    nothing else. Pure."""
     media = brief.media
     order = _ordered(media.segments, keep)
     points: list[tuple[float, float]] = [(0.0, 0.0)]
@@ -1492,6 +1494,11 @@ def fit_plan(
     total = points[-1][1]
     if total > LOCAL_TOTAL_MAX_S + 1e-6 and grown is not None:
         return PlanFit(brief=None, too_long=grown[1])
+    from qualify_api.creative.video_pipeline.recipe import joined_end_s  # noqa: PLC0415
+
+    if segments and segments[0].transition_in is not None:
+        segments[0] = segments[0].model_copy(update={"transition_in": None})
+    total = joined_end_s(segments, total)  # the 60 s above measure the blocks end to end
     move = _mapper(points)
     moved = dropped = 0
     texts = []

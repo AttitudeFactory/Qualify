@@ -22,6 +22,7 @@ from qualify_api.creative import clip_ai_parts, clip_avatar
 from qualify_api.creative.video_pipeline import validate_brief_recipe
 from qualify_api.creative.video_pipeline.recipe import (
     CLIP_BLOCK_TRANSITIONS_SWITCH,
+    clip_seconds,
     recipe_of,
     validate_recipe,
 )
@@ -198,6 +199,17 @@ def test_crear_takes_a_text_and_an_effect_on_the_end_and_no_effect_on_the_avatar
         assert refused.value.code == clip_avatar.AVATAR_EFFECT_CODE
 
 
+def _resolved(brief: ContentBrief, seconds: float = 5.0) -> ContentBrief:
+    """`resolve` with the AI part's video `seconds` long."""
+    video = clip_ai_parts.AiPartVideo(
+        asset_id=uuid4(),
+        object_key=f"t/{TENANT_ID}/generated/{uuid4()}/video.mp4",
+        seconds=seconds,
+        params={"duration_seconds": seconds, "part": {"seconds": 5, "generation_seconds": 5}},
+    )
+    return clip_ai_parts.resolve(brief, {0: video}).brief
+
+
 def _assembled(asked: ContentBrief, came_out: float | None) -> ContentBrief:
     """The Clip's assembly (`fit_plan`, then `resolve`); `came_out` None: the owner
     removed the avatar."""
@@ -211,13 +223,7 @@ def _assembled(asked: ContentBrief, came_out: float | None) -> ContentBrief:
     keep = asked.media.clip_avatar_plan if came_out is not None else ()
     fit = clip_avatar.fit_plan(asked, made, keep=keep)
     assert fit.brief is not None
-    video = clip_ai_parts.AiPartVideo(
-        asset_id=uuid4(),
-        object_key=f"t/{TENANT_ID}/generated/{uuid4()}/video.mp4",
-        seconds=5.0,
-        params={"duration_seconds": 5.0, "part": {"seconds": 5, "generation_seconds": 5}},
-    )
-    return clip_ai_parts.resolve(fit.brief, {0: video}).brief
+    return _resolved(fit.brief)
 
 
 @pytest.mark.parametrize(("came_out", "start", "end"), [(3.0, 13.5, 16.5), (7.0, 17.5, 20.5)])
@@ -248,3 +254,72 @@ def test_a_removed_first_avatar_leaves_no_join_on_the_first_block() -> None:
 
     assert [s.transition_in for s in brief.media.segments] == [None, None]
     assert _codes(brief) == []
+
+
+def _ends(brief: ContentBrief) -> tuple[float, float, float]:
+    """Where the text, the effect and the Clip itself end."""
+    (text,), (effect,) = brief.media.text_layers, brief.media.effects
+    (part,) = recipe_of(brief)
+    return text.end_s, effect.end_s, clip_seconds(part)
+
+
+@pytest.mark.parametrize("at", [0, 1, 2])
+@pytest.mark.parametrize("came_out", [3.0, 7.0, None])
+def test_a_text_and_an_effect_to_the_end_fit_the_joined_clip(
+    at: int, came_out: float | None
+) -> None:
+    asked = _asked(
+        at,
+        (_own(10.0), _faded(_block(0, 5))),
+        text_layers=(_text(8, 19.5),),
+        effects=(_layer(8, 19.5),),
+    )
+    assert _codes(asked) == []
+
+    brief = _assembled(asked, came_out)
+
+    assert _codes(brief) == []
+    text_end, effect_end, clip_end = _ends(brief)
+    assert text_end == effect_end <= clip_end
+    if came_out is None or came_out < 5:
+        assert text_end == clip_end
+
+
+def test_what_starts_past_the_joined_end_is_dropped() -> None:
+    asked = _asked(
+        2,
+        (_own(10.0), _faded(_block(0, 5))),
+        text_layers=(_text(14.6, 19.5),),
+        effects=(_layer(14.6, 19.5),),
+    )
+
+    brief = _assembled(asked, None)
+
+    assert brief.media.text_layers == () and brief.media.effects == ()
+    assert _codes(brief) == []
+
+
+def test_a_short_part_without_avatars_leaves_nothing_past_the_end() -> None:
+    plain = _clip(
+        (_own(10.0), _faded(_block(0, 5))),
+        (_entry(5),),
+        text_layers=(_text(8, 14.5),),
+        effects=(_layer(8, 14.5),),
+    )
+    assert _codes(plain) == []
+
+    brief = _resolved(plain, 4.0)
+
+    assert _codes(brief) == []
+    assert _ends(brief) == (13.5, 13.5, 13.5)
+
+
+def test_a_clip_of_avatars_only_drops_the_join_of_a_removed_first_avatar() -> None:
+    asked = _clip((_faded(_own(10.0)),), (), clip_avatar_plan=_avatar(0))
+    assert _codes(asked) == []
+
+    fit = clip_avatar.fit_plan(asked, {}, keep=())
+
+    assert fit.brief is not None
+    assert fit.brief.media.segments[0].transition_in is None
+    assert _codes(fit.brief) == []

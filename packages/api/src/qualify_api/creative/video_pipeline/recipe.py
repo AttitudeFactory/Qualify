@@ -39,6 +39,7 @@ parent's `VideoRecipe` holds it) and is re-exported here under the same name.
 from __future__ import annotations
 
 import logging
+import math
 import os
 from collections.abc import Sequence
 from uuid import UUID
@@ -793,6 +794,18 @@ def block_transitions_seconds(part: PartRecipe, library: EffectsLibrary | None =
     return sum(block_overlaps(part, library)) / SPEED_FPS
 
 
+def joined_end_s(segments: Sequence[SourceSegment], laid_s: float) -> float:
+    """m-25460092: where a Clip's blocks really end: `laid_s` (the blocks end to end) less
+    what their transitions overlap (`block_transitions_seconds`, as `clip_seconds` counts
+    it), down to the millisecond so that a time cut there never falls past it. With only
+    cuts, `laid_s` as given. Pure."""
+    part = PartRecipe.model_construct(segments=tuple(segments))
+    overlap = block_transitions_seconds(part)
+    if not overlap:
+        return laid_s
+    return math.floor((laid_s - overlap) * 1000 + 1e-6) / 1000
+
+
 def block_transition_room_problems(
     part: PartRecipe, library: EffectsLibrary | None = None
 ) -> tuple[RecipeProblem, ...]:
@@ -1011,6 +1024,7 @@ __all__ = [
     "block_transition_room_problems",
     "block_transition_room_s",
     "block_transitions_seconds",
+    "joined_end_s",
     "transitions_longer_than_block_text",
     "recipe_of",
     "clip_seconds",
