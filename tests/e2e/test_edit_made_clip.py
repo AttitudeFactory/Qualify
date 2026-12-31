@@ -39,6 +39,7 @@ pytestmark = pytest.mark.skipif(
 _SAVE = "Guardar cambios"
 _NOTHING = "Aún no cambiaste nada."
 _TOUCH = "Toca un bloque para cambiarlo."
+_MOVE = "Mantén pulsado un bloque y arrástralo para moverlo."
 _TOUCH_JOIN = "Toca el punto entre dos bloques para elegir cómo pasa tu video de uno al otro."
 _OTHER_FILES = "Para usar otras fotos, videos o música, crea un video nuevo."
 
@@ -284,7 +285,8 @@ _LOOK = """() => {
     const more = el.scrollWidth - el.clientWidth;
     if (more > 0) wrong.push(`the panel is ${more} px wider than its box`);
   }
-  const places = '.q-edit__bar button, .q-edit__main button, .q-edit__main [role=radio], ' +
+  const places = '.q-edit__bar button, .q-tl__live button, ' +
+    '.q-edit__main button, .q-edit__main [role=radio], ' +
     '.q-decision-foot button, [role=alertdialog] button, [role=dialog] button, ' +
     '.q-edit-preview button';
   for (const el of document.querySelectorAll(places)) {
@@ -305,7 +307,9 @@ _DONE_SEEN = """() => {
   const done = document.querySelector('.q-tl-panel__done button');
   if (!done) return false;
   const r = done.getBoundingClientRect();
-  const foot = document.querySelector('.q-decision-foot').getBoundingClientRect().top;
+  // on a phone the foot hides while a field has the keyboard
+  const foot =
+    document.querySelector('.q-decision-foot').getBoundingClientRect().top || innerHeight;
   const above = document.elementFromPoint(r.x + r.width / 2, r.top + 2);
   return r.bottom <= foot && done.contains(above);
 }"""
@@ -314,6 +318,15 @@ _DONE_SEEN = """() => {
 _READ = """() => [...document.querySelectorAll('.q-tl__status, .q-tl-stack__track > .rt-Text')]
   .filter(el => el.innerText.trim() && el.getBoundingClientRect().height > 2)
   .map(el => el.innerText.trim())"""
+
+#: The video and its blocks are on screen at once, between the page's head and its foot.
+_TOGETHER = """() => {
+  const box = selector => document.querySelector(selector).getBoundingClientRect();
+  const video = box('.q-edit-preview__frame'), blocks = box('.q-tl__lane--media');
+  const foot = box('.q-decision-foot').top;
+  return video.top >= box('.q-page-header').bottom - 1 && video.bottom <= foot
+    && blocks.top >= video.bottom - 1 && blocks.bottom <= foot;
+}"""
 
 _COVERED = """el => {
   const r = el.getBoundingClientRect();
@@ -346,13 +359,17 @@ class _Screen:
             Path(self._shots).mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(Path(self._shots) / f"{self.width}-{name}.png"))
         self.wrong += [f"{name}: {said}" for said in page.evaluate(_LOOK)]
-        if self.question.count():
-            return  # the question covers the screen on purpose
+        if self.question.count() or self.page.get_by_role("dialog").count():
+            return  # the question or the drawer covers the screen on purpose
+        at = page.evaluate("document.querySelector('main.q-panel')?.scrollTop ?? 0")
         for shown in (page.locator("#q-step-reason-page:not(:empty)"), self.remove):
             if shown.count() and shown.first.is_visible():
-                shown.first.scroll_into_view_if_needed()
+                # to the middle: the page's head is fixed, and what is under it counts as seen
+                shown.first.evaluate("el => el.scrollIntoView({block: 'center'})")
                 if shown.first.evaluate(_COVERED):
                     self.wrong.append(f"{name}: covered: {shown.first.inner_text()}")
+        # looking moves nothing: the page stays where the person left it
+        page.evaluate("at => document.querySelector('main.q-panel')?.scrollTo(0, at)", at)
 
     def clean(self, *on_purpose: str) -> None:
         """Nothing wrong in any step, nor in the browser's console, where what this journey
@@ -449,7 +466,10 @@ def test_blocks_are_moved_cut_joined_and_taken_out(screen: _Screen, business: _B
     page.wait_for_function(
         "() => document.querySelector('[data-tl-id=\"block-2\"] img')?.naturalWidth > 0"
     )
-    assert screen.read() == [_TOUCH, _TOUCH_JOIN, _OTHER_FILES]
+    assert screen.read() == [_TOUCH, _MOVE, _TOUCH_JOIN]
+    screen.says(_OTHER_FILES)
+    if screen.width < 600:
+        page.wait_for_function(_TOGETHER)
     screen.look("01-abrir")
 
     # the preview plays the whole video, in order
@@ -518,6 +538,143 @@ def test_blocks_are_moved_cut_joined_and_taken_out(screen: _Screen, business: _B
     screen.question.get_by_role("button", name="Salir sin guardar", exact=True).click()
     expect(page).not_to_have_url(re.compile("editar="))
     expect(screen.title).to_have_count(0)
+    screen.clean()
+
+
+def _text_in_the_preview(page: Any, words: str) -> Any:
+    return page.locator(".q-edit-preview").get_by_text(words, exact=True)
+
+
+def test_texts_are_written_dressed_moved_and_taken_out(
+    screen: _Screen, business: _Business
+) -> None:
+    page = screen.page
+    screen.opened(business.clip())
+    text = screen.block("text-1")
+    text.click()
+    field = page.locator("#clip-text-field")
+    expect(field).to_have_value("Ven hoy")
+    screen.done_seen()
+    screen.look("b-01-texto-elegido")
+    field.fill("Ven hoy mismo")
+    expect(text).to_have_attribute("aria-label", re.compile("Ven hoy mismo"))
+    page.get_by_role("button", name=re.compile("^Dónde va el texto")).click()
+    screen.look("b-02-lugares")
+    place = page.get_by_role("radio", name="Arriba", exact=True)
+    place.scroll_into_view_if_needed()
+    place.click()
+    expect(screen.status).to_have_text("Cambiaste el lugar del texto.")
+    screen.look("b-03-texto-cambiado")
+
+    # moved and made shorter on the track
+    start, end = (float(text.get_attribute(f"data-tl-{name}")) for name in ("start", "len"))
+    screen.press(text, "ArrowLeft", 2)
+    assert float(text.get_attribute("data-tl-start")) == start - 1
+    screen.press(page.locator('[data-tl-handle="end"][data-tl-id="text-1"]'), "ArrowLeft")
+    assert float(text.get_attribute("data-tl-len")) == end - 0.5
+    if screen.width < 600:
+        # both fit while trimming, one scroll away from the panel
+        page.locator(".q-tl__lane--media").evaluate("el => el.scrollIntoView({block: 'end'})")
+        page.wait_for_function(_TOGETHER)
+    screen.look("b-03-texto-movido")
+    page.get_by_role("button", name="Listo", exact=True).click()
+    expect(text).to_be_focused()
+    text.press("Escape")
+
+    # a new one, over the first: it says so and nothing can be saved until they part
+    page.get_by_role("button", name="Agregar", exact=True).click()
+    screen.look("b-04-agregar")
+    page.get_by_role("menuitem", name="Texto", exact=True).click()
+    expect(field).to_be_focused(timeout=10_000)
+    expect(field).to_have_value("")
+    screen.look("b-05-texto-nuevo")
+    field.fill("Dos por uno")
+    new = page.locator(".q-tl__lane--text [data-tl-block]").filter(has_text="Dos por uno")
+    expect(new).to_be_visible()
+    screen.done_seen()
+    page.get_by_role("button", name="Listo", exact=True).click()
+    expect(new).to_be_focused()
+    expect(screen.save).to_have_attribute("aria-disabled", "false")
+    screen.look("b-06-dos-textos")
+
+    # «Listo» right after the last letter: nothing of what was written is lost
+    new.click()
+    field.fill("Tres por dos")
+    page.get_by_role("button", name="Listo", exact=True).click()
+    new = page.locator(".q-tl__lane--text [data-tl-block]").filter(has_text="Tres por dos")
+    expect(new).to_be_focused()
+
+    # taken out, and back with «Deshacer»
+    new.click()
+    screen.remove.click()
+    expect(screen.status).to_have_text("Quitaste un texto de tu video.")
+    expect(new).to_have_count(0)
+    expect(page.get_by_role("button", name="Agregar", exact=True)).to_be_focused()
+    page.get_by_role("button", name="Deshacer", exact=True).click()
+    expect(new).to_be_focused()
+    # React's advice on Reflex's own accordion, in the text panel shared with «Crear»
+    screen.clean("true collapsible collapsible")
+
+
+def test_effects_are_put_moved_and_taken_out(screen: _Screen, business: _Business) -> None:
+    page = screen.page
+    screen.opened(business.clip())
+    smoke = screen.block("effect-1")
+    smoke.click()
+    screen.done_seen()
+    screen.look("b-07-efecto-elegido")
+    screen.press(smoke, "ArrowRight", 2)
+    assert float(smoke.get_attribute("data-tl-start")) == 2
+    screen.look("b-08-efecto-movido")
+    page.get_by_role("button", name="Listo", exact=True).click()
+
+    page.get_by_role("button", name="Agregar", exact=True).click()
+    page.get_by_role("menuitem", name="Efecto", exact=True).click()
+    panel = page.get_by_role("dialog")
+    expect(panel.get_by_role("checkbox")).to_have_count(3)
+    panel.get_by_role("checkbox").first.click()
+    screen.look("b-09-elegir-efecto")
+    panel.get_by_role("button", name=re.compile("Vapor")).click()
+    expect(panel).to_have_count(0)
+    expect(screen.status).to_have_text("Pusiste Vapor.")
+    new = page.locator(".q-tl__lane--effect [data-tl-block]").filter(has_text="Vapor")
+    expect(new).to_have_attribute("aria-pressed", "true")
+    screen.done_seen()
+    expect(screen.save).to_have_attribute("aria-disabled", "false")
+    screen.look("b-10-efecto-puesto")
+    screen.remove.click()
+    expect(screen.status).to_have_text(re.compile("^Quitaste"))
+    expect(new).to_have_count(0)
+    screen.clean()
+
+
+def test_the_last_remove_is_undone_whole(screen: _Screen, business: _Business) -> None:
+    """The last block leaves with its text, and all comes back; then there is nothing to
+    save."""
+    page = screen.page
+    screen.opened(business.clip())
+    undo = page.get_by_role("button", name="Deshacer", exact=True)
+    expect(undo).to_have_count(0)
+    screen.take_out("block-3", 2)
+    expect(screen.block("text-1")).to_have_count(0)
+    expect(undo).to_be_visible()
+    screen.look("b-11-deshacer")
+    assert not undo.evaluate(_COVERED)
+    assert undo.evaluate("el => el.getBoundingClientRect().bottom <= innerHeight")
+    undo.focus()
+    undo.press("Enter")
+    expect(screen.blocks).to_have_count(3)
+    expect(screen.block("block-3")).to_be_focused()
+    expect(screen.block("text-1")).to_be_visible()
+    expect(undo).to_have_count(0)
+    expect(screen.save).to_have_attribute("aria-disabled", "true")
+    screen.says(_NOTHING)
+    screen.look("b-12-deshecho")
+
+    # another change closes the door
+    screen.take_out("block-2", 2)
+    screen.press(screen.block("block-1"), "ArrowRight")
+    expect(undo).to_have_count(0)
     screen.clean()
 
 
@@ -604,7 +761,24 @@ def test_a_refused_save_keeps_the_changes(screen: _Screen, business: _Business) 
     expect(screen.refusal).to_be_focused()
     assert screen.order() == ["block-1", "block-3"]
     screen.look("15-tope-del-dia")
+    # another change does not open a save that would be refused again
+    screen.press(screen.block("block-1"), "ArrowRight")
+    expect(screen.save).to_have_attribute("aria-disabled", "true")
+    screen.says(re.compile(f"^Ya usaste los {cap} cambios de hoy"))
     screen.clean("borrada.jpg")
+
+
+def test_a_day_with_no_changes_left_says_so_on_opening(
+    screen: _Screen, business: _Business
+) -> None:
+    clip = business.clip()
+    business.spend_the_day(clip)
+    screen.opened(clip)
+    screen.says("Hoy ya no quedan cambios. Mañana podrás editar este video.")
+    screen.take_out("block-2", 2)
+    expect(screen.save).to_have_attribute("aria-disabled", "true")
+    screen.look("b-13-sin-cambios-hoy")
+    screen.clean()
 
 
 def test_an_approved_clip_says_it_is_closed(screen: _Screen, business: _Business) -> None:
