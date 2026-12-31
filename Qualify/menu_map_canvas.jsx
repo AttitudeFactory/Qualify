@@ -873,10 +873,10 @@ function MenuMapView({
     (where, zoom, duration = calm() ? 0 : 200) => {
       const place = typeof where === "string" ? places.get(where) : where;
       if (!place) return Promise.resolve();
+      const { clientWidth, clientHeight } = frame();
       if (down) {
         // The column from its left edge, or in the middle when all of it fits; the step with
         // room for «Editar» above, from its top when it is taller than the frame.
-        const { clientWidth, clientHeight } = frame();
         return (flight.current = flow.setViewport(
           {
             x: Math.max(0, (clientWidth - picture.width * zoom) / 2),
@@ -888,8 +888,15 @@ function MenuMapView({
       }
       // `linear`: the usual flight goes far away and back, and what cannot be read there, hidden,
       // loses the focus.
-      const how = { zoom, duration, interpolate: "linear" };
-      return (flight.current = flow.setCenter(place.x + STEP_W / 2, place.y + place.h / 2, how));
+      // Not `setCenter`: when the panel opens it still has the width from before.
+      return (flight.current = flow.setViewport(
+        {
+          x: clientWidth / 2 - (place.x + STEP_W / 2) * zoom,
+          y: clientHeight / 2 - (place.y + place.h / 2) * zoom,
+          zoom,
+        },
+        { duration, interpolate: "linear" },
+      ));
     },
     [flow, places, down, picture.width],
   );

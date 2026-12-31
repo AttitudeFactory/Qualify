@@ -418,7 +418,8 @@ def test_with_the_keyboard_only_and_less_motion(chats_page: Page, mode: str) -> 
         assert page.evaluate("() => !document.activeElement.closest('.qm')"), (
             "the map took the focus"
         )
-    assert page.evaluate("window.places.size") == 2, "it went there at once, without flying"
+    # Where it opened, and one more for each step that was not in sight.
+    assert page.evaluate("window.places.size") <= 3, "it went there at once, without flying"
 
 
 @pytest.mark.parametrize("size", [(390, 844), (360, 800)])

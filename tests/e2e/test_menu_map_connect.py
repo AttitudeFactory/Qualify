@@ -114,6 +114,16 @@ def _open(page: Page, *, width: int = 1760, height: int = 1000) -> Locator:
     return canvas
 
 
+def _down(page: Page) -> None:
+    """The map opens on its ways in: the background brings the steps under them up."""
+    x, y = _empty(page)
+    page.mouse.move(x, y + 260)
+    page.mouse.down()
+    page.mouse.move(x, y, steps=5)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+
+
 def _go(page: Page, name: str) -> None:
     # The whole map in sight: under the page's fixed header the click would scroll the page away.
     page.locator(".qm").first.evaluate("e => e.scrollIntoView({block: 'center'})")
@@ -142,6 +152,7 @@ def test_connecting_with_the_mouse(chats_page: Page) -> None:
     _shot(page, "conectar-quieto")
     page.set_viewport_size({"width": 1760, "height": 1000})
     page.wait_for_timeout(500)
+    _down(page)
 
     # Dropping on nothing, and Escape: nothing travels and nothing changes.
     sent, _got = socket.of(page, lambda: _pull(page, first, _empty(page)))
@@ -267,7 +278,7 @@ def test_connecting_with_the_keyboard_and_a_long_list(chats_page: Page) -> None:
     expect(more.locator(".qm-exit")).to_have_count(3)
 
     # Chosen, it shows them all, over what is under it: no step and no height changes.
-    height = more.bounding_box()["height"]
+    height = more.evaluate("e => e.offsetHeight")  # without the zoom, which `_go` changes
     _go(page, "Más preguntas")
     expect(more.locator(".qm-exit")).to_have_count(5)
     expect(more.locator(".qm-all")).to_contain_text("Hablar con alguien")
@@ -278,7 +289,7 @@ def test_connecting_with_the_keyboard_and_a_long_list(chats_page: Page) -> None:
     expect(more.locator(".qm-exit")).to_have_count(5)
     assert page.evaluate(_AT) == at, "choosing a step moved the map"
     more.focus()
-    assert more.bounding_box()["height"] == pytest.approx(height, abs=1)
+    assert more.evaluate("e => e.offsetHeight") == height
     assert _places(page) == places
     if _SHOTS:
         page.screenshot(path=f"{_SHOTS}/lista-completa-1440.png")
@@ -489,6 +500,7 @@ def test_a_quick_hand_and_the_edge_of_the_map(chats_page: Page) -> None:
     canvas = _open(page)
     said = page.locator(".qm-strip").get_by_role("status")
     point = _step(page, "inicio").locator(".qm-exit").first
+    _down(page)
 
     # Pressed, moved and released before the page draws anything.
     point.evaluate(
