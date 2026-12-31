@@ -1,5 +1,7 @@
 # Plan de implementación — Fase 1: Ingesta y enriquecimiento social (TikTok / Instagram Reels)
 
+> **Histórico en cuanto a modelos locales.** Los modelos locales de este plan se retiraron el 2026-12-25 (m-24854498). El sentimiento lo da Claude Haiku (ADR 55 en `docs/arquitectura.md` §6).
+
 **Proyecto:** Qualify (CRM de marketing moderno)
 **Módulo:** Ingesta y enriquecimiento social — greenfield.
 **Contexto:** Se reutilizan patrones de F1 (plano analítico + Docker) y lecciones de brand-monitoring (scraping social).
