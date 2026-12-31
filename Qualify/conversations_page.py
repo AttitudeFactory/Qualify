@@ -1636,19 +1636,25 @@ def _live_composer() -> rx.Component:
             field_id=_REPLY_FIELD_ID,
         ),
         send=send_button(S.press_send(S.draft_chat), loading=S.sending, disabled=~S.can_send),
-        error=rx.cond(
-            S.compose_hint != "",
-            rx.text(
-                S.compose_hint,
-                size="1",
-                color=T.tone_color("warn", 11),
-                role="status",
-                class_name="q-reply-error",
+        # both sit right above the field: under it, a long text pushes them off screen
+        error=rx.fragment(
+            rx.cond(
+                S.compose_hint != "",
+                rx.text(
+                    S.compose_hint,
+                    size="1",
+                    color=T.tone_color("warn", 11),
+                    role="status",
+                    class_name="q-reply-error",
+                ),
+            ),
+            rx.cond(
+                S.parts_hint != "",
+                rx.text(S.parts_hint, size="1", color=T.tone_color("warn", 11), role="status"),
             ),
         ),
         note=rx.cond(
-            S.parts_hint != "",
-            rx.text(S.parts_hint, size="1", color=T.tone_color("warn", 11), role="status"),
+            S.parts_hint == "",
             rx.text(S.reply_as, size="1", color=T.TEXT_MUTED),
         ),
     )

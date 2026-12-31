@@ -407,8 +407,9 @@ class InstagramPickState(rx.State):
 
     @rx.var
     def pick_caption_count(self) -> str:
-        """Instagram's own count: one message holds 1000 UTF-8 bytes (C2), so an accented
-        letter or an emoji takes more than one."""
+        """Instagram's own count of the complete message (with the product's name and price
+        when Qualify adds them): 1000 UTF-8 bytes (C2), so an accented letter or an emoji
+        takes more than one."""
         return f"{utf8_len(self.pick_preview_text)}/{MAX_REPLY_BYTES}"
 
     @rx.var

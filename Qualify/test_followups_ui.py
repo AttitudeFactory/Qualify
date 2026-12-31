@@ -741,3 +741,15 @@ def test_a_message_that_does_not_fit_stays_on_the_step_where_it_is_edited() -> N
     state.edits = {fid: "\u00e1" * 500}
     FollowupsState.go_step.fn(state, fid, STEP_REVIEW)  # type: ignore[attr-defined]
     assert state.steps[fid] == STEP_REVIEW
+
+
+def test_history_cannot_restore_the_review_of_a_message_that_does_not_fit(monkeypatch) -> None:  # noqa: ANN001
+    first = build_card_vm(_card(), now=NOW, zone=ZONE)
+    state = _state_with(first)
+    fid = first.followup_id
+    state.steps = {fid: STEP_REPLY}
+    state.edits = {fid: "\u00e1" * 501}
+    params = {"flujo": "consulta", "paso": str(STEP_REVIEW), "consulta": fid}
+    monkeypatch.setattr(FollowupsState, "_flow_params", lambda _self: params)
+    FollowupsState.restore_flow.fn(state)  # type: ignore[attr-defined]
+    assert state.steps[fid] == STEP_REPLY and state.flow_card_id == fid

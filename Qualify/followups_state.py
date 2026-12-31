@@ -358,7 +358,9 @@ class FollowupsState(rx.State):
         if _uuid(wanted) is None or self._known(wanted) is None:
             self.flow_card_id = ""
             return
-        if requested == STEP_REVIEW and not self.edits.get(wanted, "").strip():
+        if requested == STEP_REVIEW and (
+            not self.edits.get(wanted, "").strip() or wanted in self.too_long_ids
+        ):
             requested = STEP_REPLY
         self.flow_direction = step_direction(
             self.steps.get(wanted, STEP_ASKED), requested, self.flow_direction
