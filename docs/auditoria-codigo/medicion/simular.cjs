@@ -3,12 +3,14 @@
 // Many browsers on one machine measure the machine, not the app. So:
 //   MEDIR_GRABAR=<dir>  also saves what each person's browser sends to the server
 //   MEDIR_CARGA=<dir>   only the first person has a browser; the others repeat a recording
+//   MEDIR_PAUSA=<ms>    extra pause between a person's actions (0: the server under stress)
 const { chromium } = require("playwright");
 const fs = require("fs");
 const [users, count, seconds, out, flow = "mixto"] = process.argv.slice(2);
 const BASE = process.env.MEDIR_BASE || "http://localhost:3000";
 const everyone = JSON.parse(fs.readFileSync(users, "utf8")).slice(0, Number(count));
 const { MEDIR_CARGA: LOAD, MEDIR_GRABAR: RECORD } = process.env;
+const PAUSE = Number(process.env.MEDIR_PAUSA || 0);
 const people = LOAD ? everyone.slice(0, 1) : everyone;
 let received = 0;
 const rows = [];
@@ -36,14 +38,15 @@ async function replay(file, until) {
     let last = frames[0]?.t ?? 0;
     for (const frame of frames) {
       if (until.at && Date.now() > until.at) return;
-      await sleep(Math.min(frame.t - last, 1500));
+      const gap = Math.min(frame.t - last, 1500);
+      await sleep(gap > 400 ? gap + PAUSE : gap);
       last = frame.t;
       if (frame.data !== "3") socket.send(swap(frame.data));
     }
   };
   await play(tape.frames.filter((f) => f.t < tape.signed));
   await until.ready();
-  while (Date.now() < until.at) { await play(tape.frames.filter((f) => f.t >= tape.signed)); await sleep(500); }
+  while (Date.now() < until.at) { await play(tape.frames.filter((f) => f.t >= tape.signed)); await sleep(500 + PAUSE); }
   socket.close();
 }
 
@@ -57,7 +60,7 @@ async function person(browser, who, { email, password }, index, until) {
     tape.url = ws.url();
     ws.on("framesent", ({ payload }) => tape.frames.push({ t: Date.now(), data: String(payload) }));
   });
-  await page.addLocatorHandler(page.getByRole("button", { name: "Ahora no" }), (b) => b.click({ timeout: 2000 }).catch(() => {}));
+  await page.addLocatorHandler(page.getByRole("dialog").getByRole("button", { name: "Ahora no" }), (b) => b.click({ timeout: 2000 }).catch(() => {}));
   await page.goto(BASE + "/login");
   await page.locator("#login-email").fill(email);
   await page.locator("#login-password").fill(password);
@@ -137,7 +140,7 @@ async function person(browser, who, { email, password }, index, until) {
   for (let i = index; Date.now() < until.at; i++) {
     try { await todo[i % todo.length](); }
     catch (e) { rows.push({ t: Date.now() / 1000, who, name: "roto", ms: 0, ok: false, error: String(e).slice(0, 200) }); }
-    await sleep(500);
+    await sleep(500 + PAUSE);
   }
   if (RECORD) fs.writeFileSync(`${RECORD}/${flow}-${who}.json`, JSON.stringify(tape));
   if (process.env.MEDIR_FOTO && index === 0) await page.screenshot({ path: process.env.MEDIR_FOTO });
