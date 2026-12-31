@@ -7,51 +7,85 @@ from __future__ import annotations
 
 import reflex as rx
 
-from . import clip_editor_vm, clip_joins_vm, clip_photos_vm, clip_texts_vm
+from . import clip_editor_view, clip_editor_vm, clip_joins_vm, clip_photos_vm, clip_texts_vm
 from . import clip_made_editor_state as state
 from .catalog_cut_page import _question
-from .catalog_cut_vm import LEAVE_DISCARD
+from .catalog_cut_vm import LEAVE_DISCARD, UNDO
 from .clip_editor_view import MUTE_LABEL, ROOM_SCRIPT, _ai_trim, _brand_font
-from .clip_made_edit_state import CANCEL_LABEL, SAVE_LABEL
+from .clip_made_edit_state import CANCEL_LABEL, SAVE_LABEL, TEXT_EDIT_OPEN
 from .clip_made_editor_state import ClipMadeEditorState
+from .clip_parts_wait_view import _SR_ONLY
 from .clip_parts_wait_vm import ASSEMBLING
 from .close_guard import CLIP_GUARD, close_guard
 from .creative_state import CreativeState
 from .r2_media import BACKEND_BASE
+from .ui import timeline_vm
 from .ui import tokens as T
 from .ui.clip_player import SOUND_LABEL
 from .ui.edit_preview import edit_sequence_preview, edit_sequence_script
 from .ui.layout import page_body, page_header
-from .ui.primitives import asset_script, back_link, callout, card, progress_panel, skeleton_rows
+from .ui.primitives import (
+    asset_script,
+    back_link,
+    callout,
+    card,
+    drawer,
+    progress_panel,
+    skeleton_rows,
+)
 from .ui.steps import REASON_ID_PAGE, decision_foot
+from .ui.text_panel import text_panel
 from .ui.timeline import (
     timeline,
+    timeline_add,
     timeline_join_panel,
     timeline_panel,
     timeline_script,
 )
 
 S = ClipMadeEditorState
+LEAVE_SCRIPT = "leave-links.js"
 
 #: The open panel grows after it came into view (a wipe's directions, why a block stays): the
-#: page follows, so «Listo» is never left behind the foot. A panel just opened is not
-#: followed here: the timeline's own `reveal` brings it.
+#: page follows, so «Listo» is never left behind the foot. Not one that only got narrower (a
+#: turned phone), nor one just opened: the timeline's own `reveal` brings that.
 _FOLLOW_PANEL = """(() => {
   const box = document.getElementById('q-clip-editor-panels');
   if (!box || box.__qFollow || !window.ResizeObserver) return;
-  let last = null, tall = 0;
+  let last = null, tall = 0, wide = 0;
   box.__qFollow = new ResizeObserver(() => {
     const panel = box.querySelector('.q-tl-panel');
     const now = panel ? panel.offsetHeight : 0;
-    if (panel && panel === last && now > tall) {
+    const across = panel ? panel.offsetWidth : 0;
+    if (panel && panel === last && across === wide && now > tall) {
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
       panel.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'nearest' });
     }
     last = panel;
     tall = now;
+    wide = across;
   });
   box.__qFollow.observe(box);
+  // A button of the panel with the keyboard up: leaving the field brings the foot back and
+  // moves the button from under the finger. The field is left once the tap is done, and
+  // before the button acts: that is when it hands over the last letters.
+  const typing = e => {
+    const field = document.activeElement;
+    const typed = field && field.matches('.q-tl-panel input.rt-TextFieldInput');
+    return typed && e.target.closest('.q-tl-panel button') ? field : null;
+  };
+  box.addEventListener('mousedown', e => { if (typing(e)) e.preventDefault(); });
+  box.addEventListener('click', e => { typing(e)?.blur(); }, true);
 })()"""
+#: The drawer of effects closed: the focus goes back first, and then the panel of the effect
+#: just put comes into view (the other way round, the focus stops the scroll half way).
+_EFFECTS_CLOSED = (
+    clip_editor_view.FLOW_FOCUS_SCRIPT
+    + """;window.setTimeout(() => {
+  const chosen = document.querySelector('.q-edit--made .q-edit__main [data-tl-panel]');
+  if (chosen) window.__qTimeline?.reveal(chosen.dataset.tlPanel);
+}, 120)"""
+)
 #: Existing words of the waits.
 SAVING_TITLE = "Guardando tu video…"
 _ENTRY_NOTE_ID = "q-clip-editor-entry-note"
@@ -71,7 +105,7 @@ def _preview() -> rx.Component:
             effect_url_base=(clip_editor_vm.SEQ_BASE, BACKEND_BASE),
             slower=S.seq_slower,
             on_duration=S.report_media,
-            on_time=lambda _t, _reason: rx.noop(),
+            on_time=S.hear_time,
             note_text="",
             broken_text=clip_editor_vm.PREVIEW_UNAVAILABLE,
             slower_text=clip_editor_vm.PREVIEW_SLOWER,
@@ -111,6 +145,26 @@ def _tracks() -> rx.Component:
         joins=S.joins,
         on_join=S.open_join,
         ai_on=S.has_ai,
+        status_action=_undo(),
+    )
+
+
+def _undo() -> rx.Component:
+    """«Deshacer», beside what the last «Quitar» did."""
+    return rx.cond(
+        S.can_undo & (S.join_open == ""),
+        rx.el.div(
+            rx.button(
+                rx.icon("undo-2", size=T.ICON_SM, aria_hidden="true"),
+                UNDO,
+                type="button",
+                variant="soft",
+                size="2",
+                min_height=T.TAP,
+                on_click=S.undo,
+            ),
+            custom_attrs={"data-tl-actions": ""},
+        ),
     )
 
 
@@ -142,6 +196,77 @@ def _block_panel() -> rx.Component:
             align_items="start",
         ),
     )
+
+
+def _text_panel() -> rx.Component:
+    """The chosen text, with the panel of «Crear»; its times change on the track."""
+    return text_panel(
+        S.text_row,
+        on_text=lambda words: S.type_text(S.text_row["uid"], words),
+        on_text_commit=lambda words: S.typed(S.text_row["uid"], words),
+        on_place=S.set_text_place,
+        on_fade=S.set_text_fade,
+        fade=S.text_fade,
+        on_layout=S.set_text_layout,
+        on_motion_in=S.set_text_motion_in,
+        on_motion_out=S.set_text_motion_out,
+        on_show_motion=S.show_text_motion,
+        on_done=S.done,
+        warning=S.text_warning,
+        colors=S.text_colors,
+        on_color=S.set_text_box_color,
+        on_text_color=S.set_text_color,
+        on_size=S.set_text_size,
+    )
+
+
+def _effects_drawer() -> rx.Component:
+    """«Agregar → Efecto», in the side panel of «Crear»."""
+    picker = clip_editor_view.EffectPicker(
+        parts=S.effect_part_rows,
+        on_part=lambda block: S.toggle_effect_part(block),
+        filters=S.effect_filters,
+        filter_shown=S.effect_filter_shown,
+        filter_offered=S.effect_filter_offered,
+        on_filter=S.set_effect_filter,
+        choices=S.effect_choices,
+        off=S.effect_off,
+        error=S.effect_error,
+        on_add=lambda effect: S.add_effect(effect),
+        on_text=[S.set_effects_open(False), S.add(clip_editor_vm.FLOW_TEXT)],
+        note=S.effect_avatar_note,
+    )
+    return drawer(
+        rx.cond(
+            S.effects_open,
+            rx.vstack(
+                rx.heading(
+                    clip_editor_vm.FLOW_QUESTIONS[clip_editor_vm.FLOW_EFFECT], as_="h3", size="3"
+                ),
+                clip_editor_view._effects(picker),
+                spacing="4",
+                width="100%",
+                align_items="start",
+            ),
+        ),
+        open=S.effects_open,
+        on_open_change=S.set_effects_open,
+        title=clip_editor_vm.FLOW_PANEL_TITLE,
+        icon="plus",
+        on_close_auto_focus=rx.call_script(_EFFECTS_CLOSED).prevent_default,
+    )
+
+
+def _add() -> rx.Component:
+    """«Agregar» with nothing chosen: other files need a new video."""
+    kinds = (clip_editor_vm.FLOW_TEXT, clip_editor_vm.FLOW_EFFECT)
+    add = timeline_add(
+        S.add,
+        off={clip_editor_vm.FLOW_TEXT: S.texts_full, clip_editor_vm.FLOW_EFFECT: S.effects_full},
+        note=S.add_note,
+        options=[option for option in timeline_vm.ADD_OPTIONS if option[0] in kinds],
+    )
+    return rx.fragment(add, _note(state.OTHER_FILES))
 
 
 def _join_panel() -> rx.Component:
@@ -202,12 +327,6 @@ def _refusal() -> rx.Component:
 
 def _editor() -> rx.Component:
     chosen = S.selected != ""
-    media_chosen = (
-        (S.chosen_kind == "video")
-        | (S.chosen_kind == "photo")
-        | (S.chosen_kind == "ai")
-        | (S.chosen_kind == "avatar")
-    )
     edit = rx.box(
         edit_sequence_script(),
         timeline_script(),
@@ -226,21 +345,26 @@ def _editor() -> rx.Component:
         ),
         rx.el.div(
             rx.el.div(
-                # a block's order, cuts and joins change on the track itself
-                rx.cond(media_chosen, _remove()),
+                # what is chosen changes on the track itself and in its panel
+                rx.cond(
+                    chosen,
+                    rx.el.div(_remove(), custom_attrs={"data-tl-actions": ""}),
+                    rx.cond(S.join_open == "", _add()),
+                ),
                 class_name="q-tl-stack__actions",
             ),
             class_name="q-tl-stack q-tl-stack--bar-below q-edit__bar",
         ),
         rx.box(
             _refusal(),
-            rx.cond(chosen, _block_panel()),
+            rx.cond(chosen, rx.cond(S.text_open, _text_panel(), _block_panel())),
             rx.cond(S.join_open != "", _join_panel()),
             class_name="q-edit__main",
             id="q-clip-editor-panels",
             on_mount=rx.call_script(_FOLLOW_PANEL),
         ),
-        class_name="q-edit q-edit--timeline",
+        _effects_drawer(),
+        class_name="q-edit q-edit--timeline q-edit--made",
         custom_attrs={
             "data-edit-sync": "",
             "data-chosen": rx.cond(chosen, "true", "false"),
@@ -313,6 +437,23 @@ def _foot() -> rx.Component:
     )
 
 
+def _links_guard() -> rx.Component:
+    """The menu or another publication with changes: `assets/leave-links.js` stops the link
+    and asks here, as «Cancelar» does. Only while there is something to lose."""
+    return rx.cond(
+        S.changed & ~S.saving,
+        rx.el.button(
+            type="button",
+            hidden=True,
+            tab_index=-1,
+            aria_hidden="true",
+            custom_attrs={"data-leave-ask": ""},
+            on_mount=rx.call_script(asset_script(LEAVE_SCRIPT)),
+            on_click=S.ask_leave_to(rx.Var("(window.__qLeaveTo || '')", _var_type=str)),
+        ),
+    )
+
+
 def editor_page() -> rx.Component:
     """The whole screen, inside the detail's `app_shell`."""
     return rx.fragment(
@@ -324,6 +465,7 @@ def editor_page() -> rx.Component:
         ),
         page_body(
             close_guard(S.changed & ~S.saving, CLIP_GUARD),
+            _links_guard(),
             rx.box(display="none", on_mount=S.page_shown, on_unmount=S.page_left),
             rx.cond(
                 S.saving,
@@ -367,14 +509,40 @@ def saved_wait(otherwise: rx.Component) -> rx.Component:
 
 
 def saved_wait_over() -> rx.Component:
-    """On the detail: once the piece saved from the editor is made, its wait is forgotten."""
+    """On the detail: once the piece saved from the editor is made, its wait is forgotten.
+    How it ended is seen on the page itself: here it is said to a screen reader."""
     draft = CreativeState.draft
-    return rx.cond(
-        draft
-        & ~draft.is_drafting
-        & (S.saved_piece == draft.draft_id)
-        & (draft.revision > S.saved_revision),
-        rx.box(display="none", on_mount=S.forget_saved(draft.draft_id, draft.revision)),
+    return rx.fragment(
+        rx.cond(
+            draft
+            & ~draft.is_drafting
+            & (S.saved_piece == draft.draft_id)
+            & (draft.revision > S.saved_revision),
+            rx.box(display="none", on_mount=S.forget_saved(draft.draft_id, draft.revision)),
+        ),
+        rx.el.span(
+            rx.cond(S.landed_piece == draft.draft_id, S.landed, ""),
+            role="status",
+            aria_live="polite",
+            style=_SR_ONLY,
+        ),
+    )
+
+
+def _waiting_for_approval() -> rx.Var:
+    draft = CreativeState.draft
+    return (draft.kind == "clip") & (draft.status == "generated")
+
+
+def edited_here() -> rx.Var:
+    """This page offers «Editar video» and it can be used: what the others say of changing
+    the video names it. Never with `BUTTON_ON` off: nothing is offered then."""
+    draft = CreativeState.draft
+    return (
+        _waiting_for_approval()
+        & (S.entry_piece == draft.draft_id)
+        & (S.entry_note == "")
+        & ~draft.viewing_previous_version
     )
 
 
@@ -384,7 +552,9 @@ def edit_video_entry(on: bool | None = None) -> rx.Component:
     if not (state.BUTTON_ON if on is None else on):
         return rx.fragment()
     draft = CreativeState.draft
-    why = rx.cond(draft.viewing_previous_version, state.OLD_VERSION, S.entry_note)
+    texts_open = rx.cond(CreativeState.edit_mode, TEXT_EDIT_OPEN, "")
+    why = rx.cond(S.entry_note == "", texts_open, S.entry_note)
+    why = rx.cond(draft.viewing_previous_version, state.OLD_VERSION, why)
     off = why != ""
     button = rx.vstack(
         rx.button(
@@ -403,11 +573,26 @@ def edit_video_entry(on: bool | None = None) -> rx.Component:
         spacing="2",
         align_items="start",
         width="100%",
+        margin_top="0.75rem",  # here and not in the box: with no button nothing is left
+    )
+    # its place while it is read: it must not push what he is about to touch
+    place = rx.vstack(
+        rx.box(height=T.TAP),
+        _note(state.EDIT_NOTE),
+        spacing="2",
+        aria_hidden="true",
+        visibility="hidden",
+        width="100%",
+        margin_top="0.75rem",
     )
     return rx.cond(
-        (draft.kind == "clip") & (draft.status == "generated"),
+        _waiting_for_approval(),
         rx.box(
-            rx.cond(S.entry_piece == draft.draft_id, button),
+            rx.cond(
+                S.entry_piece == draft.draft_id,
+                button,
+                rx.cond(S.entry_on & (S.entry_read != draft.draft_id), place),
+            ),
             key=draft.draft_id,
             on_mount=S.load_entry(draft.draft_id),
             width="100%",

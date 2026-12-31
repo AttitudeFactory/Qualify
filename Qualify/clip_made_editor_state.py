@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any, Final
@@ -20,19 +21,24 @@ from uuid import UUID
 import reflex as rx
 from qualify_api.creative.clip_ai_part_actions import SAVE_FAILED_TEXT, SAVE_MOVED_TEXT
 from qualify_api.creative.local_cap import local_daily_cap
+from qualify_creative.schemas import EffectUse
 
 from . import ai_block_vm, clip_editor_vm, clip_joins_vm, clip_photos_vm, clip_texts_vm
 from . import clip_made_editor_rows_vm as rows_vm
 from . import clip_made_editor_vm as vm
+from . import editor_preview_contract as contract
 from .auth_state import AuthState
 from .clip_joins_vm import FIND_HINT
 from .clip_made_edit_state import DETAIL_TITLE_ID, NO_CHANGES, SAVE_NOTE, focus_script
 from .clip_made_editor_provider import MadeClipRead, read_made_clip
 from .clip_made_editor_save import (
+    DAY_SPENT,
     FILES_MISSING,
     MOVED,
     OTHER,
     SaveOutcome,
+    business_rubro,
+    day_spent_text,
     file_paths,
     preview_look,
     save_made_clip,
@@ -49,21 +55,26 @@ from .upload_preview_state import read_strips, strip_video_keys
 
 logger = logging.getLogger(__name__)
 
-#: Off for everybody until texts and effects can be changed too: then this is turned on and
-#: «Recortar partes» leaves the pieces it covers. Off, nothing is read on the detail and the
-#: address opens the editor only outside production.
-BUTTON_ON: Final = False
+#: On where `QUALIFY_CLIP_EDITOR` is: «Recortar partes» leaves the pieces it covers. Off,
+#: nothing is read on the detail and the address opens the editor only outside production.
+BUTTON_ON: Final = True
 
 EDIT_PARAM: Final = "editar"
 EDIT_VALUE: Final = "video"
+#: An address of this app, never another site's («//otro.com», «/\\otro.com»).
+_APP_PATH: Final = re.compile(r"/(?![/\\])[^\s\\]{0,500}")
 _HISTORY_BACK: Final = "window.history.back()"
 
 EDIT_VIDEO: Final = "Editar video"
-EDIT_NOTE: Final = "Cambia el orden, los recortes, los textos y los efectos. Gratis."
+EDIT_NOTE: Final = (
+    "Cambia el orden, los recortes, los efectos y las palabras que salen en el video. Gratis."
+)
 HINT: Final = "Toca un bloque para cambiarlo."
 HINT_AI: Final = (
     "Toca un bloque para cambiarlo. Para rehacer o sumar una parte con IA, vuelve a la publicación."
 )
+HINT_MOVE: Final = "Mantén pulsado un bloque y arrástralo para moverlo."
+#: Beside «Agregar», which offers only texts and effects.
 OTHER_FILES: Final = "Para usar otras fotos, videos o música, crea un video nuevo."
 WAIT_NOTE: Final = "Puedes salir: te espera en Por aprobar. Tu versión anterior queda guardada."
 OPEN_NEW_VERSION: Final = "Abrir la versión nueva"
@@ -93,6 +104,11 @@ def editor_href(piece_id: str) -> str:
     return f"/drafts/{piece_id}?{EDIT_PARAM}={EDIT_VALUE}"
 
 
+def entry_offered() -> bool:
+    """Whether the detail of a made Clip can offer «Editar video» here."""
+    return BUTTON_ON and editor_reachable()
+
+
 def _number(value: object) -> float | None:
     try:
         number = float(value)  # type: ignore[arg-type]
@@ -103,6 +119,15 @@ def _number(value: object) -> float | None:
 
 def _picked(value: str | list[str]) -> str:
     return (value[0] if value else "") if isinstance(value, list) else value
+
+
+def _effects_offered() -> list[str]:
+    """The effects that go over the video and can be drawn here."""
+    return [
+        effect.effect_id
+        for effect in contract.effects_offered(has_own_video=True)
+        if effect.preview_asset and contract.effect_available(effect, _ASSETS_ROOT)
+    ]
 
 
 def _plain(value: Any) -> Any:
@@ -122,31 +147,48 @@ class ClipMadeEditorState(rx.State):
     ready: bool = False
     saving: bool = False
     leave_open: bool = False
+    #: Where he was going when the question came up ("" = just out of the editor).
+    _leave_to: str = ""
     changed: bool = False
     #: Why the video as it is cannot be saved ("" = it can).
     problem: str = ""
     #: The last save's refusal, and whether a newer version exists.
     error: str = ""
     moved: bool = False
-    #: The live line, and why the last change of the chosen block was not made.
+    #: The day's changes are spent: what the server said ("" = not known).
+    day_spent: str = ""
+    #: The live line, what the last change did besides what he asked for, and why the last
+    #: change of the chosen block was not made.
     notice: str = ""
+    side_note: str = ""
     block_problem: str = ""
+    #: The last «Quitar» can still be undone.
+    can_undo: bool = False
     selected: str = ""
     join_open: str = ""
     has_ai: bool = False
     #: The piece whose video is being made after a save from here, and the version it was
     #: saved over.
     saved_piece: str = ""
+    #: How the video saved here ended, for a screen reader on its page.
+    landed_piece: str = ""
+    landed: str = ""
     saved_revision: int = 0
     #: m-25389196: the detail's button, once it is on: the piece it was read for, and why
     #: this kind of video is never edited ("" = the button leads here).
     entry_piece: str = ""
     entry_note: str = ""
+    #: Whether it can be offered at all, and the piece whose read ended: until then the
+    #: button's place is kept empty.
+    entry_on: bool = entry_offered()
+    entry_read: str = ""
 
     # -- what the timeline and the preview draw (`_draw`) --
     media_rows: list[dict[str, str]] = []
     frames: dict[str, list[dict[str, str]]] = {}
     text_rows: list[dict[str, str]] = []
+    #: The texts that say something: one left empty takes nobody's place.
+    texts_written: int = 0
     effect_lanes: list[list[dict[str, str]]] = []
     effect_names: list[dict[str, str]] = []
     joins: list[dict[str, str]] = []
@@ -163,6 +205,17 @@ class ClipMadeEditorState(rx.State):
 
     #: The chosen AI part's trim panel ({} = none).
     trim: dict[str, str] = {}
+    #: The chosen text's panel (`rows_vm.text_panel`), and what is wrong with it.
+    text_row: dict[str, str] = {}
+    text_fade: float = clip_texts_vm.FADE_DEFAULT
+    text_colors: list[dict[str, str]] = []
+    text_warning: str = ""
+    #: «Efecto» of «Agregar»: its panel is open, the parts marked, the filter he chose and
+    #: why the last effect was not put.
+    effects_open: bool = False
+    effect_parts: list[str] = []
+    effect_filter: str = ""
+    effect_error: str = ""
 
     _clip: Any = None
     _revision: int = 0
@@ -174,6 +227,19 @@ class ClipMadeEditorState(rx.State):
     _missing: list[str] = []
     #: An AI part's stretch before the keys on its bars began (Escape gives it back).
     _before_keys: dict[str, list[float]] = {}
+    #: Before the last «Quitar»: `(clip, missing blocks, what left, its line)`.
+    _undo: Any = None
+    #: The words of the text in the panel before he typed (None = he is not typing).
+    _typed_from: str | None = None
+    #: The last words of the text in the panel, as `(text, words)`: deleting letters does not
+    #: change them, so that «Deshacer» never gives back an empty text.
+    _written: tuple[str, str] = ("", "")
+    #: A text just put says when it shows, in its panel.
+    _fresh_text: str = ""
+    #: Where the preview rests: a new text goes there.
+    _playhead: float = 0.0
+    #: The effects' category of the business.
+    _rubro: str = ""
     _opened_in_app: bool = False
     #: New each time the editor starts over: an answer from before never lands on it.
     _generation: int = mark_field()
@@ -199,10 +265,17 @@ class ClipMadeEditorState(rx.State):
         self.loading = self.ready = self.changed = self.moved = False
         self.saving = bool(piece) and self._saving_now(piece)
         self.leave_open = self.closed_retry = False
+        self._leave_to = ""
         self.closed = self.problem = self.error = self.notice = self.block_problem = ""
-        self.selected = self.join_open = ""
+        self.selected = self.join_open = self.side_note = self.day_spent = ""
         self.trim = {}
+        self.text_row, self.text_colors, self.text_warning = {}, [], ""
+        self.effects_open, self.effect_parts = False, []
+        self.effect_filter = self.effect_error = self._fresh_text = ""
+        self._typed_from, self._playhead, self._written = None, 0.0, ("", "")
+        self._forget_undo()
         self.media_rows, self.text_rows, self.joins, self.ticks = [], [], [], []
+        self.texts_written = 0
         self.effect_lanes, self.effect_names, self.frames = [], [], {}
         self.seq_json, self.seq_texts, self.seq_effects = "", [], []
         self._clip = None
@@ -249,6 +322,7 @@ class ClipMadeEditorState(rx.State):
         self.text_rows, self.effect_lanes, self.effect_names = rows_vm.overlay_rows(
             layers, total, clashing={i for a, b, _place in rows_vm.clashes(clip) for i in (a, b)}
         )
+        self.texts_written = sum(not text.blank for text in clip.texts)
         self._draw_joins(items)
         joined = any(clip_joins_vm.tail_of(item) for item in items)
         self.total = timeline_vm.exact(total) if joined else timeline_vm.num(total)
@@ -268,6 +342,7 @@ class ClipMadeEditorState(rx.State):
             self.joins = rows_vm.join_rows(clip, items, self.media_rows, self.join_open)
 
     def _draw_preview(self, items: rows_vm.Media, layers: Sequence[Mapping[str, Any]]) -> None:
+        layers = [o for o in layers if o["kind"] != "text" or str(o["label"]).strip()]
         sources = {k: clip_editor_vm.SEQ_BASE + path for k, path in self._paths.items() if path}
         shown = rows_vm.preview(items, layers, sources, _ASSETS_ROOT)
         self.seq_json = shown.to_json()
@@ -302,19 +377,28 @@ class ClipMadeEditorState(rx.State):
 
     @rx.var
     def chosen_label(self) -> str:
-        return self.chosen.get("label", "")
+        """Its short name; a text with nothing written is not on the track yet."""
+        return self.chosen.get("label", "") or (clip_texts_vm.TITLE if self.text_row else "")
+
+    @rx.var
+    def text_open(self) -> bool:
+        """What is chosen is a text."""
+        return bool(self.text_row)
 
     @rx.var
     def help_lines(self) -> list[str]:
-        """What helps now, under the tracks: with a join open, how long the video is; with a
-        block chosen, nothing but what just happened (the timeline's own live line); else what
-        can be touched."""
+        """What helps now, under the tracks: with a join open, what it did to a text or effect
+        and how long the video is; with a block chosen, nothing but what just happened (the
+        timeline's own live line); else what can be touched."""
         if self.join_open:
-            return [self.sum_line] if self.sum_line else []
+            return [line for line in (self.side_note, self.sum_line) if line]
         if self.selected:
             return []
-        lines = [HINT_AI if self.has_ai else HINT, FIND_HINT if self.joins else "", OTHER_FILES]
-        return [line for line in lines if line]
+        lines = [HINT_AI if self.has_ai else HINT]
+        clip = self._made()
+        if clip is not None and len(clip.blocks) > 1:
+            lines.append(HINT_MOVE)
+        return [*lines, FIND_HINT] if self.joins else lines
 
     @rx.var
     def reason(self) -> str:
@@ -322,11 +406,11 @@ class ClipMadeEditorState(rx.State):
         when the last save's refusal, on screen, already says it."""
         if self.moved or (self.error and self.problem in ("", self.error)):
             return ""
-        return self.problem or (SAVE_NOTE if self.changed else NO_CHANGES)
+        return self.day_spent or self.problem or (SAVE_NOTE if self.changed else NO_CHANGES)
 
     @rx.var
     def save_off(self) -> bool:
-        return not self.changed or bool(self.problem) or self.moved
+        return not self.changed or bool(self.problem) or self.moved or bool(self.day_spent)
 
     def _draw_trim(self) -> None:
         self.trim = {}
@@ -347,6 +431,28 @@ class ClipMadeEditorState(rx.State):
             )
             self.trim["free"] = ""  # here the day's change is spent by saving, once
 
+    def _draw_text(self) -> None:
+        """The chosen text's panel, with why it cannot stay as it is."""
+        clip = self._made()
+        self.text_row, self.text_warning = {}, ""
+        if clip is None or not self.selected:
+            return
+        row, self.text_fade, self.text_colors = rows_vm.text_panel(
+            clip, self.selected, self._items(), self._palette
+        )
+        if row and self._fresh_text == self.selected:
+            text = next(t.value for t in clip.texts if t.id == self.selected)
+            end = self._total() if text.end_s is None else text.end_s
+            row["added_line"] = clip_texts_vm.added_line(text.start_s, end)
+        self.text_row = row
+        if row:
+            clash = next((c for c in rows_vm.clashes(clip) if self.selected in c[:2]), None)
+            self.text_warning = clip_texts_vm.clash_line(clash[2]) if clash else ""
+
+    def _total(self) -> float:
+        clip = self._made()
+        return 0.0 if clip is None else clip_editor_vm.media_total(self._items())
+
     def _ai_room(self, length: float) -> float:
         """The most an AI part that plays `length` s may play: the video's 60 s."""
         clip = self._made()
@@ -356,15 +462,18 @@ class ClipMadeEditorState(rx.State):
     # -- opening, leaving and the address --------------------------------------------------
 
     @rx.event
-    def open_editor(self, piece_id: str) -> rx.event.EventSpec | None:
-        """The detail's «Editar video»: its own address, so «atrás» comes back here."""
+    async def open_editor(self, piece_id: str) -> rx.event.EventSpec | None:
+        """The detail's «Editar video»: its own address, so «atrás» comes back here. Not over
+        an open text edit: the page is read again and what he typed would be lost."""
         if not editor_reachable() or tenant_uuid(piece_id) is None:
+            return None
+        if (await self.get_state(CreativeState)).edit_mode:
             return None
         self._opened_in_app = True
         return rx.redirect(editor_href(piece_id))
 
     @rx.event
-    def sync_url(self) -> list[rx.event.EventSpec]:
+    async def sync_url(self) -> list[rx.event.EventSpec]:
         """The detail's on_load, also run by the browser's back and forward: the address
         leads. Without `?editar=video` an open editor closes or, with changes, asks first and
         puts the address back."""
@@ -375,18 +484,28 @@ class ClipMadeEditorState(rx.State):
                 self._drop_lost_save()
             if wanted:
                 if self.changed or self.saving:
-                    return []  # a reload keeps his changes
+                    # a reload keeps his changes, not «Deshacer», which is of a moment ago;
+                    # the page that shows the files is new
+                    if self.can_undo:
+                        self._forget_undo()
+                        self.notice = ""
+                    return [ClipMadeEditorState.renew_paths]
                 self._reset(piece)
                 self.loading = True
                 return [ClipMadeEditorState.read]
             if self.changed or self.saving:
                 self.leave_open = self.changed and not self.saving
+                self._leave_to = ""
                 self._opened_in_app = True
                 return [rx.redirect(editor_href(piece))]
         if self.piece_id:
             self._reset()
         if not piece or not wanted:
             return []
+        creative = await self.get_state(CreativeState)
+        if creative.edit_mode and creative.draft and creative.draft.draft_id == piece:
+            creative._edit_kept = True  # back to his text, still being written
+            return [rx.redirect(f"/drafts/{piece}", replace=True)]
         if not editor_reachable():
             return [rx.redirect(f"/drafts/{piece}", replace=True)]
         self._reset(piece)
@@ -420,6 +539,7 @@ class ClipMadeEditorState(rx.State):
         paths: dict[str, str] = {}
         strips: dict[str, Any] = {}
         look: Any = None
+        rubro = spent = ""
         if tenant_id is None:
             words = NO_SESSION_TEXT
         else:
@@ -432,13 +552,11 @@ class ClipMadeEditorState(rx.State):
                     again = read.reason in ("not_made", "queue_off")
                 else:
                     clip = read.clip if kept is None else _plain(kept[0])
-                    files = [
-                        (b.segment.key, "image" if b.kind == "photo" else "video")
-                        for b in clip.blocks
-                    ]
                     own = [{"key": b.segment.key} for b in clip.blocks if b.kind == "video"]
-                    paths = await asyncio.to_thread(file_paths, tenant_id, files)
+                    paths = await asyncio.to_thread(file_paths, tenant_id, self._files(clip))
                     look = await asyncio.to_thread(preview_look, tenant_id, clip)
+                    rubro = await asyncio.to_thread(business_rubro, tenant_id, clip)
+                    spent = await asyncio.to_thread(day_spent_text, tenant_id)
                     strips = (
                         await asyncio.to_thread(read_strips, tenant_id, strip_video_keys(own))
                     ).strips
@@ -455,7 +573,8 @@ class ClipMadeEditorState(rx.State):
                 self._clip = clip
                 self._revision = read.revision
                 self._paths, self._strips = paths, strips
-                self._palette = list(look.palette)
+                self._palette, self._rubro = list(look.palette), rubro
+                self.day_spent = spent
                 self.font_path = look.font_path
                 self.font_family = clip_texts_vm.brand_font_family(
                     look.font_name, has_file=bool(look.font_path)
@@ -497,9 +616,20 @@ class ClipMadeEditorState(rx.State):
         if self.saving:
             return []
         if self.changed:
-            self.leave_open = True
+            self.leave_open, self._leave_to = True, ""
             return []
         return self._leave()
+
+    @rx.event
+    def ask_leave_to(self, path: str) -> rx.event.EventSpec | None:
+        """A link of the app (the menu, another publication) tapped with changes: asks first.
+        `path` comes from the browser: only an address of this app is followed."""
+        if not isinstance(path, str) or not _APP_PATH.fullmatch(path):
+            return None
+        if self.saving or not self.changed:
+            return rx.redirect(path)
+        self.leave_open, self._leave_to = True, path
+        return None
 
     @rx.event
     def set_leave_open(self, value: bool) -> None:
@@ -508,12 +638,19 @@ class ClipMadeEditorState(rx.State):
 
     @rx.event
     def stay(self) -> None:
-        self.leave_open = False
+        self.leave_open, self._leave_to = False, ""
 
     @rx.event
     def discard(self) -> list[rx.event.EventSpec]:
         """«Salir sin guardar»."""
-        return [] if self.saving else self._leave()
+        if self.saving:
+            return []
+        going = self._leave_to
+        if not going:
+            return self._leave()
+        self._reset()
+        self._opened_in_app = False
+        return [rx.redirect(going)]
 
     @rx.event
     def page_left(self) -> None:
@@ -532,8 +669,11 @@ class ClipMadeEditorState(rx.State):
     # -- choosing --------------------------------------------------------------------------
 
     def _choose(self, block_id: str) -> None:
+        emptied = "" if block_id == self.selected else self._let_text_go()
         self.selected = block_id
-        self.block_problem = self.notice = ""
+        self.block_problem = self.side_note = ""
+        # what the last «Quitar» did stays said while it can be undone
+        self.notice = emptied or (_plain(self._undo)[3] if self.can_undo else "")
         self._before_keys = {}
         if self.join_open:
             self.join_open = ""
@@ -543,6 +683,21 @@ class ClipMadeEditorState(rx.State):
         if block is not None and block.kind == "ai_part" and block.made is None:
             self.block_problem = rows_vm.operation_text(block.trim_code)
         self._draw_trim()
+        self._draw_text()
+
+    def _let_text_go(self) -> str:
+        """The chosen text is left: one with nothing written is not kept. Its line, when it
+        said something before."""
+        clip = self._made()
+        self._typed_from, self._fresh_text = None, ""
+        texts = clip.texts if clip else ()
+        blank = next((t for t in texts if t.blank and t.id == self.selected), None)
+        if clip is None or blank is None:
+            return ""
+        self._clip = vm.drop_blank(clip)
+        self._draw()
+        stored = blank.id in [f"text-{n + 1}" for n in range(len(clip.brief.media.text_layers))]
+        return clip_texts_vm.TEXT_REMOVED_LINE if stored else ""
 
     def _busy(self) -> bool:
         return self.saving or not self.ready
@@ -555,13 +710,18 @@ class ClipMadeEditorState(rx.State):
         self._choose("" if self.selected == block_id else block_id)
         if not self.selected:
             return None
-        return rx.call_script(f"window.__qTimeline?.reveal({json.dumps(block_id)})")
+        return self._reveal(block_id)
 
     @rx.event
     def done(self) -> rx.event.EventSpec | None:
         block = self.selected
         self._choose("")
-        return self._focus_block(block) if block else None
+        if not block:
+            return None
+        clip = self._made()
+        left_empty = clip is not None and block.startswith("text-")
+        left_empty = left_empty and all(t.id != block for t in clip.texts)
+        return self._focus_block("" if left_empty else block)
 
     @staticmethod
     def _focus_block(block_id: str) -> rx.event.EventSpec:
@@ -577,14 +737,19 @@ class ClipMadeEditorState(rx.State):
         self.block_problem = rows_vm.operation_text(edit.problem)
         if edit.problem or edit.clip is before:
             return False
+        self._forget_undo()
         self._clip = edit.clip
         if not self.moved:
             self.error = ""  # he changed it: the old refusal is old news
         self._draw()
         self._draw_trim()
-        extra = rows_vm.after_line(before, edit)
-        self.notice = " ".join(words for words in (line, extra) if words)
+        self._draw_text()
+        self.side_note = rows_vm.after_line(before, edit)
+        self.notice = " ".join(words for words in (line, self.side_note) if words)
         return True
+
+    def _forget_undo(self) -> None:
+        self._undo, self.can_undo = None, False
 
     def _move(self, block_id: str, to: int) -> None:
         clip = self._made()
@@ -600,23 +765,86 @@ class ClipMadeEditorState(rx.State):
             self.notice = " ".join(words for words in (moved, self.notice) if words)
 
     @rx.event
-    def bar_action(self, label: str) -> rx.event.EventSpec | None:
-        """The chosen block's bar: «Quitar». The focus goes to the block that took its place."""
-        clip = self._made()
+    def bar_action(self, label: str) -> rx.event.EventSpec | list[rx.event.EventSpec] | None:
+        """The chosen block's bar: «Quitar». The focus goes to the block that took its place;
+        after a text or an effect, to «Agregar»."""
+        clip, gone = self._made(), self.selected
         if self._busy() or clip is None or label != clip_editor_vm.REMOVE:
             return None
+        missing = list(self._missing)
         items = self._items()
-        at = next((n for n, i in enumerate(items) if i["id"] == self.selected), None)
-        if at is None:
+        at = next((n for n, i in enumerate(items) if i["id"] == gone), None)
+        effect = next((e for e in clip.effects if e.id == gone), None)
+        if at is not None:
+            line = rows_vm.removed_line(items, gone)
+            edit = vm.remove_block(clip, gone)
+        elif effect is not None:
+            line = clip_editor_vm.effect_removed_line(effect.value.effect_id)
+            edit = vm.remove_effect(clip, gone)
+        else:
+            line, edit = clip_texts_vm.TEXT_REMOVED_LINE, vm.remove_text(clip, gone)
+        # a text just put and left empty was never in the video
+        empty = gone == self._fresh_text and any(t.id == gone and t.blank for t in clip.texts)
+        if not self._take(edit, line):
             return None
-        line = rows_vm.removed_line(items, self.selected)
-        if not self._take(vm.remove_block(clip, self.selected), line):
-            return None
+        if not empty:
+            self._undo = (self._with_its_words(clip, gone), missing, gone, self.notice)
+            self.can_undo = True
         said = self.notice
         self._choose("")
-        self.notice = said
+        self.notice = "" if empty else said
+        if at is None:
+            return self._focus_block("")
         after = self._items()
-        return self._focus_block(str(after[min(at, len(after) - 1)]["id"]))
+        return self._go_on_at(str(after[min(at, len(after) - 1)]["id"]))
+
+    @rx.event
+    def undo(self) -> list[rx.event.EventSpec] | None:
+        """«Deshacer»: the Clip exactly as it was before the last «Quitar»."""
+        kept = _plain(self._undo)
+        if self._busy() or kept is None:
+            return None
+        clip, self._missing, back, _line = kept
+        self._forget_undo()
+        self._choose("")
+        self._clip = clip
+        self._draw()
+        self.notice = rows_vm.returned_line(clip, self._items(), back)
+        return self._go_on_at(back)
+
+    def _with_its_words(self, clip: vm.MadeClip, text_id: str) -> vm.MadeClip:
+        """`clip` with the words this text had, when he deleted them before taking it out."""
+        item = next((t for t in clip.texts if t.id == text_id and t.blank), None)
+        if item is None:
+            return clip
+        written, words = self._written
+        words = words if written == text_id and words.strip() else item.value.text
+        return self._with_words(clip, item, words)[0].clip
+
+    @staticmethod
+    def _with_words(clip: vm.MadeClip, item: vm.MadeText, words: str) -> tuple[vm.Edit, bool]:
+        """The text saying `words`, and whether its letters had to go down a size."""
+        was = rows_vm.text_use(item)
+        uses = clip_texts_vm.set_text([was], item.id, words)
+        value = rows_vm.text_value(item.value, was, uses[0], vm.total_seconds(clip))
+        smaller = clip_texts_vm.size_went_down([was], uses, item.id)
+        return vm.type_text(clip, item.id, str(uses[0]["text"]), value), smaller
+
+    def _go_on_at(self, block_id: str) -> list[rx.event.EventSpec]:
+        """The focus to a block, with the line and the tracks on it: a shorter video would
+        leave them past its end, over nothing."""
+        events = [self._focus_block(block_id)]
+        clip = self._made()
+        if clip is None:
+            return events
+        spans = {**vm.block_spans(clip)}
+        for item in rows_vm.overlays(clip, self._total()):
+            spans[item["id"]] = (item["start"], item["end"])
+        start, end = spans.get(block_id, (self._playhead, self._playhead + 1))
+        if not start <= self._playhead < end:
+            self._playhead = start
+            events.append(rx.call_script(clip_editor_vm.jump_script(start)))
+        return events
 
     def _item(self, block_id: str) -> dict[str, Any]:
         return next((i for i in self._items() if i["id"] == block_id), {})
@@ -722,7 +950,7 @@ class ClipMadeEditorState(rx.State):
     @rx.event
     def block_key(self, block_id: str, edge: str, key: str) -> rx.event.EventSpec | None:
         """The keyboard on the timeline: Escape lets go, ←/→ move a block one place, or its
-        bar ½ s. A text or effect follows its block."""
+        bar ½ s; a text or an effect, or one of its ends, ½ s."""
         if self._busy():
             return None
         if key == "Escape":
@@ -733,9 +961,12 @@ class ClipMadeEditorState(rx.State):
                 self._choose("")
             return None
         item = self._item(block_id)
-        if key not in ("ArrowLeft", "ArrowRight") or not item:
+        if key not in ("ArrowLeft", "ArrowRight"):
             return None
         step = -1 if key == "ArrowLeft" else 1
+        if not item:
+            self._shift(block_id, edge, step * timeline_vm.STEP_S)
+            return None
         if edge not in ("start", "end"):
             ids = [i["id"] for i in self._items()]
             self._move(block_id, ids.index(block_id) + step)
@@ -755,7 +986,16 @@ class ClipMadeEditorState(rx.State):
     def drop_block(self, block_id: str, what: str, value: float) -> None:
         """A block dropped at a new place, or a bar let go at a new second."""
         number, item = _number(value), self._item(block_id)
-        if self._busy() or number is None or not item:
+        if self._busy() or number is None:
+            return
+        if not item:
+            layer = self._layer(block_id)
+            edge = what if what in ("start", "end") else ""
+            # «time@2»: dropped on another row of «Efectos», where it only goes if it must
+            if layer and (edge or what.partition("@")[0] == "time"):
+                if edge == "end" and number >= self._total() - 0.02:
+                    number += timeline_vm.STEP_S  # the video's own end, off the ½ s grid
+                self._shift(block_id, edge, timeline_vm.snap(number) - layer[edge or "start"])
             return
         if what == "move":
             self._move(block_id, int(round(number)))
@@ -765,6 +1005,342 @@ class ClipMadeEditorState(rx.State):
             self._trim_photo(block_id, clip_photos_vm.from_drag(number))
         elif item["kind"] == "video" and what in ("start", "end"):
             self._trim_video(block_id, what, number)
+
+    # -- texts and effects -----------------------------------------------------------------
+
+    def _layer(self, item_id: str) -> dict[str, Any]:
+        """The text or effect as the timeline draws it ({} = none)."""
+        clip = self._made()
+        found = [] if clip is None else rows_vm.overlays(clip, self._total())
+        return next((layer for layer in found if layer["id"] == item_id), {})
+
+    def _shift(self, item_id: str, edge: str, delta: float) -> None:
+        """A text or an effect `delta` s later, whole or only one of its ends."""
+        layer, items = self._layer(item_id), self._items()
+        if not layer or abs(delta) < 0.005:
+            return
+        if layer["kind"] == "effect":
+            self._time_effect(item_id, edge, delta, layer)
+        elif edge:
+            self._change_text(
+                item_id,
+                lambda uses, uid: clip_texts_vm.nudge_text(uses, items, uid, edge, delta),
+                clip_texts_vm.TEXT_TIME_LINE,
+            )
+        else:
+            self._change_text(
+                item_id,
+                lambda uses, uid: clip_texts_vm.shift_text(uses, items, uid, delta),
+                clip_texts_vm.TEXT_TIME_LINE,
+            )
+
+    def _change_text(self, text_id: str, change: Any, line: str) -> bool:
+        """`change(uses, uid)` of «Crear» (`clip_texts_vm`) on one text. Whether it did."""
+        clip = self._made()
+        item = next((t for t in clip.texts if t.id == text_id), None) if clip else None
+        if self._busy() or clip is None or item is None:
+            return False
+        was = rows_vm.text_use(item)
+        now = change([was], text_id)[0]
+        value = rows_vm.text_value(item.value, was, now, vm.total_seconds(clip))
+        if value == item.value:
+            return False
+        self._typed_from = None  # chosen while typing: one line for both
+        return self._take(vm.change_text(clip, text_id, value), line)
+
+    def _motion_demo(self, text_id: str, which: str, *, force: bool = False) -> Any:
+        """The preview shows how the text comes in or goes, once."""
+        layer = self._layer(text_id)
+        if not layer:
+            return None
+        begin, end = clip_texts_vm.motion_demo(layer, which, self._total())
+        return rx.call_script(clip_texts_vm.show_motion_script(begin, end, force=force))
+
+    @rx.event
+    def hear_time(self, seconds: float, _reason: str = "") -> None:
+        """Where the preview rests (a pause or a seek)."""
+        self._playhead = max(_number(seconds) or 0.0, 0.0)
+
+    @rx.event
+    def add(self, what: str) -> list[rx.event.EventSpec]:
+        """«Agregar»: a text, still with nothing written, where the preview rests; or the
+        effects to choose from."""
+        clip, items = self._made(), self._items()
+        if self._busy() or clip is None:
+            return []
+        if what == clip_editor_vm.FLOW_EFFECT and not self.effects_full:
+            self._choose("")
+            self.effect_parts, self.effect_error = rows_vm.effect_part_ids(clip), ""
+            self.effects_open = True
+        if what != clip_editor_vm.FLOW_TEXT:
+            return []
+        self._choose("")
+        # a text left with nothing written takes nobody's place
+        clip = vm.drop_blank(self._made() or clip)
+        uses, uid, why = clip_texts_vm.text_from_playhead(
+            [rows_vm.text_use(t) for t in clip.texts], items, playhead=self._playhead
+        )
+        if why:
+            return []
+        new = next(use for use in uses if use["uid"] == uid)
+        edit = vm.add_text(clip, rows_vm.new_text(new, vm.total_seconds(clip)), blank=True)
+        if not self._take(edit):
+            return []
+        text_id = edit.clip.texts[-1].id
+        self._choose(text_id)
+        self._fresh_text = text_id
+        self._draw_text()
+        start = float(new["start"])  # type: ignore[arg-type]
+        events = []
+        if abs(start - timeline_vm.snap(self._playhead)) > 0.005:
+            self._playhead = start
+            events.append(rx.call_script(clip_editor_vm.jump_script(start)))
+        # the field first: its focus would stop the panel's scroll half way
+        focus = rx.call_script(clip_texts_vm.focus_field_script())
+        return [*events, focus, self._reveal(text_id, after_ms=150)]
+
+    @staticmethod
+    def _reveal(block_id: str, *, after_ms: int = 0) -> rx.event.EventSpec:
+        script = f"window.__qTimeline?.reveal({json.dumps(block_id)})"
+        return rx.call_script(f"setTimeout(() => {script}, {after_ms})" if after_ms else script)
+
+    @rx.var
+    def texts_full(self) -> bool:
+        return self.texts_written >= clip_texts_vm.TEXTS_MAX
+
+    @rx.var
+    def effects_full(self) -> bool:
+        return sum(len(lane) for lane in self.effect_lanes) >= clip_editor_vm.EFFECTS_MAX
+
+    @rx.var
+    def add_note(self) -> str:
+        """Why something of «Agregar» is off."""
+        full = [
+            clip_texts_vm.TEXTS_FULL if self.texts_full else "",
+            clip_editor_vm.EFFECTS_FULL if self.effects_full else "",
+        ]
+        return " ".join(line for line in full if line)
+
+    @rx.event
+    def type_text(self, text_id: str, words: str) -> None:
+        """Typing in «Qué dice»: the preview follows; what changed is said on leaving it."""
+        clip = self._made()
+        item = next((t for t in clip.texts if t.id == text_id), None) if clip else None
+        if self._busy() or clip is None or item is None or not isinstance(words, str):
+            return
+        if self._typed_from is None:
+            self._typed_from = item.words
+            if not item.blank:
+                self._written = (text_id, item.words)
+        last = self._written[1] if self._written[0] == text_id else ""
+        if words.strip() and words.strip() not in last:  # more than letters taken away
+            self._written = (text_id, words)
+        edit, smaller = self._with_words(clip, item, words)
+        self._take(edit, clip_texts_vm.SIZE_DOWN_LINE if smaller else "")
+
+    @rx.event
+    def typed(self, text_id: str, _words: str = "") -> rx.event.EventSpec | None:
+        """The field was left; a text just written comes into view on the track."""
+        before, self._typed_from = self._typed_from, None
+        clip = self._made()
+        item = next((t for t in clip.texts if t.id == text_id), None) if clip else None
+        if before is None or item is None or item.blank or item.words.strip() == before.strip():
+            return None
+        put = not before.strip()
+        self.notice = clip_editor_vm.TEXT_PUT_LINE if put else clip_editor_vm.TEXT_CHANGED_LINE
+        return rx.call_script(clip_editor_vm.reveal_new_script(text_id)) if put else None
+
+    @rx.event
+    def set_text_place(self, text_id: str, place: str | list[str]) -> None:
+        self._change_text(
+            text_id,
+            lambda uses, uid: clip_texts_vm.set_place(uses, uid, _picked(place)),
+            clip_editor_vm.TEXT_PLACE_LINE,
+        )
+
+    @rx.event
+    def set_text_fade(self, text_id: str, value: list[float] | float | str) -> None:
+        fade = clip_texts_vm.fade_from_slider(value)
+        if fade is not None:
+            self._change_text(
+                text_id,
+                lambda uses, uid: clip_texts_vm.set_fade(uses, uid, fade),
+                clip_editor_vm.TEXT_FADE_LINE,
+            )
+
+    @rx.event
+    def set_text_layout(self, text_id: str, layout: str) -> None:
+        self._change_text(
+            text_id,
+            lambda uses, uid: clip_texts_vm.set_layout(uses, uid, layout),
+            clip_editor_vm.TEXT_LAYOUT_LINE,
+        )
+
+    @rx.event
+    def set_text_box_color(self, text_id: str, color: str) -> None:
+        self._change_text(
+            text_id,
+            lambda uses, uid: clip_texts_vm.set_box_color(uses, uid, color, self._palette),
+            clip_texts_vm.BOX_COLOR_CHANGED_LINE,
+        )
+
+    @rx.event
+    def set_text_color(self, text_id: str, color: str) -> None:
+        self._change_text(
+            text_id,
+            lambda uses, uid: clip_texts_vm.set_text_color(uses, uid, color, self._palette),
+            clip_texts_vm.TEXT_COLOR_CHANGED_LINE,
+        )
+
+    @rx.event
+    def set_text_size(self, text_id: str, size: str | list[str]) -> None:
+        self._change_text(
+            text_id,
+            lambda uses, uid: clip_texts_vm.set_size(uses, uid, _picked(size)),
+            clip_texts_vm.SIZE_CHANGED_LINE,
+        )
+
+    @rx.event
+    def set_text_motion_in(self, text_id: str, motion: str) -> rx.event.EventSpec | None:
+        done = self._change_text(
+            text_id,
+            lambda uses, uid: clip_texts_vm.set_motion_in(uses, uid, motion),
+            clip_editor_vm.TEXT_MOTION_LINE,
+        )
+        return self._motion_demo(text_id, "in") if done else None
+
+    @rx.event
+    def set_text_motion_out(self, text_id: str, motion: str) -> rx.event.EventSpec | None:
+        done = self._change_text(
+            text_id,
+            lambda uses, uid: clip_texts_vm.set_motion_out(uses, uid, motion),
+            clip_editor_vm.TEXT_MOTION_LINE,
+        )
+        return self._motion_demo(text_id, "out") if done else None
+
+    @rx.event
+    def show_text_motion(self, text_id: str) -> rx.event.EventSpec | None:
+        return self._motion_demo(text_id, "in", force=True)
+
+    def _time_effect(self, effect_id: str, edge: str, delta: float, was: dict[str, Any]) -> None:
+        clip = self._made()
+        item = next((e for e in clip.effects if e.id == effect_id), None) if clip else None
+        if clip is None or item is None:
+            return
+        start, end = was["start"], was["end"]
+        if edge == "end":
+            end = timeline_vm.snap(end + delta)
+        else:
+            start = timeline_vm.snap(start + delta)
+            end = end if edge else start + was["end"] - was["start"]
+        start, end, why = rows_vm.effect_time(clip, effect_id, start, end)
+        line = clip_editor_vm.effect_time_line(item.value.effect_id)
+        trimmed = why == clip_editor_vm.EFFECT_TRIMMED_TAIL
+        if abs(start - was["start"]) > 0.005 or abs(end - was["end"]) > 0.005:
+            bounds = rows_vm.effect_bounds(start, end, vm.total_seconds(clip))
+            value = item.value.model_copy(update=bounds)
+            self._take(
+                vm.change_effect(clip, effect_id, value), f"{line} {why}" if trimmed else line
+            )
+        if why and not trimmed:
+            self.notice = why
+            self.block_problem = why if self.selected == effect_id else ""
+
+    @rx.event
+    def set_effects_open(self, value: bool) -> None:
+        self.effects_open = bool(value)
+
+    @rx.var
+    def effect_part_rows(self) -> list[dict[str, str]]:
+        clip = self._made()
+        if clip is None or not self.effects_open:
+            return []
+        return rows_vm.effect_part_rows(clip, self._items(), self.effect_parts)
+
+    @rx.var
+    def effect_avatar_note(self) -> str:
+        """Why an avatar is not one of the parts ("" = there is none)."""
+        clip = self._made()
+        has = clip is not None and any(block.kind == "avatar" for block in clip.blocks)
+        return rows_vm.NOT_OVER_AVATAR if has and self.effects_open else ""
+
+    @rx.event
+    def toggle_effect_part(self, block_id: str) -> None:
+        clip = self._made()
+        if clip is None or block_id not in (ids := rows_vm.effect_part_ids(clip)):
+            return
+        marked = set(self.effect_parts) ^ {block_id}
+        self.effect_parts = [i for i in ids if i in marked]
+        self.effect_error = ""
+
+    @rx.var
+    def effect_filters(self) -> list[dict[str, str]]:
+        ids = _effects_offered()
+        kinds = {effect_id: clip_editor_vm.effect_categories(effect_id) for effect_id in ids}
+        found = clip_editor_vm.effect_filters(ids, kinds, self._rubro)
+        return [{"value": value, "text": text} for value, text in found]
+
+    @rx.var
+    def effect_filter_offered(self) -> bool:
+        return len(self.effect_filters) > 2
+
+    @rx.var
+    def effect_filter_shown(self) -> str:
+        """The filter he chose; else the business's own; «Todos» with nothing to filter."""
+        values = [row["value"] for row in self.effect_filters]
+        if len(values) <= 2:
+            return clip_editor_vm.FILTER_ALL
+        return next(
+            (v for v in (self.effect_filter, self._rubro) if v in values), clip_editor_vm.FILTER_ALL
+        )
+
+    @rx.event
+    def set_effect_filter(self, value: str | list[str]) -> None:
+        if _picked(value) in [row["value"] for row in self.effect_filters]:
+            self.effect_filter = _picked(value)
+
+    @rx.var
+    def effect_choices(self) -> list[dict[str, str]]:
+        return rows_vm.effect_choices(_effects_offered(), self._rubro, self.effect_filter_shown)
+
+    @rx.var
+    def effect_off(self) -> str:
+        """Why no effect can be put now ("" = one can)."""
+        return "" if self.effect_parts else clip_editor_vm.PARTS_NONE
+
+    @rx.event
+    def add_effect(self, effect_id: str) -> list[rx.event.EventSpec]:
+        """The effect on the parts marked: one for each group of parts side by side."""
+        clip = self._made()
+        effect = contract.effect_of(effect_id) if effect_id in _effects_offered() else None
+        if self._busy() or clip is None or effect is None or not self.effects_open:
+            return []
+        groups = clip_editor_vm.part_groups(self._items(), self.effect_parts)
+        if not groups:
+            return []
+        self.effect_error = rows_vm.effect_room(clip, effect_id, len(groups))
+        total = vm.total_seconds(clip)
+        now, put = clip, []
+        for group in groups:
+            span = rows_vm.group_seconds(clip, group)
+            uses = rows_vm.effect_uses(clip, total)
+            if not self.effect_error and clip_editor_vm.same_effect_clash(uses, effect_id, span):
+                self.effect_error = clip_editor_vm.effect_same_time_line(effect.label)
+            if self.effect_error:
+                return []
+            bounds = rows_vm.effect_bounds(*span, total)
+            value = EffectUse(effect_id=effect_id, version=effect.version, **bounds)
+            now = vm.add_effect(now, value).clip
+            put.append(now.effects[-1].id)
+        line = clip_editor_vm.effect_put_line(effect.label, len(put))
+        if not self._take(vm.Edit(now), line):
+            return []
+        said = self.notice
+        self.effects_open = False
+        self._choose(put[0])
+        self.notice = said
+        # its panel comes into view as the drawer closes (`_EFFECTS_CLOSED` in the view)
+        return [rx.call_script(clip_editor_vm.reveal_new_script(put[0]))]
 
     # -- the joins -------------------------------------------------------------------------
 
@@ -902,6 +1478,27 @@ class ClipMadeEditorState(rx.State):
                 self._paths = {**self._paths, **paths}
                 self._draw()
 
+    @staticmethod
+    def _files(clip: vm.MadeClip) -> list[tuple[str, str]]:
+        return [(b.segment.key, "image" if b.kind == "photo" else "video") for b in clip.blocks]
+
+    @rx.event(background=True)
+    async def renew_paths(self) -> None:
+        """New addresses for every file, after a reload that kept his changes: a photo's says
+        nothing when it stops working. And whether today still has changes."""
+        async with self:
+            mark, clip, tenant_id = self._generation, self._made(), await self._tenant()
+        if tenant_id is None or clip is None:
+            return
+        files = self._files(clip)
+        paths = await asyncio.to_thread(file_paths, tenant_id, files, renew=[k for k, _ in files])
+        spent = await asyncio.to_thread(day_spent_text, tenant_id)
+        async with self:
+            if self._generation == mark:
+                self.day_spent = spent
+                self._paths, self._renewed = {**self._paths, **paths}, []
+                self._draw()
+
     # -- saving ----------------------------------------------------------------------------
 
     @rx.event(background=True)
@@ -924,6 +1521,7 @@ class ClipMadeEditorState(rx.State):
             else:
                 self.saving = True
                 self.error = ""
+                self._forget_undo()
                 self._in_flight = {**self._in_flight, piece: began}
         if tenant_id is None or clip_id is None:
             yield rx.call_script(focus_script(ERROR_ID))
@@ -955,6 +1553,7 @@ class ClipMadeEditorState(rx.State):
                 same = here and self._generation == mark
                 if not outcome.text:
                     self.saved_piece, self.saved_revision = piece, revision
+                    self.landed_piece = self.landed = ""
                     self._saved_recipe = recipe
                     self._forget_kept(piece)
                     now = self._made()
@@ -965,6 +1564,8 @@ class ClipMadeEditorState(rx.State):
                         events = self._leave()
                 elif same:
                     self._refused(outcome, again)
+                    if outcome.code == DAY_SPENT:
+                        self.day_spent = outcome.text
                     events = [rx.call_script(focus_script(ERROR_ID))]
                 else:
                     self._kept = {**self._kept, piece: (clip, outcome)}
@@ -1036,27 +1637,35 @@ class ClipMadeEditorState(rx.State):
         if piece_id == self.saved_piece and revision > self.saved_revision:
             self.saved_piece, self.saved_revision, self._saved_recipe = "", 0, None
 
+    @rx.event
+    def say_landed(self, piece_id: str, words: str) -> None:
+        self.landed_piece, self.landed = str(piece_id), str(words)
+
     # -- the detail's button (`BUTTON_ON`) -------------------------------------------------
 
     @rx.event(background=True)
     async def load_entry(self, piece_id: str) -> None:
         """Whether this piece offers «Editar video»: nothing is read with it off."""
         async with self:
-            self.entry_piece = self.entry_note = ""
+            if self.entry_read != piece_id:  # read again, it stays in its place meanwhile
+                self.entry_piece = self.entry_note = self.entry_read = ""
             self._entry_mark = mark = fresh_mark()
             tenant_id = await self._tenant()
-        clip_id = tenant_uuid(piece_id)
-        if not BUTTON_ON or not editor_reachable() or tenant_id is None or clip_id is None:
-            return
+            clip_id = tenant_uuid(piece_id)
+            self.entry_on = entry_offered()
+            if not self.entry_on or tenant_id is None or clip_id is None:
+                self.entry_piece, self.entry_read = "", piece_id
+                return
+        read = None
         try:
             read = await asyncio.to_thread(read_made_clip, tenant_id, clip_id)
         except Exception as exc:  # noqa: BLE001 — an extra of the detail: hidden, never fatal
             logger.warning("made clip's editor not offered (%s)", type(exc).__name__)
-            return
-        if read is None or (read.reason and read.reason not in rows_vm.NEVER_EDITABLE):
-            return
         async with self:
             if self._entry_mark != mark:
                 return  # another piece is on screen by now
+            self.entry_read, self.entry_piece = piece_id, ""
+            if read is None or (read.reason and read.reason not in rows_vm.NEVER_EDITABLE):
+                return
             self.entry_piece = piece_id
             self.entry_note = rows_vm.closed_text(read.reason) if read.reason else ""

@@ -952,6 +952,9 @@ async def test_opening_a_piece_frees_a_retry_button_left_working(
         async def _edit_login_context(self) -> str:
             return ""
 
+        def _keeps_text_edit(self) -> bool:
+            return False
+
     state = _State()
     async for _event in CreativeState.load_draft.fn(state):  # type: ignore[arg-type]
         pass

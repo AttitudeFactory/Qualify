@@ -3,6 +3,7 @@
 import asyncio
 import re
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -329,3 +330,62 @@ def test_every_chained_read_names_its_piece() -> None:
         source = (Path(__file__).parent / name).read_text(encoding="utf-8")
         chained = re.findall(r"yield CreativeState\.load_draft\b(\(piece\))?", source)
         assert chained and all(chained), name
+
+
+@pytest.mark.parametrize(
+    ("query", "kept", "draws", "still"),
+    [
+        ({"editar": "video"}, False, False, False),
+        ({"editar": "video"}, True, False, True),  # `sync_url` ran first: not used up
+        ({}, True, False, False),
+        ({}, False, True, False),
+    ],
+)
+async def test_an_open_text_edit_survives_editar_videos_address_and_the_way_back(
+    monkeypatch: pytest.MonkeyPatch, query: dict[str, str], kept: bool, draws: bool, still: bool
+) -> None:
+    """m-25389196: opened over an open text edit the page is not read again, nor when
+    `sync_url` brings him back; reading the piece again for any other reason closes it."""
+    reads: list[UUID] = []
+    state = _open(monkeypatch, PARENT, lambda _tenant, draft: reads.append(draft))
+    url = SimpleNamespace(path=f"/drafts/{PARENT}", query_parameters=query)
+    monkeypatch.setattr(CreativeState, "router", SimpleNamespace(url=url), raising=False)
+    state.edit_mode, state._edit_kept = True, kept
+    await _drain(CreativeState.load_draft.fn(state))
+    assert (bool(reads), state.edit_mode, state._edit_kept) == (draws, not draws, still)
+
+
+@pytest.mark.parametrize("sync_first", [True, False])
+async def test_the_text_is_kept_whichever_of_the_two_reads_the_address_first(
+    monkeypatch: pytest.MonkeyPatch, sync_first: bool
+) -> None:
+    from . import clip_editor_vm
+    from .clip_made_editor_state import ClipMadeEditorState
+
+    reads: list[UUID] = []
+    state = _open(monkeypatch, PARENT, lambda _tenant, draft: reads.append(draft))
+    url = SimpleNamespace(path=f"/drafts/{PARENT}", query_parameters={"editar": "video"})
+    router = SimpleNamespace(url=url)
+    monkeypatch.setattr(CreativeState, "router", router, raising=False)
+    monkeypatch.setattr(ClipMadeEditorState, "router", router, raising=False)
+    monkeypatch.setattr(clip_editor_vm, "CLIP_EDITOR_ON", True)
+
+    async def creative(_self: Any, _cls: type) -> CreativeState:
+        return state
+
+    editor = ClipMadeEditorState()
+    monkeypatch.setattr(ClipMadeEditorState, "get_state", creative)
+    state.edit_mode, state.edit_hook = True, "Hoy sale del horno"
+
+    async def load() -> None:
+        await _drain(CreativeState.load_draft.fn(state))
+
+    async def sync() -> None:
+        await ClipMadeEditorState.sync_url.fn(editor)
+
+    for step in (sync, load) if sync_first else (load, sync):
+        await step()
+    url.query_parameters = {}  # `sync_url` turned him round
+    await load()
+    assert reads == [] and state.edit_mode and state.edit_hook == "Hoy sale del horno"
+    assert not state._edit_kept

@@ -2528,6 +2528,13 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
     height: min(40svh, 100cqw * 16 / 9);
   }
 }
+/* m-25389196: «Editar video» opens on a phone with the preview at the size it has with a
+   block chosen, so the video and its blocks are seen together from the start. */
+@media (max-width: 767px) {
+  .q-edit--made .q-edit-seq .q-edit-preview__frame { height: min(40svh, 100cqw * 16 / 9); }
+  /* its foot is in the page's flow, not over it: no bar to leave room for */
+  .q-edit--made .q-text-panel__done { bottom: 0; }
+}
 /* A chosen block's panel scrolled into view clears a phone's fixed foot. */
 .q-edit--timeline .q-tl-panel { scroll-margin-bottom: calc(var(--q-bottom-bar-h, 0px) + 2 * var(--q-gap)); }
 /* m-25389196: on a computer the decision foot of «Editar video» (its reason and one row of

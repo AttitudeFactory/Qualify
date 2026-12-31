@@ -588,7 +588,7 @@
       : document.querySelector(".q-tl-add [data-orbit-trigger]");
     if (target && !target.disabled) {
       var now = document.activeElement;
-      var inPanel = now && now.closest && now.closest("[data-tl-panel], .q-tl-actions");
+      var inPanel = now && now.closest && now.closest("[data-tl-panel], .q-tl-actions, [data-tl-actions]");
       if (!now || now === document.body || inPanel || !now.isConnected) {
         target.focus({ preventScroll: true });
       }

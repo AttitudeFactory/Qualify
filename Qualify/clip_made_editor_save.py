@@ -12,7 +12,7 @@ from uuid import UUID
 
 from qualify_api.creative.clip_ai_part_actions import SAVE_FAILED_TEXT, ClipFilesMissing
 from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused
-from qualify_api.creative.local_cap import LocalDailyCapReached
+from qualify_api.creative.local_cap import LocalDailyCapReached, check_local_daily_cap
 from qualify_api.creative.parts import PartChangeRefused
 from qualify_api.creative.service import UnknownDraft
 from qualify_api.creative.video_pipeline.recipe import RecipeRefused
@@ -28,8 +28,12 @@ SAVE_CAP_TEXT: Final = (
     "Ya usaste los {cap} cambios de hoy, así que no guardamos estos. "
     "Mañana podrás editar este video."
 )
-#: `SaveOutcome.code`: the Clip has a newer version; files are gone; anything else.
+#: The same, said on opening: nothing was refused yet.
+DAY_SPENT_TEXT: Final = "Hoy ya no quedan cambios. Mañana podrás editar este video."
+#: `SaveOutcome.code`: the Clip has a newer version; the day's changes are spent; files are
+#: gone; anything else.
 MOVED: Final = "clip_moved"
+DAY_SPENT: Final = "day_spent"
 FILES_MISSING: Final = "files_missing"
 OTHER: Final = "other"
 
@@ -56,7 +60,7 @@ def save_made_clip(
             **vm.save_args(clip),
         )
     except LocalDailyCapReached as capped:
-        return SaveOutcome(SAVE_CAP_TEXT.format(cap=capped.cap), OTHER)
+        return SaveOutcome(SAVE_CAP_TEXT.format(cap=capped.cap), DAY_SPENT)
     except ClipFilesMissing as gone:
         missing = tuple(clip.blocks[at].id for at in gone.blocks)
         return SaveOutcome(rows_vm.missing_text(rows_vm.media(clip), missing), gone.code, missing)
@@ -66,7 +70,8 @@ def save_made_clip(
         code = MOVED if refused.code == MOVED else OTHER
         return SaveOutcome(refused.owner_message, code)
     except RecipeRefused as refused:
-        return SaveOutcome(rows_vm.codes_text([p.code for p in refused.problems], clip), OTHER)
+        codes = [problem.code for problem in refused.problems]
+        return SaveOutcome(rows_vm.codes_text(codes, clip, refused=True), OTHER)
     except PartChangeRefused as refused:
         return SaveOutcome(str(refused) or SAVE_FAILED_TEXT, OTHER)
     except UnknownDraft:
@@ -105,3 +110,29 @@ def preview_look(tenant_id: UUID, clip: vm.MadeClip) -> Any:
     except Exception as exc:  # noqa: BLE001 — a plain look still shows the texts
         logger.warning("made clip look not read: %s", type(exc).__name__)
         return ClipTextLook()
+
+
+def day_spent_text(tenant_id: UUID) -> str:
+    """Why nothing can be saved today, by the count saving goes by ("" = it can, or it could
+    not be read: saving decides)."""
+    from .creative_provider import _plain_repository  # noqa: PLC0415
+
+    try:
+        check_local_daily_cap(_plain_repository(), tenant_id=tenant_id)
+    except LocalDailyCapReached:
+        return DAY_SPENT_TEXT
+    except Exception as exc:  # noqa: BLE001 — an early notice, never what closes the editor
+        logger.warning("made clip's changes left today not read (%s)", type(exc).__name__)
+    return ""
+
+
+def business_rubro(tenant_id: UUID, clip: vm.MadeClip) -> str:
+    """The effects' category of the business ("" = none): its own are listed first."""
+    from .creative_provider import business_kind  # noqa: PLC0415
+
+    try:
+        sector, rubro = business_kind(tenant_id, clip.brief.brand_id)
+    except Exception as exc:  # noqa: BLE001 — every effect still shows
+        logger.warning("made clip rubro not read: %s", type(exc).__name__)
+        return ""
+    return clip_editor_vm.business_category(sector=sector, rubro=rubro)
