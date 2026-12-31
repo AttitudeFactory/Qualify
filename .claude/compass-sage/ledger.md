@@ -715,3 +715,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25460655: inventory of the kit and proposed batches | success | model=opus; design=open; escalated=no; code read only, no browser |
 | 2026-12-31 | general-purpose | qualify-dev-env | m-25460655: local checks and proof that the catalog guard goes red | success | model=sonnet; design=none; escalated=no; 288 passed |
 | 2026-12-31 | revisor | review-agent | m-25460655: review and re-review of phase 1 | success | model=opus; design=none; escalated=no; CI skipped the guard on catalog-only PRs |
+| 2026-12-31 | programador | qualify-ui, qualify-reflex | m-25460983: accordion look on fold and Pinterest | success | model=sonnet; design=none; escalated=no; removed dead rt-Accordion rules |
+| 2026-12-31 | revisor | review-agent | m-25460983: review and two re-reviews | success | model=opus; design=none; escalated=no; five findings fixed |
