@@ -41,6 +41,9 @@ _NOTHING = "Aún no cambiaste nada."
 _TOUCH = "Toca un bloque para cambiarlo."
 _MOVE = "Mantén pulsado un bloque y arrástralo para moverlo."
 _TOUCH_JOIN = "Toca el punto entre dos bloques para elegir cómo pasa tu video de uno al otro."
+_ENTRY_NOTE = (
+    "Cambia el orden, los recortes, los efectos y las palabras que salen en el video. Gratis."
+)
 _OTHER_FILES = "Para usar otras fotos, videos o música, crea un video nuevo."
 
 
@@ -711,7 +714,7 @@ def test_the_browsers_back_with_changes_asks_first(screen: _Screen, business: _B
     expect(page.get_by_text("Prueba nuestra arepa hoy.").first).to_be_visible(timeout=60_000)
     button = page.get_by_role("button", name="Editar video", exact=True)
     expect(button).to_be_visible(timeout=20_000)
-    screen.says("Cambia el orden, los recortes, los textos y los efectos. Gratis.")
+    screen.says(_ENTRY_NOTE)
     button.scroll_into_view_if_needed()
     screen.look("b-15-detalle-con-boton")
     assert button.evaluate("el => el.getBoundingClientRect().height") >= 43.5
@@ -726,6 +729,52 @@ def test_the_browsers_back_with_changes_asks_first(screen: _Screen, business: _B
     screen.question.get_by_role("button", name="Salir sin guardar", exact=True).click()
     expect(page).not_to_have_url(re.compile("editar="))
     expect(screen.title).to_have_count(0)
+    screen.clean()
+
+
+#: The button is under the video: above the texts on a phone, over the fold on a computer.
+_UNDER_THE_VIDEO = """() => {
+  const top = el => el.getBoundingClientRect().top;
+  const button = [...document.querySelectorAll('.q-rv-stage button')]
+    .find(el => el.innerText.trim() === 'Editar video');
+  const text = [...document.querySelectorAll('.q-rv-review button')]
+    .find(el => el.innerText.trim() === 'Editar texto');
+  return [top(document.querySelector('.q-rv-stage video')) < top(button),
+          innerWidth > 600 || top(button) < top(text)];
+}"""
+
+
+def test_an_open_text_edit_is_kept(screen: _Screen, business: _Business) -> None:
+    clip = business.clip()
+    page = screen.page
+    page.goto(f"{screen.base}/drafts/{clip}")
+    button = page.get_by_role("button", name="Editar video", exact=True)
+    expect(button).to_be_visible(timeout=60_000)
+    assert page.evaluate(_UNDER_THE_VIDEO) == [True, True]
+    button.click()  # and back: the browser's «adelante» leads to the editor again
+    expect(screen.blocks).to_have_count(3, timeout=60_000)
+    page.go_back()
+    expect(button).to_be_visible(timeout=20_000)
+
+    page.get_by_role("button", name="Editar texto", exact=True).click()
+    field = page.get_by_placeholder("Ej.: ¿Ya probaste el sabor del mes?")
+    field.fill("Hoy sale del horno")
+    field.press("Tab")
+    expect(button).to_have_attribute("aria-disabled", "true")
+    screen.says("Guarda o cancela la edición del texto antes.")
+    button.scroll_into_view_if_needed()
+    screen.look("b-16-editar-texto-abierto")
+    button.click(force=True)  # off, a tap does nothing
+    page.wait_for_timeout(800)
+    expect(page).not_to_have_url(re.compile("editar="))
+
+    page.go_forward()
+    page.wait_for_timeout(2500)
+    expect(page).not_to_have_url(re.compile("editar="), timeout=20_000)
+    expect(screen.title).to_have_count(0)
+    expect(field).to_have_value("Hoy sale del horno")
+    page.get_by_role("button", name="Cancelar", exact=True).first.click()
+    expect(button).to_have_attribute("aria-disabled", "false")
     screen.clean()
 
 
@@ -893,7 +942,7 @@ def test_a_video_that_could_not_be_made_leaves_the_one_before(
     page = screen.page
     expect(page.get_by_text("Estamos armando tu video.")).to_have_count(0, timeout=60_000)
     expect(page.locator("video").first).to_be_visible(timeout=30_000)
-    page.wait_for_timeout(1500)
-    expect(page.locator("[data-sonner-toast]")).to_have_count(0)
+    # why it was not made is seen, not only said to a screen reader
+    expect(page.locator("[data-sonner-toast]").first).to_be_visible(timeout=20_000)
     screen.look("19-no-se-pudo-armar")
     screen.clean()
