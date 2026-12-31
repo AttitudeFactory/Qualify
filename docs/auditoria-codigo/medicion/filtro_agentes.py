@@ -25,8 +25,8 @@ from statistics import median
 
 MIN_TOPIC, STEP = 400, 80
 VERBS = set(
-    "set on load open close save start toggle poll show add remove is has clear pick select move do "
-    "run can ask the of cancel confirm retry apply use get with new give".split()
+    "set on load open close save start toggle poll show add remove is has clear pick select move "
+    "do run can ask the of cancel confirm retry apply use get with new give".split()
 )
 AREAS = [
     ("H01", "Qualify/creative_state.py", "temas"),

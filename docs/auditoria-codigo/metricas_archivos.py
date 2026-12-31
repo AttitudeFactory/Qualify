@@ -5,6 +5,7 @@ Solo lee: AST del checkout y `git log`. Uso: python metricas_archivos.py <repo> 
 
 import ast
 import csv
+import datetime as dt
 import io
 import re
 import statistics
@@ -16,9 +17,14 @@ from pathlib import Path
 
 repo, out = Path(sys.argv[1]), sys.argv[2]
 dias = int(sys.argv[3]) if len(sys.argv) > 3 else 60
-git = lambda *a: (
-    subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout
-)
+
+
+def git(*a: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *a], capture_output=True, text=True, check=True
+    ).stdout
+
+
 FUN = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 mod = {}
@@ -27,9 +33,13 @@ for f in git("ls-files", "*.py").split():
     if m:
         name = m[1].replace("/", ".")
         mod[name.removesuffix(".__init__")] = f
-sin_coment = lambda f: "\n".join(
-    l for l in (repo / f).read_text().splitlines() if not l.lstrip().startswith("#")
-)
+
+
+def sin_coment(f: str) -> str:
+    lineas = (repo / f).read_text().splitlines()
+    return "\n".join(x for x in lineas if not x.lstrip().startswith("#"))
+
+
 compose, docker = sin_coment("deploy/docker-compose.prod.yml"), sin_coment("deploy/Dockerfile")
 MANUAL = {"qualify_api.connections.purge_cli"}  # servicio de soporte: solo corre a mano
 roots = {
@@ -127,19 +137,18 @@ def cod(src, t):
 
 
 fecha = git("log", "-1", "--format=%cI", "HEAD").strip()
-import datetime as dt
 
 desde = (dt.datetime.fromisoformat(fecha) - dt.timedelta(days=dias)).isoformat()
 commits, cur = [], None
-for l in git(
+for linea in git(
     "log", "--no-merges", f"--since={desde}", "--format=@%h%x09%s", "--numstat", "--no-renames"
 ).splitlines():
-    if l.startswith("@"):
-        h, s = l[1:].split("\t", 1)
+    if linea.startswith("@"):
+        h, s = linea[1:].split("\t", 1)
         cur = (s, {})
         commits.append(cur)
-    elif l:
-        a, b, p = l.split("\t")
+    elif linea:
+        a, b, p = linea.split("\t")
         cur[1][p] = 0 if a == "-" else int(a) + int(b)
 nc, fx, ch, co = Counter(), Counter(), Counter(), defaultdict(Counter)
 for s, fs in commits:
@@ -150,7 +159,7 @@ for s, fs in commits:
         ch[p] += k
 # por PR: primer padre de main, merges
 prs, cur = [], None
-for l in git(
+for linea in git(
     "log",
     "--merges",
     "--first-parent",
@@ -161,11 +170,11 @@ for l in git(
     "--no-renames",
     "origin/main",
 ).splitlines():
-    if l.startswith("@"):
+    if linea.startswith("@"):
         cur = set()
         prs.append(cur)
-    elif l:
-        cur.add(l)
+    elif linea:
+        cur.add(linea)
 prn = defaultdict(list)
 for fs in prs:
     py = [p for p in fs if p.endswith(".py")]

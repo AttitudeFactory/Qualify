@@ -1,6 +1,6 @@
 """Invented businesses for the performance baseline. LOCAL database only.
 
-    python docs/auditoria-codigo/medicion/sembrar.py <businesses> <chats> <messages> <pieces> <out.json>
+    python sembrar.py <businesses> <chats> <messages> <pieces> <out.json>
 
 Each business gets a finished Brand Kit, a WhatsApp and an Instagram account without credentials,
 chats, products and approved/pending pieces (rows only: no file, no vendor call). Run it before
