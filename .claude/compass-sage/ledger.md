@@ -712,3 +712,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | revisor | review-agent | m-25434833: review and re-reviews of the removal of the list | success | model=opus; design=none; escalated=no; a late «atrás» reopened the map over step 4, AI changes landing with no notice |
 | 2026-12-31 | programador | - | m-25460119: queued finals of parts a video no longer uses are withdrawn (discard, «Editar video», worker net) | success | model=sonnet; design=none; escalated=no; all three cases reproduced before the fix; re-approving a withdrawn part charged it without ordering its final until fixed |
 | 2026-12-31 | revisor | review-agent | m-25460092 two review rounds of the texts, effects and joins of a Clip with avatars | success | model=opus; design=none; escalated=no; first round asked for fixes, second found no blockers |
+| 2026-12-31 | programador | - | m-25460987 removing a part checks the Clip's texts and effects as it will be assembled | success | model=sonnet; design=none; escalated=no |
+
+| 2026-12-31 | revisor | review-agent | m-25460987 two review rounds of the check made when a part is taken out | success | model=opus; design=none; escalated=no; first round asked for changes, second approved |

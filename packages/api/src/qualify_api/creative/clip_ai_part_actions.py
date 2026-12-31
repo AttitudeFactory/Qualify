@@ -106,15 +106,18 @@ from qualify_api.creative.clip_ai_parts import (
     has_ai_part_blocks,
     owner_deadline,
     part_state,
+    remaining_brief,
     removal_blocked,
     virtual_brief,
     without_tracks,
 )
 from qualify_api.creative.clip_avatar import (
+    ClipAvatarRefused,
     ClipRow,
     block_stretches,
     is_generated_file,
     refuse_joined_avatar_effects,
+    refuse_planned_avatar_effects,
     stretch_problem,
     with_owner_rebuild,
 )
@@ -1009,6 +1012,7 @@ class ClipAiPartActions(ClipAiPartsService):
         written: the Clip no longer waits, the part did not fail, or the video would be
         left with nothing to show (or would break a rule of its recipe)."""
         from qualify_api.creative.video_pipeline.recipe import (  # noqa: PLC0415
+            RecipeRefused,
             refuse_unbuilt_recipe,
         )
 
@@ -1028,8 +1032,36 @@ class ClipAiPartActions(ClipAiPartsService):
         kept = kept_brief(seen.brief, removed, seen.rows, made=seen.made)
         if not kept.media.segments:
             raise ClipAiPartsRefused("last_block", LAST_BLOCK_TEXT)
-        # the recipe it will be assembled from, checked as «Crear» checked it
-        refuse_unbuilt_recipe(virtual_brief(kept, tenant_id), tenant_id=tenant_id)
+        # the recipe it will be assembled from, its texts and effects already moved
+        # (m-25460987), checked as «Crear» checked it
+        gone_avatars = (
+            frozenset(
+                b.slot
+                for b in self._store.blocks_of(tenant_id=tenant_id, clip_id=clip_id)
+                if b.removed
+            )
+            if seen.brief.media.clip_avatar_plan
+            else frozenset()
+        )
+        rest = remaining_brief(
+            seen.brief,
+            tenant_id,
+            rows=seen.rows,
+            removed_parts=removed,
+            removed_avatars=gone_avatars,
+            made=seen.made,
+        )
+        refuse_unbuilt_recipe(rest, tenant_id=tenant_id)
+        try:
+            refuse_planned_avatar_effects(rest, tenant_id, gone_avatars)
+        except ClipAvatarRefused as exc:
+            # as a rule of the recipe: the screen says the part cannot be taken out, not
+            # to move an effect the owner cannot move on a waiting Clip. The avatars'
+            # code is no `RecipeRefusal`, so there is no problem to list, only the reason
+            logger.info("clip %s: AI part not removed (%s)", clip_id, exc.code)
+            refused = RecipeRefused(())
+            refused.reason = exc.code
+            raise refused from exc
         follower = dependent_follower(seen.rows, seen.row.slot)
         if removal_blocked(seen.rows, seen.row.slot):
             raise PartChangeRefused(PART_NEXT_BEING_MADE_TEXT)
