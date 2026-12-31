@@ -172,6 +172,8 @@ def _shot(page: Page, name: str) -> None:
             page.wait_for_timeout(500)
             page.screenshot(path=Path(_SHOTS) / f"{name}-{width}-{scheme}.png")
     _toggle_theme(page)
+    # Its button is in the page's header: back to the map.
+    page.locator("#whatsapp-menu-steps").evaluate("e => e.scrollIntoView()")
 
 
 def _canvas(page: Page) -> Locator:
@@ -488,6 +490,7 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
         page.go_back()
         for width in (1280, 1440):
             page.set_viewport_size({"width": width, "height": 900})
+            page.mouse.move(2, 2)  # left on the edge of a button, it goes up and down for ever
             page.get_by_role("button", name="Ver todo el menú").click()
             page.wait_for_timeout(600)
             assert page.evaluate(_OUTSIDE) == [], (steps, width)

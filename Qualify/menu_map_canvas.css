@@ -123,7 +123,8 @@
 .qm.is-edit .qm-tap{min-height:32px}
 .qm.is-edit .qm-tap:is(.rt-variant-ghost){margin:0;padding:0 12px;height:32px}
 .is-edit .qm-notes{height:36px}
-@container (max-width:680px){.is-edit .qm-wide{display:none}}
+.qm-narrow{display:none}
+@container (max-width:680px){.is-edit .qm-wide{display:none}.is-edit .qm-narrow{display:inline}}
 @container (max-width:900px){.qm-strip.is-saying .qm-start span{display:none}}
 @container (max-width:680px){.qm-strip .qm-first span{display:none}}
 .qm-strip .qm-start{flex:none}

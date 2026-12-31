@@ -91,7 +91,9 @@ el resto.
 - **El alto es para el dibujo:** a 1280 × 800 mide 520 px o más. Por eso aquí no va el párrafo de
   ayuda, la franja dice en una línea cómo se usa, y Mayús con las flechas queda en la descripción
   accesible. Los botones del mapa son de tamaño 2 (32 px) y no pasan a otra fila: «Ordenar
-  automáticamente» va sin borde, y con menos de 680 px de ancho «Alejar» y «Acercar» son íconos.
+  automáticamente» va sin borde, y con menos de 680 px de ancho «Alejar» y «Acercar» son íconos,
+  «Ordenar automáticamente» dice «Ordenar» y «Ver todas las líneas» dice «Líneas». Conservan su nombre
+  accesible.
 - **El orden automático no se calcula de nuevo al conectar, agregar o quitar pasos**, ni si un paso
   queda sin llegada. Se calcula al cambiar las opciones o las entradas, al abrir otra vez el mapa, o
   con «Ordenar automáticamente», que por eso aparece después de esos cambios. Al ordenar, el paso

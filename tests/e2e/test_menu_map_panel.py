@@ -307,7 +307,12 @@ def test_a_way_in_with_the_mouse(chats_page: Page) -> None:
     assert _inside(page, entry)
     if _SHOTS:
         _both_themes(page, "panel-entrada-1920")
-    _open(page, page.locator(_CARD.format("horario")), "Horario")
+    # Another one, with the panel already open: the map goes to it.
+    step = page.locator(_CARD.format("horario"))
+    assert not _inside(page, step)
+    _open(page, step, "Horario")
+    page.wait_for_timeout(700)
+    assert _inside(page, step)
     if _SHOTS:
         _both_themes(page, "panel-paso-1920")
 

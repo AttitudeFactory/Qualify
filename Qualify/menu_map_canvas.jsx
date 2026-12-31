@@ -1354,6 +1354,13 @@ function MenuMapView({
     watch.observe(frame());
     return () => watch.disconnect();
   }, []);
+  // Opened with the panel already there, the width says nothing.
+  const opened = useRef("");
+  useEffect(() => {
+    const what = editing || entry;
+    if (opened.current && what && !down) turned.current();
+    opened.current = what || "closed";
+  }, [editing, entry]);
   const onFocus = (event) => {
     const node = event.target.closest(".react-flow__node");
     if (!node) return;
@@ -1652,11 +1659,13 @@ function MenuMapView({
           size={size}
           color="gray"
           variant={all ? "soft" : "outline"}
+          aria-label="Ver todas las líneas"
           aria-pressed={all}
           onClick={() => setAll(!all)}
         >
           {all && <Check />}
-          Ver todas las líneas
+          <span className="qm-wide">Ver todas las líneas</span>
+          <span className="qm-narrow">Líneas</span>
         </Button>
       )}
       {arranged && (
@@ -1665,10 +1674,13 @@ function MenuMapView({
           size={size}
           color="gray"
           variant={edits ? "ghost" : "outline"}
+          aria-label="Ordenar automáticamente"
           onClick={tidy}
         >
           <LayoutGrid />
-          Ordenar automáticamente
+          <span>
+            Ordenar<span className="qm-wide"> automáticamente</span>
+          </span>
         </Button>
       )}
     </>

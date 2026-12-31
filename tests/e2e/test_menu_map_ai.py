@@ -55,6 +55,11 @@ def _asked() -> int:
     return len(_ASKED.read_text().splitlines()) if _ASKED.exists() else 0
 
 
+def _off_the_edge(page: Page) -> None:
+    """A button rises under the pointer: left on its very edge, it goes up and down for ever."""
+    page.mouse.move(2, 2)
+
+
 def _panel_open(page: Page) -> None:
     """On a computer the card is in the panel of the map."""
     page.get_by_role("button", name="Pedir un cambio").click()
@@ -266,6 +271,7 @@ def test_what_is_not_understood_and_a_draft_that_changed(chats_page: Page) -> No
     expect(_said(page)).to_contain_text("Cancelamos el cambio.")
 
     # The menu changes by hand while it works.
+    _off_the_edge(page)
     _button(page, "Hacer el cambio").click()
     _step(page, "horario").focus()
     page.keyboard.press("Enter")
@@ -300,6 +306,7 @@ def test_a_published_step_asks_before(chats_page: Page) -> None:
     expect(_said(page)).to_contain_text("No quitamos nada.")
     expect(_step(page, "horario")).to_have_count(1)
 
+    _off_the_edge(page)
     _button(page, "Hacer el cambio").click()
     _button(page, "Quitar").click()
     expect(_said(page)).to_contain_text("Quitado: ")
@@ -364,7 +371,8 @@ def test_the_step_is_seen_under_the_answer(chats_page: Page) -> None:
     expect(words).to_be_in_viewport(ratio=1)
     scrolls = page.evaluate(
         """() => { const out = [];
-          for (let e = document.querySelector('#whatsapp-menu-step-panel textarea:not(#whatsapp-menu-ask)').parentElement;
+          for (let e = document.querySelector(
+                 '#whatsapp-menu-step-panel textarea:not(#whatsapp-menu-ask)').parentElement;
                e && e !== document.body; e = e.parentElement)
             if (/auto|scroll/.test(getComputedStyle(e).overflowY)
                 && e.scrollHeight > e.clientHeight + 1) out.push(e.className);
@@ -431,6 +439,7 @@ def test_a_long_answer_starts_with_what_is_left(chats_page: Page) -> None:
     last = _said(page).get_by_text("[correo]")
     expect(last).to_be_in_viewport(ratio=1)
     _both_themes(page, "columna-larga-1280")
+    page.set_viewport_size({"width": 1280, "height": 640})
     more = page.evaluate(
         """() => { const e = document.querySelector('.q-map-step');
           return [e.scrollHeight > e.clientHeight, getComputedStyle(e, '::after').position]; }"""
