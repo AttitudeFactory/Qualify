@@ -658,6 +658,9 @@ def test_the_last_remove_is_undone_whole(screen: _Screen, business: _Business) -
     screen.take_out("block-3", 2)
     expect(screen.block("text-1")).to_have_count(0)
     expect(undo).to_be_visible()
+    # the line and the tracks go to the block in focus, never past the video's end
+    expect(screen.blocks.last).to_be_focused()
+    expect(screen.blocks.last).to_be_in_viewport(ratio=0.5)
     screen.look("b-11-deshacer")
     assert not undo.evaluate(_COVERED)
     assert undo.evaluate("el => el.getBoundingClientRect().bottom <= innerHeight")
@@ -675,6 +678,25 @@ def test_the_last_remove_is_undone_whole(screen: _Screen, business: _Business) -
     screen.take_out("block-2", 2)
     screen.press(screen.block("block-1"), "ArrowRight")
     expect(undo).to_have_count(0)
+    screen.clean()
+
+
+def test_a_link_with_changes_asks_first(screen: _Screen, business: _Business) -> None:
+    page = screen.page
+    screen.opened(business.clip())
+    # nothing changed: a link is a link. On a phone the menu is folded away
+    link = page.locator('a[href="/planner"]').first
+    screen.take_out("block-2", 2)
+    link.evaluate("el => el.click()")
+    expect(screen.question).to_be_visible(timeout=20_000)
+    expect(page).to_have_url(re.compile("editar=video"))
+    screen.look("b-14-salir-por-el-menu")
+    screen.question.get_by_role("button", name="Volver", exact=True).click()
+    expect(screen.question).not_to_be_visible()
+    assert screen.order() == ["block-1", "block-3"]
+    link.evaluate("el => el.click()")
+    screen.question.get_by_role("button", name="Salir sin guardar", exact=True).click()
+    expect(page).to_have_url(re.compile("/planner$"), timeout=20_000)
     screen.clean()
 
 
@@ -851,6 +873,9 @@ def test_a_save_waits_and_becomes_the_new_video(screen: _Screen, business: _Busi
     expect(page.get_by_text("Estamos armando tu video.")).to_have_count(0, timeout=60_000)
     # an H.264 video: Playwright's own Chromium shows the player but cannot play it
     expect(page.locator("video").first).to_be_visible(timeout=30_000)
+    # said to a screen reader; nothing pops up over the page that already shows it
+    expect(page.get_by_role("status").filter(has_text="lista")).to_have_count(1, timeout=20_000)
+    expect(page.locator("[data-sonner-toast]")).to_have_count(0)
     screen.look("18-video-nuevo")
     screen.clean()
 
@@ -865,5 +890,7 @@ def test_a_video_that_could_not_be_made_leaves_the_one_before(
     page = screen.page
     expect(page.get_by_text("Estamos armando tu video.")).to_have_count(0, timeout=60_000)
     expect(page.locator("video").first).to_be_visible(timeout=30_000)
+    page.wait_for_timeout(1500)
+    expect(page.locator("[data-sonner-toast]")).to_have_count(0)
     screen.look("19-no-se-pudo-armar")
     screen.clean()
