@@ -1846,18 +1846,28 @@ def fold(
     *,
     value: str = "fold",
     default_open: bool | rx.Var = False,
+    open: rx.Var[bool] | bool | None = None,
+    on_open_change: Any = None,
     **props: Any,
 ) -> rx.Component:
     """A section folded until the owner opens it: a Radix accordion of one item, ghost,
     closed by default, its header a full-width 44 px target (N12). Radix brings the
     button, `aria-expanded` and the keyboard. ``title`` may be a component (a name and
     its count). ``default_open`` is read once, when the fold mounts. Closed content is not
-    mounted. ``props`` go to the accordion."""
+    mounted. ``open`` makes it controlled (the state says whether it is open, not
+    ``default_open``); ``on_open_change`` gets the new boolean. ``props`` go to the
+    accordion."""
+    if open is not None and default_open is not False:
+        raise ValueError("fold: open (controlled) and default_open are exclusive")
     root: dict[str, Any] = {"collapsible": True, "variant": "ghost", "width": "100%"}
     if isinstance(default_open, rx.Var):
         root["default_value"] = rx.cond(default_open, value, "")
     elif default_open:
         root["default_value"] = value
+    if open is not None:
+        root["value"] = rx.cond(open, value, "")
+    if on_open_change is not None:
+        root["on_value_change"] = lambda chosen: on_open_change(chosen != "")
     root.update(props)
     return rx.accordion.root(
         rx.accordion.item(

@@ -511,6 +511,9 @@ def _new_product_footer() -> rx.Component:
                 on_back=CatalogState.back_new_step,
                 primary_loading=CatalogState.saving,
                 primary_disabled=CatalogState.new_name.strip() == "",
+                reason=rx.cond(
+                    CatalogState.new_name.strip() == "", "Escribe el nombre del producto.", ""
+                ),
                 primary_icon="check",
                 in_drawer=True,
             ),

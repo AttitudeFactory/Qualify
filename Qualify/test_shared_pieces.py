@@ -152,5 +152,27 @@ def test_a_fold_opens_by_default_only_when_told() -> None:
     assert "Fotos" in str(fold(rx.text("Fotos"), body))
 
 
+def test_a_controlled_fold_follows_the_state_and_reports_the_boolean() -> None:
+    body = rx.text("x")
+    held = str(fold("Más", body, open=_Pieces.open, on_open_change=lambda o: rx.console_log(o)))
+    assert "defaultValue" not in held and "open" in held and "onValueChange" in held
+    assert '_value?.valueOf?.() === ""' in held and '? "fold" : ""' in held
+    for default in (True, _Pieces.off):
+        with pytest.raises(ValueError):
+            fold("Más", body, open=_Pieces.open, default_open=default)
+
+
+def test_the_primary_takes_extra_attributes_but_not_the_foots_own() -> None:
+    def draw(**kwargs: Any) -> str:
+        return str(step_foot("Enviar", step=1, on_primary=rx.noop(), **kwargs))
+
+    assert "aria-busy" in draw(primary_props={"aria_busy": "true"})
+    for name in ("disabled", "aria_disabled", "loading", "aria_describedby"):
+        with pytest.raises(ValueError):
+            draw(primary_props={name: True})
+    with pytest.raises(ValueError):
+        draw(primary_busy=_Pieces.busy, primary_props={"aria_busy": "true"})
+
+
 def test_an_empty_state_can_leave_the_description_out() -> None:
     assert str(empty_state("inbox", "Título", None)).count("RadixThemesText") == 0

@@ -9,6 +9,8 @@ without «Enviar». A composition of design-system pieces, no new component.
 
 from __future__ import annotations
 
+from typing import Any
+
 import reflex as rx
 
 from .chat_plus_picks import (
@@ -26,10 +28,9 @@ from .conversations_pick_state import InstagramPickState as P
 from .conversations_state import ConversationsState
 from .conversations_vm import VIDEO_TOO_LARGE_TEXT
 from .ui import callout, chat_bubble, drawer, media_thumb, skeleton_rows
-from .ui import tokens as T
 from .ui.flow_history import flow_sync
 from .ui.steps import (
-    step_back_button,
+    step_foot,
     step_progress,
 )
 from .whatsapp_chats_vm import (
@@ -174,32 +175,27 @@ def _body() -> rx.Component:
 
 
 def _footer() -> rx.Component:
-    return rx.vstack(
-        rx.cond(P.pick_send_error != "", callout(P.pick_send_error, "error")),
-        rx.hstack(
-            step_back_button(
-                P.pick_back, label=rx.cond(P.pick_step <= 1, PICK_BACK_TO_CHAT, PICK_BACK)
-            ),
-            rx.spacer(),
-            rx.cond(
-                P.pick_reviewing,
-                rx.button(
-                    rx.icon("send", size=T.ICON_SM),
-                    rx.cond(
-                        (P.pick_send_error != "") & ~P.pick_sending, RETRY_LABEL, P.pick_send_label
-                    ),
-                    on_click=P.send_pick,
-                    disabled=~P.pick_can_send,
-                    aria_busy=rx.cond(P.pick_sending, "true", "false"),
-                    size="3",
-                    min_height=T.TAP,
-                ),
-            ),
-            width="100%",
-            align="center",
+    def foot(label: str | rx.Var[str] | None, **options: Any) -> rx.Component:
+        return step_foot(
+            label,
+            step=2,  # «Atrás» is on every step: on the first one it goes back to the chat
+            on_primary=P.send_pick,
+            on_back=P.pick_back,
+            back_label=rx.cond(P.pick_step <= 1, PICK_BACK_TO_CHAT, PICK_BACK),
+            above=rx.cond(P.pick_send_error != "", callout(P.pick_send_error, "error")),
+            in_drawer=True,
+            **options,
+        )
+
+    return rx.cond(
+        P.pick_reviewing,
+        foot(
+            rx.cond((P.pick_send_error != "") & ~P.pick_sending, RETRY_LABEL, P.pick_send_label),
+            primary_disabled=~P.pick_can_send,
+            primary_icon="send",
+            primary_props={"aria_busy": rx.cond(P.pick_sending, "true", "false")},
         ),
-        spacing="2",
-        width="100%",
+        foot(None),
     )
 
 

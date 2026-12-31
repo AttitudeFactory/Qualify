@@ -265,6 +265,7 @@ def step_foot(
     back_disabled: rx.Var[bool] | bool = False,
     above: rx.Component | None = None,
     secondary: tuple[str | rx.Var, Any] | None = None,
+    primary_props: dict[str, Any] | None = None,
 ) -> rx.Component:
     """The frame's fixed foot. «Atrás» (``on_back``: back one step, keeping what was
     written) is never rendered on step 1. The primary button carries the caller's verb
@@ -302,7 +303,14 @@ def step_foot(
     ``primary_icon`` is a lucide name before the primary's text. ``back_label`` and
     ``back_disabled`` (on top of ``primary_loading``) are «Atrás»'s. ``above`` goes over
     the row of buttons, as wide as the foot (a callout). ``secondary`` (label, event) is
-    the step's other action, a soft button before the primary."""
+    the step's other action, a soft button before the primary. ``primary_props`` are extra
+    attributes of the primary (``aria_busy``); what the foot decides is not one of them."""
+    extra = dict(primary_props or {})
+    owned = {"disabled", "aria_disabled", "loading", "aria_describedby"}
+    if primary_busy is not None:
+        owned.add("aria_busy")
+    if owned & extra.keys():
+        raise ValueError(f"step_foot: primary_props cannot set {sorted(owned & extra.keys())}")
     reason_id = REASON_ID_DRAWER if in_drawer else REASON_ID_PAGE
     has_reason = isinstance(reason, rx.Var) or bool(reason)
     described = {"aria_describedby": reason_id} if has_reason else {}
@@ -346,6 +354,7 @@ def step_foot(
             class_name="q-step-primary",
             **described,
             **look,
+            **extra,
         )
         if primary_busy is None
         else rx.button(
@@ -361,6 +370,7 @@ def step_foot(
             class_name="q-step-primary",
             **described,
             **look,
+            **extra,
         )
     )
 

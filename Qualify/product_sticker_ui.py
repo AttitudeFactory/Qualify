@@ -607,17 +607,40 @@ def _footer() -> rx.Component:
             **options,
         )
 
+    # why «Siguiente» is off; "" while it is only busy
+    missing = rx.cond(
+        P.can_go_on | P.picking,
+        "",
+        rx.match(
+            P.flow_step,
+            (STEP_PRODUCT, "Elige un producto."),
+            (STEP_DRAWING, "Elige un dibujo que ya esté listo."),
+            (
+                STEP_MESSAGE,
+                rx.cond(P.own_error != "", "Revisa tu mensaje.", "Elige o escribe un mensaje."),
+            ),
+            (STEP_MOTION, "Elige con movimiento, quieto o los dos."),
+            "",
+        ),
+    )
     return rx.cond(
         P.flow_step < FLOW_STEPS,
         rx.cond(
             P.no_products & (P.flow_step == STEP_PRODUCT),
             foot(None, P.flow_next),
-            foot(NEXT_LABEL, P.flow_next, primary_disabled=~P.can_go_on, primary_busy=P.picking),
+            foot(
+                NEXT_LABEL,
+                P.flow_next,
+                primary_disabled=~P.can_go_on,
+                primary_busy=P.picking,
+                reason=missing,
+            ),
         ),
         foot(
             rx.cond(P.creating, PREPARING_LABEL, P.prepare_button),
             P.create,
             primary_disabled=~P.can_go_on,
+            reason=rx.cond((P.total == 0) & ~P.creating, "Elige un mensaje y cómo lo quieres.", ""),
             primary_busy=P.creating,
             primary_icon="sticker",
         ),

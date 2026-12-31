@@ -1283,75 +1283,71 @@ def _more_options(row) -> rx.Component:
     """Everything that is not the day and the hour (N6): format, where, accounts,
     campaign, tags and weekly repetition — closed by default, open on its own when what
     is missing is in here (`row.needs_more`)."""
-    return rx.accordion.root(
-        rx.accordion.item(
-            header=MORE_OPTIONS,
-            content=rx.vstack(
-                rx.cond(
-                    row.has_outputs,
-                    rx.box(
-                        _label("Formato"),
-                        rx.segmented_control.root(
-                            rx.foreach(
-                                row.outputs,
-                                lambda o: rx.segmented_control.item(o.label, value=o.port),
-                            ),
-                            value=row.output_port,
-                            on_change=lambda v: PlannerState.set_item_output(row.post_id, v),
-                            size="1",
-                        ),
-                        width="100%",
-                    ),
-                ),
-                _destination_selector(row),
-                # With no account at all, the warning and «Ir a Tus redes» sit above the
-                # fold (`_where_line`), so this box says nothing then.
-                rx.cond(
-                    PlannerState.connections.length() > 0,
-                    rx.box(
-                        _label("Canales"),
-                        rx.flex(
-                            rx.foreach(PlannerState.connections, lambda c: _account_chip(row, c)),
-                            wrap="wrap",
-                            gap="0.4rem",
-                        ),
-                        width="100%",
-                    ),
-                ),
-                rx.cond(~PlannerState.form_is_reschedule, _plan_campaign(row)),
+    return fold(
+        MORE_OPTIONS,
+        rx.vstack(
+            rx.cond(
+                row.has_outputs,
                 rx.box(
-                    _label("Etiquetas"),
-                    rx.flex(
-                        rx.foreach(PlannerState.tags, lambda t: _tag_chip(row, t)),
-                        rx.foreach(PlannerState.tag_suggestions, lambda s: _suggested_chip(row, s)),
-                        wrap="wrap",
-                        gap="0.35rem",
+                    _label("Formato"),
+                    rx.segmented_control.root(
+                        rx.foreach(
+                            row.outputs,
+                            lambda o: rx.segmented_control.item(o.label, value=o.port),
+                        ),
+                        value=row.output_port,
+                        on_change=lambda v: PlannerState.set_item_output(row.post_id, v),
+                        size="1",
                     ),
                     width="100%",
                 ),
-                _new_tag_box(),
-                rx.cond(~row.now, _repeat(row)),
-                rx.cond(
-                    PlannerState.form_count > 1,
-                    rx.button(
-                        rx.icon("copy", size=12),
-                        "Usar canales, etiquetas y campaña en todas",
-                        size="2",
-                        variant="ghost",
-                        on_click=PlannerState.apply_to_all(row.post_id),
+            ),
+            _destination_selector(row),
+            # With no account at all, the warning and «Ir a Tus redes» sit above the
+            # fold (`_where_line`), so this box says nothing then.
+            rx.cond(
+                PlannerState.connections.length() > 0,
+                rx.box(
+                    _label("Canales"),
+                    rx.flex(
+                        rx.foreach(PlannerState.connections, lambda c: _account_chip(row, c)),
+                        wrap="wrap",
+                        gap="0.4rem",
                     ),
+                    width="100%",
                 ),
-                spacing="4",
+            ),
+            rx.cond(~PlannerState.form_is_reschedule, _plan_campaign(row)),
+            rx.box(
+                _label("Etiquetas"),
+                rx.flex(
+                    rx.foreach(PlannerState.tags, lambda t: _tag_chip(row, t)),
+                    rx.foreach(PlannerState.tag_suggestions, lambda s: _suggested_chip(row, s)),
+                    wrap="wrap",
+                    gap="0.35rem",
+                ),
                 width="100%",
             ),
-            value="more",
+            _new_tag_box(),
+            rx.cond(~row.now, _repeat(row)),
+            rx.cond(
+                PlannerState.form_count > 1,
+                rx.button(
+                    rx.icon("copy", size=12),
+                    "Usar canales, etiquetas y campaña en todas",
+                    size="2",
+                    variant="ghost",
+                    on_click=PlannerState.apply_to_all(row.post_id),
+                ),
+            ),
+            spacing="4",
+            width="100%",
         ),
-        value=rx.cond(PlannerState.more_open.contains(row.post_id), "more", ""),
-        on_value_change=lambda v: PlannerState.set_item_more(row.post_id, v),
-        collapsible=True,
-        type="single",
-        variant="ghost",
-        width="100%",
+        value="more",
+        open=PlannerState.more_open.contains(row.post_id),
+        on_open_change=lambda opened: PlannerState.set_item_more(
+            row.post_id, rx.cond(opened, "more", "")
+        ),
         class_name="q-plan-more",
     )
 

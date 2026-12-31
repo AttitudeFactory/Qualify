@@ -533,6 +533,16 @@ _NO_REASON: set[tuple[str, str]] = {
     ("whatsapp_form_ui.py", "vm.PUBLISH_BUTTON"),
     # the unticked confirmation and the failed checks sit in the body, above the button
     ("promotion_page.py", "S.charge_button"),
+    # busy (sending, loading the payment), or what is missing is told in the body (the
+    # caption's error, the video too large, the empty menu or directions)
+    (
+        "conversations_pick_ui.py",
+        "rx.cond((P.pick_send_error != '') & ~P.pick_sending, RETRY_LABEL, P.pick_send_label)",
+    ),
+    (
+        "whatsapp_tab_chats.py",
+        "rx.cond((S.pick_send_error != '') & ~S.pick_sending, RETRY_LABEL, S.pick_send_label)",
+    ),
 }
 
 

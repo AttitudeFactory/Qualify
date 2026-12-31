@@ -103,21 +103,6 @@ _OTHER_COUNT_ID = "seasonal-other-count"
 _KIND_ID = "approved-kind-filter"
 
 
-def fold_summary(label: str | rx.Var[str]) -> rx.Component:
-    """The summary row of a folded list (`rx.el.details(class_name="q-fold")`): a chevron
-    that turns when it opens (the flex row hides the browser's triangle) and the name with
-    its count, ≥ 44 px (m-24986801)."""
-    return rx.el.summary(
-        rx.icon("chevron-right", size=T.ICON_SM, class_name="q-fold-chevron", aria_hidden="true"),
-        rx.text(label, size="2", weight="medium", as_="span"),
-        cursor="pointer",
-        min_height=T.TAP,
-        display="flex",
-        align_items="center",
-        gap="0.35rem",
-    )
-
-
 def _button(
     label: str | rx.Var[str],
     on_click: Any,
@@ -478,9 +463,22 @@ def _flow_footer() -> rx.Component:
 
     # «Crear 3 videos · unos US$0,15»: no icon, one line at 375 px
     create = rx.cond(S.creating, CREATING_LABEL, S.create_label)
+    missing = rx.cond(
+        S.flow_can_next,
+        "",
+        rx.cond(
+            S.flow_step == 1,
+            rx.cond(
+                S.occasion_key == OTHER_KEY,
+                "Escribe el nombre de la ocasión.",
+                "Elige una ocasión.",
+            ),
+            "Elige cómo lo creamos.",
+        ),
+    )
     return rx.cond(
         S.flow_step < FLOW_STEPS,
-        foot(NEXT_LABEL, S.flow_next, primary_disabled=~S.flow_can_next),
+        foot(NEXT_LABEL, S.flow_next, primary_disabled=~S.flow_can_next, reason=missing),
         rx.cond(
             S.mode == MODE_AI,
             foot(create, S.create, primary_busy=S.creating),
