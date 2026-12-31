@@ -188,7 +188,7 @@ def test_a_sped_up_own_video_moves_the_times_by_its_played_length() -> None:
             (12.0, 14.5),
         ),
         # the removed part was first: the own video loses the join into it
-        ((_block(0, 5), _faded(_own(10.0)), _block(1, 5)), 0, (17.0, 19.5), (12.0, 14.5)),
+        ((_block(0, 5), _faded(_own(10.0)), _block(1, 5)), 0, (17.0, 19.5), (12.5, 15.0)),
     ],
 )
 def test_with_transitions(
@@ -463,22 +463,23 @@ def test_smoke_next_to_an_avatar_after_removing_an_earlier_part(
 
 
 def _smoke_onto_the_avatar() -> Mixed:
-    """Part 6 s, part 6 s with «Fundido», own 2.5 s, avatar, own 3 s; smoke on the last
-    stretch. Without the second part the smoke (19.2-21.9 planned) lands on the avatar."""
+    """Part 6 s, avatar, part 6 s, own 6 s with «Fundido»; smoke from the start of the last
+    stretch. Without the second part that stretch blends into the avatar, and the smoke
+    (16.5-18.5 planned) lands on it."""
     brief = _clip(
-        (_block(0, 6), _faded(_block(1, 6)), _own(2.5), _own(3.0, key=OTHER)),
+        (_block(0, 6), _block(1, 6), _faded(_own(6.0, key=OTHER))),
         (_entry(6), _entry(6)),
     )
     m = Mixed(brief)
     media = m.brief().media
     (entry,) = media.clip_avatar_plan
-    smoke = EffectUse(effect_id="humo_capa", version=1, start_s=19.2, end_s=21.9)
+    smoke = EffectUse(effect_id="humo_capa", version=1, start_s=16.5, end_s=18.5)
     m._replace(  # noqa: SLF001
         m.brief().model_copy(
             update={
                 "media": media.model_copy(
                     update={
-                        "clip_avatar_plan": (entry.model_copy(update={"at": 3}),),
+                        "clip_avatar_plan": (entry.model_copy(update={"at": 1}),),
                         "effects": (smoke,),
                     }
                 )

@@ -1,0 +1,453 @@
+"""m-25460992: a Clip's texts and effects move on the JOINED video, where transitions overlap
+the blocks, when a block is made shorter or longer or is taken out.
+
+Offline: pure functions and the real effects library; no file is read, nothing is paid."""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Sequence
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from qualify_creative.schemas import (
+    ClipAvatarSlot,
+    ContentBrief,
+    EffectUse,
+    SourceSegment,
+    VideoTextLayer,
+)
+
+from qualify_api.creative import clip_ai_part_actions as act
+from qualify_api.creative import clip_ai_parts as cap
+from qualify_api.creative import clip_avatar as ca
+from qualify_api.creative.video_pipeline import validate_brief_recipe
+from qualify_api.creative.video_pipeline.recipe import CLIP_BLOCK_TRANSITIONS_SWITCH
+
+from .test_clip_ai_parts import OTHER, _block, _clip, _entry, _own, _switches, queue_on
+from .test_clip_avatar import BOTH_ON
+from .test_content_service import TENANT_ID
+
+__all__ = ["_switches", "queue_on"]  # fixtures used by name, or autouse
+
+FADE = EffectUse(effect_id="fundido", version=2, params={"duration_s": 0.5})
+Span = tuple[float, float | None]
+
+
+@pytest.fixture(autouse=True)
+def _avatar_and_join_switches(monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: PT004
+    for switch in (*BOTH_ON, CLIP_BLOCK_TRANSITIONS_SWITCH):
+        monkeypatch.setenv(switch, "on")
+
+
+def _faded(segment: SourceSegment) -> SourceSegment:
+    return segment.model_copy(update={"transition_in": FADE})
+
+
+def _media(*spans: Span) -> dict[str, Any]:
+    """A text, and a smoke layer when it has an end, on each span."""
+    return {
+        "text_layers": tuple(VideoTextLayer(text="x", start_s=a, end_s=b) for a, b in spans),
+        "effects": tuple(
+            EffectUse(effect_id="humo_capa", version=1, start_s=a, end_s=b)
+            for a, b in spans
+            if b is not None
+        ),
+    }
+
+
+def _texts(brief: ContentBrief) -> list[Span]:
+    return [(t.start_s, t.end_s) for t in brief.media.text_layers]
+
+
+def _effects(brief: ContentBrief) -> list[Span]:
+    return [(f.start_s, f.end_s) for f in brief.media.effects]
+
+
+def _moved_to(brief: ContentBrief, *spans: Span) -> None:
+    assert _texts(brief) == list(spans)
+    assert _effects(brief) == [s for s in spans if s[1] is not None]
+
+
+def _video(seconds: float) -> cap.AiPartVideo:
+    return cap.AiPartVideo(
+        asset_id=uuid4(),
+        object_key=f"t/{TENANT_ID}/generated/{uuid4()}/video.mp4",
+        seconds=seconds,
+        params={"part": {"made_seconds": seconds, "generation_seconds": seconds}},
+    )
+
+
+def _avatar_video(seconds: float) -> ca.BlockVideo:
+    return ca.BlockVideo(
+        asset_id=uuid4(),
+        object_key=f"t/{TENANT_ID}/generated/{uuid4()}/avatar.mp4",
+        seconds=seconds,
+    )
+
+
+def _slot(at: int, seconds: int = 5) -> ClipAvatarSlot:
+    return ClipAvatarSlot(slot=2, at=at, seconds_estimate=seconds)
+
+
+def _fit(brief: ContentBrief, came_out: float | None) -> ContentBrief:
+    """`fit_plan` with the one avatar `came_out` seconds long (None: taken out)."""
+    plan = brief.media.clip_avatar_plan
+    made = {} if came_out is None else {plan[0].slot: _avatar_video(came_out)}
+    keep, removed = (plan, ()) if came_out is not None else ((), plan)
+    fit = ca.fit_plan(brief, made, keep=keep, removed=removed)
+    assert fit.brief is not None
+    return fit.brief
+
+
+def _trimmed(
+    segments: Sequence[SourceSegment], at: int, end: float, made: float, *spans: Span
+) -> ContentBrief:
+    """«Recortar parte» of the made part at `at` (its file `made` s long) to `0..end`."""
+    video = _video(made)
+    segments = list(segments)
+    segments[at] = segments[at].model_copy(update={"key": video.object_key})
+    brief = _clip(tuple(segments), (), **_media(*spans))
+    ask = act.TrimAsk(state="ready", video=video, start_s=0.0, end_s=end)
+    planned = act.plan_trims(TENANT_ID, brief, uuid4(), [ask])
+    assert planned.brief is not None
+    return planned.brief
+
+
+def _generated(seconds: float, **over: Any) -> SourceSegment:
+    return _own(seconds, key=f"t/{TENANT_ID}/generated/{uuid4()}/video.mp4", **over)
+
+
+# -- the two cases of the ticket -----------------------------------------------------------------
+# 1: own 5, own 5 faded, avatar 5, part 5: the avatar out, 14.5-17 -> 9.5-12
+# 2: part 6, part 6 faded, own 2.5, avatar 5, own 3: the second part out, 19.2-21.9 -> 13.7-16.4
+
+
+def _case_one(**media: Any) -> ContentBrief:
+    return _clip(
+        (_own(5.0), _faded(_own(5.0, key=OTHER)), _block(0, 5)),
+        (_entry(5),),
+        clip_avatar_plan=(_slot(2),),
+        **media,
+    )
+
+
+def _case_two(**media: Any) -> ContentBrief:
+    return _clip(
+        (_block(0, 6), _faded(_block(1, 6)), _own(2.5), _own(3.0, key=OTHER)),
+        (_entry(6), _entry(6)),
+        clip_avatar_plan=(_slot(3),),
+        **media,
+    )
+
+
+def test_fit_plan_moves_a_text_back_past_a_removed_avatar() -> None:
+    _moved_to(_fit(_case_one(**_media((14.5, 17.0))), None), (9.5, 12.0))
+
+
+def test_resolve_moves_a_text_back_past_a_removed_part() -> None:
+    brief = _clip(
+        (_own(5.0), _faded(_own(5.0, key=OTHER)), _block(0, 5), _own(5.0)),
+        (_entry(5),),
+        **_media((14.5, 17.0)),
+    )
+    _moved_to(cap.resolve(brief, {}).brief, (9.5, 12.0))
+
+
+def test_resolve_moves_the_smoke_with_its_scene_after_an_earlier_part_is_gone() -> None:
+    fitted = _fit(_case_two(**_media((19.2, 21.9))), 5.0)
+    _moved_to(fitted, (19.2, 21.9))  # nothing changed yet
+    _moved_to(cap.resolve(fitted, {0: _video(6.0)}).brief, (13.7, 16.4))
+
+
+@pytest.mark.parametrize(
+    ("brief", "kwargs", "span", "after"),
+    [
+        (_case_one, {"removed_avatars": frozenset({2})}, (14.5, 17.0), (9.5, 12.0)),
+        (_case_two, {"removed_parts": frozenset({2})}, (19.2, 21.9), (13.7, 16.4)),
+    ],
+)
+def test_remaining_brief_moves_as_the_assembly_does(
+    brief: Any, kwargs: dict[str, Any], span: Span, after: Span
+) -> None:
+    rest = cap.remaining_brief(brief(**_media(span)), TENANT_ID, made=False, **kwargs)
+    _moved_to(rest, after)
+
+
+def test_refresh_moves_the_texts_by_what_a_part_lost() -> None:
+    old = _generated(5.0)
+    brief = _clip(
+        (_own(5.0), _faded(_own(5.0, key=OTHER)), old, _own(5.0)),
+        (),
+        **_media((14.5, 17.0)),
+    )
+    # the new file is 3 s: the part plays all of it, and what follows comes 2 s earlier
+    _moved_to(cap.refresh(brief, {old.key: _video(3.0)}).brief, (12.5, 15.0))
+
+
+def test_plan_trims_moves_the_texts_with_their_scene() -> None:
+    segments = (_own(5.0), _faded(_own(5.0, key=OTHER)), _generated(5.0), _own(5.0))
+    brief = _trimmed(segments, 2, 3.0, 5.0, (14.5, 17.0))
+    _moved_to(brief, (12.5, 15.0))
+
+
+# -- a block shorter or longer -------------------------------------------------------------------
+
+
+def _target_line(before: bool, after: bool, speed: float, block: SourceSegment) -> tuple:
+    """Own 6 s (at `speed`), `block`, own 6 s; the joins asked, and the block's and the
+    last one's planned starts for a 5 s block."""
+    first = _own(6.0 * speed, speed=speed)
+    mid = _faded(block) if before else block
+    last = _faded(_own(6.0, key=OTHER)) if after else _own(6.0, key=OTHER)
+    start = 6.0 - (0.5 if before else 0.0)
+    return (first, mid, last), start, start + 5.0 - (0.5 if after else 0.0)
+
+
+def _expected(start: float, last: float, real: float) -> tuple[Span, ...]:
+    """Before the block unmoved, inside it in proportion, after it by what it changed."""
+    return (
+        (1.0, 4.0),
+        (round(start + real / 5, 3), round(start + 4 * real / 5, 3)),
+        (round(last + 1 + real - 5, 3), round(last + 3 + real - 5, 3)),
+    )
+
+
+def _asked_spans(start: float, last: float) -> tuple[Span, ...]:
+    return ((1.0, 4.0), (start + 1, start + 4), (last + 1, last + 3))
+
+
+@pytest.mark.parametrize("speed", [1, 3])
+@pytest.mark.parametrize(("before", "after"), [(True, False), (False, True), (True, True)])
+@pytest.mark.parametrize("came_out", [3.0, 7.0])
+def test_an_avatar_shorter_or_longer(
+    came_out: float, before: bool, after: bool, speed: float
+) -> None:
+    first = _own(6.0 * speed, speed=speed)
+    last = _own(6.0, key=OTHER)
+    _, start, last_at = _target_line(False, after, speed, _generated(5.0))
+    # an avatar has no join of its own: `before` is not one of its cases
+    segments = (first, _faded(last) if after else last)
+    brief = _clip(
+        segments, (), clip_avatar_plan=(_slot(1),), **_media(*_asked_spans(start, last_at))
+    )
+    _moved_to(_fit(brief, came_out), *_expected(start, last_at, came_out))
+
+
+@pytest.mark.parametrize("speed", [1, 3])
+@pytest.mark.parametrize(("before", "after"), [(True, False), (False, True), (True, True)])
+def test_a_part_shorter(before: bool, after: bool, speed: float) -> None:
+    segments, start, last_at = _target_line(before, after, speed, _block(0, 5))
+    brief = _clip(segments, (_entry(5),), **_media(*_asked_spans(start, last_at)))
+    made = cap.resolve(brief, {0: _video(3.0)}).brief
+    _moved_to(made, *_expected(start, last_at, 3.0))
+
+
+@pytest.mark.parametrize("speed", [1, 3])
+@pytest.mark.parametrize(("before", "after"), [(True, False), (False, True), (True, True)])
+def test_a_part_longer(before: bool, after: bool, speed: float) -> None:
+    segments, start, last_at = _target_line(before, after, speed, _generated(5.0))
+    brief = _trimmed(segments, 1, 7.0, 8.0, *_asked_spans(start, last_at))
+    _moved_to(brief, *_expected(start, last_at, 7.0))
+
+
+# -- blocks taken out ----------------------------------------------------------------------------
+
+
+def _four(*gone: int, **media: Any) -> ContentBrief:
+    """Four parts of 5 s, each faded into the one before: they start at 0, 4.5, 9, 13.5."""
+    segments = (_block(0, 5), *(_faded(_block(n, 5)) for n in (1, 2, 3)))
+    brief = _clip(segments, tuple(_entry(5) for _ in range(4)), **media)
+    return cap.resolve(brief, {n: _video(5.0) for n in range(4) if n not in gone}).brief
+
+
+def test_several_blocks_in_a_row_taken_out() -> None:
+    brief = _four(1, 2, **_media((2.0, 4.0), (6.0, 16.0), (15.0, 17.0)))
+    # the block after keeps its join into the first one: it starts at 4.5
+    _moved_to(brief, (2.0, 4.0), (4.5, 7.0), (6.0, 8.0))
+
+
+def test_the_first_block_taken_out_and_the_next_one_loses_its_join() -> None:
+    brief = _four(0, **_media((1.0, 8.0), (10.0, 12.0)))
+    assert brief.media.segments[0].transition_in is None
+    _moved_to(brief, (0.0, 3.5), (5.5, 7.5))
+
+
+def test_the_last_block_taken_out() -> None:
+    brief = _four(3, **_media((10.0, 17.0), (15.0, 17.0)))
+    _moved_to(brief, (10.0, 14.0))
+
+
+@pytest.mark.parametrize("jitter", [-0.0003, 0.0, 0.0003])
+@pytest.mark.parametrize(
+    "span",
+    [
+        (4.5, 9.5),  # the whole block, its two joins included
+        (4.5, 5.0),  # the join it shares with the block before
+        (6.0, 8.0),
+    ],
+)
+def test_what_is_only_over_a_removed_block_leaves_nothing(span: Span, jitter: float) -> None:
+    brief = _four(1, **_media((span[0] - jitter, span[1] + jitter)))
+    _moved_to(brief)
+
+
+@pytest.mark.parametrize("jitter", [-0.0003, 0.0, 0.0003])
+def test_a_start_a_hair_before_the_entering_block_is_its_own(jitter: float) -> None:
+    brief = _clip((_block(0, 5), _faded(_own(6.0))), (_entry(5),), **_media((4.5 + jitter, 7.0)))
+    # the part came out 2 s shorter: the own video enters at 2.5 and the text with it,
+    # never at the end of the part before (3.0)
+    _moved_to(cap.resolve(brief, {0: _video(3.0)}).brief, (2.5, 5.0))
+
+
+@pytest.mark.parametrize("jitter", [-0.0003, 0.0, 0.0003])
+def test_an_end_a_hair_after_the_leaving_block_is_its_own(jitter: float) -> None:
+    brief = _clip(
+        (_own(6.0), _faded(_block(0, 5)), _faded(_own(6.0, key=OTHER))),
+        (_entry(5),),
+        **_media((2.0, 10.5 + jitter)),
+    )
+    # the block leaving ends at 10.5 planned, 8.5 real; the entering one starts at 8.0
+    _moved_to(cap.resolve(brief, {0: _video(3.0)}).brief, (2.0, 8.5))
+
+
+def test_a_text_across_a_join_and_one_without_an_end() -> None:
+    brief = _four(1, **_media((3.0, 11.0), (12.0, None), (6.0, None)))
+    assert _texts(brief) == [(3.0, 6.5), (7.5, None), (4.5, None)]
+
+
+def test_moving_twice_with_no_other_change_does_not_move_again() -> None:
+    brief = _four(1, **_media((3.0, 11.0), (4.7, 9.3), (12.0, None)))
+    again = cap.refresh(brief, {}).brief
+    assert (_texts(again), _effects(again)) == (_texts(brief), _effects(brief))
+
+
+# -- a seeded sweep ------------------------------------------------------------------------------
+
+
+def old_times(line: Sequence[ca.LineBlock], spans: Sequence[Span]) -> list[Span | None]:
+    """What moved the times before m-25460992: the blocks end to end (the reference for a
+    line without joins)."""
+    points = [(0.0, 0.0)]
+    for block in line:
+        e, r = points[-1]
+        points.append(
+            (e + block.planned_s, r if block.real is None else r + block.real.output_seconds)
+        )
+
+    def move(t: float) -> float:
+        for (e0, r0), (e1, r1) in zip(points, points[1:], strict=False):
+            if t <= e1:
+                return r0 if e1 <= e0 else r0 + (max(t, e0) - e0) * (r1 - r0) / (e1 - e0)
+        return points[-1][1] + (t - points[-1][0])
+
+    total = int(points[-1][1] * 1000 + 1e-6) / 1000
+    out: list[Span | None] = []
+    for a, b in spans:
+        start = round(move(a), 3)
+        end = None if b is None else round(min(move(b), total), 3)
+        gone = start >= total or (end is not None and end <= start)
+        out.append(None if gone else (start, end))
+    return out
+
+
+def moved(line: Sequence[ca.LineBlock], span: Span) -> Span | None:
+    layer = VideoTextLayer.model_construct(text="x", start_s=span[0], end_s=span[1])
+    retimed = ca.retime_on_joined(line, [layer], [])
+    assert (len(retimed.texts), retimed.dropped) in ((1, 0), (0, 1))
+    return (retimed.texts[0].start_s, retimed.texts[0].end_s) if retimed.texts else None
+
+
+def random_line(rng: random.Random, joins: bool) -> list[ca.LineBlock]:
+    line = []
+    for _ in range(rng.randint(1, 6)):
+        planned = rng.randint(2000, 9000) / 1000
+        fate = rng.choice(("same", "same", "other", "gone"))
+        real = planned if fate == "same" else rng.randint(2000, 9000) / 1000
+        join = FADE if joins and rng.random() < 0.6 else None
+        segment = SourceSegment.model_construct(
+            kind="video", key="k", start_s=0.0, end_s=real, speed=1.0, transition_in=join
+        )
+        line.append(ca.LineBlock(planned, join, None if fate == "gone" else segment))
+    return line
+
+
+def random_spans(rng: random.Random, line: Sequence[ca.LineBlock]) -> list[Span]:
+    edges, clock = [0.0], 0.0
+    for block in line:
+        clock += block.planned_s
+        edges.append(round(clock, 3))
+    spans: list[Span] = []
+    for _ in range(6):
+        a, b = sorted(
+            rng.choice(edges) if rng.random() < 0.4 else rng.randint(0, int(clock * 1000)) / 1000
+            for _ in range(2)
+        )
+        spans.append((a, None if rng.random() < 0.15 else b))
+    return spans
+
+
+def planned_windows(line: Sequence[ca.LineBlock]) -> list[tuple[float, float, float, float]]:
+    """`(start, end, overlap in, overlap out)` of each planned block with 0.5 s fades."""
+    overlaps = [0.5 if i and b.transition_in else 0.0 for i, b in enumerate(line)] + [0.0]
+    out, clock = [], 0.0
+    for block, into, after in zip(line, overlaps, overlaps[1:], strict=False):
+        start = clock - into
+        clock = start + block.planned_s
+        out.append((start, clock, into, after))
+    return out
+
+
+def test_sweep_without_joins_is_the_old_count() -> None:
+    rng = random.Random(25460992)
+    for _ in range(600):
+        line = random_line(rng, joins=False)
+        spans = random_spans(rng, line)
+        assert [moved(line, s) for s in spans] == old_times(line, spans), (line, spans)
+
+
+def test_sweep_with_joins_keeps_the_place_inside_a_block_that_does_not_change() -> None:
+    rng = random.Random(25460992)
+    checked = 0
+    for _ in range(600):
+        line = random_line(rng, joins=True)
+        kept = [b.real for b in line if b.real is not None]
+        clock, at = 0.0, 0
+        for block, (ps, pe, into, after) in zip(line, planned_windows(line), strict=True):
+            if block.real is None:
+                continue
+            rs = clock - (0.5 if at and kept[at].transition_in else 0.0)
+            clock, at = rs + block.real.output_seconds, at + 1
+            if block.real.output_seconds != block.planned_s:
+                continue
+            low, high = ps + into + 0.002, pe - after - 0.002
+            a, b = sorted(round(rng.uniform(low, high), 3) for _ in range(2))
+            if b - a < 0.01:
+                continue
+            got = moved(line, (a, b))
+            assert got == pytest.approx((rs + a - ps, rs + b - ps), abs=0.001), (line, a, b)
+            checked += 1
+    assert checked > 500
+
+
+# -- what is accepted is assembled ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("span", [(0.5, 3.0), (4.6, 9.4), (9.5, 12.0), (14.5, 17.0), (12.0, 19.5)])
+def test_what_remaining_brief_accepts_the_assembly_accepts_without_an_avatar(span: Span) -> None:
+    brief = _case_one(**_media(span))
+    rest = cap.remaining_brief(brief, TENANT_ID, removed_avatars=frozenset({2}), made=False)
+    assembled = cap.resolve(_fit(brief, None), {0: _video(5.0)}).brief
+    assert (_texts(assembled), _effects(assembled)) == (_texts(rest), _effects(rest))
+    assert validate_brief_recipe(rest, tenant_id=TENANT_ID) == ()
+    assert validate_brief_recipe(assembled, tenant_id=TENANT_ID) == ()
+
+
+@pytest.mark.parametrize("span", [(0.5, 3.0), (7.0, 13.0), (12.0, 13.5), (19.2, 21.9)])
+def test_what_remaining_brief_accepts_the_assembly_accepts_without_a_part(span: Span) -> None:
+    brief = _case_two(**_media(span))
+    rest = cap.remaining_brief(brief, TENANT_ID, removed_parts=frozenset({2}), made=False)
+    assembled = cap.resolve(_fit(brief, 5.0), {0: _video(6.0)}).brief
+    assert (_texts(assembled), _effects(assembled)) == (_texts(rest), _effects(rest))
+    assert validate_brief_recipe(assembled, tenant_id=TENANT_ID) == ()

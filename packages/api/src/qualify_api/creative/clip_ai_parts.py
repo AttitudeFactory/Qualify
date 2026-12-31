@@ -112,11 +112,12 @@ from qualify_api.creative.clip_avatar import (
     ClipAvatarPlacement,
     ClipAvatarRefused,
     ClipAvatarService,
-    _mapper,
+    LineBlock,
     _ordered,
     check_avatar_daily_cap,
     plan_seconds,
     refuse_joined_avatar_effects,
+    retime_on_joined,
     script_seconds,
 )
 from qualify_api.creative.clip_avatar import virtual_brief as avatar_virtual_brief
@@ -1044,29 +1045,24 @@ def part_stretch(
 def resolve(brief: ContentBrief, videos: Mapping[int, AiPartVideo]) -> Resolved:
     """The Clip's recipe with its AI parts made (`videos`: entry → its child's video): each
     AI block the stretch of its video (`part_stretch`), `ai_parts` emptied; every text and
-    effect timed on the planned timeline moved to the real one (a time inside a part
-    keeps its place in it), cut at the new end, dropped when it would start at or after
-    it. m-25129407: an AI block whose entry has no video (its part removed by the owner)
-    is dropped — its seconds collapse, so a text inside it goes with it. Pure."""
+    effect timed on the planned timeline moved to the real one (`_retimed`). m-25129407:
+    an AI block whose entry has no video (its part removed by the owner) is dropped — its
+    seconds collapse, so a text only over it goes with it. Pure."""
     media = brief.media
-    points: list[tuple[float, float]] = [(0.0, 0.0)]
-    segments: list[SourceSegment] = []
+    line: list[LineBlock] = []
     wishes: list[tuple[UUID, Mapping[str, Any]]] = []
     for segment in media.segments:
-        e, r = points[-1]
         entry_at = segment.ai_part_at
         if entry_at is None:
-            segments.append(segment)
-            points.append((e + segment.output_seconds, r + segment.output_seconds))
+            line.append(LineBlock(segment.output_seconds, segment.transition_in, segment))
             continue
         planned = float(media.ai_parts[entry_at].seconds)
         if entry_at not in videos:
-            points.append((e + planned, r))
+            line.append(LineBlock(planned, segment.transition_in, None))
             continue
         video = videos[entry_at]
         stretch = part_stretch(segment, video, planned)
-        segments.append(stretch)
-        points.append((e + planned, r + stretch.output_seconds))
+        line.append(LineBlock(planned, segment.transition_in, stretch))
         meta = video.params.get("part")
         meta = meta if isinstance(meta, Mapping) else {}
         wanted = planned
@@ -1077,7 +1073,7 @@ def resolve(brief: ContentBrief, videos: Mapping[int, AiPartVideo]) -> Resolved:
         wish = _cut_wish(video, [(stretch, offset, wanted)])
         if wish is not None:
             wishes.append((video.asset_id, wish))
-    return replace(_retimed(brief, segments, points), wishes=tuple(wishes))
+    return replace(_retimed(brief, line), wishes=tuple(wishes))
 
 
 def _natural_start(params: Mapping[str, Any]) -> float:
@@ -1295,71 +1291,39 @@ def refresh(
     out = [placed.get(i, segment) for i, segment in enumerate(segments)]
     _cap_what_is_won(segments, out)
 
-    points: list[tuple[float, float]] = [(0.0, 0.0)]
-    for segment, stretch in zip(segments, out, strict=True):
-        e, r = points[-1]
-        points.append((e + segment.output_seconds, r + stretch.output_seconds))
+    line = [
+        LineBlock(segment.output_seconds, segment.transition_in, stretch)
+        for segment, stretch in zip(segments, out, strict=True)
+    ]
     wishes: list[tuple[UUID, Mapping[str, Any]]] = []
     for new_key, cuts in groups.items():
         wish = _cut_wish(videos[new_key], [(out[i], offset, size) for i, offset, size in cuts])
         if wish is not None:
             wishes.append((videos[new_key].asset_id, wish))
-    return replace(_retimed(brief, out, points), wishes=tuple(wishes))
+    return replace(_retimed(brief, line), wishes=tuple(wishes))
 
 
-def _retimed(
-    brief: ContentBrief, segments: Sequence[SourceSegment], points: Sequence[tuple[float, float]]
-) -> Resolved:
-    """`brief` with `segments` and its texts and effects moved from the planned timeline
-    to the real one through `points` (`(planned, real)` at each block's end). The first
-    block never keeps a join (nothing before it to join with), and a text or effect is
-    cut where the joined blocks end (`recipe.joined_end_s`). Pure."""
-    from qualify_api.creative.video_pipeline.recipe import joined_end_s  # noqa: PLC0415
-
+def _retimed(brief: ContentBrief, line: Sequence[LineBlock]) -> Resolved:
+    """`brief` with the blocks `line` leaves and its texts and effects moved from the
+    planned timeline to the real one (`clip_avatar.retime_on_joined`). Pure."""
     # m-25142725: the tracks fed the parts; the assembled Clip has none left, nor a
     # Pinterest origin of a photo only they held
     brief = without_tracks(brief)
     media = brief.media
-    segments = list(segments)
-    if segments and segments[0].transition_in is not None:
-        segments[0] = segments[0].model_copy(update={"transition_in": None})
-    total = joined_end_s(segments, points[-1][1])
-    move = _mapper(points)
-    moved = dropped = 0
-    texts = []
-    for layer in media.text_layers:
-        start = round(move(layer.start_s), 3)
-        end = None if layer.end_s is None else round(min(move(layer.end_s), total), 3)
-        if start >= total or (end is not None and end <= start):
-            dropped += 1
-            continue
-        moved += int((start, end) != (layer.start_s, layer.end_s))
-        texts.append(layer.model_copy(update={"start_s": start, "end_s": end}))
-    effects = []
-    for effect in media.effects:
-        if effect.start_s is None or effect.end_s is None:
-            effects.append(effect)
-            continue
-        start = round(move(effect.start_s), 3)
-        end = round(min(move(effect.end_s), total), 3)
-        if start >= total or end <= start:
-            dropped += 1
-            continue
-        moved += int((start, end) != (effect.start_s, effect.end_s))
-        effects.append(effect.model_copy(update={"start_s": start, "end_s": end}))
+    retimed = retime_on_joined(line, media.text_layers, media.effects)
     fresh = ContentBrief.model_validate(
         {
             **brief.model_dump(),
             "media": {
                 **media.model_dump(),
-                "segments": tuple(s.model_dump() for s in segments),
-                "text_layers": tuple(t.model_dump() for t in texts),
-                "effects": tuple(f.model_dump() for f in effects),
+                "segments": tuple(s.model_dump() for s in retimed.segments),
+                "text_layers": tuple(t.model_dump() for t in retimed.texts),
+                "effects": tuple(f.model_dump() for f in retimed.effects),
                 "ai_parts": (),
             },
         }
     )
-    return Resolved(fresh, moved=moved, dropped=dropped)
+    return Resolved(fresh, moved=retimed.moved, dropped=retimed.dropped)
 
 
 def remaining_brief(
@@ -1385,29 +1349,27 @@ def remaining_brief(
     plan = planned.media.clip_avatar_plan
     if not gone_entries and not removed_avatars.intersection(e.slot for e in plan):
         return planned
-    line = avatar_virtual_brief(planned, plan, tenant_id)
+    virtual = avatar_virtual_brief(planned, plan, tenant_id)
     own_blocks = iter(brief.media.segments)
-    points: list[tuple[float, float]] = [(0.0, 0.0)]
-    kept: list[SourceSegment] = []
+    line: list[LineBlock] = []
     is_own: list[bool] = []
     left: list[ClipAvatarSlot] = []
     for segment, (_, avatar) in zip(
-        line.media.segments, _ordered(planned.media.segments, plan), strict=True
+        virtual.media.segments, _ordered(planned.media.segments, plan), strict=True
     ):
         if avatar is None:
             gone = next(own_blocks).ai_part_at in gone_entries
         else:
             gone = avatar.slot in removed_avatars
-        e, r = points[-1]
-        length = segment.output_seconds
-        points.append((e + length, r if gone else r + length))
+        line.append(
+            LineBlock(segment.output_seconds, segment.transition_in, None if gone else segment)
+        )
         if gone:
             continue
         if avatar is not None:
             left.append(avatar.model_copy(update={"at": sum(is_own)}))
-        kept.append(segment)
         is_own.append(avatar is None)
-    moved = _retimed(line, kept, points).brief.media
+    moved = _retimed(virtual, line).brief.media
     return planned.model_copy(
         update={
             "media": planned.media.model_copy(

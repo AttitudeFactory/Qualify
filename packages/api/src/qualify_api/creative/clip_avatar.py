@@ -68,7 +68,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -94,10 +94,12 @@ from qualify_creative.schemas import (
     SEGMENTS_MAX,
     ClipAvatarSlot,
     ContentBrief,
+    EffectUse,
     MediaInputs,
     OwnerRebuild,
     SourceSegment,
     TrimBefore,
+    VideoTextLayer,
 )
 
 from qualify_api.creative.heavy_video import LocalVideoWait
@@ -1199,13 +1201,143 @@ def joined_block_windows(
     `block_windows`. Pure."""
     from qualify_api.creative.video_pipeline.ai_parts import _join_overlaps_s  # noqa: PLC0415
 
+    windows = _laid_windows([s.output_seconds for s in segments], _join_overlaps_s(segments))
+    return [windows[i] for i in sorted(set(blocks)) if 0 <= i < len(windows)]
+
+
+def _laid_windows(lengths: Sequence[float], overlaps: Sequence[float]) -> list[tuple[float, float]]:
+    """Each block's `(start, end)` on the joined video: it starts where the one before
+    ends, minus what its join overlaps. Pure."""
     windows: list[tuple[float, float]] = []
     clock = 0.0
-    for segment, overlap in zip(segments, _join_overlaps_s(segments), strict=True):
+    for length, overlap in zip(lengths, overlaps, strict=True):
         start = max(0.0, clock - overlap)
-        clock = start + segment.output_seconds
+        clock = start + length
         windows.append((start, clock))
-    return [windows[i] for i in sorted(set(blocks)) if 0 <= i < len(windows)]
+    return windows
+
+
+class LineBlock(NamedTuple):
+    """One block of the planned timeline and what it became (`retime_on_joined`)."""
+
+    planned_s: float
+    #: its planned join with the block before
+    transition_in: EffectUse | None
+    #: the stretch it plays now; None: taken out
+    real: SourceSegment | None
+
+
+@dataclass(frozen=True)
+class Retimed:
+    """`retime_on_joined`'s answer: the blocks left and the texts and effects moved."""
+
+    segments: tuple[SourceSegment, ...]
+    texts: tuple[VideoTextLayer, ...]
+    effects: tuple[EffectUse, ...]
+    moved: int
+    dropped: int
+
+
+#: m-25460992: stored times are rounded to the millisecond; at a join that overlaps, a
+#: time this close outside a block still counts as its own (under 1 ms: a whole
+#: millisecond away is a place, not rounding)
+_JOIN_EDGE_S = 0.000999
+
+
+def retime_on_joined(
+    line: Sequence[LineBlock],
+    text_layers: Sequence[VideoTextLayer],
+    effects: Sequence[EffectUse],
+) -> Retimed:
+    """m-25460992: moves texts and effects from the planned joined video to the real one.
+
+    Both timelines are the JOINED video's (`_laid_windows`), where the times are stored
+    and drawn. A start belongs to the last planned block that contains it and an end to
+    the first one (from the start's on), so over a join the start is the entering block's
+    and the end the leaving one's. In a block that stays, a time keeps its place in it
+    (in proportion when its length changed); for one taken out, the start moves to the
+    next block that stays and the end to the one before. With no block left between
+    them it is dropped. Then cut where the joined blocks end (`recipe.joined_end_s`) and
+    dropped when it would start at or after it. The first block never keeps a join
+    (nothing before it to join with). Pure."""
+    from qualify_api.creative.video_pipeline.ai_parts import _join_overlaps_s  # noqa: PLC0415
+    from qualify_api.creative.video_pipeline.recipe import joined_end_s  # noqa: PLC0415
+
+    segments = [block.real for block in line if block.real is not None]
+    if segments and segments[0].transition_in is not None:
+        segments[0] = segments[0].model_copy(update={"transition_in": None})
+    overlaps = _join_overlaps_s(line)
+    planned = _laid_windows([block.planned_s for block in line], overlaps)
+    kept = iter(_laid_windows([s.output_seconds for s in segments], _join_overlaps_s(segments)))
+    real = [None if block.real is None else next(kept) for block in line]
+    total = joined_end_s(segments, sum(s.output_seconds for s in segments))
+    margins = [_JOIN_EDGE_S if overlap else 0.0 for overlap in (*overlaps, 0.0)]
+
+    def holding(t: float, since: int = 0) -> Iterator[int]:
+        for i in range(since, len(planned)):
+            if planned[i][0] - margins[i] <= t <= planned[i][1] + margins[i + 1]:
+                yield i
+
+    def inside(t: float, block: int) -> float:
+        (ps, pe), (rs, re) = planned[block], real[block]  # type: ignore[misc]
+        if pe <= ps:
+            return rs
+        return rs + (min(max(t, ps), pe) - ps) * (re - rs) / (pe - ps)
+
+    def past(t: float) -> float:
+        """A time after the last planned block moves with what is left before it."""
+        last = next((window[1] for window in reversed(real) if window is not None), 0.0)
+        return last + (t - (planned[-1][1] if planned else 0.0))
+
+    def move(start: float, end: float | None) -> tuple[float, float | None] | None:
+        first = max(holding(start), default=None)
+        since = len(planned) if first is None else first
+        last = len(planned) - 1 if end is None else next(holding(end, since), None)
+        over = range(since, len(planned) if last is None else last + 1)
+        stay = [i for i in over if real[i] is not None]
+        if first is None:
+            new_start = past(start)
+        elif not stay:
+            return None
+        else:
+            new_start = inside(start, first) if real[first] is not None else real[stay[0]][0]
+        new_end: float | None = None
+        if end is not None:
+            if last is None:
+                new_end = past(end)
+            elif real[last] is not None:
+                new_end = inside(end, last)
+            elif stay:
+                new_end = real[stay[-1]][1]
+            else:
+                return None
+        new_start = round(new_start, 3)
+        new_end = None if new_end is None else round(min(new_end, total), 3)
+        if new_start >= total or (new_end is not None and new_end <= new_start):
+            return None
+        return new_start, new_end
+
+    moved = dropped = 0
+    texts: list[VideoTextLayer] = []
+    layers: list[EffectUse] = []
+    for layer in text_layers:
+        times = move(layer.start_s, layer.end_s)
+        if times is None:
+            dropped += 1
+            continue
+        moved += int(times != (layer.start_s, layer.end_s))
+        texts.append(layer.model_copy(update={"start_s": times[0], "end_s": times[1]}))
+    for effect in effects:
+        if effect.start_s is None or effect.end_s is None:
+            layers.append(effect)
+            continue
+        times = move(effect.start_s, effect.end_s)
+        if times is None:
+            dropped += 1
+            continue
+        moved += int(times != (effect.start_s, effect.end_s))
+        layers.append(effect.model_copy(update={"start_s": times[0], "end_s": times[1]}))
+    return Retimed(tuple(segments), tuple(texts), tuple(layers), moved, dropped)
 
 
 def avatar_effect_problems(
@@ -1467,23 +1599,6 @@ class PlanFit:
     dropped: int = 0
 
 
-def _mapper(points: Sequence[tuple[float, float]]) -> Callable[[float], float]:
-    """A piecewise-linear map from the estimated timeline to the real one, through the
-    item boundaries `(estimated, real)`: a time inside a block keeps its place in it, a
-    time over the owner's stretch moves with what came before."""
-
-    def at(t: float) -> float:
-        for (e0, r0), (e1, r1) in zip(points, points[1:], strict=False):
-            if t <= e1:
-                if e1 <= e0:
-                    return r0
-                return r0 + (max(t, e0) - e0) * (r1 - r0) / (e1 - e0)
-        last_e, last_r = points[-1]
-        return last_r + (t - last_e)
-
-    return at
-
-
 def fit_plan(
     brief: ContentBrief,
     made: Mapping[int, BlockVideo],
@@ -1494,9 +1609,7 @@ def fit_plan(
     """The Clip's recipe with its blocks made (`made`: slot → its kept video; `keep`: the
     plan entries still in it): each block a stretch of its whole video at ×1, in its
     place; every text and effect timed on the estimated timeline moved to the real one
-    (a time inside a block keeps its place in it), cut at the new end — where the joined
-    blocks end (`recipe.joined_end_s`) —, and dropped when it would start at or after it.
-    The first block never keeps a join (nothing before it to join with). `removed`: the
+    (`retime_on_joined`: both as the video comes out, joins counted). `removed`: the
     entries their owner took out (m-25460092) — their estimated seconds are on the
     estimated timeline and measure nothing on the real one, so what came after moves
     back with its scene and what was only over them is dropped (as `resolve` does with a
@@ -1508,57 +1621,29 @@ def fit_plan(
     media = brief.media
     order = _ordered(media.segments, (*keep, *removed))
     gone = {entry.slot for entry in removed}
-    points: list[tuple[float, float]] = [(0.0, 0.0)]
-    segments: list[SourceSegment] = []
+    line: list[LineBlock] = []
+    total = 0.0
     grown: tuple[float, int] | None = None
     for segment, entry in order:
-        e, r = points[-1]
         if segment is not None:
-            length = segment.output_seconds
-            segments.append(segment)
-            points.append((e + length, r + length))
+            total += segment.output_seconds
+            line.append(LineBlock(segment.output_seconds, segment.transition_in, segment))
             continue
         assert entry is not None
         if entry.slot in gone:
-            points.append((e + entry.seconds_estimate, r))
+            line.append(LineBlock(entry.seconds_estimate, None, None))
             continue
         stretch = block_segment(made[entry.slot])
-        segments.append(stretch)
-        points.append((e + entry.seconds_estimate, r + stretch.output_seconds))
+        total += stretch.output_seconds
+        line.append(LineBlock(entry.seconds_estimate, None, stretch))
         growth = stretch.output_seconds - entry.seconds_estimate
         if grown is None or growth >= grown[0]:
             grown = (growth, entry.slot)
-    total = points[-1][1]
+    # the 60 s measure the blocks end to end
     if total > LOCAL_TOTAL_MAX_S + 1e-6 and grown is not None:
         return PlanFit(brief=None, too_long=grown[1])
-    from qualify_api.creative.video_pipeline.recipe import joined_end_s  # noqa: PLC0415
-
-    if segments and segments[0].transition_in is not None:
-        segments[0] = segments[0].model_copy(update={"transition_in": None})
-    total = joined_end_s(segments, total)  # the 60 s above measure the blocks end to end
-    move = _mapper(points)
-    moved = dropped = 0
-    texts = []
-    for layer in media.text_layers:
-        start = round(move(layer.start_s), 3)
-        end = None if layer.end_s is None else round(min(move(layer.end_s), total), 3)
-        if start >= total or (end is not None and end <= start):
-            dropped += 1
-            continue
-        moved += int((start, end) != (layer.start_s, layer.end_s))
-        texts.append(layer.model_copy(update={"start_s": start, "end_s": end}))
-    effects = []
-    for effect in media.effects:
-        if effect.start_s is None or effect.end_s is None:
-            effects.append(effect)
-            continue
-        start = round(move(effect.start_s), 3)
-        end = round(min(move(effect.end_s), total), 3)
-        if start >= total or end <= start:
-            dropped += 1
-            continue
-        moved += int((start, end) != (effect.start_s, effect.end_s))
-        effects.append(effect.model_copy(update={"start_s": start, "end_s": end}))
+    retimed = retime_on_joined(line, media.text_layers, media.effects)
+    segments, texts, effects = retimed.segments, retimed.texts, retimed.effects
     fresh = ContentBrief.model_validate(
         {
             **brief.model_dump(),
@@ -1571,7 +1656,7 @@ def fit_plan(
             },
         }
     )
-    return PlanFit(brief=fresh, moved=moved, dropped=dropped)
+    return PlanFit(brief=fresh, moved=retimed.moved, dropped=retimed.dropped)
 
 
 class ClipBlocksWait(LocalVideoWait):
@@ -3333,6 +3418,9 @@ __all__ = [
     "block_windows",
     "joined_avatar_effect_problems",
     "joined_block_windows",
+    "LineBlock",
+    "Retimed",
+    "retime_on_joined",
     "refuse_joined_avatar_effects",
     "refuse_planned_avatar_effects",
     "owner_deadline",
