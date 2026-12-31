@@ -1050,6 +1050,7 @@ class ClipAiPartActions(ClipAiPartsService):
             # as a rule of the recipe: the screen says the part cannot be taken out, not
             # to move an effect the owner cannot move on a waiting Clip. The avatars'
             # code is no `RecipeRefusal`, so there is no problem to list, only the reason
+            logger.info("clip %s: AI part not removed (%s)", clip_id, exc.code)
             refused = RecipeRefused(())
             refused.reason = exc.code
             raise refused from exc
