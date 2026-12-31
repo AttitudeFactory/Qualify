@@ -41,8 +41,10 @@ relevant part before acting; this skill holds the rules around it.
    `just edge-install` from an up-to-date `main`.
 7. **Actions minutes are a budget** (GitHub Free from 2026-11: 2,000 min/month, each job rounded
    up to a minute). A new job or trigger states its minute cost.
-8. **Workers in production** run `--all-tenants`; locally they never do. Sentiment is **off**: the local
-   model was retired (m-24854498) and Claude Haiku replaces it in m-24854496.
+8. **Workers in production** run `--all-tenants`; locally they never do. Sentiment of
+   comments and mentions runs on Claude Haiku (m-24854496), on through the compose defaults of
+   `reflex` and `webhook-worker` with a daily US$ cap per business. Off switch:
+   `QUALIFY_SENTIMENT_PROVIDER=off` in `.env.prod` and recreate both; an empty value keeps it on.
 9. **Memory caps** (`mem_limit` = `memswap_limit` per service in
    `deploy/docker-compose.prod.yml`, m-24852229): a change that adds work to a worker loop is
    measured under its cap before it is turned on. `just mem-webhook-worker` (m-24852538,

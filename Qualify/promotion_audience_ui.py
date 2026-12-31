@@ -18,7 +18,7 @@ from .promotion_audience_vm import (
     POINT_LOADING,
 )
 from .promotion_state import PromotionState as S
-from .ui import callout, card, choice_card, choice_card_check, loading_spinner, tone_badge
+from .ui import callout, card, choice_card, choice_card_check, fold, loading_spinner, tone_badge
 from .ui import tokens as T
 
 
@@ -153,8 +153,8 @@ def _people() -> rx.Component:
                 "deben comprobarse con Meta antes de crear el anuncio.",
                 "info",
             ),
-            rx.el.details(
-                rx.el.summary("Más opciones de público", min_height="44px", cursor="pointer"),
+            fold(
+                "Más opciones de público",
                 rx.vstack(
                     _number("Edad mínima", "age_min", S.form.age_min),
                     _number("Edad máxima (65 significa 65 o más)", "age_max", S.form.age_max),
@@ -193,7 +193,6 @@ def _people() -> rx.Component:
                     width="100%",
                     align_items="stretch",
                 ),
-                width="100%",
             ),
         ),
         rx.checkbox(
@@ -210,8 +209,8 @@ def _people() -> rx.Component:
 
 
 def _placements() -> rx.Component:
-    return rx.el.details(
-        rx.el.summary("Dónde aparece el anuncio", min_height="44px", cursor="pointer"),
+    return fold(
+        "Dónde aparece el anuncio",
         rx.vstack(
             rx.text(
                 "Esto elige espacios en las redes; el lugar de las personas se elige arriba.",
@@ -252,7 +251,6 @@ def _placements() -> rx.Component:
             spacing="3",
             width="100%",
         ),
-        width="100%",
     )
 
 
@@ -507,31 +505,36 @@ def _place_search() -> rx.Component:
         ),
         rx.cond(
             (S.form.location_kind == "city") & (S.form.location_key != "") & ~S.form.housing,
-            rx.el.details(
-                rx.el.summary("Añadir distancia alrededor (opcional)", min_height="44px"),
-                _number(
-                    "Distancia en km (deja vacío para usar la ciudad)",
-                    "radius_km",
-                    S.form.radius_km,
-                ),
-                # Empty: what empty means. Out of 17-80 km: the fix. Valid: nothing.
-                rx.cond(
-                    S.form.radius_km == "",
-                    rx.text(CITY_RADIUS_EMPTY_HINT, size="2", color=T.TEXT_MUTED),
-                ),
-                rx.cond(
-                    S.radius_out_of_range,
-                    rx.text(
-                        CITY_RADIUS_WRONG_HINT,
-                        size="2",
-                        color=T.tone_color("error", 11),
-                        aria_live="polite",
+            fold(
+                "Añadir distancia alrededor (opcional)",
+                rx.vstack(
+                    _number(
+                        "Distancia en km (deja vacío para usar la ciudad)",
+                        "radius_km",
+                        S.form.radius_km,
                     ),
+                    # Empty: what empty means. Out of 17-80 km: the fix. Valid: nothing.
+                    rx.cond(
+                        S.form.radius_km == "",
+                        rx.text(CITY_RADIUS_EMPTY_HINT, size="2", color=T.TEXT_MUTED),
+                    ),
+                    rx.cond(
+                        S.radius_out_of_range,
+                        rx.text(
+                            CITY_RADIUS_WRONG_HINT,
+                            size="2",
+                            color=T.tone_color("error", 11),
+                            aria_live="polite",
+                        ),
+                    ),
+                    spacing="4",
+                    width="100%",
+                    align_items="stretch",
                 ),
-                # Open whenever a distance exists, so a saved one outside 17-80 km shows;
-                # bound to "out of range" only, it would snap shut mid-typing at 17.
-                open=S.form.radius_km != "",
-                width="100%",
+                # Open whenever a distance exists, so a saved one outside 17-80 km shows.
+                # Read at mount only, hence the key: restoring a saved audience remounts it.
+                default_open=S.form.radius_km != "",
+                key=S.audience_working,
             ),
         ),
         spacing="4",

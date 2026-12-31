@@ -16,6 +16,8 @@ from .connection_copy import WHATSAPP_SUPPORT_LINK
 from .ui import (
     callout,
     card,
+    choice_chip,
+    filter_row,
     refresh_button,
     skeleton_rows,
     stat_card,
@@ -310,12 +312,13 @@ def metrics_block(selector: rx.Component | None = None) -> rx.Component:
                 rx.heading("Actividad del número", size="3", as_="h2"),
                 rx.spacer(),
                 *([selector] if selector is not None else []),
-                rx.segmented_control.root(
-                    *[rx.segmented_control.item(label, value=key) for key, label in PERIODS],
-                    value=S.period,
-                    on_change=S.set_period,
-                    size="2",
-                    class_name="q-list-tabs",
+                filter_row(
+                    *[
+                        choice_chip(label, selected=S.period == key, on_click=S.set_period(key))
+                        for key, label in PERIODS
+                    ],
+                    label="Periodo de la actividad",
+                    width="auto",
                 ),
                 refresh_button(S.reload),
                 width="100%",

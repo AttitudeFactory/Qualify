@@ -42,6 +42,7 @@ from .ui import (
     app_shell,
     callout,
     card,
+    confirm_dialog,
     drawer,
     page_body,
     page_header,
@@ -270,46 +271,19 @@ def _hints_callout(conn: ConnectionVM) -> rx.Component:
 
 def disconnect_action(conn: ConnectionVM) -> rx.Component:
     """Disconnect with confirmation — fires the C-03 `-> revoked` transition."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.trigger(
-            rx.button(
-                rx.icon("unplug", size=15),
-                "Desconectar",
-                variant="soft",
-                **T.tone_scheme("neutral"),
-                size="3",
-                min_height=T.TAP,
-            ),
-        ),
-        rx.alert_dialog.content(
-            rx.alert_dialog.title("¿Desconectar esta cuenta?"),
-            rx.alert_dialog.description(_disconnect_description(conn)),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        "Cancelar",
-                        variant="soft",
-                        size="3",
-                        min_height=T.TAP,
-                        **T.tone_scheme("neutral"),
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    # The confirmation of a destructive action: solid in the error
-                    # tone (docs/design-system.md §5.5) — the dialog's own one solid.
-                    rx.button(
-                        "Desconectar",
-                        on_click=ConnectionsState.disconnect_connection(conn.id),
-                        size="3",
-                        min_height=T.TAP,
-                        **T.tone_scheme("error"),
-                    ),
-                ),
-                spacing="3",
-                margin_top="1rem",
-                justify="end",
-                wrap="wrap",
-            ),
+    return confirm_dialog(
+        "¿Desconectar esta cuenta?",
+        _disconnect_description(conn),
+        confirm="Desconectar",
+        on_confirm=ConnectionsState.disconnect_connection(conn.id),
+        tone="error",
+        trigger=rx.button(
+            rx.icon("unplug", size=15),
+            "Desconectar",
+            variant="soft",
+            **T.tone_scheme("neutral"),
+            size="3",
+            min_height=T.TAP,
         ),
     )
 

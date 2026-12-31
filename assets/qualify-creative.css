@@ -301,7 +301,6 @@ a.q-gcard-media { display: block; text-decoration: none; color: inherit; }
 @media (max-width: 640px), (pointer: coarse) {
   .q-gcard-actions .rt-Button,
   .q-gfilter.rt-Button { min-height: 44px; }
-  .rt-SegmentedControlRoot.q-list-tabs { height: 44px; }
 }
 /* Same width as `.q-bottom-bar`, which already has «Crear». */
 @media (max-width: 640px) { .q-list-create.rt-Button { display: none; } }
@@ -487,11 +486,6 @@ a.q-gcard-media { display: block; text-decoration: none; color: inherit; }
 .q-cr-phrase-chip { overflow-wrap: anywhere; }
 /* UX review: the «?» of an option, a ≥ 44 px target on a wide touch screen. */
 .q-cr-option-help .rt-IconButton { min-width: 44px; min-height: 44px; }
-/* The view's footer sits right under its content, never sticky (§ 2026-10-14). */
-.q-cr-view .q-cr-view-nav {
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--q-card-edge);
-}
 /* The generator's step bar (§ request 2026-10-20: «se corta el texto»): the shared
    stepper keeps every step at its full width and clips what does not fit, so with seven
    or eight steps the last ones were cut at the card's edge. Here a two-word label wraps

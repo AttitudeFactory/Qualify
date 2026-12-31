@@ -220,7 +220,7 @@ def test_the_intent_filter_narrows_the_same_paginated_read(
 
 def test_the_page_offers_the_commercial_filter() -> None:
     assert (FILTER_COMMERCIAL, "Quieren comprar") in inbox_page._INTENT_FILTER_OPTIONS
-    assert "InboxState.set_intent_filter" in inspect.getsource(inbox_page._intent_filter_select)
+    assert "InboxState.set_intent_filter" in inspect.getsource(inbox_page._intent_filter_chips)
 
 
 # --------------------------------------------------------------------------------------

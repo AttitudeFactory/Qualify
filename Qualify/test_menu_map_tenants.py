@@ -119,7 +119,7 @@ def test_a_map_turned_off_while_open_closes_and_says_so(
     argument = {
         "map_edit": state.nodes[1].node_id,
         "map_entry": next(key for key in state.map_texts if key.startswith("entry:")),
-        "set_map_panel": "step",
+        "set_map_panel": "edit",
     }[event]
     assert state.map_shown and state.map_on and state.map_edits and state.map_ai_on
 
@@ -186,7 +186,7 @@ def test_another_business_gets_no_map_by_any_event(monkeypatch: pytest.MonkeyPat
     state.map_select(second)
     assert state.map_edit(first) is None
     assert state.map_entry("entry:start:x") is None
-    assert state.set_map_panel("step") is None
+    assert state.set_map_panel("edit") is None
     exit_id = "next"
     state.map_connect(first, exit_id, second)
     state.map_disconnect(first, exit_id)

@@ -129,7 +129,6 @@ SEE_DRAFTS_LABEL: Final = "Ver Por aprobar"
 # common
 NEXT_LABEL: Final = "Siguiente"
 BACK_LABEL: Final = "Atrás"
-RETRY_LABEL: Final = "Reintentar"
 LOAD_FAILED: Final = "No pudimos traer tus productos. Vuelve a intentarlo en un momento."
 ACTION_FAILED: Final = "No pudimos hacerlo. Vuelve a intentarlo en un momento."
 NO_SESSION: Final = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."

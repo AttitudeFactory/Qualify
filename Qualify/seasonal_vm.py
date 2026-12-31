@@ -33,7 +33,6 @@ EMPTY_TEXT: Final = (
 LOAD_FAILED: Final = "No pudimos traer tus stickers y videos. Vuelve a intentarlo en un momento."
 ACTION_FAILED: Final = "No pudimos guardar el cambio. Vuelve a intentarlo en un momento."
 NO_SESSION: Final = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
-RETRY_LABEL: Final = "Reintentar"
 
 # the flow
 STEP_OCCASION: Final = "¿Para qué ocasión?"
@@ -90,7 +89,6 @@ HEAVY_PILL: Final = "Muy pesado"
 HEAVY_TEXT: Final = "Salió muy pesado para WhatsApp. Pide otro."
 FAILED_TEXT: Final = "Este no salió. Pide otro."
 BATCH_FAILED: Final = "No pudimos preparar tus stickers. Vuelve a intentarlo en un rato."
-TRY_AGAIN_LABEL: Final = "Intentar de nuevo"
 TAP_TO_SEE: Final = "Toca para ver"
 CANCEL_LABEL: Final = "Cancelar"
 ANOTHER_AI_YES: Final = "Sí, crear otro"

@@ -58,7 +58,7 @@ def _said(page: Page) -> Locator:
 
 
 def _text(page: Page) -> Locator:
-    return page.locator("#whatsapp-menu-step-panel textarea").first
+    return page.locator("#whatsapp-menu-step-panel textarea:not(#whatsapp-menu-ask)").first
 
 
 def _add_here(page: Page, step: str, at: int, kind: str) -> None:
@@ -144,7 +144,7 @@ def test_building_and_publishing_a_menu(chats_page: Page) -> None:
     # The conversation.
     page.get_by_role("radio", name="Vista previa").click()
     page.get_by_role("button", name="Reiniciar").click()
-    preview = page.locator("#whatsapp-menu-preview")
+    preview = page.locator("#whatsapp-menu-step-panel")
     preview.get_by_role("textbox").fill("hola")
     preview.get_by_role("textbox").press("Enter")
     label = _step(page, "inicio").locator(".qm-exit").first.get_attribute("aria-label")
@@ -460,10 +460,39 @@ def test_the_loose_lane_and_what_is_missing(chats_page: Page) -> None:
     print(_said(page).inner_text(), page.evaluate(_MESSAGE_CUT), page.evaluate(_ROOM))
     assert page.evaluate(_MESSAGE_CUT) <= 0
     expect(page.locator(".qm-strip")).to_be_in_viewport(ratio=1)
-    where = "lo marcado en rojo en «Entrada», debajo del mapa."
+    where = "lo marcado en rojo en «Palabras clave», al inicio del mapa."
     line = page.get_by_role("status").filter(has_text=where).first
     expect(line).to_be_visible()
     print(line.inner_text())
+    # Its button goes to the first thing the line names, beside «Listo, ir a publicar».
+    named = re.search(r"completa «([^»]+)»", line.inner_text())
+    fix = page.get_by_role("button", name=re.compile("^Completar "))
+    if named:
+        expect(fix).to_contain_text(f"Completar «{named[1][:20].rstrip()}")
+    done = page.get_by_role("button", name="Listo, ir a publicar")
+    for width in (1280, 1440):
+        page.set_viewport_size({"width": width, "height": 800})
+        page.wait_for_timeout(300)
+        if _SHOTS:
+            page.screenshot(path=f"{_SHOTS}/falta-fila-{width}.png")
+        assert abs(fix.bounding_box()["y"] - done.bounding_box()["y"]) < 8
+    page.set_viewport_size({"width": 1280, "height": 800})
+    _shot(page, "falta-boton")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    fix.click()
+    title = page.locator("#whatsapp-menu-step-title")
+    expect(title).to_be_focused()
+    if named:
+        expect(title).to_have_text(named[1])
+        page.get_by_role("button", name="Cerrar panel").click()
+        # Closed, the focus goes back to the step first.
+        expect(title).to_have_count(0)
+        expect(page.locator('.react-flow__node[data-id="inicio"]')).to_be_focused()
+        page.locator('.react-flow__node[data-id^="entry:keyword:"]').first.focus()
+        page.keyboard.press("Enter")
+    expect(title).to_have_text("Palabras clave")
+    expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
+    expect(page.get_by_text("Elige un paso que exista.").first).to_be_visible()
     _shot(page, "falta-entrada-y-pasos")
     page.set_viewport_size({"width": 1280, "height": 800})
     assert not _real(errors), errors

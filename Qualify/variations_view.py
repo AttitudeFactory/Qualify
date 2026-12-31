@@ -35,6 +35,7 @@ from .ui import (
     card,
     choice_card,
     choice_card_check,
+    confirm_dialog,
     empty_state,
     loading_spinner,
     media_thumb,
@@ -961,40 +962,15 @@ def _set_row_button(summary: rx.Var) -> rx.Component:
 
 
 def _archive_dialog() -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title("¿Eliminar este grupo?"),
-            rx.alert_dialog.description(
-                "El grupo «" + VariationsState.archive_set_name + "» desaparece de la "
-                "lista. Sus propuestas pendientes se eliminan; las publicaciones ya aprobadas "
-                "se conservan en Por aprobar.",
-                size="2",
-            ),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        rx.icon("arrow-left", size=15),
-                        "Volver",
-                        variant="soft",
-                        color_scheme="gray",
-                        size="2",
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        rx.icon("trash-2", size=15),
-                        "Sí, eliminar",
-                        size="2",
-                        on_click=VariationsState.confirm_archive_set,
-                        **T.tone_scheme("error"),
-                    ),
-                ),
-                justify="end",
-                gap="0.75rem",
-                margin_top="1.25rem",
-            ),
-            max_width="28rem",
-        ),
+    return confirm_dialog(
+        "¿Eliminar este grupo?",
+        "El grupo «" + VariationsState.archive_set_name + "» desaparece de la "
+        "lista. Sus propuestas pendientes se eliminan; las publicaciones ya aprobadas "
+        "se conservan en Por aprobar.",
+        confirm="Sí, eliminar",
+        on_confirm=VariationsState.confirm_archive_set,
+        tone="error",
+        icon="trash-2",
         open=VariationsState.archive_set_id != "",
         on_open_change=VariationsState.set_archive_open,
     )

@@ -30,9 +30,11 @@ from qualify_api.mentions.repository import (
     NewMention,
     PostgresMentionsRepository,
 )
-from qualify_api.mentions.sentiment import MentionSentimentService
+from qualify_api.mentions.sentiment import UNUSABLE_ANSWER, MentionSentimentService
 from qualify_api.sentiment.repository import AnalysisVersion
 from qualify_api.tenancy.models import Tenant, User
+
+from .sentiment_fake import TextProvider
 
 pytestmark = pytest.mark.db
 
@@ -44,16 +46,10 @@ VERSION = AnalysisVersion(
 )
 
 
-class ModelBlewUp(RuntimeError):
-    pass
-
-
-class PoisonProvider:
-    model_id = "stub/poison"
-
+class PoisonProvider(TextProvider):
     def classify(self, text: str) -> tuple[str, float]:
         if "poison" in text:
-            raise ModelBlewUp(f"failed on: {text}")  # message echoes user text on purpose
+            raise ValueError(f"failed on: {text}")  # message echoes user text on purpose
         return ("POS", 0.9)
 
 
@@ -140,7 +136,7 @@ def test_failures_are_bounded_recorded_by_class_and_end_in_error() -> None:
 
     failures = _failure_rows(tenant_id, bad)
     assert len(failures) == MAX_SENTIMENT_ATTEMPTS
-    assert {f.error_class for f in failures} == {"ModelBlewUp"}
+    assert {f.error_class for f in failures} == {UNUSABLE_ANSWER}
     assert all("privado" not in f.error_class for f in failures)
     assert [s.failed for s in summaries] == [1] * MAX_SENTIMENT_ATTEMPTS + [0]
     assert summaries[0].new_results == 1  # the good mention, analyzed once
@@ -202,7 +198,7 @@ def test_failures_are_isolated_per_tenant() -> None:
     tenant_b, _connection_b = _fresh_tenant_with_connection()
     bad = _add(repo, tenant_a, connection_a, "poison")
     repo.record_sentiment_failure(
-        tenant_id=tenant_a, mention_id=bad, version=VERSION, error_class="ModelBlewUp"
+        tenant_id=tenant_a, mention_id=bad, version=VERSION, error_class=UNUSABLE_ANSWER
     )
 
     with tenant_session(tenant_b) as session:
@@ -262,9 +258,7 @@ def test_the_error_class_check_rejects_empty_and_oversized_values() -> None:
 # --------------------------------------------------------------------------------------
 
 
-class MoodProvider:
-    model_id = "stub/mood"
-
+class MoodProvider(TextProvider):
     def classify(self, text: str) -> tuple[str, float]:
         return ("NEG", 0.8) if "mal" in text else ("POS", 0.9)
 

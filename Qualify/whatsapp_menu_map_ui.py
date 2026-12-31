@@ -1,7 +1,8 @@
 """The map view of «Pasos» (m-25434829): the switch between the two views, the drawing with its
-fixed line, and the right column. The step editor and the preview are the ones of the list.
+fixed line, and its panel: the editor of a step or of a way in, which are the ones of the list,
+and the preview.
 
-Under `lg` (m-25434831) the map, and over it the editor, take the whole view: the styles of
+Under `lg` (m-25434831) the map, and over it the panel, take the whole view: the styles of
 `MAP_VIEW_CLASS` and `STEP_VIEW_CLASS` in `assets/qualify.css`."""
 
 from __future__ import annotations
@@ -10,13 +11,15 @@ import reflex as rx
 
 from .menu_map import MenuMap
 from .menu_map_vm import GO_PUBLISH
-from .ui import back_link, callout, card
+from .ui import back_link, callout, loading_spinner
 from .ui import tokens as T
 from .whatsapp_menu_ask_ui import ask_card
 from .whatsapp_menu_map_state import (
+    OPEN_ASK_ID,
+    OPEN_PREVIEW_ID,
     ORIGIN_GUIDED,
+    PANEL_EDIT,
     PANEL_PREVIEW,
-    PANEL_STEP,
     STEP_PANEL_ID,
     STEP_TITLE_ID,
     TOOLBAR_ELEMENT_ID,
@@ -26,8 +29,8 @@ from .whatsapp_menu_vm import KIND_FLOW, NODE_KINDS
 
 MAP_TITLE = "El mapa de tu menú"
 MAP_HELP = (
-    "Elige un paso y toca «Editar» para cambiarlo."
-    " Arrástralo o usa Mayús y las flechas para acomodar el mapa: tu menú no cambia."
+    "Toca una entrada para cambiarla. En un paso, toca «Editar»."
+    " Arrastra un paso, o usa Mayús y las flechas, para acomodar el mapa: tu menú no cambia."
 )
 ONE_STEP = "Agrega otro paso para ver el recorrido."
 #: On a phone «Agregar paso» is not on the map.
@@ -39,8 +42,38 @@ BACK_TO_MAP = "Mapa"
 #: m-25362556: the order-form option of «Agregar paso» says when the business has no form yet.
 ORDER_FORM_MISSING_SUFFIX = " (todavía no lo tienes)"
 
+OPEN_PREVIEW = "Vista previa"
+OPEN_ASK = "Pedir un cambio"
+OPEN_ASK_BUSY = "Haciendo el cambio…"
+CLOSE_PANEL = "Cerrar panel"
+CHOOSE_ONE = "O toca un paso o una entrada del mapa para cambiarlo tú."
+
+MAP_PAGE_CLASS = "q-map-page"
 MAP_VIEW_CLASS = "q-map-view"
 STEP_VIEW_CLASS = "q-map-step"
+
+_CLOSE_ID = "whatsapp-menu-close-panel"
+# Escape closes the panel when nothing else is using it: a list or a dialog, a step or a line being
+# moved, or a word half written with an accent. What is open is looked at first, because it closes
+# before this runs. Leaving the field sends what was just typed.
+_ESCAPE_DISARM = (
+    "if (window.__qMapPanel) { "
+    "document.removeEventListener('keydown', window.__qMapPanel.look, true); "
+    "document.removeEventListener('keydown', window.__qMapPanel.close); "
+    "window.__qMapPanel = null; }"
+)
+_ESCAPE_ARM = _ESCAPE_DISARM + (
+    " window.__qMapPanel = { busy: false, "
+    "look: function (e) { window.__qMapPanel.busy = !!document.querySelector("
+    "'[role=dialog],[role=alertdialog],[role=menu],[role=listbox],.qm-canvas.is-linking'); }, "
+    "close: function (e) { "
+    "if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return; "
+    "if (window.__qMapPanel.busy) return; "
+    f"var b = document.getElementById('{_CLOSE_ID}'); if (!b) return; "
+    "if (document.activeElement) document.activeElement.blur(); b.click(); } }; "
+    "document.addEventListener('keydown', window.__qMapPanel.look, true); "
+    "document.addEventListener('keydown', window.__qMapPanel.close);"
+)
 
 _NEUTRAL = {"min_height": T.TAP, **T.tone_scheme("neutral")}
 
@@ -116,6 +149,36 @@ def _go_publish(on_click: object, display: object, **props: object) -> rx.Compon
     )
 
 
+def _opener(label: str, icon: str, on_click: object, **props: object) -> rx.Component:
+    return rx.button(
+        rx.icon(icon, size=T.ICON_SM),
+        label,
+        on_click=on_click,
+        variant="outline",
+        **{"size": "2", **_NEUTRAL, **props},
+    )
+
+
+def _preview_button(**props: object) -> rx.Component:
+    return _opener(OPEN_PREVIEW, "message-circle", S.map_open_preview, id=OPEN_PREVIEW_ID, **props)
+
+
+def _ask_button() -> rx.Component:
+    """A change goes on with the panel closed: here is where it is seen."""
+    return rx.button(
+        rx.cond(
+            S.ask_busy,
+            rx.fragment(loading_spinner("sm", decorative=True), OPEN_ASK_BUSY),
+            rx.fragment(rx.icon("sparkles", size=T.ICON_SM), OPEN_ASK),
+        ),
+        on_click=S.map_open_ask,
+        id=OPEN_ASK_ID,
+        variant="outline",
+        size="2",
+        **_NEUTRAL,
+    )
+
+
 def menu_map() -> rx.Component:
     # A phone has room for one text: that a menu of one step needs another.
     one_step = S.nodes.length() == 1
@@ -143,31 +206,64 @@ def menu_map() -> rx.Component:
                     callout(S.map_line[0], "info", live=False),
                 ),
                 # One voice at a time: with an answer of «¿Qué quieres cambiar?», that one tells it.
-                role=rx.cond(S.ask_busy | (S.ask_answer.state != ""), "none", "status"),
+                role=rx.cond(S.ask_heard, "none", "status"),
                 flex="1 1 18rem",
                 min_width="0",
             ),
-            rx.cond(
-                S.map_broken,
-                rx.fragment(),
-                # On a phone «Lista» is right above: this one shows when the keyboard gets to it.
-                rx.button(
-                    TO_LIST,
-                    on_click=S.leave_map(True),
-                    variant="ghost",
-                    size="2",
-                    class_name="q-map-skip",
-                    **_NEUTRAL,
-                ),
-            ),
-            _go_publish(
+            # The buttons go down together: beside the panel none is left in a row of its own.
+            rx.flex(
                 rx.cond(
-                    S.map_origin == ORIGIN_GUIDED,
-                    S.leave_map(False),
-                    rx.scroll_to(TOOLBAR_ELEMENT_ID),
+                    S.map_broken,
+                    rx.fragment(),
+                    # On a phone «Lista» is right above: this shows when the keyboard gets to it.
+                    rx.button(
+                        TO_LIST,
+                        on_click=S.leave_map(True),
+                        variant="ghost",
+                        size="2",
+                        class_name="q-map-skip",
+                        **_NEUTRAL,
+                    ),
                 ),
-                rx.breakpoints(initial=rx.cond(S.map_broken, "flex", "none"), lg="flex"),
-                size="2",
+                rx.cond(
+                    (S.map_fix[2] != "") & ~S.map_broken,
+                    rx.button(
+                        S.map_fix[2],
+                        on_click=S.map_to_fix,
+                        variant="soft",
+                        size="2",
+                        min_height=T.TAP,
+                    ),
+                    rx.fragment(),
+                ),
+                rx.cond(
+                    S.map_broken | (S.map_panel != ""),
+                    rx.fragment(),
+                    rx.flex(
+                        rx.cond(
+                            S.map_ai_on,
+                            _ask_button(),
+                            rx.fragment(),
+                        ),
+                        rx.cond(S.map_phone, rx.fragment(), _preview_button()),
+                        gap="0.5rem",
+                        display=rx.breakpoints(initial="none", lg="flex"),
+                    ),
+                ),
+                _go_publish(
+                    rx.cond(
+                        S.map_origin == ORIGIN_GUIDED,
+                        S.leave_map(False),
+                        rx.scroll_to(TOOLBAR_ELEMENT_ID),
+                    ),
+                    rx.breakpoints(initial=rx.cond(S.map_broken, "flex", "none"), lg="flex"),
+                    size="2",
+                ),
+                gap="0.75rem",
+                align="center",
+                wrap="wrap",
+                margin_left="auto",
+                display=rx.breakpoints(initial="contents", lg="flex"),
             ),
             spacing="3",
             align="center",
@@ -180,7 +276,10 @@ def menu_map() -> rx.Component:
                 texts=S.map_texts,
                 patch=S.map_patch,
                 selected=S.map_selected,
-                editing=S.map_editing,
+                editing=rx.cond(S.map_panel == PANEL_EDIT, S.map_editing, ""),
+                entry=rx.cond(S.map_panel == PANEL_EDIT, S.map_entry_kind, ""),
+                entry_key=S.map_entry_key,
+                testing=S.map_panel == PANEL_PREVIEW,
                 moves=S.map_moves,
                 edits=S.map_edits,
                 said=S.map_said,
@@ -202,9 +301,6 @@ def menu_map() -> rx.Component:
                 on_width=S.map_width,
                 key=S.map_key.to_string(),
             ),
-            height=rx.cond(
-                S.map_broken, "auto", rx.cond(no_help, T.MAP_HEIGHT_NO_HELP, T.MAP_HEIGHT)
-            ),
             width="100%",
             class_name="q-map-box",
             scroll_margin_top=T.SCROLL_MARGIN_TOP,
@@ -213,71 +309,109 @@ def menu_map() -> rx.Component:
         rx.cond(
             S.map_broken,
             rx.fragment(),
-            _go_publish(S.publish_from_map, _UNDER_LG, size="3", width="100%"),
+            # Side by side, as tall as the one there was.
+            rx.flex(
+                rx.cond(S.map_phone, _preview_button(size="3"), rx.fragment()),
+                _go_publish(S.publish_from_map, "flex", size="3", flex="1"),
+                gap="0.5rem",
+                width="100%",
+                display=_UNDER_LG,
+            ),
         ),
         spacing="3",
         width="100%",
     )
 
 
-def map_side(step: rx.Component, preview: rx.Component) -> rx.Component:
-    """The right column: «Cambiar paso» or «Vista previa», one at a time."""
-    editing = (S.map_editing != "") & (S.map_panel == PANEL_STEP)
-    # With the field of the changes or the preview in it, the column is as tall as the window and
-    # scrolls: the field of the chat and the map are in sight at once. A step alone does it itself.
-    asks = S.map_ai_on & ~S.map_phone
-    return rx.vstack(
-        rx.cond(asks, ask_card(), rx.fragment()),
-        card(
-            _segments(
-                "Qué ver al lado del mapa",
-                rx.cond(editing, PANEL_STEP, PANEL_PREVIEW),
-                S.set_map_panel,
-                ("Cambiar paso", PANEL_STEP),
-                ("Vista previa", PANEL_PREVIEW),
-            ),
-            padding="0.5rem",
-            flex="none",
-        ),
+def _panel_title() -> rx.Component:
+    """The focus lands here: it is read, and the fields come next."""
+    return rx.heading(
+        S.map_step_name,
+        size="3",
+        as_="h3",
+        id=STEP_TITLE_ID,
+        tab_index=-1,
+        outline="none",
+        overflow_wrap="anywhere",
+    )
+
+
+def _panel_head() -> rx.Component:
+    return rx.hstack(
         rx.cond(
-            editing,
-            rx.box(
-                rx.hstack(
-                    rx.box(
-                        back_link(
-                            BACK_TO_MAP, on_click=S.map_close_step, aria_label="Volver al mapa"
-                        ),
-                        display=_UNDER_LG,
-                    ),
-                    # The focus lands here: it is read, and the fields come next.
-                    rx.heading(
-                        S.map_step_name,
-                        size="3",
-                        as_="h3",
-                        id=STEP_TITLE_ID,
-                        tab_index=-1,
-                        outline="none",
-                        overflow_wrap="anywhere",
-                    ),
-                    align="center",
-                    spacing="3",
-                    padding="0.25rem 0.25rem 0.75rem",
-                    class_name="q-map-step-head",
+            S.map_phone,
+            rx.fragment(
+                back_link(
+                    BACK_TO_MAP,
+                    on_click=S.map_close_step,
+                    aria_label="Volver al mapa",
+                    id=_CLOSE_ID,
                 ),
-                step,
-                id=STEP_PANEL_ID,
-                class_name=STEP_VIEW_CLASS,
-                role="region",
-                aria_label="Cambiar paso",
-                width="100%",
-                # A step can be taller than the window: it scrolls by itself.
-                max_height=T.SIDE_PANEL_MAX_HEIGHT,
-                overflow_y="auto",
-                border_radius=T.RADIUS_CARD,
+                rx.cond(S.map_panel == PANEL_EDIT, _panel_title(), rx.fragment()),
             ),
-            preview,
+            rx.fragment(
+                _segments(
+                    "Qué ver junto al mapa",
+                    S.map_panel,
+                    S.set_map_panel,
+                    ("Editar", PANEL_EDIT),
+                    (OPEN_PREVIEW, PANEL_PREVIEW),
+                ),
+                rx.spacer(),
+                rx.icon_button(
+                    rx.icon("x", size=T.ICON_SM),
+                    on_click=S.map_close_step,
+                    id=_CLOSE_ID,
+                    variant="ghost",
+                    size="3",
+                    margin="0",
+                    min_width=T.TAP,
+                    aria_label=CLOSE_PANEL,
+                    title=CLOSE_PANEL,
+                    **_NEUTRAL,
+                ),
+            ),
+        ),
+        align="center",
+        spacing="3",
+        width="100%",
+        padding="0.25rem 0.25rem 0.75rem",
+        class_name="q-map-step-head",
+    )
+
+
+def map_side(step: rx.Component, entry: rx.Component, preview: rx.Component) -> rx.Component:
+    """The panel of the map: at its right on a computer, over it on a phone. Closed it is not in
+    the page: what was typed, asked and chatted lives in the state."""
+    nothing = (S.map_editing == "") & (S.map_entry_kind == "")
+    editor = rx.vstack(
+        rx.cond(S.map_ai_on & ~S.map_phone, ask_card(), rx.fragment()),
+        rx.cond(S.map_phone | nothing, rx.fragment(), _panel_title()),
+        rx.cond(
+            nothing,
+            rx.text(CHOOSE_ONE, size="2", color=T.TEXT_MUTED),
+            rx.cond(S.map_entry_kind != "", entry, step),
         ),
         spacing="3",
         width="100%",
-        class_name=rx.cond(~S.map_phone & (S.map_ai_on | ~editing), "q-map-asks", ""),
+        align_items="stretch",
+    )
+    return rx.cond(
+        S.map_panel != "",
+        rx.box(
+            _panel_head(),
+            rx.cond(S.map_panel == PANEL_PREVIEW, preview, editor),
+            id=STEP_PANEL_ID,
+            class_name=rx.cond(
+                S.map_panel == PANEL_PREVIEW, f"{STEP_VIEW_CLASS} is-preview", STEP_VIEW_CLASS
+            ),
+            role="region",
+            aria_label=rx.cond(S.map_panel == PANEL_PREVIEW, OPEN_PREVIEW, "Editar"),
+            tab_index=-1,
+            outline="none",
+            width="100%",
+            on_mount=rx.call_script(_ESCAPE_ARM),
+            on_unmount=rx.call_script(_ESCAPE_DISARM),
+        ),
+        rx.fragment(),
     )

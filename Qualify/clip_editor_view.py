@@ -86,8 +86,10 @@ from .ui.primitives import (
     choice_card,
     choice_card_check,
     choice_card_number,
+    choice_chip,
     drawer,
     dropzone,
+    filter_row,
     loading_spinner,
     media_thumb,
     progress_panel,
@@ -541,22 +543,16 @@ def _effect_parts(p: EffectPicker) -> rx.Component:
 def _effect_filter(p: EffectPicker) -> rx.Component:
     """«Todos · Comida · …» (Deivid 2026-11-16): the effects by rubro, the business's
     first; «Todos» lists every effect, for any business."""
-    return rx.box(
-        rx.segmented_control.root(
-            rx.foreach(
-                p.filters,
-                lambda option: rx.segmented_control.item(
-                    option["text"], value=option["value"], min_height="44px"
-                ),
+    return filter_row(
+        rx.foreach(
+            p.filters,
+            lambda option: choice_chip(
+                option["text"],
+                selected=p.filter_shown == option["value"],
+                on_click=p.on_filter(option["value"]),
             ),
-            value=p.filter_shown,
-            on_change=p.on_filter,
-            size="2",
-            aria_label=vm.FILTER_LABEL,
-            class_name="q-tl-seg q-seg-fill",
         ),
-        width="100%",
-        min_width="0",
+        label=vm.FILTER_LABEL,
     )
 
 

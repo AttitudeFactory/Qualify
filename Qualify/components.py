@@ -31,11 +31,14 @@ from .next_steps_vm import CREATE_LABEL, CREATE_ROUTE
 from .results_state import ResultsState
 from .state import NO_TENANT, DashboardState, MentionRow
 from .ui import (
+    NEGATIVE_LABEL,
+    NEGATIVE_TOTAL_HINT,
     button_link,
     callout,
     card,
     drawer,
     empty_state,
+    filter_select,
     mono,
     platform_badge,
     refresh_button,
@@ -47,6 +50,7 @@ from .ui import (
     skeleton_rows,
     stat_card,
     tag,
+    tone_notice,
 )
 from .ui import tokens as T
 
@@ -87,6 +91,8 @@ _TABLE_ONLY = "q-mentions-table-only"
 _CARDS_ONLY = "q-mentions-cards-only"
 # Breathing room after the mention, so its column never reads as glued to Sentimiento.
 _MENTION_GUTTER = "2rem"
+# «Negativa · no fiable» takes two lines here: on one, a 1280 px screen cuts «no fiable» off.
+_TONE_CELL = {"min_width": "9rem", "& .rt-Badge": {"white_space": "normal"}}
 
 # Every tap target on this screen (N12): pager, filters, buttons, links.
 _TARGET = "44px"
@@ -121,7 +127,7 @@ def _sentiment_card(
     value: rx.Var,
     tone: str,
     pick: str,
-    hint: rx.Var | None = None,
+    hint: rx.Var | str | None = None,
 ) -> rx.Component:
     """One summary figure that is also the way to the list it counts (N11, RESULTADOS-1):
     a tap shows only those mentions, a second tap shows all again. The line under the
@@ -155,7 +161,13 @@ def stats_row() -> rx.Component:
         ),
         _sentiment_card("Positivas", DashboardState.figures["positive"], "ok", "Positiva"),
         _sentiment_card("Neutras", DashboardState.figures["neutral"], "neutral", "Neutra"),
-        _sentiment_card("Negativas", DashboardState.figures["negative"], "error", "Negativa"),
+        _sentiment_card(
+            "Negativas",
+            DashboardState.figures["negative"],
+            "error",
+            "Negativa",
+            hint=NEGATIVE_TOTAL_HINT,
+        ),
         columns=rx.breakpoints(initial="2", md="4"),
         spacing="3",
         width="100%",
@@ -165,17 +177,23 @@ def stats_row() -> rx.Component:
     return rx.cond(
         DashboardState.is_loading_mentions,
         skeleton_rows(rows=1, height="5.5rem"),
-        rx.cond(DashboardState.mentions_error == "", cards),
+        rx.cond(
+            DashboardState.mentions_error == "",
+            rx.vstack(cards, tone_notice(), spacing="3", width="100%"),
+        ),
     )
 
 
 def _filter_select(
+    select_id: str,
     label: str,
     items: list[str] | rx.Var,
     value: rx.Var,
     on_change: rx.EventHandler,
     *,
     in_panel: bool = False,
+    shown_as: dict[str, str] | None = None,
+    menu_class: str = "",
     **props,
 ) -> rx.Component:
     """A select with its label on screen and a ≥ 44 px trigger (N12). Inside the phone's
@@ -183,19 +201,20 @@ def _filter_select(
     options = (
         [rx.foreach(items, lambda item: rx.select.item(item, value=item))]
         if isinstance(items, rx.Var)
-        else [rx.select.item(item, value=item) for item in items]
+        else [rx.select.item((shown_as or {}).get(item, item), value=item) for item in items]
     )
-    content_props = {"position": "popper"} if in_panel else {}
-    return rx.vstack(
-        rx.text(label, size="1", color=T.TEXT_MUTED, weight="medium"),
-        rx.select.root(
-            rx.select.trigger(min_height=_TARGET, width="100%", aria_label=label),
-            rx.select.content(*options, **content_props),
+    return rx.box(
+        filter_select(
+            label,
+            *options,
+            select_id=select_id,
             value=value,
             on_change=on_change,
-            size="3",
+            min_width="0",
+            stacked=True,
+            popper=in_panel,
+            menu_class=menu_class,
         ),
-        spacing="1",
         **props,
     )
 
@@ -204,6 +223,7 @@ def _account_select(*, in_panel: bool = False, **props) -> rx.Component:
     return rx.cond(
         DashboardState.show_account_filter,
         _filter_select(
+            "q-mentions-account-panel" if in_panel else "q-mentions-account",
             "Cuenta",
             DashboardState.account_options,
             DashboardState.account_filter,
@@ -214,8 +234,9 @@ def _account_select(*, in_panel: bool = False, **props) -> rx.Component:
     )
 
 
-def _period_select(**props) -> rx.Component:
+def _period_select(select_id: str = "q-mentions-period", **props) -> rx.Component:
     return _filter_select(
+        select_id,
         "Periodo",
         list(PERIOD_OPTIONS),
         DashboardState.period_filter,
@@ -226,6 +247,7 @@ def _period_select(**props) -> rx.Component:
 
 def _origin_select(*, in_panel: bool = False, **props) -> rx.Component:
     return _filter_select(
+        "q-mentions-origin-panel" if in_panel else "q-mentions-origin",
         "Origen",
         list(ORIGIN_OPTIONS),
         DashboardState.origin_filter,
@@ -237,11 +259,14 @@ def _origin_select(*, in_panel: bool = False, **props) -> rx.Component:
 
 def _sentiment_select(*, in_panel: bool = False, **props) -> rx.Component:
     return _filter_select(
+        "q-mentions-sentiment-panel" if in_panel else "q-mentions-sentiment",
         "Sentimiento",
         list(SENTIMENT_OPTIONS),
         DashboardState.sentiment_filter,
         DashboardState.set_sentiment_filter,
         in_panel=in_panel,
+        shown_as={"Negativa": NEGATIVE_LABEL},
+        menu_class="q-tap-phone",
         **props,
     )
 
@@ -304,7 +329,7 @@ def filter_bar() -> rx.Component:
         ),
         rx.box(
             rx.hstack(
-                _period_select(flex="1", min_width="0"),
+                _period_select("q-mentions-period-compact", flex="1", min_width="0"),
                 rx.button(
                     rx.icon("sliders-horizontal", size=T.ICON_SM),
                     DashboardState.more_filters_label,
@@ -355,9 +380,10 @@ def mention_sentiment_badge(mention: MentionRow) -> rx.Component:
     screen, never only on hover (founder review; RESULTADOS-1, N12)."""
     return rx.match(
         mention.sentiment_state,
-        ("POS", signal_pill("Positiva", "ok")),
-        ("NEU", signal_pill("Neutra", "neutral")),
-        ("NEG", signal_pill("Negativa", "error")),
+        *[
+            (state, sentiment_badge(rx.Var.create(state), mention.sentiment_uncertain))
+            for state in ("POS", "NEU", "NEG")
+        ],
         ("PENDING", signal_pill("Pendiente", "info")),
         _muted(rx.cond(mention.sentiment_note != "", mention.sentiment_note, "—")),
     )
@@ -517,7 +543,7 @@ def mention_row(mention: MentionRow) -> rx.Component:
         rx.table.cell(rx.cond(mention.reply_hint == "", _link_cell(mention))),
         rx.table.cell(_author_cell(mention)),
         rx.table.cell(_text_cell(mention), padding_right=_MENTION_GUTTER),
-        rx.table.cell(mention_sentiment_badge(mention)),
+        rx.table.cell(mention_sentiment_badge(mention), style=_TONE_CELL),
         rx.table.cell(_likes_cell(mention), text_align="right"),
         align="center",
     )
@@ -849,8 +875,20 @@ def _mentions_empty_state() -> rx.Component:
 def _no_results_state() -> rx.Component:
     return empty_state(
         "search-x",
-        "Ninguna mención coincide con estos filtros",
-        "Cambia o quita algún filtro para ver más menciones.",
+        rx.cond(
+            DashboardState.sentiment_filter == "Negativa",
+            rx.cond(
+                DashboardState.only_tone_filter,
+                "La IA no marcó ninguna como negativa",
+                "Ninguna marcada como negativa con estos filtros",
+            ),
+            "Ninguna mención coincide con estos filtros",
+        ),
+        rx.cond(
+            DashboardState.sentiment_filter == "Negativa",
+            "Puede haber quejas que no vio. Lee las demás para estar seguro.",
+            "Cambia o quita algún filtro para ver más menciones.",
+        ),
         action=rx.button(
             "Quitar filtros",
             on_click=DashboardState.clear_filters,

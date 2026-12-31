@@ -348,7 +348,7 @@ def test_the_leave_dialog_and_the_card_name_the_product() -> None:
     )
 
     assert LEAVE_TITLE == "¿Salir sin guardar?"
-    assert (LEAVE_STAY, LEAVE_SAVE) == ("Volver", "Guardar y salir")
+    assert (LEAVE_STAY, LEAVE_SAVE) == ("Seguir editando", "Guardar y salir")
     assert leave_description(" Helado ") == "Los cambios de «Helado» se van a perder."
     assert PRODUCT_QUERY == "producto"
 

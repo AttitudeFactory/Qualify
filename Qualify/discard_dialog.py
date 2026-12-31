@@ -6,7 +6,7 @@ from typing import Any
 
 import reflex as rx
 
-from .ui import tokens as T
+from .ui import confirm_dialog
 
 DISCARD_DONE = "Publicación descartada."
 
@@ -47,39 +47,15 @@ def discard_dialog(
     on_open_change: Any,
     **content_props: Any,
 ) -> rx.Component:
-    """The confirmation before a discard. The focus starts on «Volver»."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title("¿Descartar esta publicación?"),
-            rx.alert_dialog.description(description, size="2"),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        rx.icon("arrow-left", size=15),
-                        "Volver",
-                        variant="soft",
-                        color_scheme="gray",
-                        size="2",
-                        min_height=T.TAP,
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        rx.icon("circle-x", size=15),
-                        "Sí, descartar",
-                        size="2",
-                        min_height=T.TAP,
-                        on_click=on_confirm,
-                        **T.tone_scheme("error"),
-                    ),
-                ),
-                justify="end",
-                gap="0.75rem",
-                margin_top="1.25rem",
-            ),
-            max_width=T.DIALOG_MAX,
-            **content_props,
-        ),
+    """The confirmation before a discard. The focus starts on «Cancelar»."""
+    return confirm_dialog(
+        "¿Descartar esta publicación?",
+        description,
+        confirm="Sí, descartar",
+        on_confirm=on_confirm,
+        tone="error",
+        icon="circle-x",
         open=open_,
         on_open_change=on_open_change,
+        **content_props,
     )

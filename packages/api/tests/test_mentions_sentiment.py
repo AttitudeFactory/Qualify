@@ -2,11 +2,12 @@
 no model weights. Mirrors `test_sentiment_service.py`'s fake-provider style exactly, over
 `mentions/repository.py`'s in-memory implementation instead of `sentiment/repository.py`'s
 — proving the reuse `mentions/sentiment.py`'s module docstring claims (same
-`analyze_text`/`AnalysisVersion` machinery) actually works end to end for a mention.
+provider seam and `AnalysisVersion`) actually works end to end for a mention.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from uuid import UUID, uuid4
 
 import pytest
@@ -22,8 +23,11 @@ from qualify_api.mentions.repository import (
     NewMention,
 )
 from qualify_api.mentions.sentiment import MentionSentimentService
+from qualify_api.sentiment.provider import SentimentPaused
 from qualify_api.sentiment.repository import AnalysisVersion
 from qualify_api.sentiment.service import SentimentDisabled
+
+from .sentiment_fake import TextProvider
 
 TENANT_ID = uuid4()
 CONNECTION_ID = uuid4()
@@ -34,13 +38,6 @@ VERSION = AnalysisVersion(
     model_id="m1",
     model_revision=None,
 )
-
-
-class StubProvider:
-    model_id = "stub/deterministic"
-
-    def classify(self, text: str) -> tuple[str, float]:
-        return ("NEG", 0.9) if "mal" in text.lower() else ("POS", 0.9)
 
 
 def _mention(text: str | None = None, caption: str | None = None) -> NewMention:
@@ -62,7 +59,7 @@ def _mention(text: str | None = None, caption: str | None = None) -> NewMention:
 
 def _service() -> tuple[MentionSentimentService, MemoryMentionsRepository]:
     repo = MemoryMentionsRepository()
-    return MentionSentimentService(repository=repo, version=VERSION, provider=StubProvider()), repo
+    return MentionSentimentService(repository=repo, version=VERSION, provider=TextProvider()), repo
 
 
 def test_analyzes_a_pending_mention_comment_text() -> None:
@@ -169,18 +166,12 @@ def test_only_analyzes_the_requested_tenants_mentions() -> None:
 # --------------------------------------------------------------------------------------
 
 
-class ModelBlewUp(RuntimeError):
-    pass
-
-
-class FailingOnProvider:
-    """Raises on any text containing `poison`; classifies everything else."""
-
-    model_id = "stub/failing"
+class FailingOnProvider(TextProvider):
+    """No usable answer for any text containing `poison`; classifies everything else."""
 
     def __init__(self, exc: Exception | None = None) -> None:
         self.calls: list[str] = []
-        self._exc = exc or ModelBlewUp("secret user text must never be stored")
+        self._exc = exc or ValueError("secret user text must never be stored")
 
     def classify(self, text: str) -> tuple[str, float]:
         self.calls.append(text)
@@ -245,15 +236,15 @@ def test_a_new_analysis_version_starts_attempts_from_zero() -> None:
     assert len(repo.list_pending_for_analysis(tenant_id=TENANT_ID, version=new_version)) == 1
 
 
-def test_an_environment_failure_records_nothing_and_stops_the_pass() -> None:
+def test_a_paused_provider_records_nothing_and_ends_the_pass() -> None:
     repo = MemoryMentionsRepository()
-    provider = FailingOnProvider(OSError("weights not found"))
+    provider = FailingOnProvider(SentimentPaused("no answer"))
     service = MentionSentimentService(repository=repo, version=VERSION, provider=provider)
     repo.upsert_mention(_mention(text="poison"))
 
-    with pytest.raises(OSError):
-        service.analyze_pending_mentions(tenant_id=TENANT_ID)
+    summary = service.analyze_pending_mentions(tenant_id=TENANT_ID)
 
+    assert (summary.new_results, summary.failed) == (0, 0)
     # No attempt charged to the mention: it stays pending with all its retries.
     assert len(repo.list_pending_for_analysis(tenant_id=TENANT_ID, version=VERSION)) == 1
 
@@ -406,21 +397,6 @@ def test_recording_the_same_text_twice_never_duplicates_its_result() -> None:
     assert repo.list_pending_for_analysis(tenant_id=TENANT_ID, version=VERSION) == ()
 
 
-def test_a_timeout_on_one_mention_is_recorded_and_the_pass_continues() -> None:
-    repo = MemoryMentionsRepository()
-    service = MentionSentimentService(
-        repository=repo, version=VERSION, provider=FailingOnProvider(TimeoutError("slow"))
-    )
-    stuck, _ = repo.upsert_mention(_mention(text="poison"))
-    fine, _ = repo.upsert_mention(_mention(text="todo bien"))
-
-    summary = service.analyze_pending_mentions(tenant_id=TENANT_ID)
-
-    assert (summary.failed, summary.new_results) == (1, 1)  # not a model outage
-    assert _states(repo)[fine] == "NEU"
-    assert repo._failed_attempts(stuck, VERSION) == 1
-
-
 def test_a_pass_can_be_bounded() -> None:
     service, repo = _service()
     for i in range(5):
@@ -467,3 +443,17 @@ def test_a_bounded_pass_never_spends_its_slots_on_blank_texts() -> None:
 
     assert (summary.mentions_checked, summary.new_results) == (1, 1)
     assert _states(repo)[real] == "POS"
+
+
+def test_an_unsure_label_is_marked_on_the_list() -> None:
+    repo = MemoryMentionsRepository()
+    version = replace(VERSION, uncertain_below=0.7)
+    for text, label, score in (("a", "POS", 0.5), ("b", "NEG", 0.5), ("c", "NEU", 0.7)):
+        mention_id, _ = repo.upsert_mention(_mention(text=text))
+        repo.record_sentiment_result(
+            tenant_id=TENANT_ID, mention_id=mention_id, version=version, label=label, score=score
+        )
+    page = repo.list_mentions_page(
+        tenant_id=TENANT_ID, version=version, query=MentionQuery(), page=1
+    )
+    assert {r.text: r.sentiment_uncertain for r in page.rows} == {"a": True, "b": False, "c": False}

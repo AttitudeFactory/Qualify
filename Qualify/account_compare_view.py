@@ -7,7 +7,7 @@
   holds 2 or 3, a soft panel over the list — «Estás viendo N cuentas.» — with the same
   button (`shortcut_panel`).
 - **View.** It takes the list's place, as RF-07a's new accounts do: a soft head (the
-  title, `vm.INTRO`, «Volver a los reels»), then one card per figure on a narrow view (a
+  title, `vm.INTRO`, «‹ Ideas para tus reels»), then one card per figure on a narrow view (a
   phone), the system's surface table from 640 px of the view (`.q-compare`, a container
   query). Its own address (`?comparar=red:handle,…`): opening pushes it, so the phone's
   «atrás» comes back to the list; a hidden button follows the browser's history
@@ -40,8 +40,9 @@ from .auth_state import AuthState
 from .creative_provider import default_brand_id
 from .creators_vm import BEST, MISSING
 from .fresh_mark import fresh_mark, mark_field
+from .reels_ideas_vm import IDEAS_BACK_LABEL
 from .tenant import tenant_uuid
-from .ui import callout, card, skeleton_rows, tone_badge
+from .ui import back_link, callout, card, retry_callout, skeleton_rows, tone_badge
 from .ui import tokens as T
 
 logger = logging.getLogger(__name__)
@@ -59,7 +60,7 @@ def _query_script(keys_value: str, kind: str, *, push: bool) -> str:
     same step otherwise (✕). Before a push, the list's own entry is rewritten to the same
     address without `comparar` (so it says `modo=ideas` too): «atrás» lands on an
     address of the ideas, which `/create`'s on_load treats as warm
-    (`CreativeState._ideas_history_warm`), and «Volver a los reels» finds it to go back to."""
+    (`CreativeState._ideas_history_warm`), and «‹ Ideas para tus reels» finds it to go back to."""
     value = json.dumps(keys_value)
     side = (
         "u.searchParams.set('lado','competidores');"
@@ -90,7 +91,7 @@ CLOSE_SCRIPT = (
     " if (window.history.state?.qPrevHref === t) window.history.back();"
     " else window.history.replaceState(window.history.state, '', t); })();"
 )
-#: Opening: the pressed button goes with the list, so the focus lands on «Volver a los
+#: Opening: the pressed button goes with the list, so the focus lands on «‹ Ideas para tus
 #: reels» — never lost on the page (ux-designer).
 FOCUS_BACK_SCRIPT = (
     "window.setTimeout(function () {"
@@ -102,7 +103,7 @@ POP_SCRIPT = (
     " window.addEventListener('popstate', () => window.setTimeout(() =>"
     f" document.getElementById('{POP_ID}')?.click(), 0)); }}"
 )
-#: «Volver a los reels» / the view closing: the focus lands on the bar, never lost.
+#: «‹ Ideas para tus reels» / the view closing: the focus lands on the bar, never lost.
 FOCUS_BAR_SCRIPT = (
     "window.setTimeout(function () {"
     " var b = document.getElementById('reels-filters');"
@@ -217,7 +218,7 @@ class AccountCompareState(rx.State):
 
     @rx.event
     def back(self) -> Any:
-        """«Volver a los reels»."""
+        """«‹ Ideas para tus reels»."""
         self._clear()
         return [rx.call_script(CLOSE_SCRIPT), rx.call_script(FOCUS_BAR_SCRIPT)]
 
@@ -715,17 +716,7 @@ def _head_panel() -> rx.Component:
     return rx.vstack(
         rx.heading(vm.TITLE, size="4", as_="h2"),
         rx.text(vm.INTRO, size="2", color=T.TEXT_MUTED),
-        rx.button(
-            rx.icon("arrow-left", size=T.ICON_SM, aria_hidden="true"),
-            vm.BACK,
-            type="button",
-            id=BACK_ID,
-            variant="soft",
-            size="2",
-            min_height=_TARGET,
-            margin="0",
-            on_click=S.back,
-        ),
+        back_link(IDEAS_BACK_LABEL, id=BACK_ID, on_click=S.back),
         spacing="2",
         width="100%",
         align_items="start",
@@ -742,21 +733,7 @@ def compare_view() -> rx.Component:
 
     body = rx.cond(
         S.load_error != "",
-        rx.vstack(
-            callout(S.load_error, "error"),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_SM, aria_hidden="true"),
-                vm.RETRY,
-                type="button",
-                variant="soft",
-                size="2",
-                min_height=_TARGET,
-                on_click=S.retry,
-            ),
-            spacing="3",
-            width="100%",
-            align_items="start",
-        ),
+        retry_callout(S.load_error, S.retry),
         rx.cond(
             S.loading | (S.columns.length() == 0),
             rx.box(skeleton_rows(6, height="3rem"), width="100%", aria_busy="true"),

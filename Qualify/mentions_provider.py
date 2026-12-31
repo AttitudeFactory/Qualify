@@ -73,7 +73,8 @@ SENTIMENT_NOTE_ERROR = "No pudimos leerla"
 NO_LINK = "Sin enlace"
 _NETWORK_NAMES = {"instagram": "Instagram", "facebook": "Facebook"}
 _SOME_NETWORK = "la red social"
-NEGATIVE_HINT = "Esta persona no quedó contenta. Respóndele desde {network}."
+# «Puede ser»: the label misses complaints and invents some (m-24854496).
+NEGATIVE_HINT = "Puede ser una queja. Léela y, si lo es, respóndele desde {network}."
 LINK_LABEL = "Ver en {network}"
 REPLY_LINK_LABEL = "Ver y responder en {network}"
 # Past this, the text is cut (three lines on a card, one in the table) and «Ver más» opens
@@ -112,6 +113,7 @@ class MentionVM:
     sentiment_note: str = ""  # why there is no sentiment, on screen; "" otherwise
     text_is_long: bool = False  # the text is cut and «Ver más» opens it
     reply_hint: str = ""  # what to do about a negative mention; "" for the rest
+    sentiment_uncertain: bool = False  # a POS/NEU given with little confidence
     link_label: str = ""  # «Ver en Instagram» / «Ver y responder en Instagram»
 
 
@@ -237,6 +239,7 @@ def to_vm(record: MentionRecord) -> MentionVM:
         day=day,
         time=time,
         sentiment_state=record.sentiment_state,
+        sentiment_uncertain=record.sentiment_uncertain,
         likes=likes,
         likes_note=likes_note,
         permalink=record.permalink or "",

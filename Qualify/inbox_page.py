@@ -100,13 +100,18 @@ from .replies_vm import (
     SourceProductVM,
 )
 from .ui import (
+    NEGATIVE_TOTAL_HINT,
+    UNRELIABLE,
     app_shell,
     back_link,
     button_link,
     callout,
     card,
     chat_bubble,
+    choice_chip,
     empty_state,
+    filter_row,
+    fold,
     loading_spinner,
     media_thumb,
     page_body,
@@ -118,6 +123,7 @@ from .ui import (
     skeleton_rows,
     stat_card,
     tone_badge,
+    tone_notice,
 )
 from .ui import tokens as T
 from .ui.window_focus import chat_heading, opens_chat
@@ -357,18 +363,12 @@ def _review_choice_section() -> rx.Component:
 
 def _more_options() -> rx.Component:
     """m-24842989 (qualify-ux §6, N6): the advanced settings behind «Más opciones» —
-    same folded `rx.accordion` the Clarity screen uses for its configuration. Closed by
-    default: the switches only appear when the owner opens it."""
-    return rx.accordion.root(
-        rx.accordion.item(
-            header="Más opciones: qué publicaciones revisar",
-            content=_review_choice_section(),
-            value="more",
-        ),
-        collapsible=True,
-        type="single",
-        variant="ghost",
-        width="100%",
+    same fold the Clarity screen uses for its configuration. Closed by default: the
+    switches only appear when the owner opens it."""
+    return fold(
+        "Más opciones: qué publicaciones revisar",
+        _review_choice_section(),
+        value="more",
         class_name="q-inbox-more",
     )
 
@@ -578,7 +578,7 @@ def _comment_card(comment: CommentVM) -> rx.Component:
                 ),
                 rx.spacer(),
                 # m-24842988: the model's score is an internal number — not shown.
-                sentiment_badge(comment.sentiment_label),
+                sentiment_badge(comment.sentiment_label, comment.sentiment_uncertain),
                 align="center",
                 spacing="2",
                 width="100%",
@@ -638,7 +638,12 @@ def _global_summary_stats() -> rx.Component:
             stat_card("Total", InboxState.global_summary.total, "accent"),
             stat_card("Positivos", InboxState.global_summary.positive, "ok"),
             stat_card("Neutros", InboxState.global_summary.neutral, "neutral"),
-            stat_card("Negativos", InboxState.global_summary.negative, "error"),
+            stat_card(
+                "Negativos",
+                InboxState.global_summary.negative,
+                "error",
+                hint=NEGATIVE_TOTAL_HINT,
+            ),
             stat_card("Sin analizar", InboxState.global_summary.not_analyzed, "neutral"),
             columns=rx.breakpoints(initial="2", md="5"),
             spacing="3",
@@ -690,6 +695,7 @@ def _global_summary_widget() -> rx.Component:
                 _global_summary_stats(),
             ),
         ),
+        rx.cond(InboxState.global_summary, tone_notice(), rx.fragment()),
         spacing="3",
         width="100%",
     )
@@ -743,7 +749,11 @@ def _reel_sentiment_chips(reel: ReelSummaryVM) -> rx.Component:
     return rx.hstack(
         tone_badge("Positivos " + reel.positive.to_string(), "ok"),
         tone_badge("Neutros " + reel.neutral.to_string(), "neutral"),
-        tone_badge("Negativos " + reel.negative.to_string(), "error"),
+        rx.cond(
+            reel.negative == 0,  # a red zero would read as an alarm
+            tone_badge(f"Negativos 0 · {UNRELIABLE}", "neutral"),
+            tone_badge("Negativos " + reel.negative.to_string() + f" · {UNRELIABLE}", "error"),
+        ),
         tone_badge("Sin analizar " + reel.not_analyzed.to_string(), "neutral"),
         spacing="2",
         wrap="wrap",
@@ -944,29 +954,22 @@ _SENTIMENT_FILTER_OPTIONS = [
     (FILTER_ALL, "Todos los tonos"),
     ("POS", "Positivos"),
     ("NEU", "Neutros"),
-    ("NEG", "Negativos"),
+    ("NEG", f"Negativos · {UNRELIABLE}"),
     ("PENDING", "Sin analizar"),
 ]
 
 
-def _sentiment_filter_item(value: str, label: str) -> rx.Component:
-    return rx.select.item(label, value=value)
-
-
-def _sentiment_filter_select() -> rx.Component:
-    return rx.select.root(
-        rx.select.trigger(
-            width="100%",
-            max_width="180px",
-            class_name="q-inbox-tap",
-            aria_label="Filtrar por tono",
-        ),
-        rx.select.content(
-            *[_sentiment_filter_item(value, label) for value, label in _SENTIMENT_FILTER_OPTIONS]
-        ),
-        value=InboxState.sentiment_filter,
-        on_change=InboxState.set_sentiment_filter,
-        size="2",
+def _sentiment_filter_chips() -> rx.Component:
+    return filter_row(
+        *[
+            choice_chip(
+                label,
+                selected=InboxState.sentiment_filter == value,
+                on_click=InboxState.set_sentiment_filter(value),
+            )
+            for value, label in _SENTIMENT_FILTER_OPTIONS
+        ],
+        label="Filtrar por tono",
     )
 
 
@@ -978,20 +981,17 @@ _INTENT_FILTER_OPTIONS = [
 ]
 
 
-def _intent_filter_select() -> rx.Component:
-    return rx.select.root(
-        rx.select.trigger(
-            width="100%",
-            max_width="240px",
-            class_name="q-inbox-tap",
-            aria_label="Filtrar por interés en comprar",
-        ),
-        rx.select.content(
-            *[_sentiment_filter_item(value, label) for value, label in _INTENT_FILTER_OPTIONS]
-        ),
-        value=InboxState.intent_filter,
-        on_change=InboxState.set_intent_filter,
-        size="2",
+def _intent_filter_chips() -> rx.Component:
+    return filter_row(
+        *[
+            choice_chip(
+                label,
+                selected=InboxState.intent_filter == value,
+                on_click=InboxState.set_intent_filter(value),
+            )
+            for value, label in _INTENT_FILTER_OPTIONS
+        ],
+        label="Filtrar por interés en comprar",
     )
 
 
@@ -1011,8 +1011,20 @@ def _comment_search_input() -> rx.Component:
 def _thread_comments_empty_state() -> rx.Component:
     return empty_state(
         "message-circle",
-        "Sin comentarios para este filtro",
-        "Prueba con otro filtro o borra la búsqueda.",
+        rx.cond(
+            InboxState.sentiment_filter == "NEG",
+            rx.cond(
+                InboxState.only_tone_filter,
+                "La IA no marcó ninguno como negativo",
+                "Ninguno marcado como negativo con estos filtros",
+            ),
+            "Sin comentarios para este filtro",
+        ),
+        rx.cond(
+            InboxState.sentiment_filter == "NEG",
+            "Puede haber quejas que no vio. Lee los demás para estar seguro.",
+            "Prueba con otro filtro o borra la búsqueda.",
+        ),
         action=rx.button(
             "Quitar filtros",
             on_click=InboxState.clear_thread_filters,
@@ -1075,14 +1087,15 @@ def _reel_detail_view() -> rx.Component:
     return rx.vstack(
         _reel_detail_header(),
         rx.hstack(
-            _sentiment_filter_select(),
-            _intent_filter_select(),
+            _sentiment_filter_chips(),
+            _intent_filter_chips(),
             _comment_search_input(),
             spacing="3",
             align="center",
             width="100%",
             wrap="wrap",
         ),
+        rx.cond(InboxState.sentiment_filter == "NEG", tone_notice(), rx.fragment()),
         _thread_comments_list(),
         spacing="3",
         width="100%",
@@ -1383,15 +1396,10 @@ def _draft_sources(draft: DraftVM) -> rx.Component:
         ),
         rx.cond(
             draft.sources_rest.length() > 0,
-            rx.accordion.root(
-                rx.accordion.item(
-                    header=rx.text(draft.sources_more_label, size="1"),
-                    content=rx.vstack(rx.foreach(draft.sources_rest, _source_row), spacing="0"),
-                    value="more",
-                ),
-                collapsible=True,
-                variant="ghost",
-                width="100%",
+            fold(
+                rx.text(draft.sources_more_label, size="1"),
+                rx.vstack(rx.foreach(draft.sources_rest, _source_row), spacing="0"),
+                value="more",
             ),
             rx.fragment(),
         ),
@@ -1712,7 +1720,7 @@ def _draft_kind_badges(draft: DraftVM) -> rx.Component:
             rx.cond(
                 draft.is_commercial,
                 tone_badge(COMMERCIAL_BADGE, "info", icon="shopping-bag"),
-                sentiment_badge(draft.sentiment_label),
+                sentiment_badge(draft.sentiment_label, draft.sentiment_uncertain),
             ),
         ),
         rx.cond(

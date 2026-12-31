@@ -92,12 +92,14 @@ from .ui import (
     DragCard,
     app_shell,
     asset_script,
+    back_link,
     button_link,
     callout,
     card,
     choice_card,
     choice_card_check,
     dropzone,
+    empty_state,
     loading_spinner,
     media_thumb,
     mono,
@@ -116,6 +118,7 @@ from .ui import (
     tag,
     tone_badge,
 )
+from .ui import fold as ui_fold
 from .ui import tokens as T
 from .ui.steps import step_entry_script
 from .ui.steps_vm import (
@@ -3577,6 +3580,7 @@ def brand_connect_setup_index() -> rx.Component:
         page_header(
             "Primero, tu red social",
             "Crea una cuenta en Instagram o TikTok. Con una basta para empezar a armar tu marca.",
+            kicker=back_link("Tu marca", href="/brand"),
         ),
         page_body(
             # m-25249767: the two account cards straight on the page, in the readable
@@ -3588,16 +3592,6 @@ def brand_connect_setup_index() -> rx.Component:
                     for icon, title, blurb, href in ACCOUNT_SETUP_INFO
                 ),
                 rx.hstack(
-                    rx.button(
-                        rx.icon("chevron-left", size=T.ICON_SM),
-                        "Atrás",
-                        variant="ghost",
-                        size="3",
-                        min_height=T.TAP,
-                        radius=_CONTROL_RADIUS,
-                        on_click=rx.redirect("/brand"),
-                    ),
-                    rx.spacer(),
                     rx.button(
                         "Ya la creé, continuar",
                         rx.icon("chevron-right", size=T.ICON_SM),
@@ -3611,7 +3605,7 @@ def brand_connect_setup_index() -> rx.Component:
                     ),
                     width="100%",
                     align="center",
-                    spacing="3",
+                    justify="end",
                     padding_top="0.5rem",
                 ),
                 spacing="4",
@@ -8430,41 +8424,25 @@ def _connect_step_sort() -> rx.Component:
             ),
             rx.cond(
                 BrandConnectState.stage_failed,
-                rx.vstack(
-                    rx.text(BrandConnectState.stage_note, size="2", color=T.TEXT_MUTED),
-                    rx.button(
-                        rx.icon("refresh-cw", size=T.ICON_SM),
-                        "Reintentar",
-                        variant="soft",
-                        size="1",
-                        radius=_CONTROL_RADIUS,
-                        on_click=BrandConnectState.retry_phase(BrandConnectState.stage_key),
-                    ),
-                    spacing="2",
-                    align="center",
+                retry_callout(
+                    BrandConnectState.stage_note,
+                    BrandConnectState.retry_phase(BrandConnectState.stage_key),
                 ),
                 rx.cond(
                     BrandConnectState.stage_note != "",
                     # an empty category that is still shown (the city, § 2026-10-05):
                     # why it is empty, and what to press
-                    rx.vstack(
-                        rx.icon("map-pin-off", size=22, color=T.TEXT_FAINT),
-                        rx.text(
+                    rx.cond(
+                        BrandConnectState.is_last_stage,
+                        empty_state(
+                            "map-pin-off",
                             BrandConnectState.stage_note,
-                            size="2",
-                            color=T.TEXT_MUTED,
-                            text_align="center",
+                            "Pulsa Continuar para ver tus resultados.",
+                            compact=True,
                         ),
-                        rx.cond(
-                            BrandConnectState.is_last_stage,
-                            rx.text(
-                                "Pulsa Continuar para ver tus resultados.",
-                                size="1",
-                                color=T.TEXT_MUTED,
-                            ),
+                        empty_state(
+                            "map-pin-off", BrandConnectState.stage_note, None, compact=True
                         ),
-                        spacing="2",
-                        align="center",
                     ),
                     # § request 2026-10-05: the last category done does not move on by
                     # itself — Continuar does (see `advance_stage_if_exhausted`)
@@ -8563,24 +8541,24 @@ def _stage_discarded() -> rx.Component:
     a drop, and add the account by hand if the review was wrong."""
     return rx.cond(
         BrandConnectState.stage_discarded.length() > 0,
-        rx.el.details(
-            rx.el.summary(
-                rx.hstack(
-                    rx.icon("sparkles", size=14, color=T.TEXT_FAINT),
-                    rx.text(BrandConnectState.stage_discarded_label, size="1", color=T.TEXT_MUTED),
-                    spacing="1",
-                    align="center",
-                    display="inline-flex",
+        ui_fold(
+            rx.el.span(
+                rx.icon("sparkles", size=14, color=T.TEXT_FAINT),
+                rx.text(
+                    BrandConnectState.stage_discarded_label,
+                    size="1",
+                    color=T.TEXT_MUTED,
+                    as_="span",
                 ),
-                cursor="pointer",
+                display="inline-flex",
+                align_items="center",
+                gap="0.25rem",
             ),
             rx.vstack(
                 rx.foreach(BrandConnectState.stage_discarded, _discarded_row),
                 spacing="1",
-                padding_top="0.5rem",
                 width="100%",
             ),
-            width="100%",
         ),
     )
 

@@ -1,10 +1,11 @@
 """Comment triage by Claude Haiku 5.5 — sentiment, kind and «needs a reply» in ONE call
-(ATENDER-4a, m-24848532). The candidate that replaces robertuito on the comments path.
+(ATENDER-4a, m-24848532).
 
-Why it exists: the public-reply gate (`gate.py`) still routes on the stored POS label of
-robertuito, which is retired (m-24854498), so no new comment gets a sentiment and only
-commercial ones get a draft.
-robertuito also has no declared license. ATENDER-4b (m-24848533) wants a draft for any
+Two callers, each with its own prompt version: the reply drafts below, and the stored
+sentiment of comments and mentions (`comment_sentiment`, m-24854496), which replaced
+robertuito (retired by m-24854498).
+
+Why it exists: ATENDER-4b (m-24848533) wants a draft for any
 comment — positive, question or complaint — and needs a classifier that runs where the
 app runs and that was measured first. This module is that classifier. ATENDER-4b wired
 it into the gate (`ReplyService._triage` → `gate.TriageEvidence`) behind a per-tenant
@@ -20,12 +21,13 @@ The contract (labeling rules in `docs/respuestas-comentarios-medicion.md` §2):
 
 Prompt versions (`TRIAGE_PROMPTS`, m-24854495):
 
-- `atender4a.1` — the three fields above. Still the default: it is what ATENDER-4b ships.
+- `atender4a.1` — the three fields above. The default: it is what ATENDER-4b ships.
 - `atender4a.1-conf` — the same rules plus a `confidence` (0..1) on the sentiment, so a stored
-  sentiment keeps a real `score` once Haiku replaces robertuito (whose `score` is the
-  softmax of its label). Measured on the golden set before it becomes the default
-  (`docs/modelos-generativos/pruebas.md`, SENT-HAIKU-001). Not called `atender4a.2`:
-  that name belongs to the drafts prompt in `any_comment_drafts`.
+  sentiment keeps a real `score`. Not called `atender4a.2`: that name belongs to the drafts
+  prompt in `any_comment_drafts`.
+- `atender4a.3-conf` — that one plus the labeling guide's rules; what `comment_sentiment`
+  runs. Measured in `docs/modelos-generativos/pruebas.md`, SENT-HAIKU-001: `pos` and `neu`
+  are reliable, `neg` is NOT.
 
 Provenance: every `Triage` carries the model id and its prompt version; the batch
 cost is in `last_stats` and the wall time of each batch in `last_latencies_s`. Same API
@@ -62,8 +64,10 @@ TRIAGE_EFFORT: Final = "low"
 #: Bump whenever `SYSTEM_PROMPT` or the tool changes: it is the detector version a
 #: reliability report is written under.
 TRIAGE_PROMPT_VERSION: Final = "atender4a.1"
-#: Same rules + a sentiment confidence (m-24854495). Not the default until measured.
+#: Same rules + a sentiment confidence (m-24854495).
 TRIAGE_PROMPT_VERSION_CONFIDENCE: Final = "atender4a.1-conf"
+#: That one + the labeling guide's rules. Only `comment_sentiment` runs it.
+TRIAGE_PROMPT_VERSION_SENTIMENT: Final = "atender4a.3-conf"
 TRIAGE_BATCH: Final = 25
 TRIAGE_TOOL: Final = "registrar_comentarios"
 
@@ -155,6 +159,28 @@ Reglas:
     1,
 )
 
+#: The rules of `docs/guia-etiquetado-sentimiento.md` that the prompt above leaves out.
+_GUIDE_RULES: Final = """\
+Casos que se confunden:
+- Las ganas claras de ir, probar o tener el producto ("quiero uno", "el viernes voy") son \
+pos, aunque además pregunte. Pedir un precio o un dato sin entusiasmo es neu.
+- Solo emojis, con o sin menciones: de amor, fuego, aplauso o antojo son pos; de rabia, \
+asco o pulgar abajo son neg; la risa sola, los ojos o la duda son neu.
+- Elogio con una queja concreta (demora, pedido incompleto, calidad, trato, espacio) es neg, \
+aunque el elogio sea mayor o la persona diga que volvería. "Caro pero vale la pena" es pos.
+- neg necesita un reclamo, molestia, desconfianza o burla hacia el negocio. Pedir que le \
+escriban, aclarar un dato o preguntar cómo se consigue algo, sin molestia, es neu.
+- Al etiquetar a otra persona se juzga el tono del texto: animarla con entusiasmo es pos; \
+solo avisarle es neu; advertirle en contra del negocio es neg.
+"""
+
+_KIND_SECTION: Final = "\n2. kind — lo que hace el comentario:"
+#: `atender4a.3-conf`: `SYSTEM_PROMPT_CONFIDENCE` word for word plus those rules at the end of
+#: the sentiment section.
+SYSTEM_PROMPT_SENTIMENT: Final = SYSTEM_PROMPT_CONFIDENCE.replace(
+    _KIND_SECTION, _GUIDE_RULES + _KIND_SECTION, 1
+)
+
 
 @dataclass(frozen=True)
 class TriagePrompt:
@@ -165,6 +191,7 @@ class TriagePrompt:
 TRIAGE_PROMPTS: Final[Mapping[str, TriagePrompt]] = {
     TRIAGE_PROMPT_VERSION: TriagePrompt(SYSTEM_PROMPT, with_confidence=False),
     TRIAGE_PROMPT_VERSION_CONFIDENCE: TriagePrompt(SYSTEM_PROMPT_CONFIDENCE, with_confidence=True),
+    TRIAGE_PROMPT_VERSION_SENTIMENT: TriagePrompt(SYSTEM_PROMPT_SENTIMENT, with_confidence=True),
 }
 
 
@@ -311,7 +338,9 @@ class ClaudeCommentTriager:
             raise ClaudeToolError(f"{self.config.model_id} did not call {TRIAGE_TOOL}")
         meter.tool_calls = 1
         by_id: dict[int, Triage | None] = {}
-        for item in (calls[0].input or {}).get("results") or []:
+        answer = calls[0].input
+        results = answer.get("results") if isinstance(answer, dict) else None
+        for item in results if isinstance(results, list) else []:
             index = item.get("id") if isinstance(item, dict) else None
             if not isinstance(index, int) or not 1 <= index <= len(texts) or index in by_id:
                 continue
@@ -327,10 +356,12 @@ class ClaudeCommentTriager:
 __all__ = [
     "SYSTEM_PROMPT",
     "SYSTEM_PROMPT_CONFIDENCE",
+    "SYSTEM_PROMPT_SENTIMENT",
     "TRIAGE_MODEL",
     "TRIAGE_PROMPTS",
     "TRIAGE_PROMPT_VERSION",
     "TRIAGE_PROMPT_VERSION_CONFIDENCE",
+    "TRIAGE_PROMPT_VERSION_SENTIMENT",
     "ClaudeCommentTriager",
     "CommentKind",
     "CommentTriager",

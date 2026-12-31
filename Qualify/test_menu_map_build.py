@@ -50,7 +50,7 @@ from .whatsapp_menu_edit_vm import (
     edit_said,
     edit_warned,
 )
-from .whatsapp_menu_map_state import FOCUS_STEP_TEXT, ORIGIN_LIST, PANEL_STEP, SHOW_MAP
+from .whatsapp_menu_map_state import FOCUS_STEP_TEXT, ORIGIN_LIST, PANEL_EDIT, SHOW_MAP
 from .whatsapp_menu_route import LOOSE_PUBLISHED
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import (
@@ -352,18 +352,22 @@ def test_the_line_above_names_what_stops_saving(edit: WhatsAppMenuState) -> None
     assert line(two) == "Para guardar, completa «Botones» y 1 paso más."
     assert line(three) == "Para guardar, completa «Botones» y 2 pasos más."
     marked = "lo marcado en rojo en «Entrada»"
-    for broken in (
-        {"start_node": "no"},
-        {"keywords": [KeywordForm("x", "no")]},
-        {"ice_breakers": [IceBreakerForm("¿Qué venden?", "no")]},
-        {"commands": [CommandForm("pedir", "Pide", "no")]},
-        {"fallback_node": "no"},
-    ):
+    for name, broken in {
+        "Cuando te escriben": {"start_node": "no"},
+        "Palabras clave": {"keywords": [KeywordForm("x", "no")]},
+        "Preguntas iniciales": {"ice_breakers": [IceBreakerForm("¿Qué venden?", "no")]},
+        "Comandos": {"commands": [CommandForm("pedir", "Pide", "no")]},
+        "Si seguimos sin entender": {"fallback_node": "no"},
+    }.items():
         only = replace(form, **broken)
-        assert line(only) == f"Para guardar, completa {marked}, debajo del mapa.", broken
-        assert line(only, below=False) == f"Para guardar, completa {marked}."
+        assert line(only) == (
+            f"Para guardar, completa lo marcado en rojo en «{name}», al inicio del mapa."
+        )
+        assert line(only, on_map=False) == f"Para guardar, completa {marked}."
+    several = replace(form, start_node="no", keywords=[KeywordForm("x", "no")])
+    assert "en «Cuando te escriben» y «Palabras clave», al inicio del mapa." in line(several)
     both = {"start_node": "no"}
-    end = f"{marked}, debajo del mapa."
+    end = "lo marcado en rojo en «Cuando te escriben», al inicio del mapa."
     assert line(replace(one, **both)) == f"Para guardar, completa «Botones» y {end}"
     assert line(replace(two, **both)) == f"Para guardar, completa «Botones», 1 paso más y {end}"
     assert line(replace(three, **both)) == f"Para guardar, completa «Botones», 2 pasos más y {end}"
@@ -373,8 +377,11 @@ def test_the_line_of_the_open_map_follows_the_draft(edit: WhatsAppMenuState) -> 
     edit.add_node(KIND_BUTTONS)
     assert edit.map_line == ["Para guardar, completa «Botones».", "error"]
     edit._apply(replace(edit._form(), start_node="no"))
-    assert edit.map_line[0].endswith("y lo marcado en rojo en «Entrada», debajo del mapa.")
-    edit.map_width(True)  # a phone's map takes the whole screen
+    named = "y lo marcado en rojo en «Cuando te escriben», al inicio del mapa."
+    assert edit.map_line[0].endswith(named)
+    edit.map_width(True)
+    assert edit.map_line[0].endswith(named)
+    edit.map_failed()  # the list shows, with its card
     assert edit.map_line[0].endswith("en «Entrada».")
 
 
@@ -392,7 +399,7 @@ def test_the_line_above_says_the_menu_error_when_nothing_is_marked() -> None:
     assert checked.menu_errors == [TWO_SUMMARIES] and not checked.entry_errors
     assert not any(n.has_issue for n in checked.nodes)
     assert vm.save_line(checked) == TWO_SUMMARIES
-    assert vm.save_line(checked, below=False) == TWO_SUMMARIES
+    assert vm.save_line(checked, on_map=False) == TWO_SUMMARIES
     several = replace(checked, menu_errors=[TWO_SUMMARIES, "Otra cosa."])
     assert vm.save_line(several) == f"{TWO_SUMMARIES} Otra cosa."
 
@@ -405,7 +412,7 @@ def test_a_marked_step_or_entry_goes_before_the_menu_error() -> None:
     assert vm.save_line(step) == "Para guardar, completa «Botones»."
     entry = validate_form(replace(form, start_node="no")).form
     assert entry.entry_errors
-    assert vm.save_line(replace(entry, menu_errors=[TWO_SUMMARIES]), below=False) == (
+    assert vm.save_line(replace(entry, menu_errors=[TWO_SUMMARIES]), on_map=False) == (
         "Para guardar, completa lo marcado en rojo en «Entrada»."
     )
 
@@ -452,7 +459,7 @@ def test_a_step_from_an_exit_is_one_change(
     assert new.title == KIND_LABELS[KIND_TEXT]
     assert _logged(caplog) == [f"whatsapp_menu_map_edit tenant={TENANT} kind=add"]
     assert edit.map_selected == edit.map_editing == new.node_id
-    assert edit.map_panel == PANEL_STEP and edit.nodes[edit.selected_node] == new
+    assert edit.map_panel == PANEL_EDIT and edit.nodes[edit.selected_node] == new
     assert edit.map_said["text"] == NOW_COMPLETE and edit.map_said["undo"]
     assert (edit.map_said["step"], edit.map_said["exit"]) == (step, exit_)
     now = _boxes(edit)

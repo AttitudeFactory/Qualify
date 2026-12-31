@@ -19,9 +19,9 @@ from .test_menu_map_connect import (  # noqa: E402
     _ROOM,
     _edit_mode,  # noqa: F401
     _go,
-    _open,
     _step,
 )
+from .test_menu_map_connect import _open as _open_map
 from .test_menu_map_move import _menu_as_stored, _publish, _rows  # noqa: E402
 from .test_menu_order_form_upgrade import _seed  # noqa: E402
 
@@ -53,6 +53,23 @@ def _answers(*actions: dict[str, str], outcome: str = "done", seconds: float = 1
 
 def _asked() -> int:
     return len(_ASKED.read_text().splitlines()) if _ASKED.exists() else 0
+
+
+def _off_the_edge(page: Page) -> None:
+    """A button rises under the pointer: left on its very edge, it goes up and down for ever."""
+    page.mouse.move(2, 2)
+
+
+def _panel_open(page: Page) -> None:
+    """On a computer the card is in the panel of the map."""
+    page.get_by_role("button", name="Pedir un cambio").click()
+    expect(_field(page)).to_be_focused()
+
+
+def _open(page: Page, *, width: int, height: int) -> None:
+    _open_map(page, width=width, height=height)
+    _panel_open(page)
+    page.wait_for_timeout(500)
 
 
 def _start(page: Page) -> tuple[object, list[str]]:
@@ -98,7 +115,7 @@ def _voices(page: Page) -> list[str]:
     return page.evaluate(
         """() => [...document.querySelectorAll(
              '#whatsapp-menu-steps [role=status], #whatsapp-menu-ask-card [role=status], '
-             + '.q-map-view [role=status], .q-map-asks [role=status]')]
+             + '.q-map-view [role=status], .q-map-step [role=status]')]
           .filter((e, i, all) => all.indexOf(e) === i && e.textContent.trim())
           .map(e => e.textContent.trim())"""
     )
@@ -254,12 +271,13 @@ def test_what_is_not_understood_and_a_draft_that_changed(chats_page: Page) -> No
     expect(_said(page)).to_contain_text("Cancelamos el cambio.")
 
     # The menu changes by hand while it works.
+    _off_the_edge(page)
     _button(page, "Hacer el cambio").click()
     _step(page, "horario").focus()
     page.keyboard.press("Enter")
     title = page.locator("#whatsapp-menu-step-title")
     expect(title).to_be_focused()
-    words = page.locator("#whatsapp-menu-step-panel textarea").first
+    words = page.locator("#whatsapp-menu-step-panel textarea:not(#whatsapp-menu-ask)").first
     words.fill("Abrimos todos los días.")
     words.blur()
     expect(_said(page)).to_contain_text("Tu menú cambió mientras tanto", timeout=20_000)
@@ -288,6 +306,7 @@ def test_a_published_step_asks_before(chats_page: Page) -> None:
     expect(_said(page)).to_contain_text("No quitamos nada.")
     expect(_step(page, "horario")).to_have_count(1)
 
+    _off_the_edge(page)
     _button(page, "Hacer el cambio").click()
     _button(page, "Quitar").click()
     expect(_said(page)).to_contain_text("Quitado: ")
@@ -303,6 +322,7 @@ def test_a_published_step_asks_before(chats_page: Page) -> None:
     expect(notice).to_have_count(1)
     page.get_by_role("radio", name="Mapa", exact=True).click()
     expect(notice).to_have_count(0)
+    _panel_open(page)
     _button(page, "Deshacer").click()
     expect(_step(page, "horario")).to_have_count(1)
 
@@ -333,7 +353,7 @@ def test_on_a_phone(chats_page: Page) -> None:
 
 
 def test_the_step_is_seen_under_the_answer(chats_page: Page) -> None:
-    """At 1280x800 the column has one scroll, and opening a step brings its text into view."""
+    """At 1280x800 the panel has one scroll, and opening a step brings its text into view."""
     page = chats_page
     _tenant, exits = _start(page)
     _open(page, width=1280, height=800)
@@ -347,11 +367,12 @@ def test_the_step_is_seen_under_the_answer(chats_page: Page) -> None:
     page.keyboard.press("Enter")
     expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
     expect(page.locator("#whatsapp-menu-step-title")).to_be_in_viewport(ratio=1)
-    words = page.locator("#whatsapp-menu-step-panel textarea").first
+    words = page.locator("#whatsapp-menu-step-panel textarea:not(#whatsapp-menu-ask)").first
     expect(words).to_be_in_viewport(ratio=1)
     scrolls = page.evaluate(
         """() => { const out = [];
-          for (let e = document.querySelector('#whatsapp-menu-step-panel textarea').parentElement;
+          for (let e = document.querySelector(
+                 '#whatsapp-menu-step-panel textarea:not(#whatsapp-menu-ask)').parentElement;
                e && e !== document.body; e = e.parentElement)
             if (/auto|scroll/.test(getComputedStyle(e).overflowY)
                 && e.scrollHeight > e.clientHeight + 1) out.push(e.className);
@@ -418,8 +439,9 @@ def test_a_long_answer_starts_with_what_is_left(chats_page: Page) -> None:
     last = _said(page).get_by_text("[correo]")
     expect(last).to_be_in_viewport(ratio=1)
     _both_themes(page, "columna-larga-1280")
+    page.set_viewport_size({"width": 1280, "height": 640})
     more = page.evaluate(
-        """() => { const e = document.querySelector('.q-map-asks');
+        """() => { const e = document.querySelector('.q-map-step');
           return [e.scrollHeight > e.clientHeight, getComputedStyle(e, '::after').position]; }"""
     )
     assert more == [True, "sticky"], "its end fades while there is more"
@@ -447,7 +469,7 @@ def test_waiting_and_going_back_on_a_phone(chats_page: Page, width: int, height:
     _step(page, new).focus()
     page.keyboard.press("Enter")
     expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
-    words = page.locator("#whatsapp-menu-step-panel textarea").first
+    words = page.locator("#whatsapp-menu-step-panel textarea:not(#whatsapp-menu-ask)").first
     words.fill("Entregamos en el centro.")
     words.blur()
     expect(_spoken(page)).to_have_text("Ya no falta nada por completar.")
@@ -498,5 +520,48 @@ def test_without_its_switch_there_is_no_field(chats_page: Page) -> None:
     (SWITCHES_DIR / "menu-map-ai").write_text("off", encoding="utf-8")
     page = chats_page
     _start(page)
-    _open(page, width=1440, height=900)
+    _open_map(page, width=1440, height=900)
+    expect(page.get_by_role("button", name="Vista previa", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Pedir un cambio")).to_have_count(0)
     expect(_field(page)).to_have_count(0)
+
+
+def test_the_panel_left_while_it_works(chats_page: Page) -> None:
+    """Closed or in the preview, the strip of the map tells it; a question opens the card."""
+    page = chats_page
+    tenant = page._qualify_e2e_tenant_id
+    _seed(tenant, two_buttons=False)
+    _publish(tenant)
+    exits = [o["id"] for o in _menu(14)["nodes"]["inicio"]["options"]]
+    _open(page, width=1280, height=800)
+    strip = page.locator(".qm-strip [role=status]")
+    opener = page.locator("#whatsapp-menu-open-ask")
+
+    _answers(*_delivery(exits[0], "Entregamos en [zonas]."), seconds=5)
+    _ask(page)
+    expect(_button(page, "Cancelar")).to_be_visible()
+    page.get_by_role("button", name="Cerrar panel").click()
+    expect(opener).to_contain_text("Haciendo el cambio…")
+    _both_themes(page, "panel-ia-trabajando-1280")
+    expect(strip).to_contain_text("Hicimos el cambio, pero todavía no está guardado.")
+    expect(opener).to_have_text("Pedir un cambio")
+    assert len(_voices(page)) == 1, _voices(page)
+    _both_themes(page, "panel-ia-hecho-1280")
+    page.locator(".qm-strip").get_by_role("button", name="Deshacer").click()
+    expect(strip).to_contain_text("Deshicimos")
+    assert _marked(page) == {}
+
+    # A question, with the preview in the place of the card.
+    _panel_open(page)
+    _answers(_do("remove_step", step="horario"), seconds=4)
+    _ask(page, "Quita el horario")
+    expect(_button(page, "Cancelar")).to_be_visible()
+    page.get_by_role("radio", name="Vista previa", exact=True).click()
+    expect(_said(page)).to_have_count(0)
+    expect(_said(page)).to_contain_text("¿Quitamos «Horario»?", timeout=20_000)
+    expect(_said(page)).to_be_focused()
+    expect(_step(page, "horario")).to_have_count(1)
+    _both_themes(page, "panel-ia-pregunta-1280")
+    _off_the_edge(page)
+    _button(page, "No quitar").click()
+    expect(_said(page)).to_contain_text("No quitamos nada.")

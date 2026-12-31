@@ -48,13 +48,14 @@ Un único interceptor, en el único punto por donde pasa toda llamada pagada a C
 | `brand-kit-rubro` | Rubro y etiquetas en el asistente del Kit de marca |
 | `brand-kit-documento` | Leer un brief o documento de marca |
 | `brand-kit-tipografia` | Detectar la tipografía del logo |
-| `brand-kit-tono` | «Proponer desde mis publicaciones» en Voz y tono (m-25446178), 3 al día por negocio, unos US$0,005 cada una (medido el 2026-12-30 con textos inventados: [TONO-PUB-001](modelos-generativos/pruebas.md); esa prueba anotó US$0,2481 y no está en este libro porque no es de ningún negocio); hasta el 2026-12-29, sugerir el tono a partir de una grabación (retirado) |
+| `brand-kit-tono` | «Proponer desde mis publicaciones» en Voz y tono (m-25446178), 3 al día por negocio, unos US$0,005 cada una (medido el 2026-12-30 con textos inventados: [TONO-PUB-001](modelos-generativos/pruebas.md); esa prueba anotó US$0,2481 y no está en este libro porque no es de ningún negocio), y US$0,010727 la única medida con un negocio real (TONO-PUB-002, 2026-12-31); hasta el 2026-12-29, sugerir el tono a partir de una grabación (retirado) |
 | `hashtags-catalogo` | Elegir etiquetas del catálogo |
 | `hashtags-clasificar` | Clasificar etiquetas pendientes del catálogo |
 | `hashtags-pie` | Etiquetas para el texto de una publicación |
 | `referentes-revision` | Revisar cuentas referentes |
 | `reels-revision` | Revisar reels para Descubrir reels |
 | `intencion-comentarios` | Intención comercial de comentarios |
+| `comment-sentiment` | Sentimiento automático de comentarios y menciones (m-24854496). Tope diario en US$ por negocio (`QUALIFY_SENTIMENT_MAX_USD_PER_DAY`): cada llamada reserva su fila con el costo máximo en `metadata.reserved_usd` antes de salir. Una llamada sin respuesta queda en US$0 y conserva la reserva, que cuenta para el tope de ese día. `metadata.unusable` lista los textos que quedaron sin respuesta útil; a los tres intentos no se vuelven a enviar. `metadata.unanswered` lista los de una llamada rechazada por su contenido o que se demoró demasiado, cuando Claude sí contestó enseguida otra llamada (un texto fijo de prueba, con su propia fila y dentro del tope): cada una cuenta medio intento |
 | `triaje-comentarios` | Triaje de comentarios para responder |
 | `respuesta-comentario` | Borrador de respuesta a un comentario (ruta de sentimiento) |
 | `respuesta-publica` | Borrador de respuesta pública con hechos validados |

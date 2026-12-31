@@ -24,7 +24,9 @@ atribuir a este modelo.
 **Tono desde las publicaciones (TONO-PUB-001, 2026-12-30):** 30 propuestas sobre diez negocios
 inventados, 120/120 ejes con prueba válida, 0 en el polo contrario a unas etiquetas de Opus 5.6,
 US$0,00497 de media. Sin textos de clientes ni revisión de una persona:
-[pruebas.md](pruebas.md).
+[pruebas.md](pruebas.md). Con un negocio real (TONO-PUB-002, 2026-12-31), una llamada de
+US$0,010727 dio 4 de 4 ejes con fragmento literal; uno era de dos palabras y desde m-25456231
+no cuenta como prueba.
 
 | Campo | Valor |
 |---|---|

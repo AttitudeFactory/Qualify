@@ -24,6 +24,7 @@ from sqlalchemy import text
 
 from qualify_api import consumption
 from qualify_api.claude_tools import Attribution, ClientFactory
+from qualify_api.claude_tools import not_billed as _not_billed
 
 logger = logging.getLogger(__name__)
 
@@ -117,18 +118,6 @@ def _give_back(tenant_id: UUID, key: str) -> None:
         )
     except Exception as exc:  # noqa: BLE001 — the place stays taken; Claude's error is the news
         logger.warning("menu ai place not given back: %s", type(exc).__name__)
-
-
-def _not_billed(exc: Exception) -> bool:
-    """Claude never got the request, or refused it with an HTTP error that is no timeout."""
-    import anthropic  # noqa: PLC0415 — lazy, like `claude_tools.default_client`
-    import httpx2  # noqa: PLC0415 — the SDK's own HTTP stack: its errors are not `httpx`'s
-
-    if isinstance(exc, anthropic.APIStatusError):
-        return exc.status_code >= 400 and exc.status_code not in (408, 504)
-    return isinstance(exc, anthropic.APIConnectionError) and isinstance(
-        exc.__cause__, (httpx2.ConnectError, httpx2.ConnectTimeout)
-    )
 
 
 class _Messages:

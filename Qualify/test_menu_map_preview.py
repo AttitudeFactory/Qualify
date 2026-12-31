@@ -229,8 +229,9 @@ def test_one_voice_tells_each_answer(chat: WhatsAppMenuState) -> None:
     assert chat.preview_turn == key + 1  # the key of its line: the same words are news
     _say(chat, "asesor")
     assert chat.preview_said == f"Vas por aquí: «Pasar a una persona». {PREVIEW_PAUSED}"
-    # The editor took the column of the preview: coming back says nothing.
+    # The editor took the panel of the preview: coming back says nothing.
     chat.map_edit("horario")
+    chat.set_map_panel("preview")
     assert chat.preview_said == "" and chat.has_map_place
 
 
