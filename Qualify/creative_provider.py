@@ -2488,22 +2488,37 @@ def _unplayed_parts(tenant_id: UUID, clip_id: UUID, brief_id: UUID | None = None
 
 
 def _taken_out(tenant_id: UUID, clip_id: UUID, clip: Any, brief: Any, waiting: bool) -> Any:
-    """The AI parts a Clip being made no longer plays. Waiting for a part its owner added,
-    that one is not played YET: it stays. Waiting for its first ones, they all stay."""
+    """The AI parts a Clip being made no longer plays. While it waits for a part its owner
+    added the server's rule cannot tell (`unplayed_parts_sql`: nothing of a recipe with AI
+    blocks still to assemble), so here, for this list only: a made part no stretch plays and
+    nobody waits for. Not knowing, it stays; waiting for its first ones, they all do."""
     from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
         entry_slots,
         is_added_part_brief,
     )
 
-    out = _unplayed_parts(tenant_id, clip_id, clip.brief_id)
-    if not waiting or not out:
-        return out
+    if not waiting:
+        return _unplayed_parts(tenant_id, clip_id, clip.brief_id)
     made = clip.active_version_id is not None
     if brief is None or not is_added_part_brief(brief, made=made):
         return frozenset()
-    rows = _plain_parts().parts_of(tenant_id=tenant_id, clip_id=clip_id)
-    awaited = set(entry_slots(brief, rows, made=made).values())
-    return out - {row.id for row in rows if row.slot in awaited}
+    store = _plain_parts()
+    try:
+        rows = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
+        awaited = set(entry_slots(brief, rows, made=made).values())
+        keys = [s.key for s in brief.media.segments if s.kind == "video"]
+        played = set(store.played(tenant_id=tenant_id, clip_id=clip_id, keys=keys).values())
+        return frozenset(
+            row.id
+            for row in rows
+            if row.slot not in awaited
+            and row.id not in played
+            and not any(f"/generated/{row.id}/" in key for key in keys)
+            and store.part_video(tenant_id=tenant_id, part_id=row.id) is not None
+        )
+    except Exception as exc:  # noqa: BLE001 — not knowing, every part is listed
+        logger.warning("the clip's parts taken out were not read (%s)", type(exc).__name__)
+        return frozenset()
 
 
 def _clip_children(tenant_id: UUID, clip_id: UUID, media: Sequence[Any]) -> list[UUID]:

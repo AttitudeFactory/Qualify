@@ -6,16 +6,19 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions
 from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused
 from qualify_api.creative.queue_dispatch import SWITCH
 from qualify_api.creative.video_pipeline.recipe import RecipeRefused
-from qualify_creative.schemas import EffectUse, VideoTextLayer
+from qualify_creative.schemas import EffectUse, VideoPartPlan, VideoTextLayer
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
+from packages.api.tests.test_clip_ai_part_actions_db import _world as _parts_world
+from packages.api.tests.test_clip_ai_part_add_db import _made_clip
 from packages.api.tests.test_clip_edit_save_db import _brief, _laid, _new_version_made, _save
 from packages.api.tests.test_clip_mixed_db import _assembled, _made
 
@@ -24,6 +27,7 @@ from . import clip_made_editor_provider as provider
 from . import clip_made_editor_rows_vm as rows_vm
 from . import clip_made_editor_vm as vm
 from . import clip_texts_vm as ctv
+from . import creative_provider
 
 pytestmark = pytest.mark.db
 
@@ -256,3 +260,34 @@ def test_both_refuse_with_the_queue_off(monkeypatch: pytest.MonkeyPatch) -> None
 
     assert closed is not None and (closed.reason, closed.clip) == ("queue_off", None)
     assert refused.value.code == "queue_off"
+
+
+@pytest.mark.parametrize("taken_out", [True, False])
+def test_adding_a_part_does_not_bring_back_the_one_taken_out(
+    monkeypatch: pytest.MonkeyPatch, taken_out: bool
+) -> None:
+    """Taken out, saved, and another one added: the Clip waits for the new one, and the list
+    of its parts says only what it plays or waits for."""
+    world = _parts_world(monkeypatch)
+    tenant = world["tenant"]
+    made, _file = _made_clip(world)
+    _laid({**world, "made": made, "repo": world["content"].repository})
+    old = made.part_ids[0]
+    edited = {**world, "made": made, "repo": world["content"].repository}
+    if taken_out:
+        kept = [s for s in _brief(edited).media.segments if str(old) not in s.key]
+        assert len(kept) < len(_brief(edited).media.segments)
+        _save(edited, kept)
+        _new_version_made(edited)
+    new = world["actions"].add_part(
+        tenant_id=tenant,
+        user_id=world["user"],
+        clip_id=made.clip_id,
+        entry=VideoPartPlan(mode="reference", seconds=4, description="Las manos amasando"),
+        position=1,
+        request_key=uuid4(),
+    )
+    read = creative_provider.clip_parts_wait_read(tenant, made.clip_id)
+    assert read is not None and read.waiting
+    listed = [new] if taken_out else [old, new]
+    assert [p.part_id for p in read.parts] == [str(part) for part in listed]
