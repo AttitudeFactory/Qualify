@@ -16,8 +16,11 @@ from .flow_history import _FLOW_INSTALL_SCRIPT
 from .steps_vm import DOCUMENT_JS
 
 _POP_SCRIPT = (
+    # `__qFlowBackOpening`: the flow on screen when a button asked for this «atrás», which lands
+    # later, maybe with another one on screen. The browser's own arrow has none.
     "if (!window.__qRoutePop) { window.__qRoutePop = true;"
     " window.addEventListener('popstate', () => { window.__qFlowRouteNode = null;"
+    " window.__qFlowLeft = window.__qFlowBackOpening; window.__qFlowBackOpening = null;"
     " window.setTimeout(() => document.querySelector('main.q-panel .q-route-pop')?.click(), 0);"
     " }); }"
 )
@@ -30,7 +33,8 @@ _LEASE_SCRIPT = """(() => {
  window.__qRouteSequence = (window.__qRouteSequence || 0) + 1;
  node.dataset.historyLease = window.__qRouteDocument + ':' + window.__qRouteSequence;
  window.__qFlowRouteNode = null;
- const opening = document.querySelector('main.q-panel .q-flow-sync')?.dataset.opening || '';
+ const opening = window.__qFlowLeft ??
+   (document.querySelector('main.q-panel .q-flow-sync')?.dataset.opening || '');
  return {visit: node.dataset.historyLease, href: window.location.href, opening};
 })()""".replace("DOCUMENT", DOCUMENT_JS)
 
@@ -46,7 +50,8 @@ def visit_document(lease: dict | None) -> str:
 
 
 def visit_opening(lease: dict | None) -> str:
-    """The `opening` of the flow on screen when the visit began (what an «atrás» leaves)."""
+    """The `opening` of the flow that an «atrás» leaves: the one on screen when a button asked
+    for it, or when the visit began."""
     value = lease.get("opening", "") if isinstance(lease, dict) else ""
     return value if isinstance(value, str) else ""
 
@@ -60,6 +65,7 @@ def route_history_ready(path: str, lease: dict) -> rx.event.EventSpec:
         f" if (!node || node.dataset.historyLease !== {json.dumps(visit)}) return;"
         f" if (window.location.href !== {json.dumps(href)}) return;"
         f" if (window.location.pathname.replace(/\\/$/, '') !== {json.dumps(path)}) return;"
+        " window.__qFlowLeft = null;"  # this «atrás» is over
         " window.__qFlowRouteNode = node; window.__qFlowSync?.(); })();"
     )
 

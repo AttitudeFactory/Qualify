@@ -8,7 +8,8 @@ import pytest
 
 from .nav_url import close_flow_script, hand_over_flow_script
 from .test_route_history import _node
-from .ui.flow_history import _FLOW_SCRIPT
+from .ui.flow_history import _FLOW_INSTALL_SCRIPT, _FLOW_SCRIPT
+from .ui.route_history import _LEASE_SCRIPT, _POP_SCRIPT
 
 _HARNESS = r"""
 let observer;
@@ -700,3 +701,48 @@ console.log(JSON.stringify({{editor,map,other,origin:entries[pos].href}}));
     assert result["map"] == 1
     assert result["other"]["pos"] == 1 and b in result["other"]["href"]
     assert "flujo=menu&paso=4" in result["origin"]
+
+
+@pytest.mark.parametrize("painted", ["before", "after"])
+def test_an_atras_says_the_flow_it_was_asked_from_and_not_the_one_on_screen(painted: str) -> None:
+    """«Cerrar panel» goes back in the history; «Listo, ir a publicar» is painted before or after
+    the browser gets there."""
+    script = (
+        _HARNESS
+        + f"""
+const listeners=[], tasks=[];
+window.addEventListener=(_, fn, options)=>listeners.push({{fn, once:options?.once}});
+window.setTimeout=fn=>tasks.push(fn);
+window.history.back=()=>tasks.push(()=>{{
+ pos--;apply();
+ for(const one of [...listeners]) {{
+  one.fn(); if(one.once) listeners.splice(listeners.indexOf(one),1);
+ }}
+}});
+const performance={{timeOrigin:1, now:()=>1}};
+const leases=[];
+routeNode.click=()=>leases.push({_LEASE_SCRIPT});
+const land=()=>{{while(tasks.length) tasks.shift()();}};
+const ack=()=>{{
+ routeNode.dataset.historyAck=routeNode.dataset.historyLease;
+ window.__qFlowLeft=null; window.__qFlowRouteNode=routeNode; window.__qFlowSync();
+}};
+const publish=()=>{{page={{dataset:{{flow:'menu',step:'4',opening:'6'}}}}; window.__qFlowSync();}};
+entries[0].href='/chats/ajustes/whatsapp?flujo=menu&paso=3';apply();
+{_POP_SCRIPT}{_FLOW_INSTALL_SCRIPT}
+page={{dataset:{{flow:'mapa',step:'1',opening:'4'}}}}; window.__qFlowSync();
+page={{dataset:{{flow:'mapa',step:'2',opening:'4'}}}}; window.__qFlowSync();
+page={{dataset:{{flow:'mapa',step:'1',opening:'5'}}}}; window.__qFlowSync();
+if({json.dumps(painted)}==='before') publish();
+const pushed=entries.length;
+land();
+if({json.dumps(painted)}==='after') publish();
+ack();
+const href=entries[pos].href;
+window.history.back(); land();
+console.log(JSON.stringify({{pushed,href,openings:leases.map(one=>one.opening)}}));
+"""
+    )
+    result = _node(script)
+    assert result["openings"] == ["5", "6"]  # the second is the browser's own arrow
+    assert result["pushed"] == 3 and "flujo=menu&paso=4" in result["href"]

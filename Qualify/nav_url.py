@@ -234,7 +234,10 @@ def close_flow_script(flow: str) -> str:
         "(() => { const u = new URL(window.location.href);"
         f" if (u.searchParams.get('flujo') !== {json.dumps(flow)}) return;"
         " const st = window.history.state || {};"
-        " if (st.qFlowRoot && st.qFlowDepth > 0) { window.history.go(-st.qFlowDepth); return; }"
+        " if (st.qFlowRoot && st.qFlowDepth > 0) {"
+        " window.__qFlowBackOpening ="
+        " document.querySelector('main.q-panel .q-flow-sync')?.dataset.opening || '';"
+        " window.history.go(-st.qFlowDepth); return; }"
         " for (const key of ['flujo', 'paso', 'objeto', 'consulta']) u.searchParams.delete(key);"
         " window.history.replaceState(st, '', u.pathname + u.search + u.hash); })();"
     )
