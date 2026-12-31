@@ -11,6 +11,7 @@ How it runs
   Tests that store media (the Galería's) also need `QUALIFY_OBJECT_STORE_DIR` and
   `QUALIFY_COPY_FAKE=1` on that app, with `QUALIFY_E2E_OBJECTS_DIR` pointing at the
   same directory here — they skip otherwise, so they never write to the real bucket.
+  pytest's own process is always on that fake bucket, whatever the shell carries.
   The chat tests (`chats_page`, m-25027371) need `QUALIFY_CONVERSATIONS_DM_CHANNEL=memory`
   on that app, so Instagram DMs (and the «Preguntas iniciales» client and the follow-ups
   notice that read the same switch) never reach Meta.
@@ -75,6 +76,16 @@ _PYTHONPATH = os.pathsep.join(
 #: and copy is written by `qualify_creative.adapters.fake_copy` (no paid call).
 OBJECTS_DIR = Path(
     os.environ.get("QUALIFY_E2E_OBJECTS_DIR") or tempfile.mkdtemp(prefix="qualify-e2e-objects-")
+)
+#: m-25460583: pytest's own process uses the fake bucket too — a test may store media in it
+#: (`add_media`), and its shell may carry production's R2 keys. Set at import, before any
+#: fixture; blank, not deleted, so `load_dotenv` cannot put the keys back.
+os.environ["QUALIFY_OBJECT_STORE_DIR"] = str(OBJECTS_DIR)
+os.environ.update(
+    QUALIFY_R2_ENDPOINT_URL="",
+    QUALIFY_R2_ACCESS_KEY_ID="",
+    QUALIFY_R2_SECRET_ACCESS_KEY="",
+    QUALIFY_R2_BUCKET="",
 )
 #: m-25434924: a file written here flips a switch of the booted app for one business
 #: (`stubs/switches_fake.py`).

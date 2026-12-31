@@ -13,6 +13,7 @@ development `qualify` (see `testing/testdb.py` for why and how).
   (`qualify_gw0_test`, ...) and its own Redis db; `--reset-test-db` runs once, before them.
 - After collection: what collection built is frozen out of the garbage collector.
 - Every test: no export to a real Langfuse (`_no_langfuse_export`).
+- Every test not marked `integration`: no R2 keys (`_no_real_bucket`).
 """
 
 from __future__ import annotations
@@ -138,6 +139,22 @@ def _no_langfuse_export(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     observability.reset()
     yield
     observability.reset()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_bucket(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test but an `integration` one sees R2 keys (m-25460583): a shell or a `load_dotenv`
+    may carry production's, whose bucket refuses deletes for 90 days. Blank, not deleted,
+    so `load_dotenv(override=False)` cannot put them back."""
+    if request.node.get_closest_marker("integration"):
+        return
+    for name in (
+        "QUALIFY_R2_ENDPOINT_URL",
+        "QUALIFY_R2_ACCESS_KEY_ID",
+        "QUALIFY_R2_SECRET_ACCESS_KEY",
+        "QUALIFY_R2_BUCKET",
+    ):
+        monkeypatch.setenv(name, "")
 
 
 @pytest.fixture(autouse=True)
