@@ -714,3 +714,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-31 | programador | - | m-25460987 removing a part checks the Clip's texts and effects as it will be assembled | success | model=sonnet; design=none; escalated=no |
 
 | 2026-12-31 | revisor | review-agent | m-25460987 two review rounds of the check made when a part is taken out | success | model=opus; design=none; escalated=no; first round asked for changes, second approved |
+| 2026-12-31 | programador | - | m-25460992 texts and effects of a Clip with transitions move on the joined timeline | success | model=sonnet; design=none; escalated=no |
