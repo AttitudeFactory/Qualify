@@ -2346,6 +2346,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     max-width: none;
   }
   .q-map-row { display: flex; gap: 1rem; align-items: stretch; }
+  .q-map-row > .q-card { flex: 1; min-width: 0; }
   .q-map-view.q-map-view {
     display: flex;
     flex: 1;
@@ -2396,6 +2397,11 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     background: linear-gradient(to bottom, transparent, var(--color-background));
   }
   .q-map-row > .q-map-step.is-preview::after { display: none; }
+  /* Without the drawing the page is any other one: both grow with what they have. */
+  .q-map-row.is-plain { align-items: flex-start; }
+  .q-map-row.is-plain > .q-map-step { flex: 1; height: auto; overflow: visible; }
+  .q-map-row.is-plain > .q-map-step > .q-map-step-head { position: static; }
+  .q-map-row.is-plain > .q-map-step::after { display: none; }
   @media (prefers-reduced-motion: no-preference) {
     .q-map-row > .q-map-step { animation: q-map-panel 160ms ease-out; }
   }
@@ -2421,7 +2427,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    hidden, for the eye, the keyboard and the reader; the drawers and lists that open are outside
    the root theme. `lg` is 80em. */
 @media not all and (min-width: 80em) {
-  .radix-themes[data-is-root-theme="true"]:has(.q-map-view) { visibility: hidden; }
+  .radix-themes[data-is-root-theme="true"]:has(.q-map-view, .q-map-step) { visibility: hidden; }
   .radix-themes :is(.q-map-view, .q-map-step, [data-sonner-toaster]) { visibility: visible; }
   /* `!important`: React Flow writes the visibility of each step on it. */
   .radix-themes:has(.q-map-step) :is(.q-map-view, .q-map-view *) { visibility: hidden !important; }
@@ -2464,19 +2470,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-map-view.q-map-view .q-map-box { flex: 1; height: auto; min-height: 11rem; }
   /* With «¿Qué quieres cambiar?» under it, the view scrolls before the step that changed is cut. */
   .q-map-view:has(#whatsapp-menu-ask-card) .q-map-box { min-height: 22rem; }
-  .q-map-view .q-map-skip:not(:focus-visible) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    min-height: 0;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
   /* An ancestor that is entering would be what `fixed` is measured from. The root theme gives it
      the weight to win over `.q-settle.q-content-ready > *`, which comes later. */
-  .radix-themes .q-settle > :has(.q-map-view) { animation: none; }
+  .radix-themes .q-settle > :has(.q-map-view, .q-map-step) { animation: none; }
 }
 
 /* ── Text inks in light (m-25418609, m-25434917, design-system §10.20-6) ────────

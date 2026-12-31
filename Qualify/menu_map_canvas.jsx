@@ -84,7 +84,8 @@ const MOVE_KEYS = "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRigh
 // Connecting (m-25434835). It is ours and not React Flow's, which cannot be cancelled with Escape.
 const EXIT_KEYS =
   " Con la barra espaciadora entras a las opciones del paso, para cambiar a dónde lleva cada una;" +
-  " con Escape la dejas como estaba." +
+  " con Escape la dejas como estaba.";
+const STEP_KEYS =
   " Con Mayús y las flechas acomodas el paso en el mapa: tu menú no cambia." +
   " Con Suprimir quitas el paso.";
 const SHOWN = 3; // options of a card; the rest, under «y {n} más»
@@ -98,8 +99,11 @@ const NOT_HERE = "No se puede";
 const NO_ENTRY = "No se puede: por aquí entran tus clientes. Elige un paso.";
 const START_HERE = "Empezar por este paso";
 const REMOVE = "Quitar este paso";
+const HELP =
+  "Toca una entrada para cambiarla. En un paso, toca «Editar». Arrastra un paso para acomodar el mapa: tu menú no cambia.";
 const CONNECT_HELP =
   "Toca el punto de una opción para agregar un paso ahí o cambiar a dónde lleva. Toca una entrada para cambiarla. Arrastra un paso para acomodar el mapa.";
+const CONNECT_STEP = "Toca el punto de una opción para cambiar a dónde lleva.";
 
 const KINDS = {
   text: [MessageSquareText, "answers"],
@@ -664,9 +668,9 @@ function Groups({ picture, texts, tab, here, onEnter, onStay }) {
   );
 }
 
-// Why a step went back, what to know of the chosen one, or how to use the groups. Always there and
-// always as tall, so that choosing a step does not change the height of the map.
-function Notes({ text, refused }) {
+// Why a step went back, what to know of the chosen one, or how to use the map and its groups. Always
+// there and always as tall, so that it does not change the height of the map.
+function Notes({ text, refused, help }) {
   const groups = far(useViewport().zoom) === "groups";
   return (
     <div className="qm-notes">
@@ -674,8 +678,10 @@ function Notes({ text, refused }) {
         <p>{GROUPS_HINT}</p>
       ) : refused ? (
         <p>{refused}</p>
+      ) : !text ? (
+        <p>{help}</p>
       ) : (
-        text?.notes?.map((note, i) => (
+        text.notes?.map((note, i) => (
           <p key={note}>
             {i === 0 && <b>{text.title}: </b>}
             {note}
@@ -686,14 +692,15 @@ function Notes({ text, refused }) {
   );
 }
 
-// Beside the map, always as tall: what the last change did, what to know before doing it, or how to
-// finish the connection begun. It is the live region, so a screen reader says it too, with how much
-// is `left` to do of what was asked by «¿Qué quieres cambiar?».
-function Strip({ said, left, prompt, onEscape, children }) {
+// Under the map, only while there is something to say or a step is chosen: what the last change did,
+// what to know before doing it, or how to finish the connection begun; without any, `rest`, about
+// the chosen step. It is the live region, so it is there before its text: a screen reader says it
+// too, with how much is `left` to do of what was asked by «¿Qué quieres cambiar?».
+function Strip({ said, left, prompt, rest, onEscape, children }) {
   const text = prompt || said;
   return (
     <div
-      className={`qm-strip${text ? " is-saying" : ""}`}
+      className={`qm-strip${text ? " is-saying" : rest ? "" : " is-idle"}`}
       onKeyDown={onEscape && ((event) => event.key === "Escape" && (event.preventDefault(), onEscape()))}
     >
       <div className="qm-strip-text">
@@ -701,7 +708,7 @@ function Strip({ said, left, prompt, onEscape, children }) {
           {text}
           {left && !prompt && <span className="qm-spoken"> {left}</span>}
         </p>
-        {!text && <p className="qm-strip-help">{CONNECT_HELP}</p>}
+        {!text && rest && <p className="qm-strip-help">{rest}</p>}
       </div>
       {children}
     </div>
@@ -854,6 +861,7 @@ function MenuMapView({
   const size = edits ? "2" : "3"; // connecting, the drawing needs the height
 
   const frame = () => box.current.querySelector(".react-flow__renderer");
+  const flight = useRef(Promise.resolve()); // the last time the map went to a step
   const center = useCallback(
     (where, zoom, duration = calm() ? 0 : 200) => {
       const place = typeof where === "string" ? places.get(where) : where;
@@ -862,19 +870,19 @@ function MenuMapView({
         // The column from its left edge, or in the middle when all of it fits; the step with
         // room for «Editar» above, from its top when it is taller than the frame.
         const { clientWidth, clientHeight } = frame();
-        return flow.setViewport(
+        return (flight.current = flow.setViewport(
           {
             x: Math.max(0, (clientWidth - picture.width * zoom) / 2),
             y: Math.max(FINGER + 12, (clientHeight - place.h * zoom) / 2) - place.y * zoom,
             zoom,
           },
           { duration },
-        );
+        ));
       }
       // `linear`: the usual flight goes far away and back, and what cannot be read there, hidden,
       // loses the focus.
-      const flight = { zoom, duration, interpolate: "linear" };
-      return flow.setCenter(place.x + STEP_W / 2, place.y + place.h / 2, flight);
+      const how = { zoom, duration, interpolate: "linear" };
+      return (flight.current = flow.setCenter(place.x + STEP_W / 2, place.y + place.h / 2, how));
     },
     [flow, places, down, picture.width],
   );
@@ -891,7 +899,7 @@ function MenuMapView({
   // After a button that goes away. From very far the steps are hidden: nearer.
   const toStep = (id) => enter(id, flow.getZoom() < GROUPS);
 
-  // A selection made elsewhere (the list, a new step) comes into view; the answer to a click
+  // A selection made elsewhere (a new step) comes into view; the answer to a click
   // here changes nothing, and an old answer does not undo a newer click.
   useEffect(() => {
     const answered = waiting.current.indexOf(selected);
@@ -1143,13 +1151,14 @@ function MenuMapView({
     return () => window.removeEventListener("keydown", onEscape, true);
   }, [begun, !link]);
   useEffect(() => () => dragging.current?.(), []);
-  // The second click of a double one on the strip falls on whatever the first one put there, or
-  // scrolled there: it does nothing, and takes no focus.
+  // The second click of a double one on the strip, or on a step the strip came to cover, falls on
+  // whatever the first one put there: it does nothing, and takes no focus.
   useEffect(() => {
     let strip = false;
     const onlyOnce = (event) => {
-      if (event.detail < 2) strip = !!event.target.closest?.(".qm-strip");
-      else if (strip) {
+      const here = !!event.target.closest?.(".qm-strip");
+      if (event.detail < 2) strip = here;
+      else if (strip || here) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -1307,7 +1316,7 @@ function MenuMapView({
     }
     // Only on the step itself, never on what is inside it.
     if (event.key === "Delete" || event.key === "Backspace") {
-      if (!edits || link || lift || !steps.has(id) || event.target.dataset.id !== id) return;
+      if (down || link || lift || !steps.has(id) || event.target.dataset.id !== id) return;
       event.preventDefault();
       if (!event.repeat) remove(id);
       return;
@@ -1348,6 +1357,38 @@ function MenuMapView({
   const reveal = (place, duration, partly) => {
     if (!inFrame(place, partly)) center(place, flow.getZoom(), duration);
   };
+  const target = link && places.get(link.over);
+  const intoEntry = !!target && !steps.has(link.over);
+  const linkName = source && `«${source.label || "Opción sin nombre"}»`;
+  const prompt = !link
+    ? ""
+    : intoEntry
+      ? NO_ENTRY
+      : link.how === "drag"
+        ? `Suelta ${linkName} sobre el paso al que debe llevar.`
+        : link.how === "keys"
+          ? `¿A dónde lleva ${linkName}? Ve a un paso con las flechas y presiona Entrar.`
+          : `¿A dónde lleva ${linkName}? Toca el paso o búscalo en «Ir a…».`;
+
+  const told = answer?.ask ? question?.text : answer?.text;
+  // The strip takes its height from the map: a chosen step near the foot goes up by what it cuts.
+  const chosen = !down && steps.has(current);
+  const telling = !down && !!(prompt || told || chosen);
+  useEffect(() => {
+    if (!telling || !chosen || link?.how === "drag") return undefined;
+    let waits = true;
+    flight.current.then(() => {
+      const place = places.get(current);
+      if (!waits || !place || !box.current) return;
+      const { x, y, zoom } = flow.getViewport();
+      const cut = y + (place.y + place.h + ROW_H) * zoom - frame().clientHeight;
+      const up = Math.min(cut, y + place.y * zoom - EDIT_H);
+      if (up > 0) flow.setViewport({ x, y: y - up, zoom }, { duration: calm() ? 0 : 200 });
+    });
+    return () => {
+      waits = false;
+    };
+  }, [telling]);
   // A phone that is turned, or the panel that opens or closes beside the map: what it edits, the
   // step of its conversation or, without them, the chosen step stays in sight, as big as it was.
   // Only the width says it: the browser's bars and the keyboard change the height.
@@ -1492,7 +1533,7 @@ function MenuMapView({
             ),
             domAttributes: {
               "aria-current": s.id === current,
-              "aria-keyshortcuts": down ? undefined : MOVE_KEYS + (edits ? " Delete" : ""),
+              "aria-keyshortcuts": down ? undefined : `${MOVE_KEYS} Delete`,
               "aria-description": sentences(
                 text.text,
                 ...(text.more ? exitsOf(text) : text.options).map((o) =>
@@ -1620,22 +1661,9 @@ function MenuMapView({
         ],
       ];
 
-  const target = link && places.get(link.over);
-  const intoEntry = !!target && !steps.has(link.over);
-  const linkName = source && `«${source.label || "Opción sin nombre"}»`;
-  const prompt = !link
-    ? ""
-    : intoEntry
-      ? NO_ENTRY
-      : link.how === "drag"
-        ? `Suelta ${linkName} sobre el paso al que debe llevar.`
-        : link.how === "keys"
-          ? `¿A dónde lleva ${linkName}? Ve a un paso con las flechas y presiona Entrar.`
-          : `¿A dónde lleva ${linkName}? Toca el paso o búscalo en «Ir a…».`;
-
   const choice = ({ id }) => (
     <Select.Item key={id} value={id}>
-      {texts[id].title}
+      {texts[id].choice ?? texts[id].title}
       {(texts[id].notice?.text || texts[id].broken) &&
         ` · ${texts[id].notice?.text || texts[id].broken}`}
     </Select.Item>
@@ -1716,79 +1744,6 @@ function MenuMapView({
       <p className="qm-spoken" role="status">
         {said}
       </p>
-      {edits && (
-        <Strip
-          said={answer?.ask ? question?.text : answer?.text}
-          left={answer?.left}
-          prompt={prompt}
-          onEscape={question && question !== accepted ? sayNo : undefined}
-        >
-          {link && link.how !== "drag" && (
-            <>
-              <AddHere
-                kinds={kinds}
-                onAdd={(kind) => {
-                  stopLink();
-                  add(kind, link.step, link.id);
-                }}
-              />
-              {link.id === "next" && texts[link.step].kind === "text" && source.target && (
-                <StripButton icon={Unlink} onClick={disconnect}>
-                  Quitar conexión
-                </StripButton>
-              )}
-              <StripButton onClick={cancel}>Cancelar</StripButton>
-            </>
-          )}
-          {question && (
-            <>
-              <StripButton onClick={sayYes} disabled={question === accepted}>
-                {question.ask === "remove" ? "Quitar" : "Agregar"}
-              </StripButton>
-              <StripButton ref={no} onClick={sayNo} disabled={question === accepted}>
-                {question.ask === "remove" ? "No quitar" : "No agregar"}
-              </StripButton>
-            </>
-          )}
-          {!link && answer?.undo && (
-            <StripButton
-              icon={RotateCcw}
-              onClick={() => {
-                undoing.current = answer.serial;
-                onUndo?.(answer.serial);
-              }}
-            >
-              Deshacer
-            </StripButton>
-          )}
-          {!link && !question && steps.has(current) && !texts[current]?.start && (
-            // Beside a message it may be only its icon: the message is read whole.
-            <StripButton
-              className="qm-tap qm-start qm-first"
-              icon={Flag}
-              title={START_HERE}
-              aria-label={START_HERE}
-              onClick={() => {
-                onStart?.(current);
-                toStep(current);
-              }}
-            >
-              {START_HERE}
-            </StripButton>
-          )}
-          {!link && !question && steps.has(current) && steps.size > 1 && (
-            <StripButton
-              className="qm-tap qm-start"
-              icon={Trash2}
-              title={REMOVE}
-              aria-label={REMOVE}
-              onClick={() => remove(current)}
-            >
-              {REMOVE}
-            </StripButton>
-          )}
-        </Strip>
-      )}
       <div className="qm-body">
         {picture.lanes.length > 0 && <Rail lanes={picture.lanes} />}
         <div
@@ -1860,7 +1815,7 @@ function MenuMapView({
             maxZoom={1.6}
             ariaLabelConfig={ARIA}
             aria-label="Mapa de tu menú"
-            aria-description={down ? ARROWS_DOWN : ARROWS + (edits ? EXIT_KEYS : "")}
+            aria-description={down ? ARROWS_DOWN : ARROWS + (edits ? EXIT_KEYS : "") + STEP_KEYS}
           >
             <Arrows />
             <Zoom box={box} />
@@ -1902,6 +1857,80 @@ function MenuMapView({
           {down && <GroupsHint />}
         </div>
       </div>
+      {!down && (
+        <Strip
+          said={told}
+          left={answer?.left}
+          prompt={prompt}
+          rest={chosen && (edits ? CONNECT_STEP : `Paso elegido: «${texts[current]?.title}»`)}
+          onEscape={question && question !== accepted ? sayNo : undefined}
+        >
+          {link && link.how !== "drag" && (
+            <>
+              <AddHere
+                kinds={kinds}
+                onAdd={(kind) => {
+                  stopLink();
+                  add(kind, link.step, link.id);
+                }}
+              />
+              {link.id === "next" && texts[link.step].kind === "text" && source.target && (
+                <StripButton icon={Unlink} onClick={disconnect}>
+                  Quitar conexión
+                </StripButton>
+              )}
+              <StripButton onClick={cancel}>Cancelar</StripButton>
+            </>
+          )}
+          {question && (
+            <>
+              <StripButton onClick={sayYes} disabled={question === accepted}>
+                {question.ask === "remove" ? "Quitar" : "Agregar"}
+              </StripButton>
+              <StripButton ref={no} onClick={sayNo} disabled={question === accepted}>
+                {question.ask === "remove" ? "No quitar" : "No agregar"}
+              </StripButton>
+            </>
+          )}
+          {!link && answer?.undo && (
+            <StripButton
+              icon={RotateCcw}
+              onClick={() => {
+                undoing.current = answer.serial;
+                onUndo?.(answer.serial);
+              }}
+            >
+              Deshacer
+            </StripButton>
+          )}
+          {edits && !link && !question && chosen && !texts[current]?.start && (
+            // Beside a message it may be only its icon: the message is read whole.
+            <StripButton
+              className="qm-tap qm-start qm-first"
+              icon={Flag}
+              title={START_HERE}
+              aria-label={START_HERE}
+              onClick={() => {
+                onStart?.(current);
+                toStep(current);
+              }}
+            >
+              {START_HERE}
+            </StripButton>
+          )}
+          {!link && !question && chosen && steps.size > 1 && (
+            <StripButton
+              className="qm-tap qm-start"
+              icon={Trash2}
+              title={REMOVE}
+              aria-label={REMOVE}
+              onClick={() => remove(current)}
+            >
+              {REMOVE}
+            </StripButton>
+          )}
+        </Strip>
+      )}
       <div className="qm-bar">
         {!down && tools}
         {controls.map(([name, Icon, onClick, short = name, narrow]) => (
@@ -1919,7 +1948,13 @@ function MenuMapView({
             {edits ? narrow : short}
           </Button>
         ))}
-        {!down && <Notes text={steps.has(current) ? texts[current] : null} refused={refused} />}
+        {!down && (
+          <Notes
+            text={chosen ? texts[current] : null}
+            refused={refused}
+            help={edits ? CONNECT_HELP : HELP}
+          />
+        )}
       </div>
     </div>
   );

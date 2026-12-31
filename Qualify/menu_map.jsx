@@ -12,7 +12,7 @@ function Notice({ onFail, onRetry }) {
   return h(
     "div",
     { role: "alert" },
-    h("p", null, "No pudimos mostrar el mapa. Tus cambios siguen aquí: puedes continuar en la lista."),
+    h("p", null, "No pudimos mostrar el mapa. Tus cambios siguen aquí: puedes seguir editando tu menú abajo."),
     // Outlined: the theme's reset would leave it looking like plain text.
     h(
       "button",
