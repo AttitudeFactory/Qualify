@@ -162,8 +162,12 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     _uncovered(page)
     _big_enough(page.get_by_role("combobox", name="Ir a…"))
 
+    # It opens on how the conversation starts. With this many ways in, the start is under them.
+    assert _inside(page, page.locator(".react-flow__node-entry[data-id^='entry:start:']"))
+
     # The start is there to be read, in one column, with every line in its place.
     start = page.locator(_CARD.format("inicio"))
+    _go_to(page, "Saludo")
     assert _inside(page, start)
     zoom = page.evaluate(
         "new DOMMatrix(document.querySelector('.react-flow__viewport').style.transform).a"
@@ -361,6 +365,7 @@ def test_the_map_with_the_keyboard(chats_page: Page) -> None:
     # On a phone with a keyboard, the same way out.
     page.set_viewport_size(PHONE)
     _canvas(page)
+    expect(way_out).to_have_count(1)  # the one of the computer goes
     way_out.focus()
     _big_enough(way_out)
     page.keyboard.press("Enter")

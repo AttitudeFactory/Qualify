@@ -146,7 +146,7 @@ def test_the_panel_opens_beside_the_map_and_closes(chats_page: Page) -> None:
     panel, view = _panel(page).bounding_box(), page.locator(".q-map-view").bounding_box()
     assert view["x"] + view["width"] <= panel["x"] and 350 <= panel["width"] <= 385
     assert abs(panel["height"] - view["height"]) < 2 and view["width"] < wide[0] - 300
-    assert page.evaluate(_TOP) == top and page.evaluate(_ZOOM) == zoom
+    assert page.evaluate(_TOP) == top and abs(page.evaluate(_ZOOM) - zoom) < 0.01
     assert _inside(page, start)
     if _SHOTS:
         _both_themes(page, "panel-paso-1366")

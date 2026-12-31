@@ -144,7 +144,7 @@ el resto.
 - **Con movimiento reducido** el panel aparece de una vez.
 
 **Al abrir** se ve cómo empieza la conversación: «Cuando te escriben» y, si caben con letra legible, también
-el paso inicial. Si no caben, manda la entrada. Salir del mapa pone el foco en el título del paso guiado.
+el paso inicial, o al menos su nombre. Si no caben, manda la entrada. Salir del mapa pone el foco en el título del paso guiado.
 
 **En el celular, un aviso a la vez,** encima de los botones de abajo, con «Deshacer» y la X de 44 px.
 

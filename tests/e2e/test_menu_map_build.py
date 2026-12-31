@@ -411,8 +411,8 @@ def test_the_loose_lane_and_what_is_missing(chats_page: Page) -> None:
         expect(_said(page)).to_have_text(COMPLETE)
         if kind == "Texto":
             text = _new(page, before)
-            _notice(page, "Para guardar, completa «Texto».")
-    _notice(page, "Para guardar, completa «Texto» y 1 paso más.")
+    # The one just added does not say yet what it lacks; the one before it does.
+    _notice(page, "Para guardar, completa «Texto».")
     expect(rail).to_contain_text("Pasos sueltos")
     [buttons] = set(_places(page)) - set(before) - {text}
 

@@ -25,6 +25,7 @@ FAKE_ENV["QUALIFY_MENU_MAP_TENANTS"] = "all"
 
 pytestmark = pytest.mark.e2e
 
+_AT_ZOOM = "() => new DOMMatrix(document.querySelector('.react-flow__viewport').style.transform).a"
 _SHOTS = os.environ.get("QUALIFY_E2E_SHOTS", "")  # a folder: saves the screens for a UX review
 _CARD = ".qm .react-flow__node[data-id='{}']"
 _AT = "() => document.querySelector('.react-flow__viewport').style.transform"
@@ -453,8 +454,11 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
             and b["y"] + b["height"] > frame["y"]
         ]
         assert peek, (nexts, frame)
-        # One «Alejar» keeps the texts and «Editar»; from farther, a click brings them back.
+        # Near, one «Alejar» keeps the texts and «Editar»; from farther, a click brings them back.
         assert page.locator(".qm").get_attribute("data-far") == ""
+        if page.evaluate(_AT_ZOOM) < 0.94:  # it opened a little farther, for the step to be seen
+            page.get_by_role("button", name="Acercar").click()
+            page.wait_for_timeout(500)
         start.click()
         page.wait_for_timeout(300)  # with a step chosen, the strip takes its row
         height = canvas.bounding_box()["height"]

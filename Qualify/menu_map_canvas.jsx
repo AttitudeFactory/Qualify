@@ -59,7 +59,7 @@ const ROW_H = 30;
 const READABLE = 0.78; // under it, the simple card
 const GROUPS = 0.3; // under it, groups of steps
 const GROUP_W = 150; // on screen, at least
-const OPENS_AT = 0.95; // one «Alejar» still shows the texts
+const OPENS_AT = 0.95; // or less, to see the first step: one «Alejar» still shows the texts
 const MANY = 15; // over it, only the lines of the entries and of the selected step
 const CTRL = ["Meta", "Control"];
 const PUSH = 20; // what Shift and an arrow move a step
@@ -1622,22 +1622,23 @@ function MenuMapView({
     } else if (current && current !== picture.start && places.has(current)) {
       center(current, OPENS_AT, 0);
     } else if (places.has(picture.start)) {
-      // On how the conversation starts: «Cuando te escriben», and the step it leads to when both
-      // fit and are read.
+      // On how the conversation starts: «Cuando te escriben», and the step it leads to, or at least
+      // its name, when both fit and are read.
       const { clientHeight, clientWidth } = frame();
       const { x, y, h } = places.get(picture.start);
-      const way = picture.entries.find((e) => kindOf(e.id) === "start");
-      const [top, foot] = way ? [Math.min(way.y, y), Math.max(way.y + way.h, y + h)] : [y, y + h];
-      const room = clientHeight - 2 * AIR - (down ? FINGER : 0);
-      const wide = (x + STEP_W + AIR) * OPENS_AT;
-      const zoom = Math.min(OPENS_AT, room / (foot - top), (OPENS_AT * clientWidth) / wide);
-      const both = zoom >= READABLE;
-      const at = both ? zoom : OPENS_AT;
-      const slack = both ? (clientHeight - (foot - top) * at) / 2 : AIR;
+      const way = picture.entries.find((e) => kindOf(e.id) === "start") ?? { y, h };
+      const top = Math.min(way.y, y);
+      const room = clientHeight - 3 * AIR; // and React Flow's name, at the foot
+      const across = clientWidth / (x + STEP_W + AIR);
+      const fit = [y + h, y + HEAD_H]
+        .map((foot) => Math.max(way.y + way.h, foot) - top)
+        .map((tall) => ({ tall, zoom: Math.min(OPENS_AT, room / tall, across) }))
+        .find(({ zoom }) => zoom >= READABLE);
+      const zoom = fit?.zoom ?? OPENS_AT;
       flow.setViewport({
-        x: down ? Math.max(0, (clientWidth - picture.width * at) / 2) : 0,
-        y: slack - (both ? top : (way?.y ?? y)) * at,
-        zoom: at,
+        x: down ? Math.max(0, (clientWidth - picture.width * zoom) / 2) : 0,
+        y: (fit ? (clientHeight - AIR - fit.tall * zoom) / 2 : AIR) - (fit ? top : way.y) * zoom,
+        zoom,
       });
     }
   };
