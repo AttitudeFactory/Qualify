@@ -145,7 +145,7 @@ Cross-check de las 7 contradicciones de `research-features-gtm.md` (líneas 114-
     2. **Piso de volumen de solapamiento:** requiere creator con ≥ N comentaristas distintos, y el solapamiento cuenta solo con ≥ K comentaristas compartidos (N/K por calibrar en golden-set, pero el piso debe existir).
     3. **Filtrado spam/bot upstream es dependencia dura:** las reglas de spam del comment-worker (P3-2) DEBEN correr antes de que los comentaristas alimenten similitud, o los bot rings dominan. Precondición explícita, no solo dependencia de datos.
     4. **Eje SECUNDARIO ponderado en el score fusionado con el centroide de contenido (P4-1), validado por lift incremental sobre content-only — no señal de ranking única.** Si no añade lift medible sobre P4-1 en el eval, no se lanza.
-  - Componente NUEVO (no fork, no rewrite): se implementa bajo el protocolo `Provider` como `EmbeddingProvider` + agregación creator→centroide sobre comentaristas; depende de que `search.embeddings` exista primero. Hoy `packages/models` corre robertuito *sentiment* sobre comentarios, pero no produce embeddings ni tiene superficie de similitud.
+  - Componente NUEVO (no fork, no rewrite): se implementa bajo el protocolo `Provider` como `EmbeddingProvider` + agregación creator→centroide sobre comentaristas; depende de que `search.embeddings` exista primero. Hoy *(julio de 2026; robertuito se retiró, ver ADR 55)* `packages/models` corre robertuito *sentiment* sobre comentarios, pero no produce embeddings ni tiene superficie de similitud.
 - **Fase:** 4.
 - **Evidencia:** `research-features-gtm.md` línea 53 (comentaristas como eje de similitud — nadie lo usa), línea 45.
 - **Prioridad / tamaño:** Media-alta dentro de Fase 4 (moat #2 según el research) / M.
