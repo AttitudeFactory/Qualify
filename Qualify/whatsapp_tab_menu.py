@@ -45,6 +45,8 @@ Talks to `WhatsAppMenuState` only — never to the provider, Graph or Postgres.
 
 from __future__ import annotations
 
+from typing import Any
+
 import reflex as rx
 
 from .catalog_group_vm import GROUP_BUTTON
@@ -52,7 +54,7 @@ from .catalog_group_vm import NAME_HELP as CATEGORY_NAME_HELP
 from .catalog_group_vm import NAME_LABEL as CATEGORY_NAME_LABEL
 from .catalog_group_vm import NAME_PLACEHOLDER as CATEGORY_NAME_PLACEHOLDER
 from .close_guard import MENU_GUARD, close_guard
-from .menu_map_vm import GO_PUBLISH
+from .menu_map_vm import ENTRY_TITLES, GO_PUBLISH
 from .ui import (
     DragCard,
     asset_script,
@@ -85,8 +87,10 @@ from .whatsapp_menu_map_state import (
     ORIGIN_GUIDED,
     STEPS_CARD_ID,
     TOOLBAR_ELEMENT_ID,
+    WAY_ROW_ID,
 )
 from .whatsapp_menu_map_ui import (
+    MAP_PAGE_CLASS,
     MAP_TITLE,
     MAP_VIEW_CLASS,
     UNDER_LG_NOW,
@@ -103,6 +107,11 @@ from .whatsapp_menu_propose_vm import MENU_ITEM as PROPOSE_ITEM
 from .whatsapp_menu_propose_vm import TEMPLATE_HELP as TELL_HELP
 from .whatsapp_menu_propose_vm import TEMPLATE_TITLE as TELL_TITLE
 from .whatsapp_menu_route import (
+    ENTRY_COMMAND,
+    ENTRY_FALLBACK,
+    ENTRY_ICE_BREAKER,
+    ENTRY_KEYWORD,
+    ENTRY_START,
     FALLBACK_FIELD,
     FORM_SPARE,
     LOOSE_FORM,
@@ -277,8 +286,6 @@ SEE_ON_MAP = "Ver en el mapa"
 _TONES = ("ok", "warn", "error", "info", "neutral")
 # Guide N12: touch targets of at least 44 px on the phone.
 TARGET_MIN = "44px"
-# The chat of the preview beside the map: its field stays in the window.
-_CHAT_BESIDE_MAP = "max(16rem, min(30rem, calc(100vh - 29.5rem)))"
 # What takes the focus by script lands below the sticky header, not under it.
 _UNDER_HEADER = f"calc({T.SCROLL_MARGIN_TOP} + 1rem)"
 
@@ -1393,57 +1400,73 @@ def _publish_area() -> rx.Component:
 # ======================================================================================
 
 
-def _keyword_row(row: KeywordForm, index: rx.Var[int]) -> rx.Component:
+def _way_in_panel(index: rx.Var[int], narrow: bool) -> dict[str, Any]:
+    """In the panel of the map: the row of the way in tapped comes into view."""
+    if not narrow:
+        return {}
+    return {"id": f"{WAY_ROW_ID}{index}", "class_name": "q-map-way", "scroll_margin_bottom": "2rem"}
+
+
+def _way_row(
+    text: rx.Component, node: rx.Component, remove: rx.Component, narrow: bool
+) -> rx.Component:
+    """What the customer writes or taps, where it leads and its «Quitar»: in one row or, `narrow`,
+    with where it leads under them."""
+    if narrow:
+        return rx.vstack(
+            rx.hstack(text, remove, spacing="2", width="100%", align="center"),
+            node,
+            spacing="2",
+            width="100%",
+        )
+    return rx.hstack(
+        text, rx.box(node, width="100%"), remove, spacing="2", width="100%", align="center"
+    )
+
+
+def _keyword_row(row: KeywordForm, index: rx.Var[int], narrow: bool = False) -> rx.Component:
     return rx.vstack(
-        rx.hstack(
+        _way_row(
             rx.input(
                 value=row.word,
                 on_change=lambda v: S.set_entry_row("keywords", index, "word", v),
                 placeholder="Ej.: menú",
                 width="100%",
             ),
-            rx.box(
-                _node_select(row.node, lambda v: S.set_entry_row("keywords", index, "node", v)),
-                width="100%",
-            ),
+            _node_select(row.node, lambda v: S.set_entry_row("keywords", index, "node", v)),
             _icon_button("trash-2", "Quitar palabra", S.remove_entry_row("keywords", index)),
-            spacing="2",
-            width="100%",
-            align="center",
+            narrow,
         ),
         _err(row.errors, "word"),
         _err(row.errors, "node"),
         spacing="1",
         width="100%",
+        **_way_in_panel(index, narrow),
     )
 
 
-def _ice_breaker_row(row: IceBreakerForm, index: rx.Var[int]) -> rx.Component:
+def _ice_breaker_row(row: IceBreakerForm, index: rx.Var[int], narrow: bool = False) -> rx.Component:
     return rx.vstack(
-        rx.hstack(
+        _way_row(
             rx.input(
                 value=row.text,
                 on_change=lambda v: S.set_entry_row("ice_breakers", index, "text", v),
                 placeholder="Ej.: Ver menú",
                 width="100%",
             ),
-            rx.box(
-                _node_select(row.node, lambda v: S.set_entry_row("ice_breakers", index, "node", v)),
-                width="100%",
-            ),
+            _node_select(row.node, lambda v: S.set_entry_row("ice_breakers", index, "node", v)),
             _icon_button("trash-2", "Quitar pregunta", S.remove_entry_row("ice_breakers", index)),
-            spacing="2",
-            width="100%",
-            align="center",
+            narrow,
         ),
         _err(row.errors, "text"),
         _err(row.errors, "node"),
         spacing="1",
         width="100%",
+        **_way_in_panel(index, narrow),
     )
 
 
-def _command_row(row: CommandForm, index: rx.Var[int]) -> rx.Component:
+def _command_row(row: CommandForm, index: rx.Var[int], narrow: bool = False) -> rx.Component:
     return rx.vstack(
         rx.grid(
             rx.hstack(
@@ -1474,7 +1497,7 @@ def _command_row(row: CommandForm, index: rx.Var[int]) -> rx.Component:
                 align="center",
                 width="100%",
             ),
-            columns=rx.breakpoints(initial="1", md="3"),
+            columns="1" if narrow else rx.breakpoints(initial="1", md="3"),
             spacing="2",
             width="100%",
         ),
@@ -1483,6 +1506,7 @@ def _command_row(row: CommandForm, index: rx.Var[int]) -> rx.Component:
         _err(row.errors, "node"),
         spacing="1",
         width="100%",
+        **_way_in_panel(index, narrow),
     )
 
 
@@ -1498,6 +1522,138 @@ def _add_row_button(label: str, table: str, disabled: rx.Var[bool] | bool = Fals
     )
 
 
+def _start_fields(rows: str = "2") -> list[rx.Component]:
+    return [
+        _field(
+            "Bienvenida",
+            rx.text_area(
+                value=S.welcome,
+                on_change=S.set_welcome,
+                placeholder="Ej.: ¡Hola! Soy el asistente de tu negocio.",
+                width="100%",
+                rows=rows,
+            ),
+            _err(S.entry_errors, "welcome"),
+            _hint("Se envía antes del paso inicial en el primer mensaje de cada cliente."),
+        ),
+        rx.el.label(
+            rx.hstack(
+                rx.switch(
+                    checked=S.on_first_message,
+                    on_change=S.set_on_first_message,
+                    size="2",
+                    aria_label="Responder al primer mensaje",
+                ),
+                rx.text("Responder al primer mensaje", size="2", weight="medium"),
+                class_name="q-tap-phone",
+                spacing="3",
+                align="center",
+            ),
+            display="contents",
+            cursor="pointer",
+        ),
+    ]
+
+
+def _start_node_field() -> rx.Component:
+    return _field(
+        "Paso inicial",
+        _node_select(S.start_node, S.set_start_node),
+        _err(S.entry_errors, "start_node"),
+    )
+
+
+def _fallback_field() -> rx.Component:
+    return _field(
+        FALLBACK_FIELD,
+        _node_select(
+            S.fallback_node,
+            S.set_fallback_node,
+            none_label="Pasar a una persona (mensaje de Qualify)",
+            handoffs_only=True,
+        ),
+        _err(S.entry_errors, "fallback_node"),
+    )
+
+
+def _ways_title(title: str, *extra: rx.Component, narrow: bool) -> rx.Component:
+    """`narrow`: the panel of the map already has the title."""
+    if narrow:
+        return rx.hstack(*extra, width="100%", align="center", justify="between")
+    return _section_title(title, *extra)
+
+
+def _keyword_fields(narrow: bool = False) -> list[rx.Component]:
+    return [
+        _ways_title(
+            ENTRY_TITLES[ENTRY_KEYWORD],
+            _add_row_button("Agregar palabra", "keywords"),
+            narrow=narrow,
+        ),
+        _hint(
+            "Si el cliente escribe la palabra (sin importar tildes ni mayúsculas), salta al paso."
+        ),
+        rx.foreach(S.keywords, lambda row, i: _keyword_row(row, i, narrow)),
+        _err(S.entry_errors, "keywords"),
+    ]
+
+
+def _ice_breaker_fields(narrow: bool = False) -> list[rx.Component]:
+    return [
+        _ways_title(
+            # m-25017861 (D5): one name in both channels, with the same line.
+            STARTER_QUESTIONS_TITLE,
+            rx.text(S.ice_breaker_count, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
+            _add_row_button("Agregar pregunta", "ice_breakers", S.ice_breakers_full),
+            narrow=narrow,
+        ),
+        _hint(f"{STARTER_QUESTIONS_LINE}. Hasta 4, de máximo 80 caracteres y sin emojis."),
+        rx.foreach(S.ice_breakers, lambda row, i: _ice_breaker_row(row, i, narrow)),
+        _err(S.entry_errors, "ice_breakers"),
+    ]
+
+
+def _command_fields(narrow: bool = False) -> list[rx.Component]:
+    return [
+        _ways_title(
+            ENTRY_TITLES[ENTRY_COMMAND],
+            rx.text(S.command_count, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
+            _add_row_button("Agregar comando", "commands", S.commands_full),
+            narrow=narrow,
+        ),
+        _hint("Hasta 30. El cliente escribe «/» y elige; la descripción es lo que ve."),
+        rx.foreach(S.commands, lambda row, i: _command_row(row, i, narrow)),
+        _err(S.entry_errors, "commands"),
+    ]
+
+
+def _entry_group() -> rx.Component:
+    """The ways in of the kind tapped on the map, in its panel. The list has them all together, in
+    `_entry_card`."""
+    groups = {
+        ENTRY_START: [
+            *_start_fields(rows="4"),
+            _start_node_field(),
+            _err(S.entry_errors, "_entry"),
+        ],
+        ENTRY_KEYWORD: _keyword_fields(narrow=True),
+        ENTRY_ICE_BREAKER: _ice_breaker_fields(narrow=True),
+        ENTRY_COMMAND: _command_fields(narrow=True),
+        ENTRY_FALLBACK: [_fallback_field()],
+    }
+    return card(
+        rx.match(
+            S.map_entry_kind,
+            *[
+                (kind, rx.vstack(*fields, spacing="3", width="100%", align_items="start"))
+                for kind, fields in groups.items()
+            ],
+            rx.fragment(),
+        ),
+        padding="1rem",
+    )
+
+
 def _entry_card() -> rx.Component:
     return card(
         rx.vstack(
@@ -1508,82 +1664,21 @@ def _entry_card() -> rx.Component:
                 size="2",
                 color=T.TEXT_MUTED,
             ),
-            _field(
-                "Bienvenida",
-                rx.text_area(
-                    value=S.welcome,
-                    on_change=S.set_welcome,
-                    placeholder="Ej.: ¡Hola! Soy el asistente de tu negocio.",
-                    width="100%",
-                    rows="2",
-                ),
-                _err(S.entry_errors, "welcome"),
-                _hint("Se envía antes del paso inicial en el primer mensaje de cada cliente."),
-            ),
-            rx.el.label(
-                rx.hstack(
-                    rx.switch(
-                        checked=S.on_first_message,
-                        on_change=S.set_on_first_message,
-                        size="2",
-                        aria_label="Responder al primer mensaje",
-                    ),
-                    rx.text("Responder al primer mensaje", size="2", weight="medium"),
-                    class_name="q-tap-phone",
-                    spacing="3",
-                    align="center",
-                ),
-                display="contents",
-                cursor="pointer",
-            ),
+            *_start_fields(),
             rx.grid(
-                _field(
-                    "Paso inicial",
-                    _node_select(S.start_node, S.set_start_node),
-                    _err(S.entry_errors, "start_node"),
-                ),
-                _field(
-                    FALLBACK_FIELD,
-                    _node_select(
-                        S.fallback_node,
-                        S.set_fallback_node,
-                        none_label="Pasar a una persona (mensaje de Qualify)",
-                        handoffs_only=True,
-                    ),
-                    _err(S.entry_errors, "fallback_node"),
-                ),
+                _start_node_field(),
+                _fallback_field(),
                 columns=rx.breakpoints(initial="1", md="2"),
                 spacing="3",
                 width="100%",
             ),
             _err(S.entry_errors, "_entry"),
             rx.divider(),
-            _section_title("Palabras clave", _add_row_button("Agregar palabra", "keywords")),
-            _hint(
-                "Si el cliente escribe la palabra (sin importar tildes ni mayúsculas), "
-                "salta al paso."
-            ),
-            rx.foreach(S.keywords, _keyword_row),
-            _err(S.entry_errors, "keywords"),
+            *_keyword_fields(),
             rx.divider(),
-            _section_title(
-                # m-25017861 (D5): one name in both channels, with the same line.
-                STARTER_QUESTIONS_TITLE,
-                rx.text(S.ice_breaker_count, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
-                _add_row_button("Agregar pregunta", "ice_breakers", S.ice_breakers_full),
-            ),
-            _hint(f"{STARTER_QUESTIONS_LINE}. Hasta 4, de máximo 80 caracteres y sin emojis."),
-            rx.foreach(S.ice_breakers, _ice_breaker_row),
-            _err(S.entry_errors, "ice_breakers"),
+            *_ice_breaker_fields(),
             rx.divider(),
-            _section_title(
-                "Comandos",
-                rx.text(S.command_count, size="1", color=T.TEXT_MUTED, class_name="q-nums"),
-                _add_row_button("Agregar comando", "commands", S.commands_full),
-            ),
-            _hint("Hasta 30. El cliente escribe «/» y elige; la descripción es lo que ve."),
-            rx.foreach(S.commands, _command_row),
-            _err(S.entry_errors, "commands"),
+            *_command_fields(),
             spacing="3",
             width="100%",
             align_items="start",
@@ -2421,10 +2516,7 @@ def _preview_card() -> rx.Component:
                     rx.cond(S.preview_available, _preview_start(), rx.fragment()),
                 ),
                 id=PREVIEW_CHAT_ID,
-                # Beside the map, the field under it fits in the column too.
-                height=rx.cond(
-                    S.map_shown & ~S.map_phone & ~S.map_broken, _CHAT_BESIDE_MAP, "30rem"
-                ),
+                height="30rem",
                 overflow_y="auto",
                 padding="0.75rem",
                 border=T.BORDER,
@@ -2434,7 +2526,7 @@ def _preview_card() -> rx.Component:
             ),
             rx.cond(
                 S.preview_paused,
-                # Beside the map, `preview_said` tells it together with the step.
+                # In the panel of the map, `preview_said` tells it together with the step.
                 rx.cond(
                     S.tells_place,
                     callout(PREVIEW_PAUSED, "info", live=False),
@@ -2451,7 +2543,7 @@ def _preview_card() -> rx.Component:
                     disabled=S.preview_paused | ~S.preview_available,
                     width="100%",
                     class_name="q-tap-phone",
-                    # Over the fade at the foot of the column of the map.
+                    # Over the fade at the foot of the panel of the map.
                     scroll_margin_bottom="2.5rem",
                 ),
                 rx.icon_button(
@@ -2473,7 +2565,7 @@ def _preview_card() -> rx.Component:
                 role="status",
             ),
             rx.cond(
-                S.has_map_place,
+                S.has_map_place & ~S.tells_place,  # over the map, «‹ Mapa» goes there
                 rx.button(
                     rx.icon("map-pin", size=T.ICON_SM),
                     SEE_ON_MAP,
@@ -2501,15 +2593,19 @@ def _preview_card() -> rx.Component:
                 ),
                 rx.fragment(),
             ),
-            rx.button(
-                rx.icon("arrow-up", size=T.ICON_SM),
-                GO_PUBLISH,
-                on_click=rx.scroll_to(TOOLBAR_ELEMENT_ID),
-                variant="soft",
-                size="3",
-                width="100%",
-                display=rx.breakpoints(initial="flex", lg="none"),
-                min_height=TARGET_MIN,
+            rx.cond(
+                S.tells_place,  # the map has its own, at its foot
+                rx.fragment(),
+                rx.button(
+                    rx.icon("arrow-up", size=T.ICON_SM),
+                    GO_PUBLISH,
+                    on_click=rx.scroll_to(TOOLBAR_ELEMENT_ID),
+                    variant="soft",
+                    size="3",
+                    width="100%",
+                    display=rx.breakpoints(initial="flex", lg="none"),
+                    min_height=TARGET_MIN,
+                ),
             ),
             spacing="3",
             width="100%",
@@ -4360,12 +4456,25 @@ def back_from_map() -> rx.Component:
     )
 
 
+#: The map on screen: it takes the page, and the preview goes to its panel.
+MAP_ALONE = S.map_shown & ~S.map_broken
+
+
 def _advanced() -> rx.Component:
     return rx.vstack(
-        # The map goes first, right under what to fix and what to publish.
         rx.cond(S.map_shown, rx.fragment(), _entry_card()),
-        _steps_card(),
-        rx.cond(S.map_shown, _entry_card(), rx.fragment()),
+        rx.box(
+            _steps_card(),
+            rx.cond(
+                MAP_ALONE,
+                map_side(_step_detail(narrow=True), _entry_group(), _preview_card()),
+                rx.fragment(),
+            ),
+            class_name="q-map-row",
+            width="100%",
+        ),
+        # On the map each way in is edited from its own place.
+        rx.cond(S.map_shown & S.map_broken, _entry_card(), rx.fragment()),
         spacing="4",
         width="100%",
         min_width="0",
@@ -4383,33 +4492,34 @@ def _editor() -> rx.Component:
             width="100%",
             min_width="0",
         ),
-        rx.box(
-            rx.cond(
-                S.map_shown & ~S.map_broken,
-                map_side(_step_detail(narrow=True), _preview_card()),
-                _preview_card(),
-            ),
-            id=PREVIEW_ELEMENT_ID,
-            tab_index=-1,
-            outline="none",
-            # On the phone the preview waits for step 4 «Pruébalo y publícalo» (or the
-            # advanced editor), so steps 1-3 are one decision with nothing below.
-            display=rx.breakpoints(
-                initial=rx.cond(S.advanced_open | (S.guided_step == 4), "block", "none"),
-                lg="block",
-            ),
-            position=rx.breakpoints(initial="static", lg="sticky"),
-            # Beside the map, under the page's header: the tabs stay in sight.
-            top=rx.cond(S.map_shown, _UNDER_HEADER, "1rem"),
-            # Back from the map «Reiniciar» is seen whole; without the map, as always.
-            scroll_margin_top=rx.cond(S.map_on, _UNDER_HEADER, T.SCROLL_MARGIN_TOP),
-        ),
+        rx.cond(MAP_ALONE, rx.fragment(), _preview_beside()),
         grid_template_columns=rx.breakpoints(
-            initial="minmax(0, 1fr)", lg="minmax(0, 1fr) minmax(0, 22rem)"
+            initial="minmax(0, 1fr)",
+            lg=rx.cond(MAP_ALONE, "minmax(0, 1fr)", "minmax(0, 1fr) minmax(0, 22rem)"),
         ),
         gap="1rem",
         width="100%",
         align_items="start",
+        class_name=rx.cond(MAP_ALONE, MAP_PAGE_CLASS, ""),
+    )
+
+
+def _preview_beside() -> rx.Component:
+    return rx.box(
+        _preview_card(),
+        id=PREVIEW_ELEMENT_ID,
+        tab_index=-1,
+        outline="none",
+        # On the phone the preview waits for step 4 «Pruébalo y publícalo» (or the
+        # advanced editor), so steps 1-3 are one decision with nothing below.
+        display=rx.breakpoints(
+            initial=rx.cond(S.advanced_open | (S.guided_step == 4), "block", "none"),
+            lg="block",
+        ),
+        position=rx.breakpoints(initial="static", lg="sticky"),
+        top="1rem",
+        # Back from the map «Reiniciar» is seen whole; without the map, as always.
+        scroll_margin_top=rx.cond(S.map_on, _UNDER_HEADER, T.SCROLL_MARGIN_TOP),
     )
 
 
@@ -4428,7 +4538,7 @@ def menu_tab() -> rx.Component:
     return rx.vstack(
         flow_sync(
             rx.cond(S.map_shown, MAP_FLOW, "menu"),
-            rx.cond(S.map_shown, rx.cond(S.map_editing != "", 2, 1), S.guided_step),
+            rx.cond(S.map_shown, rx.cond(S.map_panel != "", 2, 1), S.guided_step),
             ready=ready & S.has_menu & S.flow_ready,
             opening=S.flow_move.to_string(),
             objeto=S.menu.menu_id,

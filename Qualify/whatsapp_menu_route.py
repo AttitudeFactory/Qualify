@@ -159,6 +159,7 @@ class RouteEntry:
     broken: bool = False
     notes: tuple[str, ...] = ()
     word: str = ""  # the keyword or ice breaker as typed, for the list to group or cut
+    row: int = field(default=-1, compare=False)  # its place in the table it is written in, if any
 
 
 @dataclass(frozen=True)
@@ -246,10 +247,15 @@ def _engine_view(form: MenuForm, nodes: dict[str, NodeForm]) -> MenuDefinition:
 
 def _entries(form: MenuForm, known: dict[str, NodeForm], view: MenuDefinition) -> list[RouteEntry]:
     def entry(
-        kind: str, label: str, value: str, notes: tuple[str, ...] = (), word: str = ""
+        kind: str,
+        label: str,
+        value: str,
+        notes: tuple[str, ...] = (),
+        word: str = "",
+        row: int = -1,
     ) -> RouteEntry:
         found = value in known
-        return RouteEntry(kind, label, value if found else None, not found, notes, word)
+        return RouteEntry(kind, label, value if found else None, not found, notes, word, row)
 
     def wins(typed: str, mark: str) -> bool:
         return global_route(view, Inbound.text(typed)) == mark
@@ -264,20 +270,21 @@ def _entries(form: MenuForm, known: dict[str, NodeForm], view: MenuDefinition) -
         if wins(kw.word, f"keyword:{i}"):
             word = kw.word.strip()
             label = KEYWORD_LABEL.format(word=word)
-            out.append(entry(ENTRY_KEYWORD, label, kw.node, word=word))
+            out.append(entry(ENTRY_KEYWORD, label, kw.node, word=word, row=i))
     for i, ib in enumerate(form.ice_breakers):
         text = ib.text.strip()
         if not text:  # the row exists and points to a step
-            out.append(entry(ENTRY_ICE_BREAKER, ICE_BREAKER_EMPTY, ib.node))
+            out.append(entry(ENTRY_ICE_BREAKER, ICE_BREAKER_EMPTY, ib.node, row=i))
         elif wins(text, f"ice_breaker:{i}"):
             label = ICE_BREAKER_LABEL.format(text=text)
-            out.append(entry(ENTRY_ICE_BREAKER, label, ib.node, word=text))
+            out.append(entry(ENTRY_ICE_BREAKER, label, ib.node, word=text, row=i))
     for i, c in enumerate(form.commands):
         name = c.name.strip()
         if not name:  # as an empty ice breaker
-            out.append(entry(ENTRY_COMMAND, COMMAND_EMPTY, c.node))
+            out.append(entry(ENTRY_COMMAND, COMMAND_EMPTY, c.node, row=i))
         elif global_route(view, Inbound("command", name)) == f"command:{i}":  # not a repeat
-            out.append(entry(ENTRY_COMMAND, COMMAND_LABEL.format(name=name), c.node))
+            label = COMMAND_LABEL.format(name=name)
+            out.append(entry(ENTRY_COMMAND, label, c.node, row=i))
     if form.fallback_node in ("", NONE_VALUE):
         out.append(RouteEntry(ENTRY_FALLBACK, FALLBACK_UNSET, None))
     else:

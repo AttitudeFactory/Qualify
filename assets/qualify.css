@@ -2336,31 +2336,85 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-map-error-ink: var(--tomato-11);
 }
 
-/* The right column of the map with «¿Qué quieres cambiar?» on top (m-25434965) or the preview
-   (m-25434837): as tall as what is left of the window under the header, and it scrolls. It goes a
-   little past its cards, or what scrolls would cut their shadow. */
+/* The map on a computer (m-25434833): it takes the width of the page and the height of the window,
+   as on a phone, with its buttons at the foot. The page's header scrolls away: for what is under
+   it, it measures nothing. */
 @media (min-width: 80em) {
-  .q-map-asks.q-map-asks {
-    width: calc(100% + 1rem);
-    max-height: calc(100vh - var(--q-sticky-header-height, 8rem) - 2rem);
-    margin: 0 -0.5rem;
-    padding: 0 0.5rem 0.5rem;
-    overflow-y: auto;
+  .q-panel:has(.q-map-page) .q-page-header { position: static; }
+  .q-panel:has(.q-map-page) .q-page-body.q-page-body {
+    --q-sticky-header-height: 0px;
+    max-width: none;
   }
-  /* The one scroll of this side: the step is as tall as it is. */
-  .q-map-asks.q-map-asks > .q-map-step { max-height: none; overflow: visible; }
+  .q-map-row { display: flex; gap: 1rem; align-items: stretch; }
+  .q-map-view.q-map-view {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    height: max(calc(100vh - 1.75rem), 34rem);
+    padding: 0.5rem 1rem;
+  }
+  .q-map-view > .rt-Flex { min-height: 0; gap: 0.5rem; }
+  .q-map-view .rt-CalloutRoot { padding-block: 0.5rem; }
+  .q-map-view .rt-Flex:has(> .q-map-box) { flex: 1; min-height: 0; gap: 0.5rem; }
+  .q-map-view .q-map-box { flex: 1; min-height: 0; }
+  /* Opening it leaves the whole card in the window: this is how far its title is from its edge. */
+  .q-map-view.q-map-view #whatsapp-menu-steps { scroll-margin-top: 1.5rem; }
+
+  /* Its panel, at the right: as tall as the map, and it scrolls by itself. */
+  .q-map-row > .q-map-step {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    width: 23rem;
+    height: max(calc(100vh - 1.75rem), 34rem);
+    padding: 0 0.75rem 0.75rem;
+    border: 1px solid var(--q-map-lane-line);
+    border-radius: 1.25rem;
+    background: var(--color-background);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-top: 4rem;
+  }
+  .q-map-step > * { flex: none; }
+  /* Its buttons stay while it scrolls. */
+  .q-map-step > .q-map-step-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding-top: 0.5rem;
+    background: var(--color-background);
+  }
   /* While there is more below, its end fades; at the end it lies on the empty foot. */
-  .q-map-asks::after {
+  .q-map-row > .q-map-step::after {
     content: "";
     position: sticky;
-    bottom: -0.5rem;
+    bottom: -0.75rem;
     z-index: 1;
     flex: none;
     height: 2rem;
     pointer-events: none;
     background: linear-gradient(to bottom, transparent, var(--color-background));
   }
+  .q-map-row > .q-map-step.is-preview::after { display: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .q-map-row > .q-map-step { animation: q-map-panel 160ms ease-out; }
+  }
 }
+@keyframes q-map-panel {
+  from { opacity: 0; transform: translateX(1rem); }
+}
+/* The title of what is edited takes the focus: its ring is inside its own box, or the buttons over
+   it and the fields under it would cut it. */
+.radix-themes #whatsapp-menu-step-title {
+  padding: 0.375rem 0.5rem;
+  border-radius: var(--radius-2);
+  outline-offset: -2px;
+}
+/* The conversation takes the height that is left, so that its field is in the window. */
+.q-map-step.is-preview { display: flex; flex-direction: column; }
+.q-map-step.is-preview > .q-map-step-head { flex: none; }
+.q-map-step.is-preview > .q-card { display: flex; flex: 1 0 auto; }
+.q-map-step.is-preview #whatsapp-menu-preview-chat { flex: 1 0 14rem; height: auto; }
 
 /* The map on a phone (m-25434831): it takes the whole view and the editor goes over it, both in
    their place in the page, so the map keeps its place and zoom behind the editor. The rest is
@@ -2401,6 +2455,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     padding-top: calc(max(0.5rem, env(safe-area-inset-top)) + 0.25rem);
     background: var(--color-background);
   }
+  /* A row of the ways in, for a finger. A ghost button takes its padding back with its margin. */
+  .q-map-way :is(.rt-TextFieldRoot, .rt-IconButton) { min-height: 44px; }
+  .q-map-way .rt-IconButton { min-width: 44px; margin: 0; }
   .q-map-view { display: flex; }
   .q-map-view > .rt-Flex { gap: 0.5rem; }
   .q-map-view .rt-Flex:has(> .q-map-box) { flex: 1; min-height: 0; gap: 0.5rem; }
