@@ -12,6 +12,7 @@ from qualify_api.whatsapp.menus.schema import MenuDefinition
 
 from . import whatsapp_menu_map_state as map_module
 from .menu_map_vm import (
+    LINE_NOT_SAVED,
     LINE_NOTHING_LIVE,
     LINE_OLDER_LIVE,
     LINE_SEEN,
@@ -22,7 +23,17 @@ from .menu_map_vm import (
 from .test_whatsapp_menu_guided import MENU_ID, V1, V2, _detail, _state, _version
 from .whatsapp_menu_provider import MenuDetail
 from .whatsapp_menu_state import WhatsAppMenuState
-from .whatsapp_menu_vm import EMPTY_MENU, KIND_BUTTONS, KIND_TEXT, KeywordForm
+from .whatsapp_menu_vm import (
+    EMPTY_MENU,
+    KIND_BUTTONS,
+    KIND_PRODUCTS,
+    KIND_TEXT,
+    CommandForm,
+    IceBreakerForm,
+    KeywordForm,
+    definition_to_form,
+    form_to_payload,
+)
 
 LIVE_1 = LINE_OLDER_LIVE.format(n="1")
 
@@ -81,10 +92,10 @@ def test_a_changed_step_is_marked_until_it_is_as_it_was(state: WhatsAppMenuState
     body, shape = state.nodes[index].body, state.map_picture
     step = _write(state, index, body="Otro texto")
     assert _marked(state) == {step}
-    assert state.map_line == [f"1 paso sin publicar. {LIVE_1}", "info"]
+    assert state.map_line == [f"1 paso sin publicar. {LIVE_1} {LINE_NOT_SAVED}", "info"]
     _write(state, index, body=body)  # by hand: the draft still counts as touched
     assert state.dirty and _marked(state) == set()
-    assert state.map_line == [LINE_SEEN, "ok"]
+    assert state.map_line == [f"{LINE_SEEN} {LINE_NOT_SAVED}", "ok"]
     assert state.map_picture is shape or state.map_picture == shape
 
 
@@ -133,7 +144,7 @@ def test_each_way_in_has_its_own_mark(state: WhatsAppMenuState) -> None:
     state._apply(replace(form, welcome="Otro saludo"))
     assert ways() == {"start"}
     assert state.map_line == [
-        f"Tienes cambios sin publicar al inicio del mapa. {LIVE_1}",
+        f"Tienes cambios sin publicar al inicio del mapa. {LIVE_1} {LINE_NOT_SAVED}",
         "info",
     ]
     state._apply(replace(form, keywords=[*form.keywords, KeywordForm("nueva", form.start_node)]))
@@ -148,8 +159,10 @@ def test_each_way_in_has_its_own_mark(state: WhatsAppMenuState) -> None:
 def test_never_published_marks_nothing(state: WhatsAppMenuState) -> None:
     state._show_detail(_detail([_version(V1, 1)]), load_form=True)
     state.open_map()
+    assert state.map_line == [LINE_NOTHING_LIVE, "info"]
     _write(state, 0, body="Otro texto")
-    assert _marked(state) == set() and state.map_line == [LINE_NOTHING_LIVE, "info"]
+    assert _marked(state) == set()
+    assert state.map_line == [f"{LINE_NOTHING_LIVE} {LINE_NOT_SAVED}", "info"]
 
 
 def test_publishing_takes_the_marks_away(state: WhatsAppMenuState) -> None:
@@ -171,7 +184,8 @@ def test_publishing_another_menu_of_the_number_leaves_this_one_unseen(
     assert _marked(state)
     other = replace(_live().summary, menu_id="99999999-0000-0000-0000-000000000000")
     state._absorb_detail(replace(_live(), summary=other))
-    assert _marked(state) == set() and state.map_line == [LINE_NOTHING_LIVE, "info"]
+    assert _marked(state) == set()
+    assert state.map_line == [f"{LINE_NOTHING_LIVE} {LINE_NOT_SAVED}", "info"]
 
 
 def test_a_paused_menu_compares_with_what_comes_back(state: WhatsAppMenuState) -> None:
@@ -179,7 +193,11 @@ def test_a_paused_menu_compares_with_what_comes_back(state: WhatsAppMenuState) -
     assert state.map_line == [PAUSED_HELP, "warn"]
     step = _write(state, _first(state, KIND_TEXT), body="Otro texto")
     assert _marked(state) == {step}
-    assert state.map_line == [f"{PAUSED_HELP} 1 paso sin publicar.", "warn"]
+    back = "Si lo reanudas, vuelve la versión 1, sin estos cambios."
+    told = f"{PAUSED_HELP} 1 paso sin publicar. {back}"
+    assert state.map_line == [f"{told} {LINE_NOT_SAVED}", "warn"]
+    state.dirty = False
+    assert state.map_line == [told, "warn"]
 
 
 def test_what_a_change_with_ai_did_goes_first(state: WhatsAppMenuState) -> None:
@@ -214,7 +232,7 @@ def test_a_comparison_that_fails_stops_no_edit(
     monkeypatch.setattr(map_module, "menu_diff", broken)
     _write(state, 0, body="Otro texto")
     assert _marked(state) == set() and state.nodes[0].body == "Otro texto"
-    assert state.map_line == [LIVE_1, "info"]
+    assert state.map_line == [f"{LIVE_1} {LINE_NOT_SAVED}", "info"]
 
 
 def test_another_business_keeps_nothing(state: WhatsAppMenuState) -> None:
@@ -234,3 +252,119 @@ def test_without_the_drawing_the_list_says_it(
     said = {c.node_id: c.label for c in state.map_choices}
     assert said[f"step:{step}"].endswith(f"· {UNPUBLISHED}")
     assert sum(UNPUBLISHED in label for label in said.values()) == 1
+
+
+def _asking(text: str) -> MenuDefinition:
+    """The menu, whose products step asks `text` before its categories."""
+    menu = BIANKI_DEMO_MENU.model_dump(mode="json")
+    step = next(n for n in menu["nodes"].values() if n["kind"] == KIND_PRODUCTS)
+    step["categories_body"] = text
+    return MenuDefinition.model_validate(menu)
+
+
+@pytest.mark.parametrize("text", ["¿Qué se te antoja?", "¿Qué quieres ver?"])
+def test_what_a_products_step_asks_goes_through_the_editor(text: str) -> None:
+    menu = _asking(text)
+    assert MenuDefinition.model_validate(form_to_payload(definition_to_form(menu))) == menu
+
+
+def test_only_what_a_products_step_asks_is_another(state: WhatsAppMenuState) -> None:
+    step = state.nodes[_first(state, KIND_PRODUCTS)].node_id
+    state._show_detail(_live(_asking("¿Qué se te antoja?")), load_form=True)
+    state.open_map()
+    assert _marked(state) == {step}
+    assert state.map_line == [f"1 paso sin publicar. {LIVE_1}", "info"]
+    _write(state, _first(state, KIND_TEXT), body="Otro texto")
+    state.undo_change()
+    assert _marked(state) == {step}
+    assert state._valid_payload["nodes"][step]["categories_body"] == "¿Qué se te antoja?"
+
+
+def test_unsaved_is_said_until_it_is_saved_or_left(state: WhatsAppMenuState) -> None:
+    def unsaved() -> bool:
+        return state.map_line[0].endswith(f" {LINE_NOT_SAVED}")
+
+    index = _first(state, KIND_TEXT)
+    assert not unsaved()
+    _write(state, index, body="Otro texto")
+    assert unsaved()
+    state.undo_change()
+    assert not unsaved() and state.map_line == [LINE_SEEN, "ok"]
+    _write(state, index, body="Otro texto")
+    assert state._open_version(V2)  # «Cambiar sin guardar»
+    assert not unsaved() and _marked(state) == set()
+
+
+_ROWS: dict[str, tuple[str, Any]] = {
+    "keyword": ("keywords", lambda n, to: KeywordForm(f"palabra{n}", to)),
+    "ice_breaker": ("ice_breakers", lambda n, to: IceBreakerForm(f"¿Pregunta {n}?", to)),
+    "command": ("commands", lambda n, to: CommandForm(f"orden{n}", "Ver", to)),
+}
+
+
+@pytest.mark.parametrize("kind", _ROWS)
+def test_one_of_several_ways_in(state: WhatsAppMenuState, kind: str) -> None:
+    field, row = _ROWS[kind]
+    first, second, third = (n.node_id for n in state.nodes[:3])
+    form = state._form()
+    rows = [row(1, first), row(2, second), row(3, second)]
+    form = replace(form, **{field: rows})
+    menu = MenuDefinition.model_validate(form_to_payload(form))
+    detail = _live(menu)
+    detail.payloads[V1] = detail.payloads[V2]
+    state._map_live = ("", {})
+    state._show_detail(detail, load_form=True)
+    state.open_map()
+    assert _marked(state) == set() and state.map_line == [LINE_SEEN, "ok"]
+
+    def marked(*left: Any) -> set[str]:
+        state._apply(replace(form, **{field: list(left)}))
+        return {key.split("#")[0] for key in _marked(state)}
+
+    at = f"entry:{kind}:"
+    # The only one that led to its step is gone: the others are as they were.
+    assert marked(*rows[1:]) == set()
+    assert state.map_line[0].startswith("Tienes cambios sin publicar al inicio del mapa.")
+    assert marked(*rows[:2]) == {at + second}  # another one still leads there
+    assert marked(*rows, row(4, third)) == {at + third}
+    assert marked(rows[0], replace(rows[1], node=third), rows[2]) == {at + second, at + third}
+    assert marked() == {at}  # the one that invites to add them
+    another_order = {at + first, at + second} if kind != "keyword" else set()
+    assert marked(*reversed(rows)) == another_order
+
+
+def test_an_old_version_against_the_newer_one_that_is_live(state: WhatsAppMenuState) -> None:
+    """What is open is compared with what customers get, not with the version it comes from."""
+    step = state.nodes[_first(state, KIND_TEXT)].node_id
+    menu = BIANKI_DEMO_MENU.model_dump(mode="json")
+    menu["nodes"][step]["body"] = "Lo de ahora"
+    versions = [_version(V2, 2, live=True), _version(V1, 1)]
+    now = replace(_live(MenuDefinition.model_validate(menu)), versions=versions)
+    state._show_detail(now, load_form=True)
+    state.open_map()
+    assert _marked(state) == set() and state.map_line == [LINE_SEEN, "ok"]
+    assert state._open_version(V1)
+    assert _marked(state) == {step}
+    live_2 = LINE_OLDER_LIVE.format(n="2")
+    assert state.map_line == [f"1 paso sin publicar. {live_2}", "info"]
+    _write(state, _first(state, KIND_TEXT), body="Lo de ahora")
+    assert _marked(state) == set()
+
+
+def test_opening_another_menu_compares_with_its_own(state: WhatsAppMenuState) -> None:
+    _write(state, _first(state, KIND_TEXT), body="Otro texto")
+    assert _marked(state)
+    v3, v4 = (f"{n}0000000-0000-0000-0000-000000000000" for n in "34")
+    menu = _asking("¿Qué se te antoja?")
+    payload = menu.model_dump(mode="json")
+    other = replace(
+        _live(menu),
+        summary=replace(_live().summary, menu_id="99999999-0000-0000-0000-000000000000"),
+        versions=[_version(v4, 4), _version(v3, 3, live=True)],
+        payloads={v3: payload, v4: payload},
+    )
+    state._show_detail(other, load_form=True)
+    state.open_map()
+    assert _marked(state) == set() and state.map_line == [LINE_SEEN, "ok"]
+    step = _write(state, 0, title="Otro nombre")
+    assert _marked(state) == {step} and state._map_live[0] == v3

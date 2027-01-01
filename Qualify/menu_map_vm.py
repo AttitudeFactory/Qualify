@@ -117,8 +117,15 @@ _WAY_FIELDS: Final[dict[str, str]] = {
 LINE_OLDER_LIVE: Final = "Tus clientes siguen viendo la versión {n}."
 LINE_NOTHING_LIVE: Final = "Tus clientes todavía no ven este menú."
 LINE_SEEN: Final = "Esto es lo que ven tus clientes."
-CHANGES_AT_START: Final = "cambios sin publicar al inicio del mapa"
-CHANGES_LEFT: Final = "cambios sin publicar"
+#: With the menu paused and something that is not in the version that comes back.
+LINE_COMES_BACK: Final = "Si lo reanudas, vuelve la versión {n}, sin estos cambios."
+#: Last, whatever the line says.
+LINE_NOT_SAVED: Final = "Todavía no has guardado."
+CHANGES_AT_START: Final = "Tienes cambios sin publicar al inicio del mapa."
+CHANGES_LEFT: Final = "Tienes cambios sin publicar."
+#: After the steps.
+ALSO_AT_START: Final = "También cambiaste el inicio del mapa."
+ALSO_LEFT: Final = "También hay otros cambios."
 SAVE_FIX: Final = "Para guardar, completa {what}."
 FIX_THIS: Final = "Completar {what}"
 SAVE_ENTRY: Final = "lo marcado en rojo en {where}"
@@ -292,37 +299,51 @@ def unpublished_line(diff: MenuDiff, *, on_map: bool = True) -> str:
     """How much of the draft customers do not see, or "". The steps that were removed count, and
     are told apart: they are no longer on the map. `on_map`: there is a drawing to look at."""
     gone, total = len(diff.removed), diff.steps
-    rest = ""
-    if on_map and (diff.start or diff.ways):
-        rest = CHANGES_AT_START
-    elif diff.start or diff.ways or diff.other:
-        rest = f"otros {CHANGES_LEFT}" if total else CHANGES_LEFT
+    rest = bool(diff.start or diff.ways or diff.other)
+    at_start = on_map and bool(diff.start or diff.ways)
     if not total:
-        return f"Tienes {rest}." if rest else ""
+        return (CHANGES_AT_START if at_start else CHANGES_LEFT) if rest else ""
     steps = "1 paso" if total == 1 else f"{total} pasos"
     if gone == total:
-        said = f"{steps} {'quitado' if total == 1 else 'quitados'} sin publicar"
+        said = (
+            f"Quitaste {steps} y falta publicar {'ese cambio' if total == 1 else 'esos cambios'}."
+        )
+    elif gone:
+        where = "mapa" if on_map else "menú"
+        said = f"{steps} sin publicar: {total - gone} en el {where} y {gone} que quitaste."
     else:
-        said = f"{steps} sin publicar" + (f", contando {gone} que quitaste" if gone else "")
-    return f"{said}. También tienes {rest}." if rest else f"{said}."
+        said = f"{steps} sin publicar."
+    return f"{said} {ALSO_AT_START if at_start else ALSO_LEFT}" if rest else said
 
 
 def live_line(
-    *, fix: str, paused: bool, live_number: str, diff: MenuDiff | None, on_map: bool = True
+    *,
+    fix: str,
+    paused: bool,
+    live_number: str,
+    diff: MenuDiff | None,
+    on_map: bool = True,
+    dirty: bool = False,
 ) -> tuple[str, str]:
     """(text, tone): whether customers see what is on screen. `fix`: what stops saving
-    (`save_line`); `live_number` is the version of this menu they get ("" = none); `diff`, what
-    the draft has that it has not (`None` = not known)."""
+    (`save_line`), which already says that it is not saved; `live_number` is the version of this
+    menu they get, or get again when it is resumed ("" = none); `diff`, what the draft has that it
+    has not (`None` = not known); `dirty`: there is something to save."""
     if fix:
         return fix, "error"
     changes = unpublished_line(diff, on_map=on_map) if diff else ""
     if paused:
-        return f"{PAUSED_HELP} {changes}".strip(), "warn"
-    if not live_number:
-        return LINE_NOTHING_LIVE, "info"
-    if diff and diff.same:
-        return LINE_SEEN, "ok"
-    return f"{changes} {LINE_OLDER_LIVE.format(n=live_number)}".strip(), "info"
+        back = LINE_COMES_BACK.format(n=live_number) if changes and live_number else ""
+        said, tone = [PAUSED_HELP, changes, back], "warn"
+    elif not live_number:
+        said, tone = [LINE_NOTHING_LIVE], "info"
+    elif diff and diff.same:
+        said, tone = [LINE_SEEN], "ok"
+    else:
+        said, tone = [changes, LINE_OLDER_LIVE.format(n=live_number)], "info"
+    if dirty:
+        said.append(LINE_NOT_SAVED)
+    return " ".join(filter(None, said)), tone
 
 
 @dataclass(frozen=True)
@@ -487,15 +508,17 @@ def map_draft(
 
 
 def _ways_unpublished(entries: Sequence[EntryBox], diff: MenuDiff) -> list[str]:
-    """The ways in with something customers do not see. Of several of one kind, the ones that lead
-    to a step of the difference; all of them when it is in none, as another order is."""
+    """The ways in with something customers do not see: of several of one kind, the ones that lead
+    to a step of the difference, or nowhere, as no published one does; all of them when only their
+    order differs. With one removed and none left to its step there may be none to mark, and the
+    fixed line says it."""
     found: list[str] = []
     for kind in ENTRY_TITLES:
         own = [e for e in entries if e.id.split(":")[1] == kind]
         if kind == ENTRY_START:
             found += [e.id for e in own if diff.start]
         elif (leads := diff.ways.get(_WAY_FIELDS[kind])) is not None:
-            found += [e.id for e in own if (e.target or "") in leads] or [e.id for e in own]
+            found += [e.id for e in own if not leads or e.target is None or e.target in leads]
     return found
 
 

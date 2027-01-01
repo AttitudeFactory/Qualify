@@ -330,6 +330,7 @@ class MenuMapView(rx.State, mixin=True):
                 live_number=live if self.menu.is_published else "",
                 diff=self._map_diff,
                 on_map=not self.map_plain,
+                dirty=self.dirty,
             )
         )
 
