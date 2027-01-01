@@ -717,6 +717,14 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25460655: inventory of the kit and proposed batches | success | model=opus; design=open; escalated=no; code read only, no browser |
 | 2026-12-31 | general-purpose | qualify-dev-env | m-25460655: local checks and proof that the catalog guard goes red | success | model=sonnet; design=none; escalated=no; 288 passed |
 | 2026-12-31 | revisor | review-agent | m-25460655: review and re-review of phase 1 | success | model=opus; design=none; escalated=no; CI skipped the guard on catalog-only PRs |
+| 2026-12-31 | programador | qualify-ui, qualify-reflex | m-25460984: quantity stepper in the planner | success | model=sonnet; design=none; escalated=no; old sessions kept the count as text |
+| 2026-12-31 | revisor | review-agent | m-25460984: review and two re-reviews | success | model=opus; design=none; escalated=no; found test_clip_avatar_screens cannot run with -n (random ids) |
+| 2026-12-31 | ux-designer | qualify-ux, qualify-ui | m-25460982, m-25460983, m-25460984: the three batches in the running app | success | model=opus; design=none; escalated=no; found that scrolling over a slider changed its value |
+| 2026-12-31 | tickets | meegle-ticket | m-25460982, m-25460983, m-25460984: tickets created | success | model=haiku; design=none; escalated=no; three issues under the epic |
+| 2026-12-31 | programador | qualify-ui, qualify-reflex | m-25460983: accordion look on fold and Pinterest | success | model=sonnet; design=none; escalated=no; removed dead rt-Accordion rules |
+| 2026-12-31 | revisor | review-agent | m-25460983: review and two re-reviews | success | model=opus; design=none; escalated=no; five findings fixed |
+| 2026-12-31 | programador | qualify-ui, qualify-reflex | m-25460982: slider of the kit in Qualify/ui | success | model=sonnet; design=none; escalated=no; Radix Themes gives the thumb no props, so a small script names it |
+| 2026-12-31 | revisor | review-agent | m-25460982: review and two re-reviews | success | model=opus; design=none; escalated=no; six findings fixed, one accepted cost (drag only on touch) |
 | 2027-01-01 | programador | - | m-25460655: fixed clock for the tests that expired with the year | success | model=sonnet; design=none; escalated=no; offline suite also run with a January clock; another PR fixed one of the three first |
 | 2026-12-31 | lector | qualify-context | m-25460500: where hours and the WhatsApp menu live | partial | model=haiku; design=none; escalated=no; said no business hours existed, the business_info module had them |
 | 2026-12-31 | tickets | meegle-ticket | m-25460500: ticket created with its epic and criteria | success | model=haiku; design=none; escalated=no; the «Relacionado con» field rejects its options since a configuration change |

@@ -148,6 +148,7 @@ STEP_LAST = STEP_PREVIEW
 
 REPEAT_BY_COUNT = "count"
 REPEAT_BY_UNTIL = "until"
+DEFAULT_WEEKS = 4  # how long a new weekly series lasts
 
 # The recurrence refusals, in the operator's words (`recurrence.InvalidRecurrence.code`).
 SERIES_MESSAGES: dict[str, str] = {
@@ -156,7 +157,7 @@ SERIES_MESSAGES: dict[str, str] = {
         "(solo una de las dos)."
     ),
     "count_too_small": "La serie necesita al menos una ocurrencia.",
-    "too_many": f"Una serie admite como máximo {SERIES_CAP} ocurrencias.",
+    "too_many": f"El máximo es {SERIES_CAP} fechas. Quita días o semanas.",
     "until_before_first": "La fecha de fin de la serie es anterior a la primera publicación.",
     "days_required": "Elige al menos un día de la semana.",
 }
@@ -1287,6 +1288,7 @@ class SeriesPreviewVM:
     dates: list[str] = field(default_factory=list)  # "lun 12 oct", in order
     summary: str = ""  # "Semanal · 4 veces · del 12 oct al 2 nov"
     error: str = ""  # "" when valid
+    over_cap: bool = False  # `error` is the cap on dates, already written by the stepper
 
 
 @dataclass(frozen=True)
@@ -2415,12 +2417,22 @@ def _short_day(day: date) -> str:
     return f"{_WEEKDAYS[day.weekday()].lower()} {day.day} {_MONTHS[day.month - 1]}"
 
 
+def series_weeks(value: object) -> int:
+    """A piece's weeks, always within 1..`SERIES_CAP`. A plan kept in an older session
+    holds text ("4", "" or "13"): what is not a number reads as the default."""
+    try:
+        weeks = int(value)  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        weeks = DEFAULT_WEEKS
+    return min(max(weeks, 1), SERIES_CAP)
+
+
 def series_preview(
     first_day_iso: str,
     *,
     repeat: bool,
     mode: str,
-    count_text: str,
+    count: int,
     until_iso: str,
     weekdays: list[int] | None = None,
 ) -> SeriesPreviewVM:
@@ -2435,28 +2447,22 @@ def series_preview(
         return SeriesPreviewVM(enabled=True, count=0, error="Elige primero la fecha.")
     try:
         if weekdays is not None:
-            # QUA-118 v2: several weekdays, `count_text` weeks each
+            # QUA-118 v2: several weekdays, `count` weeks each
             # (`recurrence.weekly_days_on`); no weekday chosen → the start date's own.
-            try:
-                weeks = int(count_text.strip() or "0")
-            except ValueError:
-                weeks = 0
-            days = weekly_days_on(first_day, weekdays or [first_day.weekday()], weeks)
+            days = weekly_days_on(first_day, weekdays or [first_day.weekday()], count)
         elif mode == REPEAT_BY_UNTIL:
             if not until_iso:
                 return SeriesPreviewVM(enabled=True, count=0, error="Elige la fecha de fin.")
             days = weekly_days(first_day, until=date.fromisoformat(until_iso))
         else:
-            try:
-                count = int(count_text.strip() or "0")
-            except ValueError:
-                count = 0
             days = weekly_days(first_day, count=count)
     except ValueError as exc:  # InvalidRecurrence is a ValueError; a bad until_iso too
         code = exc.code if isinstance(exc, InvalidRecurrence) else ""
-        return SeriesPreviewVM(
-            enabled=True, count=0, error=SERIES_MESSAGES.get(code, SERIES_UNKNOWN_MESSAGE)
-        )
+        message = SERIES_MESSAGES.get(code, SERIES_UNKNOWN_MESSAGE)
+        if code == "too_many" and weekdays is not None:
+            total = len(set(weekdays or [first_day.weekday()])) * count
+            message = f"Son {total} fechas y el máximo es {SERIES_CAP}. Quita días o semanas."
+        return SeriesPreviewVM(enabled=True, count=0, error=message, over_cap=code == "too_many")
     n = len(days)
     times = "1 vez" if n == 1 else f"{n} veces"
     span = (
@@ -2853,7 +2859,7 @@ class PlanItem:
     tag_ids: list[str] = field(default_factory=list)
     output_port: str = ""
     repeat: bool = False
-    repeat_count: str = "4"  # weeks
+    repeat_count: int = DEFAULT_WEEKS
     destination: str = ""  # post / reel / story — where this piece goes out
     # The weekdays of a weekly series (0 = Monday); empty → the date's own weekday.
     repeat_days: list[int] = field(default_factory=list)
@@ -2919,7 +2925,7 @@ class PlanRowVM:
     outputs: list[OutputChipVM]
     has_outputs: bool
     repeat: bool
-    repeat_count: str
+    repeat_count: int
     series: SeriesPreviewVM
     event_count: int
     note: str  # it will be scheduled but not published yet: why ("" when ready)
@@ -3149,7 +3155,7 @@ def build_plan_row(
         item.date,
         repeat=repeats,
         mode=REPEAT_BY_COUNT,
-        count_text=item.repeat_count,
+        count=series_weeks(item.repeat_count),
         until_iso="",
         weekdays=list(item.repeat_days),
     )
@@ -3237,7 +3243,7 @@ def build_plan_row(
         outputs=[] if reschedule else list(post.outputs),
         has_outputs=post.has_outputs and not reschedule,
         repeat=repeats,
-        repeat_count=item.repeat_count,
+        repeat_count=series_weeks(item.repeat_count),
         series=series,
         event_count=max(series.count, 1) * len(accounts),
         note=chip.note if chip else post.readiness_note,

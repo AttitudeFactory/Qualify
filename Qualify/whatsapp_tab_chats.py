@@ -506,8 +506,6 @@ def _previous_orders() -> rx.Component:
                 padding_top="0.25rem",
             ),
             value="previous",
-            padding_top="0.25rem",
-            border_top=T.BORDER,
         ),
     )
 
