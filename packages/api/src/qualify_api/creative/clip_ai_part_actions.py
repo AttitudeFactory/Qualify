@@ -488,9 +488,9 @@ def with_block_added(
     block) and its entry as `ai_parts[0]`. Its texts and effects (None keeps them) are
     moved on the JOINED video, where they are stored: what starts at or after where the
     block after it started goes later by what the video grew (the new block's seconds less
-    its join), what ends after the block before it ended ends later. At a join that
-    overlaps, with `retime_on_joined`'s margin. The way back, when the part never comes, is
-    that function's (`LineBlock.added`). A brief the server derives
+    its join), what ends after the block before it ended ends later. With a transition
+    before the place, with `retime_on_joined`'s margin, at a cut too. The way back, when
+    the part never comes, is that function's (`LineBlock.added`). A brief the server derives
     (`derived_from_brief_id`, kept or set to the Clip's). Pure."""
     from qualify_creative.schemas import AI_PART_KIND, ai_part_key  # noqa: PLC0415
 
@@ -518,11 +518,10 @@ def with_block_added(
         # end to end, added as one sum: to the last bit what an exact start is compared to
         left = at = sum(lengths[:position])
     grow = float(entry.seconds) - now[position]
-    join = 0.0
     if position < len(lengths):
-        join = was[position]
-        grow -= now[position + 1] - join
-    margin = _JOIN_EDGE_S if join else 0.0
+        grow -= now[position + 1] - was[position]
+    # a transition before the place leaves decimals in `left` and `at`, a cut there too
+    margin = _JOIN_EDGE_S if any(was[: position + 1]) else 0.0
 
     def later(start: float, end: float | None) -> dict[str, float | None]:
         goes = start >= at - margin

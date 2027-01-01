@@ -156,6 +156,52 @@ def test_wherever_it_goes_the_texts_follow_their_scene_and_come_back(
         _moved_to(back, *spans)
 
 
+# -- a transition before the place and a cut at it ----------------------------------------------
+# the blocks' starts are sums with decimals: a text exactly there must not depend on the last bit
+
+
+def test_a_part_added_at_the_end_after_transitions_leaves_the_last_text() -> None:
+    segments = (_own(3.0), _faded(_own(4.6, key=OTHER)), _faded(_own(5.3)))
+    added = _added(_clip(segments, (), **_media((7.6, 11.9))), 3)
+    _moved_to(added, (7.6, 11.9))
+
+
+def test_a_part_added_at_a_cut_after_a_transition_moves_the_scene_that_starts_there() -> None:
+    fade = FADE.model_copy(update={"params": {"duration_s": 0.6}})
+    second = _own(6.7, key=OTHER).model_copy(update={"transition_in": fade})
+    brief = _clip(
+        (_own(5.0), second, _own(3.3)), (), text_layers=_media((11.1, 11.464))["text_layers"]
+    )
+    assert _texts(_added(brief, 2)) == [(16.1, 16.464)]
+
+
+def test_texts_exactly_on_the_scene_edges_stay_on_their_scene_in_random_clips() -> None:
+    # every block is longer than its transitions: `block_transition_room_problems` refuses the
+    # others at create and at add; a block that comes out shorter at assembly is not checked again
+    rng = random.Random(54616)
+    for _ in range(600):
+        count = rng.randint(2, 3)
+        faded = {i for i in range(1, count) if rng.random() < 0.4} or {1}
+        segments = tuple(
+            _faded(s) if i in faded else s
+            for i, s in enumerate(_own(rng.randint(20, 80) / 10) for _ in range(count))
+        )
+        was = _windows(segments)
+        spans = [(round(a, 3), round(b, 3)) for a, b in was]
+        # each whole scene, one at a time: two of them overlap on a transition
+        position = rng.randint(min(faded) + 1, count)
+        seconds, came_out = rng.randint(3, 10), rng.randint(20, 90) / 10
+        for i, span in enumerate(spans):
+            added = _added(_clip(segments, (), **_media(span)), position, seconds)
+            arrived = cap.resolve(added, {0: _video(came_out)}, added=True).brief
+            for brief in (added, arrived):
+                start, end = _windows(brief.media.segments)[i if i < position else i + 1]
+                ((got_start, got_end),) = _texts(brief)
+                assert got_start == pytest.approx(start, abs=1.1e-3), (segments, position, i)
+                assert got_end == pytest.approx(end, abs=1.1e-3), (segments, position, i)
+                assert _effects(brief) == _texts(brief)
+
+
 # -- «Quitar» of a part that was not added ---------------------------------------------------------
 
 
