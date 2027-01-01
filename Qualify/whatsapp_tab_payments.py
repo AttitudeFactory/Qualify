@@ -31,6 +31,7 @@ from .ui import (
     retry_callout,
     skeleton_rows,
     sort_handle,
+    switch_row,
     tone_badge,
 )
 from .ui import tokens as T
@@ -167,26 +168,18 @@ def _row(row: rx.Var[PaymentRowVM]) -> rx.Component:
                     row.currency_label != "",
                     rx.text(row.currency_label, size="2", color=T.TEXT_MUTED),
                 ),
-                rx.hstack(
-                    rx.text(row.updated_label, size="1", color=T.TEXT_MUTED),
-                    rx.spacer(),
-                    rx.el.label(
-                        rx.hstack(
-                            rx.switch(
-                                checked=row.active,
-                                on_change=lambda value: P.toggle_active(row.method_id, value),
-                                disabled=P.busy,
-                                aria_label=row.switch_label,
-                            ),
-                            rx.text(OFFERED, size="2"),
-                            spacing="2",
-                            align="center",
-                            min_height=T.TAP,
-                        ),
+                rx.text(row.updated_label, size="1", color=T.TEXT_MUTED),
+                # the switch stays by its words on a wide screen
+                rx.box(
+                    switch_row(
+                        OFFERED,
+                        checked=row.active,
+                        on_change=lambda value: P.toggle_active(row.method_id, value),
+                        disabled=P.busy,
+                        aria_label=row.switch_label,
                     ),
                     width="100%",
-                    align="center",
-                    wrap="wrap",
+                    max_width=T.SETTING_MAX,
                 ),
                 spacing="0",
                 flex="1",
