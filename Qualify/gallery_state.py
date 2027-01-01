@@ -40,6 +40,7 @@ from .creative_provider import (
     draft_detail,
     recreate_draft,
     reject_draft,
+    seconds_back_on_discard,
 )
 
 # m-24842978: the same words here and on the publication's own page after approving —
@@ -54,7 +55,7 @@ from .creative_vm import (  # noqa: F401
     previews_short_text,
     videos_short_text,
 )
-from .discard_dialog import DISCARD_CHANGED, discard_done_text
+from .discard_dialog import DISCARD_CHANGED, discard_done_text, seconds_notice
 from .discard_dialog import REVIEW_FAILED as _REVIEW_FAILED
 from .nav_url import replace_url_script, with_query
 from .pending_state import PendingState
@@ -848,6 +849,10 @@ class GalleryState(rx.State):
                         regenerate=False,
                     )
                 )
+                seconds = (
+                    await asyncio.to_thread(seconds_back_on_discard, tenant_id, UUID(post_id)),
+                    0,
+                )
         except Exception as exc:  # noqa: BLE001 — one card's failure never breaks the grid
             logger.warning("gallery quick reject failed: %s", type(exc).__name__)
             async with self:
@@ -860,6 +865,6 @@ class GalleryState(rx.State):
             return
         async with self:
             self.busy_post_id = ""
-        yield rx.toast.success(discard_done_text(*seconds))
+        yield rx.toast.success(discard_done_text(*seconds), **seconds_notice(seconds[0]))
         yield GalleryState.reload
         yield PendingState.refresh_now  # m-24842963: the menu's count drops now

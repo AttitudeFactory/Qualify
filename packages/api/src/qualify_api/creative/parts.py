@@ -1346,12 +1346,21 @@ def retire_unmade_final(session: Session, child_id: UUID, reason: str) -> tuple[
         # block says `rendering`: paid or about to be, never retired under it
         raise PartChangeRefused(PART_FINAL_IN_FLIGHT_TEXT)
     now = datetime.now(UTC)
+    from qualify_api.creative.final_retries import FINAL_WITHDRAWN  # noqa: PLC0415
+    from qualify_api.creative.queue_visibility import sent_step_sql  # noqa: PLC0415
+
+    # one the vendor was never asked for is withdrawn: it uses up no try (m-25460119)
     session.execute(
-        text("""
-        UPDATE creative_jobs SET status = 'cancelled', finished_at = :now
-        WHERE draft_id = :c AND revision = :r AND kind = 'final' AND status = 'queued'
+        text(f"""
+        UPDATE creative_jobs j SET status = 'cancelled', finished_at = :now,
+            last_error = CASE WHEN j.vendor_task_id IS NULL AND NOT EXISTS (
+                SELECT 1 FROM creative_pipeline_runs r
+                WHERE r.draft_id = j.draft_id AND r.revision = j.revision
+                  AND r.phase LIKE 'final:%' AND {sent_step_sql("r")}
+            ) THEN :why ELSE j.last_error END
+        WHERE j.draft_id = :c AND j.revision = :r AND j.kind = 'final' AND j.status = 'queued'
     """),
-        {"c": child_id, "r": revision, "now": now},
+        {"c": child_id, "r": revision, "now": now, "why": FINAL_WITHDRAWN},
     )
     session.execute(
         text("""
@@ -1535,6 +1544,139 @@ def finals_to_give_back(session: Session, draft_id: UUID) -> tuple[tuple[int, UU
     return () if taken else tuple((_paid_at(row), row.id) for row in (*queued, *owed))
 
 
+def _withdraw_unsent(
+    session: Session, draft_id: UUID, row: Any, reason: str, now: datetime
+) -> None:
+    """One final the vendor was never asked for, taken back (`withdraw_queued_finals`): its
+    job cancelled, its run fenced off, its video a draft waiting for approval again and its
+    seconds given back on the charge that paid them. `row`: `id` (the asset), `job`,
+    `revision`, `final_attempt`, `block`."""
+    from qualify_api.creative.creations import refund_final_in_session  # noqa: PLC0415
+    from qualify_api.creative.draft_mode import DRAFT_READY  # noqa: PLC0415
+    from qualify_api.creative.final_retries import FINAL_WITHDRAWN, final_phase  # noqa: PLC0415
+
+    session.execute(
+        text("""
+        UPDATE creative_jobs SET status = 'cancelled', finished_at = :now, last_error = :why
+        WHERE id = :j
+        """),
+        {"j": row.job, "now": now, "why": FINAL_WITHDRAWN},
+    )
+    session.execute(
+        text("""
+        UPDATE creative_pipeline_runs
+        SET prepared_version = dirty_version, lease_token = NULL, lease_until = NULL
+        WHERE draft_id = :d AND revision = :r AND phase = :p
+    """),
+        {"d": draft_id, "r": row.revision, "p": final_phase(row.id, row.final_attempt)},
+    )
+    session.execute(
+        text("""
+        UPDATE image_assets SET params = jsonb_set(params, '{draft}',
+            (params->'draft') || CAST(:changes AS jsonb)) WHERE id = :a
+    """),
+        {
+            "a": row.id,
+            "changes": json.dumps({"status": DRAFT_READY, "charge_revision": None}),
+        },
+    )
+    refund_final_in_session(
+        session,
+        draft_id=draft_id,
+        revision=_paid_at(row),
+        reason=reason,
+        asset_ids=(row.id,),
+        now=now,
+    )
+
+
+def withdraw_children_finals(session: Session, child_ids: Sequence[UUID], reason: str) -> int:
+    """m-25460119: `withdraw_queued_finals` for drafts of a video that will not use them
+    (a part taken out, a publication discarded), one by one after the video's own lock: its
+    final runs, its jobs, its row. One on its way, in doubt or made is left as it is. The
+    seconds of video that came back, read from the ledger."""
+    back = 0
+    for child_id in child_ids:
+        lock_finals(session, child_id)
+        session.execute(
+            text("SELECT id FROM content_drafts WHERE id = :d FOR NO KEY UPDATE"), {"d": child_id}
+        )
+        # read once it is locked: what a worker gives back meanwhile is not this notice's
+        before = _seconds_returned(session, child_id)
+        withdraw_queued_finals(session, child_id, reason, refuse_in_flight=False)
+        back += _seconds_returned(session, child_id) - before
+    return back
+
+
+def _seconds_returned(session: Session, draft_id: UUID) -> int:
+    """The seconds the charges of this draft have given back."""
+    from qualify_api.creative.creations import refunded_seconds  # noqa: PLC0415
+
+    rows = session.execute(
+        text("""
+        SELECT video_seconds, videos, cardinality(final_refunded_assets) AS back
+        FROM creation_charges WHERE draft_id = :d AND status = 'charged'
+        """),
+        {"d": draft_id},
+    ).all()
+    return sum(refunded_seconds(r.video_seconds, r.videos, r.back or 0) for r in rows)
+
+
+def withdraw_unused_final(session: Session, job_id: UUID, claim_token: int) -> bool:
+    """m-25460119: the worker's last check before asking the vendor for a child's final:
+    its publication was discarded, or its Clip (not while it is being assembled) no longer
+    plays it. Then the final is withdrawn as if never sent — nothing asked, its seconds
+    given back once, no try used — and True. In the caller's transaction: the video's row,
+    the child's final runs and jobs, its row."""
+    from qualify_api.creative.pieces import unplayed_parts_sql  # noqa: PLC0415
+
+    child = session.execute(
+        text("""
+        SELECT c.id, c.parent_draft_id AS parent FROM creative_jobs j
+        JOIN content_drafts c ON c.id = j.draft_id
+        WHERE j.id = :j AND c.parent_draft_id IS NOT NULL
+        """),
+        {"j": job_id},
+    ).first()
+    if child is None:
+        return False
+    session.execute(
+        text("SELECT id FROM content_drafts WHERE id = :p FOR NO KEY UPDATE"), {"p": child.parent}
+    )
+    unused = session.execute(
+        text(f"""
+        SELECT 1 FROM content_drafts p WHERE p.id = :p AND (p.status = '{REJECTED}'
+            OR p.status IN ('{GENERATED}', '{APPROVED}')
+               AND :c IN ({unplayed_parts_sql("uc.id = :c")}))
+        """),
+        {"p": child.parent, "c": child.id},
+    ).first()
+    if unused is None:
+        return False
+    lock_finals(session, child.id)
+    session.execute(
+        text("SELECT id FROM content_drafts WHERE id = :d FOR NO KEY UPDATE"), {"d": child.id}
+    )
+    row = session.execute(
+        text("""
+        SELECT a.id, a.params->'draft' AS block, j.id AS job, j.revision, j.final_attempt
+        FROM creative_jobs j
+        JOIN content_drafts d ON d.id = j.draft_id
+        JOIN image_assets a ON a.draft_id = j.draft_id AND a.position = j.position
+          AND a.params ? 'draft'
+          AND (a.version_id IS NULL OR a.version_id = d.active_version_id)
+        WHERE j.id = :j AND j.status = 'claimed' AND j.claim_token = :t
+          AND j.vendor_task_id IS NULL
+        FOR UPDATE OF a
+        """),
+        {"j": job_id, "t": claim_token},
+    ).first()
+    if row is None:
+        return False
+    _withdraw_unsent(session, child.id, row, "not_in_video", datetime.now(UTC))
+    return True
+
+
 def withdraw_queued_finals(
     session: Session, draft_id: UUID, reason: str, *, refuse_in_flight: bool
 ) -> tuple[UUID, ...]:
@@ -1556,10 +1698,8 @@ def withdraw_queued_finals(
     from qualify_api.creative.creations import refund_final_in_session  # noqa: PLC0415
     from qualify_api.creative.draft_mode import (  # noqa: PLC0415
         DRAFT_FAILED,
-        DRAFT_READY,
         final_failure_due,
     )
-    from qualify_api.creative.final_retries import final_phase  # noqa: PLC0415
     from qualify_api.creative.models import ContentDraft  # noqa: PLC0415
     from qualify_api.creative.queue_visibility import is_video_piece  # noqa: PLC0415
 
@@ -1569,36 +1709,7 @@ def withdraw_queued_finals(
         raise PartChangeRefused(VIDEO_FINAL_IN_FLIGHT_TEXT if video else POST_FINAL_IN_FLIGHT_TEXT)
     now = datetime.now(UTC)
     for row in queued:
-        session.execute(
-            text("UPDATE creative_jobs SET status = 'cancelled', finished_at = :now WHERE id = :j"),
-            {"j": row.job, "now": now},
-        )
-        session.execute(
-            text("""
-            UPDATE creative_pipeline_runs
-            SET prepared_version = dirty_version, lease_token = NULL, lease_until = NULL
-            WHERE draft_id = :d AND revision = :r AND phase = :p
-        """),
-            {"d": draft_id, "r": row.revision, "p": final_phase(row.id, row.final_attempt)},
-        )
-        session.execute(
-            text("""
-            UPDATE image_assets SET params = jsonb_set(params, '{draft}',
-                (params->'draft') || CAST(:changes AS jsonb)) WHERE id = :a
-        """),
-            {
-                "a": row.id,
-                "changes": json.dumps({"status": DRAFT_READY, "charge_revision": None}),
-            },
-        )
-        refund_final_in_session(
-            session,
-            draft_id=draft_id,
-            revision=_paid_at(row),
-            reason=reason,
-            asset_ids=(row.id,),
-            now=now,
-        )
+        _withdraw_unsent(session, draft_id, row, reason, now)
     for row in owed if refuse_in_flight else ():
         failed = {"status": DRAFT_FAILED, "error": final_failure_due(row.block).get("error")}
         session.execute(

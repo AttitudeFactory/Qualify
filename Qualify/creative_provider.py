@@ -2720,6 +2720,18 @@ def reject_draft(
     return _detail_to_vm(tenant_id, detail)
 
 
+def seconds_back_on_discard(tenant_id: UUID, draft_id: UUID) -> int:
+    """The seconds of video discarding this piece gave back (m-25460119), for the notice;
+    0 when none or unreadable: the discard is done either way."""
+    from qualify_api.creative.failed_final_discard import discarded_seconds  # noqa: PLC0415
+
+    try:
+        return discarded_seconds(tenant_id=tenant_id, draft_id=draft_id).now
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("discarded seconds not read (%s)", type(exc).__name__)
+        return 0
+
+
 # ---------------------------------------------------------------------------
 # The avatar kinds' video engine (/create, § request 2026-10-07; ByteDance 2026-10-16)
 

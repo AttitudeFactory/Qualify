@@ -42,6 +42,7 @@ from .campaign_provider import (
 )
 from .creative_provider import acting_user_id
 from .creative_state import _show_action_error
+from .discard_dialog import rejected_text, seconds_notice
 from .gallery_state import GalleryState
 from .nav_url import (
     back_url_script,
@@ -1509,7 +1510,7 @@ class PlannerState(rx.State):
                 self.review_busy = False
             return
         try:
-            await asyncio.to_thread(reject_post, tenant_id, event_id)
+            seconds = await asyncio.to_thread(reject_post, tenant_id, event_id)
         except Exception as exc:
             if not isinstance(exc, (PlannerError, CreativeInvalidTransition)):
                 logger.error("planner reject_post failed: %s", type(exc).__name__)
@@ -1519,7 +1520,7 @@ class PlannerState(rx.State):
             return
         async with self:
             self.review_busy = False
-        yield rx.toast.success("Publicación rechazada: no saldrá.")
+        yield rx.toast.success(rejected_text(seconds), **seconds_notice(seconds))
         yield PlannerState.load
         yield PlannerState.open_detail(event_id)
 

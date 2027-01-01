@@ -983,3 +983,125 @@ def test_a_video_that_could_not_be_made_leaves_the_one_before(
     expect(page.locator("[data-sonner-toast]").first).to_be_visible(timeout=20_000)
     screen.look("19-no-se-pudo-armar")
     screen.clean()
+
+
+def _waiting_clip_with_a_queued_final(
+    business: _Business, files: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[uuid.UUID, Any]:
+    """A Clip of the owner's stretch and two parts with AI, approved and back at «Por
+    aprobar» after its text changed, the parts' 1080p still in line. Made with the backend's
+    own services for the business signed up; no vendor is asked."""
+    from qualify_api.creative import clip_ai_parts as cap
+    from qualify_creative.schemas import CopyPayload, SourceSegment, VideoPartPlan
+    from qualify_shared.db.session import tenant_session
+    from sqlalchemy import text
+
+    from packages.api.tests import test_clip_ai_parts_db as parts_db
+    from packages.api.tests import test_clip_mixed_db as mixed
+
+    seeded = (business.tenant, business.brand, business.user)
+    monkeypatch.setattr(parts_db.base, "seed_db_tenant", lambda: seeded)
+    world = parts_db._world(monkeypatch)
+    base = parts_db._clip(business.brand, business.tenant)
+    own = business.key("a.mp4")
+    media = base.media.model_copy(
+        update={
+            "segments": (
+                SourceSegment(key=own, start_s=0, end_s=4, speed=1),
+                SourceSegment(kind="ai_part", key="ai_part:0", start_s=0, end_s=5),
+                SourceSegment(kind="ai_part", key="ai_part:1", start_s=0, end_s=5),
+            ),
+            "ai_parts": (
+                VideoPartPlan(mode="reference", seconds=5, description="La arepa servida"),
+                VideoPartPlan(mode="reference", seconds=5, description="La arepa con queso"),
+            ),
+        }
+    )
+    made = world["service"].create_clip_with_ai_parts(
+        tenant_id=business.tenant,
+        brand_id=business.brand,
+        user_id=business.user,
+        brief=base.model_copy(update={"media": media, "source_media_key": own}),
+    )
+    assert isinstance(made, cap.ClipWithAiParts)
+    content = world["service"]._content  # noqa: SLF001
+    world = {**world, "content": content, "repo": content.repository, "made": made}
+    _video(files / "long.mp4", (40, 90, 160), seconds=6)
+    for part in made.part_ids:
+        business.put(mixed._key(business.tenant, part), files / "long.mp4")
+        mixed._part_made(world, part)
+    clip = made.clip_id
+    record = content.repository.get_draft(tenant_id=business.tenant, draft_id=clip)
+    asked = content.repository.get_brief(tenant_id=business.tenant, brief_id=record.brief_id)
+    fresh, _ = content._clip_children_ready(business.tenant, record, asked)  # noqa: SLF001
+    key = f"t/{business.tenant}/generated/{clip}/r1/local.mp4"
+    business.put(key, files / "long.mp4")
+    mixed._finish(world, fresh.id, mixed._video(key, "qualify", {"local": {}}))
+    (variant,) = content.repository.variants_for(tenant_id=business.tenant, draft_id=clip)
+    content.approve(
+        tenant_id=business.tenant, draft_id=clip, variant_id=variant.id, user_id=business.user
+    )
+    assert not content.edit_variant(
+        tenant_id=business.tenant,
+        variant_id=variant.id,
+        copy=CopyPayload.model_validate({**variant.copy, "caption": "Otro texto"}),
+        user_id=business.user,
+    )
+    # A text change alone leaves the approval's mark on the video, and the editor closed.
+    # What a version assembled again shows (as after «Rehacer esta parte») has none.
+    with tenant_session(business.tenant) as session:
+        session.execute(
+            text(
+                "UPDATE image_assets SET params = params - 'draft' "
+                "WHERE draft_id = :d AND media_type = 'video'"
+            ),
+            {"d": clip},
+        )
+    return clip, content.creations
+
+
+#: The notice whole on the screen: inside it, its words uncut, nothing over them.
+_NOTICE_WHOLE = """el => {
+  const r = el.getBoundingClientRect();
+  if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) return 'outside';
+  for (const part of [el, ...el.querySelectorAll('*')])
+    if (part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).overflow === 'hidden')
+      return 'cut';
+  const words = el.querySelector('[data-title]') || el;
+  const w = words.getBoundingClientRect();
+  for (const x of [w.left + 2, w.left + w.width / 2, w.right - 2])
+    for (const y of [w.top + 2, w.bottom - 2])
+      if (!el.contains(document.elementFromPoint(x, y))) return 'covered';
+  return '';
+}"""
+
+
+@pytest.mark.skipif(
+    os.environ.get("QUALIFY_CLIP_AI_PARTS") != "on", reason="the app needs QUALIFY_CLIP_AI_PARTS=on"
+)
+def test_taking_a_part_out_says_the_seconds_that_came_back(
+    signed_up_page: Any,
+    app_server: str,
+    business: _Business,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25460119, at a phone's width."""
+    screen = _Screen(signed_up_page, app_server, 375)
+    business.voice()
+    clip, ledger = _waiting_clip_with_a_queued_final(business, tmp_path, monkeypatch)
+    before = ledger.balance(tenant_id=business.tenant, brand_id=business.brand).videos_left
+    screen.opened(clip)
+    screen.take_out("block-3", 2)
+    screen.save.click()
+    notice = screen.page.locator("[data-sonner-toast]").filter(has_text="Te devolvimos")
+    expect(notice).to_be_visible(timeout=30_000)
+    screen.page.wait_for_timeout(600)  # it slides in
+    after = ledger.balance(tenant_id=business.tenant, brand_id=business.brand).videos_left
+    assert after - before == 5
+    expect(notice).to_contain_text(f"Te devolvimos {after - before} segundos de lo que quitaste.")
+    shots = os.environ.get("QUALIFY_E2E_SHOTS", "")
+    if shots:
+        Path(shots).mkdir(parents=True, exist_ok=True)
+        screen.page.screenshot(path=str(Path(shots) / "375-aviso-segundos.png"))
+    assert notice.evaluate(_NOTICE_WHOLE) == ""

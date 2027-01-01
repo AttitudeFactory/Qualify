@@ -188,6 +188,19 @@ def _on_its_way(world: dict[str, Any], part: UUID) -> None:
     )
 
 
+def _discard_with_finals_sent(world: dict[str, Any]) -> None:
+    """Discarded once every 1080p was asked for: a queued one would be withdrawn and its
+    seconds given back (m-25460119), and these cases are about the ones that were sent."""
+    for part in world["made"].part_ids:
+        _on_its_way(world, part)
+    world["content"].reject(
+        tenant_id=world["tenant"],
+        draft_id=world["made"].clip_id,
+        reason="otra",
+        user_id=world["user"],
+    )
+
+
 def _auto_retry(world: dict[str, Any], part: UUID) -> str:
     return retry_final_asset(
         tenant_id=world["tenant"],
@@ -243,12 +256,12 @@ def test_a_clip_with_nothing_taken_out_charges_as_before(monkeypatch: pytest.Mon
 
 def test_a_part_whose_kept_1080p_sounds_stays_charged_once(monkeypatch: pytest.MonkeyPatch) -> None:
     world = _made_three(monkeypatch)
-    tenant, made, content = world["tenant"], world["made"], world["content"]
+    tenant, made = world["tenant"], world["made"]
     third = made.part_ids[2]
     final = _key(tenant, third) + ".1080"
     # approved before: charged once, then its 1080p came out
     _approve(world)
-    content.reject(tenant_id=tenant, draft_id=made.clip_id, reason="otra", user_id=world["user"])
+    _discard_with_finals_sent(world)
     children = (*made.part_ids, *made.block_ids)
     rows = {d: _rows_of(tenant, d) for d in children}
     jobs = _final_jobs(tenant, made)
@@ -314,10 +327,10 @@ def test_a_part_approved_before_and_taken_out_is_not_charged_nor_asked_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = _made_three(monkeypatch)
-    tenant, made, content = world["tenant"], world["made"], world["content"]
+    tenant, made = world["tenant"], world["made"]
     first, second, third = made.part_ids
     _approve(world)
-    content.reject(tenant_id=tenant, draft_id=made.clip_id, reason="otra", user_id=world["user"])
+    _discard_with_finals_sent(world)
     children = (*made.part_ids, *made.block_ids)
     rows = {d: _rows_of(tenant, d) for d in children}
     jobs = _final_jobs(tenant, made)
@@ -558,7 +571,7 @@ def test_a_failed_final_of_a_part_taken_out_goes_back_once_and_holds_nothing_up(
     tenant, made, content = world["tenant"], world["made"], world["content"]
     first, _second, third = made.part_ids
     _approve(world)
-    content.reject(tenant_id=tenant, draft_id=made.clip_id, reason="otra", user_id=world["user"])
+    _discard_with_finals_sent(world)
     _without(world, third)
     _approve(world)
     jobs = _final_jobs(tenant, made)
@@ -609,13 +622,19 @@ def test_an_expired_preview_of_a_part_taken_out_goes_back_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = _made_three(monkeypatch)
-    tenant, made, content = world["tenant"], world["made"], world["content"]
+    tenant, made = world["tenant"], world["made"]
     third = made.part_ids[2]
     _approve(world)
-    content.reject(tenant_id=tenant, draft_id=made.clip_id, reason="otra", user_id=world["user"])
+    _discard_with_finals_sent(world)
     _without(world, third)
     _approve(world)
     jobs = _final_jobs(tenant, made)
+    # its asked-for 1080p is over: an expired preview gives nothing back while one is live
+    _sql(
+        tenant,
+        "UPDATE creative_jobs SET status = 'failed' WHERE draft_id = :d AND kind = 'final'",
+        d=third,
+    )
     _sql(
         tenant,
         "UPDATE image_assets SET params = jsonb_set(jsonb_set(params, '{draft,created_at}', "
@@ -701,13 +720,11 @@ def test_discarding_waits_only_for_a_final_still_on_its_way(
     monkeypatch: pytest.MonkeyPatch, third_final: str, discardable: bool
 ) -> None:
     world = _made_three(monkeypatch)
-    tenant, made, content = world["tenant"], world["made"], world["content"]
+    tenant, made = world["tenant"], world["made"]
     first, second, third = made.part_ids
     if third_final != "none":
         _approve(world)
-        content.reject(
-            tenant_id=tenant, draft_id=made.clip_id, reason="otra", user_id=world["user"]
-        )
+        _discard_with_finals_sent(world)
     _without(world, third)
     _approve(world)
     _fail_final(world, first)

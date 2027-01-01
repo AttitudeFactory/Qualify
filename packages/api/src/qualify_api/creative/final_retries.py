@@ -32,6 +32,8 @@ from qualify_api.creative.pieces import unplayed_parts_sql
 from qualify_api.creative.versions import visible_version
 
 MAX_FINAL_ATTEMPTS = 3
+#: `creative_jobs.last_error` of a final withdrawn before it was sent (`parts._withdraw_unsent`).
+FINAL_WITHDRAWN = "withdrawn_unsent"
 
 #: What a tap on «Intentar de nuevo» did, or why it did nothing (m-25419928):
 #: `created` a new order; `resumed` the same paid task, only its file; `initial` a final never
@@ -244,8 +246,8 @@ def _decide(
     if automatic and not block.get("final_transient_failure"):
         return _Retry("blocked")
     attempt = int(previous["final_attempt"]) + 1
-    # m-25434896: one cancelled unsent because the video was closed used up no try
-    if attempt - _cancelled_unsent(session, previous) >= MAX_FINAL_ATTEMPTS:
+    # one cancelled unsent used up no try (`cancelled_unsent`)
+    if attempt - cancelled_unsent(session, previous) >= MAX_FINAL_ATTEMPTS:
         return _Retry("exhausted")
     when = moment + (timedelta(seconds=30 * attempt) if automatic else timedelta(0))
     if isinstance(deadline_raw, str) and when >= datetime.fromisoformat(deadline_raw):
@@ -253,20 +255,30 @@ def _decide(
     return _Retry("new", previous, when=when)
 
 
-def _cancelled_unsent(session: Session, job: Mapping[str, Any]) -> int:
-    """This video's attempts cancelled before being sent (`parts.cancel_unsent_finals`)."""
+def cancelled_unsent(session: Session, job: Mapping[str, Any]) -> int:
+    """This video's attempts cancelled before being sent, which used up no try: of this
+    revision, those cancelled because the video was closed (`parts.cancel_unsent_finals`,
+    m-25434896); of any, those withdrawn because nothing was going to use them
+    (`FINAL_WITHDRAWN`, m-25460119) with a number below `job`'s that no other final used."""
     return int(
         session.scalar(
             text("""
-            SELECT count(*) FROM creative_jobs WHERE draft_id = :d AND revision = :r
-              AND kind = 'final' AND position = :p AND status = 'cancelled'
-              AND last_error = :why
+            SELECT count(DISTINCT c.final_attempt) FROM creative_jobs c WHERE c.draft_id = :d
+              AND c.kind = 'final' AND c.position = :p AND c.status = 'cancelled'
+              AND (c.revision = :r AND c.last_error = :why
+                OR c.last_error = :withdrawn AND c.final_attempt < :n AND NOT EXISTS (
+                  SELECT 1 FROM creative_jobs o WHERE o.draft_id = c.draft_id
+                    AND o.kind = 'final' AND o.position = c.position
+                    AND o.final_attempt = c.final_attempt
+                    AND o.last_error IS DISTINCT FROM :withdrawn))
             """),
             {
                 "d": job["draft_id"],
                 "r": job["revision"],
                 "p": job["position"],
+                "n": job["final_attempt"],
                 "why": VIDEO_INCOMPLETE,
+                "withdrawn": FINAL_WITHDRAWN,
             },
         )
     )
@@ -293,7 +305,9 @@ def retry_outlook(
         gone = (not approving and _clip_gone(session, draft)) or (
             order is None and _never_charged(session, draft)
         )
-        if order is None and status in (None, DRAFT_READY):
+        # m-25460119: one withdrawn unsent is waiting for approval again, as never asked
+        unasked = order is None or order.job["status"] == "cancelled"
+        if unasked and status in (None, DRAFT_READY):
             return "closed" if gone else "works"  # never asked: a tap orders it
         live = order is not None and (
             order.pending or order.job["status"] in ("queued", "claimed", "submitted")

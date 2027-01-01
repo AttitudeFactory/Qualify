@@ -29,6 +29,7 @@ from qualify_api.creative.draft_mode import FINAL_LOST
 from qualify_api.creative.final_deadline import (
     FINAL_EXPIRED_TEXT,
     FinalDeadlineExpired,
+    FinalNotUsed,
     final_deadline_passed,
 )
 from qualify_api.creative.final_orders import order_stands
@@ -36,6 +37,7 @@ from qualify_api.creative.heavy_video import LocalVideoWait, held, hold, joining
 from qualify_api.creative.image_pipeline.compose_run import RenderWait
 from qualify_api.creative.part_final import JOIN_FINAL_PHASE, run_join_final
 from qualify_api.creative.part_join import JOIN_PHASE, run_join
+from qualify_api.creative.parts import withdraw_unused_final
 from qualify_api.creative.pipeline import (
     PipelineStore,
     decode_result,
@@ -184,6 +186,11 @@ class PipelineExecutor:
         )
         if budget is not None and estimate > budget.remaining_usd:
             raise ValueError("generation budget no longer covers this task")
+        if job.kind == q.KIND_FINAL:
+            with tenant_session(job.tenant_id) as session:
+                unused = withdraw_unused_final(session, job.job_id, job.claim_token)
+            if unused:  # committed: raised outside the transaction
+                raise FinalNotUsed(job.job_id)
         self._validate_reservation(job)
         self._stamp_started(job)
         # Credentials/budget checks can take time: recheck at the paid boundary too.

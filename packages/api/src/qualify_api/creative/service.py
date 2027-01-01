@@ -1285,6 +1285,12 @@ class _VideoRow:
         return owed_again(self.status, self.videos, len(self.given_back), self.reason)
 
 
+def _withdrawn(assets: Iterable[ImageRecord]) -> bool:
+    """m-25460119: an approved part whose unsent final was taken back waits as before its
+    approval: it is ordered again as the first time, with the next attempt."""
+    return all((draft_state(a.params) or {}).get("status") == DRAFT_READY for a in assets)
+
+
 def _refuse_unsendable(assets: Iterable[ImageRecord]) -> None:
     """As «Reintentar» (`retry_final`): a final cancelled, or whose submission nobody knows
     the end of, is never sent again."""
@@ -6433,6 +6439,15 @@ class ContentService:
                         self._order_finals(
                             tenant_id, child.id, waiting, manual=False, schedule_for=parent_id
                         )
+                    elif _withdrawn(waiting):
+                        self._order_finals(
+                            tenant_id,
+                            child.id,
+                            waiting,
+                            manual=False,
+                            schedule_for=parent_id,
+                            again=True,
+                        )
                     elif child.id in again:
                         try:
                             self._order_again(tenant_id, child.id, waiting, schedule_for=parent_id)
@@ -6654,8 +6669,9 @@ class ContentService:
         for anything else, without a quota, or when already paid. A final whose seconds
         were given back is not paid: approving orders it again, so it is charged again, that
         video's share only (m-25406928). On a piece still APPROVED (a part whose siblings
-        changed) it is ordered again as «Reintentar» does: free (D9) — unless it was given
-        back because the video could not be completed (`_owed_again`, m-25434896)."""
+        changed) a FAILED one is ordered again as «Reintentar» does: free (D9) — unless it was
+        given back because the video could not be completed (`_owed_again`, m-25434896). One
+        withdrawn before it was sent waits as any other and is charged again (m-25460119)."""
         if self._creations is None:
             return 0, 0
         if (again := self._owed_again(tenant_id, record)) is not None:
@@ -6676,7 +6692,7 @@ class ContentService:
                 marked = block.get("charge_revision")
                 by = (marked,) if isinstance(marked, int) else (generation, record.revision)
                 paid = [rows[r] for r in by if r in rows and rows[r].videos > 0]
-                if record.status == APPROVED:
+                if record.status == APPROVED and block.get("status") == DRAFT_FAILED:
                     owed += not paid
                 else:
                     owed += not any(row.pays(asset.id) for row in paid)
@@ -7096,6 +7112,15 @@ class ContentService:
                             assets,
                             manual=False,
                             schedule_for=clip_id,
+                        )
+                    elif _withdrawn(assets):
+                        self._order_finals(
+                            tenant_id,
+                            child.id,
+                            assets,
+                            manual=False,
+                            schedule_for=clip_id,
+                            again=True,
                         )
                     elif child.id in again:
                         self._order_again(tenant_id, child.id, assets, schedule_for=clip_id)
@@ -8651,6 +8676,34 @@ class ContentService:
         with tenant_session(tenant_id) as session:
             withdraw_queued_finals(session, record.id, reason, refuse_in_flight=refuse_in_flight)
 
+    def _withdraw_discarded_children(self, tenant_id: UUID, record: DraftRecord) -> None:
+        """m-25460119: the queued finals of the parts, scenes and avatars of a video thrown
+        out, and what came back kept on its videos for its screens to say
+        (`failed_final_discard.discarded_seconds`). In the discard's transaction, the
+        video locked."""
+        if record.parent_draft_id is not None:
+            return
+        if not isinstance(self._repo, PostgresContentRepository):
+            return
+        from qualify_api.creative.parts import withdraw_children_finals
+
+        with tenant_session(tenant_id) as session:
+            children = session.scalars(
+                text("SELECT id FROM content_drafts WHERE parent_draft_id = :d ORDER BY id"),
+                {"d": record.id},
+            ).all()
+            seconds = withdraw_children_finals(session, children, "discarded")
+            if seconds:
+                session.execute(
+                    text("""
+                    UPDATE image_assets SET params = jsonb_set(
+                        coalesce(params, '{}'::jsonb), '{discarded_seconds}',
+                        jsonb_build_array(CAST(:r AS int), CAST(:s AS int), 0))
+                    WHERE draft_id = :d
+                    """),
+                    {"r": record.revision, "s": seconds, "d": record.id},
+                )
+
     @fenced_regeneration
     @transactional_dispatch
     def reject(
@@ -8716,6 +8769,7 @@ class ContentService:
         elif has_queue(self):
             # m-25418467: one the vendor was already asked for is paid; the discard goes on
             self._withdraw_queued_finals(tenant_id, record, "discarded", refuse_in_flight=False)
+            self._withdraw_discarded_children(tenant_id, record)
         version = getattr(self._media, "new_generation_pipeline_version", PIPELINE_VERSION)
         stamped_revision = bool(regenerate and version == BRAND_APPLIED_PIPELINE_VERSION)
         if stamped_revision:
