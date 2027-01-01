@@ -267,7 +267,7 @@
 .q-gstate--needs_action { color: var(--amber-9); }
 .q-gstate--used { color: var(--blue-9); }
 .q-gstate--discarded { color: var(--tomato-9); }
-.q-gstate--failed { color: var(--tomato-9); }
+.q-gstate--failed svg { color: var(--tomato-9); }
 .q-gcard .q-kind-chip--glass {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
