@@ -184,6 +184,10 @@ RecipeProblem = Literal[
     # ED-13 round 4 (m-25029108): appended, never reordered
     "unknown_text_size",
     "text_too_long_for_large",
+    # m-25454614: the Clip's logo (`qualify_creative.schemas.RECIPE_REFUSALS`), appended
+    "logo_without_file",
+    "logo_not_of_brand",
+    "logo_unreadable",
 ]
 
 
@@ -1151,11 +1155,11 @@ def _layer_of(raw: object) -> VideoTextLayer:
         text_color=str(raw["text_color"]) if raw.get("text_color") is not None else None,
         # ED-13 round 4: a text stored before the size was chosen is «Mediana»
         text_size=str(raw.get("text_size") or VIDEO_TEXT_SIZE_DEFAULT),
-        position=_position_of(raw.get("position")),
+        position=position_of(raw.get("position")),
     )
 
 
-def _position_of(raw: object) -> tuple[float, float] | None:
+def position_of(raw: object) -> tuple[float, float] | None:
     """`{"x", "y"}` back, rounded as the server does; None for nothing or a shape or value
     that is not a position."""
     if not isinstance(raw, Mapping):

@@ -50,6 +50,7 @@ from typing import Any
 
 import reflex as rx
 
+from .. import clip_logo_vm as logo_vm
 from .. import clip_texts_vm as vm
 from . import tokens as T
 from .primitives import asset_script, callout, choice_card, choice_card_check, slider
@@ -531,7 +532,7 @@ def _placement_warning(row: rx.Var, on_use_placement: Callable[[Any], Any]) -> r
     )
 
 
-def _place_section(row: rx.Var, on_place: Callable[[Any, Any], Any]) -> rx.Component:
+def _place_section(row: rx.Var, on_place: Callable[[Any, Any], Any], tip: str) -> rx.Component:
     """«Dónde va el texto» · «Abajo»: «Arriba · En el medio · Abajo», and under it — when
     they apply — that the text is under the subtitles and why «Abajo» is off."""
     return _section(
@@ -549,6 +550,19 @@ def _place_section(row: rx.Var, on_place: Callable[[Any, Any], Any]) -> rx.Compo
                 "aria-labelledby": PLACE_TITLE_ID,
                 "aria-describedby": _place_described(row),
             },
+        ),
+        # a text moved by hand sits at none of the three (`place` ""): choosing one puts
+        # it back
+        *(
+            [
+                rx.text(
+                    rx.cond(row["place"] == "", logo_vm.MOVED_TIP, tip),
+                    size="1",
+                    color=T.TEXT_MUTED,
+                )
+            ]
+            if tip
+            else []
         ),
         # a text left «Abajo» when the subtitles were turned on: it is under them
         rx.text(
@@ -589,6 +603,7 @@ def text_panel(
     on_size: Callable[[Any, str], Any] | None = None,
     on_use_placement: Callable[[Any], Any] | None = None,
     under_field: rx.Component | None = None,
+    place_tip: str = "",
 ) -> rx.Component:
     """The chosen text's panel. ``row`` is `clip_texts_vm.text_panel_row` (as a Var);
     ``on_text(value)`` while typing, ``on_text_commit(value)`` when the field is left,
@@ -603,10 +618,11 @@ def text_panel(
     ``on_size(uid, size)`` shows «Tamaño de las letras» (round 4);
     ``on_use_placement(uid)`` shows, when the row has one, the warning that the place may
     cover the product and its button (EF-20 phase 2).
+    ``place_tip``: a line under «Dónde va el texto» (that it can be dragged too).
     ``under_field`` sits right under the text's field (the «Mejorar con IA» card).
     Escape inside lets the text go, as the timeline panel (`data-tl-panel`)."""
     sections: list[rx.Component] = [
-        _place_section(row, on_place),
+        _place_section(row, on_place, place_tip),
         *([_size_section(row, on_size)] if on_size is not None else []),
         _layout_section(row, on_layout, colors, on_color, on_text_color),
         _motion_section(

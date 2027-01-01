@@ -113,6 +113,16 @@ def test_the_other_logos_are_named_when_their_names_are_known() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("missing", "said"), [(True, "Falta elegir tu logo"), (False, "Tu logo: solo el dibujo")]
+)
+def test_a_logo_no_longer_in_the_brand_is_asked_for(missing: bool, said: str) -> None:
+    assert (
+        brand_resources_text(logo_label="Isotipo", other_logos=0, elements=1, logo_missing=missing)
+        == f"{said} · 1 imagen de tu marca"
+    )
+
+
 def test_a_clip_without_a_logo_says_nothing_about_its_place() -> None:
     state = CreativeState()
     state.choose_category("clip")

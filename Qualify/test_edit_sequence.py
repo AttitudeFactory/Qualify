@@ -258,3 +258,18 @@ def test_the_card_name_sits_below_the_play_button_and_the_dot_waits_for_a_time()
     card = _CSS[_CSS.index(".q-edit-seq__card {") :].split("}", 1)[0]
     assert "align-items: flex-end;" in card
     assert ".q-edit-seq .q-edit-preview__time:empty + .q-edit-seq__dot { display: none; }" in _CSS
+
+
+def test_a_texts_position_reaches_the_sequence() -> None:
+    """m-25454613: from the recipe and from the timeline's blocks."""
+    recipe = c.PartRecipe(text_layers=(c.VideoTextLayer(text="Hola", position=(0.2, 0.7)),))
+    assert seq.from_recipe(recipe, {}).texts[0].position == (0.2, 0.7)
+    block = {
+        "id": "texto-t1",
+        "kind": "text",
+        "label": "Hola",
+        "start": 0.0,
+        "end": 2.0,
+        "position": {"x": 0.2, "y": 0.7},
+    }
+    assert seq.from_timeline([], [block], {}).texts[0].position == (0.2, 0.7)

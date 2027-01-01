@@ -520,13 +520,16 @@ def test_ed13_constants_are_the_contracts() -> None:
     assert c.VIDEO_TEXT_TYPEWRITER_S_PER_CHAR == 0.06
     assert c.VIDEO_TEXT_MOTION_MAX_SHARE == 1 / 3
     # the new refusals, appended at the end (never reordered)
-    assert get_args(c.RecipeProblem)[-6:] == (
+    assert get_args(c.RecipeProblem)[-9:] == (
         "unknown_text_motion",
         "typewriter_text_too_long",
         "bad_text_box_color",
         "bad_text_color",  # round 3
         "unknown_text_size",  # round 4
         "text_too_long_for_large",
+        "logo_without_file",  # m-25454614
+        "logo_not_of_brand",
+        "logo_unreadable",
     )
     assert c.VIDEO_TEXT_SIZES == ("small", "medium", "large")
     assert c.VIDEO_TEXT_SIZE_SCALE == {"small": 0.75, "medium": 1.0, "large": 1.25}

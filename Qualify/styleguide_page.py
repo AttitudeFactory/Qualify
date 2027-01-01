@@ -14,7 +14,7 @@ from typing import Any
 import reflex as rx
 from qualify_api.creative.part_progress import PartState
 
-from . import edit_sequence
+from . import clip_logo_vm, clip_texts_vm, edit_sequence
 from . import part_progress_vm as pp_vm
 from . import reel_parts_vm as rp_vm
 from .ask_more_vm import ASK_MORE_BUTTON
@@ -113,6 +113,7 @@ from .ui.layout import (
     bottom_bar_more,
     nav_entry_sample,
 )
+from .ui.logo_panel import COVER_WORDS, preview_move
 from .ui.primitives import body_class
 from .ui.state import NavState
 from .ui.steps import REASON_ID_PAGE
@@ -357,6 +358,25 @@ class TimelineDemoState(rx.State):
     #: ED-01b: what the screen last heard of the preview's clock (only on a pause or a
     #: seek — never per frame), to show the channel works.
     heard: str = ""
+    #: m-25454614: the sample's logo, moved like the texts.
+    logo: dict[str, Any] = clip_logo_vm.put({}, "logo")
+
+    @rx.var
+    def logo_row(self) -> dict[str, str]:
+        return clip_logo_vm.preview_row(self.logo, "/qualify-icon-email.png")
+
+    @rx.event
+    def move(self, block: str, action: str, x: float, y: float) -> None:
+        """m-25454613: what the preview sends when something on it is chosen or moved."""
+        self.selected = "" if action == "release" else block
+        if action != "move":
+            return
+        if block == clip_logo_vm.BLOCK:
+            self.logo = clip_logo_vm.moved(self.logo, x, y)
+            return
+        self.overlays = [
+            {**o, "position": {"x": x, "y": y}} if o["id"] == block else o for o in self.overlays
+        ]
 
     @rx.var
     def total(self) -> str:
@@ -374,7 +394,15 @@ class TimelineDemoState(rx.State):
     @rx.var
     def sequence_texts(self) -> list[dict[str, str]]:
         return [
-            {"text": o.text, "place": o.place, "index": str(i)}
+            clip_texts_vm.preview_text_row(
+                i,
+                text=o.text,
+                place=o.place,
+                layout=o.layout,
+                palette=(),
+                position=None if o.position is None else {"x": o.position[0], "y": o.position[1]},
+                block=o.id,
+            )
             for i, o in enumerate(self._sequence().texts)
         ]
 
@@ -2870,7 +2898,9 @@ def _timeline_section() -> rx.Component:
                 "y vuelve a empezar, mover el cabezal busca, y los textos y el efecto salen "
                 "en su hora. El repositorio no tiene videos de ejemplo: cada video es una "
                 "tarjeta con su nombre (con su tiempo y su velocidad) y la foto es el "
-                "isotipo.",
+                "isotipo. Los textos y el logo se mueven sobre la vista previa: con el "
+                "ratón, con el dedo (después de tocarlos) y con las flechas del teclado. "
+                "Debajo se avisa qué tapa a qué.",
                 size="2",
                 color=T.TEXT_MUTED,
             ),
@@ -2880,7 +2910,7 @@ def _timeline_section() -> rx.Component:
                     # ED-01b: the preview in sequence and the timeline share one clock
                     # (same `[data-edit-sync]` box): ▶ plays end to end, the playhead
                     # follows, moving the playhead seeks
-                    edit_sequence_script(),
+                    edit_sequence_script(movable=True),
                     rx.box(
                         edit_sequence_preview(
                             sequence=s.sequence_json,
@@ -2902,6 +2932,9 @@ def _timeline_section() -> rx.Component:
                             sound_label="Activar sonido",
                             mute_label="Quitar sonido",
                             region_label="Vista previa de tu video",
+                            logo=s.logo_row,
+                            covers=COVER_WORDS,
+                            move=preview_move(s.move, s.selected),
                         ),
                         rx.cond(
                             s.heard != "",

@@ -17,6 +17,7 @@ shell or built for one screen: read the docstring before reusing one elsewhere.
 | «Arma tu video» timeline and its place on screen | `timeline`, `timeline_layout`, `timeline_script` | ready |
 | Timeline actions, «Agregar», block and join panels | `timeline_actions`, `timeline_add`, `timeline_panel`, `timeline_join_panel` | ready |
 | «Texto en pantalla» panel of the editor | `text_panel` | ready |
+| «Logo» panel of the editor: version, size, take it off | `logo_panel` | ready |
 | Thumbnails in the publish gallery (they return a `Var`) | `gallery_preview_capture_anchor`, `video_frame_preview_src`, `gallery_image_preview_capture_anchor` | ready |
 | Crop notice of the publish gallery (a `Var`) | `gallery_crop_warning` | ready |
 | `<img>` with load/error events (drawn by `media_thumb`: use that) | `LoadingImg` | ready |

@@ -166,6 +166,10 @@ class PreviewOverlay:
     text_color: str = ""
     #: ED-13 round 4: the letters' size («Mediana» = what the preview always drew).
     size: str = contract.VIDEO_TEXT_SIZE_DEFAULT
+    #: Where the owner moved the text, its centre as `(x, y)` fractions (None = at `place`).
+    position: tuple[float, float] | None = None
+    #: The text's block on the timeline (what the preview chooses when it is taken).
+    id: str = ""
 
 
 @dataclass(frozen=True)
@@ -429,6 +433,7 @@ def from_recipe(
             box_color=layer.box_color or "",
             text_color=layer.text_color or "",
             size=layer.text_size,
+            position=layer.position,
         )
         for layer in recipe.text_layers
         if layer.text.strip()
@@ -551,6 +556,8 @@ def from_timeline(
                     box_color=str(item.get("box_color") or ""),
                     text_color=str(item.get("text_color") or ""),
                     size=str(item.get("size") or contract.VIDEO_TEXT_SIZE_DEFAULT),
+                    position=contract.position_of(item.get("position")),
+                    id=str(item.get("id") or ""),
                 )
             )
         else:
