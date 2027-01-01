@@ -64,10 +64,17 @@ _GESTURE = """([x, y, scales]) => {
   return [tell('gesturestart', 1), ...scales.map(s => tell('gesturechange', s)),
     tell('gestureend', scales.at(-1))];
 }"""
-#: The drawing cut by the window, above and below, in pixels.
+#: The map, with the buttons under it, cut by what scrolls or by the window: above and below, in
+#: pixels.
 _CUT = """() => {
-  const r = document.querySelector('.qm-body').getBoundingClientRect();
-  return [Math.max(0, -r.top), Math.max(0, r.bottom - innerHeight)].map(Math.round);
+  const map = document.querySelector('.qm'), r = map.getBoundingClientRect();
+  let [from, to] = [0, innerHeight];
+  for (let e = map.parentElement; e !== document.documentElement; e = e.parentElement) {
+    if (!/auto|scroll/.test(getComputedStyle(e).overflowY)) continue;
+    const box = e.getBoundingClientRect();
+    [from, to] = [Math.max(from, box.top), Math.min(to, box.bottom)];
+  }
+  return [Math.max(0, from - r.top), Math.max(0, r.bottom - to)].map(Math.round);
 }"""
 #: How many steps and ways in touch the frame.
 _SEEN = """() => {
@@ -527,16 +534,39 @@ def test_the_map_has_a_limit(chats_page: Page) -> None:
     assert outside < -20
     assert _wheel(page, -50, 0) == (0, 0)
     assert _wheel(page, 10, 0) == (-10, 0)
+
+    def pull(dx: int, *, hand: bool) -> tuple[float, float]:
+        """What the map moved on the screen, from the background."""
+        was = page.evaluate(_VIEW)
+        at = _empty(page)
+        page.mouse.move(*at)
+        if hand:
+            page.keyboard.down("Space")
+        page.mouse.down()
+        page.mouse.move(at[0] + dx, at[1], steps=5)
+        page.mouse.up()
+        if hand:
+            page.keyboard.up("Space")
+        page.wait_for_timeout(300)
+        now = page.evaluate(_VIEW)
+        return round(now[0] - was[0]), round(now[1] - was[1])
+
+    for hand in (False, True):
+        assert page.evaluate(_INSIDE)[0] < 0
+        assert pull(50, hand=hand) == (0, 0), hand
+        assert pull(-10, hand=hand) == (-10, 0), hand
     # What goes to a place goes there.
     page.get_by_role("button", name="Ver todo el menú").click()
     page.wait_for_timeout(400)
     assert min(page.evaluate(_INSIDE)) > 0
 
 
-def test_back_from_the_header_of_the_page(chats_page: Page) -> None:
-    """CA19: with the drawing cut by the window, the wheel first brings it in."""
+@pytest.mark.parametrize("height", [768, 640])
+def test_back_from_the_header_of_the_page(chats_page: Page, height: int) -> None:
+    """CA19: with the map cut, the wheel first brings it in, down to its buttons."""
     page = chats_page
-    _start(page, width=1366, height=768)
+    _start(page, width=1366, height=height)
+    y = height - 68
     page.evaluate(
         "() => { for (let e = document.querySelector('.qm'); e; e = e.parentElement)"
         " e.scrollTop = 0; }"
@@ -544,8 +574,8 @@ def test_back_from_the_header_of_the_page(chats_page: Page) -> None:
     page.wait_for_timeout(300)
     assert page.evaluate(_CUT)[1] > 50
     x = _middle(page.locator(".qm-canvas"))[0]
-    page.mouse.move(x, 700)
-    assert page.evaluate("y => !!document.elementFromPoint(...y).closest('.qm-body')", [x, 700])
+    page.mouse.move(x, y)
+    assert page.evaluate("y => !!document.elementFromPoint(...y).closest('.qm-body')", [x, y])
 
     # Sideways, and to zoom, it is the map's all the same.
     still = page.evaluate(_PAGE)
@@ -553,9 +583,9 @@ def test_back_from_the_header_of_the_page(chats_page: Page) -> None:
     assert _wheel(page, 0, 40) == (-40, 0)
     page.keyboard.up("Shift")
     assert _wheel(page, -40, 10)[0] == 40
-    _zooms_at(page, x, 700, lambda: page.evaluate(_PINCH, [x, 700, -40]))
+    _zooms_at(page, x, y, lambda: page.evaluate(_PINCH, [x, y, -40]))
     page.keyboard.down("Control")
-    _zooms_at(page, x, 700, lambda: page.mouse.wheel(0, 40))
+    _zooms_at(page, x, y, lambda: page.mouse.wheel(0, 40))
     page.keyboard.up("Control")
     assert page.evaluate(_PAGE) == still
 
@@ -571,6 +601,9 @@ def test_back_from_the_header_of_the_page(chats_page: Page) -> None:
         turns.append(turn(40))
         assert len(turns) < 20, turns
     assert turns and set(turns) == {(True, False)}
+    whole = page.get_by_role("button", name="Ver todo el menú")
+    expect(whole).to_be_in_viewport(ratio=1)
+    expect(page.locator(".qm-notes")).to_be_in_viewport(ratio=1)
     assert turn(40) == (False, True)
     assert turn(-40) == (False, True)
 
@@ -579,7 +612,7 @@ def test_back_from_the_header_of_the_page(chats_page: Page) -> None:
     page.wait_for_timeout(700)
     page.mouse.move(x, 200)
     for dy in (60, -60):
-        seen = [turn(dy) for _ in range(14)]
+        seen = [turn(dy) for _ in range(20)]
         print("short window", dy, seen)
         assert (False, False) not in seen[: seen.index((False, True)) + 1]
 
@@ -698,6 +731,25 @@ def test_the_menu_out_of_view(chats_page: Page) -> None:
             expect(notes).to_have_text(_AWAY)
         assert (page.evaluate(_SEEN) > 0) == seen
         assert page.evaluate(_VIEW) == view
+
+
+@pytest.mark.parametrize("key", ["Space", None])
+def test_how_to_move_is_told_until_it_moves(chats_page: Page, key: str | None) -> None:
+    """CA22, without the wheel: with Space or by dragging the background."""
+    page = chats_page
+    _start(page, width=1366, height=640)
+    notes = page.locator(".qm-notes")
+    expect(notes).to_have_text("Mueve el mapa con la rueda o con dos dedos.")
+    x, y = _empty(page)
+    page.mouse.move(x, y)
+    if key:
+        page.keyboard.down(key)
+    page.mouse.down()
+    page.mouse.move(x + 30, y + 20, steps=4)
+    page.mouse.up()
+    if key:
+        page.keyboard.up(key)
+    expect(notes).to_have_text(re.compile("^Toca el punto de una opción para agregar un paso ahí"))
 
 
 def test_the_way_back_and_how_to_move(chats_page: Page) -> None:
