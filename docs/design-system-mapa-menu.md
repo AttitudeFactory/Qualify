@@ -166,19 +166,33 @@ paso, con `menu_diff` (`qualify_api.whatsapp.menus.diff`).
   usa. Contraste, en claro y en oscuro: el borde, 5,05 y 4,33 sobre la tarjeta, 4,55 y 3,65 sobre el
   carril; la palabra, 5,36 y 7,36. Nunca va solo: lleva «Sin publicar» y el ojo tachado, y la palabra está en el
   nombre accesible.
-- **Las entradas** llevan la misma etiqueta: la que cambió, no todas. Si se quitó lo último de una
-  clase, la lleva su «Agregar …».
+- **Las entradas** llevan la misma etiqueta: la que cambió, no todas. Si se quitó una de varias y ninguna
+  otra de su clase lleva a ese paso, no se marca ninguna y lo dice la línea de arriba. Se marcan todas las de una
+  clase solo si cambió el orden. Si se quitó lo último de una clase, la lleva su «Agregar …».
 - **Durante la revisión de un cambio con IA**, «Nuevo» o «Cambiado» ocupan su lugar: una etiqueta por paso. El paso
   se sigue contando arriba.
 - **De lejos** la tarjeta simple conserva la etiqueta con la palabra; una entrada, solo el ícono, porque
   entre dos no hay aire. Los grupos no la llevan: lo dice la línea de arriba.
-- **La línea de arriba lo cuenta,** sin otro aviso: «3 pasos sin publicar, contando 1 que quitaste. Tus
-  clientes siguen viendo la versión 4.» Si solo se quitaron pasos: «1 paso quitado sin publicar.» Si cambiaron las entradas:
-  «Tienes cambios sin publicar al inicio del mapa.» Cualquier otra diferencia: «… otros cambios sin
-  publicar.» «Esto es lo que ven tus clientes.» sale solo cuando no hay ninguna. Lo que falta para guardar va
-  primero.
-- **Con el menú en pausa** se compara con la versión que vuelve al reanudar, y la línea dice primero
-  que está en pausa.
+- **La línea de arriba lo cuenta,** sin otro aviso. Lo que falta para guardar va primero y solo. Si no falta
+  nada, estas frases, en este orden:
+
+  | Qué pasa | Qué dice |
+  | --- | --- |
+  | Pasos nuevos o cambiados | «3 pasos sin publicar.» |
+  | Y pasos quitados | «3 pasos sin publicar: 2 en el mapa y 1 que quitaste.» (sin el dibujo, «2 en el menú») |
+  | Solo pasos quitados | «Quitaste 1 paso y falta publicar ese cambio.» o «Quitaste 2 pasos y falta publicar esos cambios.» |
+  | Además, las entradas | «También cambiaste el inicio del mapa.» |
+  | Además, cualquier otra diferencia | «También hay otros cambios.» |
+  | Solo las entradas, o solo lo demás | «Tienes cambios sin publicar al inicio del mapa.» o «Tienes cambios sin publicar.» |
+  | Qué ven hoy | «Tus clientes siguen viendo la versión 4.» |
+  | Ninguna diferencia | «Esto es lo que ven tus clientes.» |
+  | Nunca se publicó | «Tus clientes todavía no ven este menú.» |
+  | Hay algo sin guardar | Al final, siempre: «Todavía no has guardado.» Se va al guardar, al descartar o al deshacer hasta lo guardado |
+
+- **Con el menú en pausa** se compara con la versión que vuelve al reanudar. La línea dice primero que está en
+  pausa, después los cambios y «Si lo reanudas, vuelve la versión 4, sin estos cambios.»
+- **Lo que el editor no muestra** (la pregunta de «Tus productos» antes de las categorías) se conserva al
+  editar, al deshacer y al cambiar el menú con IA, y también cuenta como diferencia.
 - **Sin el dibujo**, el selector dice «Horario · Sin publicar».
 
 | N.º | Criterio | Prueba |
@@ -188,6 +202,9 @@ paso, con `menu_diff` (`qualify_api.whatsapp.menus.diff`).
 | CA26 | Lo que falta para guardar va primero en la línea; el borde cede al error y al paso elegido, y la etiqueta no | la misma |
 | CA27 | La entrada que cambió lleva la etiqueta; mover un paso no marca nada; de lejos se sigue viendo | `test_a_way_in_and_a_step_moved_by_hand` |
 | CA28 | Un menú que nunca se publicó no marca nada | `test_a_menu_never_published_marks_nothing` |
+| CA29 | «Todavía no has guardado.» sale al editar y se va al guardar | `test_a_step_says_it_is_not_published`; al deshacer y al descartar, `Qualify/test_menu_map_unpublished.py` |
+| CA30 | El puntero encima no le quita el borde a una entrada sin publicar | `test_a_way_in_and_a_step_moved_by_hand` |
+| CA31 | De varias entradas se marca solo la que cambió | `test_one_of_several_ways_in`, en `Qualify/test_menu_map_unpublished.py` |
 
 **Cómo se mueve el mapa** (m-25434833). En el computador, el dibujo se mueve libre a lo ancho y a lo alto,
 como una hoja. En el celular no cambió nada.
