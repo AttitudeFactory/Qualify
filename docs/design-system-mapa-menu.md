@@ -63,6 +63,11 @@ muestra el primero de cada lista:
   también en la tarjeta simple.
 - **Aviso de abajo:** «Revisar» y después «Falta completar».
 - **Elegido** es un anillo. El **foco del teclado** se dibuja por fuera del anillo y se suma siempre.
+- **«Sin publicar»** es un borde morado continuo y una etiqueta sobre el borde de arriba, con ícono y
+  palabra (abajo, «Lo que todavía no ven tus clientes»).
+- **Un solo borde a la vez**, el primero de esta lista: «Aquí no cabe» o «No se puede», «Moviendo» (o «Suelta aquí»),
+  error («Revisar»; «Falta completar» no lo es), «Editando ahora» o elegido, «Sin publicar», normal. La etiqueta «Sin publicar» se ve en todos, aunque su borde
+  ceda. Ni el borde ni la etiqueta cambian el tamaño de la tarjeta.
 
 **Líneas.** Continuas y de 2 px; las del paso elegido, de 3 px y con el color de acento. Mientras se
 conecta, la línea es cortada; si no se puede, roja y con el motivo escrito. Un regreso no es una
@@ -148,6 +153,41 @@ el resto.
   las tapa: «Listo, ir a publicar» lleva al paso 4, que las tiene, y lo que se dijo al guardar sale también en
   un aviso corto.
 - **Con movimiento reducido** el panel aparece de una vez.
+
+**Lo que todavía no ven tus clientes** (m-25434833; en el computador y en el celular, con
+`QUALIFY_MENU_MAP` en `view` o en `edit`). El mapa compara el borrador con la versión publicada, paso por
+paso, con `menu_diff` (`qualify_api.whatsapp.menus.diff`).
+
+- **Cuándo sale:** el paso es nuevo o dice algo distinto de lo publicado: nombre, texto, opciones o a
+  dónde llevan. Sale al escribir, sin guardar, y sigue después de guardar.
+- **Cuándo se va:** al publicar, o si el paso vuelve a quedar como estaba, a mano o con «Deshacer».
+- **No cuenta** mover un paso, ni «Ordenar automáticamente». Un menú que nunca se publicó no marca nada.
+- **Color:** `--q-map-unpublished`, `-bg` e `-ink` (morado), que ningún estado, familia o línea del mapa
+  usa. Contraste, en claro y en oscuro: el borde, 5,05 y 4,33 sobre la tarjeta, 4,55 y 3,65 sobre el
+  carril; la palabra, 5,36 y 7,36. Nunca va solo: lleva «Sin publicar» y el ojo tachado, y la palabra está en el
+  nombre accesible.
+- **Las entradas** llevan la misma etiqueta: la que cambió, no todas. Si se quitó lo último de una
+  clase, la lleva su «Agregar …».
+- **Durante la revisión de un cambio con IA**, «Nuevo» o «Cambiado» ocupan su lugar: una etiqueta por paso. El paso
+  se sigue contando arriba.
+- **De lejos** la tarjeta simple conserva la etiqueta con la palabra; una entrada, solo el ícono, porque
+  entre dos no hay aire. Los grupos no la llevan: lo dice la línea de arriba.
+- **La línea de arriba lo cuenta,** sin otro aviso: «3 pasos sin publicar, contando 1 que quitaste. Tus
+  clientes siguen viendo la versión 4.» Si solo se quitaron pasos: «1 paso quitado sin publicar.» Si cambiaron las entradas:
+  «Tienes cambios sin publicar al inicio del mapa.» Cualquier otra diferencia: «… otros cambios sin
+  publicar.» «Esto es lo que ven tus clientes.» sale solo cuando no hay ninguna. Lo que falta para guardar va
+  primero.
+- **Con el menú en pausa** se compara con la versión que vuelve al reanudar, y la línea dice primero
+  que está en pausa.
+- **Sin el dibujo**, el selector dice «Horario · Sin publicar».
+
+| N.º | Criterio | Prueba |
+| --- | --- | --- |
+| CA24 | La etiqueta y el borde salen antes de guardar, siguen después y se van al dejar el paso como estaba o al publicar, a 1366 y a 360 px | `test_a_step_says_it_is_not_published`, en `tests/e2e/test_menu_map_unpublished.py` |
+| CA25 | Un paso quitado se cuenta en la línea de arriba | la misma |
+| CA26 | Lo que falta para guardar va primero en la línea; el borde cede al error y al paso elegido, y la etiqueta no | la misma |
+| CA27 | La entrada que cambió lleva la etiqueta; mover un paso no marca nada; de lejos se sigue viendo | `test_a_way_in_and_a_step_moved_by_hand` |
+| CA28 | Un menú que nunca se publicó no marca nada | `test_a_menu_never_published_marks_nothing` |
 
 **Cómo se mueve el mapa** (m-25434833). En el computador, el dibujo se mueve libre a lo ancho y a lo alto,
 como una hoja. En el celular no cambió nada.
@@ -377,6 +417,7 @@ qué paso va la vista previa. Solo lee: no elige el paso, no envía nada y no mu
 | m-25434835 · Conectar | Punto de salida por opción, línea cortada, «Suelta aquí», motivo cuando no se puede, mensaje con «Deshacer» | Los textos finales son los del ticket. La acción es `qualify_api.whatsapp.menus.edit`: la pantalla solo la llama |
 | m-25434836 · Agregar y quitar | Paso nuevo que dice lo que le falta al dejarlo; pasos sueltos abajo; aviso antes de cortar una conexión o de quitar un paso publicado | Las acciones son `AddStep` y `RemoveStep` de `qualify_api.whatsapp.menus.edit` |
 | m-25434833 · Encender para todos | Esta guía, para revisar claro, oscuro y 360 px | Los pendientes de la sección 7 |
+| m-25463212 · Tres estados de la tarjeta | El orden de los bordes de la sección 2 | «Sin publicar» es continuo y cede a los tres; su etiqueta se queda |
 | m-25434965 · Cambios con la IA | La etiqueta «Nuevo» o «Cambiado» y la lista de la sección 2 | La etiqueta va con palabra e ícono, nunca solo con color |
 | m-25434837 · Conversación de prueba | «Conversación de prueba», en la sección 2 | «Vas por aquí» no es el anillo de elegido: son independientes |
 
