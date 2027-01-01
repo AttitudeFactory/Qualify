@@ -95,7 +95,7 @@ def test_a_changed_step_is_marked_until_it_is_as_it_was(state: WhatsAppMenuState
     assert state.map_line == [f"1 paso sin publicar. {LIVE_1} {LINE_NOT_SAVED}", "info"]
     _write(state, index, body=body)  # by hand: the draft still counts as touched
     assert state.dirty and _marked(state) == set()
-    assert state.map_line == [f"{LINE_SEEN} {LINE_NOT_SAVED}", "ok"]
+    assert state.map_line == [LINE_SEEN, "ok"]  # and the line looks at what it says
     assert state.map_picture is shape or state.map_picture == shape
 
 

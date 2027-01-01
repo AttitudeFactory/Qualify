@@ -330,7 +330,8 @@ class MenuMapView(rx.State, mixin=True):
                 live_number=live if self.menu.is_published else "",
                 diff=self._map_diff,
                 on_map=not self.map_plain,
-                dirty=self.dirty,
+                # Written back by hand, it is what is saved: undoing (`undo_change`) says so too.
+                dirty=self.dirty and self._stored != (self.editing_version_id, self._undo_last),
             )
         )
 
