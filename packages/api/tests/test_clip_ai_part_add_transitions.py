@@ -202,6 +202,115 @@ def test_texts_exactly_on_the_scene_edges_stay_on_their_scene_in_random_clips() 
                 assert _effects(brief) == _texts(brief)
 
 
+# -- cuts only: an edge is a sum with decimals, a stored text is rounded to the millisecond -------
+
+
+def test_a_part_added_at_the_end_does_not_stretch_the_text_that_ends_there() -> None:
+    segments = (_own(4.6), _own(6.8, key=OTHER))  # 11.399999999999999 s
+    added = _added(_clip(segments, (), **_media((5.5, 11.4))), 2)
+    _moved_to(added, (5.5, 11.4))
+
+
+def test_a_part_added_at_a_cut_moves_the_text_of_the_scene_that_starts_there() -> None:
+    segments = (_own(7.9), _own(3.7, key=OTHER), _own(4.0))  # 11.600000000000001 s
+    added = _added(_clip(segments, (), **_media((11.6, 15.6))), 2)
+    _moved_to(added, (16.6, 20.6))
+
+
+def _cuts(rng: random.Random, speeds: Sequence[float]) -> tuple[SourceSegment, ...]:
+    return tuple(
+        _own(rng.randint(30, 80) / 10, speed=rng.choice(speeds)) for _ in range(rng.randint(2, 3))
+    )
+
+
+def _scenes(segments: Sequence[SourceSegment]) -> list[Span]:
+    """A text from edge to edge of each scene, as it is stored."""
+    return [(round(a, 3), round(b, 3)) for a, b in _windows(segments)]
+
+
+SPEEDS = pytest.mark.parametrize("speeds", [(1.0,), (1.0, 1.3, 1.5, 3.0)])
+
+
+@SPEEDS
+def test_each_whole_scene_text_stays_or_goes_with_its_scene_at_cuts(
+    speeds: tuple[float, ...],
+) -> None:
+    rng = random.Random(3128)
+    for _ in range(200):
+        segments = _cuts(rng, speeds)
+        spans = _scenes(segments)
+        seconds = rng.randint(3, 10)
+        for position in (0, 1, len(segments)):
+            added = _added(_clip(segments, (), **_media(*spans)), position, seconds)
+            expected = [
+                (a, b) if i < position else (round(a + seconds, 3), round(b + seconds, 3))
+                for i, (a, b) in enumerate(spans)
+            ]
+            got = _texts(added)
+            assert got == [pytest.approx(s, abs=1.1e-3) for s in expected], (segments, position)
+            assert _effects(added) == got
+            # one after the other, as before: never over each other
+            assert all(one[1] <= two[0] for one, two in zip(got, got[1:])), (segments, position)
+
+
+@SPEEDS
+def test_a_text_across_the_place_still_crosses_it(speeds: tuple[float, ...]) -> None:
+    rng = random.Random(3129)
+    for _ in range(200):
+        segments = _cuts(rng, speeds)
+        position, seconds = rng.randint(1, len(segments) - 1), rng.randint(3, 10)
+        edge = _windows(segments)[position][0]
+        start, end = round(edge - 0.5, 3), round(edge + 0.5, 3)
+        added = _added(_clip(segments, (), **_media((start, end))), position, seconds)
+        _moved_to(added, (start, round(end + seconds, 3)))
+
+
+@SPEEDS
+def test_a_millisecond_or_more_from_the_edge_the_tolerance_changes_nothing(
+    speeds: tuple[float, ...],
+) -> None:
+    rng = random.Random(3130)
+    for _ in range(300):
+        segments = _cuts(rng, speeds)
+        position, seconds = rng.randint(1, len(segments)), rng.randint(3, 10)
+        edge = sum(s.output_seconds for s in segments[:position])
+        near = [round(edge + d, 3) for d in (-0.5, -0.002, -0.001, 0.001, 0.002, 0.5)]
+        far = [t for t in near if abs(t - edge) >= 0.001 - 1e-9]
+        for a, b in ((far[0], t) for t in far[1:]):
+            added = _added(_clip(segments, (), **_media((a, b))), position, seconds)
+            _moved_to(
+                added,
+                (
+                    round(a + seconds, 3) if a >= edge else a,
+                    round(b + seconds, 3) if b > edge else b,
+                ),
+            )
+        # one that starts near the edge: it goes or stays by the side it is on
+        for a in far[1:-1]:
+            b = round(a + 1.0, 3)
+            added = _added(_clip(segments, (), **_media((a, b))), position, seconds)
+            goes = seconds if a >= edge else 0
+            _moved_to(added, (round(a + goes, 3), round(b + seconds, 3)))
+
+
+@SPEEDS
+def test_whole_scene_texts_at_cuts_follow_the_part_that_arrives_and_come_back(
+    speeds: tuple[float, ...],
+) -> None:
+    rng = random.Random(3131)
+    for _ in range(200):
+        segments = _cuts(rng, speeds)
+        spans = _scenes(segments)
+        position, seconds = rng.randint(0, len(segments)), rng.randint(3, 10)
+        added = _added(_clip(segments, (), **_media(*spans)), position, seconds)
+        arrived = cap.resolve(added, {0: _video(rng.randint(20, 90) / 10)}, added=True).brief
+        windows = _windows(arrived.media.segments)
+        now = [w for i, w in enumerate(windows) if i != position]
+        assert _texts(arrived) == [pytest.approx(w, abs=1.1e-3) for w in now], (segments, position)
+        back = _texts(_gone(added))
+        assert back == [pytest.approx(s, abs=1.1e-3) for s in spans], (segments, position)
+
+
 # -- «Quitar» of a part that was not added ---------------------------------------------------------
 
 
@@ -288,8 +397,10 @@ def test_without_transitions_a_random_clip_moves_as_end_to_end() -> None:
         at = sum(s.output_seconds for s in brief.media.segments[:position])
         expected = [
             (
-                round(a + float(seconds) if a >= at else a, 3),
-                None if b is None else round(b + float(seconds) if b > at else b, 3),
+                round(a + float(seconds) if a >= at - ca._JOIN_EDGE_S else a, 3),
+                None
+                if b is None
+                else round(b + float(seconds) if b > at + ca._JOIN_EDGE_S else b, 3),
             )
             for a, b in _texts(brief)
         ]
