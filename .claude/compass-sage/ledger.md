@@ -716,3 +716,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-31 | revisor | review-agent | m-25460987 two review rounds of the check made when a part is taken out | success | model=opus; design=none; escalated=no; first round asked for changes, second approved |
 | 2026-12-31 | programador | - | m-25460992 texts and effects of a Clip with transitions move on the joined timeline | success | model=sonnet; design=none; escalated=no |
 | 2026-12-31 | programador | - | m-25460992 review fixes: order kept across transitions, check moves in the assembly's two steps | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | revisor | review-agent | m-25460992 first review of the Clip texts and effects across transitions | success | model=opus; design=none; escalated=no; asked for changes |
+| 2026-12-31 | revisor | review-agent | m-25460992 second review after the order fixes | success | model=opus; design=none; escalated=no; no blockers, two adjustments |
