@@ -46,7 +46,9 @@ counts when the business owes a reply to a person:
    c. nobody answered — the newest visible inbound is newer than every outbound, and no
       menu reply created since it is still queued (`pending`/`sending`) and younger than
       the outbox's own `STALE_AFTER`: a fresh queued reply is the menu answering, a stuck
-      one (worker down) no longer hides the chat.
+      one (worker down) no longer hides the chat. The notice «estamos cerrados»
+      (`whatsapp_outbox.closed_since`, m-25460500) answers nothing: sent or queued, it is
+      left out of both, so a chat that only got it still waits. (Its FAILURE counts in b.)
 4. on a channel where nothing can be sent once the reply window has closed
    (`channels.ChannelCapabilities.after_window == 'none'`: Instagram Direct, `dm`), the
    window is still open. The window is `conversations.window` (= `whatsapp.window`, the
@@ -132,13 +134,16 @@ _NEVER: Final = "CAST('-infinity' AS timestamptz)"
 _DB_NOW: Final = "now()"
 
 # The facts of one chat both fragments read (conditions 2 and 3c): the newest visible
-# inbound, the newest outbound a person sent, the newest outbound of any kind.
+# inbound, the newest outbound a person sent, the newest outbound of any kind but the
+# closed notice.
 _FACTS: Final = """(
         SELECT max({m_instant}) FILTER (
                  WHERE aw_m.direction = 'inbound' AND aw_m.deleted_at IS NULL) AS last_in,
                max({m_instant}) FILTER (
                  WHERE aw_m.direction = 'outbound' AND aw_ob.id IS NULL) AS last_person_out,
-               max({m_instant}) FILTER (WHERE aw_m.direction = 'outbound') AS last_out
+               max({m_instant}) FILTER (
+                 WHERE aw_m.direction = 'outbound'
+                   AND aw_ob.closed_since IS NULL) AS last_out
           FROM messages aw_m
           LEFT JOIN whatsapp_outbox aw_ob
                  ON aw_m.direction = 'outbound'
@@ -175,6 +180,7 @@ _SQL: Final = """(
                AND NOT EXISTS (
                  SELECT 1 FROM whatsapp_outbox aw_q
                   WHERE aw_q.thread_id = {t}.id AND aw_q.kind = '{automation}'
+                    AND aw_q.closed_since IS NULL
                     AND aw_q.status IN ({queued})
                     AND aw_q.created_at >= aw_f.last_in
                     AND aw_q.created_at > {now} - CAST('{stale_seconds} seconds' AS interval)))
@@ -317,22 +323,24 @@ def expired_unanswered_sql(alias: str = "t", *, now_param: str | None = None) ->
 class MessageFact:
     """One message of the chat. `at` is its instant (`COALESCE(posted_at, ingested_at)`);
     `hidden` = `deleted_at` set; `automatic` = an outbound the menu sent (it has a
-    `kind='automation'` outbox row)."""
+    `kind='automation'` outbox row); `notice` = that row is the closed notice."""
 
     direction: str
     at: datetime
     hidden: bool = False
     automatic: bool = False
+    notice: bool = False
 
 
 @dataclass(frozen=True)
 class AutomationSend:
     """One `kind='automation'` row of `whatsapp_outbox` for the chat; `delivery_failed` =
-    Meta reported its message `failed`."""
+    Meta reported its message `failed`; `notice` = it is the closed notice."""
 
     status: str
     created_at: datetime
     delivery_failed: bool = False
+    notice: bool = False
 
 
 @dataclass(frozen=True)
@@ -374,9 +382,12 @@ def awaits_reply(chat: ThreadSnapshot, now: datetime) -> bool:
     since = [s for s in chat.automation_sends if s.created_at >= last_in]
     if any(s.status in FAILED_STATUSES or s.delivery_failed for s in since):
         return True
-    if any(m.at >= last_in for m in outbound):
+    if any(m.at >= last_in and not m.notice for m in outbound):
         return False
-    return not any(s.status in QUEUED_STATUSES and s.created_at > now - STALE_AFTER for s in since)
+    return not any(
+        s.status in QUEUED_STATUSES and s.created_at > now - STALE_AFTER and not s.notice
+        for s in since
+    )
 
 
 def _customer_has_last_word(chat: ThreadSnapshot) -> datetime | None:

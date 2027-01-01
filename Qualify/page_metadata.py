@@ -51,6 +51,9 @@ PAGE_DESCRIPTIONS: dict[str, str] = {
     "/chats/ajustes/whatsapp": "Prepara el menú de bienvenida de tu WhatsApp en Qualify.",
     "/chats/ajustes/whatsapp/perfil": "Prepara el perfil que tus clientes ven en tu WhatsApp.",
     "/chats/ajustes/whatsapp/codigos-qr": "Crea códigos QR para que te escriban a tu WhatsApp.",
+    "/chats/ajustes/whatsapp/cuando-estas-cerrado": (
+        "Prepara lo que lee tu cliente si te escribe por WhatsApp fuera de tu horario."
+    ),
     "/chats/ajustes/formas-de-pago": "Prepara las formas de pago que mandas desde tus chats.",
     "/catalog": "Organiza los productos, las fotos y los videos de tu negocio en Qualify.",
     "/create": "Prepara una publicación con la identidad y los productos de tu negocio en Qualify.",

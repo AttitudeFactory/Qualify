@@ -211,7 +211,7 @@ def test_worker_has_exactly_what_it_needs(engines, sql: str) -> None:
         _INSERT_SEND,
         "UPDATE whatsapp_campaign_sends SET wamid = wamid WHERE false",
         "UPDATE whatsapp_campaign_sends SET cost_estimate = cost_estimate WHERE false",
-        "SELECT 1 FROM whatsapp_outbox LIMIT 1",
+        "SELECT payload FROM whatsapp_outbox LIMIT 1",
     ],
 )
 def test_worker_is_denied_everything_else(engines, sql: str) -> None:

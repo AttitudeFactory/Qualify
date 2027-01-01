@@ -240,6 +240,14 @@ Espejo de las plantillas de la WABA (`name, language, category, status, quality,
 - **Plantillas que el chat no puede rellenar** (encabezado con imagen, video o documento; botón con enlace variable) no se listan.
 - **Sin precio:** `pricing.py` sigue con valores de ejemplo y no tiene tarifa para Venezuela (+58) ni Uruguay (+598); el chat no muestra precio hasta tener la tabla real. Nada de esto se verificó en vivo contra Meta: el cuerpo de envío es el mismo `build_template_body` de las campañas.
 
+### m-25460500 · Aviso cuando el negocio está cerrado (`0220_whatsapp_closed_notice`)
+Si alguien escribe con el negocio cerrado, recibe primero el aviso del dueño con la próxima apertura («hoy a las 4 p. m.») y después la respuesta normal del menú. Texto fijo del dueño, sin IA. Apagado por defecto; se prende por número y necesita el horario del negocio ya guardado. Código: `qualify_api.whatsapp.closed_hours` (ajustes, vista previa y regla), `closed_texts` (textos nuestros) y `qualify_api.open_hours` (abierto o cerrado). La pantalla de Ajustes va aparte.
+
+- **Cuándo sale:** cerrado a la hora del mensaje **y** al procesarlo; una sola vez por chat en cada cierre (`whatsapp_outbox.closed_since`, índice único), aunque el dueño cambie el horario en medio; también en chats pausados y sin menú publicado. No sale si una persona del equipo ya escribió en ese cierre, ni para un BAJA, una reacción o la prueba del formulario. Sin horario o sin zona horaria no se supone que está cerrado.
+- **«No tomar pedidos» (opcional):** cerrado, el menú contesta preguntas, pero no abre, cambia ni confirma pedidos; el último cierre no cuenta en las 6 h de espera del carrito sin confirmar, así que sigue ahí al abrir; uno que ya había vencido al cerrar se borra como siempre. Un pedido que llega igual (carrito de WhatsApp o formulario) se guarda y pasa a una persona. Un pedido que ya se había confirmado antes del cierre puede terminar sus pasos dentro de las 6 h de siempre (el cierre sí cuenta): ese cliente lee «Puedes terminar el pedido que ya empezaste…» en lugar del aviso del dueño.
+- **«Por responder»:** el aviso no cuenta como respuesta.
+- **Textos:** cerrado, los textos propios de Qualify no prometen respuesta «en un momento»; los que escribió el dueño no se tocan.
+
 ---
 
 ## 6. Entrega 5 — Pedido en un formulario (actual)
