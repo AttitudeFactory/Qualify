@@ -71,7 +71,13 @@ def test_a_failed_publication_says_no_salio(
     _failed(tenant_id, "Jugo de mora", timedelta(days=8))
 
     page.goto(f"{app_server}/drafts?estado=no-salio")
-    expect(page.get_by_role("radio", name="Publicaciones (1)")).to_be_visible(timeout=60_000)
+    # at 360 px `tab_strip` hides the segmented control and shows a select instead
+    if device == "telefono":
+        tabs = page.locator("#gallery-view-tabs")
+        expect(tabs).to_contain_text("Publicaciones (1)", timeout=60_000)
+    else:
+        tab = page.get_by_role("radio", name="Publicaciones (1)")
+        expect(tab).to_be_visible(timeout=60_000)
     expect(page.get_by_role("link", name="Ver qué pasó")).to_have_count(1)
     expect(page.get_by_text("¡Al día!")).to_have_count(0)
     for name in ("Aprobar", "Elegir día y hora", "Descartar"):

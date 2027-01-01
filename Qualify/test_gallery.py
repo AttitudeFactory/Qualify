@@ -7,6 +7,7 @@ from __future__ import annotations
 import ast
 import inspect
 import textwrap
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -90,7 +91,7 @@ def test_gallery_distinguishes_video_creation_types_even_when_a_video_failed() -
 # --- the card's derived state and history --------------------------------------------
 
 
-def test_gallery_labels_are_the_five_post_states_and_none_of_the_event_words() -> None:
+def test_gallery_labels_are_the_six_post_states_and_none_of_the_event_words() -> None:
     assert {s.value for s in DerivedState} == set(GALLERY_LABELS)
     words = {label for label, _tone in GALLERY_LABELS.values()}
     assert words == {
@@ -1187,9 +1188,16 @@ def test_a_failure_stays_seven_days_and_then_folds_apart() -> None:
             folded,
             not folded,
         ), age
-    # made again and failed again: dated anew, so it is back in the list
-    assert _card(_summary(age=timedelta(days=30))).failed_earlier
-    assert not _card(_summary(age=timedelta(minutes=1))).failed_earlier
+    # made again and failed again (failed → drafting → failed): back in the list
+    first = _summary(age=timedelta(days=30))
+    again = replace(first, lifecycle_status="drafting", failure_reason="", failed_at=None)
+    anew = replace(first, failed_at=(_NOW - timedelta(minutes=1)).isoformat())
+    seen = [_card(post) for post in (first, again, anew)]
+    assert [(c.card_state, c.failed_earlier, is_pending_card(c)) for c in seen] == [
+        ("failed", True, False),
+        ("drafting", False, True),
+        ("failed", False, True),
+    ]
     # an old failure with no reason kept is one too
     assert _card(_summary(age=timedelta(days=1), reason="")).card_state == "failed"
 
