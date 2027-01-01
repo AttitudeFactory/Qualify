@@ -236,6 +236,7 @@ def test_a_mouse_moves_the_logo_with_the_whole_page_selected(sample: _Sample) ->
     wide = sample.frame.bounding_box()["width"]
     mouse = sample.page.mouse
     mouse.move(x, y)
+    assert not sample.page.evaluate("getSelection().isCollapsed")
     mouse.down()
     mouse.move(x + 0.3 * wide, y + 0.5 * wide, steps=12)
     mouse.up()

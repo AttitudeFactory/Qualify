@@ -757,5 +757,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-31 | programador | measurement | m-25454614 memory of a Clip with a logo under 768 MB, Linux x86_64 | success | model=sonnet; design=none; escalated=no; worst case 462 MB; arm64 not measured |
 | 2026-12-31 | programador | - | m-25460992 first block left after a removal, and a video assembled locally | success | model=sonnet; design=none; escalated=no |
 | 2026-12-31 | revisor | review-agent | m-25460992 fourth review, approved | success | model=opus; design=none; escalated=no; approved |
-| 2027-01-01 | programador | bug-fix | m-25454613 a native drag of a selection cancelled the move on the preview; the e2e pressed before the panel was gone | success | model=sonnet; design=none; escalated=no; new test fails without the fix |
 | 2026-12-31 | tickets | ticket-ops | m-25454613 and m-25454614 criteria met by PR 3 ticked, PR linked | success | model=haiku; read back |
+| 2027-01-01 | programador | bug-fix | m-25454613 a native drag of a selection cancelled the move on the preview; the e2e pressed before the panel was gone | success | model=sonnet; design=none; escalated=no; both new drag tests fail without the fix |
+| 2027-01-01 | revisor | review-agent | m-25454613 drag with a selection, approved with three nits | success | model=opus; design=none; escalated=no |

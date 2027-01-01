@@ -7,6 +7,7 @@ is what the screen asks for (`content_briefs.media`), not the finished video."""
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -69,7 +70,7 @@ def _drag(page: Any, handle: Any, dx: float, dy: float) -> None:
            const x = b.x + b.width / 2, y = b.y + b.height / 2;
            return el.contains(document.elementFromPoint(x, y)); }""",
         arg=handle.element_handle(),
-        timeout=15_000,
+        timeout=3_000,
     )
     box = handle.bounding_box()
     assert box
@@ -225,7 +226,15 @@ def test_a_text_just_put_is_seen_and_dragged_without_the_frame_changing(
     page.wait_for_timeout(1000)
     assert height() == pytest.approx(size, abs=1)
 
-    # «Logo» is in «Agregar» too
+    # «Logo» is in «Agregar» too; with the AI parts that menu is full: it is a panel tab
     add.click()
-    page.get_by_role("menuitem", name="Logo", exact=True).click()
+    logo = page.get_by_role("menuitem", name="Logo", exact=True)
+    if os.environ.get("QUALIFY_CLIP_AI_PARTS") == "on":
+        effect = page.get_by_role("menuitem", name="Efecto", exact=True)
+        expect(effect).to_be_visible()
+        expect(logo).to_have_count(0)
+        effect.click()
+        page.get_by_role("dialog").last.locator("[role=radio]:has(svg.lucide-stamp)").click()
+    else:
+        logo.click()
     expect(page.get_by_role("radiogroup", name="¿Cuál logo usas?")).to_be_visible()
