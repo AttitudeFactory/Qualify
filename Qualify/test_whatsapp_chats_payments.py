@@ -296,7 +296,16 @@ def test_no_lo_encuentro_only_fills_the_composer(gw) -> None:
 # --- the «+» → «Formas de pago» -------------------------------------------------
 
 
-async def test_the_picker_lists_the_offered_methods_and_sends_the_card(gw) -> None:
+async def test_the_picker_lists_the_offered_methods_and_sends_the_card(
+    gw, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # «Actualizado el 6 nov» carries the year once the clock is past NOW's.
+    class _Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):  # type: ignore[no-untyped-def, override]
+            return NOW if tz is None else NOW.astimezone(tz)
+
+    monkeypatch.setattr(state_module, "datetime", _Frozen)
     state = _state()
     events = state.open_pick(PICK_PAYMENTS)
     assert events and pick_step_title(1, PICK_PAYMENTS) == "¿Cuál forma de pago?"
