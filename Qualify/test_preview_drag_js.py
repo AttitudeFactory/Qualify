@@ -191,6 +191,15 @@ def test_a_gesture_called_off_puts_it_back(off: str) -> None:
     assert got["more"] == [270, 480]
 
 
+def test_the_browser_does_not_drag_the_selection_while_something_is_moved() -> None:
+    got = _play(
+        "var idle = fire('dragstart', { target: logo }); press(logo, 50, 50);"
+        " var held = fire('dragstart', { target: logo });",
+        more="[!!idle.defaultPrevented, !!held.defaultPrevented]",
+    )
+    assert got["more"] == [False, True]
+
+
 def test_after_one_called_off_the_next_drag_works() -> None:
     got = _play(
         "press(logo, 50, 50); go(logo, 90, 110);"

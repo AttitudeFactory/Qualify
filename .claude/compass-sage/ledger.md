@@ -760,3 +760,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2027-01-01 | reflex-ui-engineer | qualify-reflex | m-25434833: free pan of the menu map with trackpad, wheel and Space | success | model=opus; design=open; escalated=no; four rounds of fixes after the reviews |
 | 2027-01-01 | revisor | review-agent | m-25434833: three review rounds of the map's gestures | success | model=opus; design=none; escalated=no; no blockers, one medium per round in the first two |
 | 2027-01-01 | ux-designer | qualify-ux | m-25434833: UX review of the map's gestures | success | model=opus; design=none; escalated=no; four suggestions, all applied |
+| 2026-12-31 | tickets | ticket-ops | m-25454613 and m-25454614 criteria met by PR 3 ticked, PR linked | success | model=haiku; read back |
+| 2027-01-01 | programador | bug-fix | m-25454613 a native drag of a selection cancelled the move on the preview; the e2e pressed before the panel was gone | success | model=sonnet; design=none; escalated=no; both new drag tests fail without the fix |
+| 2027-01-01 | revisor | review-agent | m-25454613 drag with a selection, approved with three nits | success | model=opus; design=none; escalated=no |

@@ -346,6 +346,10 @@
   document.addEventListener("contextmenu", function (e) {
     if (drag && e.preventDefault) e.preventDefault(); // a long press is not a menu here
   });
+  // With a selection on the page, the press would drag it natively and cancel our pointer.
+  document.addEventListener("dragstart", function (e) {
+    if (drag) e.preventDefault();
+  });
 
   document.addEventListener("click", function (e) {
     var target = e.target;

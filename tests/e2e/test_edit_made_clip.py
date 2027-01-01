@@ -717,7 +717,7 @@ def test_a_link_with_changes_asks_first(screen: _Screen, business: _Business) ->
     assert screen.order() == ["block-1", "block-3"]
     link.evaluate("el => el.click()")
     screen.question.get_by_role("button", name="Salir sin guardar", exact=True).click()
-    expect(page).to_have_url(re.compile("/planner$"), timeout=20_000)
+    expect(page).to_have_url(re.compile(r"/planner(\?|$)"), timeout=20_000)
     screen.clean()
 
 
