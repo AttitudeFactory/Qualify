@@ -1297,23 +1297,35 @@ e2e *ARGS:
     uv run --no-sync --with pytest-playwright pytest tests/e2e -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
 
 # m-25455307: the chat tests that `.github/workflows/e2e-chat.yml` runs on a PR that touches a
-# chat screen. This is the only list of the group: every chat or reply screen fix adds its test
-# here (and, if the file is new, to that workflow's `paths`). Fake bucket, no paid call.
+# chat screen, in two parts that CI runs as parallel jobs. These two lists are the only ones of
+# the group: every chat or reply screen fix adds its test to one of them (keep the parts about as
+# long) and, if the file is new, to that workflow's `paths`. Fake bucket, no paid call.
 # Left out on purpose: test_reply_box_tools_tap.py, 13 slow tests (about 13 more minutes).
-# The chat browser tests CI runs on a PR that touches a chat screen.
+e2e_chat_pytest := 'uv run --no-sync --with pytest-playwright pytest -p no:cacheprovider -o addopts="--import-mode=importlib"'
+e2e_chat_box := "\
+    tests/e2e/test_reply_box_height.py \
+    tests/e2e/test_reply_box_buttons_tap.py"
+e2e_chat_others := "\
+    tests/e2e/test_reply_box.py \
+    tests/e2e/test_reply_box_width.py \
+    tests/e2e/test_reply_box_font.py \
+    tests/e2e/test_reply_box_name.py \
+    tests/e2e/test_chat_thread.py \
+    tests/e2e/test_inbox_whatsapp_chat.py \
+    tests/e2e/test_chat_sent_previews.py \
+    tests/e2e/test_phone_360_layout.py"
+
+# The chat browser tests CI runs on a PR that touches a chat screen: both parts.
 e2e-chat *ARGS:
-    uv run --no-sync --with pytest-playwright pytest -p no:cacheprovider -o addopts="--import-mode=importlib" \
-        tests/e2e/test_reply_box.py \
-        tests/e2e/test_reply_box_width.py \
-        tests/e2e/test_reply_box_height.py \
-        tests/e2e/test_reply_box_font.py \
-        tests/e2e/test_reply_box_name.py \
-        tests/e2e/test_reply_box_buttons_tap.py \
-        tests/e2e/test_chat_thread.py \
-        tests/e2e/test_inbox_whatsapp_chat.py \
-        tests/e2e/test_chat_sent_previews.py \
-        tests/e2e/test_phone_360_layout.py \
-        {{ARGS}}
+    {{e2e_chat_pytest}} {{e2e_chat_others}} {{e2e_chat_box}} {{ARGS}}
+
+# The `box` part of `e2e-chat`: height of the reply box and taps on its buttons.
+e2e-chat-box *ARGS:
+    {{e2e_chat_pytest}} {{e2e_chat_box}} {{ARGS}}
+
+# The `others` part of `e2e-chat`: the rest of the group.
+e2e-chat-others *ARGS:
+    {{e2e_chat_pytest}} {{e2e_chat_others}} {{ARGS}}
 
 # m-24955929: Galería → Crear → «Por aprobar» (photo + clip, cut, choose, create), at
 # 360 px and desktop. The app it boots — and media-worker — run on a fake bucket

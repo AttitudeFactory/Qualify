@@ -1,7 +1,8 @@
-# Playwright chat tests (m-25455307): `just e2e-chat` on a PR that touches a chat screen. The
-# check is informational: never required, and `just merge` does not read it, so look at it
-# before merging. No secrets and no paid call: throwaway services with dev passwords, a fake
-# bucket, no render service (a test that needs it skips).
+# Playwright chat tests (m-25455307): `just e2e-chat` on a PR that touches a chat screen, as two
+# parallel jobs, `e2e-chat (box)` and `e2e-chat (others)`. The checks are informational: never
+# required, and `just merge` does not read them, so look at both before merging. No secrets and no
+# paid call: throwaway services with dev passwords, a fake bucket, no render service (a test that
+# needs it skips).
 #
 # Review on 2027-01-28: turn it off if it caught no real bug or gave a false red in more than
 # 1 of 10 runs.
@@ -37,7 +38,7 @@ on:
       - 'reflex.lock/**'
       - 'dev/safe.env'
       - 'tests/e2e/stubs/**'
-      # The group (the list is the `e2e-chat` recipe of the justfile) and what it imports.
+      # The group (listed in the justfile, above the `e2e-chat` recipe) and what it imports.
       - 'tests/e2e/test_reply_box.py'
       - 'tests/e2e/test_reply_box_width.py'
       - 'tests/e2e/test_reply_box_height.py'
@@ -72,8 +73,13 @@ jobs:
   e2e-chat:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    # The group took 17-29 min outside GitHub (2026-12-31): a timeout is not a red test.
-    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [box, others]
+    # The whole group took 17-29 min outside GitHub (2026-12-31), so each half should be about
+    # 9-15: a timeout is not a red test.
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16
@@ -121,13 +127,13 @@ jobs:
       - run: uv sync --locked
       - name: Install Chromium
         run: uv run --no-sync --with pytest-playwright playwright install --with-deps chromium
-      - name: just e2e-chat
+      - name: just e2e-chat-${{ matrix.part }}
         # The harness writes the app's reflex.log to a new temp dir: TMPDIR makes it findable.
         env:
           TMPDIR: ${{ runner.temp }}/e2e-tmp
         run: |
           mkdir -p "$TMPDIR"
-          uvx --from "rust-just==${JUST_VERSION}" just e2e-chat -v -rfEsxX --durations=10 \
+          uvx --from "rust-just==${JUST_VERSION}" just e2e-chat-${{ matrix.part }} -v -rfEsxX --durations=10 \
             --screenshot=only-on-failure --output=test-results
       # The repo is public, so only these two kinds of file: screenshots of seeded businesses
       # and the log of an app running on the fake environment (this job has no secret).
@@ -135,7 +141,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-chat-failure
+          name: e2e-chat-failure-${{ matrix.part }}
           path: |
             test-results/**/*.png
             ${{ runner.temp }}/e2e-tmp/qualify-e2e-logs-*/reflex.log
