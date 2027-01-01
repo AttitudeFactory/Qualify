@@ -50,6 +50,7 @@ that real businesses use in production.
 
 ## How you work
 
+- Before writing code, apply «Least code» in `.agents/skills/programador/SKILL.md`.
 - Small vertical slices with tests; `just ci-lint`, the tests of what you changed, and `just test-db`
   when SQL changed (the full suite runs in the PR's CI). Run the module's worker once locally with `--tenant <uuid>` when you change it.
 - When a spec is missing or contradicts the code, ask principal-architect (or the founder) — do
