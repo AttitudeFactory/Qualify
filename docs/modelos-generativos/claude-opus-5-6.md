@@ -4,6 +4,10 @@
 (`eval-copy`, 27 casos) sigue **sin medir**: esas medidas son de
 [Claude Opus 5.5](claude-opus-5-5.md), el modelo anterior.
 
+## Prueba DISENOLIBRE-010 — 2027-01-01 · con `diseno-libre-v6` los pedidos 07 a 10 salen sin productos dibujados y el 07 pierde toda la mesa de madera
+
+Opus 5.6, esfuerzo `medium`, pedidos 07 a 10 de Bianki, una vez cada uno, US$1,41. Las cuatro piezas con visto bueno de la revisión propia y sin faltas del código; el fundador no las ha juzgado. No es el camino del producto; v6 ya está en producción, donde no se ha revisado ninguna pieza hecha con ella. [Detalle](pruebas.md#disenolibre-010).
+
 ## Prueba DISENOLIBRE-009 — 2027-01-01 · con `diseno-libre-v6` el fondo se parte sobre la unión de la carne y el pollo en 3 de 3 intentos del pedido 05
 
 Opus 5.6, esfuerzo `medium`, pedido 05 de Bianki tres veces, US$1,20. Ninguna pieza dibuja un producto. Dos de las tres salieron casi iguales; al fundador le sirven las tres. No es el camino del producto y v6 no estaba en producción. [Detalle](pruebas.md#disenolibre-009).
