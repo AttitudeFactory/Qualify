@@ -740,3 +740,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-31 | revisor | review-agent | m-25460992 first review of the Clip texts and effects across transitions | success | model=opus; design=none; escalated=no; asked for changes |
 | 2026-12-31 | revisor | review-agent | m-25460992 second review after the order fixes | success | model=opus; design=none; escalated=no; no blockers, two adjustments |
 | 2026-12-31 | programador | - | m-25460500: a payments test that broke on New Year now pins its clock | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | revisor | review-agent | m-25460992 third review, the first block left after a removal | success | model=opus; design=none; escalated=no; asked for the fix of the join into that block |
