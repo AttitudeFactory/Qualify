@@ -761,3 +761,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2027-01-01 | programador | bug-fix | m-25454613 a native drag of a selection cancelled the move on the preview; the e2e pressed before the panel was gone | success | model=sonnet; design=none; escalated=no; both new drag tests fail without the fix |
 | 2027-01-01 | revisor | review-agent | m-25454613 drag with a selection, approved with three nits | success | model=opus; design=none; escalated=no |
 | 2027-01-01 | programador | bug-fix | m-25461614 a part added to a Clip over transitions moves its texts on the joined video, and gives them back when it never comes | success | model=sonnet; design=none; escalated=no |
+| 2027-01-01 | lector | code-reading | m-25461614 how a part added to a made Clip reaches the server and what happens when it never comes | success | model=haiku; design=none; escalated=no |
+| 2027-01-01 | revisor | review-agent | m-25461614 two rounds: a text at its scene's edge stretched over the added part by a rounding error, fixed; approved | success | model=opus; design=none; escalated=no |
+| 2027-01-01 | programador | test-run | m-25461614 768 db tests in 32 files on an own database and Redis, both deleted | success | model=sonnet; design=none; escalated=no |
+| 2027-01-01 | tickets | ticket-ops | m-25461614 created, criteria ticked and PR linked | success | model=haiku; read back |
