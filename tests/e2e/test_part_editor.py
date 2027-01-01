@@ -203,7 +203,7 @@ def test_manual_parts_editor_history_focus_and_six_active_limit(
     # The kind picker folds behind «Cambiar» by the room it has, not by the window: at
     # 1280 px the open «Qualify te sugiere» column folds it too (m-25418625).
     toggle = page.locator("[aria-controls=create-kind-options]")
-    expect(toggle.or_(clip).first).to_be_visible(timeout=30_000)
+    expect(toggle.or_(clip).filter(visible=True).first).to_be_visible(timeout=30_000)
     if not clip.is_visible():
         toggle.click()
     expect(clip).to_be_visible(timeout=30_000)
@@ -319,7 +319,7 @@ def test_manual_parts_editor_history_focus_and_six_active_limit(
         page.get_by_role("button", name="Siguiente", exact=True).click()
         expect(page).to_have_url(re.compile(rf"[?&]paso={step}(?:&|$)"))
     describe = page.get_by_role("button", name=re.compile(r"^Escribir qué pasa"))
-    if os.environ.get("QUALIFY_CREATIVE_DISPATCHER") == "queue":
+    if os.environ.get("QUALIFY_CREATIVE_DISPATCHER", "").strip().lower() == "queue":
         describe.click()
     else:
         # The harness's default: without the generation queue a description would not
