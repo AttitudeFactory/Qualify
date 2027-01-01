@@ -2807,6 +2807,8 @@ class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
     _edit_kept: bool = False
     #: m-25386973: «¿Descartar tus cambios?» is open
     edit_discard_open: bool = False
+    #: m-25386973: what the editor held when it opened (`_editor_values`)
+    _edit_opened: tuple[object, ...] = ()
     # Hashtags the brand's catalog associates with the caption's words (read when the
     # editor opens and when the caption loses focus), and the free-form tag being typed.
     edit_catalog_tags: list[str] = []
@@ -21652,6 +21654,8 @@ class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
                 self.edit_catalog_tags = []
                 self.edit_hashtag_query = ""
                 self.edit_cta_query = ""
+                if self.edit_mode:  # refilled under an open editor: this is its new start
+                    self._edit_opened = self._editor_values()
                 return
 
     async def _signed_in(self) -> bool:
@@ -21970,31 +21974,27 @@ class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
         self.edit_conflict = False
         self.action_error = ""
         self.edit_mode = True
+        self._edit_opened = self._editor_values()
         return CreativeState.load_catalog_hashtags
 
+    def _editor_values(self) -> tuple[object, ...]:
+        """The editor's fields as compared: hashtags as tags, so «#Café» is «#cafe»."""
+        return (
+            self.edit_hook,
+            self.edit_caption,
+            hashtag_list(self.edit_hashtags),
+            self.edit_cta,
+            self.edit_script,
+            self.edit_ads_cta_type,
+            self.edit_ads_destination_url,
+        )
+
     def _edit_has_changes(self) -> bool:
-        """Some field of the editor differs from the selected variant's saved copy."""
-        return any(
-            (
-                self.edit_hook,
-                self.edit_caption,
-                self.edit_hashtags,
-                self.edit_cta,
-                self.edit_script,
-                self.edit_ads_cta_type,
-                self.edit_ads_destination_url,
-            )
-            != (
-                variant.hook,
-                variant.caption,
-                variant.hashtags_text,
-                variant.cta,
-                variant.script,
-                variant.ads_cta_type,
-                variant.ads_destination_url,
-            )
-            for variant in (self.draft.variants if self.draft is not None else ())
-            if variant.variant_id == self.selected_variant_id
+        """Something to lose since the editor opened, counting what is typed and not yet
+        added. Not against `draft`: a poll may refresh it while the owner writes."""
+        return (
+            bool(self.edit_hashtag_query.strip() or self.edit_cta_query.strip())
+            or self._editor_values() != self._edit_opened
         )
 
     @rx.event
@@ -22014,6 +22014,9 @@ class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
     @rx.event
     def cancel_edit(self) -> None:
         """Discard unsaved changes: the fields show the saved copy again."""
+        if self.edit_saving:  # «Guardar cambios» tapped before the question was drawn
+            self.edit_discard_open = False
+            return
         self.edit_mode = False
         self.edit_conflict = False
         self._edit_revision = None

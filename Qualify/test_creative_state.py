@@ -343,6 +343,57 @@ def test_the_question_does_not_follow_to_another_draft(monkeypatch) -> None:
     assert not state.edit_discard_open
 
 
+def test_descartar_while_saving_only_closes_the_question(monkeypatch) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    state.set_edit_caption("Algo nuevo")
+    state.request_cancel_edit()
+    state.edit_saving = True  # «Guardar cambios» got in first
+    state.cancel_edit()
+    assert not state.edit_discard_open and state.edit_mode
+    assert state.edit_caption == "Algo nuevo"
+
+
+@pytest.mark.parametrize("box", ["edit_hashtag_query", "edit_cta_query"])
+def test_text_typed_and_not_added_counts_as_a_change(monkeypatch, box: str) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    setattr(state, box, "   ")
+    assert not state._edit_has_changes()
+    setattr(state, box, "shawarma")
+    state.request_cancel_edit()
+    assert state.edit_discard_open and state.edit_mode
+
+
+@pytest.mark.parametrize("read", ["_refresh_video", "_apply_detail"])
+def test_a_draft_refreshed_while_editing_is_not_a_change(monkeypatch, read: str) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    newer = replace(state.draft.variants[0], caption="Otro texto guardado")
+    getattr(state, read)(replace(state.draft, variants=(newer,)))
+    state.request_cancel_edit()
+    assert not state.edit_mode and not state.edit_discard_open
+
+
+def test_a_variant_gone_under_the_editor_starts_over(monkeypatch) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    other = replace(state.draft.variants[0], variant_id="v2", caption="Otra variante")
+    state._apply_detail(replace(state.draft, variants=(other,)))
+    assert state.edit_mode and not state._edit_has_changes()
+
+
+def test_the_same_tags_spelled_differently_are_not_a_change(monkeypatch) -> None:
+    state = _review_state(monkeypatch)
+    state.edit_hashtags = "#Café"
+    state.start_edit()
+    state.add_hashtag("promo")
+    state.remove_hashtag("promo")
+    assert state.edit_hashtags == "#cafe"
+    state.request_cancel_edit()
+    assert not state.edit_mode and not state.edit_discard_open
+
+
 def test_the_question_is_mounted_with_the_editor_bar() -> None:
     """An approved piece can be edited but has no decision bar: the dialog cannot live there."""
     from . import creative_pages

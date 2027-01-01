@@ -244,6 +244,33 @@ async def test_a_saved_edit_leaves_no_question_behind(monkeypatch) -> None:
     assert not state.edit_mode and not state.edit_discard_open
 
 
+async def test_a_refused_save_still_counts_as_unsaved(monkeypatch) -> None:
+    state = CreativeState()
+    variant = _variant(ads_cta_type="LEARN_MORE")
+    state._apply_detail(
+        DraftVM(
+            draft_id=str(uuid4()),
+            status="generated",
+            status_label="Listo",
+            status_tone="info",
+            variants=(variant,),
+        )
+    )
+    CreativeState.start_edit.fn(state)
+    state.edit_caption = "Texto que no pasa las reglas"
+    ids = (uuid4(), uuid4(), uuid4())
+    _login(monkeypatch, ids)
+
+    async def session(_self):
+        return ids
+
+    monkeypatch.setattr(CreativeState, "_session_ids", session)
+    monkeypatch.setattr(state_module, "edit_variant", lambda *_a, **_k: ("regla: no",))
+    await CreativeState.save_edit.fn(_Proxy(state))
+    CreativeState.request_cancel_edit.fn(state)
+    assert state.edit_mode and state.edit_discard_open
+
+
 async def test_save_response_from_a_previous_session_is_not_applied(monkeypatch) -> None:
     state = CreativeState()
     variant = _variant(ads_cta_type="LEARN_MORE")
