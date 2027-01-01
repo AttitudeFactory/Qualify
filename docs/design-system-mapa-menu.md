@@ -120,7 +120,7 @@ el resto.
 **Mapa grande y panel** (m-25434833; con `QUALIFY_MENU_MAP` en `view` o en `edit`).
 
 - **En el computador (80em o más) el mapa toma todo el ancho de la página y el alto de la ventana**, sin
-  nada debajo. El encabezado de la página se va al desplazarse, y al abrir el mapa la tarjeta queda
+  nada debajo. El encabezado de la página se va al desplazarse (con la rueda fuera del dibujo), y al abrir el mapa la tarjeta queda
   arriba. Medidas del dibujo sin nada abierto: 380 px de alto o más a 1366 × 640. Al salir del mapa, el
   encabezado vuelve a quedar fijo.
 - **El mapa abre en cómo empieza la conversación:** todas las entradas y el primer paso, o al menos su
@@ -147,6 +147,67 @@ el resto.
   las tapa: «Listo, ir a publicar» lleva al paso 4, que las tiene, y lo que se dijo al guardar sale también en
   un aviso corto.
 - **Con movimiento reducido** el panel aparece de una vez.
+
+**Cómo se mueve el mapa** (m-25434833). En el computador, el dibujo se mueve libre a lo ancho y a lo alto,
+como una hoja. En el celular no cambió nada.
+
+| Gesto | Mac | Windows y Linux | Celular |
+| --- | --- | --- | --- |
+| Dos dedos en el panel táctil, Magic Mouse o rueda | Mueve el mapa a lo ancho y a lo alto, lo mismo que los dedos | Igual; la rueda clásica, arriba y abajo | No aplica |
+| Mayús y rueda | A los lados | A los lados | No aplica |
+| Pellizcar | Acerca o aleja donde está el puntero; nunca la página | Igual | Acerca o aleja |
+| Cmd y rueda, o Ctrl y rueda | Acerca o aleja donde está el puntero | Ctrl y rueda | No aplica |
+| Arrastrar el fondo, o con el botón del medio | Mueve el mapa | Igual | Un dedo mueve el mapa, también sobre un paso |
+| Arrastrar un paso | Lo acomoda | Igual | No acomoda pasos |
+| Espacio y arrastrar | Mueve el mapa desde cualquier parte, también sobre un paso, con una mano de puntero | Igual | No aplica |
+| Deslizar a los lados hasta el borde | Nunca vuelve a la página anterior | Igual | No aplica |
+| Rueda fuera del dibujo: barras, franja, panel, menú de la aplicación | Mueve la página o ese panel | Igual | No aplica |
+
+- **El dibujo** es todo lo que está dentro del borde: también «Editar», los nombres de los carriles y la línea
+  de «React Flow». Ahí la rueda es siempre del mapa. Al encabezado de la página se llega con la rueda
+  sobre las barras.
+- **En Windows y Linux cambió:** la rueda clásica movía la página y ahora mueve el mapa. Es una sola regla
+  para todos los sistemas, porque el navegador no dice si el gesto viene de una rueda o de un panel táctil,
+  y adivinarlo falla.
+- **Espacio con el teclado hace lo mismo de antes** («elige y entra a sus opciones», presionar un botón). Con
+  el puntero sobre el dibujo lo hace al soltar la tecla, y no lo hace si en medio se presionó el ratón. En un
+  campo de texto, una lista o un menú, Espacio es siempre de ellos.
+- **Una caja que se desplaza dentro de un paso** (hoy no hay ninguna: ni tablas ni registros) lleva las clases
+  `nowheel nodrag nopan`, solo mientras tenga más que mostrar; si no, la rueda no haría nada ahí. Con ellas la
+  rueda mueve la caja, al llegar al final no mueve el mapa ni la página (`overscroll-behavior: contain`, que
+  ya pone la hoja de estilos), arrastrar dentro no mueve el paso, y pellizcar no agranda la página.
+  `test_every_box_that_scrolls_in_the_map_is_known` falla si aparece una caja nueva sin decidirlo.
+
+Criterios de aceptación; las pruebas están en `tests/e2e/test_menu_map_gestures.py`, salvo otra indicación:
+
+| N.º | Criterio | Prueba |
+| --- | --- | --- |
+| CA1 | La rueda mueve el mapa en los dos sentidos, uno a uno, sobre el fondo, un paso y una entrada | `test_the_wheel_and_the_pinch` |
+| CA2 | Con Mayús, a los lados, aunque el sistema ya haya girado la rueda | la misma, también como Mac |
+| CA3 | Pellizcar acerca donde está el puntero y no agranda la página | la misma; con los dedos, a mano |
+| CA4 | Cmd o Ctrl y rueda acercan donde está el puntero; al soltar la tecla, la rueda vuelve a mover | la misma |
+| CA5 | «Editar», los nombres de los carriles y el pie del dibujo responden igual que el fondo | la misma |
+| CA6 | Deslizar más allá del borde no mueve la página ni vuelve atrás | la misma (el navegador recibe la orden); el gesto real, a mano |
+| CA7 | Sobre las barras, la rueda mueve la página y no el mapa | la misma y `test_menu_map.py` |
+| CA8 | Espacio y arrastrar mueve el mapa desde el fondo, un paso, un punto o «Editar», sin elegir, mover ni conectar | `test_space_is_a_hand` |
+| CA9 | Espacio con el teclado hace lo de antes, con el puntero dentro o fuera del dibujo | la misma y `test_menu_map_connect.py` |
+| CA10 | Después de tocar «Acercar», Espacio y arrastrar no acerca; Espacio solo, sí, una vez | `test_space_is_a_hand` |
+| CA11 | La mano no se queda pegada al cambiar de ventana o con Cmd | la misma; Cmd+Tab real, a mano |
+| CA12 | Un campo de texto conserva sus espacios | la misma |
+| CA13 | Con la rueda mientras se arrastra un paso o una línea, terminan donde está el puntero | `test_the_wheel_while_something_is_held` |
+| CA14 | Una caja que se desplaza dentro de un paso cumple su regla | `test_a_box_that_scrolls_inside_a_step` |
+| CA15 | Con 60 pasos, mover el mapa no cambia ninguna tarjeta | `test_sixty_steps_are_not_drawn_again`; que se sienta fluido, a mano |
+| CA16 | El botón izquierdo y el del medio mueven el mapa desde el fondo; arrastrar un paso lo acomoda | `test_the_wheel_while_something_is_held` y `test_menu_map_move.py` |
+| CA17 | El celular queda igual | `test_menu_map_phone.py` |
+
+Lista a mano, **todavía sin hacer en equipos reales**:
+
+- [ ] Magic Mouse en Mac: deslizar en diagonal, y a los lados más allá del borde sin volver atrás.
+- [ ] Panel táctil de MacBook: deslizar en diagonal y pellizcar.
+- [ ] Rueda clásica en Windows: sola, con Mayús y con Ctrl.
+- [ ] Todo lo anterior en Chrome, Firefox y Safari. En Safari, pellizcar llega de otra forma: míralo primero.
+- [ ] Espacio y arrastrar, y Cmd+Tab con Espacio presionado.
+- [ ] Un menú de 60 pasos: el mapa no salta.
 
 **Al abrir** se ve cómo empieza la conversación: «Cuando te escriben» y, si caben con letra legible, también
 el paso inicial, o al menos su nombre. Si no caben, manda la entrada. Salir del mapa pone el foco en el título del paso guiado.
@@ -281,7 +342,7 @@ qué paso va la vista previa. Solo lee: no elige el paso, no envía nada y no mu
 
 | Historia | Qué usar | Cuidado con |
 | --- | --- | --- |
-| m-25434829 · Ver en el computador | Tarjeta, carriles, líneas, estados de elegido, foco y aviso, tarjeta simple y grupos al alejar (`grupos.jsx`), `--q-map-*` | Alto y carril por paso en `menu_map_layout.py`. La rueda mueve la página |
+| m-25434829 · Ver en el computador | Tarjeta, carriles, líneas, estados de elegido, foco y aviso, tarjeta simple y grupos al alejar (`grupos.jsx`), `--q-map-*` | Alto y carril por paso en `menu_map_layout.py`. La rueda mueve el mapa («Cómo se mueve el mapa») |
 | m-25434838 · Guardar posiciones | Estados «Moviendo» y «Aquí no cabe», «Ordenar automáticamente» solo si algo se movió | Regla 12. La línea de un paso movido puede pasar por debajo de otra tarjeta |
 | m-25434831 · Celular, teclado y lector | Lista en el orden de la conversación, con el carril de cada paso, hoja «Editar», foco por fuera del anillo, «Lleva a» con búsqueda (`elegir.jsx`) | La maqueta mueve el mapa con dos dedos; el ticket pide el mapa a pantalla completa con un dedo y de arriba abajo: **manda el ticket**. De arriba abajo va en una columna, sin carriles |
 | m-25434832 · Formulario y pago | Aviso y final del paso | Las notas del pago dentro del paso no están diseñadas; usa el renglón de final y no agregues pasos |

@@ -227,6 +227,11 @@ def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
     page.keyboard.up("Control")
     page.wait_for_timeout(500)
     assert page.evaluate(_AT) != at
+    # Without it, over a step, the map moves under the mouse and the step keeps its place.
+    at = page.evaluate(_AT)
+    page.mouse.wheel(0, 30)
+    page.wait_for_timeout(500)
+    assert page.evaluate(_AT) != at and _top_left(start) == placed[0]
     # A finger moves the map, not the step.
     card, at = start.bounding_box(), page.evaluate(_AT)
     middle = card["x"] + 60, card["y"] + 60

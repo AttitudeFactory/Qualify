@@ -10,7 +10,6 @@ import {
   ReactFlowProvider,
   ViewportPortal,
   getSmoothStepPath,
-  useKeyPress,
   useReactFlow,
   useViewport,
 } from "@xyflow/react";
@@ -371,6 +370,169 @@ const Step = memo(
     a.data.spell === b.data.spell &&
     a.data.editing === b.data.editing,
 );
+
+// On a computer the wheel is the map's over all the drawing, also over what floats on it and over the
+// names of the lanes, which are outside React Flow's frame: every event is handed to the frame.
+// `nowheel` keeps it for a box that scrolls (see the styles). `carries`: a step or a line is held.
+function useWheel(box, down, carries) {
+  const held = useRef(carries);
+  held.current = carries;
+  useEffect(() => {
+    if (down) return undefined;
+    const body = box.current.querySelector(".qm-body");
+    let handing = false;
+    let frameId = 0;
+    // The mouse is still and the map is not: what it holds has to come along.
+    const chase = ({ target, clientX, clientY, buttons }) => {
+      if (!held.current()) return;
+      const on = target.isConnected ? target : body;
+      const init = { clientX, clientY, buttons, bubbles: true, cancelable: true, view: window };
+      on.dispatchEvent(new PointerEvent("pointermove", init));
+      on.dispatchEvent(new MouseEvent("mousemove", init));
+    };
+    const onWheel = (event) => {
+      if (handing) return;
+      const { ctrlKey, metaKey, altKey, clientX, clientY, buttons } = event;
+      if (event.target.closest(".nowheel")) {
+        if (ctrlKey) event.preventDefault(); // a pinch never zooms the page
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      // The deltas before their mode: Firefox then gives them in pixels.
+      let { deltaX, deltaY } = event;
+      // Some systems turn the wheel sideways with Shift and others leave it to the page.
+      if (event.shiftKey && !ctrlKey && !metaKey) [deltaX, deltaY] = [deltaX || deltaY, 0];
+      handing = true;
+      body.querySelector(".react-flow__renderer").dispatchEvent(
+        new WheelEvent("wheel", {
+          ...{ deltaX, deltaY, deltaMode: event.deltaMode, clientX, clientY, buttons },
+          ...{ ctrlKey, metaKey, altKey, bubbles: true, cancelable: true, view: window },
+        }),
+      );
+      handing = false;
+      chase(event);
+      // Again when it is drawn: only then is another step under the mouse.
+      cancelAnimationFrame(frameId);
+      frameId = requestAnimationFrame(() => chase(event));
+    };
+    const options = { capture: true, passive: false };
+    body.addEventListener("wheel", onWheel, options);
+    return () => {
+      cancelAnimationFrame(frameId);
+      body.removeEventListener("wheel", onWheel, options);
+    };
+  }, [box, down]);
+}
+
+// What needs Space for itself, wherever the mouse is.
+const KEEPS_SPACE =
+  "input, textarea, select, summary, audio, video, [role=listbox], [role=menu], [role=textbox]";
+
+// Space and the left button move the map from anywhere, also from a step. Space already does things
+// with the keyboard, so with the mouse over the drawing they wait for the key to go up, and a press
+// of the mouse in between calls them off. React Flow has a key for this, but not over a step that
+// can be dragged. All on the window, before anyone else, and without drawing the map again.
+function useHand(box, flow, down) {
+  useEffect(() => {
+    if (down) return undefined;
+    const canvas = box.current.querySelector(".qm-canvas");
+    // Space, down over the drawing. `late`: its action was already done, before the mouse came.
+    let held = null; // {target, shiftKey, late, used}
+    let grip = null; // the mouse that moves the map: {id, x, y}
+    let repeating = false;
+    let released = false; // the click that the browser adds to the drag
+    const show = () => {
+      if (grip || held) canvas.dataset.hand = grip ? "closed" : "open";
+      else delete canvas.dataset.hand;
+    };
+    const stop = (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    const forget = () => {
+      held = grip = null;
+      show();
+    };
+    const release = () => {
+      const { target, shiftKey, late, used } = held;
+      held = null;
+      show();
+      if (late || used || !target.isConnected) return;
+      const init = { key: " ", code: "Space", shiftKey, bubbles: true, cancelable: true };
+      repeating = true;
+      const free = target.dispatchEvent(new KeyboardEvent("keydown", init));
+      repeating = false;
+      if (free && target.matches("button")) target.click();
+    };
+    const onKeyDown = (event) => {
+      if (repeating) return;
+      if (event.key !== " ") {
+        if (!held) return;
+        // With Cmd down, macOS never says that Space went up.
+        if (event.key === "Meta") held = null;
+        else if (!grip && !["Shift", "Control", "Alt"].includes(event.key)) release();
+        show();
+        return;
+      }
+      if (!held) {
+        const { target, shiftKey, repeat, ctrlKey, metaKey, altKey } = event;
+        if (ctrlKey || metaKey || altKey || !canvas.matches(":hover")) return;
+        if (target.isContentEditable || target.closest(KEEPS_SPACE)) return;
+        held = { target, shiftKey, late: repeat, used: false };
+        show();
+      }
+      stop(event);
+    };
+    const onKeyUp = (event) => {
+      if (event.key !== " " || !held) return;
+      if (!held.late || held.used) stop(event);
+      release();
+    };
+    const onPointerDown = (event) => {
+      if (!held || event.button || event.pointerType === "touch") return;
+      if (!canvas.contains(event.target)) return;
+      held.used = true;
+      grip = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      canvas.setPointerCapture(event.pointerId);
+      show();
+      event.stopImmediatePropagation();
+    };
+    const onPointerUp = ({ pointerId }) => {
+      if (pointerId !== grip?.id) return;
+      grip = null;
+      released = true;
+      setTimeout(() => (released = false), 0);
+      show();
+    };
+    const onPointerMove = (event) => {
+      if (event.pointerId !== grip?.id) return;
+      if (!event.buttons) return onPointerUp(event); // it went up where nobody told us
+      const { clientX, clientY } = event;
+      const { x, y, zoom } = flow.getViewport();
+      flow.setViewport({ x: x + clientX - grip.x, y: y + clientY - grip.y, zoom });
+      Object.assign(grip, { x: clientX, y: clientY });
+    };
+    const heard = {
+      keydown: onKeyDown,
+      keyup: onKeyUp,
+      pointerdown: onPointerDown,
+      mousedown: (event) => grip && stop(event), // no step is taken, and the focus stays
+      pointermove: onPointerMove,
+      pointerup: onPointerUp,
+      click: (event) => released && stop(event),
+      pointercancel: forget,
+      blur: (event) => event.target === window && forget(),
+      visibilitychange: forget,
+    };
+    const all = Object.entries(heard);
+    all.forEach(([name, on]) => window.addEventListener(name, on, true));
+    return () => {
+      forget();
+      all.forEach(([name, on]) => window.removeEventListener(name, on, true));
+    };
+  }, [box, flow, down]);
+}
 
 // Several keywords in one way in: a click on one, or on «y {n} más», is told by its row.
 const wordsOf = ({ title, rows }) =>
@@ -824,7 +986,6 @@ function MenuMapView({
   const [accepted, setAccepted] = useState(null); // the one that got a yes, not answered yet
   const lastMove = useRef(0);
   const tidying = useRef(0); // the number of the «Ordenar automáticamente» not answered yet
-  const zooming = useKeyPress(CTRL);
 
   const texts = useMemo(() => ({ ...sent, ...patch }), [sent, patch]);
   const down = automatic.direction === "TB";
@@ -1149,7 +1310,9 @@ function MenuMapView({
   };
   // The handlers of the window outlive a render: they call the last one.
   const last = useRef({});
-  last.current = { cancel, connect };
+  last.current = { cancel, connect, carries: !!lift || !!link };
+  useWheel(box, down, () => last.current.carries || !!dragging.current);
+  useHand(box, flow, down);
   useEffect(() => {
     if (!begun) return undefined;
     if (!link) {
@@ -1833,11 +1996,10 @@ function MenuMapView({
             selectionKeyCode={null}
             multiSelectionKeyCode={null}
             panActivationKeyCode={null}
-            // The wheel moves the page, or the map when it takes the whole view; with Ctrl or Cmd
-            // it zooms.
+            // The wheel and two fingers move the map; with Ctrl or Cmd, or a pinch, they zoom.
             zoomOnScroll={false}
-            panOnScroll={down}
-            preventScrolling={down || zooming}
+            panOnScroll
+            panOnScrollSpeed={down ? undefined : 1} // as much as the fingers; the default is half
             zoomActivationKeyCode={CTRL}
             zoomOnDoubleClick={false}
             minZoom={down ? 0.02 : 0.08}
