@@ -26,7 +26,9 @@
 
 .qm .react-flow{--xy-background-color:transparent;user-select:none}
 /* The strip under the drawing is for the «React Flow» mark: it never covers a card. */
-.qm .react-flow__renderer{height:calc(100% - 24px)!important;overflow:hidden}
+/* `clip`: with `hidden` the browser scrolls it to show what takes the focus, and the drawing is left
+   out of place until something puts it back. */
+.qm .react-flow__renderer{height:calc(100% - 24px)!important;overflow:hidden;overflow:clip}
 .qm .react-flow__attribution{padding:3px 8px;background:none;font-size:12px;line-height:18px}
 .qm .react-flow__attribution a{color:var(--gray-11)}
 .qm .react-flow__node{cursor:pointer}
