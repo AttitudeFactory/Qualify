@@ -343,6 +343,15 @@ def test_the_question_does_not_follow_to_another_draft(monkeypatch) -> None:
     assert not state.edit_discard_open
 
 
+def test_the_question_is_mounted_with_the_editor_bar() -> None:
+    """An approved piece can be edited but has no decision bar: the dialog cannot live there."""
+    from . import creative_pages
+
+    title = "Descartar tus cambios?"  # the leading «¿» is escaped in the rendered JS
+    assert str(creative_pages._edit_actions()).count(title) == 1
+    assert title not in str(creative_pages._decision_bar_or_nothing())
+
+
 def test_switching_variant_leaves_edit_mode(monkeypatch) -> None:
     state = _review_state(monkeypatch)
     state.start_edit()

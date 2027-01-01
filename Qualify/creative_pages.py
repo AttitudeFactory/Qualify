@@ -2031,7 +2031,7 @@ def _edit_actions() -> rx.Component:
     from .clip_parts_wait_vm import TEXT_WAITS_FOR_PARTS  # noqa: PLC0415
 
     draft = CreativeState.draft
-    return rx.cond(
+    bar = rx.cond(
         CreativeState.edit_mode,
         rx.box(
             rx.flex(
@@ -2137,6 +2137,9 @@ def _edit_actions() -> rx.Component:
             ),
         ),
     )
+    # Beside the cond, not in a branch: an approved piece has no decision bar but can be
+    # edited, and closing the question must not depend on edit mode.
+    return rx.fragment(bar, _discard_edit_dialog())
 
 
 WARNING_CHANGED = (
@@ -3492,7 +3495,6 @@ def _decision_bar_or_nothing() -> rx.Component:
                 ),
             ),
             _reject_dialog(),
-            _discard_edit_dialog(),
         ),
         # Nothing to decide (already approved/staged/published): no bar at all — the
         # status badge at the top already says where the draft stands.
