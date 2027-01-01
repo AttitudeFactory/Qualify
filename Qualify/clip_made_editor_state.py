@@ -52,6 +52,7 @@ from .clip_made_editor_save import (
 )
 from .connections_provider import acting_user_id
 from .creative_state import _ASSETS_ROOT, _DB_ERROR, CreativeState, google_fonts_url
+from .discard_dialog import freed_text, seconds_notice
 from .final_video_card_state import NOT_FOUND_TEXT
 from .fresh_mark import fresh_mark, mark_field
 from .part_progress_state import NO_SESSION_TEXT
@@ -1575,12 +1576,15 @@ class ClipMadeEditorState(rx.State):
                     self.landed_piece = self.landed = ""
                     self._saved_recipe = recipe
                     self._forget_kept(piece)
+                    if outcome.seconds_back:  # m-25460119: shown wherever he is
+                        said = freed_text(outcome.seconds_back)
+                        events = [rx.toast.success(said, **seconds_notice(outcome.seconds_back))]
                     now = self._made()
                     if here and self.changed and now and vm.save_args(now) != recipe:
                         # he went on after this save was given up for lost
                         self.error, self.moved = SAVE_MOVED_TEXT, True
                     elif here:
-                        events = self._leave()
+                        events = [*events, *self._leave()]
                 elif same:
                     self._refused(outcome, again)
                     if outcome.code == DAY_SPENT:

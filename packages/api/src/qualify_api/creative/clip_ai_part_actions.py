@@ -75,7 +75,7 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from uuid import UUID
 
 from qualify_creative.creations import weight_for
@@ -695,6 +695,14 @@ def _generated_stretches(tenant_id: UUID, brief: ContentBrief) -> Counter[tuple[
     )
 
 
+class Rearranged(NamedTuple):
+    """What `rearrange` did: the Clip's new brief, and the seconds of video that came back
+    from what was taken out (m-25460119)."""
+
+    brief_id: UUID
+    seconds_back: int = 0
+
+
 class ClipAiPartActions(ClipAiPartsService):
     """The owner's actions on a Clip's AI parts (module docstring), over the
     `ContentService` that owns drafts and quota, with the Clip service's lock, insert and
@@ -1102,12 +1110,13 @@ class ClipAiPartActions(ClipAiPartsService):
         effects: Sequence[EffectUse] | None = None,
         expected_revision: int | None = None,
         logo: LogoEdit | None = None,
-    ) -> UUID:
+    ) -> Rearranged:
         """A made Clip assembled again with its blocks (`segments`: their order, cuts and
         joins; one taken out), texts or effects changed (None keeps them) — every AI part
         reused as the recipe plays it, none asked for again; a stretch of an older version
         of a part is played from its active one (`refresh_gate`). Free, and it counts in
-        today's local cap (§13.5). The Clip's new brief id. `expected_revision`: the
+        today's local cap (§13.5). The Clip's new brief id, and the seconds of video that came
+        back from the queued finals of the parts taken out (m-25460119). `expected_revision`: the
         Clip's version the owner edited (m-25389196); another one now is `clip_moved`, so
         a late retry or a second tab never writes over a newer version. A screen ALWAYS
         sends it; None only for a caller that just read the Clip itself.
@@ -1228,9 +1237,12 @@ class ClipAiPartActions(ClipAiPartsService):
             parent_draft_id=None,
         )
         made_brief: list[UUID] = []
+        dropped = self._dropped_parts(tenant_id, clip_id, current, fresh)
+        back: list[int] = []
 
         def write() -> list[UUID]:
             self._fence_clip(tenant_id, clip, moved_text=SAVE_MOVED_TEXT)
+            back.append(self._withdraw_dropped(tenant_id, dropped))
             # the local cap, the Clip's charge row (0 creations), the revision, `drafting`
             # and its own dispatch after the commit
             made_brief.append(self._new_version(tenant_id, user_id, row, fresh))
@@ -1238,7 +1250,32 @@ class ClipAiPartActions(ClipAiPartsService):
 
         self._write_and_dispatch(tenant_id, write)
         logger.info("clip %s: assembled again by its owner, its AI parts reused", clip_id)
-        return made_brief[0]
+        return Rearranged(made_brief[0], back[0])
+
+    def _dropped_parts(
+        self, tenant_id: UUID, clip_id: UUID, current: ContentBrief, fresh: ContentBrief
+    ) -> list[UUID]:
+        """m-25460119: the parts with AI `current` plays a file of and `fresh` none."""
+
+        def played_by(brief: ContentBrief) -> set[UUID]:
+            keys = list({key for key, _, _ in _generated_stretches(tenant_id, brief)})
+            if not keys:
+                return set()
+            return set(self._parts.played(tenant_id=tenant_id, clip_id=clip_id, keys=keys).values())
+
+        return sorted(played_by(current) - played_by(fresh))
+
+    def _withdraw_dropped(self, tenant_id: UUID, part_ids: Sequence[UUID]) -> int:
+        """Their queued finals are not asked for (`parts.withdraw_children_finals`); the
+        seconds that came back. In the write, the Clip fenced."""
+        if not part_ids or not self._is_postgres():
+            return 0
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+
+        from qualify_api.creative.parts import withdraw_children_finals  # noqa: PLC0415
+
+        with tenant_session(tenant_id) as session:
+            return withdraw_children_finals(session, part_ids, "part_removed")
 
     def _refuse_cuts_not_made(
         self, tenant_id: UUID, clip_id: UUID, current: ContentBrief, fresh: ContentBrief
