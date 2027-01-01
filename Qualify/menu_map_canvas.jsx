@@ -10,7 +10,6 @@ import {
   ReactFlowProvider,
   ViewportPortal,
   getSmoothStepPath,
-  useKeyPress,
   useReactFlow,
   useViewport,
 } from "@xyflow/react";
@@ -104,6 +103,10 @@ const HELP =
   "Toca una entrada para cambiarla. En un paso, toca «Editar». Arrastra un paso para acomodar el mapa: tu menú no cambia.";
 const CONNECT_HELP =
   "Toca el punto de una opción para agregar un paso ahí o cambiar a dónde lleva. Toca una entrada para cambiarla. Arrastra un paso para acomodar el mapa.";
+const WHEEL_HELP = "Mueve el mapa con la rueda o con dos dedos.";
+const AWAY = "Tu menú quedó fuera de la vista. Toca «Ver todo el menú».";
+const SETTLED = 200; // ms without moving: the map stopped (the wheel never says it did)
+const HELD = ".qm-canvas[data-hand=closed], .react-flow__pane.dragging"; // the mouse holds the map
 const CONNECT_STEP = "Toca el punto de una opción para cambiar a dónde lleva.";
 
 const KINDS = {
@@ -152,6 +155,7 @@ const rowOf = (i) => Math.min(i, SHOWN);
 const kindOf = (id) => (id.startsWith("entry:") ? id.split(":")[1] : "");
 const entryOf = (picture, kind) => picture.entries.find((e) => kindOf(e.id) === kind)?.id;
 
+let rolled = false; // a person already moved the map: how to do it is not told again
 let landed = 0; // the last `place.landing` shown: drawing the map again does not go back there
 
 const Row = ({ icon: Icon, tone = "", height, children }) => (
@@ -371,6 +375,236 @@ const Step = memo(
     a.data.spell === b.data.spell &&
     a.data.editing === b.data.editing,
 );
+
+// How much of `by`, in pixels, the picture may move: the middle of the frame, `at` from where the
+// picture starts, stays over it. From outside (a small menu, where the map opened) it comes back.
+const within = (by, at, size) =>
+  by > 0 ? Math.min(by, Math.max(0, at)) : Math.max(by, Math.min(0, at - size));
+
+// The page is still bringing the map in, on the side this wheel goes to, and can go on. The map whole,
+// with the buttons and the help under the drawing, and as seen: what scrolls may end before the window.
+function pageTakes(map, deltaY) {
+  let [from, to] = [0, window.innerHeight];
+  let room = false;
+  for (let e = map.parentElement; e; e = e.parentElement) {
+    const page = e === document.scrollingElement;
+    if (!page && !/auto|scroll/.test(getComputedStyle(e).overflowY)) continue;
+    if (!page) {
+      const top = e.getBoundingClientRect().top + e.clientTop;
+      [from, to] = [Math.max(from, top), Math.min(to, top + e.clientHeight)];
+    }
+    room ||= (deltaY > 0 ? e.scrollHeight - e.clientHeight - e.scrollTop : e.scrollTop) >= 1;
+  }
+  const { top, bottom } = map.getBoundingClientRect();
+  return room && (deltaY > 0 ? bottom > to + 1 : top < from - 1);
+}
+
+// On a computer the wheel is the map's over all the drawing, also over what floats on it and over the
+// names of the lanes, which are outside React Flow's frame: every event is handed to the frame.
+// `nowheel` keeps it for a box that scrolls (see the styles). `carries`: a step or a line is held.
+// `rein`: how much of a movement is allowed. `onRoll`: a person moves the map.
+function useWheel(box, flow, down, { carries, rein, onRoll }) {
+  const now = useRef({});
+  now.current = { carries, rein, onRoll };
+  useEffect(() => {
+    if (down) return undefined;
+    const body = box.current.querySelector(".qm-body");
+    let handing = false;
+    let frameId = 0;
+    let scale = 1; // of the pinch of Safari
+    let pinched = -Infinity; // when it last said so
+    // The mouse is still and the map is not: what it holds has to come along.
+    const chase = ({ target, clientX, clientY, buttons }) => {
+      if (!now.current.carries()) return;
+      const on = target.isConnected ? target : body;
+      const init = { clientX, clientY, buttons, bubbles: true, cancelable: true, view: window };
+      on.dispatchEvent(new PointerEvent("pointermove", init));
+      on.dispatchEvent(new MouseEvent("mousemove", init));
+    };
+    const hand = (event, init) => {
+      const { clientX, clientY, buttons = 0 } = event;
+      handing = true;
+      body.querySelector(".react-flow__renderer").dispatchEvent(
+        new WheelEvent("wheel", {
+          ...{ clientX, clientY, buttons, bubbles: true, cancelable: true, view: window },
+          ...init,
+        }),
+      );
+      handing = false;
+      chase(event);
+      // Again when it is drawn: only then is another step under the mouse.
+      cancelAnimationFrame(frameId);
+      frameId = requestAnimationFrame(() => chase(event));
+    };
+    const onWheel = (event) => {
+      if (handing) return;
+      const { ctrlKey, metaKey, altKey } = event;
+      if (event.target.closest(".nowheel")) {
+        if (ctrlKey) event.preventDefault(); // a pinch never zooms the page
+        return;
+      }
+      event.stopPropagation();
+      // The page was already moving, from the bars, and brought the drawing under the mouse: the
+      // gesture is still the page's, and the map does not move as well.
+      if (!event.cancelable) return;
+      // The deltas before their mode: Firefox then gives them in pixels.
+      let { deltaX, deltaY } = event;
+      const { deltaMode } = event;
+      if (ctrlKey || metaKey) {
+        event.preventDefault();
+        if (ctrlKey && event.timeStamp - pinched < 200) return; // the same pinch, told twice
+        hand(event, { deltaX, deltaY, deltaMode, ctrlKey, metaKey, altKey });
+        return;
+      }
+      // Some systems turn the wheel sideways with Shift and others leave it to the page.
+      if (event.shiftKey) [deltaX, deltaY] = [deltaX || deltaY, 0];
+      const upright = Math.abs(deltaY) > Math.abs(deltaX);
+      if (upright && !now.current.carries() && pageTakes(box.current, deltaY)) return;
+      event.preventDefault();
+      const unit = [1, 20, body.clientHeight][deltaMode]; // as React Flow: 20 pixels a line
+      const [dx, dy] = now.current.rein(flow.getViewport(), -deltaX * unit, -deltaY * unit);
+      hand(event, { deltaX: -dx, deltaY: -dy, altKey });
+      now.current.onRoll();
+    };
+    // Safari on a Mac tells a pinch with events of its own, and how much in `scale`. With a touch
+    // screen the fingers are already React Flow's.
+    const onGesture = (event) => {
+      if (navigator.maxTouchPoints > 0) return;
+      event.preventDefault();
+      if (event.target.closest(".nowheel")) return;
+      event.stopPropagation();
+      pinched = event.timeStamp;
+      if (event.type === "gesturechange" && event.scale > 0) {
+        // What React Flow undoes: 2 ** (-deltaY * 0.002), ten times as much on a Mac.
+        const step = navigator.userAgent.includes("Mac") ? 0.02 : 0.002;
+        hand(event, { deltaY: -Math.log2(event.scale / scale) / step, ctrlKey: true });
+      }
+      scale = event.type === "gesturechange" ? event.scale || scale : 1;
+    };
+    const options = { capture: true, passive: false };
+    const heard = [
+      ["wheel", onWheel],
+      ...["gesturestart", "gesturechange", "gestureend"].map((name) => [name, onGesture]),
+    ];
+    heard.forEach(([name, on]) => body.addEventListener(name, on, options));
+    return () => {
+      cancelAnimationFrame(frameId);
+      heard.forEach(([name, on]) => body.removeEventListener(name, on, options));
+    };
+  }, [box, flow, down]);
+}
+
+// What needs Space for itself, wherever the mouse is.
+const KEEPS_SPACE =
+  "input, textarea, select, summary, audio, video, [role=listbox], [role=menu], [role=textbox]";
+
+// Space and the left button move the map from anywhere, also from a step. Space already does things
+// with the keyboard, so with the mouse over the drawing they wait for the key to go up, and a press
+// of the mouse in between calls them off. React Flow has a key for this, but not over a step that
+// can be dragged. All on the window, before anyone else, and without drawing the map again.
+function useHand(box, flow, down, rein, onRoll) {
+  useEffect(() => {
+    if (down) return undefined;
+    const canvas = box.current.querySelector(".qm-canvas");
+    // Space, down over the drawing. `late`: its action was already done, before the mouse came.
+    let held = null; // {target, shiftKey, late, used}
+    let grip = null; // the mouse that moves the map: {id, x, y}
+    let repeating = false;
+    let released = false; // the click that the browser adds to the drag
+    const show = () => {
+      if (grip || held) canvas.dataset.hand = grip ? "closed" : "open";
+      else delete canvas.dataset.hand;
+    };
+    const stop = (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    const forget = () => {
+      held = grip = null;
+      show();
+    };
+    const release = () => {
+      const { target, shiftKey, late, used } = held;
+      held = null;
+      show();
+      if (late || used || !target.isConnected) return;
+      const init = { key: " ", code: "Space", shiftKey, bubbles: true, cancelable: true };
+      repeating = true;
+      const free = target.dispatchEvent(new KeyboardEvent("keydown", init));
+      repeating = false;
+      if (free && target.matches("button")) target.click();
+    };
+    const onKeyDown = (event) => {
+      if (repeating) return undefined;
+      if (event.key !== " ") {
+        if (!held) return undefined;
+        // With Cmd down, macOS never says that Space went up.
+        if (event.key === "Meta") held = null;
+        else if (!grip && !["Shift", "Control", "Alt"].includes(event.key)) release();
+        return show();
+      }
+      // It went up where nobody told us (another window): this is a new one.
+      if (held && !grip && !event.repeat) held = null;
+      if (!held) {
+        const { target, shiftKey, repeat, ctrlKey, metaKey, altKey } = event;
+        if (ctrlKey || metaKey || altKey || !canvas.matches(":hover")) return show();
+        if (target.isContentEditable || target.closest(KEEPS_SPACE)) return show();
+        held = { target, shiftKey, late: repeat, used: false };
+        show();
+      }
+      return stop(event);
+    };
+    const onKeyUp = (event) => {
+      if (event.key !== " " || !held) return;
+      if (!held.late || held.used) stop(event);
+      release();
+    };
+    const onPointerDown = (event) => {
+      if (!held || event.button || event.pointerType === "touch") return;
+      if (!canvas.contains(event.target)) return;
+      held.used = true;
+      grip = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      canvas.setPointerCapture(event.pointerId);
+      show();
+      event.stopImmediatePropagation();
+    };
+    const onPointerUp = ({ pointerId }) => {
+      if (pointerId !== grip?.id) return;
+      grip = null;
+      released = true;
+      setTimeout(() => (released = false), 0);
+      show();
+    };
+    const onPointerMove = (event) => {
+      if (event.pointerId !== grip?.id) return;
+      if (!event.buttons) return onPointerUp(event); // it went up where nobody told us
+      const { clientX, clientY } = event;
+      const view = flow.getViewport();
+      const [dx, dy] = rein(view, clientX - grip.x, clientY - grip.y);
+      flow.setViewport({ x: view.x + dx, y: view.y + dy, zoom: view.zoom });
+      onRoll();
+      Object.assign(grip, { x: clientX, y: clientY });
+    };
+    const heard = {
+      keydown: onKeyDown,
+      keyup: onKeyUp,
+      pointerdown: onPointerDown,
+      mousedown: (event) => grip && stop(event), // no step is taken, and the focus stays
+      pointermove: onPointerMove,
+      pointerup: onPointerUp,
+      click: (event) => released && stop(event),
+      pointercancel: forget,
+      blur: (event) => event.target === window && forget(),
+      visibilitychange: forget,
+    };
+    const all = Object.entries(heard);
+    all.forEach(([name, on]) => window.addEventListener(name, on, true));
+    return () => {
+      forget();
+      all.forEach(([name, on]) => window.removeEventListener(name, on, true));
+    };
+  }, [box, flow, down, rein, onRoll]);
+}
 
 // Several keywords in one way in: a click on one, or on «y {n} más», is told by its row.
 const wordsOf = ({ title, rows }) =>
@@ -675,13 +909,56 @@ function Groups({ picture, texts, tab, here, onEnter, onStay }) {
   );
 }
 
-// Why a step went back, what to know of the chosen one, or how to use the map and its groups. Always
-// there and always as tall, so that it does not change the height of the map.
-function Notes({ text, refused, help }) {
+// Whether the map stopped with no step nor way in inside the frame. It is asked once the map is
+// still, whatever moved it, and not while the mouse holds it: nothing changes along the way. Also
+// when the frame changes size (the panel opens, the window), which does not move the map.
+function useAway(box, places) {
+  const { x, y, zoom } = useViewport();
+  const [away, setAway] = useState(false);
+  const [size, setSize] = useState("");
+  useEffect(() => {
+    const frame = box.current?.querySelector(".react-flow__renderer");
+    if (!frame) return undefined;
+    const seen = new ResizeObserver(() => setSize(`${frame.clientWidth}x${frame.clientHeight}`));
+    seen.observe(frame);
+    return () => seen.disconnect();
+  }, [box]);
+  useEffect(() => {
+    let timer = 0;
+    const look = () => {
+      const body = box.current;
+      if (!body) return;
+      if (body.querySelector(HELD)) {
+        timer = setTimeout(look, SETTLED);
+        return;
+      }
+      const frame = body.querySelector(".react-flow__renderer").getBoundingClientRect();
+      const cards = [...body.querySelectorAll(".react-flow__node :is(.qm-step, .qm-entry)")];
+      const seen = cards.some((card) => {
+        const { left, right, top, bottom } = card.getBoundingClientRect();
+        return (
+          right > frame.left && left < frame.right && bottom > frame.top && top < frame.bottom
+        );
+      });
+      setAway(cards.length > 0 && !seen);
+    };
+    timer = setTimeout(look, SETTLED);
+    return () => clearTimeout(timer);
+  }, [box, places, x, y, zoom, size]);
+  return away;
+}
+
+// Why a step went back, that the menu is out of view, what to know of the chosen step, or how to use
+// the map and its groups. Always there and always as tall, so that it does not change the height of
+// the map. `busy`: a step is being connected or moved, and its help stays.
+function Notes({ box, places, text, refused, busy, help }) {
   const groups = far(useViewport().zoom) === "groups";
+  const away = useAway(box, places) && !busy && !refused;
   return (
     <div className="qm-notes">
-      {groups ? (
+      {away ? (
+        <p>{AWAY}</p>
+      ) : groups ? (
         <p>{GROUPS_HINT}</p>
       ) : refused ? (
         <p>{refused}</p>
@@ -802,6 +1079,7 @@ function MenuMapView({
   const [lift, setLift] = useState(null); // the step being moved: {id, x, y}, as in `settle`
   const [pending, setPending] = useState([]); // moves the server has not answered: {n, at}
   const [finger, setFinger] = useState(false); // a finger moves the map, never a step
+  const [rolls, setRolls] = useState(rolled);
   const [said, say] = useState("");
   const [refused, setRefused] = useState(""); // why the last step went back, on screen
   // The exit being connected: {step, id, i, over, left, how}. `how`: "drag", "point" (chosen with
@@ -824,7 +1102,6 @@ function MenuMapView({
   const [accepted, setAccepted] = useState(null); // the one that got a yes, not answered yet
   const lastMove = useRef(0);
   const tidying = useRef(0); // the number of the «Ordenar automáticamente» not answered yet
-  const zooming = useKeyPress(CTRL);
 
   const texts = useMemo(() => ({ ...sent, ...patch }), [sent, patch]);
   const down = automatic.direction === "TB";
@@ -1149,7 +1426,36 @@ function MenuMapView({
   };
   // The handlers of the window outlive a render: they call the last one.
   const last = useRef({});
-  last.current = { cancel, connect };
+  last.current = { cancel, connect, carries: !!lift || !!link, picture };
+  const rein = useCallback(({ x, y, zoom }, dx, dy) => {
+    const { clientWidth, clientHeight } = frame();
+    const { width, height } = last.current.picture;
+    return [
+      within(dx, clientWidth / 2 - x, width * zoom),
+      within(dy, clientHeight / 2 - y, height * zoom),
+    ];
+  }, []);
+  const onRoll = useCallback(() => setRolls((rolled = true)), []);
+  useWheel(box, flow, down, {
+    carries: () => last.current.carries || !!dragging.current,
+    rein,
+    onRoll,
+  });
+  useHand(box, flow, down, rein, onRoll);
+  // The background, dragged with the mouse or a finger. React Flow has no such limit: its own
+  // (`translateExtent`) would also pull back a map that opened outside.
+  const panned = useRef(null);
+  const onPan = (event, view) => {
+    const was = panned.current;
+    panned.current = view;
+    if (!event || event.type === "wheel" || was?.zoom !== view.zoom) return;
+    onRoll();
+    const [dx, dy] = rein(was, view.x - was.x, view.y - was.y);
+    const next = { x: was.x + dx, y: was.y + dy, zoom: was.zoom };
+    if (Math.hypot(next.x - view.x, next.y - view.y) < 0.01) return;
+    panned.current = next;
+    flow.setViewport(next);
+  };
   useEffect(() => {
     if (!begun) return undefined;
     if (!link) {
@@ -1803,6 +2109,8 @@ function MenuMapView({
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
             onInit={onInit}
+            onMoveStart={down ? undefined : (_, view) => (panned.current = view)}
+            onMove={down ? undefined : onPan}
             onNodeClick={onNodeClick}
             onPaneClick={() => {
               if (dropped.current) return;
@@ -1833,11 +2141,10 @@ function MenuMapView({
             selectionKeyCode={null}
             multiSelectionKeyCode={null}
             panActivationKeyCode={null}
-            // The wheel moves the page, or the map when it takes the whole view; with Ctrl or Cmd
-            // it zooms.
+            // The wheel and two fingers move the map; with Ctrl or Cmd, or a pinch, they zoom.
             zoomOnScroll={false}
-            panOnScroll={down}
-            preventScrolling={down || zooming}
+            panOnScroll
+            panOnScrollSpeed={down ? undefined : 1} // as much as the fingers; the default is half
             zoomActivationKeyCode={CTRL}
             zoomOnDoubleClick={false}
             minZoom={down ? 0.02 : 0.08}
@@ -1979,9 +2286,12 @@ function MenuMapView({
         ))}
         {!down && (
           <Notes
+            box={box}
+            places={places}
             text={chosen ? texts[current] : null}
             refused={refused}
-            help={edits ? CONNECT_HELP : HELP}
+            busy={!!(lift || link)}
+            help={!rolls && !lift && !link ? WHEEL_HELP : edits ? CONNECT_HELP : HELP}
           />
         )}
       </div>
