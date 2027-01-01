@@ -735,6 +735,11 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-31 | programador | - | m-25460987 removing a part checks the Clip's texts and effects as it will be assembled | success | model=sonnet; design=none; escalated=no |
 
 | 2026-12-31 | revisor | review-agent | m-25460987 two review rounds of the check made when a part is taken out | success | model=opus; design=none; escalated=no; first round asked for changes, second approved |
+| 2026-12-31 | programador | - | m-25460992 texts and effects of a Clip with transitions move on the joined timeline | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | programador | - | m-25460992 review fixes: order kept across transitions, check moves in the assembly's two steps | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | revisor | review-agent | m-25460992 first review of the Clip texts and effects across transitions | success | model=opus; design=none; escalated=no; asked for changes |
+| 2026-12-31 | revisor | review-agent | m-25460992 second review after the order fixes | success | model=opus; design=none; escalated=no; no blockers, two adjustments |
+| 2026-12-31 | revisor | review-agent | m-25460992 third review, the first block left after a removal | success | model=opus; design=none; escalated=no; asked for the fix of the join into that block |
 | 2026-12-31 | tickets | - | m-25454614 comment with the link of the logo's PR | success | model=haiku; design=none; escalated=no |
 | 2026-12-31 | lector | - | m-25454613: how the preview draws and measures a text, and how the panel, the state and the logo picker work (two reads) | success | model=haiku; design=none; escalated=no |
 | 2026-12-31 | lector | - | m-25454614: where the subtitles fall, who picks a logo by itself and where a client uploads one | partial | model=haiku; design=none; escalated=no; four questions left unconfirmed, handed to the screen brief as checks |
@@ -749,3 +754,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-31 | programador | - | m-25460500: a payments test that broke on New Year now pins its clock | success | model=sonnet; design=none; escalated=no |
 | 2026-12-31 | programador | implementation | m-25454614 the logo panel uses the shared slider main brought | success | model=sonnet; design=none; escalated=no; e2e repeated on the new main |
 | 2026-12-31 | programador | measurement | m-25454614 memory of a Clip with a logo under 768 MB, Linux x86_64 | success | model=sonnet; design=none; escalated=no; worst case 462 MB; arm64 not measured |
+| 2026-12-31 | programador | - | m-25460992 first block left after a removal, and a video assembled locally | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | revisor | review-agent | m-25460992 fourth review, approved | success | model=opus; design=none; escalated=no; approved |
