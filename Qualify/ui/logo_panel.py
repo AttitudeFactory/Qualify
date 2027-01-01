@@ -13,18 +13,17 @@ from .. import clip_logo_vm as vm
 from ..clip_texts_vm import POSITION_WORDS
 from . import tokens as T
 from .edit_preview import CoverWords, PreviewMove
-from .primitives import asset_script, button_link, callout, choice_card, choice_card_check
+from .primitives import (
+    asset_script,
+    button_link,
+    callout,
+    choice_card,
+    choice_card_check,
+    slider,
+)
 
 _CHOICES_ID = "clip-logo-choices"
 _SIZE_ID = "clip-logo-size"
-#: Radix Themes passes no props to the slider's thumb: it is named once it is drawn.
-_NAME_THUMB_JS = (
-    "window.setTimeout(function () {"
-    " document.querySelectorAll('.q-logo-size [role=\"slider\"]').forEach(function (t) {"
-    f" t.setAttribute('aria-label', '{vm.SIZE_NAME}'); }}); }}, 0)"
-)
-
-
 #: What the preview says of one thing over another, and of moving them.
 COVER_WORDS = CoverWords(
     over_logo=vm.OVER_LOGO,
@@ -137,7 +136,7 @@ def logo_panel(
                 weight="medium",
                 id=_SIZE_ID,
             ),
-            rx.slider(
+            slider(
                 # uncontrolled: a round trip of the server never pulls the thumb back, nor
                 # loses keys pressed in a row; the release always lands where it stopped
                 default_value=[size],
@@ -148,11 +147,10 @@ def logo_panel(
                 on_value_commit=on_size,
                 size="2",
                 width="100%",
-                aria_label=vm.SIZE_LABEL,
+                aria_label=vm.SIZE_NAME,
             ),
-            class_name="q-tl-panel__field q-logo-size",
+            class_name="q-tl-panel__field",
             style={"width": "100%"},
-            on_mount=rx.call_script(_NAME_THUMB_JS),
         ),
         rx.button(
             rx.icon("trash-2", size=T.ICON_SM, aria_hidden="true"),

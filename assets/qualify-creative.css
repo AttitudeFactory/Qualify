@@ -2457,9 +2457,6 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-edit-move-words:has(.q-edit-move-why:not(:empty)) .q-edit-move-tip { visibility: hidden; }
 .q-edit-seq:has(.q-edit-move[data-picked]) .q-edit-move-words:has(.q-edit-move-why:empty)
   .q-edit-move-tip--picked { visibility: visible; }
-/* the logo's size bar: 44 px for a finger */
-.q-logo-size .rt-SliderRoot { min-height: 44px; }
-.q-logo-size .rt-SliderThumb::before { width: 44px; height: 44px; }
 .q-edit-covers { width: 100%; }
 .q-edit-covers:has([data-vt-notes]:empty) { display: none; }
 .q-edit-covers p { margin: 0; }
