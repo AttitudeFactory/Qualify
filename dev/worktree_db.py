@@ -38,7 +38,7 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 LOCAL_DSN = re.compile(
     r"[a-z0-9+]+://(?:[^@/?#]*@)?(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]*)?"
     r"(?:/[^@?#]*)?(?:\?(?P<query>[^@#]*))?",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,  # ASCII: ignoring case alone, `ſ` (U+017F) matches `s`
 )
 #: The only query keys a local DSN may carry. Anything else is refused, known or not: libpq and
 #: the driver take `host`, `hostaddr`, `service` and `conninfo` from there, over the host shown.
@@ -189,10 +189,10 @@ def require_local(dsn: str) -> None:
             allowed = ", ".join(SAFE_QUERY_KEYS)
             raise Refusal(f"{NOT_LOCAL} Después de «?», el DSN solo puede llevar: {allowed}.")
     # libpq takes from the environment what the DSN leaves unset: PGHOSTADDR moves the host,
-    # and the file of a PGSERVICE can set `hostaddr`.
+    # and the file of a PGSERVICE can set `hostaddr`. An empty PGSERVICE is looked up too.
     if os.environ.get("PGHOSTADDR", "") not in ("", "127.0.0.1", "::1"):
         raise Refusal(f"{NOT_LOCAL} Quita la variable PGHOSTADDR de tu terminal.")
-    if os.environ.get("PGSERVICE"):
+    if "PGSERVICE" in os.environ:
         raise Refusal(f"{NOT_LOCAL} Quita la variable PGSERVICE de tu terminal.")
 
 

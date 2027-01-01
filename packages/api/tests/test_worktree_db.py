@@ -101,6 +101,7 @@ def no_libpq_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
         f"{LOCAL_DSN}#?host=db.example",
         "postgresql+psycopg://localhost?@db.example/x",
         "postgresql+psycopg://u:p@localhost:5432,db.example:5432/x",
+        "postgresql+psycopg://u:p@localho\u017ft:5432/x",  # long s, not `localhost`
     ],
 )
 def test_a_dsn_that_can_reach_another_server_is_refused(module: ModuleType, dsn: str) -> None:
@@ -135,7 +136,8 @@ def test_a_query_key_outside_the_list_is_refused(module: ModuleType, query: str)
 
 @pytest.mark.usefixtures("no_libpq_redirect")
 @pytest.mark.parametrize(
-    ("variable", "value"), [("PGHOSTADDR", "10.0.0.2"), ("PGSERVICE", "production")]
+    ("variable", "value"),
+    [("PGHOSTADDR", "10.0.0.2"), ("PGSERVICE", "production"), ("PGSERVICE", "")],
 )
 def test_a_terminal_that_redirects_libpq_is_refused_by_name(
     module: ModuleType, monkeypatch: pytest.MonkeyPatch, variable: str, value: str
