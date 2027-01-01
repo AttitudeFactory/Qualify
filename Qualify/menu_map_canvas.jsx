@@ -11,8 +11,6 @@ import {
   ViewportPortal,
   getSmoothStepPath,
   useReactFlow,
-  useStore,
-  useStoreApi,
   useViewport,
 } from "@xyflow/react";
 import { Button, DropdownMenu, Select } from "@radix-ui/themes";
@@ -108,6 +106,7 @@ const CONNECT_HELP =
 const WHEEL_HELP = "Mueve el mapa con la rueda o con dos dedos.";
 const AWAY = "Tu menú quedó fuera de la vista. Toca «Ver todo el menú».";
 const SETTLED = 200; // ms without moving: the map stopped (the wheel never says it did)
+const HELD = ".qm-canvas[data-hand=closed], .react-flow__pane.dragging"; // the mouse holds the map
 const CONNECT_STEP = "Toca el punto de una opción para cambiar a dónde lleva.";
 
 const KINDS = {
@@ -908,16 +907,13 @@ function Groups({ picture, texts, tab, here, onEnter, onStay }) {
 // still, whatever moved it, and not while the mouse holds it: nothing changes along the way.
 function useAway(box, places) {
   const { x, y, zoom } = useViewport();
-  const width = useStore((state) => state.width);
-  const height = useStore((state) => state.height);
-  const store = useStoreApi();
   const [away, setAway] = useState(false);
   useEffect(() => {
     let timer = 0;
     const look = () => {
       const body = box.current;
       if (!body) return;
-      if (store.getState().paneDragging || body.querySelector(".qm-canvas[data-hand=closed]")) {
+      if (body.querySelector(HELD)) {
         timer = setTimeout(look, SETTLED);
         return;
       }
@@ -933,7 +929,7 @@ function useAway(box, places) {
     };
     timer = setTimeout(look, SETTLED);
     return () => clearTimeout(timer);
-  }, [box, places, store, x, y, zoom, width, height]);
+  }, [box, places, x, y, zoom]);
   return away;
 }
 
