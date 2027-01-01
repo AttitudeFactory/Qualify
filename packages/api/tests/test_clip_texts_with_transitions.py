@@ -847,4 +847,3 @@ def test_a_refused_recipe_never_moves_a_text_before_the_video() -> None:
     )
     moved = ca.retime_on_joined(line, (VideoTextLayer(text="x", start_s=0.18, end_s=1.61),), ())
     assert all(t.start_s >= 0 and t.end_s > t.start_s for t in moved.texts)
-
