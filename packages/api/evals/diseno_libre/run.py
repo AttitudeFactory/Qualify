@@ -4,7 +4,8 @@ sees the rendered PNG and fixes it. No person touches a piece.
 It SPENDS MONEY (Claude Opus 5.6). Without `--i-have-spend-authorization` it only lists the cases
 and the caps. `--budget-usd` is the cap of ALL the runs together, in one ledger outside every
 checkout (`qualify_api.evals.ledger`), and no piece may pass US$0.75 of it. A piece is one case in
-one `--out` with the same inputs: its cap and its row count only its own calls. Every call is priced
+one `--out` with the same inputs: its cap and its row count only its own calls, so a moved or
+renamed `--out` loses that count (the total cap still holds). Every call is priced
 at its worst before it is made. One attempt per case: a case with a row in `results.jsonl` is never
 done again, and a paid answer saved in `--out` is replayed, not bought again. `--workers` cases
 run at a time; a call waits when the others' holds leave it less than it could get alone.

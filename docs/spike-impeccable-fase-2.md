@@ -10,7 +10,7 @@ el dueño antes de elegir (m-25042540). El detector quedó fuera.
    corrige, y medirlo con y sin ellos sobre los mismos diseños. Ya se midió: **no se adoptan**
    ([resultado](#resultado-de-la-comparación-los-criterios-no-se-adoptan)).
 
-## Tres cosas que corrijo de lo que te había dicho
+## Tres correcciones a la fase 1
 
 - **Las reglas de composición ya se aplican a las propuestas de la IA.** El hueco de la fase 1 es de
   los estilos portados a mano y de la biblioteca v1; las propuestas usan la v3.
@@ -103,7 +103,7 @@ instrucciones de diseño: no tapar ni alterar la foto del producto.
 
 ## Resultado de la comparación: los criterios no se adoptan
 
-Se corrió el 30 de diciembre de 2026 sobre los 10 pedidos de Bianki y votaste a ciegas el 31. Con los
+Se corrió el 30 de diciembre de 2026 sobre los 10 pedidos de Bianki y el fundador votó a ciegas el 31. Con los
 criterios ganaron 5 pares, perdieron 2 y 3 quedaron iguales; la regla, fijada antes de mirar, pedía
 ganar al menos 7 sin bajar las piezas publicables. El producto no cambia. Detalle, costo y límites en
 [DISENOLIBRE-REVISION-001](modelos-generativos/pruebas.md#disenolibre-revision-001).

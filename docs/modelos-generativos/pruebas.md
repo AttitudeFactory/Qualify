@@ -166,7 +166,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 ## DISENOLIBRE-REVISION-001 — ¿Los criterios de Impeccable mejoran la revisión propia de «Diseño libre»? (Bianki, `diseno-libre-v2`) — 2026-12-30 · NO SE ADOPTAN: GANARON 5 PARES, PERDIERON 2 Y 3 IGUALES (PEDÍA GANAR 7); EL PRODUCTO NO CAMBIA; US$7,61
 
 - **Pregunta:** ¿los criterios de diseño tomados de [Impeccable](../../packages/api/evals/diseno_libre/NOTICE-impeccable.md) (Apache-2.0, commit `98b3a9d`) mejoran el paso en que «Diseño libre» revisa su propia pieza?
-- **Qué se comparó:** A, la revisión de hoy (`REVIEW`). B, la misma más el bloque de [`criterios_impeccable.txt`](../../packages/api/evals/diseno_libre/criterios_impeccable.txt).
+- **Qué se comparó:** A, la revisión de `diseno-libre-v2` (`REVIEW`). B, la misma más el bloque de [`criterios_impeccable.txt`](../../packages/api/evals/diseno_libre/criterios_impeccable.txt).
 - **Qué corrió:** [`revision_ab.py`](../../packages/api/evals/diseno_libre/revision_ab.py), `claude-opus-5-6` esfuerzo `medium`, prompt `diseno-libre-v2`, código base `1353f7beb`. Los 10 pedidos congelados de Bianki: un primer diseño y un dibujo por pedido y, desde ahí, dos revisiones independientes. Se dibujó con Chrome local. **No es el camino del producto:** sin sus revisiones ni su servicio de dibujo.
 - **Regla, fijada antes de mirar:** se adoptan solo si B gana en al menos 7 pares sin bajar las piezas publicables.
 - **Voto:** del fundador, a ciegas, el 2026-12-31.
