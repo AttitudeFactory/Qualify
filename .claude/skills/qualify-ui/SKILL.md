@@ -78,6 +78,7 @@ Say which components the PR used, and which kit one would have fitted better (or
 | Upload or drop files | `dropzone` | ready |
 | Choose a card (selected, check, order number) | `choice_card`, `choice_card_check`, `choice_card_number` | ready |
 | Content of a choice card: title, detail, check | `choice_card_body` | ready |
+| Radio choice cards: one tab stop, arrows move and choose. Never where choosing saves, pays, sends, navigates or overwrites text | `choice_group` | ready |
 | On/off setting as a row (text left, switch right, help or reason why it is off) | `switch_row` | ready |
 | Checkbox with its words (44 px, whole row) | `check_row` | ready |
 | Pick a product | `product_tile` | ready |

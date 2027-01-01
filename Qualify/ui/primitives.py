@@ -1400,6 +1400,35 @@ def choice_card(
     )
 
 
+#: One tab stop per group of `choice_card`s, the arrows move and choose (m-25463215).
+_CHOICE_RADIO_SCRIPT = "choice-radio.js"
+
+
+def choice_group(*children: rx.Component, **props: Any) -> rx.Component:
+    """The radiogroup around radio `choice_card`s, with the keyboard of one (WAI-ARIA):
+    one tab stop, arrows/Home/End move **and choose**. No look of its own: an `rx.vstack`
+    (``spacing="2"``, full width) that takes the same props. Needs a name (``aria_label``
+    or ``aria_labelledby``). Each card passes ``tab_index``: 0 for the chosen one (or the
+    first available when none is), -1 for the rest.
+
+    Not for a group where choosing saves, pays, sends, navigates or overwrites text: the
+    arrows choose."""
+    label = props.get("aria_label")
+    labelled_by = props.pop("aria_labelledby", None)
+    if label is None and labelled_by is None:
+        raise ValueError("choice_group needs aria_label or aria_labelledby")
+    attrs = {"data-q-radiogroup": "choice", **props.pop("custom_attrs", {})}
+    if labelled_by is not None:
+        attrs["aria-labelledby"] = labelled_by
+    props.setdefault("spacing", "2")
+    props.setdefault("width", "100%")
+    return rx.fragment(
+        # `display: none` takes no flex gap in the parent
+        rx.box(display="none", on_mount=rx.call_script(asset_script(_CHOICE_RADIO_SCRIPT))),
+        rx.vstack(*children, role="radiogroup", custom_attrs=attrs, **props),
+    )
+
+
 def choice_card_check(size: str = "1.15rem") -> rx.Component:
     """The solid accent check in a selected `choice_card`'s corner: colour + shape +
     the word in the title, never the ring alone (P1). Render it under ``rx.cond``."""
