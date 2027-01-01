@@ -121,7 +121,8 @@ el resto.
 
 - **En el computador (80em o más) el mapa toma todo el ancho de la página y el alto de la ventana**, sin
   nada debajo. El encabezado de la página se va al desplazarse (con la rueda fuera del dibujo), y al abrir el mapa la tarjeta queda
-  arriba. Medidas del dibujo sin nada abierto: 380 px de alto o más a 1366 × 640. Al salir del mapa, el
+  arriba. «‹ Paso 1», la salida, está junto al título «El mapa de tu menú», como en el celular, y no en ese
+  encabezado: así siempre se ve. Medidas del dibujo sin nada abierto: 380 px de alto o más a 1366 × 640. Al salir del mapa, el
   encabezado vuelve a quedar fijo.
 - **El mapa abre en cómo empieza la conversación:** todas las entradas y el primer paso, o al menos su
   nombre, con un zoom de 0,78 a 0,95. Si no caben, «Cuando te escriben» con ese paso; si tampoco, desde
@@ -155,7 +156,8 @@ como una hoja. En el celular no cambió nada.
 | --- | --- | --- | --- |
 | Dos dedos en el panel táctil, Magic Mouse o rueda | Mueve el mapa a lo ancho y a lo alto, lo mismo que los dedos | Igual; la rueda clásica, arriba y abajo | No aplica |
 | Mayús y rueda | A los lados | A los lados | No aplica |
-| Pellizcar | Acerca o aleja donde está el puntero; nunca la página | Igual | Acerca o aleja |
+| Dos dedos o rueda, arriba o abajo, con el dibujo cortado por la ventana de ese lado | Primero la página, hasta que el dibujo se ve entero; después el mapa | Igual | No aplica |
+| Pellizcar | Acerca o aleja donde está el puntero; nunca la página. También en Safari | Igual | Acerca o aleja |
 | Cmd y rueda, o Ctrl y rueda | Acerca o aleja donde está el puntero | Ctrl y rueda | No aplica |
 | Arrastrar el fondo, o con el botón del medio | Mueve el mapa | Igual | Un dedo mueve el mapa, también sobre un paso |
 | Arrastrar un paso | Lo acomoda | Igual | No acomoda pasos |
@@ -164,13 +166,26 @@ como una hoja. En el celular no cambió nada.
 | Rueda fuera del dibujo: barras, franja, panel, menú de la aplicación | Mueve la página o ese panel | Igual | No aplica |
 
 - **El dibujo** es todo lo que está dentro del borde: también «Editar», los nombres de los carriles y la línea
-  de «React Flow». Ahí la rueda es siempre del mapa. Al encabezado de la página se llega con la rueda
-  sobre las barras; si al correrse la página el dibujo queda bajo el puntero, ese gesto sigue siendo de la página.
+  de «React Flow». Ahí la rueda es del mapa, salvo en la regla que sigue. Al encabezado de la página se
+  llega con la rueda sobre las barras; si al correrse la página el dibujo queda bajo el puntero, ese gesto
+  sigue siendo de la página.
+- **Al volver del encabezado, la página no se queda a medias:** si la ventana corta el dibujo por abajo y la
+  rueda baja, o lo corta por arriba y la rueda sube, se mueve la página mientras pueda. Con el dibujo entero
+  de ese lado, o sin más página, se mueve el mapa: en una ventana muy baja tampoco se queda quieto. Con
+  Mayús, a los lados, al pellizcar, con Cmd o Ctrl, o con un paso o una línea en la mano, siempre es del mapa.
+- **El mapa no se pierde de vista:** el centro del marco no sale del menú dibujado, con la rueda, con Espacio y
+  arrastrar, ni al arrastrar el fondo. Si ya estaba afuera (un menú pequeño, al abrir, o después de alejar), no
+  salta: solo deja volver. «Ver todo el menú», «Ir a…» y los movimientos que hace el mapa solo no tienen ese
+  límite. Se usa uno propio porque `translateExtent`, el de React Flow, devolvería el mapa de un salto.
+- **Ayuda corta:** junto a «Ver todo el menú» dice «Mueve el mapa con la rueda o con dos dedos.» hasta la
+  primera vez que la rueda mueve el mapa; después, la ayuda de siempre. Vuelve al cargar la página otra vez: no
+  se guarda nada. No aparece mientras se conecta o se mueve un paso, ni en lugar de un aviso o de las notas de un paso.
 - **En Windows y Linux cambió:** la rueda clásica movía la página y ahora mueve el mapa. Es una sola regla
   para todos los sistemas, porque el navegador no dice si el gesto viene de una rueda o de un panel táctil,
   y adivinarlo falla.
 - **Espacio con el teclado hace lo mismo de antes** («elige y entra a sus opciones», presionar un botón). Con
-  el puntero sobre el dibujo lo hace al soltar la tecla, y no lo hace si en medio se presionó el ratón. En un
+  el puntero sobre el dibujo lo hace al soltar la tecla, y no lo hace si en medio se presionó el ratón. Ahí
+  Espacio tampoco baja la página, aunque el foco no esté en el mapa. En un
   campo de texto, una lista o un menú, Espacio es siempre de ellos.
 - **Una caja que se desplaza dentro de un paso** (hoy no hay ninguna: ni tablas ni registros) lleva las clases
   `nowheel nodrag nopan`, solo mientras tenga más que mostrar; si no, la rueda no haría nada ahí. Con ellas la
@@ -199,15 +214,21 @@ Criterios de aceptación; las pruebas están en `tests/e2e/test_menu_map_gesture
 | CA15 | Con 60 pasos, mover el mapa no cambia ninguna tarjeta | `test_sixty_steps_are_not_drawn_again`; que se sienta fluido, a mano |
 | CA16 | El botón izquierdo y el del medio mueven el mapa desde el fondo; arrastrar un paso lo acomoda | `test_the_wheel_while_something_is_held` y `test_menu_map_move.py` |
 | CA17 | El celular queda igual | `test_menu_map_phone.py` |
+| CA18 | Con la rueda, con Espacio o al arrastrar el fondo, el centro del marco no sale del menú dibujado; siempre se puede volver y nunca salta | `test_the_map_is_never_lost` |
+| CA19 | Con el dibujo cortado, la rueda primero lo trae entero y después mueve el mapa, también en una ventana muy baja | `test_back_from_the_header_of_the_page` |
+| CA20 | En Safari, pellizcar acerca donde está el puntero, una sola vez, y no agranda la página | `test_the_pinch_of_safari`, **con eventos simulados**; en un Safari real, a mano |
+| CA21 | A 1366 × 640 y a 1440 × 900, «Volver al paso 1» se ve junto al título del mapa, una sola vez | `test_the_way_back_and_how_to_move` |
+| CA22 | La ayuda de la rueda se ve hasta usarla, y no mientras se conecta un paso | la misma |
 
 Lista a mano, **todavía sin hacer en equipos reales**:
 
 - [ ] Magic Mouse en Mac: deslizar en diagonal, y a los lados más allá del borde sin volver atrás.
 - [ ] Panel táctil de MacBook: deslizar en diagonal y pellizcar.
 - [ ] Rueda clásica en Windows: sola, con Mayús y con Ctrl.
-- [ ] Todo lo anterior en Chrome, Firefox y Safari. En Safari, pellizcar llega de otra forma: míralo primero.
+- [ ] Todo lo anterior en Chrome, Firefox y Safari. En Safari, pellizcar llega de otra forma y solo se probó con eventos simulados: míralo primero.
 - [ ] Espacio y arrastrar, y Cmd+Tab con Espacio presionado.
 - [ ] Un menú de 60 pasos: el mapa no salta.
+- [ ] Ir al encabezado de la página y volver, con el panel táctil y con el puntero abajo: el dibujo queda entero.
 
 **Al abrir** se ve cómo empieza la conversación: «Cuando te escriben» y, si caben con letra legible, también
 el paso inicial, o al menos su nombre. Si no caben, manda la entrada. Salir del mapa pone el foco en el título del paso guiado.

@@ -2,6 +2,7 @@
 and Space with the mouse. The table and the numbers of the criteria (CA) are in
 `docs/design-system-mapa-menu.md`, «Cómo se mueve el mapa»."""
 
+import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -46,6 +47,28 @@ _PAGE = """() => {
 #: not to zoom the page.
 _PINCH = """([x, y, dy]) => !document.elementFromPoint(x, y).dispatchEvent(new WheelEvent('wheel',
   {deltaY: dy, ctrlKey: true, clientX: x, clientY: y, bubbles: true, cancelable: true}))"""
+#: How far the middle of the frame is inside the picture (its lanes), to the left, right, top and
+#: bottom: negative, outside.
+_INSIDE = """() => {
+  const f = document.querySelector('.qm .react-flow__renderer').getBoundingClientRect();
+  const all = [...document.querySelectorAll('.qm-lane')].map(e => e.getBoundingClientRect());
+  const x = f.x + f.width / 2, y = f.y + f.height / 2;
+  return [x - Math.min(...all.map(r => r.left)), Math.max(...all.map(r => r.right)) - x,
+    y - Math.min(...all.map(r => r.top)), Math.max(...all.map(r => r.bottom)) - y].map(Math.round);
+}"""
+#: Safari's own events of a pinch. True for each one the browser was told not to zoom with.
+_GESTURE = """([x, y, scales]) => {
+  const on = document.elementFromPoint(x, y);
+  const tell = (name, scale) => !on.dispatchEvent(Object.assign(
+    new Event(name, {bubbles: true, cancelable: true}), {scale, clientX: x, clientY: y}));
+  return [tell('gesturestart', 1), ...scales.map(s => tell('gesturechange', s)),
+    tell('gestureend', scales.at(-1))];
+}"""
+#: The drawing cut by the window, above and below, in pixels.
+_CUT = """() => {
+  const r = document.querySelector('.qm-body').getBoundingClientRect();
+  return [Math.max(0, -r.top), Math.max(0, r.bottom - innerHeight)].map(Math.round);
+}"""
 _MAC = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)"
     " Chrome/131.0.0.0 Safari/537.36"
@@ -232,14 +255,35 @@ def test_space_is_a_hand(chats_page: Page) -> None:
     page.keyboard.press("Escape")
     assert page.evaluate(_LINES) == lines
     page.wait_for_timeout(500)
-    # Another key before Space goes up: both are done, in order.
+    # Another key before Space goes up: both are done, once each and in order.
     first.focus()
+    page.evaluate(
+        "() => { window.keys = []; document.querySelector('.qm-canvas').addEventListener("
+        "'keydown', e => window.keys.push(e.key), true); }"
+    )
     page.keyboard.down("Space")
-    page.keyboard.down("Shift")
-    page.keyboard.up("Shift")
+    assert page.evaluate("window.keys") == []
+    page.keyboard.press("ArrowRight")
     page.keyboard.up("Space")
     page.wait_for_timeout(500)
-    assert page.evaluate(_FOCUS) == "0"
+    assert page.evaluate("window.keys") == [" ", "ArrowRight"]
+    # Space went up where nobody told us: the next one does its own action, not the old one.
+    first.focus()
+    page.keyboard.down("Space")
+    page.evaluate("window.keys = []")
+    _step(page, "horario").focus()
+    page.evaluate(
+        "() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        " {key: ' ', code: 'Space', bubbles: true, cancelable: true}))"
+    )
+    page.keyboard.up("Space")
+    page.wait_for_timeout(500)
+    assert page.evaluate("window.keys") == [" "]
+    held = "document.activeElement.closest('.react-flow__node').dataset.id"
+    assert page.evaluate(held) == "horario"
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    _go(page, "Saludo")
     # With the mouse elsewhere, on the way down, as always.
     first.focus()
     page.mouse.move(2, 2)
@@ -405,3 +449,196 @@ def test_sixty_steps_are_not_drawn_again(chats_page: Page) -> None:
     print("long tasks (ms):", page.evaluate("window.slow"))
     assert round(page.evaluate(_VIEW)[0] - x) == -240
     assert page.evaluate("window.touched") == 0
+    # The background dragged against the limit, either.
+    x, y = _empty(page)
+    for _ in range(3):
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 900, y, steps=12)
+        page.mouse.up()
+    page.wait_for_timeout(300)
+    assert page.evaluate(_INSIDE)[0] == 0
+    assert page.evaluate("window.touched") == 0
+
+
+def test_the_map_is_never_lost(chats_page: Page) -> None:
+    """CA18: the middle of the frame stays on the picture, and the way back is always open."""
+    page = chats_page
+    _start(page, width=1366, height=640)
+    x, y = _middle(page.locator(".qm-canvas"))
+
+    def wheel(dx: int, dy: int) -> None:
+        for _ in range(8):
+            page.mouse.wheel(dx * 600, dy * 600)
+
+    def drag(dx: int, dy: int) -> None:
+        for _ in range(8):
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x - dx * 400, y - dy * 400, steps=4)
+            page.mouse.up()
+
+    def hand(dx: int, dy: int) -> None:
+        page.keyboard.down("Space")
+        drag(dx, dy)
+        page.keyboard.up("Space")
+
+    for go in (wheel, hand, drag):
+        for side, way in enumerate(((-1, 0), (1, 0), (0, -1), (0, 1))):
+            if go is drag:  # from the background, wherever it is now
+                page.get_by_role("button", name="Ver todo el menú").click()
+                page.wait_for_timeout(400)
+                x, y = _empty(page)
+            page.mouse.move(x, y)
+            go(*way)
+            page.wait_for_timeout(300)
+            inside = page.evaluate(_INSIDE)
+            assert min(inside) >= -1 and inside[side] <= 1, (go.__name__, way, inside)
+            page.mouse.move(x, y)
+            back = -30 * way[0], -30 * way[1]
+            assert _wheel(page, *back) == (-back[0], -back[1])
+
+    # Already outside (here, by zooming): it does not jump, does not go further and comes back.
+    page.get_by_role("button", name="Ver todo el menú").click()
+    page.wait_for_timeout(400)
+    box = page.locator(".qm-canvas").bounding_box()
+    x, y = box["x"] + box["width"] - 40, box["y"] + 60
+    page.mouse.move(x, y)
+    page.mouse.wheel(-6000, 0)
+    page.wait_for_timeout(300)
+    for _ in range(3):
+        page.evaluate(_PINCH, [x, y, 100])
+    page.wait_for_timeout(300)
+    outside = page.evaluate(_INSIDE)[0]
+    assert outside < -20
+    assert _wheel(page, -50, 0) == (0, 0)
+    assert _wheel(page, 10, 0) == (-10, 0)
+    # What goes to a place goes there.
+    page.get_by_role("button", name="Ver todo el menú").click()
+    page.wait_for_timeout(400)
+    assert min(page.evaluate(_INSIDE)) > 0
+
+
+def test_back_from_the_header_of_the_page(chats_page: Page) -> None:
+    """CA19: with the drawing cut by the window, the wheel first brings it in."""
+    page = chats_page
+    _start(page, width=1366, height=768)
+    page.evaluate(
+        "() => { for (let e = document.querySelector('.qm'); e; e = e.parentElement)"
+        " e.scrollTop = 0; }"
+    )
+    page.wait_for_timeout(300)
+    assert page.evaluate(_CUT)[1] > 50
+    x = _middle(page.locator(".qm-canvas"))[0]
+    page.mouse.move(x, 700)
+    assert page.evaluate("y => !!document.elementFromPoint(...y).closest('.qm-body')", [x, 700])
+
+    # Sideways, and to zoom, it is the map's all the same.
+    still = page.evaluate(_PAGE)
+    page.keyboard.down("Shift")
+    assert _wheel(page, 0, 40) == (-40, 0)
+    page.keyboard.up("Shift")
+    assert _wheel(page, -40, 10)[0] == 40
+    _zooms_at(page, x, 700, lambda: page.evaluate(_PINCH, [x, 700, -40]))
+    page.keyboard.down("Control")
+    _zooms_at(page, x, 700, lambda: page.mouse.wheel(0, 40))
+    page.keyboard.up("Control")
+    assert page.evaluate(_PAGE) == still
+
+    def turn(dy: int) -> tuple[bool, bool]:
+        """Whether the page and the map moved. Each one is another gesture."""
+        was = page.evaluate(_PAGE)
+        moved = _wheel(page, 0, dy) != (0, 0)
+        page.wait_for_timeout(600)
+        return page.evaluate(_PAGE) != was, moved
+
+    turns = []
+    while page.evaluate(_CUT)[1] > 1:
+        turns.append(turn(40))
+        assert len(turns) < 20, turns
+    assert turns and set(turns) == {(True, False)}
+    assert turn(40) == (False, True)
+    assert turn(-40) == (False, True)
+
+    # A window shorter than the drawing: first the page and then the map, both ways.
+    page.set_viewport_size({"width": 1366, "height": 380})
+    page.wait_for_timeout(700)
+    page.mouse.move(x, 200)
+    for dy in (60, -60):
+        seen = [turn(dy) for _ in range(14)]
+        print("short window", dy, seen)
+        assert (False, False) not in seen[: seen.index((False, True)) + 1]
+
+
+def test_the_pinch_of_safari(chats_page: Page) -> None:
+    """CA20, with made-up events: no Safari here."""
+    page = chats_page
+    page.context.new_cdp_session(page).send(
+        "Emulation.setUserAgentOverride", {"userAgent": _MAC, "platform": "MacIntel"}
+    )
+    _start(page, width=1366, height=640)
+    still = page.evaluate(_PAGE)
+    x, y = _middle(_step(page, "inicio").locator(".qm-head"))
+    page.mouse.move(x, y)
+    zoom = page.evaluate(_VIEW)[2]
+    for scales, ends in (([1.1, 1.25], 1.25), ([0.9, 0.8], 1)):
+        told: list[bool] = []
+        _zooms_at(page, x, y, lambda s=scales, t=told: t.extend(page.evaluate(_GESTURE, [x, y, s])))
+        assert told == [True] * 4
+        assert page.evaluate(_VIEW)[2] == pytest.approx(zoom * ends, rel=0.01)
+    # Told twice, as a wheel too: it counts once. A while later, the wheel is heard again.
+    page.evaluate(_GESTURE, [x, y, [1.2]])
+    assert page.evaluate(_PINCH, [x, y, -10])
+    assert page.evaluate(_VIEW)[2] == pytest.approx(zoom * 1.2, rel=0.01)
+    page.wait_for_timeout(400)
+    assert page.evaluate(_PINCH, [x, y, 10])
+    assert page.evaluate(_VIEW)[2] < zoom * 1.15
+    # With a touch screen, the fingers are React Flow's.
+    zoom = page.evaluate(_VIEW)[2]
+    page.evaluate(
+        "Object.defineProperty(navigator, 'maxTouchPoints', {get: () => 5, configurable: true})"
+    )
+    assert page.evaluate(_GESTURE, [x, y, [1.5]]) == [False] * 3
+    assert page.evaluate(_VIEW)[2] == zoom
+    page.evaluate("delete navigator.maxTouchPoints")
+    # Over a box that scrolls it only keeps the page as it is.
+    _step(page, "inicio").evaluate("e => e.classList.add('nowheel')")
+    assert page.evaluate(_GESTURE, [x, y, [1.5]]) == [True] * 3
+    assert page.evaluate(_VIEW)[2] == zoom
+    assert page.evaluate(_PAGE) == still
+
+
+def test_the_way_back_and_how_to_move(chats_page: Page) -> None:
+    """CA21 and CA22."""
+    page = chats_page
+    _start(page, width=1366, height=640)
+    notes, hint = page.locator(".qm-notes"), "Mueve el mapa con la rueda o con dos dedos."
+    usual = re.compile("^Toca el punto de una opción para agregar un paso ahí")
+    expect(notes).to_have_text(hint)
+    # While a step is connected or moved, not.
+    first = _step(page, "inicio")
+    _pull(page, first.locator(".qm-exit").first, _empty(page), release=False)
+    expect(notes).to_have_text(usual)
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect(notes).to_have_text(hint)
+    page.mouse.move(*_empty(page))
+    page.mouse.wheel(0, 20)
+    expect(notes).to_have_text(usual)
+
+    for width, height in ((1366, 640), (1440, 900)):
+        page.set_viewport_size({"width": width, "height": height})
+        title = page.locator("#whatsapp-menu-steps")
+        title.evaluate("e => e.scrollIntoView()")
+        back = page.get_by_role("button", name="Volver al paso 1")
+        expect(back).to_have_count(1)
+        expect(back).to_be_in_viewport(ratio=1)
+        at, name = back.bounding_box(), title.bounding_box()
+        assert at["x"] + at["width"] <= name["x"]
+        assert abs(_middle(back)[1] - _middle(title)[1]) < 4
+    back.click()
+    expect(page.get_by_text("Paso 1 de 4")).to_be_visible()
+    expect(page.locator(".q-step-title")).to_be_focused()
+    # The same visit: it is not told again.
+    page.get_by_role("button", name="Más opciones (avanzado)").click()
+    expect(notes).to_have_text(usual)

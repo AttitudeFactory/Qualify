@@ -2389,6 +2389,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    it, it measures nothing. */
 @media (min-width: 80em) {
   .q-panel:has(.q-map-page) .q-page-header { position: static; }
+  /* The way back is beside the title of the map. */
+  .q-panel:has(.q-map-page) .q-page-head-kicker { display: none; }
   .q-panel:has(.q-map-page) .q-page-body.q-page-body {
     --q-sticky-header-height: 0px;
     max-width: none;
