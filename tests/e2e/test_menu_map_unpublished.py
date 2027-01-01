@@ -19,7 +19,7 @@ from .test_menu_map import _canvas, _errors, _menu, _save  # noqa: E402
 from .test_menu_map_build import _real, _text  # noqa: E402
 from .test_menu_map_only import _publish_side  # noqa: E402
 from .test_menu_map_panel import COMPUTER, PHONE, _close, _node, _open  # noqa: E402
-from .test_menu_map_phone import _fingers, _open_editor  # noqa: E402
+from .test_menu_map_phone import _fingers, _go_to, _open_editor  # noqa: E402
 from .test_menu_order_form_upgrade import _seed  # noqa: E402
 
 pytestmark = pytest.mark.e2e
@@ -27,6 +27,8 @@ pytestmark = pytest.mark.e2e
 TAG = "Sin publicar"
 SEEN = "Esto es lo que ven tus clientes."
 NOT_YET = "Tus clientes todavía no ven este menú."
+ONE = "1 paso sin publicar. Tus clientes siguen viendo la versión 2."
+UNSAVED = "Todavía no has guardado."
 
 # [the box, the colour of its edge, the tag inside the frame] of a step or way in.
 _LOOKS = """e => {
@@ -130,8 +132,10 @@ def _marked(page: Page) -> list[str]:
     return sorted(node.get_attribute("data-id") for node in tagged.all())
 
 
-def _line(page: Page, text: str | re.Pattern[str]) -> None:
-    expect(page.locator(".q-map-view").get_by_text(text).first).to_be_visible()
+def _line(page: Page, text: str, *, unsaved: bool = False) -> None:
+    """The line above the map says `text`, and last that it is not saved only when it is not."""
+    said = re.compile(f"^{re.escape(f'{text} {UNSAVED}' if unsaved else text)}$")
+    expect(page.locator(".q-map-view").get_by_text(said).first).to_be_visible()
 
 
 @pytest.mark.parametrize("size", [COMPUTER, PHONE])
@@ -157,36 +161,40 @@ def test_a_step_says_it_is_not_published(chats_page: Page, size: tuple[int, int]
     looks = horario.evaluate(_LOOKS)
     assert looks["own"] and looks["wide"] > plain["wide"] and looks["tag"] == TAG
     assert looks["solid"] and looks["h"] == plain["h"]
-    _line(page, "1 paso sin publicar. Tus clientes siguen viendo la versión 2.")
+    _line(page, ONE, unsaved=True)
     assert _marked(page) == ["horario"] and page.evaluate(_COVERED) == []
 
     # Saved it is the same, also when the page is opened again.
     _publish_side(page)
     _to_map(page)
     assert _marked(page) == ["horario"]
-    _line(page, "1 paso sin publicar. Tus clientes siguen viendo la versión 2.")
+    _line(page, ONE)
 
     # As it was, by hand.
     _write(page, "horario", "Horario", was)
     _close(page)
     expect(page.locator(".qm-unpublished")).to_have_count(0)
-    _line(page, SEEN)
+    _line(page, SEEN, unsaved=True)
 
     # One removed is no longer on the map: the line counts it.
     _open(page, _node(page, "viejo"), "Promo vieja")
     page.get_by_role("button", name="Quitar este paso").filter(visible=True).click()
     page.get_by_role("button", name="Quitar", exact=True).filter(visible=True).click()
     expect(_node(page, "viejo")).to_have_count(0)
-    _line(page, re.compile(r"^1 paso quitado sin publicar\."))
+    still = "Tus clientes siguen viendo la versión 2."
+    _line(page, f"Quitaste 1 paso y falta publicar ese cambio. {still}", unsaved=True)
     _write(page, "ubicacion", "Dónde estamos", "Estamos en el centro.")
     _close(page)
-    _line(page, re.compile(r"^2 pasos sin publicar, contando 1 que quitaste\."))
+    two = "2 pasos sin publicar: 1 en el mapa y 1 que quitaste."
+    _line(page, f"{two} {still}", unsaved=True)
     assert _marked(page) == ["ubicacion"]
 
     # What has to be completed goes first, and the tag stays.
     _write(page, "horario", "Horario", "")
     _close(page)
-    _line(page, re.compile(r"^Para guardar, completa «Horario»"))
+    expect(
+        page.locator(".q-map-view").get_by_text("Para guardar, completa «Horario»").first
+    ).to_be_visible()
     assert _marked(page) == ["horario", "ubicacion"]
     _leave(page)
     # An error («Revisar», where the map does not edit) goes before; «Falta completar» is not one.
@@ -234,11 +242,16 @@ def test_a_way_in_and_a_step_moved_by_hand(chats_page: Page) -> None:
     expect(start).to_have_attribute("aria-label", re.compile(TAG))
     assert len(_marked(page)) == 1
     assert page.evaluate(_COVERED) == []
-    _line(page, re.compile(r"^Tienes cambios sin publicar al inicio del mapa\."))
+    still = "Tus clientes siguen viendo la versión 2."
+    _line(page, f"Tienes cambios sin publicar al inicio del mapa. {still}", unsaved=True)
 
     _close(page)
     _leave(page)
     assert start.evaluate(_LOOKS)["own"]
+    _go_to(page, "Cuando te escriben")  # it was out of the frame
+    start.hover()
+    page.wait_for_timeout(300)
+    assert start.evaluate(_LOOKS)["own"], "the mouse over it takes the border away"
 
     # From far too: with its word on a step, where there is no air for it only the icon.
     _write(page, "horario", "Horario", "Abrimos todos los días.")
@@ -262,4 +275,4 @@ def test_a_menu_never_published_marks_nothing(chats_page: Page) -> None:
     _close(page)
     expect(_node(page, "horario")).to_contain_text("Abrimos todos los días.")
     assert _marked(page) == []
-    _line(page, NOT_YET)
+    _line(page, NOT_YET, unsaved=True)
