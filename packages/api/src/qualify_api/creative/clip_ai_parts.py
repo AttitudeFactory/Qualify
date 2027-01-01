@@ -1341,8 +1341,9 @@ def remaining_brief(
     stay in `clip_avatar_plan`, their `at` counted over the blocks left. What was removed
     (`removed_parts`: child places, as `entry_slots` reads `rows` and `made`;
     `removed_avatars`: plan slots) lasts its planned seconds on the planned timeline and
-    none on the real one, so texts and effects move as the assembly moves them
-    (`_retimed`). With nothing removed, the recipe as the owner sees it, unmoved. Pure."""
+    none on the real one, so texts and effects move as the assembly moves them: the same
+    two steps in the same order (`_retimed`). With nothing removed, the recipe as the owner
+    sees it, unmoved. Pure."""
     planned = virtual_brief(brief, tenant_id) if has_ai_part_blocks(brief) else brief
     slots = entry_slots(brief, rows, made=made)
     gone_entries = {entry_at for entry_at, slot in slots.items() if slot in removed_parts}
@@ -1351,31 +1352,42 @@ def remaining_brief(
         return planned
     virtual = avatar_virtual_brief(planned, plan, tenant_id)
     own_blocks = iter(brief.media.segments)
-    line: list[LineBlock] = []
+    #: the assembly's two moves, in its order: the avatars (`fit_plan`), then the parts
+    #: (`resolve`), each over the timeline the move before it left
+    avatars: list[LineBlock] = []
+    part_gone: list[bool] = []
     is_own: list[bool] = []
     left: list[ClipAvatarSlot] = []
     for segment, (_, avatar) in zip(
         virtual.media.segments, _ordered(planned.media.segments, plan), strict=True
     ):
-        if avatar is None:
-            gone = next(own_blocks).ai_part_at in gone_entries
-        else:
-            gone = avatar.slot in removed_avatars
-        line.append(
-            LineBlock(segment.output_seconds, segment.transition_in, None if gone else segment)
+        gone_avatar = avatar is not None and avatar.slot in removed_avatars
+        avatars.append(
+            LineBlock(
+                segment.output_seconds, segment.transition_in, None if gone_avatar else segment
+            )
         )
-        if gone:
+        gone = avatar is None and next(own_blocks).ai_part_at in gone_entries
+        if gone_avatar:
             continue
         if avatar is not None:
-            left.append(avatar.model_copy(update={"at": sum(is_own)}))
+            own_left = sum(own and not out for own, out in zip(is_own, part_gone, strict=True))
+            left.append(avatar.model_copy(update={"at": own_left}))
+        part_gone.append(gone)
         is_own.append(avatar is None)
-    moved = _retimed(virtual, line).brief.media
+    fitted = _retimed(virtual, avatars).brief
+    parts = [
+        LineBlock(s.output_seconds, s.transition_in, None if gone else s)
+        for s, gone in zip(fitted.media.segments, part_gone, strict=True)
+    ]
+    moved = _retimed(fitted, parts).brief.media
+    kept_own = [own for own, gone in zip(is_own, part_gone, strict=True) if not gone]
     return planned.model_copy(
         update={
             "media": planned.media.model_copy(
                 update={
                     "segments": tuple(
-                        s for s, own in zip(moved.segments, is_own, strict=True) if own
+                        s for s, own in zip(moved.segments, kept_own, strict=True) if own
                     ),
                     "clip_avatar_plan": tuple(left),
                     "text_layers": moved.text_layers,

@@ -1254,12 +1254,19 @@ def retime_on_joined(
     Both timelines are the JOINED video's (`_laid_windows`), where the times are stored
     and drawn. A start belongs to the last planned block that contains it and an end to
     the first one (from the start's on), so over a join the start is the entering block's
-    and the end the leaving one's. In a block that stays, a time keeps its place in it
-    (in proportion when its length changed); for one taken out, the start moves to the
-    next block that stays and the end to the one before. With no block left between
-    them it is dropped. Then cut where the joined blocks end (`recipe.joined_end_s`) and
-    dropped when it would start at or after it. The first block never keeps a join
-    (nothing before it to join with). Pure."""
+    and the end the leaving one's. In a block that stays, what is inside its planned joins
+    keeps its distance to that edge and the rest is moved in proportion (a block that no
+    longer holds both joins: all of it in proportion; the recipe's checks refuse it).
+
+    Where blocks were taken out, a time over them goes to where the block left before
+    them ends (0 with none), and the block after them starts no text sooner than that:
+    at the join they now share it starts once the transition is over. With no block left
+    between a start and its end it is dropped. Then cut where the joined blocks end
+    (`recipe.joined_end_s`) and dropped when it would start at or after it. The first
+    block never keeps a join (nothing before it to join with).
+
+    Order is kept: `t1 <= t2` gives `end(t1) <= start(t2)`, so what did not overlap does
+    not overlap after. Pure."""
     from qualify_api.creative.video_pipeline.ai_parts import _join_overlaps_s  # noqa: PLC0415
     from qualify_api.creative.video_pipeline.recipe import joined_end_s  # noqa: PLC0415
 
@@ -1271,7 +1278,15 @@ def retime_on_joined(
     kept = iter(_laid_windows([s.output_seconds for s in segments], _join_overlaps_s(segments)))
     real = [None if block.real is None else next(kept) for block in line]
     total = joined_end_s(segments, sum(s.output_seconds for s in segments))
-    margins = [_JOIN_EDGE_S if overlap else 0.0 for overlap in (*overlaps, 0.0)]
+    joins = [*overlaps, 0.0]
+    margins = [_JOIN_EDGE_S if overlap else 0.0 for overlap in joins]
+    #: for each block, where the last block that stays before it ends on the real video
+    before: list[float] = []
+    left_end = 0.0
+    for window in real:
+        before.append(left_end)
+        if window is not None:
+            left_end = window[1]
 
     def holding(t: float, since: int = 0) -> Iterator[int]:
         for i in range(since, len(planned)):
@@ -1282,12 +1297,20 @@ def retime_on_joined(
         (ps, pe), (rs, re) = planned[block], real[block]  # type: ignore[misc]
         if pe <= ps:
             return rs
-        return rs + (min(max(t, ps), pe) - ps) * (re - rs) / (pe - ps)
+        length, was = re - rs, pe - ps
+        into, out = joins[block], joins[block + 1]
+        offset = min(max(t, ps), pe) - ps
+        if length < into + out:
+            return rs + offset * length / was
+        if offset <= into:
+            return rs + offset
+        if offset >= was - out:
+            return re - (was - offset)
+        return rs + into + (offset - into) * (length - into - out) / (was - into - out)
 
     def past(t: float) -> float:
         """A time after the last planned block moves with what is left before it."""
-        last = next((window[1] for window in reversed(real) if window is not None), 0.0)
-        return last + (t - (planned[-1][1] if planned else 0.0))
+        return left_end + (t - (planned[-1][1] if planned else 0.0))
 
     def move(start: float, end: float | None) -> tuple[float, float | None] | None:
         first = max(holding(start), default=None)
@@ -1299,8 +1322,12 @@ def retime_on_joined(
             new_start = past(start)
         elif not stay:
             return None
+        elif real[first] is None:
+            new_start = before[first]
         else:
-            new_start = inside(start, first) if real[first] is not None else real[stay[0]][0]
+            new_start = inside(start, first)
+            if first and real[first - 1] is None:
+                new_start = max(new_start, before[first])
         new_end: float | None = None
         if end is not None:
             if last is None:
@@ -1308,7 +1335,7 @@ def retime_on_joined(
             elif real[last] is not None:
                 new_end = inside(end, last)
             elif stay:
-                new_end = real[stay[-1]][1]
+                new_end = before[last]
             else:
                 return None
         new_start = round(new_start, 3)

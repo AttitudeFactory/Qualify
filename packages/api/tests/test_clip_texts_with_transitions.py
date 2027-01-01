@@ -205,11 +205,20 @@ def _target_line(before: bool, after: bool, speed: float, block: SourceSegment) 
     return (first, mid, last), start, start + 5.0 - (0.5 if after else 0.0)
 
 
-def _expected(start: float, last: float, real: float) -> tuple[Span, ...]:
-    """Before the block unmoved, inside it in proportion, after it by what it changed."""
+def _expected(start: float, last: float, real: float, into: float, out: float) -> tuple:
+    """Before the block unmoved; inside it, what is within its joins keeps its distance to
+    that edge and the rest moves in proportion; after it, by what it changed."""
+
+    def place(offset: float) -> float:
+        if offset <= into:
+            return start + offset
+        if offset >= 5 - out:
+            return start + real - (5 - offset)
+        return start + into + (offset - into) * (real - into - out) / (5 - into - out)
+
     return (
         (1.0, 4.0),
-        (round(start + real / 5, 3), round(start + 4 * real / 5, 3)),
+        (round(place(1), 3), round(place(4), 3)),
         (round(last + 1 + real - 5, 3), round(last + 3 + real - 5, 3)),
     )
 
@@ -232,7 +241,8 @@ def test_an_avatar_shorter_or_longer(
     brief = _clip(
         segments, (), clip_avatar_plan=(_slot(1),), **_media(*_asked_spans(start, last_at))
     )
-    _moved_to(_fit(brief, came_out), *_expected(start, last_at, came_out))
+    out = 0.5 if after else 0.0
+    _moved_to(_fit(brief, came_out), *_expected(start, last_at, came_out, 0.0, out))
 
 
 @pytest.mark.parametrize("speed", [1, 3])
@@ -241,7 +251,8 @@ def test_a_part_shorter(before: bool, after: bool, speed: float) -> None:
     segments, start, last_at = _target_line(before, after, speed, _block(0, 5))
     brief = _clip(segments, (_entry(5),), **_media(*_asked_spans(start, last_at)))
     made = cap.resolve(brief, {0: _video(3.0)}).brief
-    _moved_to(made, *_expected(start, last_at, 3.0))
+    joins = (0.5 if before else 0.0, 0.5 if after else 0.0)
+    _moved_to(made, *_expected(start, last_at, 3.0, *joins))
 
 
 @pytest.mark.parametrize("speed", [1, 3])
@@ -249,7 +260,8 @@ def test_a_part_shorter(before: bool, after: bool, speed: float) -> None:
 def test_a_part_longer(before: bool, after: bool, speed: float) -> None:
     segments, start, last_at = _target_line(before, after, speed, _generated(5.0))
     brief = _trimmed(segments, 1, 7.0, 8.0, *_asked_spans(start, last_at))
-    _moved_to(brief, *_expected(start, last_at, 7.0))
+    joins = (0.5 if before else 0.0, 0.5 if after else 0.0)
+    _moved_to(brief, *_expected(start, last_at, 7.0, *joins))
 
 
 # -- blocks taken out ----------------------------------------------------------------------------
@@ -264,8 +276,9 @@ def _four(*gone: int, **media: Any) -> ContentBrief:
 
 def test_several_blocks_in_a_row_taken_out() -> None:
     brief = _four(1, 2, **_media((2.0, 4.0), (6.0, 16.0), (15.0, 17.0)))
-    # the block after keeps its join into the first one: it starts at 4.5
-    _moved_to(brief, (2.0, 4.0), (4.5, 7.0), (6.0, 8.0))
+    # the block after shares a join with the first one now (4.5-5.0): what was over the
+    # blocks taken out starts once it is over
+    _moved_to(brief, (2.0, 4.0), (5.0, 7.0), (6.0, 8.0))
 
 
 def test_the_first_block_taken_out_and_the_next_one_loses_its_join() -> None:
@@ -314,7 +327,7 @@ def test_an_end_a_hair_after_the_leaving_block_is_its_own(jitter: float) -> None
 
 def test_a_text_across_a_join_and_one_without_an_end() -> None:
     brief = _four(1, **_media((3.0, 11.0), (12.0, None), (6.0, None)))
-    assert _texts(brief) == [(3.0, 6.5), (7.5, None), (4.5, None)]
+    assert _texts(brief) == [(3.0, 6.5), (7.5, None), (5.0, None)]
 
 
 def test_moving_twice_with_no_other_change_does_not_move_again() -> None:
@@ -451,3 +464,293 @@ def test_what_remaining_brief_accepts_the_assembly_accepts_without_a_part(span: 
     assembled = cap.resolve(_fit(brief, 5.0), {0: _video(6.0)}).brief
     assert (_texts(assembled), _effects(assembled)) == (_texts(rest), _effects(rest))
     assert validate_brief_recipe(assembled, tenant_id=TENANT_ID) == ()
+
+
+# -- what did not overlap before does not after --------------------------------------------------
+
+
+def _shorter_avatar(**media: Any) -> ContentBrief:
+    brief = _clip((_faded(_own(5.5)),), (), clip_avatar_plan=(_slot(0),), **media)
+    return _fit(brief, 4.6)
+
+
+def _shorter_part(**media: Any) -> ContentBrief:
+    brief = _clip((_block(0, 5), _faded(_own(5.5))), (_entry(5),), **media)
+    return cap.resolve(brief, {0: _video(4.6)}).brief
+
+
+def _refreshed_part(**media: Any) -> ContentBrief:
+    old = _generated(5.0)
+    brief = _clip((old, _faded(_own(5.5, key=OTHER))), (), **media)
+    return cap.refresh(brief, {old.key: _video(4.6)}).brief
+
+
+@pytest.mark.parametrize("made", [_shorter_avatar, _shorter_part, _refreshed_part])
+def test_two_texts_end_to_end_stay_end_to_end_at_a_join(made: Any) -> None:
+    _moved_to(made(**_media((0.0, 4.5), (4.5, 10.0))), (0.0, 4.1), (4.1, 9.6))
+
+
+def test_two_texts_end_to_end_after_a_trim() -> None:
+    segments = (_generated(5.0), _faded(_own(5.5, key=OTHER)))
+    brief = _trimmed(segments, 0, 3.0, 5.0, (0.0, 4.5), (4.5, 10.0))
+    _moved_to(brief, (0.0, 2.5), (2.5, 8.0))
+
+
+@pytest.mark.parametrize(
+    ("came_out", "smoke"), [(4.98, (5.0, 6.991)), (5.0, (5.0, 7.0))], ids=["short", "same"]
+)
+def test_smoke_right_after_an_avatar_stays_off_it(came_out: float, smoke: Span) -> None:
+    brief = _clip(
+        (_faded(_block(0, 5)),), (_entry(5),), clip_avatar_plan=(_slot(0),), **_media((5.0, 7.0))
+    )
+    made = cap.resolve(_fit(brief, 5.0), {0: _video(came_out)}).brief
+    _moved_to(made, smoke)
+    assert validate_brief_recipe(made, tenant_id=TENANT_ID) == ()
+
+
+def test_smoke_right_after_an_avatar_after_a_trim() -> None:
+    avatar = _own(5.0)  # the avatar made: a block with no join of its own
+    brief = _trimmed((avatar, _faded(_generated(5.0))), 1, 3.0, 5.0, (5.0, 7.0))
+    _moved_to(brief, (5.0, 6.111))
+
+
+def test_smoke_after_a_part_taken_out_starts_where_the_avatar_ends() -> None:
+    brief = _clip(
+        (_block(0, 6), _faded(_own(6.0))),
+        (_entry(6),),
+        clip_avatar_plan=(_slot(0),),
+        **_media((10.5, 13.0)),
+    )
+    rest = cap.remaining_brief(brief, TENANT_ID, removed_parts=frozenset({1}), made=False)
+    assembled = cap.resolve(_fit(brief, 5.0), {}).brief
+    _moved_to(rest, (5.0, 7.0))
+    _moved_to(assembled, (5.0, 7.0))
+    assert validate_brief_recipe(assembled, tenant_id=TENANT_ID) == ()
+
+
+def _part_between_videos(*spans: Span) -> ContentBrief:
+    return _clip(
+        (_own(5.0), _block(0, 5), _faded(_own(5.0, key=OTHER))), (_entry(5),), **_media(*spans)
+    )
+
+
+def test_texts_around_a_removed_part_do_not_overlap() -> None:
+    brief = _part_between_videos((2.0, 9.5), (9.5, 14.0))
+    rest = cap.remaining_brief(brief, TENANT_ID, removed_parts=frozenset({1}), made=False)
+    assembled = cap.resolve(brief, {}).brief
+    _moved_to(rest, (2.0, 5.0), (5.0, 9.0))
+    _moved_to(assembled, (2.0, 5.0), (5.0, 9.0))
+
+
+def test_texts_around_a_trimmed_part_do_not_overlap() -> None:
+    segments = (_own(5.0), _generated(5.0), _faded(_own(5.0, key=OTHER)))
+    brief = _trimmed(segments, 1, 3.0, 5.0, (2.0, 9.5), (9.5, 14.0))
+    _moved_to(brief, (2.0, 7.5), (7.5, 12.0))
+
+
+def test_an_avatar_and_a_part_taken_out_are_two_moves_in_both_places() -> None:
+    brief = _clip(
+        (_own(7.0), _block(0, 6), _faded(_own(5.0, key=OTHER))),
+        (_entry(6),),
+        clip_avatar_plan=(_slot(2, 6),),
+        **_media((12.6, 13.0), (18.3, 22.0)),
+    )
+    rest = cap.remaining_brief(
+        brief,
+        TENANT_ID,
+        removed_parts=frozenset({1}),
+        removed_avatars=frozenset({2}),
+        made=False,
+    )
+    assembled = cap.resolve(_fit(brief, None), {}).brief
+    _moved_to(rest, (7.0, 10.0))
+    _moved_to(assembled, (7.0, 10.0))
+
+
+@pytest.mark.parametrize("seed", range(150))
+def test_the_check_and_the_assembly_give_the_same_times(seed: int) -> None:
+    rng = random.Random(seed)
+    blocks: list[SourceSegment] = []
+    entries = []
+    for _ in range(rng.randint(1, 4)):
+        if rng.random() < 0.6:
+            segment = _block(len(entries), 5)
+            entries.append(_entry(5))
+        else:
+            segment = _own(rng.randint(2, 7), key=OTHER)
+        blocks.append(_faded(segment) if rng.random() < 0.6 else segment)
+    at = rng.randint(0, len(blocks))
+    # the joined length of the planned video (the avatar is 5 s and has no join of its own)
+    total = 5 + sum(s.output_seconds if s.ai_part_at is None else 5 for s in blocks)
+    total -= sum(0.5 for i, s in enumerate(blocks) if s.transition_in and (i or at == 0))
+    spans = [tuple(sorted(rng.sample(range(int(total * 10) + 1), 2))) for _ in range(3)]
+    brief = _clip(
+        tuple(blocks),
+        tuple(entries),
+        clip_avatar_plan=(_slot(at),),
+        **_media(*((a / 10, b / 10) for a, b in spans)),
+    )
+    gone = {n for n in range(len(entries)) if rng.random() < 0.5}
+    avatar_gone = rng.random() < 0.5
+    if all(s.ai_part_at in gone for s in blocks):
+        return  # nothing of the owner's left to assemble
+    rest = cap.remaining_brief(
+        brief,
+        TENANT_ID,
+        removed_parts=frozenset(n + 1 for n in gone),
+        removed_avatars=frozenset({2}) if avatar_gone else frozenset(),
+        made=False,
+    )
+    fitted = _fit(brief, None if avatar_gone else 5.0)
+    videos = {n: _video(5.0) for n in range(len(entries)) if n not in gone}
+    assembled = cap.resolve(fitted, videos).brief
+    assert (_texts(assembled), _effects(assembled)) == (_texts(rest), _effects(rest))
+
+
+def _in_order(line: Sequence[ca.LineBlock], first: Span, second: Span) -> None:
+    a, b = moved(line, first), moved(line, second)
+    assert a is None or b is None or a[1] <= b[0], (line, first, second, a, b)
+
+
+def _crosses(span: Span, window: tuple[float, float]) -> bool:
+    return min(span[1], window[1]) - max(span[0], window[0]) > 0.0011
+
+
+def test_sweep_keeps_the_order_and_the_smoke_off_the_avatars() -> None:
+    rng = random.Random(460992)
+    pairs = smoke = 0
+    for _ in range(3000):
+        line = random_line(rng, joins=True)
+        avatars = [i for i in range(len(line)) if rng.random() < 0.25]
+        for i in avatars:  # an avatar has no join of its own
+            real = line[i].real
+            line[i] = ca.LineBlock(
+                line[i].planned_s,
+                None,
+                None if real is None else real.model_copy(update={"transition_in": None}),
+            )
+        windows = planned_windows(line)
+        end = windows[-1][1]
+        cuts = [edge for w in windows for edge in (w[0], w[1])]
+        points = sorted(
+            min(end, rng.choice(cuts)) if rng.random() < 0.5 else rng.uniform(0, end)
+            for _ in range(4)
+        )
+        points = [round(p, 3) for p in points]
+        first, second = (points[0], points[1]), (points[2], points[3])
+        if first[1] > first[0] and second[1] > second[0]:
+            _in_order(line, first, second)
+            _in_order(line, (first[0], points[2]), (points[2], second[1]))
+            pairs += 1
+        # two moves, as with avatars and parts taken out: the avatars first
+        parts = [i for i in range(len(line)) if i not in avatars]
+        one = [b if i in avatars else b._replace(real=_same(b)) for i, b in enumerate(line)]
+        step = ca.retime_on_joined(one, _layers(first, second), [])
+        left = [(i, s) for i, s in zip((i for i, b in enumerate(one) if b.real), step.segments)]
+        two = [
+            ca.LineBlock(s.output_seconds, s.transition_in, line[i].real if i in parts else s)
+            for i, s in left
+        ]
+        again = ca.retime_on_joined(two, step.texts, []).texts
+        assert all(a.end_s <= b.start_s for a, b in zip(again, again[1:], strict=False))
+        # smoke that did not cross an avatar does not after
+        stays = [
+            ca.LineBlock(b.real.output_seconds, b.real.transition_in, b.real)
+            for b in line
+            if b.real is not None
+        ]
+        real = iter(w[:2] for w in planned_windows(stays))
+        placed = [None if b.real is None else next(real) for b in line]
+        for span in (first, second):
+            after = moved(line, span) if span[1] > span[0] else None
+            for i in avatars:
+                if after is None or placed[i] is None or _crosses(span, windows[i][:2]):
+                    continue
+                assert not _crosses(after, placed[i]), (line, span, after, i)
+                smoke += 1
+    assert pairs > 2000 and smoke > 500
+
+
+def _same(block: ca.LineBlock) -> SourceSegment:
+    """`block` at its planned length."""
+    return SourceSegment.model_construct(
+        kind="video",
+        key="k",
+        start_s=0.0,
+        end_s=block.planned_s,
+        speed=1.0,
+        transition_in=block.transition_in,
+    )
+
+
+def _layers(*spans: Span) -> list[VideoTextLayer]:
+    return [VideoTextLayer.model_construct(text="x", start_s=a, end_s=b) for a, b in spans if b > a]
+
+
+# -- the edges -----------------------------------------------------------------------------------
+
+
+def _line(*blocks: tuple[float, float | None, bool]) -> list[ca.LineBlock]:
+    """`(planned, real or None, faded)` for each block."""
+    return [
+        ca.LineBlock(
+            planned,
+            FADE if fade else None,
+            None
+            if real is None
+            else SourceSegment.model_construct(
+                kind="video",
+                key="k",
+                start_s=0.0,
+                end_s=real,
+                speed=1.0,
+                transition_in=FADE if fade else None,
+            ),
+        )
+        for planned, real, fade in blocks
+    ]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        _line((5, 5, False), (5, 5, True), (5, 5, False)),
+        _line((5, 5, False), (5, 5, False), (5, 5, True)),
+    ],
+)
+def test_nothing_changed_moves_nothing_even_next_to_a_join(line: list[ca.LineBlock]) -> None:
+    join = next(w[0] for w in planned_windows(line) if w[2])
+    for span in [(join - 0.003, 14.0), (1.0, join + 0.5 + 0.003), (join - 0.003, join + 0.003)]:
+        span = (round(span[0], 3), round(span[1], 3))
+        assert moved(line, span) == span
+    # within the millisecond it is the entering block's start: the join itself
+    assert moved(line, (join - 0.0008, 14.0)) == (join, 14.0)
+    assert moved(line, (1.0, join + 0.5008)) == (1.0, join + 0.5)
+
+
+def test_a_cut_has_no_margin() -> None:
+    line = _line((5, 7, False), (5, 5, False))
+    assert moved(line, (4.9992, 9.0)) == (6.999, 11.0)
+
+
+def test_a_text_inside_the_join_left_by_a_removed_first_block() -> None:
+    brief = _four(0, **_media((4.6, 4.9)))
+    _moved_to(brief, (0.1, 0.4))
+
+
+def test_what_ends_after_the_last_block_is_cut_where_the_video_ends() -> None:
+    assert moved(_line((5, 4, False), (5, 5, True)), (6.0, 30.0)) == (5.0, 8.5)
+
+
+def test_the_dropped_effects_are_counted() -> None:
+    line = _line((5, 5, False), (5, None, False))
+    text = VideoTextLayer(text="x", start_s=6.0, end_s=8.0)
+    smoke = EffectUse(effect_id="humo_capa", version=1, start_s=6.0, end_s=8.0)
+    assert ca.retime_on_joined(line, [text], [smoke]).dropped == 2
+
+
+def test_a_part_too_short_for_its_two_joins_is_refused() -> None:
+    brief = _clip((_own(5.0), _faded(_block(0, 5)), _faded(_own(5.0, key=OTHER))), (_entry(5),))
+    made = cap.resolve(brief, {0: _video(0.8)}).brief
+    codes = [p.code for p in validate_brief_recipe(made, tenant_id=TENANT_ID)]
+    assert "transitions_longer_than_block" in codes

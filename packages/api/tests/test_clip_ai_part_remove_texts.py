@@ -463,23 +463,23 @@ def test_smoke_next_to_an_avatar_after_removing_an_earlier_part(
 
 
 def _smoke_onto_the_avatar() -> Mixed:
-    """Part 6 s, avatar, part 6 s, own 6 s with «Fundido»; smoke from the start of the last
-    stretch. Without the second part that stretch blends into the avatar, and the smoke
-    (16.5-18.5 planned) lands on it."""
+    """Part 6 s, part 6 s with «Fundido», own 2.5 s, avatar, own 3 s; smoke on the last
+    stretch (19.2-21.9 planned, after the avatar). Without the second part it is 13.7-16.4,
+    still after it (m-25460992: what did not cross an avatar does not after)."""
     brief = _clip(
-        (_block(0, 6), _block(1, 6), _faded(_own(6.0, key=OTHER))),
+        (_block(0, 6), _faded(_block(1, 6)), _own(2.5), _own(3.0, key=OTHER)),
         (_entry(6), _entry(6)),
     )
     m = Mixed(brief)
     media = m.brief().media
     (entry,) = media.clip_avatar_plan
-    smoke = EffectUse(effect_id="humo_capa", version=1, start_s=16.5, end_s=18.5)
+    smoke = EffectUse(effect_id="humo_capa", version=1, start_s=19.2, end_s=21.9)
     m._replace(  # noqa: SLF001
         m.brief().model_copy(
             update={
                 "media": media.model_copy(
                     update={
-                        "clip_avatar_plan": (entry.model_copy(update={"at": 1}),),
+                        "clip_avatar_plan": (entry.model_copy(update={"at": 3}),),
                         "effects": (smoke,),
                     }
                 )
@@ -489,25 +489,22 @@ def _smoke_onto_the_avatar() -> Mixed:
     return m
 
 
-def test_a_part_whose_removal_puts_smoke_on_the_avatar_is_not_removed() -> None:
+def test_removing_an_earlier_part_keeps_the_smoke_off_the_avatar() -> None:
     m = _smoke_onto_the_avatar()
     m.make_part(0, 6.0)
     m.fail_part(1)
     m.run()
-    snap, stored = _Snapshot(m.world), m.brief()
-    with pytest.raises(RecipeRefused) as refused:
-        _mixed_actions(m).remove_part(
-            tenant_id=TENANT_ID,
-            user_id=USER_ID,
-            clip_id=m.made.clip_id,
-            part_id=m.made.part_ids[1],
-        )
-    assert refused.value.reason == "avatar_block_effect"
-    assert snap.same(m.world)
-    assert m.brief() == stored
+    assert _mixed_actions(m).remove_part(
+        tenant_id=TENANT_ID, user_id=USER_ID, clip_id=m.made.clip_id, part_id=m.made.part_ids[1]
+    )
+    m.run()
+    m.make_avatar(seconds=5.0)
+    m.finish()
+    assert m.clip.status == GENERATED
+    assert _times(m.brief())[1] == [(13.7, 16.4)]
 
 
-def test_an_avatar_is_not_asked_again_when_a_removed_part_puts_smoke_on_it() -> None:
+def test_an_avatar_is_asked_again_after_a_removed_part_and_the_smoke_stays_off_it() -> None:
     m = _smoke_onto_the_avatar()
     m.make_part(0, 6.0)
     m.fail_part(1)
@@ -515,11 +512,13 @@ def test_an_avatar_is_not_asked_again_when_a_removed_part_puts_smoke_on_it() -> 
     m.run()
     service = _avatar_service(m)
     m.repo.removed.add(m.made.part_ids[1])
-    with pytest.raises(ca.ClipAvatarRefused) as refused:
+    block = m.blocks[0]
+    assert (
         service.retry_block(
-            tenant_id=TENANT_ID, user_id=USER_ID, clip_id=m.made.clip_id, block_id=m.blocks[0]
+            tenant_id=TENANT_ID, user_id=USER_ID, clip_id=m.made.clip_id, block_id=block
         )
-    assert refused.value.code == "avatar_block_effect"
+        == block
+    )
 
 
 def test_a_third_of_a_millisecond_from_a_sped_up_stretch_is_not_a_crossing() -> None:
