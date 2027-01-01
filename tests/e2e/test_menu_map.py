@@ -306,17 +306,23 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
 
     page.wait_for_timeout(700)  # the view goes to the step
 
-    # The wheel moves the page, up to its header: nothing is under the map. With Ctrl, the zoom.
+    # Over the drawing the wheel moves the map and not the page; over its bars, the page, up to its
+    # header. With Ctrl, the zoom. The rest is in `test_menu_map_gestures.py`.
     page.locator("#whatsapp-menu-steps").evaluate("e => e.scrollIntoView()")
     box = canvas.bounding_box()
     at = page.evaluate(_AT)
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.mouse.wheel(0, -200)
     page.wait_for_timeout(500)
-    assert page.evaluate(_AT) == at
+    assert page.evaluate(_AT) != at
+    assert canvas.bounding_box() == box
+    bar = page.get_by_role("button", name="Alejar").bounding_box()
+    page.mouse.move(bar["x"] + 20, bar["y"] + bar["height"] / 2)
+    page.mouse.wheel(0, -200)
+    page.wait_for_timeout(500)
     now = canvas.bounding_box()
     assert now["y"] > box["y"] + 100
-    # The page moved under the pointer: put it back on what is in view of the map.
+    at = page.evaluate(_AT)
     page.mouse.move(now["x"] + now["width"] / 2, now["y"] + 60)
     page.keyboard.down("Control")
     page.mouse.wheel(0, 200)

@@ -148,6 +148,9 @@ def test_connecting_with_the_mouse(chats_page: Page) -> None:
     was = next(line for line in lines if line.startswith("inicio:0:")).split(":")[2]
     assert was == "productos"
     expect(said).to_have_text("")
+    expect(page.locator(".qm-notes")).to_have_text("Mueve el mapa con la rueda o con dos dedos.")
+    page.mouse.move(*_empty(page))
+    page.mouse.wheel(0, 1)  # after it, the usual help
     expect(page.locator(".qm-notes")).to_contain_text("Toca el punto de una opción")
     _shot(page, "conectar-quieto")
     page.set_viewport_size({"width": 1760, "height": 1000})

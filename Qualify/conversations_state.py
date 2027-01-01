@@ -20,7 +20,7 @@ phone).
 **Writing.** While the person types, `typing_on` goes to the counterpart at most once
 every `_TYPING_EVERY` seconds (Instagram clears it by itself). `send_reply` resolves the
 logged-in person's `users.id` once per session, then `gateway().reply(...)` (one outbox
-row per ≤ 1000-char part), `reply_media(...)` and/or `reply_sticker(...)` — the human
+row per ≤ 1000-byte part), `reply_media(...)` and/or `reply_sticker(...)` — the human
 approval is that id and the instant. The service refuses before writing when the window
 is closed (`WindowClosed`) or the channel has no sender (`UnknownChannel`); both are
 worded, never a 500. Nothing is sent inline: the row waits in the outbox for the worker,

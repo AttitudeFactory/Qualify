@@ -1042,12 +1042,15 @@ def part_stretch(
     )
 
 
-def resolve(brief: ContentBrief, videos: Mapping[int, AiPartVideo]) -> Resolved:
+def resolve(
+    brief: ContentBrief, videos: Mapping[int, AiPartVideo], *, added: bool = False
+) -> Resolved:
     """The Clip's recipe with its AI parts made (`videos`: entry → its child's video): each
     AI block the stretch of its video (`part_stretch`), `ai_parts` emptied; every text and
     effect timed on the planned timeline moved to the real one (`_retimed`). m-25129407:
     an AI block whose entry has no video (its part removed by the owner) is dropped — its
-    seconds collapse, so a text only over it goes with it. Pure."""
+    seconds collapse, so a text only over it goes with it. `added` (`is_added_part_brief`):
+    the block dropped was added to a made Clip, whose texts go back where they were. Pure."""
     media = brief.media
     line: list[LineBlock] = []
     wishes: list[tuple[UUID, Mapping[str, Any]]] = []
@@ -1058,7 +1061,7 @@ def resolve(brief: ContentBrief, videos: Mapping[int, AiPartVideo]) -> Resolved:
             continue
         planned = float(media.ai_parts[entry_at].seconds)
         if entry_at not in videos:
-            line.append(LineBlock(planned, segment.transition_in, None))
+            line.append(LineBlock(planned, segment.transition_in, None, added))
             continue
         video = videos[entry_at]
         stretch = part_stretch(segment, video, planned)
@@ -1376,8 +1379,9 @@ def remaining_brief(
         part_gone.append(gone)
         is_own.append(avatar is None)
     fitted = _retimed(virtual, avatars).brief
+    added = is_added_part_brief(brief, made=made)  # marked as `resolve` marks it
     parts = [
-        LineBlock(s.output_seconds, s.transition_in, None if gone else s)
+        LineBlock(s.output_seconds, s.transition_in, None if gone else s, gone and added)
         for s, gone in zip(fitted.media.segments, part_gone, strict=True)
     ]
     moved = _retimed(fitted, parts).brief.media
@@ -1553,7 +1557,7 @@ def ai_parts_gate(
                 continue
             return AiPartsFailed(found)
         videos[part.entry_at] = video
-    resolved = resolve(brief, videos)
+    resolved = resolve(brief, videos, added=added)
     return AiPartsReady(
         resolved.brief,
         parts=len(videos),

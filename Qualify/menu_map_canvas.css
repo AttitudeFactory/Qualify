@@ -17,6 +17,12 @@
 .qm-spoken{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .qm-body{flex:1;min-height:0;display:flex;overflow:hidden;border:1px solid var(--q-map-lane-line);border-radius:16px;background:var(--gray-2)}
 .qm-canvas{position:relative;flex:1;min-width:0;overflow:hidden}
+/* Space held: a hand, over everything. */
+.qm-canvas[data-hand],.qm-canvas[data-hand] *{cursor:grab!important}
+.qm-canvas[data-hand=closed],.qm-canvas[data-hand=closed] *{cursor:grabbing!important}
+/* A box that scrolls on the drawing (today there is none) takes `nowheel nodrag nopan`, only while it
+   has more to show: else the wheel does nothing there. At its end it moves neither map nor page. */
+.qm-canvas .nowheel{overscroll-behavior:contain}
 
 .qm .react-flow{--xy-background-color:transparent;user-select:none}
 /* The strip under the drawing is for the «React Flow» mark: it never covers a card. */

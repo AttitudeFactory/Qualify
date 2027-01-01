@@ -1998,12 +1998,9 @@ def _map_card() -> rx.Component:
                 rx.hstack(_undo_button(), _add_step_menu(), spacing="2"),
                 heading_id=STEPS_CARD_ID,
                 wrap="wrap",
-                # The page's header, which has it, is not behind the map there.
-                before=rx.cond(
-                    _DRAWN,
-                    rx.box(back_from_map(), display=rx.breakpoints(initial="block", lg="none")),
-                    rx.fragment(),
-                ),
+                # The page's header, which has it, is behind the map or out of the window: there
+                # it is hidden (`.q-map-page` in assets/qualify.css).
+                before=rx.cond(_DRAWN, back_from_map(), rx.fragment()),
             ),
             menu_map(),
             spacing="3",
@@ -4096,7 +4093,8 @@ def _import_link() -> rx.Component:
 
 
 def back_from_map() -> rx.Component:
-    """In the module's sticky header while «Más opciones» is open: where it was opened from."""
+    """Where «Más opciones» was opened from: beside the title of the map or, without the drawing, in
+    the page's header."""
     return rx.cond(
         S.back_is_preview,
         back_link(

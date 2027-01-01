@@ -42,6 +42,7 @@ from .followups_vm import (
     STEP_REVIEW,
     STEP_TITLES,
     SUGGEST_ONE,
+    TOO_LONG,
     FollowupCardVM,
     FollowupIntentVM,
     UndeliveredVM,
@@ -206,7 +207,7 @@ def _draft(c: FollowupCardVM) -> rx.Component:
             on_change=lambda text: F.set_edit(c.followup_id, text),
             placeholder="Escribe tu respuesta o toca «" + SUGGEST_ONE + "».",
             rows="4",
-            max_length=1000,
+            max_length=10_000,  # far over the limit: a paste is never cut in silence
             width="100%",
             disabled=busy,
             aria_label="Qué le respondes",
@@ -334,6 +335,11 @@ def _step_reply(c: FollowupCardVM) -> rx.Component:
     empty = F.edits[c.followup_id].strip() == ""
     return rx.vstack(
         _asked_summary(c),
+        rx.cond(
+            F.too_long_ids.contains(c.followup_id),
+            callout(TOO_LONG, "error"),
+            rx.fragment(),
+        ),
         _draft(c),
         rx.cond(
             empty,
@@ -381,7 +387,7 @@ def _step_reply_actions(c: FollowupCardVM) -> rx.Component:
         _back(c, STEP_ASKED),
         idea,
         rx.spacer(),
-        _forward(c, STEP_REVIEW, blank=empty),
+        _forward(c, STEP_REVIEW, blank=empty | F.too_long_ids.contains(c.followup_id)),
     )
 
 

@@ -112,9 +112,11 @@ from qualify_api.creative.clip_ai_parts import (
     without_tracks,
 )
 from qualify_api.creative.clip_avatar import (
+    _JOIN_EDGE_S,
     ClipAvatarRefused,
     ClipRow,
     LineBlock,
+    _laid_windows,
     block_stretches,
     is_generated_file,
     refuse_joined_avatar_effects,
@@ -484,11 +486,15 @@ def with_block_added(
     """m-25142982: a made Clip's recipe with ONE new «parte con IA» block at `position`
     (from 0; its length the entry's `seconds`, its join `transition_in`, none on the first
     block) and its entry as `ai_parts[0]`. Its texts and effects (None keeps them) are
-    moved end to end, joins not counted (unlike `clip_avatar.retime_on_joined`): what
-    starts at or after the block's start goes later by its seconds, what crosses it ends
-    later. A brief the server derives (`derived_from_brief_id`, kept or set to the
-    Clip's). Pure."""
+    moved on the JOINED video, where they are stored: what starts at or after where the
+    block after it started goes later by what the video grew (the new block's seconds less
+    its join), what ends after the block before it ended ends later. With a transition
+    before the place, with `retime_on_joined`'s margin, at a cut too. The way back, when
+    the part never comes, is that function's (`LineBlock.added`). A brief the server derives
+    (`derived_from_brief_id`, kept or set to the Clip's). Pure."""
     from qualify_creative.schemas import AI_PART_KIND, ai_part_key  # noqa: PLC0415
+
+    from qualify_api.creative.video_pipeline.ai_parts import _join_overlaps_s  # noqa: PLC0415
 
     media = brief.media
     if not 0 <= position <= len(media.segments):
@@ -501,13 +507,29 @@ def with_block_added(
         transition_in=None if position == 0 else transition_in,
     )
     segments = [*media.segments[:position], block, *media.segments[position:]]
-    at = sum(s.output_seconds for s in media.segments[:position])
-    grow = float(entry.seconds)
+    lengths = [s.output_seconds for s in media.segments]
+    was, now = _join_overlaps_s(media.segments), _join_overlaps_s(segments)
+    # `left`: where the block before ends; `at`: where the one after starts
+    if any(was[: position + 1]):
+        windows = _laid_windows(lengths, was)
+        left = windows[position - 1][1] if position else 0.0
+        at = windows[position][0] if position < len(windows) else left
+    else:
+        # end to end, added as one sum: to the last bit what an exact start is compared to
+        left = at = sum(lengths[:position])
+    grow = float(entry.seconds) - now[position]
+    if position < len(lengths):
+        grow -= now[position + 1] - was[position]
+    # a transition before the place leaves decimals in `left` and `at`, a cut there too
+    margin = _JOIN_EDGE_S if any(was[: position + 1]) else 0.0
 
     def later(start: float, end: float | None) -> dict[str, float | None]:
+        goes = start >= at - margin
         return {
-            "start_s": round(start + grow if start >= at else start, 3),
-            "end_s": None if end is None else round(end + grow if end > at else end, 3),
+            "start_s": round(start + grow if goes else start, 3),
+            "end_s": None
+            if end is None
+            else round(end + grow if goes or end > left + margin else end, 3),
         }
 
     texts = (
