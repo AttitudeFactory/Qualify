@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import ast
 import inspect
+import json
+import re
 import textwrap
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -901,6 +903,17 @@ def test_both_screens_reuse_the_one_card_and_say_the_specs_words() -> None:
         "Ir a Por responder",
     ):
         assert says(approved, text), text
+
+
+def test_the_empty_list_says_al_dia_only_with_no_old_failure_below() -> None:
+    from .creative_pages import _gallery_empty
+
+    ternary = r'failed_earlier_count\w* > 0\) \? ("[^"]*") : ("[^"]*")'
+    title = re.search(ternary, str(_gallery_empty()))
+    assert title is not None
+    with_old, without = (json.loads(text) for text in title.groups())
+    assert with_old == "Nada espera tu aprobación"
+    assert without == "¡Al día! Nada espera tu aprobación"
 
 
 def test_a_failed_load_never_says_al_dia_and_the_filters_wait_for_posts() -> None:

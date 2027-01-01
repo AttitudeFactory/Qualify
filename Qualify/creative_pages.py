@@ -1381,7 +1381,12 @@ def _gallery_empty() -> rx.Component:
         # m-24986801 (N8): nothing waits — say so; «Aprobados» is in the menu (§12.5: one action)
         empty_state(
             "circle-check",
-            "¡Al día! Nada espera tu aprobación",
+            # m-25437694: no «¡Al día!» over the ones folded below as not made
+            rx.cond(
+                GalleryState.failed_earlier_count > 0,
+                "Nada espera tu aprobación",
+                "¡Al día! Nada espera tu aprobación",
+            ),
             "Cuando crees una publicación, llega aquí para que la revises.",
             action=button_link(
                 rx.icon("sparkles", size=16),

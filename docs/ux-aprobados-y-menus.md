@@ -200,6 +200,8 @@ a la que le falta algo «ya no espera tu aprobación».
 - Publicaciones: icono `circle-check`, «¡Al día! Nada espera tu aprobación», «Cuando crees una
   publicación, llega aquí para que la revises.», acción «Crear publicación» (`/create`).
   Sin enlace a «Aprobados», que está en el menú: un aviso lleva una sola acción (design-system §12.5).
+  Con publicaciones en «No salieron antes (N)», el título es «Nada espera tu aprobación», sin
+  «¡Al día!» (m-25437694).
 - Stickers y videos: icono `sticker`, «Aún no tienes stickers ni videos por aprobar», «Crea los de
   esta temporada: con tu logo y tus colores, para saludar en tus chats.», acción «Crear para esta
   temporada» (`/brand/kit?crear=temporada`, `CREATE_HREF`).
