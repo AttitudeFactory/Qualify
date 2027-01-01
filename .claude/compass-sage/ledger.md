@@ -780,3 +780,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2027-01-01 | tickets | ticket-ops | m-25461614 created, criteria ticked and PR linked | success | model=haiku; read back |
 | 2027-01-01 | revisor | review-agent | m-25437694 code review | success | model=opus; design=none; escalated=no; apt, two nits |
 | 2027-01-01 | ux-designer | qualify-ux, qualify-copy-es | m-25437694 UX review | success | model=opus; design=none; escalated=no; from screenshots; badge contrast fixed before the PR |
+| 2027-01-01 | programador | bug-fix | m-25463128 a text at its scene's edge keeps its place when a part is added at a cut | success | model=sonnet; design=none; escalated=no |
+| 2027-01-01 | revisor | review-agent | m-25463128 no findings to fix; the changed test is legitimate | success | model=opus; design=none; escalated=no |
+| 2027-01-01 | programador | test-run | m-25463128 884 db tests in 37 files on own databases and Redis, all deleted | success | model=sonnet; design=none; escalated=no |
+| 2027-01-01 | tickets | ticket-ops | m-25463128 created, criteria ticked and PR linked | success | model=haiku; read back |
