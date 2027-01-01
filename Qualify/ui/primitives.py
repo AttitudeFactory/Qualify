@@ -1728,28 +1728,25 @@ def check_row(
     disabled: rx.Var[bool] | bool = False,
     **checkbox_props: Any,
 ) -> rx.Component:
-    """A checkbox and its words as one full-width ``<label>`` at least 44 px tall, the box
-    level with its text (`.q-check-tall`). Built like `rx.checkbox("…")`, whose own label
-    cannot be made full width: Reflex hands its props to the box only."""
-    class_name = f"q-check-tall {checkbox_props.pop('class_name', '')}".strip()
+    """A checkbox and its words as one full-width ``<label>`` at least 44 px tall. The row
+    carries the height, not the box, so the focus ring hugs the box; on one line or two
+    the box is centred on its words. Not `rx.checkbox("…")`: its own label cannot be made
+    full width, Reflex hands its props to the box only."""
     checkbox_props.setdefault("size", "2")
-    return rx.text(
-        rx.flex(
-            Checkbox.create(
-                checked=checked,
-                on_change=on_change,
-                disabled=disabled,
-                class_name=class_name,
-                min_height=T.TAP,
-                **checkbox_props,
-            ),
-            rx.text(label, as_="span", min_width="0", overflow_wrap="anywhere"),
-            spacing="2",
-            width="100%",
+    return rx.el.label(
+        Checkbox.create(
+            checked=checked,
+            on_change=on_change,
+            disabled=disabled,
+            flex_shrink="0",
+            **checkbox_props,
         ),
-        as_="label",
-        size="2",
+        rx.text(label, as_="span", size="2", min_width="0", overflow_wrap="anywhere"),
+        display="flex",
+        align_items="center",
+        gap="var(--space-2)",
         width="100%",
+        min_height=T.TAP,
         cursor=_pointer_unless(disabled),
     )
 

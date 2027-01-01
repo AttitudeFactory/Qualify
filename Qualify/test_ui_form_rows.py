@@ -4,6 +4,7 @@ component construction: no page, no server, so it runs in the offline gate."""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -143,16 +144,17 @@ def test_choice_card_body_keeps_the_check_place_and_hides_an_empty_detail() -> N
     assert _Rows.on._js_expr in dynamic and "q-choice-card-check" in dynamic
 
 
-def test_check_row_is_a_full_width_label_with_one_tall_checkbox() -> None:
+def test_check_row_is_a_full_width_label_and_the_box_keeps_its_size() -> None:
     row = check_row("Revisé", checked=True, on_change=rx.noop())
-    assert str(row.as_) == '"label"' and "100%" in _style(row)
-    box = _one(row, "Checkbox")
-    assert box.class_name == "q-check-tall" and T.TAP in _style(box)
+    assert row.tag == "label"
+    style = _style(row)
+    assert T.TAP in style and "100%" in style and '"center"' in style and "pointer" in style
+    assert [child.tag for child in row.children] == ["Checkbox", "Text"]
+    box = row.children[0]
+    assert T.TAP not in _style(box)  # a tall box draws a tall focus ring
     assert str(box.checked) == "true" and "on_change" in box.event_triggers
     assert not row.event_triggers
-    assert "Revis" in str(row) and "pointer" in _style(row)
-    # the shape `.q-check-tall` aligns: label > flex > checkbox
-    assert row.children[0].tag == "Flex" and row.children[0].children[0] is box
+    assert "Revis" in str(row)
 
 
 def test_check_row_with_vars_and_disabled() -> None:
@@ -165,7 +167,7 @@ def test_check_row_with_vars_and_disabled() -> None:
     )
     box = _one(row, "Checkbox")
     assert str(box.checked) == _Rows.on._js_expr and str(box.disabled) == _Rows.off._js_expr
-    assert box.class_name == "q-check-tall mine"
+    assert box.class_name == "mine"
     assert _Rows.words._js_expr in str(row) and '"default" : "pointer"' in str(row)
     off = check_row("A", checked=False, on_change=rx.noop(), disabled=True)
     assert str(_one(off, "Checkbox").disabled) == "true"
@@ -178,6 +180,7 @@ def test_the_payment_row_offers_with_a_switch_row() -> None:
     rendered = str(page.payments_tab())
     row = page._row(page.P.rows[0])
     label = _one(row, "label")
+    assert f'["maxWidth"] : "{T.SETTING_MAX}"' in str(row)
     assert [child.tag for child in label.children] == ["span", "Switch"]
     switch = label.children[1]
     assert "switch_label" in str(switch) and "busy" in str(switch.disabled)
@@ -195,8 +198,15 @@ def test_the_occasion_and_mode_cards_show_their_check() -> None:
         page._mode_card("free", "Título", "Línea"),
     ):
         assert card.tag == "button"
-        assert "q-choice-card-check" in str(card)
-        assert "1.15rem" in _style(card.children[0].children[1])
+        place = card.children[0].children[1]
+        assert "1.15rem" in _style(place)
+        checked = _attr(card, "aria-checked") if "aria-checked" in card.custom_attrs else None
+        checked = checked or str(card.aria_checked)
+        chosen = re.match(r'\((.+) \? "true" : "false"\)$', checked)
+        assert chosen, checked
+        # the check is drawn on exactly what the card reports as chosen
+        drawn = str(place)
+        assert "q-choice-card-check" in drawn and f"{chosen.group(1)}?(" in drawn, drawn
 
 
 def test_the_draft_review_is_a_check_row() -> None:
@@ -204,5 +214,5 @@ def test_the_draft_review_is_a_check_row() -> None:
 
     confirm = page._review_confirm(page.RepliesState.drafts[0])
     rendered = str(confirm)
-    assert "q-check-tall" in rendered and "set_reviewed" in rendered
+    assert T.TAP in _style(_one(confirm, "label")) and "set_reviewed" in rendered
     assert "reviewed_draft_ids" in rendered and "needs_review" in rendered

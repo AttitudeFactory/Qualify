@@ -169,12 +169,17 @@ def _row(row: rx.Var[PaymentRowVM]) -> rx.Component:
                     rx.text(row.currency_label, size="2", color=T.TEXT_MUTED),
                 ),
                 rx.text(row.updated_label, size="1", color=T.TEXT_MUTED),
-                switch_row(
-                    OFFERED,
-                    checked=row.active,
-                    on_change=lambda value: P.toggle_active(row.method_id, value),
-                    disabled=P.busy,
-                    aria_label=row.switch_label,
+                # the switch stays by its words on a wide screen
+                rx.box(
+                    switch_row(
+                        OFFERED,
+                        checked=row.active,
+                        on_change=lambda value: P.toggle_active(row.method_id, value),
+                        disabled=P.busy,
+                        aria_label=row.switch_label,
+                    ),
+                    width="100%",
+                    max_width=T.SETTING_MAX,
                 ),
                 spacing="0",
                 flex="1",
