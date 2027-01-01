@@ -299,7 +299,7 @@ def test_no_lo_encuentro_only_fills_the_composer(gw) -> None:
 async def test_the_picker_lists_the_offered_methods_and_sends_the_card(
     gw, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # «Actualizado el 6 nov» carries the year once the clock is past NOW's.
+    # The label adds the year once it is not the current one: never read the real clock.
     class _Frozen(datetime):
         @classmethod
         def now(cls, tz=None):  # type: ignore[no-untyped-def, override]

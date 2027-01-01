@@ -111,6 +111,7 @@ from .variations_state import VariationsState
 from .voice_lab import VoiceLabState
 from .whatsapp_page import (
     whatsapp_activity_index,
+    whatsapp_closed_index,
     whatsapp_index,
     whatsapp_payments_index,
     whatsapp_profile_index,
@@ -479,6 +480,12 @@ app.add_page(
     route="/chats/ajustes/whatsapp/codigos-qr",
     on_load=[AuthState.require_login, WhatsAppState.enter_page],
     title="Qualify · Códigos QR",
+)
+app.add_page(
+    whatsapp_closed_index,
+    route="/chats/ajustes/whatsapp/cuando-estas-cerrado",
+    on_load=[AuthState.require_login, WhatsAppState.enter_page],
+    title="Qualify · Cuando estás cerrado",
 )
 app.add_page(
     whatsapp_payments_index,

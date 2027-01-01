@@ -415,6 +415,7 @@ _SECTIONS = {
     "sin-menu": (_MENU, ""),
     "perfil": (f"{_MENU}/perfil", "Guardar"),
     "codigos-qr": (f"{_MENU}/codigos-qr", "Crear código"),
+    "cerrado": (f"{_MENU}/cuando-estas-cerrado", ""),  # «Guardar» waits for a change
     "formas-de-pago": ("/chats/ajustes/formas-de-pago", "Agregar forma de pago"),
     "promociones": ("/whatsapp/promociones", "Enviar una promoción"),
     "mensajes": ("/whatsapp/promociones?tab=plantillas", "Enviar una promoción"),
