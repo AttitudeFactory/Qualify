@@ -2388,11 +2388,16 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-map-node-line: var(--q-map-edge-dim);
   --q-map-port: 10px;
   --q-map-error-ink: var(--tomato-12);
+  /* Not published yet: the one scale that no state, family or line of the map uses. */
+  --q-map-unpublished: var(--purple-9);
+  --q-map-unpublished-bg: var(--purple-3);
+  --q-map-unpublished-ink: var(--purple-11);
 }
 :where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme), .radix-themes:is(.dark, .dark-theme)) {
   --q-map-edge-dim: var(--slate-9);
   --q-map-node-line: var(--q-map-edge-dim);
   --q-map-error-ink: var(--tomato-11);
+  --q-map-unpublished: var(--purple-10);
 }
 
 /* The map on a computer (m-25434833): it takes the width of the page and the height of the window,

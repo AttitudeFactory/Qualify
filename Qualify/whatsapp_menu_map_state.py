@@ -29,6 +29,8 @@ from typing import Any, Final
 from uuid import UUID
 
 import reflex as rx
+from qualify_api.whatsapp.menus.diff import menu_diff
+from qualify_api.whatsapp.menus.schema import MenuDefinition
 from sqlalchemy.exc import SQLAlchemyError
 
 from .menu_map_vm import (
@@ -84,6 +86,7 @@ from .whatsapp_menu_vm import (
     UNDONE_HINT,
     NodeChoiceVM,
     NodeForm,
+    definition_to_form,
     form_to_payload,
     node_labels,
 )
@@ -239,6 +242,12 @@ class MenuMapView(rx.State, mixin=True):
     _map_tidied: tuple[Any, ...] = ()  # (serial, menu id, places) of the last «Ordenar»
     _map_tidied_from: tuple[Any, ...] = ()  # the `_map_auto` it replaced, when one was held
     _map_tidy_serial: int = 0  # no reset clears it: an old toast never matches a newer «Ordenar»
+    #: What the draft has that customers do not see (`MenuDiff`), while the map is open; None when
+    #: this menu is not the published one of its number.
+    _map_diff: Any = None
+    #: (version id, its definition as the editor writes it) of the published version: a version
+    #: never changes, so it is read once and not on every keystroke.
+    _map_live: tuple[str, dict[str, Any]] = ("", {})
     map_key: int = 0  # new when the editor holds another menu or version
     _map_shape: Any = None
     #: (shape, picture, {step id: `beside`}): the last automatic order and the steps added since.
@@ -285,7 +294,7 @@ class MenuMapView(rx.State, mixin=True):
         """That list, its steps: the value is `step:{id}`."""
         if not self.map_shown or not self.map_plain:
             return []
-        return step_choices(self.nodes, self.step_lines)
+        return step_choices(self.nodes, self.step_lines, self._map_diff)
 
     @rx.var
     def map_entry_choices(self) -> list[NodeChoiceVM]:
@@ -312,7 +321,6 @@ class MenuMapView(rx.State, mixin=True):
     def map_line(self) -> list[str]:
         """[text, tone] of the fixed line above the map."""
         live = next((v.label.split()[-1] for v in self.versions if v.is_live), "")
-        seen = any(v.is_live and v.version_id == self.editing_version_id for v in self.versions)
         form = replace(self._form(), entry_errors=self.entry_errors, menu_errors=self.menu_errors)
         fix = save_line(form, on_map=not self.map_plain)
         return list(
@@ -320,7 +328,8 @@ class MenuMapView(rx.State, mixin=True):
                 fix=fix or (SAVE_NEEDS_FIX if self.error_count > self._hushed else ""),
                 paused=self.menu.is_paused,
                 live_number=live if self.menu.is_published else "",
-                seen=seen and not self.dirty,
+                diff=self._map_diff,
+                on_map=not self.map_plain,
             )
         )
 
@@ -477,6 +486,7 @@ class MenuMapView(rx.State, mixin=True):
             if self.map_picture:
                 self._drop_map_data()
             return
+        self._compare_published()
         if self.map_selected and self._step_index(self.map_selected) < 0:
             self.map_selected = ""
         if self.map_editing and self._step_index(self.map_editing) < 0:
@@ -501,6 +511,7 @@ class MenuMapView(rx.State, mixin=True):
                     edits=edits,
                     plain=plain,
                     marks=self._ai_marks,
+                    diff=self._map_diff,
                 )
 
             draft = drawn()
@@ -536,6 +547,32 @@ class MenuMapView(rx.State, mixin=True):
             self._drop_map_data()
             self.map_undrawn = True
             self._leave_ask()  # as when the browser fails: no change is made unseen
+
+    def _compare_published(self) -> None:
+        """What is on screen against the version customers get. That one goes through the editor's
+        form as well: what the form does not keep is not something the owner changed."""
+        shown = self.versions if self.menu.is_published else []
+        live = next((v.version_id for v in shown if v.is_live), "")
+        stored = self._payloads.get(live)
+        if not stored:
+            if self._map_diff is not None:
+                self._map_diff = None
+            return
+        try:
+            if self._map_live[0] != live:
+                form = definition_to_form(MenuDefinition.model_validate(stored))
+                self._map_live = (live, form_to_payload(form))
+            diff = menu_diff(self._map_live[1], form_to_payload(self._form()))
+        except Exception as exc:  # noqa: BLE001 — a mark never stops an edit
+            logger.error("whatsapp menu comparison failed: %s", type(exc).__name__)
+            diff = None
+        if diff != self._map_diff:
+            self._map_diff = diff
+
+    def _published_changed(self) -> None:
+        """Published, paused or replaced by another menu, with the draft as it was."""
+        if self.map_shown:
+            self._refresh_map(self._route(self._form()))
 
     def _order_again(self, automatic: tuple[Any, ...] = ()) -> None:
         """The automatic order of the draft on screen, or an older one still on it."""

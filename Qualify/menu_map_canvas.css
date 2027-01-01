@@ -64,6 +64,13 @@
 .qm-made.is-here{background:var(--gray-12);color:var(--gray-1)}
 .qm-far-start .is-here{padding:0 .4em;gap:.25em;white-space:nowrap}
 .qm-row.is-here{color:var(--gray-12);font-weight:500;outline:max(2px,calc(2px/var(--q-map-z))) solid var(--gray-12);outline-offset:-2px}
+/* Not as customers see it: a solid border twice as wide, which yields to everything that answers the
+   hand or asks for an arrangement (`bordered`, in the canvas), and a tag over the edge, in the air
+   between two steps, which is always there. Neither changes the size of the card. */
+.qm-step.is-unpublished,.qm-entry.is-unpublished,.react-flow__node:hover .is-unpublished{border-color:var(--q-map-unpublished)}
+.is-unpublished::before{display:block!important;border-width:max(2px,calc(2px/var(--q-map-z)))}
+.qm-unpublished{position:absolute;z-index:2;left:10px;bottom:calc(100% - .4em);display:flex;align-items:center;gap:.3em;height:1.5em;padding:0 .45em;border:max(1px,calc(1px/var(--q-map-z))) solid var(--q-map-unpublished);border-radius:.4em;background:var(--q-map-unpublished-bg);color:var(--q-map-unpublished-ink);font-size:12px;font-weight:600;line-height:1;white-space:nowrap;pointer-events:none}
+.qm .qm-unpublished svg{width:1em;height:1em}
 .qm-text{height:36px;margin:0 12px 10px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 .qm-row{height:30px;position:relative;display:flex;align-items:center;gap:6px;padding:0 12px;border-top:1px solid var(--gray-5)}
 .qm-row svg{width:14px;height:14px}
@@ -90,7 +97,7 @@
 
 .qm-entry{position:relative;height:100%;display:flex;align-items:center;gap:8px;padding:0 14px;border:1px solid var(--q-map-node-line);border-radius:26px;background:var(--q-map-node-bg);font-size:13px;line-height:16px}
 .qm-entry svg{width:16px;height:16px}
-.qm-entry span{min-width:0;max-height:48px;overflow:hidden;overflow-wrap:anywhere}
+.qm-entry>span:not(.qm-unpublished){min-width:0;max-height:48px;overflow:hidden;overflow-wrap:anywhere}
 .qm-entry.is-empty{border-style:dashed;color:var(--gray-11)}
 .qm-entry.is-empty::before{display:none}
 .react-flow__node:hover .qm-entry{border-color:var(--slate-11)}
@@ -152,6 +159,11 @@
 .qm-mark svg{width:calc(13px/var(--q-map-z));height:calc(13px/var(--q-map-z))}
 [data-far=simple] .qm-simple{display:flex}
 [data-far=simple] .qm-step>:not(.qm-simple,.qm-port){visibility:hidden}
+[data-far=simple] .qm-step>.qm-unpublished{visibility:visible;font-size:calc(12.1px/var(--q-map-z))}
+/* There is no air between two ways in for the word. */
+[data-far=simple] .qm-entry .qm-unpublished{font-size:calc(13px/var(--q-map-z));border-radius:50%;height:1.5em;padding:.2em;bottom:calc(100% - .8em);left:0}
+[data-far=simple] .qm-entry .qm-unpublished svg{display:block}
+[data-far=simple] .qm-entry .qm-unpublished span{display:none}
 [data-far=simple] .qm-step .qm-port:not(.is-off){visibility:visible}
 [data-far=simple] .qm-entry{padding:0 12px}
 [data-far=simple] .qm-entry svg{display:none}

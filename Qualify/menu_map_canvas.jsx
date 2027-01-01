@@ -21,6 +21,7 @@ import {
   ClipboardList,
   CornerUpLeft,
   CornerDownRight,
+  EyeOff,
   FilePenLine,
   Flag,
   Info,
@@ -198,6 +199,19 @@ const Mark = ({ word }) => (
   </span>
 );
 
+// Customers do not see it as it is here (m-25434833). On the edge of the card and not in its line:
+// it hides no other state, is there while the step is edited, and changes no height.
+const Unpublished = ({ word }) => (
+  <span className="qm-unpublished">
+    <EyeOff />
+    <span>{word}</span>
+  </span>
+);
+
+// Its border is the last of all: refused, moving, an error and the chosen or edited step go before.
+const bordered = ({ unpublished, broken, notice }) =>
+  unpublished && !broken && notice?.tone !== "error" ? " is-unpublished" : "";
+
 // Where the test conversation is (m-25434837). It hides the other marks of its line, which stay in
 // the accessible name; only moving and connecting, which ask for an answer now, hide it.
 const Here = () => (
@@ -218,6 +232,7 @@ const Step = memo(
     const exits = exitsOf(text);
     const point = (i) => (exits[i]?.id ? i : undefined);
     // The exit being connected, when it is one of the hidden ones, is seen in the last row.
+    const plain = !selected && !editing && !moving && !hint;
     const options =
       from >= SHOWN && hasMore(text)
         ? [...text.options.slice(0, SHOWN), { ...exits[from], line: false }]
@@ -225,7 +240,7 @@ const Step = memo(
     // Without `isConnectable`, `nodesConnectable={false}` is ignored.
     return (
       <div
-        className={`qm-step${selected ? " is-selected" : ""}${open ? " is-open" : ""}${hint ? " is-target" : ""}`}
+        className={`qm-step${selected ? " is-selected" : ""}${open ? " is-open" : ""}${plain ? bordered(text) : ""}${hint ? " is-target" : ""}`}
         style={{ "--q-map-longer": `${(exits.length - SHOWN - 1) * ROW_H}px` }}
       >
         <Handle
@@ -235,6 +250,7 @@ const Step = memo(
           position={down ? Position.Right : Position.Left}
           isConnectable={isConnectable}
         />
+        {text.unpublished && <Unpublished word={text.unpublished} />}
         <div className="qm-head">
           <span className={`qm-tile ${family}`}>
             <Icon />
@@ -615,9 +631,10 @@ const wordsOf = ({ title, rows }) =>
 // A way in. `empty`: there is none of its kind yet, and here the first one is added.
 function Entry({ data: { text, refuses, editing } }) {
   const Icon = editing ? Pencil : text.empty ? Plus : LogIn;
-  const tone = `${refuses ? " is-refused" : ""}${editing ? " is-selected" : ""}`;
+  const tone = `${refuses || editing ? "" : bordered(text)}${refuses ? " is-refused" : ""}${editing ? " is-selected" : ""}`;
   return (
     <div className={`qm-entry${tone}${text.empty ? " is-empty" : ""}`}>
+      {text.unpublished && <Unpublished word={text.unpublished} />}
       <Icon />
       <span>
         {text.rows ? wordsOf(text) : text.title}
@@ -1803,6 +1820,7 @@ function MenuMapView({
             draggable: false,
             ariaLabel: sentences(
               text.title,
+              text.unpublished,
               choosing && NOT_HERE,
               e.id === marked && "Editando ahora",
               text.broken,
@@ -1842,7 +1860,7 @@ function MenuMapView({
             ariaLabel: sentences(
               text.title,
               s.id === here && (asks ? `${HERE}: ${asks}` : HERE),
-              text.mark,
+              text.mark ?? text.unpublished,
               choosing && (s.id !== link.step || link.left) && hint,
               s.id === editing && "Editando ahora",
               text.kindLabel !== text.title && text.kindLabel,
