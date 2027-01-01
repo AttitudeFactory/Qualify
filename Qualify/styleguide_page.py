@@ -37,7 +37,9 @@ from .ui import (
     card_grid,
     change_button,
     chat_bubble,
+    check_row,
     choice_card,
+    choice_card_body,
     choice_card_check,
     choice_card_number,
     choice_chip,
@@ -97,6 +99,7 @@ from .ui import (
     stepper,
     suggestion_card,
     summary_row,
+    switch_row,
     tab_strip,
     tag,
     tone_badge,
@@ -2223,6 +2226,65 @@ def _form_field_sample() -> rx.Component:
     )
 
 
+_LONG_OPTION = "Avisar a mis clientes cuando esté cerrado, con el horario de apertura de mi negocio"
+
+
+def _switch_row_sample() -> rx.Component:
+    return _sample(
+        "switch_row",
+        "Un ajuste de encendido y apagado: el texto a la izquierda, el interruptor a la "
+        "derecha; toda la fila se toca.",
+        switch_row("Responder al primer mensaje", checked=True, on_change=rx.noop()),
+        switch_row("Repetir cada semana", checked=False, on_change=rx.noop()),
+        switch_row(
+            "Avisar que estoy cerrado",
+            checked=True,
+            on_change=rx.noop(),
+            help="Tus clientes reciben tu mensaje.",
+            id="q-design-switch-help",
+        ),
+        switch_row(
+            "Es una historia",
+            checked=False,
+            on_change=rx.noop(),
+            disabled=True,
+            disabled_reason="El video dura más de 60 segundos.",
+            id="q-design-switch-off",
+        ),
+        switch_row(_LONG_OPTION, checked=False, on_change=rx.noop()),
+    )
+
+
+def _choice_body_sample() -> rx.Component:
+    return _sample(
+        "choice_card_body",
+        "El contenido de una choice_card: título, detalle y el visto de la elegida, con su "
+        "lugar siempre guardado.",
+        choice_card(
+            choice_card_body("Día de la Madre", "Segundo domingo de mayo", selected=True),
+            selected=True,
+        ),
+        choice_card(choice_card_body("Otra fecha", selected=False), selected=False),
+        choice_card(choice_card_body(_LONG_OPTION, _LONG_OPTION, selected=True), selected=True),
+        choice_card(
+            choice_card_body("Animada con IA", "Necesita una foto.", selected=False),
+            selected=False,
+            disabled=True,
+        ),
+    )
+
+
+def _check_row_sample() -> rx.Component:
+    return _sample(
+        "check_row",
+        "Una casilla con su texto: toda la fila se toca, 44 px de alto.",
+        check_row("Revisé el borrador", checked=True, on_change=rx.noop()),
+        check_row("Incluir el precio", checked=False, on_change=rx.noop()),
+        check_row("No disponible", checked=False, on_change=rx.noop(), disabled=True),
+        check_row(_LONG_OPTION, checked=False, on_change=rx.noop()),
+    )
+
+
 def _slider_sample() -> rx.Component:
     return _sample(
         "slider",
@@ -2571,6 +2633,9 @@ def _group_formularios(cards: list[rx.Component]) -> list[rx.Component]:
         _forms(),
         _form_field_sample(),
         _field_error_sample(),
+        _switch_row_sample(),
+        _choice_body_sample(),
+        _check_row_sample(),
         _read_width_sample(),
         _quantity_sample(),
         _slider_sample(),
