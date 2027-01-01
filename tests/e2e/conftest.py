@@ -11,6 +11,8 @@ How it runs
   Tests that store media (the Galería's) also need `QUALIFY_OBJECT_STORE_DIR` and
   `QUALIFY_COPY_FAKE=1` on that app, with `QUALIFY_E2E_OBJECTS_DIR` pointing at the
   same directory here — they skip otherwise, so they never write to the real bucket.
+  While these tests run, pytest's own process is on that fake bucket too, whatever the
+  shell carries.
   The chat tests (`chats_page`, m-25027371) need `QUALIFY_CONVERSATIONS_DM_CHANNEL=memory`
   on that app, so Instagram DMs (and the «Preguntas iniciales» client and the follow-ups
   notice that read the same switch) never reach Meta.
@@ -177,6 +179,16 @@ def _http_ok(url: str) -> bool:
             return 200 <= resp.status < 400
     except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
         return False
+
+
+@pytest.fixture(scope="package", autouse=True)
+def _fake_bucket() -> Iterator[None]:
+    """m-25460583: pytest's own process uses the fake bucket too — a test may store media in
+    it (`add_media`), and its shell may carry production's R2 keys, over which the directory
+    wins. A fixture, so that importing this module changes nothing."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("QUALIFY_OBJECT_STORE_DIR", str(OBJECTS_DIR))
+        yield
 
 
 @pytest.fixture(scope="session")

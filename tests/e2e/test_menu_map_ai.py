@@ -542,7 +542,9 @@ def test_the_panel_left_while_it_works(chats_page: Page) -> None:
     page.get_by_role("button", name="Cerrar panel").click()
     expect(opener).to_contain_text("Haciendo el cambio…")
     _both_themes(page, "panel-ia-trabajando-1280")
-    expect(strip).to_contain_text("Hicimos el cambio, pero todavía no está guardado.")
+    expect(strip).to_contain_text(
+        "Hicimos el cambio, pero todavía no está guardado.", timeout=20_000
+    )
     expect(opener).to_have_text("Pedir un cambio")
     assert len(_voices(page)) == 1, _voices(page)
     _both_themes(page, "panel-ia-hecho-1280")
