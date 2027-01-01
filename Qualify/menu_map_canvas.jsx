@@ -11,6 +11,8 @@ import {
   ViewportPortal,
   getSmoothStepPath,
   useReactFlow,
+  useStore,
+  useStoreApi,
   useViewport,
 } from "@xyflow/react";
 import { Button, DropdownMenu, Select } from "@radix-ui/themes";
@@ -104,6 +106,8 @@ const HELP =
 const CONNECT_HELP =
   "Toca el punto de una opción para agregar un paso ahí o cambiar a dónde lleva. Toca una entrada para cambiarla. Arrastra un paso para acomodar el mapa.";
 const WHEEL_HELP = "Mueve el mapa con la rueda o con dos dedos.";
+const AWAY = "Tu menú quedó fuera de la vista. Toca «Ver todo el menú».";
+const SETTLED = 200; // ms without moving: the map stopped (the wheel never says it did)
 const CONNECT_STEP = "Toca el punto de una opción para cambiar a dónde lleva.";
 
 const KINDS = {
@@ -900,13 +904,50 @@ function Groups({ picture, texts, tab, here, onEnter, onStay }) {
   );
 }
 
-// Why a step went back, what to know of the chosen one, or how to use the map and its groups. Always
-// there and always as tall, so that it does not change the height of the map.
-function Notes({ text, refused, help }) {
+// Whether the map stopped with no step nor way in inside the frame. It is asked once the map is
+// still, whatever moved it, and not while the mouse holds it: nothing changes along the way.
+function useAway(box, places) {
+  const { x, y, zoom } = useViewport();
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
+  const store = useStoreApi();
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    let timer = 0;
+    const look = () => {
+      const body = box.current;
+      if (!body) return;
+      if (store.getState().paneDragging || body.querySelector(".qm-canvas[data-hand=closed]")) {
+        timer = setTimeout(look, SETTLED);
+        return;
+      }
+      const frame = body.querySelector(".react-flow__renderer").getBoundingClientRect();
+      const cards = [...body.querySelectorAll(".react-flow__node :is(.qm-step, .qm-entry)")];
+      const seen = cards.some((card) => {
+        const { left, right, top, bottom } = card.getBoundingClientRect();
+        return (
+          right > frame.left && left < frame.right && bottom > frame.top && top < frame.bottom
+        );
+      });
+      setAway(cards.length > 0 && !seen);
+    };
+    timer = setTimeout(look, SETTLED);
+    return () => clearTimeout(timer);
+  }, [box, places, store, x, y, zoom, width, height]);
+  return away;
+}
+
+// Why a step went back, that the menu is out of view, what to know of the chosen step, or how to use
+// the map and its groups. Always there and always as tall, so that it does not change the height of
+// the map. `busy`: a step is being connected or moved, and its help stays.
+function Notes({ box, places, text, refused, busy, help }) {
   const groups = far(useViewport().zoom) === "groups";
+  const away = useAway(box, places) && !busy && !refused;
   return (
     <div className="qm-notes">
-      {groups ? (
+      {away ? (
+        <p>{AWAY}</p>
+      ) : groups ? (
         <p>{GROUPS_HINT}</p>
       ) : refused ? (
         <p>{refused}</p>
@@ -2232,8 +2273,11 @@ function MenuMapView({
         ))}
         {!down && (
           <Notes
+            box={box}
+            places={places}
             text={chosen ? texts[current] : null}
             refused={refused}
+            busy={!!(lift || link)}
             help={!rolls && !lift && !link ? WHEEL_HELP : edits ? CONNECT_HELP : HELP}
           />
         )}

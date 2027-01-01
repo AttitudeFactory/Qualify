@@ -176,10 +176,15 @@ como una hoja. En el celular no cambió nada.
 - **El mapa tiene un límite:** el centro del marco no sale del menú dibujado, con la rueda, con Espacio y
   arrastrar, ni al arrastrar el fondo. Si ya estaba afuera (un menú pequeño, al abrir, o después de alejar), no
   salta: solo deja volver. «Ver todo el menú», «Ir a…» y los movimientos que hace el mapa solo no tienen ese
-  límite. En una esquina del dibujo sin pasos todavía puede verse solo un carril vacío. Se usa uno propio porque `translateExtent`, el de React Flow, devolvería el mapa de un salto.
+  límite. En una esquina del dibujo sin pasos todavía puede verse solo un carril vacío; ahí sale el aviso de abajo. Se usa uno propio porque `translateExtent`, el de React Flow, devolvería el mapa de un salto.
 - **Ayuda corta:** junto a «Ver todo el menú» dice «Mueve el mapa con la rueda o con dos dedos.» hasta la
   primera vez que la rueda mueve el mapa; después, la ayuda de siempre. Vuelve al cargar la página otra vez: no
   se guarda nada. No aparece mientras se conecta o se mueve un paso, ni en lugar de un aviso o de las notas de un paso.
+- **Si el menú queda fuera de la vista** (solo en la computadora): cuando el mapa se detiene, lo haya movido lo
+  que lo haya movido, y ningún paso ni entrada toca el marco, esa ayuda dice «Tu menú quedó fuera de la vista. Toca
+  «Ver todo el menú».». Se quita cuando el mapa se detiene con alguno a la vista. No cambia a mitad de un
+  movimiento. Va antes que la ayuda de la rueda, la de los grupos y las notas de un paso, pero no reemplaza un aviso
+  ni la ayuda de conectar o mover un paso.
 - **En Windows y Linux cambió:** la rueda clásica movía la página y ahora mueve el mapa. Es una sola regla
   para todos los sistemas, porque el navegador no dice si el gesto viene de una rueda o de un panel táctil,
   y adivinarlo falla.
@@ -219,6 +224,7 @@ Criterios de aceptación; las pruebas están en `tests/e2e/test_menu_map_gesture
 | CA20 | En Safari, pellizcar acerca donde está el puntero, una sola vez, y no agranda la página | `test_the_pinch_of_safari`, **con eventos simulados**; en un Safari real, a mano |
 | CA21 | A 1366 × 640 y a 1440 × 900, «Volver al paso 1» se ve junto al título del mapa, una sola vez | `test_the_way_back_and_how_to_move` |
 | CA22 | La ayuda de la rueda se ve hasta usarla, y no mientras se conecta un paso | la misma |
+| CA23 | En la computadora, si el mapa se detiene sin ningún paso ni entrada a la vista, la ayuda lo dice y nombra «Ver todo el menú»; al tocarlo, se quita. No sale a mitad de un arrastre, ni vuelve a dibujar las tarjetas | `test_the_menu_out_of_view` y `test_sixty_steps_are_not_drawn_again` |
 
 Lista a mano, **todavía sin hacer en equipos reales**:
 

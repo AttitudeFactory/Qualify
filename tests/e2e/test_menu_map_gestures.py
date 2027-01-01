@@ -69,6 +69,14 @@ _CUT = """() => {
   const r = document.querySelector('.qm-body').getBoundingClientRect();
   return [Math.max(0, -r.top), Math.max(0, r.bottom - innerHeight)].map(Math.round);
 }"""
+#: How many steps and ways in touch the frame.
+_SEEN = """() => {
+  const f = document.querySelector('.qm .react-flow__renderer').getBoundingClientRect();
+  return [...document.querySelectorAll('.qm-step, .qm-entry')].map(e => e.getBoundingClientRect())
+    .filter(r => r.right > f.left && r.left < f.right && r.bottom > f.top && r.top < f.bottom)
+    .length;
+}"""
+_AWAY = "Tu menú quedó fuera de la vista. Toca «Ver todo el menú»."
 _MAC = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)"
     " Chrome/131.0.0.0 Safari/537.36"
@@ -459,6 +467,12 @@ def test_sixty_steps_are_not_drawn_again(chats_page: Page) -> None:
     page.wait_for_timeout(300)
     assert page.evaluate(_INSIDE)[0] == 0
     assert page.evaluate("window.touched") == 0
+    # Nor the help that says the menu is out of view.
+    for _ in range(40):
+        page.mouse.wheel(-600, 600)
+    expect(page.locator(".qm-notes")).to_have_text(_AWAY)
+    assert page.evaluate(_SEEN) == 0
+    assert page.evaluate("window.touched") == 0
 
 
 def test_the_map_has_a_limit(chats_page: Page) -> None:
@@ -606,6 +620,52 @@ def test_the_pinch_of_safari(chats_page: Page) -> None:
     assert page.evaluate(_GESTURE, [x, y, [1.5]]) == [True] * 3
     assert page.evaluate(_VIEW)[2] == zoom
     assert page.evaluate(_PAGE) == still
+
+
+def test_the_menu_out_of_view(chats_page: Page) -> None:
+    """CA23: said when the map stops, whatever moved it, and not along the way."""
+    page = chats_page
+    _start(page, width=1366, height=640)
+    notes, whole = page.locator(".qm-notes"), page.get_by_role("button", name="Ver todo el menú")
+    x, y = _middle(page.locator(".qm-canvas"))
+
+    def corner() -> None:
+        page.mouse.move(x, y)
+        for _ in range(10):
+            page.mouse.wheel(-600, 600)
+        expect(notes).to_have_text(_AWAY)
+        assert page.evaluate(_SEEN) == 0
+
+    # The button, and then the wheel: with one in view it goes away.
+    corner()
+    whole.click()
+    expect(notes).not_to_have_text(_AWAY)
+    assert page.evaluate(_SEEN) > 0
+    corner()
+    for _ in range(10):
+        page.mouse.wheel(60, -60)
+    expect(notes).not_to_have_text(_AWAY)
+    assert page.evaluate(_SEEN) > 0
+
+    # By dragging, with Space or from the background: only once the mouse lets go.
+    for key in ("Space", None):
+        whole.click()
+        page.wait_for_timeout(600)
+        from_x, from_y = (x, y) if key else _empty(page)
+        page.mouse.move(from_x, from_y)
+        if key:
+            page.keyboard.down(key)
+        page.mouse.down()
+        page.mouse.move(from_x + 2500, from_y - 2500, steps=6)
+        page.wait_for_timeout(700)
+        assert page.evaluate(_SEEN) == 0
+        expect(notes).not_to_have_text(_AWAY, timeout=1)
+        page.mouse.up()
+        if key:
+            page.keyboard.up(key)
+        expect(notes).to_have_text(_AWAY)
+    whole.click()
+    expect(notes).not_to_have_text(_AWAY)
 
 
 def test_the_way_back_and_how_to_move(chats_page: Page) -> None:
