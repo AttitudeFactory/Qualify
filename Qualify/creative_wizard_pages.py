@@ -110,6 +110,7 @@ from .ui import (
     removable_pill,
     retry_callout,
     skeleton_card,
+    slider,
     stat_card,
     step_foot,
     step_frame,
@@ -1249,7 +1250,7 @@ def _tone_slider(
             width="100%",
             align="center",
         ),
-        rx.slider(
+        slider(
             value=[value],
             on_change=handler,
             min=0,

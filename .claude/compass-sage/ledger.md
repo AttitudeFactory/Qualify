@@ -710,6 +710,27 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434833: the list of steps removed, the map as the only editor, and two fix rounds | success | model=opus; design=open; escalated=no; the opening view first hid the ways in, then the steps |
 | 2026-12-31 | ux-designer | qualify-ux | m-25434833: on-screen review of the map as the only editor | partial | model=opus; design=none; escalated=no; saving and publishing not pressed; eight findings applied |
 | 2026-12-31 | revisor | review-agent | m-25434833: review and re-reviews of the removal of the list | success | model=opus; design=none; escalated=no; a late «atrás» reopened the map over step 4, AI changes landing with no notice |
+| 2026-12-31 | tickets | meegle-ticket | m-25460655: ticket for phase 1 of the kit catalog, linked to the Liquid Glass epic | success | model=haiku; design=none; escalated=no; title kept without the area prefix |
+| 2026-12-31 | programador | qualify-ui (new) | m-25460655: the catalog skill, its guard and the review fixes | success | model=sonnet; design=none; escalated=no; the first guard missed classes, memos and Var helpers |
+| 2026-12-31 | programador | qualify-pr | m-25460655: the new kit rule in docs and roles, the preload and the «Componentes» line | success | model=sonnet; design=none; escalated=no; section 11 of the design system was left on the old conditions |
+| 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25460655: inventory of the kit and proposed batches | success | model=opus; design=open; escalated=no; code read only, no browser |
+| 2026-12-31 | general-purpose | qualify-dev-env | m-25460655: local checks and proof that the catalog guard goes red | success | model=sonnet; design=none; escalated=no; 288 passed |
+| 2026-12-31 | revisor | review-agent | m-25460655: review and re-review of phase 1 | success | model=opus; design=none; escalated=no; CI skipped the guard on catalog-only PRs |
+| 2026-12-31 | programador | qualify-ui, qualify-reflex | m-25460984: quantity stepper in the planner | success | model=sonnet; design=none; escalated=no; old sessions kept the count as text |
+| 2026-12-31 | revisor | review-agent | m-25460984: review and two re-reviews | success | model=opus; design=none; escalated=no; found test_clip_avatar_screens cannot run with -n (random ids) |
+| 2026-12-31 | ux-designer | qualify-ux, qualify-ui | m-25460982, m-25460983, m-25460984: the three batches in the running app | success | model=opus; design=none; escalated=no; found that scrolling over a slider changed its value |
+| 2026-12-31 | tickets | meegle-ticket | m-25460982, m-25460983, m-25460984: tickets created | success | model=haiku; design=none; escalated=no; three issues under the epic |
+| 2026-12-31 | programador | qualify-ui, qualify-reflex | m-25460983: accordion look on fold and Pinterest | success | model=sonnet; design=none; escalated=no; removed dead rt-Accordion rules |
+| 2026-12-31 | revisor | review-agent | m-25460983: review and two re-reviews | success | model=opus; design=none; escalated=no; five findings fixed |
+| 2026-12-31 | programador | qualify-ui, qualify-reflex | m-25460982: slider of the kit in Qualify/ui | success | model=sonnet; design=none; escalated=no; Radix Themes gives the thumb no props, so a small script names it |
+| 2026-12-31 | revisor | review-agent | m-25460982: review and two re-reviews | success | model=opus; design=none; escalated=no; six findings fixed, one accepted cost (drag only on touch) |
+| 2027-01-01 | programador | - | m-25460655: fixed clock for the tests that expired with the year | success | model=sonnet; design=none; escalated=no; offline suite also run with a January clock; another PR fixed one of the three first |
+| 2026-12-31 | lector | qualify-context | m-25460500: where hours and the WhatsApp menu live | partial | model=haiku; design=none; escalated=no; said no business hours existed, the business_info module had them |
+| 2026-12-31 | tickets | meegle-ticket | m-25460500: ticket created with its epic and criteria | success | model=haiku; design=none; escalated=no; the «Relacionado con» field rejects its options since a configuration change |
+| 2026-12-31 | backend-engineer | qualify-migration | m-25460500: open/closed hours, notice, orders-off rule, and two fix rounds | success | model=opus; design=open; escalated=no; an old confirmed order came back to life while closed |
+| 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25460500: «Cuando estás cerrado» screen and two fix rounds | success | model=opus; design=open; escalated=no; unsaved text first lost on «atrás», then shown as if saved |
+| 2026-12-31 | ux-designer | qualify-ux | m-25460500: review of the closed-notice screen and customer texts | partial | model=opus; design=none; escalated=no; code and 13 of 24 screenshots, live app not opened |
+| 2026-12-31 | revisor | review-agent | m-25460500: review and re-reviews of backend and screen | success | model=opus; design=none; escalated=no; one blocker and three should-fix, all reproduced; db tests not run |
 | 2026-12-31 | revisor | review-agent | m-25460092 two review rounds of the texts, effects and joins of a Clip with avatars | success | model=opus; design=none; escalated=no; first round asked for fixes, second found no blockers |
 | 2026-12-31 | programador | - | m-25460987 removing a part checks the Clip's texts and effects as it will be assembled | success | model=sonnet; design=none; escalated=no |
 
@@ -718,3 +739,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | programador | - | m-25460992 review fixes: order kept across transitions, check moves in the assembly's two steps | success | model=sonnet; design=none; escalated=no |
 | 2026-12-31 | revisor | review-agent | m-25460992 first review of the Clip texts and effects across transitions | success | model=opus; design=none; escalated=no; asked for changes |
 | 2026-12-31 | revisor | review-agent | m-25460992 second review after the order fixes | success | model=opus; design=none; escalated=no; no blockers, two adjustments |
+| 2026-12-31 | programador | - | m-25460500: a payments test that broke on New Year now pins its clock | success | model=sonnet; design=none; escalated=no |

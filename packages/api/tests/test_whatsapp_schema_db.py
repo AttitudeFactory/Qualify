@@ -189,7 +189,7 @@ def test_worker_has_exactly_what_it_needs(engines, sql: str) -> None:
         _INSERT_PHONE,
         "UPDATE whatsapp_phone_numbers SET last_synced_at = last_synced_at WHERE false",
         "DELETE FROM whatsapp_thread_state WHERE false",
-        "SELECT 1 FROM whatsapp_outbox LIMIT 1",
+        "SELECT payload FROM whatsapp_outbox LIMIT 1",
         "UPDATE whatsapp_outbox SET status = status WHERE false",
         "DELETE FROM whatsapp_outbox WHERE false",
         "DELETE FROM threads WHERE false",
@@ -263,6 +263,10 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
         "phone_number_id",
         "brand_id",
         "waba_id",
+        # 0220 (m-25460500): the closed notice's settings.
+        "closed_notice_enabled",
+        "closed_notice_text",
+        "closed_takes_orders",
     }
 
 

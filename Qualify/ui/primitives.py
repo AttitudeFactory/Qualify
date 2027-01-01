@@ -1090,6 +1090,24 @@ def asset_script(name: str) -> str:
     return (_ASSETS / name).read_text(encoding="utf-8")
 
 
+#: Puts a slider's name on its thumb (`slider`).
+_SLIDER_NAME_SCRIPT = "slider-name.js"
+
+
+def slider(*, aria_label: str | rx.Var[str], **props: Any) -> rx.Component:
+    """A value on a scale: `rx.slider` with a required accessible name (the kit's
+    `lq-range`; its look is the skin in `assets/qualify.css`).
+
+    Every other prop (`value`, `default_value`, `key`, `on_change`, `on_value_commit`,
+    `min`, `max`, `step`, `disabled`, …) goes to Radix as given. Radix Themes does not
+    hand the name to the thumb, the element with `role="slider"`, so
+    `assets/slider-name.js` copies it there."""
+    return rx.fragment(
+        rx.box(display="none", on_mount=rx.call_script(asset_script(_SLIDER_NAME_SCRIPT))),
+        rx.slider(aria_label=aria_label, **props),
+    )
+
+
 THEME_TOGGLE_LABEL = "Cambiar entre tema claro y oscuro"
 
 
@@ -2184,6 +2202,59 @@ def drawer(
         ),
         open=open,
         on_open_change=on_open_change,
+    )
+
+
+def quantity_stepper(
+    value: int | rx.Var[int],
+    *,
+    min_value: int,
+    max_value: int,
+    label: str | rx.Var[str],
+    decrement_label: str,
+    increment_label: str,
+    on_decrement: Any = None,
+    on_increment: Any = None,
+    unit: str | rx.Var[str] = "",
+    disabled: bool | rx.Var[bool] = False,
+) -> rx.Component:
+    """A small whole quantity with a clear limit, as «− N +» (§5.6; the kit's quantity
+    stepper). Money and exact figures stay text fields.
+
+    ``label`` names the group and each button says what it changes («Una semana más»).
+    ``unit`` is written beside the number and read with it on every change. The handlers
+    take no value: the state adds or takes one and clamps. At a limit the button is
+    ``aria-disabled``, not ``disabled``, so the keyboard focus stays on it, and looks off."""
+    number = rx.Var.create(value).to(int)
+
+    def button(icon: str, name: str, at_limit: rx.Var, on_click: Any) -> rx.Component:
+        return rx.icon_button(
+            rx.icon(icon, aria_hidden="true"),
+            type="button",
+            variant="soft",
+            color_scheme="gray",
+            size="3",
+            aria_label=name,
+            title=name,
+            disabled=disabled,
+            custom_attrs={"aria-disabled": rx.cond(at_limit, "true", "false")},
+            class_name=rx.cond(at_limit, "q-button-off", ""),
+            **({"on_click": on_click} if on_click is not None else {}),
+        )
+
+    return rx.box(
+        button("minus", decrement_label, number <= min_value, on_decrement),
+        rx.el.span(
+            number,
+            *([" ", unit] if not (isinstance(unit, str) and not unit) else []),
+            aria_live="polite",
+            custom_attrs={"aria-atomic": "true"},
+            class_name="q-qty-value",
+        ),
+        button("plus", increment_label, number >= max_value, on_increment),
+        role="group",
+        aria_label=label,
+        class_name="q-qty",
     )
 
 

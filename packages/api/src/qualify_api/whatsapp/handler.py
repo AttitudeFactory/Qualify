@@ -93,10 +93,10 @@ commit: it reads the stored message through another connection and is idempotent
 replay. The opt-out revoke (`optins.PostgresOptOutRepository`, its own
 `webhook_worker_session`, i.e. a second connection) runs before the commit and is
 idempotent too (`revoked_at IS NULL` guard). The loaders (`menu_loader`,
-`menu_version_loader`, `catalog_loader`, `payment_loader`, `cart_product_loader`) also
-run on a second connection while this transaction holds the conversation's lock: they must
-stay READ-ONLY — a loader that wrote to `threads` (or to a row this transaction holds) would
-wait on its own caller. The lock waits at most `LOCK_TIMEOUT_MS`
+`menu_version_loader`, `catalog_loader`, `payment_loader`, `cart_product_loader`,
+`closed_loader`) also run on a second connection while this transaction holds the
+conversation's lock: they must stay READ-ONLY — a loader that wrote to `threads` (or to a
+row this transaction holds) would wait on its own caller. The lock waits at most `LOCK_TIMEOUT_MS`
 (`repository.PostgresWhatsAppInboxRepository`, `SET LOCAL lock_timeout`): a waiter that
 times out fails into the webhook's normal retry instead of hanging the worker.
 
@@ -214,6 +214,23 @@ input either: the chat is told to ask for a new one (`TEST_EXPIRED`). Nothing el
 module can send a DRAFT Flow. The form's token is a TEST token, so its
 answer records no order and pauses nothing: the tester is only told it arrived.
 
+**While the business is closed (m-25460500).** With the owner's notice on
+(`whatsapp.closed_hours`, `closed_loader`, read once per change on its own connection), a
+message written while closed AND handled while still closed gets the notice first, then
+whatever it would have got: the menu, a form's payment question, nothing in a paused chat.
+`repo.enqueue_closed_notice` queues it at most once per chat and closed period, in the
+message's transaction, and not when a person of the team already wrote in that period. A
+form test, an opt-out, a replay, a reaction and a system event never get it. A failure
+reading the hours or queueing it is logged and costs only the notice.
+With «no orders while closed» the engine starts, fills and confirms no order (`step(closed=…)`)
+and the closed time does not count towards the expiry of a cart not confirmed yet
+(`ClosedRules.orders_paused`). An order confirmed before closing can still be finished, within
+the usual `CART_IDLE_TTL`: that chat gets `finish_order` in place of the owner's notice, under
+the same mark. A catalog cart or a form that arrives anyway is
+recorded and handed to a person as always, the customer is told it is not confirmed yet (or,
+when nothing in it could be read, only that a person will answer), and the form's payment
+question is not asked.
+
 No `mark_read` here: the sender (WA-08) marks the inbound read when it answers.
 
 Logging discipline is `wa_shapes.WAChangeSummary`'s: ids, types and enumerations only —
@@ -260,6 +277,13 @@ from qualify_api.whatsapp.client import (
     build_media_body,
     build_text_body,
 )
+from qualify_api.whatsapp.closed_hours import (
+    ClosedRules,
+    ClosedRulesLoader,
+    Closure,
+    no_closed_rules,
+)
+from qualify_api.whatsapp.closed_texts import ClosedNow, fill_opening
 from qualify_api.whatsapp.flow_builder import (
     MAX_ORDER_LINES,
     FlowSpecError,
@@ -401,6 +425,12 @@ FLOW_UNAVAILABLE_REASON: Final = "flow_unavailable"
 FLOW_UNAVAILABLE_MESSAGE: Final = (
     "Te paso con una persona del equipo para tomar tu pedido. Te responde lo antes posible."
 )
+FLOW_UNAVAILABLE_CLOSED_MESSAGE: Final = (
+    "Ahora estamos cerrados. Abrimos {apertura}. Una persona del equipo toma tu pedido cuando "
+    "abramos."
+)
+#: m-25460500: inbound types nobody wrote as a message, so they get no closed notice.
+_NO_NOTICE_TYPES: Final = frozenset({"reaction", "system"})
 #: Sent instead of the menu upgrade's own texts (`menus.order_form_upgrade`, saved inside the
 #: menu) while the number's form is live: those say the form takes one product.
 LIVE_FORM_BODY: Final = (
@@ -781,6 +811,26 @@ def flow_payment_prefix(order_message_id: str) -> str:
 # --- the handler -----------------------------------------------------------------------
 
 
+def _awaited_payment(stored: StoredThreadState | None, message: WAMessage) -> OrderSummary | None:
+    """The current order when this tap answers its form's payment question, still unanswered
+    (m-25389303)."""
+    reply = message.interactive.reply if message.interactive is not None else None
+    context = stored.context if stored is not None else {}
+    order = read_order(context)
+    pending = context.get(CTX_PAYMENT_PENDING)
+    if (
+        reply is None
+        or order is None
+        or order.source_message_id is None
+        or not isinstance(pending, Mapping)
+        or pending.get("source_message_id") != order.source_message_id
+        or not reply.id.startswith(flow_payment_prefix(order.source_message_id))
+        or payment_belongs_to(context.get(CTX_PAYMENT_RECORD), context[CTX_ORDER_RECORD])
+    ):
+        return None
+    return order
+
+
 class _ChangeContext:
     """Per-change scratch: the resolution plus the menu and catalog, loaded at most once."""
 
@@ -793,6 +843,7 @@ class _ChangeContext:
         payment_loader: PaymentLoader = no_payments,
         flow_loader: FlowLoader = no_flow,
         order_payable: OrderPayable = never_payable,
+        closed_loader: ClosedRulesLoader = no_closed_rules,
     ) -> None:
         assert resolution.tenant_id is not None
         assert resolution.connection_id is not None
@@ -808,6 +859,32 @@ class _ChangeContext:
         self._payments = _LazyOptions(lambda: payment_loader(self.phone_row_id))
         self._flow_loader = flow_loader
         self._order_payable = order_payable
+        self._closed_loader = closed_loader
+        self._closed_rules: ClosedRules | None = None
+        self._closed_loaded = False
+
+    def closure(self, *, sent_at: datetime | None, now: datetime) -> Closure | None:
+        """The closed period a message falls in, or None. Never raises: without the hours the
+        message is answered as when open."""
+        return self._from_closed_rules(lambda rules: rules.closure(sent_at=sent_at, now=now))
+
+    def orders_paused(self, *, now: datetime) -> tuple[datetime, datetime] | None:
+        """What `expire_stale_order` does not count as idle time. Never raises either."""
+        return self._from_closed_rules(lambda rules: rules.orders_paused(now))
+
+    def _from_closed_rules[T](self, read: Callable[[ClosedRules], T | None]) -> T | None:
+        try:
+            if not self._closed_loaded:
+                self._closed_loaded = True  # a failing read is not repeated for each message
+                self._closed_rules = self._closed_loader(self.phone_row_id)
+            return None if self._closed_rules is None else read(self._closed_rules)
+        except Exception as exc:
+            logger.error(
+                "whatsapp webhook: tenant=%s closed hours skipped error=%s",
+                self.tenant_id,
+                type(exc).__name__,
+            )
+            return None
 
     def order_payable(self, order: OrderSummary) -> bool:
         return self._order_payable(self.tenant_id, self.phone_row_id, order)
@@ -842,6 +919,7 @@ def whatsapp_messages_handler(
     flow_loader: FlowLoader = no_flow,
     flow_spec_loader: FlowSpecLoader = no_flow_spec,
     order_payable: OrderPayable = never_payable,
+    closed_loader: ClosedRulesLoader = no_closed_rules,
     clock: Clock = _utcnow,
     attribute_ad: Callable[..., bool] | None = None,
     opt_outs: OptOutRepository | None = None,
@@ -856,6 +934,47 @@ def whatsapp_messages_handler(
     offered to it, keyed by `wamid` — campaign sends have no `messages` row, so
     `apply_status` alone never sees them. Both default to off (production wires both)."""
 
+    def _state_to_answer(
+        ctx: _ChangeContext,
+        stored: StoredThreadState | None,
+        menu: PublishedMenu,
+        *,
+        now: datetime,
+    ) -> ThreadMenuState:
+        """The state the menu reads this message with. Bianki, 2026-11-30: a cart left
+        unfinished for `CART_IDLE_TTL` is dropped, and what is left is re-read from the live
+        catalog (`live_catalog`) by the step."""
+        state = expire_stale_order(
+            menu_state_from_stored(stored),
+            now=now,
+            last_activity=stored.updated_at if stored is not None else None,
+            paused=ctx.orders_paused(now=now),
+        )
+        if stored is not None and stored.menu_version_id != menu.version_id:
+            answering = stored.menu_version_id
+            if not keeps_step(
+                menu.definition,
+                state,
+                lambda: menu_version_loader(answering) if answering is not None else None,
+            ):
+                state = start_over(state)
+        return state
+
+    def _finishing_order(
+        ctx: _ChangeContext, stored: StoredThreadState | None, message: WAMessage
+    ) -> bool:
+        """m-25460500: the menu goes on with an order confirmed before closing, or this tap
+        answers the payment question of a form sent before closing."""
+        if stored is None:
+            return False
+        if _awaited_payment(stored, message) is not None:
+            return True
+        menu = ctx.menu() if stored.paused_at is None else None
+        if menu is None:
+            return False
+        state = _state_to_answer(ctx, stored, menu, now=clock())
+        return bool(state.context.get(CTX_ORDER_CONFIRMED))
+
     def _automate(
         tx: WhatsAppInboxRepository,
         ctx: _ChangeContext,
@@ -863,9 +982,14 @@ def whatsapp_messages_handler(
         thread_id: UUID,
         message: WAMessage,
         first: bool,
+        closure: Closure | None = None,
+        noticed: bool = False,
     ) -> None:
         """One menu step, every write on `tx` — the message's own transaction, with the
-        conversation locked (m-25017846)."""
+        conversation locked (m-25017846). `noticed`: the closed notice goes out before it."""
+        closed = closure.now if closure is not None else None
+        if closure is not None and noticed and closure.says_no_orders:
+            closed = replace(closure.now, refusal_said=True)
         stored = tx.get_thread_state(thread_id)
         if stored is not None:
             record = stored.context.get(CTX_PAYMENT_RECORD)
@@ -892,7 +1016,9 @@ def whatsapp_messages_handler(
         tapped = reply is not None and reply.id.startswith(FLOW_PAY_PREFIX)
         if tapped:
             # m-25389303: the form order's payment answer — before the pause and the menu.
-            _payment_tap(tx, ctx, thread_id=thread_id, message=message, stored=stored)
+            _payment_tap(
+                tx, ctx, thread_id=thread_id, message=message, stored=stored, closed=closed
+            )
         if tapped or (stored is not None and stored.paused_at is not None):
             # A person has the chat; the customer still writes: the cart stays alive.
             tx.touch_order_activity(tenant_id=ctx.tenant_id, thread_id=thread_id, at=clock())
@@ -900,23 +1026,8 @@ def whatsapp_messages_handler(
         menu = ctx.menu()
         if menu is None:
             return
-        state = menu_state_from_stored(stored)
-        # Bianki, 2026-11-30: a cart left unfinished for `CART_IDLE_TTL` is dropped, and
-        # what is left is re-read from the live catalog (`live_catalog`) by the step.
         stepped_at = clock()
-        state = expire_stale_order(
-            state,
-            now=stepped_at,
-            last_activity=stored.updated_at if stored is not None else None,
-        )
-        if stored is not None and stored.menu_version_id != menu.version_id:
-            answering = stored.menu_version_id
-            if not keeps_step(
-                menu.definition,
-                state,
-                lambda: menu_version_loader(answering) if answering is not None else None,
-            ):
-                state = start_over(state)
+        state = _state_to_answer(ctx, stored, menu, now=stepped_at)
         if CTX_PAYMENT_INFO in state.context and not _card_is_recent(
             state.context[CTX_PAYMENT_INFO], stepped_at
         ):
@@ -932,6 +1043,7 @@ def whatsapp_messages_handler(
             catalog=ctx.catalog(),
             payment_methods=ctx.payment_methods(),
             live_catalog=True,
+            closed=closed,
         )
 
         context = stored_context(result.state)
@@ -984,7 +1096,12 @@ def whatsapp_messages_handler(
                 flow_payload = _flow_outbox(ctx, action, thread_id=thread_id, to=message.from_)
                 if flow_payload is None:
                     flow_unavailable = True
-                    flow_payload = build_text_body(message.from_, FLOW_UNAVAILABLE_MESSAGE, False)
+                    said = (
+                        FLOW_UNAVAILABLE_MESSAGE
+                        if closed is None
+                        else fill_opening(FLOW_UNAVAILABLE_CLOSED_MESSAGE, closed.opening)
+                    )
+                    flow_payload = build_text_body(message.from_, said, False)
                     context[CTX_HANDOFF] = {
                         "reason": FLOW_UNAVAILABLE_REASON,
                         "summary": {"engine_version": ENGINE_VERSION},
@@ -1050,22 +1167,14 @@ def whatsapp_messages_handler(
         thread_id: UUID,
         message: WAMessage,
         stored: StoredThreadState | None,
+        closed: ClosedNow | None,
     ) -> None:
         """m-25389303: answer a tap on a form order's payment question. Silent unless
         the question is the current order's, unanswered, and the method still offered."""
-        context = stored.context if stored is not None else {}
-        order = read_order(context)
-        pending = context.get(CTX_PAYMENT_PENDING)
-        reply_id = message.interactive.reply.id
-        if (
-            order is None
-            or order.source_message_id is None
-            or not isinstance(pending, Mapping)
-            or pending.get("source_message_id") != order.source_message_id
-            or not reply_id.startswith(flow_payment_prefix(order.source_message_id))
-            or payment_belongs_to(context.get(CTX_PAYMENT_RECORD), context[CTX_ORDER_RECORD])
-        ):
+        order = _awaited_payment(stored, message)
+        if order is None:
             return
+        reply_id = message.interactive.reply.id
         picked = reply_id.removeprefix(flow_payment_prefix(order.source_message_id))
         option = next((o for o in ctx.payment_methods() if o.id == picked), None)
         if option is None and picked != PAYMENT_CHOICE_OTHER:
@@ -1089,7 +1198,11 @@ def whatsapp_messages_handler(
         else:
             payable = ctx.order_payable(order)
             if payable or option.pay_on_delivery:
-                card = payment_card(option, totals=order_totals(order) if payable else None)
+                card = payment_card(
+                    option,
+                    totals=order_totals(order) if payable else None,
+                    closed=closed if payable else None,  # the closing below promises no time
+                )
                 if not payable:  # paid on delivery, and the person says how much
                     caption = card.caption.replace(
                         PAYMENT_ON_DELIVERY_CLOSING, FLOW_ON_DELIVERY_CONFIRM_CLOSING
@@ -1247,9 +1360,11 @@ def whatsapp_messages_handler(
         thread_id: UUID,
         message: WAMessage,
         replay: bool = False,
+        closed: ClosedNow | None = None,
     ) -> None:
         """m-25018684: the catalog cart becomes the current order and the thread goes
-        to a person. Never a menu step, never an outbox row (see the module docs)."""
+        to a person. Never a menu step, never an outbox row (see the module docs), but for
+        the answer while no orders are taken (m-25460500)."""
         order = message.order
         items = [item.model_dump() for item in order.product_items] if order else []
         stored = tx.get_thread_state(thread_id)
@@ -1320,11 +1435,16 @@ def whatsapp_messages_handler(
             preserve_payment=not written,
             archive_payment=written,
         )
+        orders_off = closed is not None and not closed.takes_orders
+        if orders_off:
+            _say_order_arrived(
+                tx, ctx, thread_id=thread_id, message=message, closed=closed, recorded=written
+            )
         record = context.get(CTX_ORDER_RECORD)
         lines = record.get("items", []) if written and isinstance(record, Mapping) else []
         logger.info(
             "whatsapp webhook: tenant=%s thread=%s wamid=%s cart items=%d lines=%d "
-            "linked=%d recorded=%s archived=%s sends=0 handed_off=True",
+            "linked=%d recorded=%s archived=%s sends=%d handed_off=True",
             ctx.tenant_id,
             thread_id,
             message.id,
@@ -1333,6 +1453,7 @@ def whatsapp_messages_handler(
             sum(1 for line in lines if line.get("linked")),
             written,
             archived,
+            int(orders_off),
         )
 
     def _flow(
@@ -1342,6 +1463,7 @@ def whatsapp_messages_handler(
         thread_id: UUID,
         message: WAMessage,
         reply: FlowReply | None,
+        closed: ClosedNow | None = None,
     ) -> None:
         """m-25362555: a completed Flow becomes the current order and the thread goes to
         a person (m-25389303: with the payment question on top) — only when its signed token names
@@ -1389,6 +1511,7 @@ def whatsapp_messages_handler(
             menu_state_from_stored(stored),
             now=now,
             last_activity=stored.updated_at if stored is not None else None,
+            paused=ctx.orders_paused(now=now),
         ).context
         unfinished = unfinished_cart_text(cart.get(CTX_ORDER), cart.get(CTX_ORDER_NOTE))
         ids = tuple(
@@ -1431,7 +1554,12 @@ def whatsapp_messages_handler(
         if not keep:
             context.pop(CTX_ORDER_NOTE, None)
         summary = read_order(context) if written else None
-        question = _payment_ask(ctx, summary, to=message.from_) if summary is not None else None
+        orders_off = closed is not None and not closed.takes_orders
+        question = (
+            _payment_ask(ctx, summary, to=message.from_)
+            if summary is not None and not orders_off
+            else None
+        )
         if question is not None:
             context[CTX_PAYMENT_PENDING] = {"source_message_id": message.id, "at": now.isoformat()}
         tx.save_thread_state(
@@ -1455,6 +1583,10 @@ def whatsapp_messages_handler(
                 kind=OUTBOX_KIND_AUTOMATION,
                 payload=question,
             )
+        elif orders_off:
+            _say_order_arrived(
+                tx, ctx, thread_id=thread_id, message=message, closed=closed, recorded=written
+            )
         logger.info(
             "whatsapp webhook: tenant=%s thread=%s wamid=%s flow order recorded=%s linked=%s "
             "archived=%s sends=%d handed_off=True",
@@ -1466,6 +1598,62 @@ def whatsapp_messages_handler(
             written and had_order,
             int(question is not None),
         )
+
+    def _say_order_arrived(
+        tx: WhatsAppInboxRepository,
+        ctx: _ChangeContext,
+        *,
+        thread_id: UUID,
+        message: WAMessage,
+        closed: ClosedNow,
+        recorded: bool,
+    ) -> None:
+        """m-25460500: an order that arrived while none are taken: it is with a person."""
+        tx.enqueue_outbox(
+            tenant_id=ctx.tenant_id,
+            connection_id=ctx.connection_id,
+            thread_id=thread_id,
+            kind=OUTBOX_KIND_AUTOMATION,
+            payload=build_text_body(message.from_, closed.order_arrived(recorded=recorded), False),
+        )
+
+    def _closed_notice(
+        tx: WhatsAppInboxRepository,
+        ctx: _ChangeContext,
+        *,
+        thread_id: UUID,
+        message: WAMessage,
+        closure: Closure | None,
+    ) -> bool:
+        """m-25460500: queue the owner's notice when it is due. True when it was. An extra
+        before the answer: its failure is logged and never costs the message."""
+        if closure is None or message.type in _NO_NOTICE_TYPES:
+            return False
+        try:
+            sent = tx.enqueue_closed_notice(
+                tenant_id=ctx.tenant_id,
+                connection_id=ctx.connection_id,
+                thread_id=thread_id,
+                payload=build_text_body(message.from_, closure.notice, False),
+                closed_since=closure.since,
+            )
+        except Exception as exc:
+            logger.error(
+                "whatsapp webhook: tenant=%s thread=%s wamid=%s closed notice skipped error=%s",
+                ctx.tenant_id,
+                thread_id,
+                message.id,
+                type(exc).__name__,
+            )
+            return False
+        if sent:
+            logger.info(
+                "whatsapp webhook: tenant=%s thread=%s wamid=%s closed notice queued",
+                ctx.tenant_id,
+                thread_id,
+                message.id,
+            )
+        return sent
 
     def _may_be_a_payment_proof(ctx: _ChangeContext, message: WAMessage, *, first: bool) -> bool:
         """A text or a media message — not a button or list tap, not a menu keyword or
@@ -1578,6 +1766,9 @@ def whatsapp_messages_handler(
         )
         return message.model_copy(update={"from_": identity})
 
+    def _closure(ctx: _ChangeContext, message: WAMessage) -> Closure | None:
+        return ctx.closure(sent_at=epoch_to_datetime(message.timestamp), now=clock())
+
     def _one_message(
         tx: WhatsAppInboxRepository,
         ctx: _ChangeContext,
@@ -1594,15 +1785,36 @@ def whatsapp_messages_handler(
             tx, ctx, message, names, text=reply.text if reply else message_text(message)
         )
         if message.type == ORDER_MESSAGE_TYPE:
+            closure = _closure(ctx, message) if inserted else None
+            _closed_notice(tx, ctx, thread_id=upsert.thread_id, message=message, closure=closure)
             # m-25018684: a cart is never menu input. A replay only repairs a first
             # run that died before its save (`orders.cart_needs_repair`).
-            _cart(tx, ctx, thread_id=upsert.thread_id, message=message, replay=not inserted)
+            _cart(
+                tx,
+                ctx,
+                thread_id=upsert.thread_id,
+                message=message,
+                replay=not inserted,
+                closed=closure.now if closure is not None else None,
+            )
             return upsert.thread_id
         if message.interactive is not None and message.interactive.type == FLOW_REPLY_TYPE:
             # m-25362555: a Flow reply is never menu input. One transaction now, so a
             # replay (the message already stored) has nothing left to repair.
             if inserted:
-                _flow(tx, ctx, thread_id=upsert.thread_id, message=message, reply=reply)
+                testing = reply is not None and reply.claims is not None and reply.claims.test
+                closure = None if testing else _closure(ctx, message)
+                _closed_notice(
+                    tx, ctx, thread_id=upsert.thread_id, message=message, closure=closure
+                )
+                _flow(
+                    tx,
+                    ctx,
+                    thread_id=upsert.thread_id,
+                    message=message,
+                    reply=reply,
+                    closed=closure.now if closure is not None else None,
+                )
             return upsert.thread_id
         if not inserted:
             logger.debug(
@@ -1620,9 +1832,27 @@ def whatsapp_messages_handler(
                 # acts; upgrade: store the opt-out per BSUID.
                 _hand_to_person(tx, ctx, thread_id=upsert.thread_id, message=message)
             return upsert.thread_id
+        closure = _closure(ctx, message)
+        if (
+            closure is not None
+            and not closure.now.takes_orders
+            and _finishing_order(ctx, tx.get_thread_state(upsert.thread_id), message)
+        ):
+            closure = replace(closure, notice=closure.now.finish_order, says_no_orders=False)
+        noticed = not _is_opt_out(message) and _closed_notice(
+            tx, ctx, thread_id=upsert.thread_id, message=message, closure=closure
+        )
         # Under the chat's lock (taken in `_store_message`), after this message's insert.
         first = tx.is_first_inbound(thread_id=upsert.thread_id, external_message_id=message.id)
-        _automate(tx, ctx, thread_id=upsert.thread_id, message=message, first=first)
+        _automate(
+            tx,
+            ctx,
+            thread_id=upsert.thread_id,
+            message=message,
+            first=first,
+            closure=closure,
+            noticed=noticed,
+        )
         return upsert.thread_id
 
     def _store_for_a_person(
@@ -1791,6 +2021,7 @@ def whatsapp_messages_handler(
             payment_loader=payment_loader,
             flow_loader=flow_loader,
             order_payable=order_payable,
+            closed_loader=closed_loader,
         )
         _inbound(ctx, value, event)
         _receipts(ctx, value.statuses)
@@ -1822,6 +2053,7 @@ __all__ = [
     "WHATSAPP_MESSAGES_HANDLER_KEY",
     "CatalogLoader",
     "Clock",
+    "FLOW_UNAVAILABLE_CLOSED_MESSAGE",
     "FLOW_UNAVAILABLE_MESSAGE",
     "FLOW_UNAVAILABLE_REASON",
     "FlowLoader",

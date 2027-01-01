@@ -227,6 +227,7 @@ def test_the_hub_opens_the_moved_sections(chats_page) -> None:  # noqa: ANN001
         ("como-llegar", "/chats/ajustes/whatsapp/perfil"),
         ("perfil", "/chats/ajustes/whatsapp/perfil"),
         ("codigos-qr", "/chats/ajustes/whatsapp/codigos-qr"),
+        ("cerrado", "/chats/ajustes/whatsapp/cuando-estas-cerrado"),
         ("menu", "/chats/ajustes/whatsapp"),
     ):
         row = page.locator(f'[data-setting="{key}"]')

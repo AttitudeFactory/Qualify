@@ -151,6 +151,7 @@ from .planner_vm import (
     prune_open_groups,
     same_zone,
     scheduled_message,
+    series_weeks,
     split_time,
     story_too_long_note,
     story_unknown_note,
@@ -259,6 +260,7 @@ def _spooled_size(upload: Any) -> int:
     return int(size)
 
 
+_CHECK_WEEKS = "Revisa cuántas semanas se repite."
 _POST_REQUIRED = "Elige al menos una publicación."
 
 MODE_ASSIGN = "assign"
@@ -328,13 +330,6 @@ def search_timezones(query: str, day_iso: str, current: str = "") -> list[TzOpti
 def shift_week(monday_iso: str, weeks: int) -> str:
     """The Monday `weeks` weeks away from `monday_iso` (pure — tested directly)."""
     return (date.fromisoformat(monday_iso) + timedelta(weeks=weeks)).isoformat()
-
-
-def _weeks(text: str) -> int:
-    try:
-        return max(int(text.strip() or "0"), 0)
-    except ValueError:
-        return 0
 
 
 def _starting_destination(post: PostOptionVM, output_port: str) -> str:
@@ -416,7 +411,7 @@ async def schedule_plan_rows(
                         accounts,
                         "",
                         # A weekly series: its weeks and weekdays (`weekly_days_on`).
-                        _weeks(row.repeat_count) if row.series.enabled else 0,
+                        series_weeks(row.repeat_count) if row.series.enabled else 0,
                         row.destination,
                         tuple(row.repeat_days) if row.series.enabled else (),
                         goals,
@@ -915,7 +910,10 @@ class PlannerState(rx.State):
             if not pending:
                 return ""
             if len(pending) == 1:
-                return f"«{pending[0].title}»: {pending[0].error}"
+                row = pending[0]
+                # The cap is written in full beside the stepper: here, only where to look.
+                over = row.series.over_cap and row.error == row.series.error
+                return f"«{row.title}»: {_CHECK_WEEKS if over else row.error}"
             return f"Revisa {len(pending)} publicaciones para seguir."
         return ""
 
@@ -2628,8 +2626,14 @@ class PlannerState(rx.State):
         self._update_item(post_id, repeat_days=sorted(days))
 
     @rx.event
-    def set_item_repeat_count(self, post_id: str, value: str) -> None:
-        self._update_item(post_id, repeat_count=value)
+    def step_item_repeat_count(self, post_id: str, step: int) -> None:
+        """One week more or less, counted from what the state holds (quick taps never
+        lose one) and kept within 1..`SERIES_CAP`; only the sign of `step` is read."""
+        item = self._item(post_id)
+        if item is None:
+            return
+        weeks = series_weeks(item.repeat_count) + (1 if step > 0 else -1)
+        self._update_item(post_id, repeat_count=series_weeks(weeks))
 
     @rx.event
     def apply_to_all(self, post_id: str) -> None:

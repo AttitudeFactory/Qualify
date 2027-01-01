@@ -73,6 +73,7 @@ from .ui import (
     progress_panel,
     progress_step_row,
     qualify_mark,
+    quantity_stepper,
     refresh_button,
     removable_pill,
     retry_callout,
@@ -83,6 +84,7 @@ from .ui import (
     skeleton_card,
     skeleton_grid,
     skeleton_rows,
+    slider,
     soon_badge,
     sort_handle,
     stat_card,
@@ -151,6 +153,8 @@ class DrawerDemoState(rx.State):
     unsaved_open: bool = False
     #: `expandable_text`'s sample: open or cut.
     expanded: bool = False
+    #: `quantity_stepper`'s sample.
+    quantity: int = 4
 
     @rx.event
     def set_open(self, value: bool) -> None:
@@ -159,6 +163,10 @@ class DrawerDemoState(rx.State):
     @rx.event
     def set_unsaved_open(self, value: bool) -> None:
         self.unsaved_open = value
+
+    @rx.event
+    def step_quantity(self, step: int) -> None:
+        self.quantity = min(max(self.quantity + (1 if step > 0 else -1), 1), 12)
 
     @rx.event
     def toggle_expanded(self) -> None:
@@ -2187,6 +2195,15 @@ def _form_field_sample() -> rx.Component:
     )
 
 
+def _slider_sample() -> rx.Component:
+    return _sample(
+        "slider",
+        "Un valor en una escala (un tono, un punto de un video). Siempre con nombre accesible.",
+        slider(default_value=[60], aria_label="Entre formal y casual"),
+        slider(default_value=[30], disabled=True, aria_label="Línea de corte"),
+    )
+
+
 def _field_error_sample() -> rx.Component:
     return _sample(
         "field_error",
@@ -2214,6 +2231,33 @@ def _read_width_sample() -> rx.Component:
             class_name=body_class("", "read").strip(),
             width="100%",
         ),
+    )
+
+
+def _quantity_sample() -> rx.Component:
+    def weeks(value: int | rx.Var[int], **props) -> rx.Component:
+        return quantity_stepper(
+            value,
+            min_value=1,
+            max_value=12,
+            label="Cuántas semanas",
+            decrement_label="Una semana menos",
+            increment_label="Una semana más",
+            unit=rx.cond(rx.Var.create(value).to(int) == 1, "semana", "semanas"),
+            **props,
+        )
+
+    return _sample(
+        "quantity_stepper",
+        "Una cantidad pequeña y entera con un límite claro, aquí de 1 a 12. El dinero y las "
+        "cifras exactas siguen en campos de texto. Normal, en el mínimo y apagado.",
+        weeks(
+            DrawerDemoState.quantity,
+            on_decrement=DrawerDemoState.step_quantity(-1),
+            on_increment=DrawerDemoState.step_quantity(1),
+        ),
+        weeks(1),
+        weeks(6, disabled=True),
     )
 
 
@@ -2500,6 +2544,8 @@ def _group_formularios(cards: list[rx.Component]) -> list[rx.Component]:
         _form_field_sample(),
         _field_error_sample(),
         _read_width_sample(),
+        _quantity_sample(),
+        _slider_sample(),
         _fold_sample(),
         _sample(
             "more_options",
