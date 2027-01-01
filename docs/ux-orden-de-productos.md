@@ -102,7 +102,7 @@ Hermana: m-24955644 (arrastrar en vez de «Subir / Bajar» en el paso 2): mismo 
 - **Hasta 10 productos** (o una sola categoría): una lista directa; con más de 10 van **9 por
   pantalla + «Ver más»** (`menus/engine.py`, `_pages`). La línea de corte va tras el 9.º producto.
 - **Más de 10 productos y 2 categorías o más** (m-24955838, «primero las categorías»): el cliente
-  recibe primero la **lista de categorías** («¿Qué se te antoja?», cada una con «N productos»; 9 +
+  recibe primero la **lista de categorías** («¿Qué quieres ver?», cada una con «N productos»; 9 +
   «Ver más categorías» si son más de 10) y, al elegir una, sus productos con «Ver otras
   categorías» (8 + «Ver más» si tiene más de 8). Por eso, al ordenar: en «Categorías» la línea de
   corte va tras la 9.ª categoría («Hasta aquí se ve sin tocar «Ver más categorías»») y en
