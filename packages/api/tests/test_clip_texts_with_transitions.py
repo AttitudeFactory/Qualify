@@ -787,14 +787,64 @@ def test_smoke_over_a_part_trimmed_to_its_join_stays() -> None:
     _moved_to(made, (5.056, 5.389))
 
 
-def test_a_first_block_shorter_than_its_planned_joins_moves_in_proportion() -> None:
-    """The block that becomes the first one loses its join in: 1.5 s holds the one left
-    (the recipe is accepted) but not the two it was planned with."""
+def test_a_block_left_first_has_no_join_before_it() -> None:
+    """1.5 s holds the join left (the recipe is accepted) but not the two it was planned
+    with; without the one into it, only the one with the own video is kept whole."""
     brief = _clip(
         (_block(0, 5), _faded_by(_block(1, 5), 0.8), _faded_by(_own(5.0), 0.8)),
         (_entry(5), _entry(5)),
         **_media((4.5, 8.0)),
     )
     made = cap.resolve(brief, {1: _video(1.5)}).brief
-    _moved_to(made, (0.09, 1.14))
+    _moved_to(made, (0.05, 0.633))
     assert validate_brief_recipe(made, tenant_id=TENANT_ID) == ()
+
+
+@pytest.mark.parametrize(
+    ("into", "out", "came_out"), [(0.5, 0.5, 1.0), (0.8, 0.5, 1.0), (0.8, 0.8, 1.5)]
+)
+def test_two_touching_texts_stay_in_order_over_a_block_left_first(
+    into: float, out: float, came_out: float
+) -> None:
+    # part 5 s (taken out), part 5 s (comes out shorter), own 5 s: one text ends where
+    # the own video comes in and the next starts there
+    joins_at = 10.0 - into - out
+    brief = _clip(
+        (_block(0, 5), _faded_by(_block(1, 5), into), _faded_by(_own(5.0), out)),
+        (_entry(5), _entry(5)),
+        text_layers=(
+            VideoTextLayer(text="a", start_s=joins_at - 2, end_s=joins_at),
+            VideoTextLayer(text="b", start_s=joins_at, end_s=joins_at + 2),
+        ),
+    )
+    made = cap.resolve(brief, {1: _video(came_out)}).brief
+    first, second = _texts(made)
+    assert first[0] < first[1] <= second[0] < second[1]
+    assert validate_brief_recipe(made, tenant_id=TENANT_ID) == ()
+
+
+def test_a_block_after_a_removed_one_keeps_its_join_while_something_is_left_before() -> None:
+    """Avatar, a part taken out, a faded part trimmed to 2 s: it still joins the avatar, so
+    what is past that join moves in proportion from its end."""
+    brief = _clip(
+        (_block(0, 5), _faded(_block(1, 5))),
+        (_entry(5), _entry(5)),
+        clip_avatar_plan=(_slot(0),),
+        **_media((10.5, 12.5)),
+    )
+    made = cap.resolve(_fit(brief, 5.0), {1: _video(2.0)}).brief
+    _moved_to(made, (5.167, 5.833))
+    assert validate_brief_recipe(made, tenant_id=TENANT_ID) == ()
+
+
+def test_a_refused_recipe_never_moves_a_text_before_the_video() -> None:
+    # the first block left is shorter than the transition into the next: the recipe is
+    # refused, and until then its times stay valid ones
+    use = EffectUse(effect_id="fundido", version=2, params={"duration_s": 1.0})
+    line = (
+        ca.LineBlock(2.0, None, _own(0.805)),
+        ca.LineBlock(2.0, use, _own(1.5, key=OTHER, transition_in=use)),
+    )
+    moved = ca.retime_on_joined(line, (VideoTextLayer(text="x", start_s=0.18, end_s=1.61),), ())
+    assert all(t.start_s >= 0 and t.end_s > t.start_s for t in moved.texts)
+

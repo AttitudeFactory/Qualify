@@ -1256,8 +1256,8 @@ def retime_on_joined(
     the first one (from the start's on), so over a join the start is the entering block's
     and the end the leaving one's. In a block that stays, what is inside its planned joins
     keeps its distance to that edge and the rest is moved in proportion. The join with the
-    next block counts only when that block stays. A block shorter than its two joins is
-    moved all in proportion.
+    next block counts only when that block stays, and a block left first has no join
+    before it.
 
     Where blocks were taken out, a time over them goes to where the block left before
     them ends (0 with none), and the block after them starts no text sooner than that:
@@ -1299,12 +1299,13 @@ def retime_on_joined(
         if pe <= ps:
             return rs
         length, was = re - rs, pe - ps
-        # a join into a block taken out is gone; `into` stays: the block kept its join
+        # a block left first has no join in; any other keeps it, whatever was taken out.
+        # The join with the next block is there only while that block stays
+        first_left = all(w is None for w in real[:block])
         stays = block + 1 < len(real) and real[block + 1] is not None
-        into, out = joins[block], joins[block + 1] if stays else 0.0
+        into = 0.0 if first_left else joins[block]
+        out = joins[block + 1] if stays else 0.0
         offset = min(max(t, ps), pe) - ps
-        if length < into + out:
-            return rs + offset * length / was
         if offset <= into:
             return rs + offset
         if offset >= was - out:
@@ -1341,7 +1342,8 @@ def retime_on_joined(
                 new_end = before[last]
             else:
                 return None
-        new_start = round(new_start, 3)
+        # a recipe about to be refused (a block shorter than its joins) can land before 0
+        new_start = round(max(new_start, 0.0), 3)
         new_end = None if new_end is None else round(min(new_end, total), 3)
         if new_start >= total or (new_end is not None and new_end <= new_start):
             return None
