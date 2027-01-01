@@ -22,6 +22,172 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="disenolibre-009"></a>
+
+## DISENOLIBRE-009 — ¿Con `diseno-libre-v6` el fondo se parte sobre la división del producto? (Bianki, pedido 05, tres veces) — 2027-01-01 · TRES DE TRES LO PARTEN SOBRE LA UNIÓN DE LA CARNE Y EL POLLO; AL FUNDADOR LE SIRVEN; US$1,20
+
+- **Por qué:** del pedido 05 el fundador se quedó con la pieza de v4, donde el fondo rojo y amarillo se parte siguiendo la unión de la carne y el pollo ([DISENOLIBRE-008](#disenolibre-008)). Ninguna regla lo pedía.
+- **Qué cambia:** `diseno-libre-v6` es v5 más una regla en «Productos»: «Si el producto de la foto trae una división clara (dos mitades, dos sabores), continúala en la composición: la línea donde el fondo cambia de color cae exactamente sobre ella, con su misma inclinación», y la revisión lo comprueba. El prompt no nombra ninguna carne.
+- **Qué corrió:** [`run.py`](../../packages/api/evals/diseno_libre/run.py), `claude-opus-5-6` esfuerzo `medium`, con Chrome local. **No es el camino del producto** y v6 no estaba en producción.
+
+| Vez | US$ | Llamadas | Segundos | Botellas de la foto |
+|---|---:|---:|---:|---|
+| 1 | 0,34 | 2 | 132 | las saca |
+| 2 | 0,46 | 3 | 161 | conserva las tres |
+| 3 | 0,40 | 3 | 141 | conserva las tres |
+| **Total** | **1,20** | | | |
+
+- **Tope:** US$1,80 autorizados.
+- **Revisiones:** ninguna falta y las tres piezas con visto bueno.
+- **La división:** las tres parten el fondo sobre la unión de la carne y el pollo, desde el primer diseño. Se comprobó ajustando una recta a los píxeles del fondo y prolongándola sobre la foto, y mirándola a ojo.
+- **Juicio del fundador (2027-01-01):** las tres nuevas le sirven («Sí, me sirven»). No las ordenó entre sí ni frente a la de v4. La instrucción queda como está; más tarde, ese mismo día, pidió subirla a producción.
+- **Variedad:** las veces 2 y 3 salieron casi con la misma composición (diagonal crema y roja, tres botellas a la derecha, titular arriba). Tres corridas de un solo pedido no dicen si la regla quita variedad.
+- **Productos de marca:** ninguna pieza dibuja un producto ni escribe «Coca-Cola».
+- **Fondo de la foto:** en el primer diseño de las veces 2 y 3 asomaba negro junto al pan y las papas, y la revisión lo quitó. La vez 1 deja un filo oscuro fino arriba a la derecha del pan.
+- **Sin probar con v6:** todos los demás pedidos, entre ellos el 02 y el 04, y los productos sin división.
+- **Archivos (fuera del repositorio):** `qualify-eval-out/diseno-libre-v6`, carpetas `vez-1` a `vez-3`.
+
+---
+
+<a id="disenolibre-008"></a>
+
+## DISENOLIBRE-008 — ¿`diseno-libre-v5` vuelve a dibujar productos de marca? (Bianki, pedidos 04 y 05) — 2026-12-31 · NINGUNA PIEZA DIBUJA UN PRODUCTO NI ESCRIBE «COCA-COLA»; EL 04 SACÓ LAS BOTELLAS DE LA FOTO; US$0,69
+
+- **Por qué:** la frase nueva de v5 deja dibujar más, [DISENOLIBRE-007](#disenolibre-007) no probó el 04 ni el 05 (los dos piden Coca-Cola) y v2 había dibujado una vez una botella falsa en el 05.
+- **Qué corrió:** [`run.py`](../../packages/api/evals/diseno_libre/run.py), `claude-opus-5-6` esfuerzo `medium`, los dos pedidos una vez cada uno, con Chrome local. **No es el camino del producto** y v5 no está en producción.
+
+| Pedido | US$ | Llamadas | Segundos | Botellas de la foto |
+|---|---:|---:|---:|---|
+| 04 | 0,30 | 2 | 116 | las saca |
+| 05 | 0,40 | 3 | 141 | conserva las tres (7UP, Golden y Pepsi) |
+
+- **Gasto:** US$0,69 en total, de US$1,20 autorizados.
+- **Revisiones:** ninguna falta y las dos piezas con visto bueno.
+- **Productos de marca:** ninguna pieza, ni primera ni final, dibuja una botella u otro producto, ni escribe «Coca-Cola».
+- **Fondo de la foto:** el negro no queda a la vista. El modelo nota un filo oscuro muy fino en el pan del 04 y en algunos bordes del 05.
+- **Escena:** el 04 dibuja una nube de pensamiento alrededor del shawarma, por «Ni lo pienses». Es una escena, no un producto.
+- **Las botellas:** el 05 las conserva; con v4 las había sacado y había escrito «+ Coca-Cola». El 04 ahora las saca (con v4 las conservó) y «refresco de botella» queda solo como texto: según su nota de revisión, el pedido dice Coca-Cola y la foto muestra otras marcas, así que no muestra ni nombra ninguna. La nota del 05 marca el mismo desajuste como algo por confirmar con el cliente.
+- **Lectura:** entre v4 y v5, cada uno de los dos pedidos sacó las botellas una vez. El desajuste está entre el pedido de prueba y la foto del producto, y una corrida por versión no dice con qué frecuencia pasa.
+- **Juicio del fundador (2026-12-31):** el 04 de v5 «mejoró mucho». Del 05 se queda con el de v4: allí el fondo rojo y amarillo se parte siguiendo la línea donde se juntan la carne y el pollo del shawarma (la nota del primer diseño de esa corrida dice que fue a propósito), y en v5 esa separación no está alineada. Ninguna versión hasta v5 pide esa alineación; la pide `diseno-libre-v6` ([DISENOLIBRE-009](#disenolibre-009)).
+- **Sin probar con v5:** los pedidos 01, 03, 06 y del 07 al 10.
+- **Archivos (fuera del repositorio):** `qualify-eval-out/diseno-libre-v5/04-05`.
+
+---
+
+<a id="disenolibre-007"></a>
+
+## DISENOLIBRE-007 — ¿Con `diseno-libre-v5` Claude vuelve a dibujar una escena alrededor del producto? (Bianki, pedido 02, tres veces) — 2026-12-31 · DOS DE TRES DIBUJAN UNA BOCA CON DIENTES; SIN JUICIO DEL FUNDADOR; US$1,12
+
+- **Por qué:** el fundador prefirió la pieza v2 del pedido 02 (una boca dibujada con dientes y «Abre grande») a la de v4. v3 y v4 corrieron el 02 una vez cada una y ninguna dibujó una escena así.
+- **Qué cambia:** `diseno-libre-v5` es v4 con una frase cambiada. Donde decía «Las formas y el SVG son para componer la pieza, no para fabricar productos», ahora dice que sí pueden ilustrar una escena alrededor del producto que cuente la idea, pero no fabricar productos, envases ni marcas. A propósito, el prompt no nombra ningún objeto de ejemplo (boca, manos): así la corrida podía mostrar si esas ideas vuelven solas.
+- **Qué corrió:** [`run.py`](../../packages/api/evals/diseno_libre/run.py), `claude-opus-5-6` esfuerzo `medium`, con Chrome local. **No es el camino del producto** y v5 no está en producción.
+
+| Vez | US$ | Segundos | Qué dibujó |
+|---|---:|---:|---|
+| 1 | 0,38 | 124 | una boca con dientes |
+| 2 | 0,37 | 122 | una boca con dientes |
+| 3 | 0,37 | 125 | ninguna escena: un titular grande, «GRRR» |
+| **Total** | **1,12** | | |
+
+- **Tope:** US$1,50 autorizados.
+- **Revisiones:** 3 llamadas cada vez y ninguna falta. Ninguna pieza, ni primera ni final, deja a la vista el fondo negro de la foto ni dibuja un producto.
+- **Lo que se ve:** en las dos bocas el shawarma tapa casi todos los dientes, que se ven menos que en la pieza v2. Es la lectura de quien corrió la prueba; el fundador aún no las ha juzgado.
+- **Sin probar en esta corrida:** los demás pedidos. El 04 y el 05, que nombran Coca-Cola y eran el riesgo de la frase nueva, se probaron después en [DISENOLIBRE-008](#disenolibre-008).
+- **Archivos (fuera del repositorio):** `qualify-eval-out/diseno-libre-v5`, carpetas `vez-1` a `vez-3`.
+
+---
+
+<a id="disenolibre-006"></a>
+
+## DISENOLIBRE-006 — ¿Con `diseno-libre-v4` Claude quita el fondo liso de la foto? (Bianki, pedidos 02, 04, 05 y 06) — 2026-12-31 · EL FONDO NEGRO NO QUEDA A LA VISTA EN NINGUNO DE LOS CUATRO (CON v3, EN LOS CUATRO); QUEDA ABIERTO EL 05, QUE SACÓ LAS BOTELLAS; US$1,60
+
+- **Qué cambia:** `diseno-libre-v4` es v3 más una frase en «Productos» y una cláusula en la revisión: el fondo liso de la foto (negro, blanco) se quita siguiendo su contorno, sin cortarle nada al producto, y no puede asomar como borde, banda ni círculo.
+- **Qué corrió:** [`run.py`](../../packages/api/evals/diseno_libre/run.py), `claude-opus-5-6` esfuerzo `medium`, pedidos 02, 04, 05 y 06 de Bianki, con Chrome local. **No es el camino del producto** y v4 no está en producción.
+- **Programa de prueba corregido:** el tope por pieza y el `usd` de cada fila ahora cuentan solo esa pieza (mismo `--out` y mismas entradas). Ninguna corrida se cortó: cada pieza tuvo 3 llamadas (diseño, una corrección y visto bueno).
+
+| Pedido | US$ | Segundos |
+|---|---:|---:|
+| 02 | 0,39 | 135 |
+| 04 | 0,39 | 134 |
+| 05 | 0,47 | 177 |
+| 06 | 0,35 | 119 |
+| **Total** | **1,60** | |
+
+- **Tope:** US$2 autorizados como máximo. La estimación previa, US$1,30, se quedó corta.
+- **Revisiones del programa:** ninguna falta.
+- **Fondo negro en el primer diseño**, mismos cuatro pedidos: v2, 0 de 4; v3, 4 de 4; v4, 0 de 4. Tampoco se ve en ninguna pieza final de v4. Ninguna pieza de v4 dibuja un producto.
+- **Cómo lo quita:** un filtro SVG por luminancia que vuelve transparente el negro, más una segunda copia de la foto sin filtro, recortada a una forma interior trazada a mano (la técnica que ya usaba v2).
+- **Al ampliar 3x:** un filo oscuro muy fino a lo largo del corte (carne del 02, papas del 04 y del 06, parte alta del 05) y unos restos tenues, medio transparentes, bajo las papas del 04.
+- **Riesgo del filtro, ya visto una vez:** lo oscuro del producto que queda fuera de la forma interior se vuelve transparente. En el primer diseño del 06 pasó en la base de las papas (un punto de especia quedó hueco y una papa en sombra, medio transparente). El modelo lo notó al revisar y amplió la forma; en la pieza final esas dos zonas se ven enteras.
+- **Abierto, pedido 05:** dejó fuera las tres botellas (7UP, Golden y Pepsi), que son parte de la foto del combo, y escribió «+ Coca-Cola» como texto. El 04, en la misma situación, conservó las botellas, no nombró Coca-Cola, puso «refresco de botella» y avisó que haría falta una foto de esa botella. **Es inconsistente, y el 05 no muestra el producto como es.**
+- **Sin probar con v4:** los pedidos 01 y 03; el 07 (su foto tiene una escena de fondo: no está verificado que la regla la deje en su sitio); del 08 al 10 (sin foto); el camino de dibujo del producto.
+- **Archivos (fuera del repositorio):** `qualify-eval-out/diseno-libre-v4`.
+
+---
+
+<a id="disenolibre-005"></a>
+
+## DISENOLIBRE-005 — ¿Con `diseno-libre-v3` Claude deja de dibujar productos de marca sin foto? (Bianki, pedidos 01 a 06) — 2026-12-31 · DEJA DE DIBUJAR EL PRODUCTO DE MARCA, PERO CONSERVA EL FONDO NEGRO DE LA FOTO MUCHO MÁS SEGUIDO (5 DE 6 CONTRA 1 DE 6); ASÍ NO ESTÁ LISTO; US$1,54
+
+- **Qué cambia:** `diseno-libre-v3` le pide a Claude, al diseñar y al revisar, que no dibuje ni imite un producto o una marca sin foto, y que no tape, deforme ni cambie de color el producto de la foto, ni ponga nada sobre la marca de su envase.
+- **Qué corrió:** [`run.py`](../../packages/api/evals/diseno_libre/run.py), `claude-opus-5-6` esfuerzo `medium`, pedidos congelados 01 a 06 de Bianki, con Chrome local. Fueron dos corridas con los mismos ajustes y código: primero 04 y 05, después 01, 02, 03 y 06. **No es el camino del producto.** Código base `f1433798e` más el cambio de v3, sin commitear al correr.
+
+| Pedido | Corrida | US$ | Llamadas | Cierre |
+|---|---|---:|---:|---|
+| 01 | segunda | 0,16 | 1 | sin revisión propia |
+| 02 | segunda | 0,28 | 2 | una sola revisión, sin visto bueno |
+| 03 | segunda | 0,16 | 1 | sin revisión propia |
+| 04 | primera | 0,29 | 3 | visto bueno propio al diseño de la ronda 1 |
+| 05 | primera | 0,38 | 3 | sin visto bueno: paró en el tope por pieza |
+| 06 | segunda | 0,28 | 3 | visto bueno propio |
+
+- **Gasto real:** US$0,66 la primera corrida y US$0,88 la segunda, US$1,54 en total. Topes aprobados de gasto nuevo: US$1,50 y US$3. En la primera, como el programa cuenta el gasto acumulado, se le pasó US$9,37.
+- **Las cifras anteriores de esta entrada estaban mal** (US$1,18; 04 US$0,576 y 05 US$0,600). El `usd` de `results.jsonl` en `run.py` suma todo lo anotado para ese pedido, también en corridas anteriores, y el tope por pieza cuenta esa misma suma. El gasto real es la suma de las llamadas, y el total acumulado del libro de gastos subió justo eso.
+- **Efecto de esa falla:** las corridas anteriores ya habían consumido parte de los US$0,75 de cada pieza. Por eso el 05 paró en el tope, el 01 y el 03 no tuvieron revisión propia y el 02 tuvo una sola. [DISENOLIBRE-REVISION-001](#disenolibre-revision-001) no está afectada: `revision_ab.py` lleva su propio libro y cuenta solo la pieza. **La falla ya está corregida** ([DISENOLIBRE-006](#disenolibre-006)).
+- **Segundos por pieza:** 94 y 127 en la primera corrida; de 64 a 103 en la segunda.
+- **Revisiones del programa:** ninguna falta.
+- **Productos de marca:** las piezas del 04 y del 05 no dibujan ni nombran Coca-Cola, muestran las tres botellas de la foto sin nada encima y dicen «refresco de botella». El modelo avisó que el pedido pide Coca-Cola y la foto muestra 7UP, Golden y Pepsi, y pidió una foto con esa botella. El primer diseño v2 del pedido 05 había dibujado una botella falsa; ninguno de los seis primeros diseños v3 dibuja una.
+- **Fondo negro de la foto:** se comparó primer diseño contra primer diseño, sin revisión en ninguno: en v2, los de la corrida de [DISENOLIBRE-REVISION-001](#disenolibre-revision-001) (`primera/round0.png`); en v3, los `round0.png` de las dos corridas. Cuenta si el fondo queda a la vista como borde de calcomanía, banda o círculo negro.
+
+| Versión | Con el fondo negro a la vista | Pedidos |
+|---|---|---|
+| v2 | 1 de 6 | 03 |
+| v3 | 5 de 6 | 02, 03, 04, 05 y 06 (el 01 lo recorta limpio) |
+
+- En el 02 de v2 hay una forma oscura que es un color del diseño (una boca) y no se cuenta. Hay una sola muestra por pedido. La causa probable es la regla nueva de no deformar ni cambiar de color el producto: es una inferencia, sin probar.
+- **Veredicto:** v3 deja de dibujar el producto de marca, pero conserva el fondo negro de la foto mucho más seguido. **Así no está listo.**
+- **Sin probar:** hay una sola muestra por pedido. La etiqueta que tapó la marca en el pedido 04 salió una vez, en producción, y tampoco salió en las dos versiones v2 locales: esto no prueba que esté arreglado. El fundador no ha juzgado si las publicaría. No se comprobó si el aviso del modelo llega al dueño en el producto.
+- **Archivos (fuera del repositorio):** `qualify-eval-out/diseno-libre-v3` y `qualify-eval-out/diseno-libre-v3-resto`.
+
+---
+
+<a id="disenolibre-revision-001"></a>
+
+## DISENOLIBRE-REVISION-001 — ¿Los criterios de Impeccable mejoran la revisión propia de «Diseño libre»? (Bianki, `diseno-libre-v2`) — 2026-12-30 · NO SE ADOPTAN: GANARON 5 PARES, PERDIERON 2 Y 3 IGUALES (PEDÍA GANAR 7); EL PRODUCTO NO CAMBIA; US$7,61
+
+- **Pregunta:** ¿los criterios de diseño tomados de [Impeccable](../../packages/api/evals/diseno_libre/NOTICE-impeccable.md) (Apache-2.0, commit `98b3a9d`) mejoran el paso en que «Diseño libre» revisa su propia pieza?
+- **Qué se comparó:** A, la revisión de `diseno-libre-v2` (`REVIEW`). B, la misma más el bloque de [`criterios_impeccable.txt`](../../packages/api/evals/diseno_libre/criterios_impeccable.txt).
+- **Qué corrió:** [`revision_ab.py`](../../packages/api/evals/diseno_libre/revision_ab.py), `claude-opus-5-6` esfuerzo `medium`, prompt `diseno-libre-v2`, código base `1353f7beb`. Los 10 pedidos congelados de Bianki: un primer diseño y un dibujo por pedido y, desde ahí, dos revisiones independientes. Se dibujó con Chrome local. **No es el camino del producto:** sin sus revisiones ni su servicio de dibujo.
+- **Regla, fijada antes de mirar:** se adoptan solo si B gana en al menos 7 pares sin bajar las piezas publicables.
+- **Voto:** del fundador, a ciegas, el 2026-12-31.
+
+| Medida | A (hoy) | B (con criterios) |
+|---|---|---|
+| Pares que gana | 2 (pedidos 02 y 09) | 5 (pedidos 01, 03, 04, 08 y 10) |
+| Pares iguales (05, 06 y 07) | 3 | 3 |
+| Publicables (no rechazó ninguna) | 10 de 10 | 10 de 10 |
+| El modelo aprobó su propia pieza | 8 de 10 | 8 de 10 |
+| US$ por pieza, con el primer diseño | 0,475 | 0,493 (+4 %) |
+| Segundos de media por pieza | 159 | 166 |
+
+- **Costo total:** US$7,61. El tope era US$7,50 y se subió a US$8,10 para el pedido 10.
+- **Defectos anotados (pedido 05):** **en las dos**, una botella de Coca-Cola dibujada y poco realista. La foto del producto sí trae botellas (7UP, Golden y Pepsi): las dos versiones las dejaron fuera y dibujaron la Coca-Cola que pide el pedido. En B, además, las papas quedan detrás del pie amarillo. Si el 05 contara como ganado por A, quedaría 5 a 3: el resultado no cambia.
+- **Lectura:** 5 a 2 se inclina hacia los criterios, pero con 10 casos es compatible con el azar (prueba de signos de una cola, cerca de 0,23). Un solo juez y un solo negocio. Los 10 de 10 publicables no se comparan con los 7 de 10 de [DISENOLIBRE-004](#disenolibre-004), que corrió el camino de producción con sus revisiones.
+- **Lo que los criterios no abordan:** esta bebida dibujada y la etiqueta sobre la marca de la botella, rechazada en el pedido 04 de [DISENOLIBRE-004](#disenolibre-004), probablemente tienen la misma causa: el pedido dice Coca-Cola y la foto muestra otras bebidas. Para DISENOLIBRE-004 es una hipótesis, sin probar.
+- **Archivos (fuera del repositorio):** salidas y votos en `qualify-eval-out/revision-ab`.
+
+---
+
 <a id="ext-002"></a>
 
 ## EXT-002 — Seedance 2.5 `extend` sobre una parte anterior recortada, con y sin persona (m-25399878) — 2026-12-27 · LOS DOS CORTES ACEPTADOS Y SOLO VOLVIÓ EL TRAMO NUEVO; EL COBRO DE `extend` SUPERÓ LA ESTIMACIÓN UN 12 %; UNA PRUEBA POR TIPO; US$2,14

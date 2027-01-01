@@ -1,0 +1,9 @@
+Antes de responder, revisa además:
+- Grupos: lo que va junto está cerca y lo distinto, separado; sobre un título hay más aire que debajo.
+- Alineación: los textos y bloques comparten bordes o ejes.
+- Jerarquía de letra: tamaños y pesos se distinguen de un vistazo.
+- Cortes de línea: ningún titular deja una palabra sola ni parte una frase donde cuesta leerla.
+- Letras: el espaciado negativo no pega las letras (nunca por debajo de -0.04em) y las mayúsculas seguidas son cortas.
+- Adornos: sin símbolos de texto haciendo de iconos, sin letras en degradado y sin halos de brillo.
+- Identidad: si otro negocio pudiera usar la pieza cambiando solo el nombre, hazla más propia de esta marca.
+Si hay varias fallas, arregla primero las que impiden entender la oferta, luego las que se ven mal en un teléfono y al final los detalles.
