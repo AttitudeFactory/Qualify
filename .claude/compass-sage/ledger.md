@@ -760,6 +760,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | programador | measurement | m-25454614 memory of a Clip with a logo under 768 MB, Linux x86_64 | success | model=sonnet; design=none; escalated=no; worst case 462 MB; arm64 not measured |
 | 2026-12-31 | programador | - | m-25460992 first block left after a removal, and a video assembled locally | success | model=sonnet; design=none; escalated=no |
 | 2026-12-31 | revisor | review-agent | m-25460992 fourth review, approved | success | model=opus; design=none; escalated=no; approved |
+| 2027-01-01 | programador | qualify-reflex, qualify-ui | m-25437694 a publication that failed says «No salió» in «Por aprobar» | success | model=sonnet; design=none; escalated=no; e2e 10/10 at 360 and 1280 px; last two tweaks not seen on screen |
 | 2027-01-01 | reflex-ui-engineer | qualify-reflex | m-25434833: free pan of the menu map with trackpad, wheel and Space | success | model=opus; design=open; escalated=no; four rounds of fixes after the reviews |
 | 2027-01-01 | revisor | review-agent | m-25434833: three review rounds of the map's gestures | success | model=opus; design=none; escalated=no; no blockers, one medium per round in the first two |
 | 2027-01-01 | ux-designer | qualify-ux | m-25434833: UX review of the map's gestures | success | model=opus; design=none; escalated=no; four suggestions, all applied |
@@ -777,3 +778,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2027-01-01 | revisor | review-agent | m-25461614 two rounds: a text at its scene's edge stretched over the added part by a rounding error, fixed; approved | success | model=opus; design=none; escalated=no |
 | 2027-01-01 | programador | test-run | m-25461614 768 db tests in 32 files on an own database and Redis, both deleted | success | model=sonnet; design=none; escalated=no |
 | 2027-01-01 | tickets | ticket-ops | m-25461614 created, criteria ticked and PR linked | success | model=haiku; read back |
+| 2027-01-01 | revisor | review-agent | m-25437694 code review | success | model=opus; design=none; escalated=no; apt, two nits |
+| 2027-01-01 | ux-designer | qualify-ux, qualify-copy-es | m-25437694 UX review | success | model=opus; design=none; escalated=no; from screenshots; badge contrast fixed before the PR |

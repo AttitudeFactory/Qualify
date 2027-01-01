@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -94,6 +95,8 @@ def settle_undelivered(
         draft.status = status
         draft.failure_reason = reason
         draft.failure_detail = detail
+        if status == FAILED:  # m-25437694: «Por aprobar» dates the failure by it
+            draft.updated_at = datetime.now(UTC)
         give_back_undelivered(session, draft)
         if undo:
             undo_owner_rebuild(session, draft)

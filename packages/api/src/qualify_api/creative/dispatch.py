@@ -332,6 +332,7 @@ def _reap(
     def write() -> None:
         draft.status = apply_transition(draft.status, DraftTrigger.REAP)
         draft.failure_reason = REAP_FAILURE_REASON
+        draft.updated_at = now  # m-25437694: when it failed, not its last sign of life
         session.flush()
         refund_in_session(session, ((draft.id, draft.revision),), REAP_FAILURE_REASON, now)
         if draft.id in clips:

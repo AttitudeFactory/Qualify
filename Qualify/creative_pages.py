@@ -941,6 +941,7 @@ _CARD_STATE_ICON = {
     "scheduled": "calendar-check",
     "used": "history",
     "discarded": "circle-x",
+    "failed": "triangle-alert",
     "drafting": "loader",
     "preparing": "loader",
 }
@@ -956,7 +957,7 @@ _CARD_ACTION_ICON = {
 
 def _gallery_state_badge(post) -> rx.Component:
     """The publication's state on its media, in words: glyph + «Por revisar» · «Le falta
-    algo» · «Lista para programar» · «Ya salió» · «Descartada» (m-24842981)."""
+    algo» · «Lista para programar» · «Ya salió» · «Descartada» · «No salió» (m-24842981)."""
     return rx.box(
         rx.match(
             post.card_state,
@@ -1380,7 +1381,12 @@ def _gallery_empty() -> rx.Component:
         # m-24986801 (N8): nothing waits — say so; «Aprobados» is in the menu (§12.5: one action)
         empty_state(
             "circle-check",
-            "¡Al día! Nada espera tu aprobación",
+            # m-25437694: no «¡Al día!» over the ones folded below as not made
+            rx.cond(
+                GalleryState.failed_earlier_count > 0,
+                "Nada espera tu aprobación",
+                "¡Al día! Nada espera tu aprobación",
+            ),
             "Cuando crees una publicación, llega aquí para que la revises.",
             action=button_link(
                 rx.icon("sparkles", size=16),
@@ -1416,6 +1422,20 @@ def list_panel(view: str, *children: rx.Component) -> rx.Component:
         spacing="3",
         width="100%",
         align_items="start",
+    )
+
+
+def _failed_earlier_fold() -> rx.Component:
+    """m-25437694: publications that failed more than 7 days ago: nothing is deleted."""
+    return rx.cond(
+        GalleryState.failed_earlier_count > 0,
+        fold(
+            "No salieron antes (" + GalleryState.failed_earlier_count.to_string() + ")",
+            rx.box(
+                rx.foreach(GalleryState.failed_earlier, _pending_card),
+                class_name="q-gallery q-gallery--cards",
+            ),
+        ),
     )
 
 
@@ -1472,6 +1492,7 @@ def _pending_posts() -> rx.Component:
                     # A failed load says so above: never «¡Al día!» over it.
                     rx.cond(GalleryState.error != "", rx.fragment(), _gallery_empty()),
                 ),
+                _failed_earlier_fold(),
                 _discarded_fold(),
                 spacing="3",
                 width="100%",

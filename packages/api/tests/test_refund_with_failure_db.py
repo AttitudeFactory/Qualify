@@ -89,6 +89,20 @@ def _status(tenant: UUID, draft: UUID) -> str:
         )
 
 
+def _dated_now(tenant: UUID, draft: UUID) -> bool:
+    """m-25437694: the failure is dated when it happened, not at the run's last sign."""
+    with tenant_session(tenant) as session:
+        return bool(
+            session.scalar(
+                text(
+                    "SELECT updated_at > now() - interval '5 minutes' "
+                    "FROM content_drafts WHERE id = :d"
+                ),
+                {"d": draft},
+            )
+        )
+
+
 def _broken(times: int, real: Callable[..., Any]) -> tuple[Callable[..., Any], list[int]]:
     """`real`, failing its first `times` calls."""
     calls: list[int] = []
@@ -174,9 +188,11 @@ def test_a_refund_that_keeps_failing_is_left_to_the_reaper(
     assert (_status(tenant, part), _rows_of(tenant, part).status) == ("drafting", "charged")
 
     _make_stale(tenant, part)
+    assert not _dated_now(tenant, part)
     assert reap_stale_drafts(tenant_id=tenant) == 1
     assert (_status(tenant, part), _rows_of(tenant, part).status) == ("failed", "refunded")
     assert _reason_of(tenant, part) == "provider_error"  # its own, not the reaper's `timeout`
+    assert _dated_now(tenant, part)
 
 
 _PAID = UsageWrite(
@@ -381,6 +397,7 @@ def test_one_draft_whose_refund_always_fails_does_not_stop_the_reaper(
         assert reap_stale_drafts(tenant_id=tenant) == 1
     assert (_status(tenant, good), _rows_of(tenant, good).status) == ("failed", "refunded")
     assert (_status(tenant, bad), _rows_of(tenant, bad).status) == ("drafting", "charged")
+    assert _dated_now(tenant, good)  # reaped an hour after it went silent
 
     assert reap_stale_drafts(tenant_id=tenant) == 1
     assert (_status(tenant, bad), _rows_of(tenant, bad).status) == ("failed", "refunded")
