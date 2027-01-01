@@ -124,9 +124,11 @@ def _expect_posts_tab(page, count: int) -> None:  # noqa: ANN001
     # at 360 px `tab_strip` hides the segmented control and shows a select instead
     text = f"Publicaciones ({count})" if count else "Publicaciones"
     if page.viewport_size["width"] < 600:
-        expect(page.locator("#gallery-view-tabs")).to_contain_text(text, timeout=60_000)
+        tabs = page.locator("#gallery-view-tabs")
+        # exact: the bare word must not match the one with a number
+        expect(tabs).to_have_text(text, timeout=60_000)
     else:
-        tab = page.get_by_role("radio", name=text)
+        tab = page.get_by_role("radio", name=text, exact=True)
         expect(tab).to_be_checked(timeout=60_000)
 
 
