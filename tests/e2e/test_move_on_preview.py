@@ -228,6 +228,22 @@ def test_a_mouse_moves_the_logo_and_it_stays_there(sample: _Sample) -> None:
     sample.shot("movido")
 
 
+def test_a_mouse_moves_the_logo_with_the_whole_page_selected(sample: _Sample) -> None:
+    sample.logo.scroll_into_view_if_needed()
+    x0, y0, _, _ = sample.box(sample.picture())
+    sample.page.evaluate("getSelection().selectAllChildren(document.body)")
+    x, y = sample.middle()
+    wide = sample.frame.bounding_box()["width"]
+    mouse = sample.page.mouse
+    mouse.move(x, y)
+    mouse.down()
+    mouse.move(x + 0.3 * wide, y + 0.5 * wide, steps=12)
+    mouse.up()
+    expect(sample.host).to_have_attribute("data-vt-chosen", "logo")
+    x1, y1, _, _ = sample.box(sample.picture())
+    assert (x1 - x0, y1 - y0) == pytest.approx((0.3, 0.5), abs=0.01)
+
+
 def test_it_never_leaves_the_safe_zone(sample: _Sample) -> None:
     x, y = sample.middle()
     mouse = sample.page.mouse

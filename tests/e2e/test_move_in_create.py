@@ -63,6 +63,14 @@ def _until(page: Any, ready: Callable[[], bool], what: str, seconds: int = 45) -
 
 
 def _drag(page: Any, handle: Any, dx: float, dy: float) -> None:
+    # a closing panel still covers the preview for a moment after it is hidden
+    page.wait_for_function(
+        """el => { const b = el.getBoundingClientRect();
+           const x = b.x + b.width / 2, y = b.y + b.height / 2;
+           return el.contains(document.elementFromPoint(x, y)); }""",
+        arg=handle.element_handle(),
+        timeout=15_000,
+    )
     box = handle.bounding_box()
     assert box
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
