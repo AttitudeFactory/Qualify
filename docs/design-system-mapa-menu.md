@@ -165,7 +165,7 @@ como una hoja. En el celular no cambió nada.
 
 - **El dibujo** es todo lo que está dentro del borde: también «Editar», los nombres de los carriles y la línea
   de «React Flow». Ahí la rueda es siempre del mapa. Al encabezado de la página se llega con la rueda
-  sobre las barras.
+  sobre las barras; si al correrse la página el dibujo queda bajo el puntero, ese gesto sigue siendo de la página.
 - **En Windows y Linux cambió:** la rueda clásica movía la página y ahora mueve el mapa. Es una sola regla
   para todos los sistemas, porque el navegador no dice si el gesto viene de una rueda o de un panel táctil,
   y adivinarlo falla.

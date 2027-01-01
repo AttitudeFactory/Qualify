@@ -397,8 +397,11 @@ function useWheel(box, down, carries) {
         if (ctrlKey) event.preventDefault(); // a pinch never zooms the page
         return;
       }
-      event.preventDefault();
       event.stopPropagation();
+      // The page was already moving, from the bars, and brought the drawing under the mouse: the
+      // gesture is still the page's, and the map does not move as well.
+      if (!event.cancelable) return;
+      event.preventDefault();
       // The deltas before their mode: Firefox then gives them in pixels.
       let { deltaX, deltaY } = event;
       // Some systems turn the wheel sideways with Shift and others leave it to the page.

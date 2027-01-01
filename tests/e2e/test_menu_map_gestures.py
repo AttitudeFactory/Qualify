@@ -162,6 +162,7 @@ def test_the_wheel_and_the_pinch(chats_page: Page, system: str) -> None:
     assert page.evaluate(_PAGE) == still and _places(page) == places
 
     # CA7: over the bars, the page moves as always and the map does not.
+    # Not even when the page brings the drawing under the mouse.
     page.locator("#whatsapp-menu-steps").evaluate("e => e.scrollIntoView()")
     still = page.evaluate(_PAGE)
     away = page.get_by_role("button", name="Alejar")
