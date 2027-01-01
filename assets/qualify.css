@@ -1960,6 +1960,17 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 /* m-25078650 (N12): the light/dark toggle of every page head, too (`theme_toggle`). */
 /* margin 0: Radix's ghost negative margins would pull the 44 px target off the edge */
 .rt-IconButton.q-theme-toggle { min-width: 44px; min-height: 44px; margin: 0; }
+/* `quantity_stepper` (§5.6): − N +, two thumb targets; the middle keeps room for «12
+   semanas», so + never moves under the finger. */
+.q-qty { display: inline-flex; align-items: center; gap: var(--space-2); }
+.q-qty .rt-IconButton { width: var(--q-tap); height: var(--q-tap); }
+.q-qty-value {
+  min-width: 6.5rem;
+  text-align: center;
+  white-space: nowrap;
+  font-size: var(--font-size-2);
+  font-variant-numeric: tabular-nums;
+}
 .q-drawer-body {
   padding: 1rem 1.5rem 1.25rem;
   container-type: inline-size;
