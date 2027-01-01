@@ -77,10 +77,6 @@ from .whatsapp_chats_vm import bubble_clock, message_time, relative_time
 # Copy and limits
 # ======================================================================================
 
-#: Instagram Messaging's text limit per message. The composer no longer caps the text:
-#: a longer reply is sent as consecutive messages (`service.split_reply`); the UI only
-#: says in how many (`reply_parts_hint`).
-MAX_REPLY_CHARS = 1000
 #: The newest page of a conversation. E1's repository exposes `limit` but no cursor:
 #: «cargar anteriores» is a documented follow-up (see `docs/conversaciones-limitaciones-
 #: meta.md`), not a button here.
@@ -1154,7 +1150,7 @@ def validate_reply(text: str) -> str:
 
 
 def reply_parts(text: str) -> int:
-    """In how many messages the text goes out (the channel's 1000-char limit)."""
+    """In how many messages the text goes out (the channel's 1000-byte limit)."""
     from qualify_api.conversations.service import split_reply  # noqa: PLC0415
 
     return len(split_reply(text))
@@ -1162,15 +1158,10 @@ def reply_parts(text: str) -> int:
 
 def reply_parts_hint(text: str) -> str:
     """ "" while the text fits in one message; else how many it becomes and why."""
-    if len(text.strip()) <= MAX_REPLY_CHARS:
-        return ""
     n = reply_parts(text)
     if n <= 1:
         return ""
-    return (
-        f"Se enviará en {n} mensajes seguidos: Instagram admite {MAX_REPLY_CHARS} "
-        "caracteres por mensaje."
-    )
+    return f"Es largo para Instagram: se enviará en {n} mensajes seguidos."
 
 
 def composer_enabled(window_open: bool, has_thread: bool, account_ok: bool) -> bool:

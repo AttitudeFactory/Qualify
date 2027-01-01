@@ -84,7 +84,7 @@ from qualify_api.conversations.sender import (
     ConversationOutboxSender,
 )
 from qualify_api.conversations.service import (
-    MAX_REPLY_CHARS,
+    MAX_REPLY_BYTES,
     CapabilityUnavailable,
     ConversationService,
     WindowClosed,
@@ -439,7 +439,7 @@ def test_a_button_template_is_refused_while_its_capability_is_off() -> None:
 def test_quick_replies_attach_only_to_the_last_chunk_of_a_split_reply() -> None:
     _c, outbox, _s, service, thread, _l = _world(enqueue_caps=ALL_ON, send_caps=True)
     long_text = ("Primera frase larga. " * 60).strip() + " ¿Lo quieres?"
-    assert len(long_text) > MAX_REPLY_CHARS
+    assert len(long_text) > MAX_REPLY_BYTES
     ids = service.reply_text(
         tenant_id=TENANT,
         thread_id=thread.id,

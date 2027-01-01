@@ -710,6 +710,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434833: the list of steps removed, the map as the only editor, and two fix rounds | success | model=opus; design=open; escalated=no; the opening view first hid the ways in, then the steps |
 | 2026-12-31 | ux-designer | qualify-ux | m-25434833: on-screen review of the map as the only editor | partial | model=opus; design=none; escalated=no; saving and publishing not pressed; eight findings applied |
 | 2026-12-31 | revisor | review-agent | m-25434833: review and re-reviews of the removal of the list | success | model=opus; design=none; escalated=no; a late «atrás» reopened the map over step 4, AI changes landing with no notice |
+| 2026-12-31 | programador | (none) | m-25460582: Instagram's limit in bytes, and three review rounds | success | model=sonnet; design=none; escalated=no; moving the hint pushed «Enviar» off a 1280x800 screen, fixed in the last round |
+| 2026-12-31 | ux-designer | qualify-ux | m-25460582: on-screen review and re-review of the long-text notices | success | model=opus; design=none; escalated=no; found the error under the footer and a silent clip |
+| 2026-12-31 | revisor | review-agent | m-25460582: review and two re-reviews | success | model=opus; design=none; escalated=no; clipped texts still cut an emoji, history restore skipped the check |
 | 2026-12-31 | programador | - | m-25460119: queued finals of parts a video no longer uses are withdrawn (discard, «Editar video», worker net) | success | model=sonnet; design=none; escalated=no; all three cases reproduced before the fix; re-approving a withdrawn part charged it without ordering its final until fixed |
 | 2026-12-31 | tickets | meegle-ticket | m-25460655: ticket for phase 1 of the kit catalog, linked to the Liquid Glass epic | success | model=haiku; design=none; escalated=no; title kept without the area prefix |
 | 2026-12-31 | programador | qualify-ui (new) | m-25460655: the catalog skill, its guard and the review fixes | success | model=sonnet; design=none; escalated=no; the first guard missed classes, memos and Var helpers |
@@ -757,6 +760,14 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | programador | measurement | m-25454614 memory of a Clip with a logo under 768 MB, Linux x86_64 | success | model=sonnet; design=none; escalated=no; worst case 462 MB; arm64 not measured |
 | 2026-12-31 | programador | - | m-25460992 first block left after a removal, and a video assembled locally | success | model=sonnet; design=none; escalated=no |
 | 2026-12-31 | revisor | review-agent | m-25460992 fourth review, approved | success | model=opus; design=none; escalated=no; approved |
+| 2027-01-01 | reflex-ui-engineer | qualify-reflex | m-25434833: free pan of the menu map with trackpad, wheel and Space | success | model=opus; design=open; escalated=no; four rounds of fixes after the reviews |
+| 2027-01-01 | revisor | review-agent | m-25434833: three review rounds of the map's gestures | success | model=opus; design=none; escalated=no; no blockers, one medium per round in the first two |
+| 2027-01-01 | ux-designer | qualify-ux | m-25434833: UX review of the map's gestures | success | model=opus; design=none; escalated=no; four suggestions, all applied |
 | 2026-12-31 | tickets | ticket-ops | m-25454613 and m-25454614 criteria met by PR 3 ticked, PR linked | success | model=haiku; read back |
 | 2027-01-01 | programador | bug-fix | m-25454613 a native drag of a selection cancelled the move on the preview; the e2e pressed before the panel was gone | success | model=sonnet; design=none; escalated=no; both new drag tests fail without the fix |
 | 2027-01-01 | revisor | review-agent | m-25454613 drag with a selection, approved with three nits | success | model=opus; design=none; escalated=no |
+| 2027-01-01 | programador | bug-fix | m-25461614 a part added to a Clip over transitions moves its texts on the joined video, and gives them back when it never comes | success | model=sonnet; design=none; escalated=no |
+| 2027-01-01 | lector | code-reading | m-25461614 how a part added to a made Clip reaches the server and what happens when it never comes | success | model=haiku; design=none; escalated=no |
+| 2027-01-01 | revisor | review-agent | m-25461614 two rounds: a text at its scene's edge stretched over the added part by a rounding error, fixed; approved | success | model=opus; design=none; escalated=no |
+| 2027-01-01 | programador | test-run | m-25461614 768 db tests in 32 files on an own database and Redis, both deleted | success | model=sonnet; design=none; escalated=no |
+| 2027-01-01 | tickets | ticket-ops | m-25461614 created, criteria ticked and PR linked | success | model=haiku; read back |

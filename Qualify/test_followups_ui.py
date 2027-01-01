@@ -727,3 +727,29 @@ async def test_approving_marks_the_login_and_shows_the_refusal(monkeypatch) -> N
     assert state.busy_id == "" and state.busy_action == ""
     assert state.edits == {card.followup_id: "Mi respuesta"}  # the text stays
     assert not state.delivery and not state.done_author
+
+
+def test_a_message_that_does_not_fit_stays_on_the_step_where_it_is_edited() -> None:
+    first = build_card_vm(_card(), now=NOW, zone=ZONE)
+    state = _state_with(first)
+    fid = first.followup_id
+    state.steps = {fid: STEP_REPLY}
+    state.edits = {fid: "\u00e1" * 500 + "a"}  # 501 characters, 1001 bytes
+    assert state.too_long_ids == [fid]
+    assert FollowupsState.go_step.fn(state, fid, STEP_REVIEW) is None  # type: ignore[attr-defined]
+    assert state.steps[fid] == STEP_REPLY
+    state.edits = {fid: "\u00e1" * 500}
+    FollowupsState.go_step.fn(state, fid, STEP_REVIEW)  # type: ignore[attr-defined]
+    assert state.steps[fid] == STEP_REVIEW
+
+
+def test_history_cannot_restore_the_review_of_a_message_that_does_not_fit(monkeypatch) -> None:  # noqa: ANN001
+    first = build_card_vm(_card(), now=NOW, zone=ZONE)
+    state = _state_with(first)
+    fid = first.followup_id
+    state.steps = {fid: STEP_REPLY}
+    state.edits = {fid: "\u00e1" * 501}
+    params = {"flujo": "consulta", "paso": str(STEP_REVIEW), "consulta": fid}
+    monkeypatch.setattr(FollowupsState, "_flow_params", lambda _self: params)
+    FollowupsState.restore_flow.fn(state)  # type: ignore[attr-defined]
+    assert state.steps[fid] == STEP_REPLY and state.flow_card_id == fid

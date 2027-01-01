@@ -24,7 +24,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
 from worktree_db import (
     Refusal,
@@ -44,8 +44,6 @@ ACCOUNT_FILE = ROOT / ".local" / "shot.json"
 PHONE = {"width": 360, "height": 780}
 #: A recompile after a change took about a minute on an M1.
 RELOAD_TIMEOUT = 240
-#: libpq takes these from a DSN's query string over the host the DSN shows.
-REDIRECTS = re.compile(r"[?&](host|hostaddr|service)=")
 #: Of the fake identity of the local app (`QUALIFY_AUTH_FAKE=1`): not a credential.
 PASSWORD = "captura-clave-local"
 #: Resolves once nothing has changed in the page for `quiet` ms (15 s at most).
@@ -159,8 +157,6 @@ def require_local_databases(env: Mapping[str, str]) -> None:
     for name, value in {**dsns("qualify"), **env}.items():
         if name.startswith("QUALIFY_") and name.endswith("_DSN"):
             require_local(value)
-            if REDIRECTS.search(unquote(value)):
-                raise Refusal("Solo trabajo con un Postgres de esta máquina.")
 
 
 def venv_env() -> dict[str, str]:

@@ -29,7 +29,7 @@ from qualify_api.conversations.memory_source import (
 )
 from qualify_api.conversations.outbox import MemoryConversationOutboxRepository
 from qualify_api.conversations.repository import MemoryConversationRepository, ThreadRecord
-from qualify_api.conversations.service import MAX_REPLY_CHARS, ConversationService
+from qualify_api.conversations.service import ConversationService
 from qualify_api.conversations.templates import (
     DEFAULT_TEMPLATES,
     MAX_BODY_CHARS,
@@ -109,8 +109,8 @@ def _service(
 # --- validation ------------------------------------------------------------------------
 
 
-def test_body_limit_is_one_instagram_message() -> None:
-    assert MAX_BODY_CHARS == MAX_REPLY_CHARS == 1000
+def test_body_limit_is_the_tables_check() -> None:
+    assert MAX_BODY_CHARS == 1000  # characters; `reply_text` splits by bytes
 
 
 def test_clean_collapses_the_title_and_trims_the_body() -> None:

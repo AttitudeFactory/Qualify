@@ -100,6 +100,10 @@ STEP_TITLES: Final[dict[int, str]] = {
     STEP_REVIEW: "Revisa y aprueba",
 }
 STEP_COUNT: Final = len(STEP_TITLES)
+#: Instagram counts bytes (`text_limits`), so there is no number to give the owner.
+TOO_LONG: Final = (
+    "Acorta un poco el mensaje: no cabe en Instagram. Las tildes y los emojis ocupan más."
+)
 #: Where «Volver a comentarios» goes, after approving or with nobody left.
 COMMENTS_HREF: Final = "/responder?tab=comentarios"
 ANOTHER_IDEA: Final = "Otra idea"
