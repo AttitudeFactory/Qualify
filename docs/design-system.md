@@ -582,6 +582,8 @@ anterior.»).
 
 Todo en `Qualify/ui/primitives.py` salvo lo indicado. Radix (`rx.button`, `rx.input`, `rx.select`, `rx.table`, `rx.dialog`, `rx.alert_dialog`, `rx.tooltip`, `rx.switch`, `rx.accordion`, `rx.callout`, `rx.segmented_control`, `rx.popover`, `rx.dropdown_menu`, `rx.toast`) se usa **directamente** cuando no hay regla Qualify que encapsular; las primitivas existen solo donde hay una regla. Desde v3, **Radix directo no significa Radix crudo**: el bloque «Liquid Glass: Radix skin» de `assets/qualify.css` redibuja cada componente del kit sobre el selector `.rt-*` que lo renderiza (`.lq-button` → `.rt-Button`, `.lq-field` → `.rt-TextFieldRoot`, `.lq-dialog` → `.rt-BaseDialogContent`…), con los valores del kit y los tokens del puente. **Las semánticas siguen siendo las de Radix** — variantes, `color_scheme`, `size`, foco, Esc, focus trap — sólo cambia el material (§10.9). Las dos excepciones del kit que **no** se adoptan: `rx.skeleton` y `rx.spinner` directos (§5.4).
 
+**Acordeón.** Una sección plegable es `fold` (`more_options` es un botón con su contenido, no un acordeón: no lleva este aspecto); varias secciones de un mismo grupo (los tableros de Pinterest) son `rx.accordion` con `class_name="q-acc"` y `variant="ghost"`. El aspecto del kit lo pone `assets/qualify.css` sobre `.q-fold` y `.q-acc`, sin desenfoque porque se repite en listas; la pantalla no lo redibuja. Reflex nombra las partes `.AccordionItem`, `.AccordionTrigger`, `.AccordionChevron` y `.AccordionContent`, **sin** `rt-`: un selector `.rt-Accordion…` no pinta nada y el guard lo rechaza.
+
 ### 5.1 Superficies
 
 | Primitiva | Cuándo | Notas |
@@ -1512,7 +1514,7 @@ Cerrado por el lote 0 (2026-10-08): el tooltip zen que nunca se veía (ahora eti
 
 Abierto:
 
-1. **`liquidos.css` no se carga, por diseño** (D2, §3.4). Consecuencia: cada componente del kit que se quiera usar hay que redibujarlo en el skin; lo que el kit tiene y el skin aún no cubre (check/radio, accordion, tabs, separator, `lq-tilt`/`lq-reveal`) **se ve Radix crudo** hasta que un lote lo necesite y lo traiga (regla §9.1-8). El JS del kit (ripple, sheen) tampoco: sólo la luz del puntero está portada, en `glass-nav.js`.
+1. **`liquidos.css` no se carga, por diseño** (D2, §3.4). Consecuencia: cada componente del kit que se quiera usar hay que redibujarlo en el skin; lo que el kit tiene y el skin aún no cubre (check/radio, tabs, separator, `lq-tilt`/`lq-reveal`) **se ve Radix crudo** hasta que un lote lo necesite y lo traiga (regla §9.1-8). El JS del kit (ripple, sheen) tampoco: sólo la luz del puntero está portada, en `glass-nav.js`.
 2. **Presupuesto de `backdrop-filter`.** El shell con sesión ya gasta 7 (6 islas + header). Un overlay abierto son 8; una página con vidrio propio se pasa. Medición por ruta pendiente (lote 6); la regla «nunca en grids» hay que comprobarla en planificador, borradores y catálogo (`.q-kind-chip--glass` ya lleva un blur de 6 px por tile).
 3. ~~**`prefers-reduced-motion` no es global**~~ — cerrado por m-24840374 (2026-11-16): apagado global como el de la landing (§3.3.1, §8).
 4. **Venv compartido con reflex 0.9.7 mientras `uv.lock` pide 0.9.12.** El skin se verificó en 0.9.7; las clases `.rt-*` de Radix Themes que el skin selecciona pueden cambiar entre versiones. No se sincroniza en worktrees (trampa documentada en `CLAUDE.md`); el upgrade se decide fuera de esta migración y obliga a repasar `/design`.

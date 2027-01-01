@@ -3223,16 +3223,63 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   background-color: var(--color-panel-solid);
 }
 
-/* `ui.fold`: page text and no side indent. `clip` keeps the height animation and lets a
+/* `ui.fold`: page text. `clip` keeps the height animation and lets a
    card's hover shadow out (where `overflow-clip-margin` is unknown, it stays clipped). */
 .q-fold > .AccordionItem > .AccordionContent {
   color: var(--gray-12);
-  padding-inline: 0;
   overflow: clip;
   overflow-clip-margin: 6px;
 }
 /* the chat's order strip is a card of its own: what it holds keeps off its edges */
 .q-chat-order.q-fold > .AccordionItem > .AccordionContent { padding-inline: var(--space-4); }
+
+/* Accordion → the kit's: a control-material block (no backdrop-filter: folds repeat in
+   lists) that rings in the accent while open. Opt-in by class: `.q-fold` (`ui.fold`) and
+   `.q-acc` (a group of several items). Sheets with their own accordion are left alone.
+   The child chains outrank Reflex's emotion rules. The chevron's turn is Reflex's own and
+   reduced motion is handled globally. */
+.radix-themes .q-acc { display: flex; flex-direction: column; gap: var(--space-2); }
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem {
+  margin: 0;
+  border: 0;
+  border-radius: var(--q-radius-card);
+  background: var(--q-control-fill);
+  box-shadow: inset 0 0 0 1px var(--q-control-edge), inset 0 1px 0 var(--q-control-hi);
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem[data-state="open"] {
+  box-shadow: inset 0 0 0 1px var(--accent-a7), inset 0 1px 0 var(--q-control-hi);
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionHeader > .AccordionTrigger {
+  min-height: var(--q-tap);
+  padding: var(--space-2) var(--space-3);
+  gap: var(--space-3);
+  border-radius: var(--q-radius-card);
+  color: var(--gray-12);
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--font-size-2);
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionHeader > .AccordionTrigger:not([data-disabled]):hover {
+    background: var(--gray-a2);
+  }
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionHeader > .AccordionTrigger[data-disabled] {
+  color: var(--gray-11);
+  cursor: default;
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionHeader > .AccordionTrigger > .AccordionChevron {
+  flex: none;
+  color: var(--gray-11);
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionContent {
+  color: var(--gray-12);
+  padding-inline: var(--space-3);
+}
 
 /* Callout: a card-material band in its tone. */
 .radix-themes .rt-CalloutRoot.rt-variant-surface {
