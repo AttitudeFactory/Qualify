@@ -52,7 +52,7 @@ import reflex as rx
 
 from .. import clip_texts_vm as vm
 from . import tokens as T
-from .primitives import asset_script, callout, choice_card, choice_card_check
+from .primitives import asset_script, callout, choice_card, choice_card_check, slider
 
 #: The field's id (its `<label>` points at it).
 FIELD_ID = vm.FIELD_ID
@@ -108,7 +108,7 @@ def _fade_row(
     """«Tarda en entrar y salir: 0,5 s» over a slider (Deivid 2026-11-23: one length for
     both; «Tarda en entrar» when it leaves «De golpe»; 2026-11-24: a slider, no
     «− 0,1 s / + 0,1 s»). From 0,3 to 1 s, 0,1 s a step — the arrows move it a step;
-    it stops at its ends by itself. Radix's slider (`rx.slider`, as Crear's tone
+    it stops at its ends by itself. `ui.slider` (as Crear's tone
     sliders), named by the same words as its line. Not drawn when it changes nothing."""
     return rx.cond(
         row["fade_shown"] == "1",
@@ -120,7 +120,7 @@ def _fade_row(
                 class_name="q-nums",
                 id=FADE_LINE_ID,
             ),
-            rx.slider(
+            slider(
                 # controlled by ``fade``; Radix's own default (50) would sit off the range
                 default_value=[vm.FADE_DEFAULT],
                 value=[fade],

@@ -1090,6 +1090,24 @@ def asset_script(name: str) -> str:
     return (_ASSETS / name).read_text(encoding="utf-8")
 
 
+#: Puts a slider's name on its thumb (`slider`).
+_SLIDER_NAME_SCRIPT = "slider-name.js"
+
+
+def slider(*, aria_label: str | rx.Var[str], **props: Any) -> rx.Component:
+    """A value on a scale: `rx.slider` with a required accessible name (the kit's
+    `lq-range`; its look is the skin in `assets/qualify.css`).
+
+    Every other prop (`value`, `default_value`, `key`, `on_change`, `on_value_commit`,
+    `min`, `max`, `step`, `disabled`, …) goes to Radix as given. Radix Themes does not
+    hand the name to the thumb, the element with `role="slider"`, so
+    `assets/slider-name.js` copies it there."""
+    return rx.fragment(
+        rx.box(display="none", on_mount=rx.call_script(asset_script(_SLIDER_NAME_SCRIPT))),
+        rx.slider(aria_label=aria_label, **props),
+    )
+
+
 THEME_TOGGLE_LABEL = "Cambiar entre tema claro y oscuro"
 
 
