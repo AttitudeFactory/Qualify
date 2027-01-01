@@ -247,7 +247,7 @@ def test_nothing_is_bought_after_a_stop(
     woke = threading.Timer(0.1, lambda: (stop.set(), _notify(purse)))
     woke.start()
     with pytest.raises(bench.Stopped):
-        bench.hold(purse, "k", "c1|x", "c1", 10_000, stop)
+        bench.hold(purse, "k", "c1|x", 10_000, stop)
     woke.join()
     assert purse.booked("c1|x") == []
 
@@ -279,6 +279,49 @@ def test_the_piece_cap_stops_the_reviews(
     rows = [json.loads(line) for line in (out / "results.jsonl").read_text("utf-8").splitlines()]
     assert [r["stopped"] for r in rows] == ["piece_cap", "piece_cap"]
     assert all(r["status"] == "ok" and Decimal(r["usd"]) <= bench.PIECE_USD for r in rows)
+
+
+def test_another_out_is_another_piece(
+    bench: ModuleType, cases_file: Path, purse: Any, tmp_path: Path
+) -> None:
+    # an entry from before pieces were told apart: it counts in the total and in no piece
+    purse.write("viejo", Decimal("0.70"), "c1|diseno-libre-v3")
+    brand, cases = bench.load_cases(cases_file)
+    for out in (tmp_path / "uno", tmp_path / "dos"):
+        sent: list[dict[str, Any]] = []
+        client = _client([_html("<p>{{precio}}</p>")], sent, output=13_000)  # US$0.30 a call
+        assert bench.run(client, brand, cases[:1], out, purse, _draw) == 0
+        (row,) = _rows(out)
+        assert (len(sent), row["stopped"]) == (2, "piece_cap")
+        assert Decimal(row["usd"]) == Decimal("0.60")
+    assert purse.spent == Decimal("0.70") + 2 * Decimal("0.60")
+
+
+def test_a_resumed_piece_counts_its_earlier_calls_and_the_hold_of_a_failed_one(
+    bench: ModuleType,
+    cases_file: Path,
+    purse: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    brand, cases = bench.load_cases(cases_file)
+    sent: list[dict[str, Any]] = []
+    client = _client([_html("<p>{{precio}}</p>")], sent, output=13_000)  # US$0.30 a call
+    create = client.messages.create
+
+    def second_fails(**kwargs: Any) -> Any:
+        if sent:
+            raise TimeoutError("no answer")
+        return create(**kwargs)
+
+    client.messages.create = second_fails
+    assert bench.run(client, brand, cases[:1], tmp_path / "out", purse, _draw) == 1
+    client.messages.create = create
+    monkeypatch.chdir(tmp_path)  # the same folder, said another way
+    assert bench.run(client, brand, cases[:1], Path("out"), purse, _draw) == 0
+    (row,) = _rows(tmp_path / "out")
+    assert (len(sent), row["rounds"], row["stopped"]) == (1, 1, "piece_cap")
+    assert Decimal(row["usd"]) == Decimal("0.30") + Decimal("0.3616") == purse.spent
 
 
 def test_the_total_budget_stops_the_run_and_leaves_the_case_open(

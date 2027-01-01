@@ -3,8 +3,9 @@ sees the rendered PNG and fixes it. No person touches a piece.
 
 It SPENDS MONEY (Claude Opus 5.6). Without `--i-have-spend-authorization` it only lists the cases
 and the caps. `--budget-usd` is the cap of ALL the runs together, in one ledger outside every
-checkout (`qualify_api.evals.ledger`), and no piece may pass US$0.75 of it. Every call is priced at
-its worst before it is made. One attempt per case: a case with a row in `results.jsonl` is never
+checkout (`qualify_api.evals.ledger`), and no piece may pass US$0.75 of it. A piece is one case in
+one `--out` with the same inputs: its cap and its row count only its own calls. Every call is priced
+at its worst before it is made. One attempt per case: a case with a row in `results.jsonl` is never
 done again, and a paid answer saved in `--out` is replayed, not bought again. `--workers` cases
 run at a time; a call waits when the others' holds leave it less than it could get alone.
 
@@ -289,8 +290,14 @@ def fit_tokens(input_tokens: int, piece_left: Decimal, total_left: Decimal) -> t
     return tokens, held + _price("per_mtok_out") * tokens
 
 
+def piece_what(case_id: str, folder: Path, digest: str) -> str:
+    """How the ledger names one piece's entries: the case, its folder under --out and its inputs."""
+    piece = hashlib.sha256(f"{folder.resolve()}|{digest}".encode()).hexdigest()[:16]
+    return f"{case_id}|{PROMPT_VERSION}|{piece}"
+
+
 def hold(
-    purse: Purse, key: str, what: str, case_id: str, input_tokens: int, stop: threading.Event
+    purse: Purse, key: str, what: str, input_tokens: int, stop: threading.Event
 ) -> tuple[int, Decimal]:
     """`fit_tokens` and the hold in one step. While other calls are in flight, their worst-case
     holds are not money spent: wait for one to settle instead of refusing or shrinking this call."""
@@ -298,7 +305,7 @@ def hold(
         while True:
             if stop.is_set():  # also after waking up
                 raise Stopped()
-            piece_left = PIECE_USD - sum(purse.booked(f"{case_id}|"), Decimal(0))
+            piece_left = PIECE_USD - sum(purse.booked(what), Decimal(0))
             total_left = purse.left
             try:
                 max_tokens, worst = fit_tokens(input_tokens, piece_left, total_left)
@@ -342,8 +349,8 @@ def ask(
     answer that is bought again."""
     messages = [{"role": "user", "content": content}]
     counted = client.messages.count_tokens(model=MODEL.model_id, system=SYSTEM, messages=messages)
-    key, what = os.urandom(6).hex(), f"{case_id}|{PROMPT_VERSION}"
-    max_tokens, _ = hold(purse, key, what, case_id, counted.input_tokens, stop)
+    key, what = os.urandom(6).hex(), piece_what(case_id, saved.parent, digest)
+    max_tokens, _ = hold(purse, key, what, counted.input_tokens, stop)
     try:
         started = time.monotonic()
         try:
@@ -492,7 +499,7 @@ def run_case(
         "prompt_version": PROMPT_VERSION,
         "pricing_version": PRICING_VERSION,
         "inputs": digest,
-        "usd": str(sum(purse.booked(f"{case['id']}|"), Decimal(0))),
+        "usd": str(sum(purse.booked(piece_what(case["id"], folder, digest)), Decimal(0))),
         "seconds": round(sum(c["seconds"] for c in calls) + drawing, 1),
         "calls": [
             {k: c[k] for k in ("usd", "seconds", "tokens", "max_tokens", "stop_reason")}
