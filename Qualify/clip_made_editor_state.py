@@ -23,7 +23,14 @@ from qualify_api.creative.clip_ai_part_actions import SAVE_FAILED_TEXT, SAVE_MOV
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_creative.schemas import EffectUse
 
-from . import ai_block_vm, clip_editor_vm, clip_joins_vm, clip_photos_vm, clip_texts_vm
+from . import (
+    ai_block_vm,
+    clip_editor_vm,
+    clip_joins_vm,
+    clip_logo_vm,
+    clip_photos_vm,
+    clip_texts_vm,
+)
 from . import clip_made_editor_rows_vm as rows_vm
 from . import clip_made_editor_vm as vm
 from . import editor_preview_contract as contract
@@ -201,6 +208,10 @@ class ClipMadeEditorState(rx.State):
     seq_effects: list[dict[str, str]] = []
     seq_slower: bool = False
     font_family: str = ""
+    #: The typography's name (the final video sizes a script face apart).
+    font_name: str = ""
+    #: m-25454614: the logo it was made with, for the preview (`clip_logo_vm.preview_row`).
+    seq_logo: dict[str, str] = {}
     font_path: str = ""
     font_css_url: str = ""
 
@@ -279,6 +290,7 @@ class ClipMadeEditorState(rx.State):
         self.texts_written = 0
         self.effect_lanes, self.effect_names, self.frames = [], [], {}
         self.seq_json, self.seq_texts, self.seq_effects = "", [], []
+        self.seq_logo = {}
         self._clip = None
         self._revision = 0
         self._paths, self._seconds, self._strips, self._before_keys = {}, {}, {}, {}
@@ -358,6 +370,8 @@ class ClipMadeEditorState(rx.State):
                 box_color=o.box_color,
                 text_color=o.text_color,
                 size=o.size,
+                position=None if o.position is None else {"x": o.position[0], "y": o.position[1]},
+                block=o.id,
             )
             for at, o in enumerate(shown.texts)
         ]
@@ -365,6 +379,9 @@ class ClipMadeEditorState(rx.State):
             {"url": o.url, "index": str(at), "opacity": f"{o.opacity:g}"}
             for at, o in enumerate(shown.effects)
         ]
+        clip = self._made()
+        logo = clip_logo_vm.of_brief(clip.brief.media) if clip else {}
+        self.seq_logo = clip_logo_vm.preview_row(logo, self._paths.get(str(logo.get("key")), ""))
 
     @rx.var
     def chosen(self) -> dict[str, str]:
@@ -576,7 +593,7 @@ class ClipMadeEditorState(rx.State):
                 self._paths, self._strips = paths, strips
                 self._palette, self._rubro = list(look.palette), rubro
                 self.day_spent = spent
-                self.font_path = look.font_path
+                self.font_path, self.font_name = look.font_path, look.font_name
                 self.font_family = clip_texts_vm.brand_font_family(
                     look.font_name, has_file=bool(look.font_path)
                 )
@@ -1481,7 +1498,9 @@ class ClipMadeEditorState(rx.State):
 
     @staticmethod
     def _files(clip: vm.MadeClip) -> list[tuple[str, str]]:
-        return [(b.segment.key, "image" if b.kind == "photo" else "video") for b in clip.blocks]
+        files = [(b.segment.key, "image" if b.kind == "photo" else "video") for b in clip.blocks]
+        logo = clip_logo_vm.of_brief(clip.brief.media)
+        return [*files, (str(logo["key"]), "image")] if logo else files
 
     @rx.event(background=True)
     async def renew_paths(self) -> None:

@@ -630,6 +630,10 @@ app-render *args:
 shot *args:
     p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/shot.py "$@"
 
+# Rebuild assets/video-text-layout.js, the render's text layout for the editor's preview.
+preview-layout:
+    cd packages/render && npm run build:preview
+
 # Remotion Studio on the host (hot reload) for authoring packages/render templates.
 render-dev:
     cd packages/render && npm install && npm run dev
@@ -1299,10 +1303,11 @@ e2e *ARGS:
 e2e-galeria *ARGS:
     uv run --no-sync --with pytest-playwright pytest tests/e2e/test_galeria_to_por_aprobar.py -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
 
-# m-25389196: «Editar video» of a made Clip, at 375 px and on a computer. Its switches change
+# m-25389196: «Editar video» of a made Clip, at 375 px and on a computer, and moving the texts
+# and the logo in «Crear» (m-25454613). Its switches change
 # other screens, so `just e2e` skips it. Fake bucket, no paid call, no render service.
 e2e-editar-video *ARGS:
-    QUALIFY_CLIP_EDITOR=on QUALIFY_CREATIVE_DISPATCHER=queue QUALIFY_CLIP_BLOCK_TRANSITIONS=on QUALIFY_CLIP_AI_PARTS=on uv run --no-sync --with pytest-playwright pytest tests/e2e/test_edit_made_clip.py -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
+    QUALIFY_CLIP_EDITOR=on QUALIFY_CREATIVE_DISPATCHER=queue QUALIFY_CLIP_BLOCK_TRANSITIONS=on QUALIFY_CLIP_AI_PARTS=on uv run --no-sync --with pytest-playwright pytest tests/e2e/test_edit_made_clip.py tests/e2e/test_move_in_create.py -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
 
 # m-25042546 (ADR 52 §2.9): load ONE brand's existing style as its first `ported` version.
 # Dry run unless --apply --confirm-target … --confirm-business … (both as the dry run prints them).

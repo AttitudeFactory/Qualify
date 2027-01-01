@@ -26,6 +26,7 @@ from . import (
     ai_block_vm,
     clip_editor_vm,
     clip_gallery_vm,
+    clip_logo_vm,
     clip_refs_vm,
     data_post_vm,
     editor_idea_vm,
@@ -3331,7 +3332,8 @@ def _brand_resources(*, folded: bool = True) -> rx.Component:
     logo» (a tap; the first one marked is the main one), «¿Dónde lo ponemos?», and the
     other brand images behind «Más opciones» — no variants, usage notes or counts."""
     return rx.cond(
-        (CreativeState.brand_media_items.length() > 0)
+        CreativeState.clip_edit_local
+        | (CreativeState.brand_media_items.length() > 0)
         | (CreativeState.brand_resources_notice != ""),
         rx.vstack(
             _field_label("Recursos de tu marca (opcional)"),
@@ -3339,14 +3341,32 @@ def _brand_resources(*, folded: bool = True) -> rx.Component:
                 CreativeState.brand_resources_notice != "",
                 callout(CreativeState.brand_resources_notice, "warn"),
             ),
-            _brand_media_picker(
-                CreativeState.brand_logo_choices,
-                "chosen",
-                CreativeState.toggle_brand_logo,
-                BRAND_LOGO_TITLE,
-                BRAND_LOGO_HINT,
+            # m-25454614: a video put together here has its own tab, «Logo»
+            rx.cond(
+                CreativeState.clip_edit_local,
+                rx.button(
+                    rx.icon("stamp", size=T.ICON_SM, aria_hidden="true"),
+                    rx.cond(
+                        CreativeState.clip_logo.contains("key"),
+                        clip_logo_vm.GO_CHANGE,
+                        clip_logo_vm.GO,
+                    ),
+                    type="button",
+                    variant="surface",
+                    min_height=T.TAP,
+                    on_click=CreativeState.switch_clip_flow(clip_editor_vm.FLOW_LOGO),
+                ),
+                rx.fragment(
+                    _brand_media_picker(
+                        CreativeState.brand_logo_choices,
+                        "chosen",
+                        CreativeState.toggle_brand_logo,
+                        BRAND_LOGO_TITLE,
+                        BRAND_LOGO_HINT,
+                    ),
+                    _brand_logo_place(),
+                ),
             ),
-            _brand_logo_place(),
             _brand_other_images(folded=folded),
             spacing="3",
             width="100%",

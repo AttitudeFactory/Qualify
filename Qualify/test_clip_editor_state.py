@@ -50,7 +50,8 @@ def _put_text(state: CreativeState, text: str, *, done: bool = True) -> str:
     CreativeState.set_clip_text_value.fn(state, uid, text)
     CreativeState.commit_clip_text.fn(state, uid, text)
     if done:
-        CreativeState.done_clip_block.fn(state)
+        CreativeState.done_clip_block.fn(state)  # the panel shuts, the text stays chosen
+        CreativeState.done_clip_block.fn(state)  # …and is let go
     return f"texto-{uid}"
 
 

@@ -1139,6 +1139,18 @@ def brand_media(tenant_id: UUID, brand_id: UUID) -> tuple[dict[str, str], ...]:
     return tuple(rows)
 
 
+def only_svg_logos(tenant_id: UUID, brand_id: UUID) -> bool:
+    """The brand has a logo, but none `brand_media` can offer: the video cannot use it."""
+    from qualify_api.creative.brand_kit_store import EXTRA, FONT, BrandKitStore
+
+    logos = [
+        _brand_media_type(asset.content_type, asset.object_key)
+        for asset in BrandKitStore().list_assets(tenant_id=tenant_id, brand_id=brand_id)
+        if asset.kind not in (EXTRA, FONT)
+    ]
+    return bool(logos) and not any(logos)
+
+
 def _piece_label(title: str, media_type: str, created_at: object) -> str:
     """A piece by its title (§ request 2026-10-14: «el título del video, no lo del
     prompt») — its copy's hook — else by what it is and when it was made."""

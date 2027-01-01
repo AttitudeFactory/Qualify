@@ -4,6 +4,8 @@ Deivid 2026-11-19)."""
 
 from __future__ import annotations
 
+import pytest
+
 from . import clip_editor_vm as vm
 
 
@@ -63,11 +65,13 @@ def test_fixed_words() -> None:
         "¿Con qué lo armamos?",
         "¿Qué dice tu video?",
         "¿Qué le pones a tu video?",
+        "¿Quieres tu logo en el video?",  # m-25454614: only on a video made here
         "¿De qué trata tu video?",
         "¿Qué le mostramos a la IA?",  # m-25142725: its tab only with the AI parts on
         "Lo que quedó fuera del reel",  # m-25143223: only while the reel was cut
     ]
     assert vm.REF_TAB not in vm.FLOW_TABS
+    assert vm.LOGO_TAB not in vm.FLOW_TABS
     assert vm.NO_EFFECTS_YET == (
         "Todavía no hay efectos para tu video. Mientras tanto, agrega un texto."
     )
@@ -875,3 +879,15 @@ def test_a_videos_handle_reads_to_the_hundredth() -> None:
     media = [{"id": "v", "kind": "video", "src_start": 3.25, "src_end": 9.0, "src_len": 20.0}]
     row = tl.media_blocks(media)[0]
     assert (row["start_value"], row["end_value"]) == ("Desde 0:03,25", "Hasta 0:09")
+
+
+@pytest.mark.parametrize(
+    ("code", "line"),
+    [
+        ("logo_without_file", vm.LOGO_MISSING_LINE),
+        ("logo_not_of_brand", vm.LOGO_MISSING_LINE),
+        ("logo_unreadable", vm.LOGO_UNREADABLE_LINE),
+    ],
+)
+def test_a_refused_logo_is_said_in_the_owners_words(code: str, line: str) -> None:
+    assert vm.refusal_line([code]) == line
