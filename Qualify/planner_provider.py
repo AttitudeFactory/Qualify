@@ -1083,11 +1083,15 @@ def set_event_goals(tenant_id: UUID, event_id: str, goals: tuple[str, ...]) -> N
     )
 
 
-def reject_post(tenant_id: UUID, event_id: str) -> None:
+def reject_post(tenant_id: UUID, event_id: str) -> int:
     """Reject the event's POST from the Planificador — the creative FSM's `reject` edge
     (legal only for a POST in review; anything else raises `InvalidTransition`). The event
-    stays scheduled and the worker will not publish it (the POST is not approved)."""
-    from .creative_provider import reject_draft  # noqa: PLC0415 — avoids an import cycle
+    stays scheduled and the worker will not publish it (the POST is not approved).
+    The seconds of video that came back (m-25460119)."""
+    from .creative_provider import (  # noqa: PLC0415 — avoids an import cycle
+        reject_draft,
+        seconds_back_on_discard,
+    )
 
     planned = production_planner_service().get(
         tenant_id=tenant_id, event_id=_uuid(event_id, UnknownEvent)
@@ -1102,6 +1106,7 @@ def reject_post(tenant_id: UUID, event_id: str) -> None:
         reason="Rechazado desde Tu semana",
         regenerate=False,
     )
+    return seconds_back_on_discard(tenant_id, planned.event.post_id)
 
 
 def record_upload_piece(tenant_id: UUID, upload: OwnUpload) -> UploadedPiece:

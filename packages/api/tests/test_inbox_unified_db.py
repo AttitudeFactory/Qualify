@@ -176,8 +176,10 @@ class _Chat:
         menu: bool = False,
         hidden: bool = False,
         delivery_status: str | None = "sent",
+        notice: bool = False,
     ) -> _Chat:
-        """An outbound message; on WhatsApp with its outbox row (`automation` or `reply`)."""
+        """An outbound message; on WhatsApp with its outbox row (`automation` or `reply`).
+        `notice`: the menu's row is the closed notice (m-25460500)."""
         external = f"out-{uuid4().hex[:12]}"
         self.messages.append(
             {
@@ -190,22 +192,33 @@ class _Chat:
                 "delivery_status": delivery_status if self.channel == "whatsapp" else None,
             }
         )
-        self.snapshot_messages.append(MessageFact("outbound", at, hidden=hidden, automatic=menu))
+        self.snapshot_messages.append(
+            MessageFact("outbound", at, hidden=hidden, automatic=menu, notice=notice)
+        )
         if self.channel == "whatsapp":
             kind = "automation" if menu else "reply"
-            self.sends.append({"kind": kind, "status": "sent", "wamid": external, "created_at": at})
+            row = {"kind": kind, "status": "sent", "wamid": external, "created_at": at}
+            self.sends.append({**row, "closed_since": T0 if notice else None})
             if menu:
                 self.snapshot_sends.append(
-                    AutomationSend("sent", at, delivery_failed=delivery_status == "failed")
+                    AutomationSend(
+                        "sent", at, delivery_failed=delivery_status == "failed", notice=notice
+                    )
                 )
         return self
 
-    def menu_send(self, status: str, created_at: datetime) -> _Chat:
+    def menu_send(self, status: str, created_at: datetime, *, notice: bool = False) -> _Chat:
         """An automatic reply that never became a message (queued or failed)."""
         self.sends.append(
-            {"kind": "automation", "status": status, "wamid": None, "created_at": created_at}
+            {
+                "kind": "automation",
+                "status": status,
+                "wamid": None,
+                "created_at": created_at,
+                "closed_since": T0 if notice else None,
+            }
         )
-        self.snapshot_sends.append(AutomationSend(status, created_at))
+        self.snapshot_sends.append(AutomationSend(status, created_at, notice=notice))
         return self
 
     def hand_off(self, *, paused: bool = True) -> _Chat:
@@ -270,6 +283,7 @@ class _Chat:
                         status=s["status"],
                         wamid=s["wamid"],
                         created_at=s["created_at"],
+                        closed_since=s["closed_since"],
                         error_code="131000" if s["status"] in ("failed", "dead") else None,
                     )
                 )
@@ -438,6 +452,11 @@ def test_the_sql_rule_its_twin_and_count_inbox_agree_on_every_case() -> None:
     chat(wa, status="closed").inbound(base).hand_off()  # closed though handed over
     chat(wa).inbound(base).reply(after, menu=True).menu_send("failed", before)  # stale failed
     chat(wa).inbound(base).menu_send("pending", before)  # queued before the inbound
+    # m-25460500, the closed notice: alone it answers nothing, sent or queued; with the
+    # menu's own answer the chat is answered.
+    chat(wa).inbound(base).reply(after, menu=True, notice=True)
+    chat(wa).inbound(fresh_in).menu_send("pending", real_now, notice=True)
+    chat(wa).inbound(base).reply(after, menu=True, notice=True).reply(after, menu=True)
 
     ids = {c.save(): c for c in chats}
     now = real_now
@@ -461,8 +480,9 @@ def test_the_sql_rule_its_twin_and_count_inbox_agree_on_every_case() -> None:
     # Per channel, by hand from the cases above: dm 3 (unanswered, outbound-first then
     # customer, wrote again) + window open + window reopened + hidden-opened window +
     # un-dated newest inbound in an open window = 7; whatsapp those 3 + 30-day-old + stuck
-    # queue + handed + failed + dead + Meta-failed + queued-before-inbound = 10.
-    assert per_channel == {ig: 7, wa: 10}
+    # queue + handed + failed + dead + Meta-failed + queued-before-inbound +
+    # notice sent + notice queued = 12.
+    assert per_channel == {ig: 7, wa: 12}
     assert {c: _counter(biz, c, now) for c in (ig, wa)} == per_channel
 
 

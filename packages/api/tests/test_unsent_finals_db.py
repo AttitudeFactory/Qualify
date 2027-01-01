@@ -228,7 +228,7 @@ def test_a_cancelled_unsent_try_uses_up_no_retry_db(parts_world) -> None:  # noq
             .mappings()
             .one()
         )
-        assert final_retries._cancelled_unsent(session, job) == 1
+        assert final_retries.cancelled_unsent(session, job) == 1
 
 
 def _transient_failure(service: Any, tenant: UUID, draft: UUID) -> None:

@@ -73,6 +73,9 @@ PARTS_LINK = "Armar mi video por partes"
 FLOW_MEDIA = "media"
 FLOW_TEXT = "text"
 FLOW_EFFECT = "effect"
+#: m-25454614: «Logo» — its tab shows only on a video made here (`LOGO_TAB`, never in
+#: `FLOW_TABS`: an AI's Clip keeps «Recursos de tu marca» as before).
+FLOW_LOGO = "logo"
 FLOW_IDEA = "idea"
 #: m-25142725: «Mostrar a la IA» — its tab shows only with the AI parts on
 #: (`REF_TAB`, never in `FLOW_TABS`: off, the panel is as before).
@@ -80,7 +83,15 @@ FLOW_REF = "ref"
 #: m-25143223: «Lo que quedó fuera del reel» — its tab shows only while the reel's plan
 #: was cut and the AI parts are on (`left_out_vm.TAB`, never in `FLOW_TABS`).
 FLOW_LEFT_OUT = "left_out"
-FLOWS: tuple[str, ...] = (FLOW_MEDIA, FLOW_TEXT, FLOW_EFFECT, FLOW_IDEA, FLOW_REF, FLOW_LEFT_OUT)
+FLOWS: tuple[str, ...] = (
+    FLOW_MEDIA,
+    FLOW_TEXT,
+    FLOW_EFFECT,
+    FLOW_LOGO,
+    FLOW_IDEA,
+    FLOW_REF,
+    FLOW_LEFT_OUT,
+)
 #: A flow open in the panel is held where a chosen block's id would be, with this mark
 #: (`+media`): one thing at a time under the timeline.
 FLOW_MARK = "+"
@@ -88,6 +99,7 @@ FLOW_QUESTIONS = {
     FLOW_MEDIA: "¿Con qué lo armamos?",
     FLOW_TEXT: "¿Qué dice tu video?",
     FLOW_EFFECT: "¿Qué le pones a tu video?",
+    FLOW_LOGO: "¿Quieres tu logo en el video?",
     FLOW_IDEA: "¿De qué trata tu video?",
     FLOW_REF: "¿Qué le mostramos a la IA?",
     FLOW_LEFT_OUT: "Lo que quedó fuera del reel",
@@ -101,6 +113,11 @@ FLOW_TABS: tuple[tuple[str, str, str], ...] = (
     (FLOW_EFFECT, "sparkles", "Efecto"),
     (FLOW_IDEA, "lightbulb", "Pedir una idea"),
 )
+#: The words drawn on a tab whose name does not fit a phone; its full name stays the
+#: accessible one (`aria-label`, `title`).
+FLOW_TAB_SHORT: dict[str, str] = {FLOW_MEDIA: "Fotos y videos", FLOW_TEXT: "Texto"}
+#: m-25454614: the logo's tab, right after «Efecto», only on a video made here.
+LOGO_TAB: tuple[str, str, str] = (FLOW_LOGO, "stamp", "Logo")
 #: m-25142725: the reference's tab, after the others, only while the AI parts are on.
 REF_TAB: tuple[str, str, str] = (FLOW_REF, "scan-eye", "Referencia")
 #: The side panel's title (the tab's question goes under it, over its fields).
@@ -633,6 +650,7 @@ def _text_snap(use: Mapping[str, object]) -> dict[str, object]:
         "uid": str(use.get("uid") or ""),
         "text": str(use.get("text") or "").strip(),
         "place": str(use.get("place") or ""),
+        "position": str(use.get("position") or ""),
         "start": round(float(use.get("start") or 0.0), 2),  # type: ignore[arg-type]
         "end": round(float(use.get("end") or 0.0), 2),  # type: ignore[arg-type]
         "fade": round(float(use.get("fade") or 0.0), 1),  # type: ignore[arg-type]
@@ -708,6 +726,7 @@ def _texts_line(before: Sequence[object], after: Sequence[object]) -> str:
             continue
         for field, line in (
             ("place", TEXT_PLACE_LINE),
+            ("position", TEXT_PLACE_LINE),
             ("text", TEXT_CHANGED_LINE),
             ("fade", TEXT_FADE_LINE),
             ("layout", TEXT_LAYOUT_LINE),
@@ -1203,6 +1222,11 @@ def effects_problem(uses: Sequence[contract.EffectUse]) -> str:
     return ""
 
 
+#: m-25454614: the server's refusals of the Clip's logo, in the owner's words.
+LOGO_MISSING_LINE = "No encontramos ese logo en tu marca. Elige otro o quítalo."
+LOGO_UNREADABLE_LINE = "No pudimos abrir ese logo. Prueba con otra versión en PNG o JPG."
+
+
 def refusal_line(
     codes: Sequence[str],
     duration_s: float | None = None,
@@ -1239,6 +1263,10 @@ def refusal_line(
         return clip_texts_vm.LARGE_REFUSED_LINE
     if clip_texts_vm.SIZE_CODE in codes:  # round 4: a size that is not one of the three
         return clip_texts_vm.SIZE_REFUSED_LINE
+    if "logo_without_file" in codes or "logo_not_of_brand" in codes:
+        return LOGO_MISSING_LINE
+    if "logo_unreadable" in codes:
+        return LOGO_UNREADABLE_LINE
     if "segment_source_too_long" in codes:
         return SOURCE_TOO_LONG_REFUSED
     if "local_length_out_of_range" in codes and duration_s is not None:
@@ -1267,6 +1295,7 @@ EDITOR_ACTIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "photo": ((ROTATE, "rotate-cw"), (REMOVE, "trash-2")),
     "text": ((TEXT_EDIT, "pencil"), (REMOVE, "trash-2")),
     "effect": ((REMOVE, "trash-2"),),
+    "logo": ((REMOVE, "trash-2"),),  # m-25454614
     # ED-07: a «parte con IA» — its panel holds the rest (mode, words, seconds…)
     AI_BLOCK_KIND: ((REMOVE, "trash-2"),),
     # m-25112921: an avatar — its panel holds who speaks, what it says and its seconds

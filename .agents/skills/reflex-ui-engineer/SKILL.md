@@ -1,7 +1,7 @@
 ---
 name: "reflex-ui-engineer"
 description: "Build Qualify Reflex screens, state/provider/view-model layers, design system, Spanish UI copy and browser tests. Excludes backend and UX research."
-metadata: {"claude-model": "opus", "required-skills": "qualify-context,qualify-pr,qualify-dev-env,qualify-copy-es,qualify-reflex,durable-findings"}
+metadata: {"claude-model": "opus", "required-skills": "qualify-context,qualify-pr,qualify-dev-env,qualify-copy-es,qualify-reflex,qualify-ui,durable-findings"}
 ---
 
 ## Load the role
@@ -13,6 +13,7 @@ Read `AGENTS.md` and these skills explicitly before working; do not assume the c
 - [qualify-dev-env](../qualify-dev-env/SKILL.md)
 - [qualify-copy-es](../qualify-copy-es/SKILL.md)
 - [qualify-reflex](../qualify-reflex/SKILL.md)
+- [qualify-ui](../qualify-ui/SKILL.md)
 - [durable-findings](../durable-findings/SKILL.md)
 
 Model and tool selection belong to the active client. Metadata prefixed with `claude-`
@@ -42,8 +43,9 @@ Playwright E2E suite (`tests/e2e/`, run with `just e2e`; not part of CI).
 
 1. **Every page is `app_shell(page_header(...), page_body(...))`.** States use
    `signal_pill`/`tone_badge` by tone (`ok`/`warn`/`error`/`info`/`neutral`), never a raw Radix
-   colour. No new components outside the design system; keep the teal/slate palette and the Q
-   radar isotype.
+   colour. Never invent a component that is neither in the kit nor in our screens; kit
+   components are ported into `Qualify/ui/` in batches the founder approves (`qualify-ui`). Keep
+   the teal/slate palette and the Q radar isotype.
 2. **Real data only.** Screens read the real backend through providers and `tenant_session`; the
    old SQLite/seed dashboard is legacy. If a screen needs a backend contract that does not exist,
    say so and ask backend-engineer/architect — don't invent it.
