@@ -2647,10 +2647,14 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
     height: min(40svh, 100cqw * 16 / 9);
   }
 }
-/* m-25389196: «Editar video» opens on a phone with the preview at the size it has with a
-   block chosen, so the video and its blocks are seen together from the start. */
+/* m-25389196: «Editar video» opens on a phone with a preview small enough that the video and
+   its blocks are seen together from the start, with the line of what can be moved on it
+   between them (m-25454613); on a short screen it never gets smaller than 15rem, so that
+   what is on it can still be touched. */
 @media (max-width: 767px) {
-  .q-edit--made .q-edit-seq .q-edit-preview__frame { height: min(40svh, 100cqw * 16 / 9); }
+  .q-edit--made.q-edit--timeline .q-edit-seq .q-edit-preview__frame {
+    height: min(max(32svh, 15rem), 100cqw * 16 / 9);
+  }
   /* its foot is in the page's flow, not over it: no bar to leave room for */
   .q-edit--made .q-text-panel__done { bottom: 0; }
 }

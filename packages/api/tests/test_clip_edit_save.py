@@ -769,12 +769,24 @@ def test_the_logo_is_added_moved_changed_and_removed() -> None:
     media = _save_made(world, clip, logo=_logo_edit(VARIANT_KEY, y=0.7))
     assert media.brand_logo_key == VARIANT_KEY and media.brand_logo_reference_keys == ()
     media = _save_made(world, clip, logo=act.LogoEdit(placement=None))
-    assert media.clip_logo is None and media.brand_logo_key == VARIANT_KEY
-    # an edit that says nothing of the logo never gives one to a Clip that names the file
-    assert _save_made(world, clip).clip_logo is None
+    assert media.clip_logo is None and media.brand_logo_key is None
+    media = _save_made(world, clip, logo=_logo_edit(LOGO_KEY))
+    assert media.brand_logo_key == LOGO_KEY and media.clip_logo == _logo_edit().placement
     # the Clip only: no part made, asked or charged again
     assert {p: world.repo.drafts[p] for p in made.part_ids} == parts
     assert set(world.dispatcher.calls[calls:]) == {(TENANT_ID, clip)}
+
+
+def test_taking_the_logo_off_a_clip_made_before_changes_nothing_of_it() -> None:
+    """Its logo is painted on its AI blocks: the file stays for the ones made again."""
+    world = _world()
+    made, _ = _made_clip(world)
+    clip = made.clip_id
+    _replace_clip_media(world, clip, brand_logo_key=LOGO_KEY)
+    # an edit that says nothing of the logo never gives one to a Clip that names the file
+    assert _save_made(world, clip).clip_logo is None
+    media = _save_made(world, clip, logo=act.LogoEdit(placement=None))
+    assert media.clip_logo is None and media.brand_logo_key == LOGO_KEY
 
 
 def test_a_gone_logo_refuses_the_save_and_a_gone_block_is_told_first() -> None:
