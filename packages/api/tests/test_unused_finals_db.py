@@ -29,7 +29,11 @@ from qualify_api.creative.worker.pipeline import PipelineExecutor
 
 from . import test_clip_mixed_db as mixed
 from . import test_creative_part_final_db as byparts
-from .test_charge_again_db import _assets, _job, _mixed_clip, _set_job
+from .test_approve_after_kept_version_db import _approve as _approve_piece
+from .test_approve_after_kept_version_db import _edit as _edit_piece
+from .test_approve_after_kept_version_db import _piece
+from .test_charge_again_db import _job, _mixed_clip, _set_job
+from .test_redo_approved_part_db import _Clip
 from .test_unfinishable_db import (
     _used,
     assemble_at_the_sources_size,
@@ -549,9 +553,9 @@ def _fail_last(content: Any, tenant: UUID, draft: UUID) -> None:
             ),
             {"j": job.id, "t": f"task-{job.id}"},
         )
-    (asset,) = _assets(tenant, draft)
+    (video,) = content.repository.draft_videos_for(tenant_id=tenant, draft_id=draft)
     content.repository.set_video_draft(
-        tenant_id=tenant, asset_id=asset, changes={"status": "failed"}
+        tenant_id=tenant, asset_id=video.id, changes={"status": "failed"}
     )
 
 
@@ -631,3 +635,55 @@ def test_the_version_before_a_text_change_keeps_its_queued_final_db(
     _approve_as_said(content, tenant, clip, user, world)
     assert _used(world) == used
     assert (_last_job(tenant, second).id, len(_jobs(tenant, second))) == (queued, 1)
+
+
+def _retries_until_spent(content: Any, tenant: UUID, draft: UUID) -> int:
+    """The draft's live final fails, and every new try after it: how many were ordered."""
+    for tries in range(10):
+        _fail_last(content, tenant, draft)
+        asked = len(_jobs(tenant, draft))
+        try:
+            content.retry_final(tenant_id=tenant, draft_id=draft)
+        except InvalidTransition:
+            return tries
+        if len(_jobs(tenant, draft)) == asked:
+            return tries
+    return 10
+
+
+@pytest.mark.parametrize("changes", [0, 1, 3])
+def test_a_piece_of_its_own_keeps_two_retries_after_text_changes_db(
+    monkeypatch: pytest.MonkeyPatch, changes: int
+) -> None:
+    """A withdrawn final of a piece of its own shares its number with the next order."""
+    world, draft, variant = _piece(monkeypatch)
+    _approve_piece(world, draft, variant)
+    for _ in range(changes):
+        _edit_piece(world, variant)
+        _approve_piece(world, draft, variant)
+    assert len(_jobs(world["tenant"], draft)) == changes + 1
+    assert _retries_until_spent(world["content"], world["tenant"], draft) == 2
+
+
+@pytest.mark.parametrize("then", ["nothing", "withdrawn_again"])
+def test_a_part_made_again_keeps_two_retries_db(monkeypatch: pytest.MonkeyPatch, then: str) -> None:
+    """A final withdrawn before the part is made again, and others after."""
+    clip = _Clip(monkeypatch)
+    tenant, content, part = clip.tenant, clip.content, clip.part
+
+    def discard_and_approve() -> None:
+        clip.edit_text()
+        content.reject(tenant_id=tenant, draft_id=clip.clip, reason="no", user_id=clip.user)
+        clip.restore_version()
+        clip.approve()
+
+    discard_and_approve()
+    clip.edit_text()
+    clip.redo()  # retires the one queued
+    clip.made_again()
+    clip.approve()
+    if then == "withdrawn_again":
+        discard_and_approve()
+    assert _jobs(tenant, part)[-1][0] == "queued"
+    print("JOBS", _jobs(tenant, part))
+    assert _retries_until_spent(content, tenant, part) == 2

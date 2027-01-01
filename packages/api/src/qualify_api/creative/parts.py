@@ -1346,12 +1346,21 @@ def retire_unmade_final(session: Session, child_id: UUID, reason: str) -> tuple[
         # block says `rendering`: paid or about to be, never retired under it
         raise PartChangeRefused(PART_FINAL_IN_FLIGHT_TEXT)
     now = datetime.now(UTC)
+    from qualify_api.creative.final_retries import FINAL_WITHDRAWN  # noqa: PLC0415
+    from qualify_api.creative.queue_visibility import sent_step_sql  # noqa: PLC0415
+
+    # one the vendor was never asked for is withdrawn: it uses up no try (m-25460119)
     session.execute(
-        text("""
-        UPDATE creative_jobs SET status = 'cancelled', finished_at = :now
-        WHERE draft_id = :c AND revision = :r AND kind = 'final' AND status = 'queued'
+        text(f"""
+        UPDATE creative_jobs j SET status = 'cancelled', finished_at = :now,
+            last_error = CASE WHEN j.vendor_task_id IS NULL AND NOT EXISTS (
+                SELECT 1 FROM creative_pipeline_runs r
+                WHERE r.draft_id = j.draft_id AND r.revision = j.revision
+                  AND r.phase LIKE 'final:%' AND {sent_step_sql("r")}
+            ) THEN :why ELSE j.last_error END
+        WHERE j.draft_id = :c AND j.revision = :r AND j.kind = 'final' AND j.status = 'queued'
     """),
-        {"c": child_id, "r": revision, "now": now},
+        {"c": child_id, "r": revision, "now": now, "why": FINAL_WITHDRAWN},
     )
     session.execute(
         text("""

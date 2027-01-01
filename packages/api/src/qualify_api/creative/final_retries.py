@@ -263,9 +263,14 @@ def cancelled_unsent(session: Session, job: Mapping[str, Any]) -> int:
     return int(
         session.scalar(
             text("""
-            SELECT count(*) FROM creative_jobs WHERE draft_id = :d
-              AND kind = 'final' AND position = :p AND status = 'cancelled'
-              AND (last_error = :withdrawn OR revision = :r AND last_error = :why)
+            SELECT count(DISTINCT c.final_attempt) FROM creative_jobs c WHERE c.draft_id = :d
+              AND c.kind = 'final' AND c.position = :p AND c.status = 'cancelled'
+              AND (c.revision = :r AND c.last_error = :why
+                OR c.last_error = :withdrawn AND NOT EXISTS (
+                  SELECT 1 FROM creative_jobs o WHERE o.draft_id = c.draft_id
+                    AND o.kind = 'final' AND o.position = c.position
+                    AND o.final_attempt = c.final_attempt
+                    AND o.last_error IS DISTINCT FROM :withdrawn))
             """),
             {
                 "d": job["draft_id"],
