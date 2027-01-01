@@ -108,6 +108,7 @@ from .ui import (
     callout,
     card,
     chat_bubble,
+    check_row,
     choice_chip,
     empty_state,
     filter_row,
@@ -1473,11 +1474,10 @@ def _review_confirm(draft: DraftVM) -> rx.Component:
     can be sent. The state checks it again on the click (`send_block_reason`)."""
     return rx.cond(
         draft.needs_review,
-        rx.checkbox(
+        check_row(
             REVIEW_CONFIRM_LABEL,
             checked=RepliesState.reviewed_draft_ids.contains(draft.id),
             on_change=lambda checked: RepliesState.set_reviewed(draft.id, checked),
-            size="2",
         ),
         rx.fragment(),
     )

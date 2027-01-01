@@ -50,6 +50,8 @@ CONTENT_MAX = "var(--q-content-max)"
 READ_MAX = "var(--q-read-max)"
 #: Widest a short confirmation (`rx.alert_dialog`) gets; a phone narrows it on its own.
 DIALOG_MAX = "28rem"
+#: A setting's row on a wide screen: the switch stays by its words (m-25463198).
+SETTING_MAX = "24rem"
 PREVIEW_CAP = "22dvh"
 """A preview that has to leave room for the field under it (the «+» with a text over the
 limit)."""

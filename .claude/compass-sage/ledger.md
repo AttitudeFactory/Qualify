@@ -784,3 +784,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2027-01-01 | revisor | review-agent | m-25463128 no findings to fix; the changed test is legitimate | success | model=opus; design=none; escalated=no |
 | 2027-01-01 | programador | test-run | m-25463128 884 db tests in 37 files on own databases and Redis, all deleted | success | model=sonnet; design=none; escalated=no |
 | 2027-01-01 | tickets | ticket-ops | m-25463128 created, criteria ticked and PR linked | success | model=haiku; read back |
+| 2027-01-01 | programador | qualify-reflex, qualify-ui | m-25463198 three form pieces, samples and three screens, then review fixes | success | model=sonnet; design=none; escalated=no; a drag click guard was written and then removed, the bug was not real |
+| 2027-01-01 | ux-designer | qualify-ux | m-25463198 looked at the pieces in the running app, twice | success | model=opus; design=none; escalated=no; showed on the real page that dragging never toggles |
+| 2027-01-01 | revisor | review-agent | m-25463198 review and re-review of the final diff | success | model=opus; design=none; escalated=no; retracted a finding reproduced on a page without the real CSS: reproduce UI findings with the app's stylesheets |
+| 2027-01-01 | tickets | ticket-ops | m-25463198 created with its drawing | success | model=haiku; design=none; escalated=no |

@@ -81,6 +81,7 @@ from .ui import (
     callout,
     card,
     choice_card,
+    choice_card_body,
     clear_filters_button,
     confirm_dialog,
     drawer,
@@ -268,12 +269,7 @@ def brand_section() -> rx.Component:
 
 def _occasion_card(occasion: OccasionVM) -> rx.Component:
     return choice_card(
-        rx.vstack(
-            rx.text(occasion.label, size="3", weight="medium"),
-            rx.cond(occasion.line != "", rx.text(occasion.line, size="2", color=T.TEXT_MUTED)),
-            spacing="0",
-            align_items="start",
-        ),
+        choice_card_body(occasion.label, occasion.line, selected=S.occasion_key == occasion.key),
         selected=S.occasion_key == occasion.key,
         on_select=S.choose_occasion(occasion.key),
         padding="0.75rem 1rem",
@@ -325,12 +321,7 @@ def _step_occasion() -> rx.Component:
 
 def _mode_card(mode: str, title, line: str, *, disabled=False) -> rx.Component:
     return choice_card(
-        rx.vstack(
-            rx.text(title, size="3", weight="medium"),
-            rx.text(line, size="2", color=T.TEXT_MUTED),
-            spacing="1",
-            align_items="start",
-        ),
+        choice_card_body(title, line, selected=S.mode == mode),
         selected=S.mode == mode,
         on_select=S.choose_mode(mode),
         disabled=disabled,
