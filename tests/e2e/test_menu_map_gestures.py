@@ -461,7 +461,7 @@ def test_sixty_steps_are_not_drawn_again(chats_page: Page) -> None:
     assert page.evaluate("window.touched") == 0
 
 
-def test_the_map_is_never_lost(chats_page: Page) -> None:
+def test_the_map_has_a_limit(chats_page: Page) -> None:
     """CA18: the middle of the frame stays on the picture, and the way back is always open."""
     page = chats_page
     _start(page, width=1366, height=640)

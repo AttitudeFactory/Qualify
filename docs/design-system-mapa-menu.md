@@ -173,10 +173,10 @@ como una hoja. En el celular no cambió nada.
   rueda baja, o lo corta por arriba y la rueda sube, se mueve la página mientras pueda. Con el dibujo entero
   de ese lado, o sin más página, se mueve el mapa: en una ventana muy baja tampoco se queda quieto. Con
   Mayús, a los lados, al pellizcar, con Cmd o Ctrl, o con un paso o una línea en la mano, siempre es del mapa.
-- **El mapa no se pierde de vista:** el centro del marco no sale del menú dibujado, con la rueda, con Espacio y
+- **El mapa tiene un límite:** el centro del marco no sale del menú dibujado, con la rueda, con Espacio y
   arrastrar, ni al arrastrar el fondo. Si ya estaba afuera (un menú pequeño, al abrir, o después de alejar), no
   salta: solo deja volver. «Ver todo el menú», «Ir a…» y los movimientos que hace el mapa solo no tienen ese
-  límite. Se usa uno propio porque `translateExtent`, el de React Flow, devolvería el mapa de un salto.
+  límite. En una esquina del dibujo sin pasos todavía puede verse solo un carril vacío. Se usa uno propio porque `translateExtent`, el de React Flow, devolvería el mapa de un salto.
 - **Ayuda corta:** junto a «Ver todo el menú» dice «Mueve el mapa con la rueda o con dos dedos.» hasta la
   primera vez que la rueda mueve el mapa; después, la ayuda de siempre. Vuelve al cargar la página otra vez: no
   se guarda nada. No aparece mientras se conecta o se mueve un paso, ni en lugar de un aviso o de las notas de un paso.
@@ -214,7 +214,7 @@ Criterios de aceptación; las pruebas están en `tests/e2e/test_menu_map_gesture
 | CA15 | Con 60 pasos, mover el mapa no cambia ninguna tarjeta | `test_sixty_steps_are_not_drawn_again`; que se sienta fluido, a mano |
 | CA16 | El botón izquierdo y el del medio mueven el mapa desde el fondo; arrastrar un paso lo acomoda | `test_the_wheel_while_something_is_held` y `test_menu_map_move.py` |
 | CA17 | El celular queda igual | `test_menu_map_phone.py` |
-| CA18 | Con la rueda, con Espacio o al arrastrar el fondo, el centro del marco no sale del menú dibujado; siempre se puede volver y nunca salta | `test_the_map_is_never_lost` |
+| CA18 | Con la rueda, con Espacio o al arrastrar el fondo, el centro del marco no sale del menú dibujado; siempre se puede volver y nunca salta | `test_the_map_has_a_limit` |
 | CA19 | Con el dibujo cortado, la rueda primero lo trae entero y después mueve el mapa, también en una ventana muy baja | `test_back_from_the_header_of_the_page` |
 | CA20 | En Safari, pellizcar acerca donde está el puntero, una sola vez, y no agranda la página | `test_the_pinch_of_safari`, **con eventos simulados**; en un Safari real, a mano |
 | CA21 | A 1366 × 640 y a 1440 × 900, «Volver al paso 1» se ve junto al título del mapa, una sola vez | `test_the_way_back_and_how_to_move` |
