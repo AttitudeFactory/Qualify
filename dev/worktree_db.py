@@ -27,12 +27,23 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 WINDOWS = sys.platform == "win32"
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX_VAR = "QUALIFY_LOCAL_DB_PREFIX"
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+#: A DSN that urlsplit, SQLAlchemy and libpq all read the same way: one local host, at most one
+#: `@` (before it) and no `#`. In any other shape one of them may see another server.
+LOCAL_DSN = re.compile(
+    r"[a-z0-9+]+://(?:[^@/?#]*@)?(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]*)?"
+    r"(?:/[^@?#]*)?(?:\?(?P<query>[^@#]*))?",
+    re.IGNORECASE,
+)
+#: The only query keys a local DSN may carry. Anything else is refused, known or not: libpq and
+#: the driver take `host`, `hostaddr`, `service` and `conninfo` from there, over the host shown.
+SAFE_QUERY_KEYS = ("application_name", "connect_timeout", "sslmode")
+NOT_LOCAL = "Solo trabajo con un Postgres de esta máquina."
 #: 63 is Postgres's limit, and it cuts a longer name without saying so: keep room for `_new`.
 MAX_NAME = 63 - len("_new")
 REDIS_VAR = "QUALIFY_REDIS_URL"  # what the code reads
@@ -169,10 +180,20 @@ def _without_dsns(error: Exception) -> str:
 
 
 def require_local(dsn: str) -> None:
-    """libpq lets PGHOSTADDR override the host of a DSN."""
-    redirected = os.environ.get("PGHOSTADDR", "")
-    if urlsplit(dsn).hostname not in LOCAL_HOSTS or redirected not in ("", "127.0.0.1", "::1"):
-        raise Refusal("Solo trabajo con un Postgres de esta máquina.")
+    """Refuses a DSN, or a terminal, that could take the driver to another machine."""
+    local = LOCAL_DSN.fullmatch(dsn)
+    if not local:
+        raise Refusal(NOT_LOCAL)
+    for key, _ in parse_qsl(local["query"] or "", keep_blank_values=True):
+        if key not in SAFE_QUERY_KEYS:
+            allowed = ", ".join(SAFE_QUERY_KEYS)
+            raise Refusal(f"{NOT_LOCAL} Después de «?», el DSN solo puede llevar: {allowed}.")
+    # libpq takes from the environment what the DSN leaves unset: PGHOSTADDR moves the host,
+    # and the file of a PGSERVICE can set `hostaddr`.
+    if os.environ.get("PGHOSTADDR", "") not in ("", "127.0.0.1", "::1"):
+        raise Refusal(f"{NOT_LOCAL} Quita la variable PGHOSTADDR de tu terminal.")
+    if os.environ.get("PGSERVICE"):
+        raise Refusal(f"{NOT_LOCAL} Quita la variable PGSERVICE de tu terminal.")
 
 
 def _branch_env() -> dict[str, str]:

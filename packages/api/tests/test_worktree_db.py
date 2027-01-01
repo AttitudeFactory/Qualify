@@ -83,20 +83,84 @@ def test_any_dsn_in_the_shell_wins(module: ModuleType) -> None:
     assert module.shell_sets_dsn({"QUALIFY_REELS_WORKER_DSN": ""})
 
 
+LOCAL_DSN = "postgresql+psycopg://u:p@localhost:5432/x"
+
+
+@pytest.fixture
+def no_libpq_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The developer's own terminal must not be the reason for a refusal."""
+    for name in ("PGHOSTADDR", "PGSERVICE"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.mark.usefixtures("no_libpq_redirect")
 @pytest.mark.parametrize(
-    ("dsn", "env"),
+    "dsn",
     [
-        ("postgresql+psycopg://u:p@db.example.com:5432/x", {}),
-        ("postgresql+psycopg://u:p@localhost:5432/x", {"PGHOSTADDR": "10.0.0.2"}),
+        "postgresql+psycopg://u:p@db.example.com:5432/x",
+        f"{LOCAL_DSN}#?host=db.example",
+        "postgresql+psycopg://localhost?@db.example/x",
+        "postgresql+psycopg://u:p@localhost:5432,db.example:5432/x",
     ],
 )
-def test_only_a_local_server_is_touched(
-    module: ModuleType, monkeypatch: pytest.MonkeyPatch, dsn: str, env: dict[str, str]
-) -> None:
-    for name, value in env.items():
-        monkeypatch.setenv(name, value)
-    with pytest.raises(module.Refusal):
+def test_a_dsn_that_can_reach_another_server_is_refused(module: ModuleType, dsn: str) -> None:
+    with pytest.raises(module.Refusal) as refusal:
         module.require_local(dsn)
+    assert str(refusal.value) == "Solo trabajo con un Postgres de esta máquina."
+
+
+@pytest.mark.usefixtures("no_libpq_redirect")
+@pytest.mark.parametrize(
+    "query",
+    [
+        "host=db.example",
+        "hostaddr=203.0.113.9",
+        "%68ost=db.example",
+        "sslmode=disable&host=db.example",
+        "service=production",
+        "conninfo=hostaddr%3D203.0.113.9",
+        "dsn=hostaddr%3D203.0.113.9",
+        "x%3D1%20host=db.example",
+        "gssencmode=disable",
+    ],
+)
+def test_a_query_key_outside_the_list_is_refused(module: ModuleType, query: str) -> None:
+    with pytest.raises(module.Refusal) as refusal:
+        module.require_local(f"{LOCAL_DSN}?{query}")
+    assert str(refusal.value) == (
+        "Solo trabajo con un Postgres de esta máquina. Después de «?», el DSN solo puede "
+        "llevar: application_name, connect_timeout, sslmode."
+    )
+
+
+@pytest.mark.usefixtures("no_libpq_redirect")
+@pytest.mark.parametrize(
+    ("variable", "value"), [("PGHOSTADDR", "10.0.0.2"), ("PGSERVICE", "production")]
+)
+def test_a_terminal_that_redirects_libpq_is_refused_by_name(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch, variable: str, value: str
+) -> None:
+    monkeypatch.setenv(variable, value)
+    with pytest.raises(module.Refusal, match=f"Quita la variable {variable}"):
+        module.require_local(LOCAL_DSN)
+
+
+@pytest.mark.usefixtures("no_libpq_redirect")
+@pytest.mark.parametrize(
+    "dsn",
+    [
+        LOCAL_DSN,
+        "postgresql+psycopg://u:p@127.0.0.1:5432/x",
+        "postgresql+psycopg://u:p@[::1]:5432/x",
+        "postgresql+psycopg://u:p@LOCALHOST:5432/x",
+        "postgresql+psycopg://u:p@localhost/x",
+        "postgresql+psycopg://u:p%40%23%3F%2F@localhost:5432/x",
+        f"{LOCAL_DSN}?sslmode=disable&connect_timeout=5",
+        f"{LOCAL_DSN}?application_name=x",
+    ],
+)
+def test_a_local_dsn_passes(module: ModuleType, dsn: str) -> None:
+    module.require_local(dsn)
 
 
 @pytest.mark.parametrize(
