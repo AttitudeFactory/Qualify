@@ -11,6 +11,7 @@ import reflex as rx
 from . import whatsapp_form_vm as vm
 from .ui import (
     callout,
+    confirm_dialog,
     drawer,
     form_field,
     retry_callout,
@@ -566,62 +567,34 @@ def _foot() -> rx.Component:
 
 
 def _switch_dialog() -> rx.Component:
-    """The editor still holds another number's form: ask before dropping it."""
-    big = {"type": "button", "size": "3", "min_height": T.TAP}
-
-    def go(**tone: Any) -> rx.Component:
-        return rx.button(
-            vm.SWITCH_OPEN, on_click=F.drop_other, disabled=F.busy != "", **big, **tone
-        )
-
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(vm.SWITCH_TITLE),
-            rx.alert_dialog.description(
-                rx.cond(
-                    F.busy != "",
-                    vm.WAIT,
-                    rx.cond(F.dirty, vm.SWITCH_LOSES, vm.SWITCH_READY),
-                ),
-                size="2",
-            ),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(vm.SWITCH_CANCEL, variant="soft", **big, **T.tone_scheme("neutral"))
-                ),
-                # Red only when there are changes to lose.
-                rx.cond(F.dirty, go(**T.tone_scheme("error")), go()),
-                spacing="3",
-                wrap="wrap",
-                justify="end",
-                margin_top="1rem",
-            ),
+    return confirm_dialog(
+        vm.SWITCH_TITLE,
+        rx.cond(
+            F.busy != "",
+            vm.WAIT,
+            rx.cond(F.dirty, vm.SWITCH_LOSES, vm.SWITCH_READY),
         ),
+        confirm=vm.SWITCH_OPEN,
+        on_confirm=F.drop_other,
+        confirm_disabled=F.busy != "",
+        # Red only when there are changes to lose ("" falls back to the accent).
+        confirm_props={"color_scheme": rx.cond(F.dirty, T.tone_scale("error"), "")},
         open=F.switching,
         on_open_change=F.set_switching,
+        close_on_confirm=False,
     )
 
 
 def _replace_dialog() -> rx.Component:
     """Trying the proposed questions saves them over the form the owner has: ask first."""
-    big = {"type": "button", "size": "3", "min_height": T.TAP}
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(vm.REPLACE_TITLE),
-            rx.alert_dialog.description(vm.REPLACE_BODY, size="2"),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(vm.REPLACE_CANCEL, variant="soft", **big, **T.tone_scheme("neutral"))
-                ),
-                rx.button(vm.REPLACE_SAVE, on_click=F.replace_and_test, **big),
-                spacing="3",
-                wrap="wrap",
-                justify="end",
-                margin_top="1rem",
-            ),
-        ),
+    return confirm_dialog(
+        vm.REPLACE_TITLE,
+        vm.REPLACE_BODY,
+        confirm=vm.REPLACE_SAVE,
+        on_confirm=F.replace_and_test,
         open=F.replacing,
         on_open_change=F.set_replacing,
+        close_on_confirm=False,
     )
 
 

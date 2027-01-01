@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from qualify_api.creative import job_queue as q
 from qualify_api.creative import models as orm
+from qualify_api.creative.creations import VIDEO_INCOMPLETE
 from qualify_api.creative.draft_mode import (
     DRAFT_FAILED,
     DRAFT_FINAL_SCHEDULED,
@@ -31,6 +32,8 @@ from qualify_api.creative.pieces import unplayed_parts_sql
 from qualify_api.creative.versions import visible_version
 
 MAX_FINAL_ATTEMPTS = 3
+#: `creative_jobs.last_error` of a final withdrawn before it was sent (`parts._withdraw_unsent`).
+FINAL_WITHDRAWN = "withdrawn_unsent"
 
 #: What a tap on «Intentar de nuevo» did, or why it did nothing (m-25419928):
 #: `created` a new order; `resumed` the same paid task, only its file; `initial` a final never
@@ -243,12 +246,42 @@ def _decide(
     if automatic and not block.get("final_transient_failure"):
         return _Retry("blocked")
     attempt = int(previous["final_attempt"]) + 1
-    if attempt >= MAX_FINAL_ATTEMPTS:
+    # one cancelled unsent used up no try (`cancelled_unsent`)
+    if attempt - cancelled_unsent(session, previous) >= MAX_FINAL_ATTEMPTS:
         return _Retry("exhausted")
     when = moment + (timedelta(seconds=30 * attempt) if automatic else timedelta(0))
     if isinstance(deadline_raw, str) and when >= datetime.fromisoformat(deadline_raw):
         return _Retry("blocked")
     return _Retry("new", previous, when=when)
+
+
+def cancelled_unsent(session: Session, job: Mapping[str, Any]) -> int:
+    """This video's attempts cancelled before being sent, which used up no try: of this
+    revision, those cancelled because the video was closed (`parts.cancel_unsent_finals`,
+    m-25434896); of any, those withdrawn because nothing was going to use them
+    (`FINAL_WITHDRAWN`, m-25460119) with a number below `job`'s that no other final used."""
+    return int(
+        session.scalar(
+            text("""
+            SELECT count(DISTINCT c.final_attempt) FROM creative_jobs c WHERE c.draft_id = :d
+              AND c.kind = 'final' AND c.position = :p AND c.status = 'cancelled'
+              AND (c.revision = :r AND c.last_error = :why
+                OR c.last_error = :withdrawn AND c.final_attempt < :n AND NOT EXISTS (
+                  SELECT 1 FROM creative_jobs o WHERE o.draft_id = c.draft_id
+                    AND o.kind = 'final' AND o.position = c.position
+                    AND o.final_attempt = c.final_attempt
+                    AND o.last_error IS DISTINCT FROM :withdrawn))
+            """),
+            {
+                "d": job["draft_id"],
+                "r": job["revision"],
+                "p": job["position"],
+                "n": job["final_attempt"],
+                "why": VIDEO_INCOMPLETE,
+                "withdrawn": FINAL_WITHDRAWN,
+            },
+        )
+    )
 
 
 def retry_outlook(
@@ -272,7 +305,9 @@ def retry_outlook(
         gone = (not approving and _clip_gone(session, draft)) or (
             order is None and _never_charged(session, draft)
         )
-        if order is None and status in (None, DRAFT_READY):
+        # m-25460119: one withdrawn unsent is waiting for approval again, as never asked
+        unasked = order is None or order.job["status"] == "cancelled"
+        if unasked and status in (None, DRAFT_READY):
             return "closed" if gone else "works"  # never asked: a tap orders it
         live = order is not None and (
             order.pending or order.job["status"] in ("queued", "claimed", "submitted")
@@ -294,6 +329,7 @@ def unfixable_videos(
     Reads only."""
     from qualify_api.creative.final_orders import (
         coming_blocks,
+        last_order,
         refundable_stranded,
         shown_blocks,
     )
@@ -314,6 +350,11 @@ def unfixable_videos(
         block = shown.get(asset.id) or dict(draft_state(asset.params) or {})
         if not final_retryable(block, moment.timestamp(), approved=True):
             continue
+        order = last_order(session, draft_id=draft.id, asset_id=asset.id, position=asset.position)
+        if order is not None and order.job["last_error"] == VIDEO_INCOMPLETE:
+            # m-25434896: never asked because the video was closed: it ends nothing by
+            # itself, approving again orders it
+            continue
         if asset.id in shown:
             settle = settle or asset.id in refundable
         elif preview_expired(block, moment.timestamp()):
@@ -332,8 +373,9 @@ def _unplayed(session: Session, clip_id: UUID) -> set[UUID]:
 
 def _set_dead(session: Session, draft: orm.ContentDraft, *, moment: datetime) -> bool:
     """Whether what `draft`'s final belongs to — its own videos, or every part of its
-    Clip — has one that will never be made: then nothing more of it is asked of the vendor
-    (m-25406905). A sibling part the Clip no longer plays does not count (m-25389196).
+    Clip or video by parts — has one that will never be made: then nothing more of it is
+    asked of the vendor (m-25406905). A sibling part the Clip no longer plays does not count
+    (m-25389196).
     Reads only."""
     from qualify_api.creative.clip_final import child_final_state
     from qualify_api.creative.final_orders import coming_blocks, shown_blocks
@@ -342,7 +384,7 @@ def _set_dead(session: Session, draft: orm.ContentDraft, *, moment: datetime) ->
     if draft.parent_draft_id is not None:
         clip = session.get(orm.ContentDraft, draft.parent_draft_id)
         brief = None if clip is None else session.get(orm.ContentBrief, clip.brief_id)
-        if brief is not None and brief.kind == "clip":
+        if brief is not None and brief.kind in ("clip", "shot_video"):
             pieces = list(
                 session.scalars(
                     select(orm.ContentDraft).where(

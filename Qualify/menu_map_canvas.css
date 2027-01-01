@@ -17,6 +17,12 @@
 .qm-spoken{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .qm-body{flex:1;min-height:0;display:flex;overflow:hidden;border:1px solid var(--q-map-lane-line);border-radius:16px;background:var(--gray-2)}
 .qm-canvas{position:relative;flex:1;min-width:0;overflow:hidden}
+/* Space held: a hand, over everything. */
+.qm-canvas[data-hand],.qm-canvas[data-hand] *{cursor:grab!important}
+.qm-canvas[data-hand=closed],.qm-canvas[data-hand=closed] *{cursor:grabbing!important}
+/* A box that scrolls on the drawing (today there is none) takes `nowheel nodrag nopan`, only while it
+   has more to show: else the wheel does nothing there. At its end it moves neither map nor page. */
+.qm-canvas .nowheel{overscroll-behavior:contain}
 
 .qm .react-flow{--xy-background-color:transparent;user-select:none}
 /* The strip under the drawing is for the «React Flow» mark: it never covers a card. */
@@ -34,7 +40,7 @@
 /* The border grows as much as the map shrinks, so it is still there from far. */
 .qm-step::before,.qm-entry::before{content:"";position:absolute;inset:-1px;border:max(1px,calc(1px/var(--q-map-z))) solid;border-color:inherit;border-radius:inherit;pointer-events:none}
 /* Selected: a ring. The keyboard's focus goes outside it, with air, so both are seen at once. */
-.qm-step.is-selected::after{content:"";position:absolute;inset:calc(-1px - max(2px,calc(2px/var(--q-map-z))));border:max(2px,calc(2px/var(--q-map-z))) solid var(--q-map-edge-on);border-radius:14px;pointer-events:none}
+.qm :is(.qm-step,.qm-entry).is-selected::after{content:"";position:absolute;inset:calc(-1px - max(2px,calc(2px/var(--q-map-z))));border:max(2px,calc(2px/var(--q-map-z))) solid var(--q-map-edge-on);border-radius:14px;pointer-events:none}
 .react-flow__node:focus-visible :is(.qm-step,.qm-entry){outline:max(2px,calc(2px/var(--q-map-z))) solid var(--gray-12);outline-offset:max(5px,calc(5px/var(--q-map-z)))}
 .qm-head{height:52px;display:flex;align-items:center;gap:10px;padding:0 12px}
 .qm-tile{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:8px}
@@ -85,6 +91,11 @@
 .qm-entry{position:relative;height:100%;display:flex;align-items:center;gap:8px;padding:0 14px;border:1px solid var(--q-map-node-line);border-radius:26px;background:var(--q-map-node-bg);font-size:13px;line-height:16px}
 .qm-entry svg{width:16px;height:16px}
 .qm-entry span{min-width:0;max-height:48px;overflow:hidden;overflow-wrap:anywhere}
+.qm-entry.is-empty{border-style:dashed;color:var(--gray-11)}
+.qm-entry.is-empty::before{display:none}
+.react-flow__node:hover .qm-entry{border-color:var(--slate-11)}
+.qm-entry.is-selected{color:var(--teal-ink)}
+.qm-entry.is-selected::after{border-radius:28px!important}
 .qm-entry em{display:block;font-style:normal;font-weight:500;color:var(--q-map-error-ink)}
 
 /* Connecting (m-25434835). The point is 10 px; what the mouse hits, all the height of the row. */
@@ -108,8 +119,9 @@
 .qm-link circle{fill:var(--q-map-edge-on)}
 .qm-link path.refused{stroke:var(--q-map-error-ink)}
 .qm-link circle.refused{fill:var(--q-map-error-ink)}
-/* Always as tall, so that no message moves the map. */
+/* Under the drawing, and always as tall: showing it moves no step. Idle it is only the live region. */
 .qm-strip{flex:none;display:flex;align-items:center;gap:8px;height:54px;padding:0 4px 0 12px;border-radius:12px;background:var(--gray-3)}
+.qm-strip.is-idle{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%)}
 .qm-strip-text{flex:1;min-width:0;max-height:54px;overflow:auto;font-size:14px;line-height:18px}
 .qm-strip p{margin:0;overflow-wrap:anywhere}
 .qm-strip .qm-strip-help{color:var(--gray-11)}
@@ -118,7 +130,8 @@
 .qm.is-edit .qm-tap{min-height:32px}
 .qm.is-edit .qm-tap:is(.rt-variant-ghost){margin:0;padding:0 12px;height:32px}
 .is-edit .qm-notes{height:36px}
-@container (max-width:680px){.is-edit .qm-wide{display:none}}
+.qm-narrow{display:none}
+@container (max-width:680px){.is-edit .qm-wide{display:none}.is-edit .qm-narrow{display:inline}}
 @container (max-width:900px){.qm-strip.is-saying .qm-start span{display:none}}
 @container (max-width:680px){.qm-strip .qm-first span{display:none}}
 .qm-strip .qm-start{flex:none}
@@ -180,7 +193,7 @@
 .is-down .react-flow__edge{pointer-events:none}
 /* Over the drawing, left of the «React Flow» mark: it takes no height from the map. */
 .qm-hint{position:absolute;z-index:5;left:8px;bottom:3px;max-width:calc(100% - 100px);margin:0;pointer-events:none;font-size:12px;line-height:16px;color:var(--gray-11);background:var(--gray-2)}
-/* The list of «Ir a un paso» opens outside the map. */
+/* The list of «Ir a…» opens outside the map. */
 .radix-themes.qm-list-down .rt-SelectItem{height:auto;min-height:var(--q-tap)}
 /* Turned on its side there is no height for the bars: they go beside the map. */
 @media (max-height:500px){

@@ -45,7 +45,10 @@ The steps, per stretch in the recipe's order:
 5. «Textos sobre el video» (EF-05, `compose.compose_text_layers`): the part's (or Clip's)
    `text_layers` drawn by our own render service (Remotion, cost 0, in the Brand Kit's
    typeface and palette) and laid over the built video with each text's own fade
-   (`fade_s`); skipped when there is no text;
+   (`fade_s`); skipped when there is no text. m-25454614: a Clip with `media.clip_logo`
+   (never a part) gets its logo (`brand_logo_key`, read and drawn before anything is
+   prepared, `video.logo_layer`) for the whole video in that same pass, over the layers and
+   under the texts — the pass then runs without texts too;
 6. the MP4 (and a poster) are kept in R2 under the draft's revision (`_Saver`, retried);
 7. its contact sheet (EF-18, `contact_sheet.keep_contact_sheet`): six frames of the
    composed video kept beside it, in `params["contact_sheet"]` — best effort, still
@@ -56,7 +59,8 @@ pipeline version, the pricing table (`LOCAL_PRICING_VERSION`, where `local_video
 0.00 a second), the steps' versions, the speed step's own `SpeedResult.params()` (its
 `sound`: format and stretches with their own sound), `sound` (per stretch of the recipe,
 whether it carries its original sound and why not), and, when
-there are texts, the compose step's own `params["text_layers"]`, and, when there are
+there are texts, the compose step's own `params["text_layers"]`, when a logo was laid,
+`logo` (its file and hash, what was asked, its box) with `steps["logo"]`, and, when there are
 layers, `effect_layers` (each use's `TimedEffectLayer.params()`: effect, version,
 intensity, zone, span, the loop's sha256, cost 0) with `steps["layer_compose"]`. The
 asset carries no `draft` block (there is no Seedance final to order: it is publishable
@@ -76,6 +80,7 @@ service rewrites the same revision's assets; the charge is one zero row per revi
 
 from __future__ import annotations
 
+import hashlib
 import io
 import logging
 import tempfile
@@ -91,11 +96,13 @@ from qualify_creative.enums import ContentKind, FailureReason
 from qualify_creative.pricing import JsonPricingTable
 from qualify_creative.schemas import (
     AI_PART_KIND,
+    ClipLogo,
     ContentBrief,
     PartRecipe,
     PartRef,
     SourceSegment,
 )
+from qualify_creative.video.logo_layer import LOGO_LAYER_VERSION, DrawnLogo, draw_logo
 
 from qualify_api.creative.clip_avatar import (
     AVATAR_EFFECT_TEXT,
@@ -208,6 +215,17 @@ LOCAL_PART_SOURCE_TOO_LONG_TEXT = (
     "Cada bloque puede tomar hasta 1 minuto de tu video, aunque lo aceleres. Acorta el "
     "bloque más largo o pártelo en dos con «Cortar», y vuelve a crear esta parte."
 )
+#: m-25454614: the Clip's logo is gone, or is not a picture we can draw.
+LOCAL_LOGO_MISSING_TEXT = (
+    "Ya no encontramos tu logo. Elige otro o quítalo y vuelve a crear el video."
+)
+LOCAL_LOGO_UNREADABLE_TEXT = (
+    "No pudimos usar ese logo. Elige otro o súbelo como una imagen PNG más pequeña, "
+    "y vuelve a crear el video."
+)
+LOCAL_LOGO_READ_FAILED_TEXT = (
+    "No pudimos abrir tu logo en este momento. Inténtalo de nuevo en un rato."
+)
 #: A part says «esta parte» where the whole piece says «tu video».
 _PART_TEXTS = {
     LOCAL_SOURCE_FAILED_TEXT: LOCAL_PART_FAILED_TEXT,
@@ -303,6 +321,8 @@ class LocalRender:
     #: m-25128784 PR 2: the character scenes as laid (`scene_overlay.OverlaidScenes.
     #: params()`), None without scenes (the step did not run).
     scenes: dict[str, Any] | None = None
+    #: m-25454614: the logo as laid (file, what was asked, box, version), None without one.
+    logo: dict[str, Any] | None = None
 
 
 def _reference(index: int, segment: SourceSegment) -> str:
@@ -352,6 +372,44 @@ def _fetch(store: Any, tenant_id: UUID, key: str, path: Path) -> None:
         ) from exc
 
 
+def _read_logo(
+    store: Any, tenant_id: UUID, key: str, asked: ClipLogo, root: Path
+) -> tuple[DrawnLogo, dict[str, Any]]:
+    """m-25454614: the Clip's logo read through `_fetch` (a file of another business is never
+    read) and drawn, with its provenance. Its failures say «logo», not «fotos y videos»."""
+    from qualify_creative.logo_shape import ImageUnreadable  # noqa: PLC0415 — numpy and Pillow
+
+    path = root / "logo"
+    try:
+        _fetch(store, tenant_id, key, path)
+    except LocalVideoFailed as exc:
+        text = {
+            "missing": LOCAL_LOGO_MISSING_TEXT,
+            "read_failed": LOCAL_LOGO_READ_FAILED_TEXT,
+        }.get(exc.code, exc.detail)
+        raise LocalVideoFailed(exc.failure, text, exc.raw, code=exc.code) from exc
+    data = path.read_bytes()
+    path.unlink(missing_ok=True)
+    try:
+        drawn = draw_logo(data, asked.x, asked.y, asked.width)
+    except ImageUnreadable as exc:
+        raise LocalVideoFailed(
+            FailureReason.INVALID_PARAMETERS.value,
+            LOCAL_LOGO_UNREADABLE_TEXT,
+            raw=f"{key}: {exc}",
+            code="logo_unreadable",
+        ) from exc
+    record = {
+        "key": key,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "clip_logo": asked.model_dump(),
+        "box": list(drawn.box),
+        "source_size": list(drawn.source_size),
+        "version": LOGO_LAYER_VERSION,
+    }
+    return drawn, record
+
+
 def render_local_part(
     part: PartRecipe,
     *,
@@ -364,6 +422,7 @@ def render_local_part(
     draft_id: UUID | None = None,
     source_jobs: Any = None,
     scenes: tuple[Any, ...] = (),
+    logo: tuple[str, ClipLogo] | None = None,
 ) -> LocalRender:
     """Make `part`'s video in `root` (see the module): prepared stretches and held photos,
     sped up and laid end to end, then the part's texts over it. Raises `LocalVideoFailed`;
@@ -378,6 +437,9 @@ def render_local_part(
     m-25128784 PR 2: `scenes` (`character_scene.SceneSource`, a Clip's made character
     scenes) are laid over their windows of the built video (`scene_overlay`) after the
     blocks' transitions and before the layers and the texts — the texts stay on top.
+
+    m-25454614: `logo` is the Clip's logo file key and where it goes; read first (to fail
+    early), laid in the texts' pass, over the layers and under the texts.
 
     m-25119832: `beat` is also called every `LOCAL_HEARTBEAT_EVERY_S` on a side thread
     for the whole assembly — the speed step alone measured 867 s without returning (8
@@ -400,6 +462,7 @@ def render_local_part(
             draft_id=draft_id,
             source_jobs=source_jobs,
             scenes=scenes,
+            logo=logo,
         )
 
 
@@ -415,6 +478,7 @@ def _render_local_part(
     draft_id: UUID | None,
     source_jobs: Any,
     scenes: tuple[Any, ...] = (),
+    logo: tuple[str, ClipLogo] | None = None,
 ) -> LocalRender:
     """`render_local_part`'s steps, with a beat at the end of each long one (the side
     thread covers the time inside them)."""
@@ -441,6 +505,10 @@ def _render_local_part(
     # is an intermediate), the photos are held at it, and `render_speed` enlarges a smaller
     # stretch bicubic in the ONE encode at that size (not a second one in `prepare`)
     size = TARGET_SIZE
+    # m-25454614: before any stretch is prepared, so a logo that cannot be used fails soon
+    drawn_logo, logo_record = (
+        (None, None) if logo is None else _read_logo(store, tenant_id, logo[0], logo[1], root)
+    )
     # m-25042483: only ever a source of at most 4K 8 bits is decoded — a bigger or 10-bit
     # file is read as its normalized copy, or the video waits for the media-worker to make
     # it (`LocalSourceNormalizing`, before anything is decoded); see `local_sources`
@@ -558,7 +626,7 @@ def _render_local_part(
         video, laid_scenes = _lay_scenes(scenes, video, root, tenant_id, store, beat)
     effect_layers = _effect_layers(part)
     layered: tuple[Path, dict[str, Any]] | None = None
-    if effect_layers and not part.text_layers:
+    if effect_layers and not part.text_layers and drawn_logo is None:
         layered = _lay_effects(effect_layers, video, root / "local-layers.mp4")
         video.unlink(missing_ok=True)  # never two large files on disk without need
         video = layered[0]
@@ -568,7 +636,15 @@ def _render_local_part(
         layered = (video, _layers_provenance(effect_layers))
     # EF-05: the part's texts (`part.text_layers`, seconds of THIS part's output from 0,
     # speed applied — the recipe's own clock) drawn over the video already built
-    composed = _compose(part, video, root / "local-texts.mp4", brand, render_client, effect_layers)
+    composed = _compose(
+        part,
+        video,
+        root / "local-texts.mp4",
+        brand,
+        render_client,
+        effect_layers,
+        logo=drawn_logo,
+    )
     if composed.composed:
         if Path(composed.path) != Path(video):
             Path(video).unlink(missing_ok=True)
@@ -588,8 +664,12 @@ def _render_local_part(
         steps["scene_overlay"] = laid_scenes["version"]
     if layered is not None:
         steps["layer_compose"] = layered[1]["compose_version"]
+    if logo_record is not None:
+        steps["logo"] = LOGO_LAYER_VERSION
+        # what the pass recorded of it (the drawn PNG's hash; without texts, the encode too)
+        logo_record = {**composed.params["logo"], **logo_record}
     text_params: dict[str, Any] | None = None
-    if composed.composed:
+    if "text_layers" in composed.params:
         text_params = dict(composed.params["text_layers"])
         steps["compose"] = text_params["compose_version"]
     release_memory()  # the compose's, before the poster and the save
@@ -608,6 +688,7 @@ def _render_local_part(
         sound=_sound_provenance(part, result.sound),
         transitions=joins.params if joins is not None else None,
         scenes=laid_scenes,
+        logo=logo_record,
     )
 
 
@@ -805,8 +886,10 @@ def _compose(
     brand: Any,
     render_client: Any,
     effect_layers: list[Any] | None = None,
+    *,
+    logo: DrawnLogo | None = None,
 ) -> Any:
-    """EF-05's compose over the built `video` (no text: nothing runs and `video` is kept),
+    """EF-05's compose over the built `video` (no text nor logo: nothing runs, `video` is kept),
     with EF-08's `effect_layers` under the texts in the same single pass; its failures as
     `LocalVideoFailed` with what the owner reads. None charges anything (a local piece
     takes no creation; ADR 49 §6) and each leaves `video` as it was."""
@@ -828,6 +911,7 @@ def _compose(
             brand,
             render_client=render_client if render_client is not None else _no_render_client,
             effect_layers=tuple(effect_layers or ()),
+            logo=logo,
         )
     except TextLayerRefused as exc:
         # one text does not fit in its place: the owner's to change, named in his words
@@ -1077,6 +1161,13 @@ def produce_local(
     made_by_ai = ai_stretches(part.segments, generated_sources or {}, tenant_id=tenant_id)
     # m-25128784: a character scene is Seedance's — the whole video is «hecho con IA»
     ai_generated = bool(made_by_ai) or bool(scenes)
+    # m-25454614: only a whole Clip that asks for it — a part carries no logo
+    media = brief.media
+    logo = (
+        (media.brand_logo_key, media.clip_logo)
+        if media.clip_logo is not None and media.brand_logo_key and not in_part
+        else None
+    )
     try:
         with (
             # m-25042483: never alongside a part join — with one in flight this raises
@@ -1095,6 +1186,7 @@ def produce_local(
                 render_client=render_client,
                 draft_id=draft_id,
                 scenes=tuple(scenes),
+                logo=logo,
             )
             cost = local_price(made.seconds)
             if cost != 0:  # the price guard: a local video never pays a vendor
@@ -1147,6 +1239,9 @@ def produce_local(
     if made.effect_layers is not None:
         # EF-08's provenance: each layer laid, its loop's sha256, the compose version
         params["local"]["effect_layers"] = made.effect_layers
+    if made.logo is not None:
+        # m-25454614: the file laid (key, hash), where it was asked and where it went
+        params["local"]["logo"] = made.logo
     if scenes:
         # m-25128784 (§12.7): each scene laid — its draft, revision, asset, vendor, model,
         # prompt version, character, product, place, line, seconds asked and real, task,

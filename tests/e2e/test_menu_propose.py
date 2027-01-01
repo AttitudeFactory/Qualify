@@ -232,6 +232,8 @@ def test_what_goes_wrong_says_what_to_do_on_a_phone(chats_page) -> None:  # noqa
 
     # Nothing written, then a call that fails.
     more.click(timeout=60_000)
+    expect(another).to_be_visible()
+    page.wait_for_timeout(500)  # it grows to its size while it opens
     assert another.bounding_box()["height"] >= 43.5
     another.click()
     following.click()
@@ -298,8 +300,10 @@ def test_what_goes_wrong_says_what_to_do_on_a_phone(chats_page) -> None:  # noqa
     page.get_by_role("button", name="Atrás").first.click()
 
     # Unsaved changes are saved first; and today's proposals are used up.
-    greeting = page.get_by_role("textbox").first
+    # By name: right after «Atrás» the first box is still the one of step 2, about to go.
+    greeting = page.get_by_role("textbox", name="Tu saludo", exact=True)
     greeting.fill("Hola, somos Trapos. ¿En qué te ayudamos?")
+    expect(greeting).to_have_value("Hola, somos Trapos. ¿En qué te ayudamos?")
     greeting.blur()
     more.click()
     another.click()

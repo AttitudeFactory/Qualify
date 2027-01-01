@@ -373,3 +373,31 @@ def test_another_tenants_pieces_never_appear() -> None:
     assert _READER.list_for_brand(tenant_id=TENANT_B, brand_id=brand_a) == []
     assert _READER.list_schedulable(tenant_id=TENANT_B, brand_id=brand_a) == []
     assert _READER.list_for_brand(tenant_id=TENANT_A, brand_id=brand_b) == []
+
+
+def test_only_a_failed_piece_says_why_and_when_it_failed() -> None:
+    """m-25437694: «Por aprobar» dates a failure from the row the list already reads; an
+    old failure has no reason; a part of a piece never appears on its own."""
+    brand_id = _brand(TENANT_A)
+    failed_at = NOW - timedelta(days=8)
+    with tenant_session(TENANT_A) as session:
+        reasons = {"kept": "provider_error", "old": None, "fine": None}
+        ids = {}
+        for name, reason in reasons.items():
+            status = "generated" if name == "fine" else "failed"
+            draft = _piece(session, TENANT_A, brand_id, status=status)
+            draft.failure_reason = reason
+            draft.updated_at = failed_at
+            ids[name] = draft.id
+        part = _piece(session, TENANT_A, brand_id, status="failed")
+        part.parent_draft_id, part.part_index = ids["fine"], 1
+        session.flush()
+
+    posts = {p.post_id: p for p in _READER.list_for_brand(tenant_id=TENANT_A, brand_id=brand_id)}
+
+    assert set(posts) == set(ids.values())
+    assert {
+        name: (posts[post_id].failure_reason, posts[post_id].failed_at and True)
+        for name, post_id in ids.items()
+    } == {"kept": ("provider_error", True), "old": ("", True), "fine": ("", None)}
+    assert datetime.fromisoformat(posts[ids["old"]].failed_at) == failed_at

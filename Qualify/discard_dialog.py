@@ -6,9 +6,25 @@ from typing import Any
 
 import reflex as rx
 
-from .ui import tokens as T
+from .ui import confirm_dialog
 
 DISCARD_DONE = "Publicación descartada."
+REJECT_DONE = "Publicación rechazada: no saldrá."
+#: A notice that says seconds came back stays long enough to be read (ms).
+SECONDS_NOTICE_MS = 8000
+
+
+def seconds_notice(seconds: int) -> dict[str, int]:
+    """The toast's own arguments: longer only when it says seconds."""
+    return {"duration": SECONDS_NOTICE_MS} if seconds > 0 else {}
+
+
+def rejected_text(seconds: int) -> str:
+    """What «Tu semana» says after «No la quiero» (m-25460119)."""
+    if seconds <= 0:
+        return REJECT_DONE
+    unit = "segundo" if seconds == 1 else "segundos"
+    return f"{REJECT_DONE} Te devolvimos {seconds} {unit}."
 
 
 def discard_done_text(seconds: int, earlier: int = 0) -> str:
@@ -23,6 +39,15 @@ def discard_done_text(seconds: int, earlier: int = 0) -> str:
         )
     unit = "segundo" if seconds == 1 else "segundos"
     return f"{DISCARD_DONE} Te devolvimos {seconds} {unit}."
+
+
+def freed_text(seconds: int) -> str:
+    """What «Editar video» says after saving took something with a final waiting out of the
+    video (m-25460119); "" when no second came back."""
+    if seconds <= 0:
+        return ""
+    unit = "segundo" if seconds == 1 else "segundos"
+    return f"Te devolvimos {seconds} {unit} de lo que quitaste."
 
 
 #: An approved piece whose video final failed.
@@ -47,39 +72,15 @@ def discard_dialog(
     on_open_change: Any,
     **content_props: Any,
 ) -> rx.Component:
-    """The confirmation before a discard. The focus starts on «Volver»."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title("¿Descartar esta publicación?"),
-            rx.alert_dialog.description(description, size="2"),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        rx.icon("arrow-left", size=15),
-                        "Volver",
-                        variant="soft",
-                        color_scheme="gray",
-                        size="2",
-                        min_height=T.TAP,
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        rx.icon("circle-x", size=15),
-                        "Sí, descartar",
-                        size="2",
-                        min_height=T.TAP,
-                        on_click=on_confirm,
-                        **T.tone_scheme("error"),
-                    ),
-                ),
-                justify="end",
-                gap="0.75rem",
-                margin_top="1.25rem",
-            ),
-            max_width=T.DIALOG_MAX,
-            **content_props,
-        ),
+    """The confirmation before a discard. The focus starts on «Cancelar»."""
+    return confirm_dialog(
+        "¿Descartar esta publicación?",
+        description,
+        confirm="Sí, descartar",
+        on_confirm=on_confirm,
+        tone="error",
+        icon="circle-x",
         open=open_,
         on_open_change=on_open_change,
+        **content_props,
     )

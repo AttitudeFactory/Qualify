@@ -530,7 +530,7 @@ class CatalogWhatsAppState(rx.State):
 
     @rx.event
     def set_dialog_open(self, value: bool) -> None:
-        """Esc and «Volver»: nothing is sent."""
+        """Esc and «Cancelar»: nothing is sent."""
         if not value and not self.confirming:
             self.dialog_open = False
             self.dialog_notice = ""

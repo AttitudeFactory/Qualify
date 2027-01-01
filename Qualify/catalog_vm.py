@@ -18,6 +18,7 @@ from uuid import UUID
 
 from qualify_shared import money
 
+from .chat_settings_vm import CLOSED_TITLE, SETTINGS_CLOSED_ROUTE
 from .nav_url import WHATSAPP_CHATS_HREF
 
 #: What the upload zone accepts: photos of any type the normalizer reads, and the two
@@ -405,7 +406,7 @@ def build_product_vm(product: _ProductLike) -> ProductVM:
 #: `/catalog?producto=<id>`. The phone's «atrás» drops it and closes the editor.
 PRODUCT_QUERY = "producto"
 LEAVE_TITLE = "¿Salir sin guardar?"
-LEAVE_STAY = "Volver"
+LEAVE_STAY = "Seguir editando"
 LEAVE_SAVE = "Guardar y salir"
 LEAVE_DISCARD = "Salir sin guardar"
 
@@ -457,7 +458,7 @@ def editor_is_dirty(
 MAKE_PRIMARY = "Hacer principal"
 REMOVE_MEDIA = "Quitar"
 REMOVE_CONFIRM = "Sí, quitar"
-REMOVE_STAY = "Volver"
+REMOVE_STAY = "Cancelar"
 
 
 def remove_media_title(media_type: str) -> str:
@@ -714,10 +715,12 @@ _DATA_POST_PLACE = "Horario, menú y más"
 
 def return_place_for(return_to: str) -> str:
     """The name of the place a `?volver=` leads to, for a `ui.back_link` (§12.2): the one
-    of `return_label_for`, plus «Horario, menú y más», which it calls a publication."""
+    of `return_label_for`, plus the two places it would call a publication."""
     path = urlsplit(return_to).path
     if path == _DATA_POST_PATH or path.startswith(f"{_DATA_POST_PATH}/"):
         return _DATA_POST_PLACE
+    if path == SETTINGS_CLOSED_ROUTE:
+        return CLOSED_TITLE
     return _PLACE_BY_LABEL[return_label_for(return_to)]
 
 

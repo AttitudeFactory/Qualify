@@ -48,14 +48,18 @@ class PreparedLogo:
     shape: str
 
 
-def _decode(data: bytes, side: int) -> Image.Image:
+def decode_image(data: bytes, side: int) -> Image.Image:
     """The image upright, RGBA, at most `side` px a side."""
     try:
         with Image.open(io.BytesIO(data)) as image:
             image.draft("RGB", (side, side))  # a JPEG is read already reduced, never under `side`
             if image.width * image.height > MAX_PIXELS:
                 raise ImageUnreadable(f"{image.width}x{image.height}")
-            image = ImageOps.exif_transpose(image).convert("RGBA")
+            # in place, and converted only when it must be: no spare copy of the bitmap
+            image.load()
+            ImageOps.exif_transpose(image, in_place=True)
+            if image.mode != "RGBA":
+                image = image.convert("RGBA")
     except ImageUnreadable:
         raise
     except Exception as exc:  # noqa: BLE001 — anything Pillow cannot read (an SVG, a cut file)
@@ -85,7 +89,7 @@ def _nothing_outside(rgb: np.ndarray, inside: np.ndarray) -> bool:
 
 def prepare_logo(data: bytes, *, from_profile: bool) -> PreparedLogo:
     """The logo ready for a piece. Raises `ImageUnreadable`."""
-    image = _decode(data, LOGO_MAX_SIDE)
+    image = decode_image(data, LOGO_MAX_SIDE)
     rgba = np.asarray(image, dtype=np.uint8)
     if float((rgba[..., 3] < 128).mean()) >= _SEE_THROUGH:
         return PreparedLogo(_png(rgba), "image/png", LOGO_TRANSPARENT)
@@ -126,7 +130,7 @@ def small_jpeg(data: bytes, side: int) -> bytes:
     """An image to look at (the model, a preview): upright, at most `side` px a side,
     over white — or over dark grey when what is drawn is itself light (a white logo). Raises
     `ImageUnreadable`."""
-    image = _decode(data, side)
+    image = decode_image(data, side)
     rgba = np.asarray(image, dtype=np.float32)
     alpha = rgba[..., 3:] / 255
     drawn = rgba[..., :3][rgba[..., 3] >= 128]

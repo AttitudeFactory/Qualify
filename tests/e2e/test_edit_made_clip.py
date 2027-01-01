@@ -42,7 +42,7 @@ _TOUCH = "Toca un bloque para cambiarlo."
 _MOVE = "Mantén pulsado un bloque y arrástralo para moverlo."
 _TOUCH_JOIN = "Toca el punto entre dos bloques para elegir cómo pasa tu video de uno al otro."
 _ENTRY_NOTE = (
-    "Cambia el orden, los recortes, los efectos y las palabras que salen en el video. Gratis."
+    "Cambia el orden, los recortes, los efectos, las palabras y el logo de tu video. Gratis."
 )
 _OTHER_FILES = "Para usar otras fotos, videos o música, crea un video nuevo."
 
@@ -548,7 +548,7 @@ def test_blocks_are_moved_cut_joined_and_taken_out(screen: _Screen, business: _B
     page.get_by_role("button", name="Cancelar", exact=True).click()
     expect(screen.question).to_be_visible()
     screen.look("08-salir-con-cambios")
-    screen.question.get_by_role("button", name="Volver", exact=True).click()
+    screen.question.get_by_role("button", name="Seguir editando", exact=True).click()
     expect(screen.question).not_to_be_visible()
     assert screen.order() == ["block-1", "block-3"]
     page.get_by_role("button", name="Cancelar", exact=True).click()
@@ -712,12 +712,12 @@ def test_a_link_with_changes_asks_first(screen: _Screen, business: _Business) ->
     expect(screen.question).to_be_visible(timeout=20_000)
     expect(page).to_have_url(re.compile("editar=video"))
     screen.look("b-14-salir-por-el-menu")
-    screen.question.get_by_role("button", name="Volver", exact=True).click()
+    screen.question.get_by_role("button", name="Seguir editando", exact=True).click()
     expect(screen.question).not_to_be_visible()
     assert screen.order() == ["block-1", "block-3"]
     link.evaluate("el => el.click()")
     screen.question.get_by_role("button", name="Salir sin guardar", exact=True).click()
-    expect(page).to_have_url(re.compile("/planner$"), timeout=20_000)
+    expect(page).to_have_url(re.compile(r"/planner(\?|$)"), timeout=20_000)
     screen.clean()
 
 
@@ -983,3 +983,289 @@ def test_a_video_that_could_not_be_made_leaves_the_one_before(
     expect(page.locator("[data-sonner-toast]").first).to_be_visible(timeout=20_000)
     screen.look("19-no-se-pudo-armar")
     screen.clean()
+
+
+def _waiting_clip_with_a_queued_final(
+    business: _Business, files: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[uuid.UUID, Any]:
+    """A Clip of the owner's stretch and two parts with AI, approved and back at «Por
+    aprobar» after its text changed, the parts' 1080p still in line. Made with the backend's
+    own services for the business signed up; no vendor is asked."""
+    from qualify_api.creative import clip_ai_parts as cap
+    from qualify_creative.schemas import CopyPayload, SourceSegment, VideoPartPlan
+    from qualify_shared.db.session import tenant_session
+    from sqlalchemy import text
+
+    from packages.api.tests import test_clip_ai_parts_db as parts_db
+    from packages.api.tests import test_clip_mixed_db as mixed
+
+    seeded = (business.tenant, business.brand, business.user)
+    monkeypatch.setattr(parts_db.base, "seed_db_tenant", lambda: seeded)
+    world = parts_db._world(monkeypatch)
+    base = parts_db._clip(business.brand, business.tenant)
+    own = business.key("a.mp4")
+    media = base.media.model_copy(
+        update={
+            "segments": (
+                SourceSegment(key=own, start_s=0, end_s=4, speed=1),
+                SourceSegment(kind="ai_part", key="ai_part:0", start_s=0, end_s=5),
+                SourceSegment(kind="ai_part", key="ai_part:1", start_s=0, end_s=5),
+            ),
+            "ai_parts": (
+                VideoPartPlan(mode="reference", seconds=5, description="La arepa servida"),
+                VideoPartPlan(mode="reference", seconds=5, description="La arepa con queso"),
+            ),
+        }
+    )
+    made = world["service"].create_clip_with_ai_parts(
+        tenant_id=business.tenant,
+        brand_id=business.brand,
+        user_id=business.user,
+        brief=base.model_copy(update={"media": media, "source_media_key": own}),
+    )
+    assert isinstance(made, cap.ClipWithAiParts)
+    content = world["service"]._content  # noqa: SLF001
+    world = {**world, "content": content, "repo": content.repository, "made": made}
+    _video(files / "long.mp4", (40, 90, 160), seconds=6)
+    for part in made.part_ids:
+        business.put(mixed._key(business.tenant, part), files / "long.mp4")
+        mixed._part_made(world, part)
+    clip = made.clip_id
+    record = content.repository.get_draft(tenant_id=business.tenant, draft_id=clip)
+    asked = content.repository.get_brief(tenant_id=business.tenant, brief_id=record.brief_id)
+    fresh, _ = content._clip_children_ready(business.tenant, record, asked)  # noqa: SLF001
+    key = f"t/{business.tenant}/generated/{clip}/r1/local.mp4"
+    business.put(key, files / "long.mp4")
+    mixed._finish(world, fresh.id, mixed._video(key, "qualify", {"local": {}}))
+    (variant,) = content.repository.variants_for(tenant_id=business.tenant, draft_id=clip)
+    content.approve(
+        tenant_id=business.tenant, draft_id=clip, variant_id=variant.id, user_id=business.user
+    )
+    assert not content.edit_variant(
+        tenant_id=business.tenant,
+        variant_id=variant.id,
+        copy=CopyPayload.model_validate({**variant.copy, "caption": "Otro texto"}),
+        user_id=business.user,
+    )
+    # A text change alone leaves the approval's mark on the video, and the editor closed.
+    # What a version assembled again shows (as after «Rehacer esta parte») has none.
+    with tenant_session(business.tenant) as session:
+        session.execute(
+            text(
+                "UPDATE image_assets SET params = params - 'draft' "
+                "WHERE draft_id = :d AND media_type = 'video'"
+            ),
+            {"d": clip},
+        )
+    return clip, content.creations
+
+
+#: The notice whole on the screen: inside it, its words uncut, nothing over them.
+_NOTICE_WHOLE = """el => {
+  const r = el.getBoundingClientRect();
+  if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) return 'outside';
+  for (const part of [el, ...el.querySelectorAll('*')])
+    if (part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).overflow === 'hidden')
+      return 'cut';
+  const words = el.querySelector('[data-title]') || el;
+  const w = words.getBoundingClientRect();
+  for (const x of [w.left + 2, w.left + w.width / 2, w.right - 2])
+    for (const y of [w.top + 2, w.bottom - 2])
+      if (!el.contains(document.elementFromPoint(x, y))) return 'covered';
+  return '';
+}"""
+
+
+@pytest.mark.skipif(
+    os.environ.get("QUALIFY_CLIP_AI_PARTS") != "on", reason="the app needs QUALIFY_CLIP_AI_PARTS=on"
+)
+def test_taking_a_part_out_says_the_seconds_that_came_back(
+    signed_up_page: Any,
+    app_server: str,
+    business: _Business,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25460119, at a phone's width."""
+    screen = _Screen(signed_up_page, app_server, 375)
+    business.voice()
+    clip, ledger = _waiting_clip_with_a_queued_final(business, tmp_path, monkeypatch)
+    before = ledger.balance(tenant_id=business.tenant, brand_id=business.brand).videos_left
+    screen.opened(clip)
+    screen.take_out("block-3", 2)
+    screen.save.click()
+    notice = screen.page.locator("[data-sonner-toast]").filter(has_text="Te devolvimos")
+    expect(notice).to_be_visible(timeout=30_000)
+    screen.page.wait_for_timeout(600)  # it slides in
+    after = ledger.balance(tenant_id=business.tenant, brand_id=business.brand).videos_left
+    assert after - before == 5
+    expect(notice).to_contain_text(f"Te devolvimos {after - before} segundos de lo que quitaste.")
+    shots = os.environ.get("QUALIFY_E2E_SHOTS", "")
+    if shots:
+        Path(shots).mkdir(parents=True, exist_ok=True)
+        screen.page.screenshot(path=str(Path(shots) / "375-aviso-segundos.png"))
+    assert notice.evaluate(_NOTICE_WHOLE) == ""
+
+
+# -- the logo and the preview (m-25454613, m-25454614) -----------------------------------------
+
+
+def _a_logo(business: _Business, folder: Path) -> str:
+    from PIL import Image
+    from qualify_api.creative.brand_kit_store import (
+        BrandAsset,
+        BrandKitStore,
+        brand_asset_prefix,
+    )
+
+    picture = folder / "logo.png"
+    Image.new("RGBA", (600, 300), (250, 200, 40, 255)).save(picture)
+    key = f"{brand_asset_prefix(business.tenant, business.brand)}logo.png"
+    business.put(key, picture)
+    asset = BrandAsset(
+        kind="logo",
+        slot="main",
+        object_key=key,
+        filename="logo.png",
+        content_type="image/png",
+        label="",
+    )
+    BrandKitStore().replace_assets(
+        tenant_id=business.tenant, brand_id=business.brand, assets=[asset]
+    )
+    return key
+
+
+def _drag(page: Any, handle: Any, dx: float, dy: float) -> None:
+    """With the finger still down half way, the page has not moved."""
+    handle.evaluate("el => el.scrollIntoView({block: 'center'})")
+    page.wait_for_timeout(500)
+    # a closing panel still covers the preview for a moment after it is hidden
+    page.wait_for_function(
+        """el => { const b = el.getBoundingClientRect();
+           const x = b.x + b.width / 2, y = b.y + b.height / 2;
+           return el.contains(document.elementFromPoint(x, y)); }""",
+        arg=handle.element_handle(),
+        timeout=10_000,
+    )
+    scrolled = "() => [scrollY, document.querySelector('main.q-panel')?.scrollTop ?? 0]"
+    before = page.evaluate(scrolled)
+    box = handle.bounding_box()
+    assert box
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + dx, y + dy, steps=8)
+    assert page.evaluate(scrolled) == before
+    assert handle.evaluate("el => getComputedStyle(el).touchAction") == "none"
+    page.mouse.up()
+
+
+def _stored(business: _Business, clip: uuid.UUID) -> Any:
+    from qualify_api.creative.service import PostgresContentRepository
+
+    repo = PostgresContentRepository()
+    draft = repo.get_draft(tenant_id=business.tenant, draft_id=clip)
+    brief = repo.get_brief(tenant_id=business.tenant, brief_id=draft.brief_id)
+    return brief.media
+
+
+def _add(page: Any, what: str) -> None:
+    page.get_by_role("button", name="Agregar", exact=True).click()
+    page.get_by_role("menuitem", name=what, exact=True).click()
+
+
+def _our_logo(page: Any) -> Any:
+    ours = page.get_by_role("radiogroup", name="¿Cuál logo usas?")
+    return ours.get_by_role("radio", name="Tu logo", exact=True)
+
+
+def test_the_logo_and_a_text_are_dragged_and_saved_where_they_were_left(
+    signed_up_page: Any, app_server: str, business: _Business, tmp_path: Path
+) -> None:
+    screen = _Screen(signed_up_page, app_server, 375)
+    page = screen.page
+    business.voice()
+    key = _a_logo(business, tmp_path)
+    clip = business.clip(dressed=False)
+    screen.opened(clip)
+
+    _add(page, "Texto")
+    page.locator("#clip-text-field").fill("2x1 hoy")
+    page.get_by_role("button", name="Listo", exact=True).click()
+    _add(page, "Logo")
+    panel = page.locator('[data-tl-panel="logo"]')
+    expect(panel).to_be_focused()
+    _our_logo(page).click()
+    expect(screen.status).to_have_text("Pusiste tu logo.")
+    logo = page.locator('[data-vt-handle="logo"]')
+    expect(logo).to_have_attribute("data-on", "", timeout=20_000)
+    expect(screen.remove).to_have_count(0)  # «Quitar logo» is the only one
+    screen.done_seen()
+    screen.look("c-01-logo-puesto")
+    # «Listo» brings the preview to him, with the logo ready to be moved
+    panel.get_by_role("button", name="Listo", exact=True).click()
+    expect(logo).to_be_in_viewport(ratio=1)
+    expect(logo).to_be_focused()
+
+    at = page.locator("[data-vt-logo]")
+    before = at.get_attribute("data-y")
+    _drag(page, logo, 30, 60)
+    expect(at).not_to_have_attribute("data-y", before or "", timeout=15_000)
+    across = at.get_attribute("data-x")
+    logo.focus()
+    screen.press(logo, "ArrowRight", 3)
+    expect(at).not_to_have_attribute("data-x", across or "", timeout=15_000)
+
+    text = page.locator('[data-vt-handle="text-1"]')
+    words = page.locator("[data-seq-text]").first
+    before = words.get_attribute("data-y")
+    _drag(page, text, 0, -50)
+    expect(words).not_to_have_attribute("data-y", before or "", timeout=15_000)
+    expect(text).to_have_attribute("data-picked", "")
+    screen.look("c-02-texto-movido")
+
+    screen.save.click()
+    screen.says("Estamos armando tu video.")
+    expect(page.locator("[data-sonner-toast]").filter(has_text="Te devolvimos")).to_have_count(0)
+    media = _stored(business, clip)
+    assert media.brand_logo_key == key
+    assert media.clip_logo.y > 0.15 and media.clip_logo.x > 0.06
+    assert media.text_layers[0].position is not None
+    screen.clean("true collapsible collapsible")
+
+
+def test_a_logo_is_uploaded_without_losing_the_changes_and_can_be_given_back(
+    signed_up_page: Any, app_server: str, business: _Business, tmp_path: Path
+) -> None:
+    screen = _Screen(signed_up_page, app_server, 375)
+    page = screen.page
+    screen.opened(business.clip(dressed=False))
+    screen.take_out("block-2", 2)
+    _add(page, "Logo")
+    upload = page.get_by_role("link", name="Subir logo")
+    expect(upload).to_be_visible()
+    screen.look("c-03-sin-logo")
+
+    upload.click()
+    expect(page).to_have_url(re.compile(r"/brand/kit"), timeout=20_000)
+    expect(screen.question).to_have_count(0)
+    _a_logo(business, tmp_path)
+    page.get_by_role("link", name=re.compile("Volver a tu publicación")).first.click()
+    expect(page).to_have_url(re.compile("editar=video"), timeout=20_000)
+    expect(screen.blocks).to_have_count(2, timeout=30_000)
+    if not page.locator('[data-tl-panel="logo"]').count():
+        _add(page, "Logo")
+    _our_logo(page).click(timeout=30_000)
+    logo = page.locator('[data-vt-handle="logo"]')
+    expect(logo).to_have_attribute("data-on", "", timeout=20_000)
+
+    page.get_by_role("button", name="Quitar logo", exact=True).click()
+    expect(screen.status).to_have_text("Quitaste tu logo.")
+    expect(logo).to_have_count(0)
+    expect(page.get_by_role("button", name="Agregar", exact=True)).to_be_focused()
+    screen.look("c-04-logo-quitado")
+    page.get_by_role("button", name="Deshacer", exact=True).click()
+    expect(screen.status).to_have_text("Devolvimos tu logo.")
+    expect(logo).to_have_attribute("data-on", "", timeout=20_000)
+    screen.clean("true collapsible collapsible")

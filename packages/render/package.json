@@ -8,6 +8,7 @@
     "postinstall": "node scripts/brand-still-fonts.mjs",
     "dev": "remotion studio src/index.ts",
     "typecheck": "tsc --noEmit",
+    "build:preview": "node scripts/build-preview-layout.mjs",
     "test": "node --test server/*.test.mjs",
     "bundle": "remotion bundle src/index.ts --out-dir build",
     "serve": "node server.mjs",
@@ -71,6 +72,7 @@
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.1",
     "typescript": "7.1.2"
   },
   "engines": {

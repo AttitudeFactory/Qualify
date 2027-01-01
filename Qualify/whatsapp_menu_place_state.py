@@ -14,7 +14,14 @@ from typing import Any, Final
 import reflex as rx
 from qualify_api.whatsapp.menus.engine import MenuPlace
 
-from .whatsapp_menu_map_state import ORIGIN_GUIDED, ORIGIN_LIST, STEPS_CARD_ID, _after_paint
+from .whatsapp_menu_map_state import (
+    OPEN_PREVIEW_ID,
+    PANEL_EDIT,
+    PANEL_PREVIEW,
+    STEP_PANEL_ID,
+    STEPS_CARD_ID,
+    _after_paint,
+)
 from .whatsapp_menu_vm import PREVIEW_PAUSED, node_labels
 from .whatsapp_order_form_vm import ASKED_BEFORE_PERSON
 
@@ -30,6 +37,17 @@ SHOW_PREVIEW: Final = _after_paint(
     f"const button=document.getElementById('{SEE_ON_MAP_ID}'),"
     f"el=button??document.getElementById('{PREVIEW_ELEMENT_ID}');"
     "el?.scrollIntoView({block:button?'center':'start'});el?.focus({preventScroll:true});"
+)
+#: The conversation where it was left, in the panel of the map; and there, with the focus.
+_CHAT_TO_END: Final = (
+    f"const chat=document.getElementById('{PREVIEW_CHAT_ID}');"
+    "if(chat)chat.scrollTop=chat.scrollHeight;"
+)
+_SHOW_IN_PANEL: Final = _after_paint(_CHAT_TO_END)
+_OPEN_IN_PANEL: Final = _after_paint(
+    _CHAT_TO_END + f"const el=document.getElementById('{STEP_PANEL_ID}');"
+    # Who is already writing in it stays there.
+    "if(el&&!el.contains(document.activeElement))el.focus({preventScroll:true});"
 )
 #: The answer that just came, in the box of the chat: nothing else moves, nor the focus.
 SHOW_ANSWER: Final = _after_paint(
@@ -59,7 +77,7 @@ class MenuMapPlace(rx.State, mixin=True):
     #: Goes up with each answer that has a place on the map: the browser moves the view, and the
     #: reader tells it, once for each. No reset clears it.
     preview_turn: int = 0
-    #: What a reader hears of the last answer, beside the map.
+    #: What a reader hears of the last answer, in the panel of the map.
     preview_said: str = ""
     #: When «Ver en el mapa» was tapped: the map opens there, once. 0, opened another way.
     map_landing: int = 0
@@ -92,7 +110,7 @@ class MenuMapPlace(rx.State, mixin=True):
     @rx.var
     def tells_place(self) -> bool:
         """The preview is beside the map: its one voice tells each answer, also the pause."""
-        return self.map_shown and not self.map_broken
+        return self.map_shown
 
     # -- inside -------------------------------------------------------------------------
 
@@ -112,9 +130,15 @@ class MenuMapPlace(rx.State, mixin=True):
             index = self._step_index(place.step_id)
             name = node_labels(self.nodes)[index] if index >= 0 else ""
         if self.tells_place:
-            told = place_said(name, payment=place is not None and place.asks_payment)
+            asks = place is not None and place.asks_payment
+            told = "" if self.map_plain else place_said(name, payment=asks)
             pause = PREVIEW_PAUSED if self.preview_paused else ""
             self.preview_said = " ".join(filter(None, (told, pause)))
+
+    def _preview_in_panel(self) -> None:
+        self.map_panel, self._step_closed = PANEL_PREVIEW, False
+        self._tell_missing()
+        self.preview_said = ""  # what it said is not news
 
     def _forget_place(self) -> None:
         self._preview_place, self.preview_said = {}, ""
@@ -126,18 +150,51 @@ class MenuMapPlace(rx.State, mixin=True):
         """«Ver en el mapa», in the preview of a phone, which does not fit beside the map."""
         if not self.has_map_place or self.map_shown:
             return None
-        self.open_map(ORIGIN_LIST if self.advanced_open else ORIGIN_GUIDED, phone)
+        self.open_map(phone)
         if not self.map_shown:
             return None
         self.map_landing = int(time() * 1000)
         return _SHOW_LANDING
 
     @rx.event
+    def map_open_preview(self) -> Any:
+        """«Vista previa» on the map."""
+        self._read_switch()
+        if not self.map_shown:
+            return None
+        opening = not self.map_panel
+        self._preview_in_panel()
+        self._panel_from = OPEN_PREVIEW_ID
+        self._panel_opened(opening)
+        return _OPEN_IN_PANEL
+
+    @rx.event
+    def set_map_panel(self, value: str | list[str]) -> Any:
+        """«Editar | Vista previa», in the open panel. What was being edited waits under the
+        preview; with nothing, «Editar» opens the chosen step, or the first."""
+        self._read_switch()
+        if not self.map_shown or not self.map_panel or value == self.map_panel:
+            return None
+        if value == PANEL_PREVIEW:
+            self._preview_in_panel()
+            return _SHOW_IN_PANEL
+        if value == PANEL_EDIT:
+            if self.map_editing or self.map_entry_kind:
+                self.map_panel = PANEL_EDIT
+                return None
+            opener = self._panel_from
+            wanted = (self.map_selected, self.start_node, self.nodes[0].node_id.strip())
+            shown = self.map_edit(next((i for i in wanted if self._step_index(i) >= 0), ""))
+            self._panel_from = opener
+            return shown
+        return None
+
+    @rx.event
     def back_to_preview(self) -> Any:
         """«‹ Vista previa»: the conversation is as it was left."""
         if not self.map_shown:
             return None
-        return [self.leave_map(False), SHOW_PREVIEW]
+        return [self._leave_to_steps(), SHOW_PREVIEW]
 
 
 __all__ = [

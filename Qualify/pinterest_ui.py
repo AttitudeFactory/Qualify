@@ -12,6 +12,7 @@ from .ui import (
     callout,
     card,
     choice_card_number,
+    confirm_dialog,
     loading_spinner,
     retry_callout,
     section,
@@ -180,7 +181,7 @@ def _pin_list(target: str) -> rx.Component:
 def _boards(target: str) -> rx.Component:
     def board_item(board: rx.Var[BoardVM]) -> rx.Component:
         return rx.accordion.item(
-            header=rx.text(board.name, min_height="44px", display="flex", align_items="center"),
+            header=rx.text(board.name),
             content=rx.cond(P.board_id == board.id, _pin_list(target), rx.fragment()),
             value=board.id,
             key=board.id,
@@ -188,6 +189,7 @@ def _boards(target: str) -> rx.Component:
 
     return rx.vstack(
         rx.text("Abre un tablero para ver sus imágenes.", size="2", color=T.TEXT_MUTED),
+        # not `fold`: one open value over several boards, with the arrows between headers
         rx.accordion.root(
             rx.foreach(P.board_items, board_item),
             type="single",
@@ -195,8 +197,9 @@ def _boards(target: str) -> rx.Component:
             value=P.board_id,
             on_value_change=P.choose_board,
             disabled=P.importing,
-            variant="surface",
+            variant="ghost",
             width="100%",
+            class_name="q-acc",
             id=f"pinterest-{target}-boards",
         ),
         rx.cond(P.loading & (P.board_items.length() == 0), skeleton_card(2)),
@@ -329,51 +332,24 @@ def pinterest_section(*, from_clip: bool = False) -> rx.Component:
 
 def _disconnect() -> rx.Component:
     """Disconnect with confirmation, like TikTok's."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.trigger(
-            rx.button(
-                rx.icon("unplug", size=15),
-                "Desconectar",
-                disabled=P.loading | P.importing,
-                variant="soft",
-                size="3",
-                min_height=T.TAP,
-                **T.tone_scheme("neutral"),
-            ),
+    return confirm_dialog(
+        "¿Desconectar Pinterest?",
+        rx.text(
+            "Ya no verás tus tableros al crear una publicación. "
+            "Puedes conectarlo de nuevo cuando quieras.",
+            as_="span",
         ),
-        rx.alert_dialog.content(
-            rx.alert_dialog.title("¿Desconectar Pinterest?"),
-            rx.alert_dialog.description(
-                rx.text(
-                    "Ya no verás tus tableros al crear una publicación. "
-                    "Puedes conectarlo de nuevo cuando quieras.",
-                    as_="span",
-                ),
-            ),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        "Cancelar",
-                        variant="soft",
-                        size="3",
-                        min_height=T.TAP,
-                        **T.tone_scheme("neutral"),
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        "Desconectar",
-                        on_click=P.disconnect,
-                        size="3",
-                        min_height=T.TAP,
-                        **T.tone_scheme("error"),
-                    ),
-                ),
-                spacing="3",
-                margin_top="1rem",
-                justify="end",
-                wrap="wrap",
-            ),
+        confirm="Desconectar",
+        on_confirm=P.disconnect,
+        tone="error",
+        trigger=rx.button(
+            rx.icon("unplug", size=15),
+            "Desconectar",
+            disabled=P.loading | P.importing,
+            variant="soft",
+            size="3",
+            min_height=T.TAP,
+            **T.tone_scheme("neutral"),
         ),
     )
 

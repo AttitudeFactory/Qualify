@@ -26,6 +26,7 @@ from . import (
     ai_block_vm,
     clip_editor_vm,
     clip_gallery_vm,
+    clip_logo_vm,
     clip_refs_vm,
     data_post_vm,
     editor_idea_vm,
@@ -119,6 +120,7 @@ from .ui import (
     choice_card,
     choice_card_check,
     choice_card_number,
+    confirm_dialog,
     drawer,
     dropzone,
     empty_state,
@@ -131,6 +133,7 @@ from .ui import (
     page_header,
     progress_panel,
     removable_pill,
+    retry_callout,
     skeleton_card,
     suggestion_card,
     summary_row,
@@ -1572,55 +1575,24 @@ def _product_change_note() -> rx.Component:
 
 def _product_confirm_dialog() -> rx.Component:
     """«¿Cambiar el producto?» — a video's parts are planned, and a new product makes
-    them again (review 2026-11-13). The system's alert dialog: «Dejar como está» first
-    and on Esc, the verb second."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(
-                rx.cond(
-                    CreativeState.product_confirm_removes,
-                    "¿Quitar el producto?",
-                    "¿Cambiar el producto?",
-                ),
-                size="4",
-            ),
-            rx.alert_dialog.description(
-                rx.cond(
-                    CreativeState.product_confirm_removes,
-                    "Las partes de tu video se borran y las vuelves a pedir sin producto.",
-                    "Las partes de tu video se borran y las vuelves a pedir con el producto nuevo.",
-                ),
-                size="2",
-            ),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        "Dejar como está",
-                        variant="soft",
-                        color_scheme="gray",
-                        size="3",
-                        min_height="44px",
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        rx.cond(
-                            CreativeState.product_confirm_removes,
-                            "Quitar producto",
-                            "Cambiar producto",
-                        ),
-                        size="3",
-                        min_height="44px",
-                        on_click=CreativeState.confirm_product_change,
-                    ),
-                ),
-                gap="0.75rem",
-                justify="end",
-                wrap="wrap",
-                margin_top="1rem",
-            ),
-            max_width="28rem",
+    them again (review 2026-11-13)."""
+    return confirm_dialog(
+        rx.cond(
+            CreativeState.product_confirm_removes,
+            "¿Quitar el producto?",
+            "¿Cambiar el producto?",
         ),
+        rx.cond(
+            CreativeState.product_confirm_removes,
+            "Las partes de tu video se borran y las vuelves a pedir sin producto.",
+            "Las partes de tu video se borran y las vuelves a pedir con el producto nuevo.",
+        ),
+        confirm=rx.cond(
+            CreativeState.product_confirm_removes,
+            "Quitar producto",
+            "Cambiar producto",
+        ),
+        on_confirm=CreativeState.confirm_product_change,
         open=CreativeState.product_confirm != "",
         on_open_change=CreativeState.set_product_confirm_open,
     )
@@ -2828,7 +2800,10 @@ def _catalog_product_grid() -> rx.Component:
     large cards; a tap chooses one and folds the grid away."""
     return rx.fragment(
         rx.cond(
-            CreativeState.catalog_error != "",
+            # not loaded, or reading again: the error is the one below, with its retry
+            (CreativeState.catalog_error != "")
+            & CreativeState.catalog_loaded
+            & ~CreativeState.catalog_loading,
             callout(CreativeState.catalog_error, "warn"),
         ),
         rx.box(
@@ -2837,7 +2812,7 @@ def _catalog_product_grid() -> rx.Component:
                 rx.cond(
                     CreativeState.catalog_error == "",
                     skeleton_card(lines=4),
-                    rx.button("Reintentar", on_click=CreativeState.load_catalog_products, size="3"),
+                    retry_callout(CreativeState.catalog_error, CreativeState.load_catalog_products),
                 ),
                 rx.cond(
                     CreativeState.catalog_items.length() > 0,
@@ -3357,7 +3332,8 @@ def _brand_resources(*, folded: bool = True) -> rx.Component:
     logo» (a tap; the first one marked is the main one), «¿Dónde lo ponemos?», and the
     other brand images behind «Más opciones» — no variants, usage notes or counts."""
     return rx.cond(
-        (CreativeState.brand_media_items.length() > 0)
+        CreativeState.clip_edit_local
+        | (CreativeState.brand_media_items.length() > 0)
         | (CreativeState.brand_resources_notice != ""),
         rx.vstack(
             _field_label("Recursos de tu marca (opcional)"),
@@ -3365,14 +3341,32 @@ def _brand_resources(*, folded: bool = True) -> rx.Component:
                 CreativeState.brand_resources_notice != "",
                 callout(CreativeState.brand_resources_notice, "warn"),
             ),
-            _brand_media_picker(
-                CreativeState.brand_logo_choices,
-                "chosen",
-                CreativeState.toggle_brand_logo,
-                BRAND_LOGO_TITLE,
-                BRAND_LOGO_HINT,
+            # m-25454614: a video put together here has its own tab, «Logo»
+            rx.cond(
+                CreativeState.clip_edit_local,
+                rx.button(
+                    rx.icon("stamp", size=T.ICON_SM, aria_hidden="true"),
+                    rx.cond(
+                        CreativeState.clip_logo.contains("key"),
+                        clip_logo_vm.GO_CHANGE,
+                        clip_logo_vm.GO,
+                    ),
+                    type="button",
+                    variant="surface",
+                    min_height=T.TAP,
+                    on_click=CreativeState.switch_clip_flow(clip_editor_vm.FLOW_LOGO),
+                ),
+                rx.fragment(
+                    _brand_media_picker(
+                        CreativeState.brand_logo_choices,
+                        "chosen",
+                        CreativeState.toggle_brand_logo,
+                        BRAND_LOGO_TITLE,
+                        BRAND_LOGO_HINT,
+                    ),
+                    _brand_logo_place(),
+                ),
             ),
-            _brand_logo_place(),
             _brand_other_images(folded=folded),
             spacing="3",
             width="100%",
@@ -6853,58 +6847,6 @@ def _create_error() -> rx.Component:
     )
 
 
-def _view_nav() -> rx.Component:
-    """The view's footer: Atrás, and Siguiente — or, on the last view, Generar, the
-    form's one solid action (§5.5), with what still keeps it from generating above it."""
-    return rx.vstack(
-        _create_error(),
-        rx.hstack(
-            rx.cond(
-                ~CreativeState.gen_is_first_view,
-                rx.button(
-                    rx.icon("arrow-left", size=T.ICON_SM),
-                    "Atrás",
-                    variant="soft",
-                    color_scheme="gray",
-                    size="3",
-                    radius=_CONTROL_RADIUS,
-                    min_height="44px",
-                    on_click=CreativeState.prev_view,
-                ),
-            ),
-            rx.spacer(),
-            rx.cond(
-                CreativeState.gen_is_last_view,
-                rx.button(
-                    rx.icon("sparkles", size=T.ICON_SM),
-                    rx.cond(CreativeState.gen_generating, "Creando…", "Crear"),
-                    size="3",
-                    radius=_CONTROL_RADIUS,
-                    min_height="44px",
-                    on_click=CreativeState.submit_generator_form,
-                    loading=CreativeState.is_submitting,
-                    # m-24852129: never an active Crear that is then refused
-                    disabled=CreativeState.gen_generating | (CreativeState.gen_exhausted != ""),
-                ),
-                rx.button(
-                    "Siguiente",
-                    rx.icon("arrow-right", size=T.ICON_SM),
-                    size="3",
-                    radius=_CONTROL_RADIUS,
-                    min_height="44px",
-                    on_click=CreativeState.next_view,
-                ),
-            ),
-            width="100%",
-            align="center",
-            spacing="3",
-        ),
-        spacing="3",
-        width="100%",
-        class_name="q-cr-view-nav",
-    )
-
-
 # -- UI-6 (m-24921081): «Revisa y crea» por partes ---------------------------------------
 #
 # The main action, «Crear las n partes», is the step frame's own primary (its label,
@@ -6958,16 +6900,10 @@ def _parts_way_out() -> rx.Component:
     }
     return rx.cond(
         CreativeState.reel_to_ideas,
-        rx.button(
-            rx.icon("arrow-left", size=T.ICON_SM),
-            IDEAS_BACK_LABEL,
-            on_click=CreativeState.exit_create,
-            **look,
-        ),
+        rx.button(IDEAS_BACK_LABEL, on_click=CreativeState.exit_create, **look),
         rx.cond(
             CreativeState.reel_back_to_parts,
             rx.button(
-                rx.icon("arrow-left", size=T.ICON_SM),
                 reel_parts_vm.BACK_TO_PARTS_LABEL,
                 on_click=CreativeState.edit_view("reference"),
                 **look,

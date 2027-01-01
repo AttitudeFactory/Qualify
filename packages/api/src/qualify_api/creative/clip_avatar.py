@@ -68,7 +68,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -94,10 +94,12 @@ from qualify_creative.schemas import (
     SEGMENTS_MAX,
     ClipAvatarSlot,
     ContentBrief,
+    EffectUse,
     MediaInputs,
     OwnerRebuild,
     SourceSegment,
     TrimBefore,
+    VideoTextLayer,
 )
 
 from qualify_api.creative.heavy_video import LocalVideoWait
@@ -256,6 +258,10 @@ AVATAR_EFFECT_TEXT = (
 )
 #: The layers that never cross a block (the library's `compose` layers).
 AVATAR_FORBIDDEN_EFFECTS = frozenset({"humo_capa", "brasas_capa", "vapor_capa"})
+#: m-25460987: how far such a layer may reach into an avatar's window: times are stored to
+#: the millisecond and a window's edge may not be (a ×3 stretch), so the two can differ
+#: by less than one. The extra hair is float noise.
+_AVATAR_EDGE_S = 0.001 + 1e-9
 #: «Crearla otra vez» of a Clip with avatars, or a brief with a plan sent by hand.
 RECREATE_FROM_EDITOR_CODE = "avatar_clip_from_editor"
 #: The screen's own entry to a new piece is «Crear publicación» (`Qualify/ui/layout.py`).
@@ -1195,13 +1201,191 @@ def joined_block_windows(
     `block_windows`. Pure."""
     from qualify_api.creative.video_pipeline.ai_parts import _join_overlaps_s  # noqa: PLC0415
 
+    windows = _laid_windows([s.output_seconds for s in segments], _join_overlaps_s(segments))
+    return [windows[i] for i in sorted(set(blocks)) if 0 <= i < len(windows)]
+
+
+def _laid_windows(lengths: Sequence[float], overlaps: Sequence[float]) -> list[tuple[float, float]]:
+    """Each block's `(start, end)` on the joined video: it starts where the one before
+    ends, minus what its join overlaps. Pure."""
     windows: list[tuple[float, float]] = []
     clock = 0.0
-    for segment, overlap in zip(segments, _join_overlaps_s(segments), strict=True):
+    for length, overlap in zip(lengths, overlaps, strict=True):
         start = max(0.0, clock - overlap)
-        clock = start + segment.output_seconds
+        clock = start + length
         windows.append((start, clock))
-    return [windows[i] for i in sorted(set(blocks)) if 0 <= i < len(windows)]
+    return windows
+
+
+class LineBlock(NamedTuple):
+    """One block of the planned timeline and what it became (`retime_on_joined`)."""
+
+    planned_s: float
+    #: its planned join with the block before
+    transition_in: EffectUse | None
+    #: the stretch it plays now; None: taken out
+    real: SourceSegment | None
+    #: a block its owner added to a made video; taken out, the blocks around it get back
+    #: the join they had
+    added: bool = False
+
+
+@dataclass(frozen=True)
+class Retimed:
+    """`retime_on_joined`'s answer: the blocks left and the texts and effects moved."""
+
+    segments: tuple[SourceSegment, ...]
+    texts: tuple[VideoTextLayer, ...]
+    effects: tuple[EffectUse, ...]
+    moved: int
+    dropped: int
+
+
+#: m-25460992: stored times are rounded to the millisecond; at a join that overlaps, a
+#: time this close outside a block still counts as its own (under 1 ms: a whole
+#: millisecond away is a place, not rounding)
+_JOIN_EDGE_S = 0.000999
+
+
+def retime_on_joined(
+    line: Sequence[LineBlock],
+    text_layers: Sequence[VideoTextLayer],
+    effects: Sequence[EffectUse],
+) -> Retimed:
+    """m-25460992: moves texts and effects from the planned joined video to the real one.
+
+    Both timelines are the JOINED video's (`_laid_windows`), where the times are stored
+    and drawn. A start belongs to the last planned block that contains it and an end to
+    the first one (from the start's on), so over a join the start is the entering block's
+    and the end the leaving one's. In a block that stays, what is inside its planned joins
+    keeps its distance to that edge and the rest is moved in proportion. The join with the
+    next block counts only when that block stays, and a block left first has no join
+    before it.
+
+    Where blocks were taken out, a time over them goes to where the block left before
+    them ends (0 with none), and the block after them starts no text sooner than that:
+    at the join they now share it starts once the transition is over. With no block left
+    between a start and its end it is dropped. Except a block its owner `added`, taken
+    out: the join around it is the one the video had, so it owns no time another block
+    holds and starts no text later. Then cut where the joined blocks end
+    (`recipe.joined_end_s`) and dropped when it would start at or after it. The first
+    block never keeps a join (nothing before it to join with).
+
+    Order is kept: `t1 <= t2` gives `end(t1) <= start(t2)`, so what did not overlap does
+    not overlap after. Pure."""
+    from qualify_api.creative.video_pipeline.ai_parts import _join_overlaps_s  # noqa: PLC0415
+    from qualify_api.creative.video_pipeline.recipe import joined_end_s  # noqa: PLC0415
+
+    segments = [block.real for block in line if block.real is not None]
+    if segments and segments[0].transition_in is not None:
+        segments[0] = segments[0].model_copy(update={"transition_in": None})
+    overlaps = _join_overlaps_s(line)
+    planned = _laid_windows([block.planned_s for block in line], overlaps)
+    kept = iter(_laid_windows([s.output_seconds for s in segments], _join_overlaps_s(segments)))
+    real = [None if block.real is None else next(kept) for block in line]
+    total = joined_end_s(segments, sum(s.output_seconds for s in segments))
+    joins = [*overlaps, 0.0]
+    margins = [_JOIN_EDGE_S if overlap else 0.0 for overlap in joins]
+    #: for each block, where the last block that stays before it ends on the real video
+    before: list[float] = []
+    #: for each block, whether the blocks taken out right before it leave a new join
+    new_join: list[bool] = []
+    left_end, gone = 0.0, False
+    for block, window in zip(line, real, strict=True):
+        before.append(left_end)
+        new_join.append(gone)
+        if window is not None:
+            left_end, gone = window[1], False
+        elif not block.added:
+            gone = True
+    #: blocks added and then taken out
+    undone = [block.added and block.real is None for block in line]
+
+    def holding(t: float, since: int = 0) -> Iterator[int]:
+        for i in range(since, len(planned)):
+            if planned[i][0] - margins[i] <= t <= planned[i][1] + margins[i + 1]:
+                yield i
+
+    def owners(t: float, since: int = 0) -> list[int]:
+        found = list(holding(t, since))
+        return [i for i in found if not undone[i]] or found
+
+    def inside(t: float, block: int) -> float:
+        (ps, pe), (rs, re) = planned[block], real[block]  # type: ignore[misc]
+        if pe <= ps:
+            return rs
+        length, was = re - rs, pe - ps
+        # a block left first has no join in; any other keeps it, whatever was taken out.
+        # The join with the next block is there only while that block stays
+        first_left = all(w is None for w in real[:block])
+        stays = block + 1 < len(real) and real[block + 1] is not None
+        into = 0.0 if first_left else joins[block]
+        out = joins[block + 1] if stays else 0.0
+        offset = min(max(t, ps), pe) - ps
+        if offset <= into:
+            return rs + offset
+        if offset >= was - out:
+            return re - (was - offset)
+        return rs + into + (offset - into) * (length - into - out) / (was - into - out)
+
+    def past(t: float) -> float:
+        """A time after the last planned block moves with what is left before it."""
+        return left_end + (t - (planned[-1][1] if planned else 0.0))
+
+    def move(start: float, end: float | None) -> tuple[float, float | None] | None:
+        first = max(owners(start), default=None)
+        since = len(planned) if first is None else first
+        last = len(planned) - 1 if end is None else next(iter(owners(end, since)), None)
+        over = range(since, len(planned) if last is None else last + 1)
+        stay = [i for i in over if real[i] is not None]
+        if first is None:
+            new_start = past(start)
+        elif not stay:
+            return None
+        elif real[first] is None:
+            new_start = before[first]
+        else:
+            new_start = inside(start, first)
+            if first and new_join[first]:
+                new_start = max(new_start, before[first])
+        new_end: float | None = None
+        if end is not None:
+            if last is None:
+                new_end = past(end)
+            elif real[last] is not None:
+                new_end = inside(end, last)
+            elif stay:
+                new_end = before[last]
+            else:
+                return None
+        # a recipe about to be refused (a block shorter than its joins) can land before 0
+        new_start = round(max(new_start, 0.0), 3)
+        new_end = None if new_end is None else round(min(new_end, total), 3)
+        if new_start >= total or (new_end is not None and new_end <= new_start):
+            return None
+        return new_start, new_end
+
+    moved = dropped = 0
+    texts: list[VideoTextLayer] = []
+    layers: list[EffectUse] = []
+    for layer in text_layers:
+        times = move(layer.start_s, layer.end_s)
+        if times is None:
+            dropped += 1
+            continue
+        moved += int(times != (layer.start_s, layer.end_s))
+        texts.append(layer.model_copy(update={"start_s": times[0], "end_s": times[1]}))
+    for effect in effects:
+        if effect.start_s is None or effect.end_s is None:
+            layers.append(effect)
+            continue
+        times = move(effect.start_s, effect.end_s)
+        if times is None:
+            dropped += 1
+            continue
+        moved += int(times != (effect.start_s, effect.end_s))
+        layers.append(effect.model_copy(update={"start_s": times[0], "end_s": times[1]}))
+    return Retimed(tuple(segments), tuple(texts), tuple(layers), moved, dropped)
 
 
 def avatar_effect_problems(
@@ -1209,8 +1393,8 @@ def avatar_effect_problems(
 ) -> tuple[int, ...]:
     """The indexes of the effects that may not cross an avatar block and do («Textos sí,
     efectos no», ADR 50 §11): a smoke, embers or steam layer (`AVATAR_FORBIDDEN_EFFECTS`)
-    whose span overlaps a block's window — one with no span covers the whole Clip. Texts
-    are never effects: they stay. Pure."""
+    whose span overlaps a block's window by more than 1 ms (`_AVATAR_EDGE_S`) — one with
+    no span covers the whole Clip. Texts are never effects: they stay. Pure."""
     found: list[int] = []
     for index, effect in enumerate(effects):
         if effect.effect_id not in AVATAR_FORBIDDEN_EFFECTS or not windows:
@@ -1218,7 +1402,10 @@ def avatar_effect_problems(
         if effect.start_s is None or effect.end_s is None:
             found.append(index)
             continue
-        if any(effect.start_s < end and effect.end_s > start for start, end in windows):
+        if any(
+            min(effect.end_s, end) - max(effect.start_s, start) > _AVATAR_EDGE_S
+            for start, end in windows
+        ):
             found.append(index)
     return tuple(found)
 
@@ -1263,6 +1450,24 @@ def refuse_joined_avatar_effects(
         raise ClipAvatarRefused(
             AVATAR_EFFECT_CODE, AVATAR_EFFECT_TEXT, raw=f"effects {list(bad)} cross an avatar"
         )
+
+
+def refuse_planned_avatar_effects(
+    brief: ContentBrief, tenant_id: UUID, removed: frozenset[int]
+) -> ContentBrief:
+    """«Textos sí, efectos no» over the avatars still planned: `brief` as the owner sees it
+    (`virtual_brief`) without the slots in `removed`, given back once no effect crosses one
+    (`ClipAvatarRefused`, `avatar_block_effect`). Shared by an avatar's «Intentar de nuevo»
+    and «Quitar parte». Pure."""
+    plan = tuple(e for e in brief.media.clip_avatar_plan if e.slot not in removed)
+    line = virtual_brief(brief, plan, tenant_id)
+    blocks = [
+        index
+        for index, (_, entry) in enumerate(_ordered(brief.media.segments, plan))
+        if entry is not None
+    ]
+    refuse_joined_avatar_effects(line.media.effects, line.media.segments, blocks)
+    return line
 
 
 def charged_seconds(stretches: Sequence[BlockStretch]) -> int:
@@ -1442,79 +1647,51 @@ class PlanFit:
     dropped: int = 0
 
 
-def _mapper(points: Sequence[tuple[float, float]]) -> Callable[[float], float]:
-    """A piecewise-linear map from the estimated timeline to the real one, through the
-    item boundaries `(estimated, real)`: a time inside a block keeps its place in it, a
-    time over the owner's stretch moves with what came before."""
-
-    def at(t: float) -> float:
-        for (e0, r0), (e1, r1) in zip(points, points[1:], strict=False):
-            if t <= e1:
-                if e1 <= e0:
-                    return r0
-                return r0 + (max(t, e0) - e0) * (r1 - r0) / (e1 - e0)
-        last_e, last_r = points[-1]
-        return last_r + (t - last_e)
-
-    return at
-
-
 def fit_plan(
-    brief: ContentBrief, made: Mapping[int, BlockVideo], *, keep: Sequence[ClipAvatarSlot]
+    brief: ContentBrief,
+    made: Mapping[int, BlockVideo],
+    *,
+    keep: Sequence[ClipAvatarSlot],
+    removed: Sequence[ClipAvatarSlot] = (),
 ) -> PlanFit:
     """The Clip's recipe with its blocks made (`made`: slot → its kept video; `keep`: the
     plan entries still in it): each block a stretch of its whole video at ×1, in its
     place; every text and effect timed on the estimated timeline moved to the real one
-    (a time inside a block keeps its place in it), cut at the new end, and dropped when it
-    would start at or after it. Over `LOCAL_TOTAL_MAX_S` (the WHOLE real length, the
-    owner's stretches after the blocks included — m-25129382): the slot of the block that
-    grew most over its estimate, whichever stretch is the one that crosses (a tie: the
-    later one on the timeline); nothing else. Pure."""
+    (`retime_on_joined`: both as the video comes out, joins counted). `removed`: the
+    entries their owner took out (m-25460092) — their estimated seconds are on the
+    estimated timeline and measure nothing on the real one, so what came after moves
+    back with its scene and what was only over them is dropped (as `resolve` does with a
+    removed AI part). The result has no plan left, so they are taken off once. Over
+    `LOCAL_TOTAL_MAX_S` (the WHOLE real length, the owner's stretches after the blocks
+    included — m-25129382): the slot of the block that grew most over its estimate,
+    whichever stretch is the one that crosses (a tie: the later one on the timeline);
+    nothing else. Pure."""
     media = brief.media
-    order = _ordered(media.segments, keep)
-    points: list[tuple[float, float]] = [(0.0, 0.0)]
-    segments: list[SourceSegment] = []
+    order = _ordered(media.segments, (*keep, *removed))
+    gone = {entry.slot for entry in removed}
+    line: list[LineBlock] = []
+    total = 0.0
     grown: tuple[float, int] | None = None
     for segment, entry in order:
-        e, r = points[-1]
         if segment is not None:
-            length = segment.output_seconds
-            segments.append(segment)
-            points.append((e + length, r + length))
+            total += segment.output_seconds
+            line.append(LineBlock(segment.output_seconds, segment.transition_in, segment))
             continue
         assert entry is not None
+        if entry.slot in gone:
+            line.append(LineBlock(entry.seconds_estimate, None, None))
+            continue
         stretch = block_segment(made[entry.slot])
-        segments.append(stretch)
-        points.append((e + entry.seconds_estimate, r + stretch.output_seconds))
+        total += stretch.output_seconds
+        line.append(LineBlock(entry.seconds_estimate, None, stretch))
         growth = stretch.output_seconds - entry.seconds_estimate
         if grown is None or growth >= grown[0]:
             grown = (growth, entry.slot)
-    total = points[-1][1]
+    # the 60 s measure the blocks end to end
     if total > LOCAL_TOTAL_MAX_S + 1e-6 and grown is not None:
         return PlanFit(brief=None, too_long=grown[1])
-    move = _mapper(points)
-    moved = dropped = 0
-    texts = []
-    for layer in media.text_layers:
-        start = round(move(layer.start_s), 3)
-        end = None if layer.end_s is None else round(min(move(layer.end_s), total), 3)
-        if start >= total or (end is not None and end <= start):
-            dropped += 1
-            continue
-        moved += int((start, end) != (layer.start_s, layer.end_s))
-        texts.append(layer.model_copy(update={"start_s": start, "end_s": end}))
-    effects = []
-    for effect in media.effects:
-        if effect.start_s is None or effect.end_s is None:
-            effects.append(effect)
-            continue
-        start = round(move(effect.start_s), 3)
-        end = round(min(move(effect.end_s), total), 3)
-        if start >= total or end <= start:
-            dropped += 1
-            continue
-        moved += int((start, end) != (effect.start_s, effect.end_s))
-        effects.append(effect.model_copy(update={"start_s": start, "end_s": end}))
+    retimed = retime_on_joined(line, media.text_layers, media.effects)
+    segments, texts, effects = retimed.segments, retimed.texts, retimed.effects
     fresh = ContentBrief.model_validate(
         {
             **brief.model_dump(),
@@ -1527,7 +1704,7 @@ def fit_plan(
             },
         }
     )
-    return PlanFit(brief=fresh, moved=moved, dropped=dropped)
+    return PlanFit(brief=fresh, moved=retimed.moved, dropped=retimed.dropped)
 
 
 class ClipBlocksWait(LocalVideoWait):
@@ -1682,7 +1859,12 @@ def plan_gate(
                 "block_not_ready",
             )
         made[planned.entry.slot] = video
-    fit = fit_plan(brief, made, keep=[s.entry for s in live])
+    fit = fit_plan(
+        brief,
+        made,
+        keep=[s.entry for s in live],
+        removed=[s.entry for s in states if s.state == "removed"],
+    )
     if fit.brief is None:
         assert fit.too_long is not None
         refused = _refused(brief, fit.too_long, "clip_too_long", now)
@@ -2651,7 +2833,7 @@ class ClipAvatarService:
             r.slot for r in self._store.blocks_of(tenant_id=tenant_id, clip_id=clip_id) if r.removed
         }
         self._refuse_planned_recipe(
-            tenant_id, clip_brief, tuple(e for e in plan if e.slot not in removed)
+            tenant_id, clip_id, _with_plan(clip_brief, plan), frozenset(removed)
         )
         clip_after = _with_plan(clip_brief, plan)
         clip_after = clip_after.model_copy(
@@ -2857,31 +3039,46 @@ class ClipAvatarService:
         return row, planned
 
     def _refuse_planned_recipe(
-        self, tenant_id: UUID, brief: ContentBrief, plan: tuple[ClipAvatarSlot, ...]
+        self,
+        tenant_id: UUID,
+        clip_id: UUID,
+        brief: ContentBrief,
+        removed: frozenset[int],
     ) -> None:
-        """The recipe the owner sees with `plan` (avatars at their estimates): its joins,
-        its effects and every rule of the editor's recipe — refused as at the first
-        «Crear»."""
+        """The recipe the owner sees with `brief`'s plan (avatars at their estimates)
+        without the avatars (`removed`: plan slots) and AI parts taken out, its texts and
+        effects moved with them (m-25460987): its joins, its effects and every rule of the
+        editor's recipe — refused as at the first «Crear»."""
         from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+            PostgresAiPartsStore,
             has_ai_part_blocks,
-        )
-        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
-            virtual_brief as ai_parts_virtual_brief,
+            remaining_brief,
         )
         from qualify_api.creative.video_pipeline.recipe import (  # noqa: PLC0415
             refuse_unbuilt_recipe,
         )
 
+        rows = ()
         if has_ai_part_blocks(brief):
             # m-25354788 (ADR 50 §14): a Clip with AI parts too — each AI block a stretch of
-            # its seconds first, as the mixed «Crear» checks it
-            brief = ai_parts_virtual_brief(brief, tenant_id)
-        timeline = _ordered(brief.media.segments, plan)
-        blocks = [index for index, (_, entry) in enumerate(timeline) if entry is not None]
-        refuse_joined_avatar_effects(
-            brief.media.effects, virtual_brief(brief, plan, tenant_id).media.segments, blocks
+            # its seconds, as the mixed «Crear» checks it
+            store = (
+                getattr(self, "_parts", None)
+                or getattr(self._content, "_clip_ai_parts_store", None)
+                or PostgresAiPartsStore()
+            )
+            rows = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
+        rest = remaining_brief(
+            brief,
+            tenant_id,
+            rows=rows,
+            removed_parts=frozenset(r.slot for r in rows if r.removed),
+            removed_avatars=removed,
+            made=False,  # only a Clip in its first «Crear» still has a plan
         )
-        refuse_unbuilt_recipe(virtual_brief(brief, plan, tenant_id), tenant_id=tenant_id)
+        # with nothing removed the plan still lists every entry, so `removed` again
+        line = refuse_planned_avatar_effects(rest, tenant_id, removed)
+        refuse_unbuilt_recipe(line, tenant_id=tenant_id)
 
     def _is_postgres(self) -> bool:
         from qualify_api.creative.service import PostgresContentRepository  # noqa: PLC0415
@@ -3269,7 +3466,11 @@ __all__ = [
     "block_windows",
     "joined_avatar_effect_problems",
     "joined_block_windows",
+    "LineBlock",
+    "Retimed",
+    "retime_on_joined",
     "refuse_joined_avatar_effects",
+    "refuse_planned_avatar_effects",
     "owner_deadline",
     "refuse_avatar_effects",
     "AvatarQuota",

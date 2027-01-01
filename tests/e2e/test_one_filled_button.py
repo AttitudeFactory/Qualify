@@ -287,12 +287,12 @@ def test_step_four_after_a_conflict_and_after_publishing(chats_page, width: int)
         tenant_id=tenant_id, menu_id=menu_id, definition=definition, expected_latest=2
     )
     _tap(page, "Más opciones (avanzado)")
-    back = page.get_by_role("button", name="Volver a los 4 pasos").first
-    _tap(page, "Guardar sin publicar")
     keep = page.get_by_role("button", name="Quedarme con lo mío")
+    _save_from_the_map(page, width)
     expect(keep).to_be_visible()
-    count.state("menu-paso-4-dos-guardados-avanzado", main="Quedarme con lo mío")
-    back.click()
+    if width >= 1280:  # on a phone the map covers the page: it is saved in step 4
+        count.state("menu-paso-4-dos-guardados-avanzado", main="Quedarme con lo mío")
+        _tap(page, "Volver al paso 4")
     _step(page, 4)
     expect(page.locator(".q-step-primary")).to_be_disabled()
     count.state("menu-paso-4-dos-guardados", main="Quedarme con lo mío")
@@ -313,14 +313,22 @@ def test_step_four_after_a_conflict_and_after_publishing(chats_page, width: int)
     _tap(page, "Siguiente")
     _step(page, 4)
     _tap(page, "Más opciones (avanzado)")
-    expect(back).to_be_visible()
-    count.state("menu-publicado-avanzado", main="Crear mi código QR")
+    expect(page.locator(".qm-canvas")).to_be_visible(timeout=60_000)
+    count.state("menu-publicado-avanzado", main="Crear mi código QR" if width >= 1280 else "")
     count.done()
 
 
 def _step(page: Any, number: int) -> None:
     expect(page.get_by_text(f"Paso {number} de 4").first).to_be_visible(timeout=60_000)
     page.wait_for_timeout(700)  # the step also lands in the address; a tap before that is lost
+
+
+def _save_from_the_map(page: Any, width: int) -> None:
+    expect(page.locator(".qm-canvas")).to_be_visible(timeout=60_000)
+    if width < 1280:
+        page.get_by_role("button", name="Listo, ir a publicar").filter(visible=True).click()
+        _step(page, 4)
+    _tap(page, "Guardar sin publicar")
 
 
 def _tap(page: Any, name: str) -> None:
@@ -377,9 +385,8 @@ def test_the_menu_notices_leave_one_filled_button(chats_page, width: int) -> Non
     count.state("menu-sin-guardar", main="Siguiente")
 
     _tap(page, "Más opciones (avanzado)")
-    back = page.get_by_role("button", name="Volver a los 4 pasos").first
-    expect(back).to_be_visible()
-    count.state("menu-avanzado", main="Publicar en mi WhatsApp")
+    expect(page.locator(".qm-canvas")).to_be_visible(timeout=60_000)
+    count.state("menu-avanzado", main="Publicar en mi WhatsApp" if width >= 1280 else "")
 
     # Another device saves first: the owner's own save then asks which one stays.
     PostgresMenuRepository().save_version(
@@ -388,10 +395,15 @@ def test_the_menu_notices_leave_one_filled_button(chats_page, width: int) -> Non
         definition=definition,
         expected_latest=2,
     )
-    _tap(page, "Guardar sin publicar")
+    _save_from_the_map(page, width)
     expect(page.get_by_role("button", name="Quedarme con lo mío")).to_be_visible()
-    count.state("menu-dos-guardados-avanzado", main="Quedarme con lo mío")
-    back.click()
+    if width >= 1280:
+        count.state("menu-dos-guardados-avanzado", main="Quedarme con lo mío")
+        _tap(page, "Volver al paso 1")
+    else:
+        for number in (3, 2, 1):
+            _tap(page, "Atrás")
+            _step(page, number)
     _step(page, 1)
     count.state("menu-dos-guardados", main="Siguiente")
     count.done()
@@ -403,6 +415,7 @@ _SECTIONS = {
     "sin-menu": (_MENU, ""),
     "perfil": (f"{_MENU}/perfil", "Guardar"),
     "codigos-qr": (f"{_MENU}/codigos-qr", "Crear código"),
+    "cerrado": (f"{_MENU}/cuando-estas-cerrado", ""),  # «Guardar» waits for a change
     "formas-de-pago": ("/chats/ajustes/formas-de-pago", "Agregar forma de pago"),
     "promociones": ("/whatsapp/promociones", "Enviar una promoción"),
     "mensajes": ("/whatsapp/promociones?tab=plantillas", "Enviar una promoción"),

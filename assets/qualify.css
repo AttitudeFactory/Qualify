@@ -1086,6 +1086,26 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
       "back . later primary";
   }
 }
+/* `step_foot(above=…)`: as wide as the foot, on a row of its own before the grid's named
+   rows, whichever template is on. */
+.q-step-above { grid-column: 1 / -1; grid-row: auto / 1; min-width: 0; margin-bottom: var(--space-2); }
+/* `step_foot(secondary=…)`: one more column, before the main button. Stacked (below), a row
+   of its own under «Atrás» and the main button. */
+/* nothing to say over the buttons: no empty row, no margin */
+.q-step-above:empty,
+.q-step-above:has(> .rt-Flex:only-child:empty) { display: none; }
+.q-step-secondary { grid-area: secondary; min-height: 44px; }
+@media (min-width: 641px) {
+  .q-step-foot:has(> .q-step-secondary) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "back reason later secondary primary";
+  }
+  .q-step-foot:has(> .q-step-secondary):has(> .q-step-reason:not(:empty)) {
+    grid-template-areas:
+      "reason reason reason reason reason"
+      "back . later secondary primary";
+  }
+}
 /* 44 px in all: Radix pads a ghost button outside its height. */
 .q-step-later { grid-area: later; box-sizing: border-box; min-height: 44px; }
 /* What a step leaves for the end on a very low phone (360 × 640), where the rest would not
@@ -1177,7 +1197,21 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-step-reason:not(:empty) { margin-bottom: 4px; }
   .q-step-primary { min-width: 0; width: 100%; }
   .q-step-later { justify-self: center; }
-  .q-step-foot--even:not(:has(> .q-step-back)) { column-gap: 0; }
+  /* without «Atrás» the empty first column takes no gap: the primary lines up with a
+     secondary under it */
+  .q-step-foot:where(:not(.q-decision-foot)):not(:has(> .q-step-back)) { column-gap: 0; }
+  /* two buttons stacked stay apart, so a thumb never takes the wrong one */
+  .q-step-foot:has(> .q-step-secondary) { row-gap: 8px; }
+  .q-step-foot:where(:not(.q-decision-foot)):has(> .q-step-secondary),
+  .q-step-foot:where(:not(.q-decision-foot)):has(> .q-step-secondary):has(> .q-step-reason:not(:empty)) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "reason reason"
+      "back primary"
+      "secondary secondary"
+      "later later";
+  }
+  .q-step-secondary { width: 100%; }
 }
 
 @media (max-width: 640px) {
@@ -1193,7 +1227,21 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-step-reason:not(:empty) { margin-bottom: 4px; }
   .q-step-primary { min-width: 0; width: 100%; }
   .q-step-later { justify-self: center; }
-  .q-step-foot--even:not(:has(> .q-step-back)) { column-gap: 0; }
+  /* without «Atrás» the empty first column takes no gap: the primary lines up with a
+     secondary under it */
+  .q-step-foot:where(:not(.q-decision-foot)):not(:has(> .q-step-back)) { column-gap: 0; }
+  /* two buttons stacked stay apart, so a thumb never takes the wrong one */
+  .q-step-foot:has(> .q-step-secondary) { row-gap: 8px; }
+  .q-step-foot:where(:not(.q-decision-foot)):has(> .q-step-secondary),
+  .q-step-foot:where(:not(.q-decision-foot)):has(> .q-step-secondary):has(> .q-step-reason:not(:empty)) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "reason reason"
+      "back primary"
+      "secondary secondary"
+      "later later";
+  }
+  .q-step-secondary { width: 100%; }
   .q-step-head-below { display: none; }
   /* The way back shares its row with «Paso N de M»: at 14 px the longest place
      («Horario, menú y más») fits whole in 360 px. */
@@ -1912,6 +1960,17 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 /* m-25078650 (N12): the light/dark toggle of every page head, too (`theme_toggle`). */
 /* margin 0: Radix's ghost negative margins would pull the 44 px target off the edge */
 .rt-IconButton.q-theme-toggle { min-width: 44px; min-height: 44px; margin: 0; }
+/* `quantity_stepper` (§5.6): − N +, two thumb targets; the middle keeps room for «12
+   semanas», so + never moves under the finger. */
+.q-qty { display: inline-flex; align-items: center; gap: var(--space-2); }
+.q-qty .rt-IconButton { width: var(--q-tap); height: var(--q-tap); }
+.q-qty-value {
+  min-width: 6.5rem;
+  text-align: center;
+  white-space: nowrap;
+  font-size: var(--font-size-2);
+  font-variant-numeric: tabular-nums;
+}
 .q-drawer-body {
   padding: 1rem 1.5rem 1.25rem;
   container-type: inline-size;
@@ -2336,38 +2395,112 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-map-error-ink: var(--tomato-11);
 }
 
-/* The right column of the map with «¿Qué quieres cambiar?» on top (m-25434965) or the preview
-   (m-25434837): as tall as what is left of the window under the header, and it scrolls. It goes a
-   little past its cards, or what scrolls would cut their shadow. */
+/* The map on a computer (m-25434833): it takes the width of the page and the height of the window,
+   as on a phone, with its buttons at the foot. The page's header scrolls away: for what is under
+   it, it measures nothing. */
 @media (min-width: 80em) {
-  .q-map-asks.q-map-asks {
-    width: calc(100% + 1rem);
-    max-height: calc(100vh - var(--q-sticky-header-height, 8rem) - 2rem);
-    margin: 0 -0.5rem;
-    padding: 0 0.5rem 0.5rem;
-    overflow-y: auto;
+  .q-panel:has(.q-map-page) .q-page-header { position: static; }
+  /* The way back is beside the title of the map. */
+  .q-panel:has(.q-map-page) .q-page-head-kicker { display: none; }
+  .q-panel:has(.q-map-page) .q-page-body.q-page-body {
+    --q-sticky-header-height: 0px;
+    max-width: none;
   }
-  /* The one scroll of this side: the step is as tall as it is. */
-  .q-map-asks.q-map-asks > .q-map-step { max-height: none; overflow: visible; }
+  .q-map-row { display: flex; gap: 1rem; align-items: stretch; }
+  .q-map-row > .q-card { flex: 1; min-width: 0; }
+  .q-map-view.q-map-view {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    height: max(calc(100vh - 1.75rem), 34rem);
+    padding: 0.5rem 1rem;
+  }
+  .q-map-view > .rt-Flex { min-height: 0; gap: 0.5rem; }
+  .q-map-view .rt-CalloutRoot { padding-block: 0.5rem; }
+  .q-map-view .rt-Flex:has(> .q-map-box) { flex: 1; min-height: 0; gap: 0.5rem; }
+  .q-map-view .q-map-box { flex: 1; min-height: 0; }
+  /* Opening it leaves the whole card in the window: this is how far its title is from its edge. */
+  .q-map-view.q-map-view #whatsapp-menu-steps { scroll-margin-top: 1.5rem; }
+
+  /* Its panel, at the right: as tall as the map, and it scrolls by itself. */
+  .q-map-row > .q-map-step {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    width: 23rem;
+    height: max(calc(100vh - 1.75rem), 34rem);
+    padding: 0 0.75rem 0.75rem;
+    border: 1px solid var(--q-map-lane-line);
+    border-radius: 1.25rem;
+    background: var(--color-background);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-top: 4rem;
+  }
+  .q-map-step > * { flex: none; }
+  /* Its buttons stay while it scrolls. */
+  .q-map-step > .q-map-step-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding-top: 0.5rem;
+    background: var(--color-background);
+  }
   /* While there is more below, its end fades; at the end it lies on the empty foot. */
-  .q-map-asks::after {
+  .q-map-row > .q-map-step::after {
     content: "";
     position: sticky;
-    bottom: -0.5rem;
+    bottom: -0.75rem;
     z-index: 1;
     flex: none;
     height: 2rem;
     pointer-events: none;
     background: linear-gradient(to bottom, transparent, var(--color-background));
   }
+  .q-map-row > .q-map-step.is-preview::after { display: none; }
+  /* Without the drawing the page is any other one: both grow with what they have. */
+  .q-map-row.is-plain { align-items: flex-start; }
+  .q-map-row.is-plain > .q-map-step {
+    flex: 1;
+    height: auto;
+    overflow: visible;
+    scroll-margin-top: 10rem; /* the title of the page stays over it */
+  }
+  .q-map-row.is-plain > .q-map-step > .q-map-step-head { position: static; }
+  .q-map-row.is-plain > .q-map-step::after { display: none; }
+  .q-map-row.is-plain > .q-map-step #whatsapp-menu-preview-chat { flex: none; height: 480px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .q-map-row > .q-map-step { animation: q-map-panel 160ms ease-out; }
+  }
 }
+@keyframes q-map-panel {
+  from { opacity: 0; transform: translateX(1rem); }
+}
+/* The row of the way in tapped on the map. */
+.q-map-way.is-tapped {
+  border-radius: var(--radius-3);
+  outline: 1px solid var(--teal-a8);
+  outline-offset: 4px;
+}
+/* The title of what is edited takes the focus: its ring is inside its own box, or the buttons over
+   it and the fields under it would cut it. */
+.radix-themes #whatsapp-menu-step-title {
+  padding: 0.375rem 0.5rem;
+  border-radius: var(--radius-2);
+  outline-offset: -2px;
+}
+/* The conversation takes the height that is left, so that its field is in the window. */
+.q-map-step.is-preview { display: flex; flex-direction: column; }
+.q-map-step.is-preview > .q-map-step-head { flex: none; }
+.q-map-step.is-preview > .q-card { display: flex; flex: 1 0 auto; }
+.q-map-step.is-preview #whatsapp-menu-preview-chat { flex: 1 0 14rem; height: auto; }
 
 /* The map on a phone (m-25434831): it takes the whole view and the editor goes over it, both in
    their place in the page, so the map keeps its place and zoom behind the editor. The rest is
    hidden, for the eye, the keyboard and the reader; the drawers and lists that open are outside
    the root theme. `lg` is 80em. */
 @media not all and (min-width: 80em) {
-  .radix-themes[data-is-root-theme="true"]:has(.q-map-view) { visibility: hidden; }
+  .radix-themes[data-is-root-theme="true"]:has(.q-map-view, .q-map-step) { visibility: hidden; }
   .radix-themes :is(.q-map-view, .q-map-step, [data-sonner-toaster]) { visibility: visible; }
   /* `!important`: React Flow writes the visibility of each step on it. */
   .radix-themes:has(.q-map-step) :is(.q-map-view, .q-map-view *) { visibility: hidden !important; }
@@ -2401,26 +2534,36 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     padding-top: calc(max(0.5rem, env(safe-area-inset-top)) + 0.25rem);
     background: var(--color-background);
   }
+  /* One notice at a time, over the buttons at the foot, with its own ones for a finger. */
+  body:has(.q-map-view, .q-map-step) [data-sonner-toaster] {
+    bottom: calc(44px + 1.25rem + env(safe-area-inset-bottom)) !important;
+  }
+  body:has(.q-map-view, .q-map-step) [data-sonner-toast]:not([data-front="true"]) { display: none; }
+  body:has(.q-map-view, .q-map-step) [data-sonner-toast] [data-button] {
+    height: 44px;
+    min-width: 44px;
+    padding-inline: 0.75rem;
+  }
+  body:has(.q-map-view, .q-map-step) [data-sonner-toast] [data-close-button]::after {
+    content: "";
+    position: absolute;
+    inset: -12px;
+  }
+  /* The fields of a step and a row of the ways in, for a finger. A ghost button
+     takes its padding back with its margin. */
+  .q-map-step .rt-TextFieldRoot, .q-map-way .rt-IconButton { min-height: 44px; }
+  .q-map-way .rt-IconButton { min-width: 44px; margin: 0; }
   .q-map-view { display: flex; }
   .q-map-view > .rt-Flex { gap: 0.5rem; }
   .q-map-view .rt-Flex:has(> .q-map-box) { flex: 1; min-height: 0; gap: 0.5rem; }
   .q-map-view.q-map-view .q-map-box { flex: 1; height: auto; min-height: 11rem; }
   /* With «¿Qué quieres cambiar?» under it, the view scrolls before the step that changed is cut. */
   .q-map-view:has(#whatsapp-menu-ask-card) .q-map-box { min-height: 22rem; }
-  .q-map-view .q-map-skip:not(:focus-visible) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    min-height: 0;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  /* An ancestor that is entering would be what `fixed` is measured from. The root theme gives it
-     the weight to win over `.q-settle.q-content-ready > *`, which comes later. */
-  .radix-themes .q-settle > :has(.q-map-view) { animation: none; }
 }
+/* An ancestor that is entering would be what `fixed` is measured from on a phone, and on a computer
+   the page would go to where the map was a moment ago. The root theme gives it the weight to win
+   over `.q-settle.q-content-ready > *`, which comes later. */
+.radix-themes .q-settle > :has(.q-map-view, .q-map-step) { animation: none; }
 
 /* ── Text inks in light (m-25418609, m-25434917, design-system §10.20-6) ────────
    Step 11 of these scales stays under 4.5:1 on any tinted or gray ground, so in light the
@@ -2716,6 +2859,90 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   transition: transform 320ms var(--lq-ease-spring);
 }
 
+/* `.lq-range` → Slider (`ui.slider`): a 5 px accent gradient along the whole track and an
+   18 px thumb with a 3 px light border. The thumb's position is the value, as in the kit, so
+   Radix's filled range is not painted. Reduced motion: the global block cuts the transition. */
+.radix-themes .rt-SliderRoot {
+  --slider-track-size: 5px;
+  --slider-thumb-size: 18px;
+  --q-slider-thumb-edge: var(--white-a11);
+  --q-slider-row: 24px;
+}
+/* A 24 px row is what takes the pointer: Radix changes the value on `pointerdown`, so a
+   taller band would change it under a finger that only scrolls. */
+.radix-themes .rt-SliderRoot[data-orientation="horizontal"] { height: var(--q-slider-row); }
+.radix-themes .rt-SliderTrack {
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent-11), var(--accent-10)); /* ≥ 3:1 on white */
+  box-shadow: none;
+}
+.radix-themes .rt-SliderRange {
+  background: none;
+  box-shadow: none;
+}
+.radix-themes .rt-SliderThumb { border-radius: 50%; }
+.radix-themes .rt-SliderThumb:focus-visible {
+  outline: 2px solid var(--q-focus-ring);
+  outline-offset: 2px;
+}
+/* Radix's hit area is three thumbs wide (54 px here): it would reach over its neighbours. */
+.radix-themes .rt-SliderThumb::before {
+  width: var(--q-slider-row);
+  height: var(--q-slider-row);
+}
+.radix-themes .rt-SliderThumb::after {
+  inset: 0;
+  box-sizing: border-box;
+  border: 3px solid var(--q-slider-thumb-edge);
+  border-radius: 50%;
+  background: var(--accent-9);
+  box-shadow: 0 0 0 1px var(--black-a6), 0 3px 12px var(--black-a6);
+  transition: transform var(--q-dur-fast) var(--q-ease);
+}
+@media (hover: hover) {
+  .radix-themes .rt-SliderRoot:not([data-disabled]) .rt-SliderThumb:hover::after {
+    transform: scale(1.12);
+  }
+}
+.radix-themes .rt-SliderRoot[data-disabled] {
+  opacity: 0.45;
+  mix-blend-mode: normal;
+  cursor: not-allowed;
+}
+.radix-themes .rt-SliderRoot[data-disabled] .rt-SliderTrack { background: var(--gray-a7); }
+.radix-themes .rt-SliderRoot[data-disabled] .rt-SliderThumb::after {
+  background: var(--gray-9);
+  box-shadow: 0 0 0 1px var(--black-a6);
+  cursor: not-allowed;
+}
+/* A finger gets 44 px on the thumb (N12), not on the whole row; the margin is what that
+   target sticks out, so it never reaches over a neighbour. */
+@media (max-width: 640px), (any-pointer: coarse) {
+  .radix-themes .rt-SliderRoot[data-orientation="horizontal"] {
+    margin-block: calc((var(--q-tap) - var(--q-slider-row)) / 2);
+  }
+  .radix-themes .rt-SliderThumb::before {
+    width: var(--q-tap);
+    height: var(--q-tap);
+  }
+}
+
+/* On a phone a swipe that starts on the track scrolls the page and changes nothing: only the
+   thumb takes the finger (its events still bubble to the root, which Radix listens on), so a
+   tap on the track no longer jumps. `pointer`, not `any-pointer`: a touch laptop with a mouse
+   keeps clicking the track. A disabled thumb stays inert. The timeline's scrubber is a native
+   input, not a Radix slider: it keeps its whole track. */
+@media (pointer: coarse) {
+  .radix-themes .rt-SliderRoot {
+    touch-action: pan-y;
+    pointer-events: none;
+  }
+  .radix-themes .rt-SliderRoot:not([data-disabled]) .rt-SliderThumb {
+    pointer-events: auto;
+    touch-action: none;
+  }
+}
+
 /* `.lq-segmented` → SegmentedControl: a sunken track, a glass tab. */
 .radix-themes .rt-SegmentedControlRoot {
   --segmented-control-border-radius: 11px;
@@ -2746,6 +2973,14 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   min-height: 44px;
 }
 .radix-themes .q-source-seg .rt-SegmentedControlIndicator { display: none; }
+/* The editor's tabs can be six or seven: at 360 px they take a second row rather than
+   print the chosen name over its neighbour (m-25454614). */
+.radix-themes .rt-SegmentedControlRoot.q-source-seg.q-flow-seg {
+  display: flex;
+  flex-wrap: wrap;
+}
+.radix-themes .q-flow-seg .rt-SegmentedControlItem { flex: 1 0 auto; }
+.radix-themes .q-flow-seg .rt-SegmentedControlItemLabel { padding-inline: 0.5rem; }
 .radix-themes .q-source-seg .rt-SegmentedControlItem { min-width: 44px; min-height: 44px; }
 .radix-themes .q-source-seg .rt-SegmentedControlItem[data-state="on"] {
   border-radius: var(--segmented-control-border-radius);
@@ -3001,6 +3236,70 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 .radix-themes .rt-BaseButton.rt-variant-soft:is([data-accent-color="tomato"], [data-accent-color="red"]):is(:hover, :active, [data-state="open"]):not(:disabled, [data-disabled]):not(:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) *, .radix-themes:is(.dark, .dark-theme) *)) {
   box-shadow: inset 0 0 0 1px var(--accent-a7), inset 0 1px 0 var(--q-control-hi), var(--q-control-shadow);
+}
+
+/* «Salir sin guardar» (`unsaved_dialog`): red on the solid panel, not on the glass, so
+   it reads at 4.5:1 or more in both themes. */
+.radix-themes .rt-BaseButton.rt-variant-soft.q-danger-quiet[data-accent-color]:not(:disabled) {
+  background-color: var(--color-panel-solid);
+}
+
+/* `ui.fold`: page text. `clip` keeps the height animation and lets a
+   card's hover shadow out (where `overflow-clip-margin` is unknown, it stays clipped). */
+.q-fold > .AccordionItem > .AccordionContent {
+  color: var(--gray-12);
+  overflow: clip;
+  overflow-clip-margin: 6px;
+}
+/* the chat's order strip is a card of its own: what it holds keeps off its edges */
+.q-chat-order.q-fold > .AccordionItem > .AccordionContent { padding-inline: var(--space-4); }
+
+/* Accordion → the kit's: a control-material block (no backdrop-filter: folds repeat in
+   lists) that rings in the accent while open. Opt-in by class: `.q-fold` (`ui.fold`) and
+   `.q-acc` (a group of several items). Sheets with their own accordion are left alone.
+   The child chains outrank Reflex's emotion rules. The chevron's turn is Reflex's own and
+   reduced motion is handled globally. */
+.radix-themes .q-acc { display: flex; flex-direction: column; gap: var(--space-2); }
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem {
+  margin: 0;
+  border: 0;
+  border-radius: var(--q-radius-card);
+  background: var(--q-control-fill);
+  box-shadow: inset 0 0 0 1px var(--q-control-edge), inset 0 1px 0 var(--q-control-hi);
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem[data-state="open"] {
+  box-shadow: inset 0 0 0 1px var(--accent-a7), inset 0 1px 0 var(--q-control-hi);
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionHeader > .AccordionTrigger {
+  min-height: var(--q-tap);
+  padding: var(--space-2) var(--space-3);
+  gap: var(--space-3);
+  border-radius: var(--q-radius-card);
+  color: var(--gray-12);
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--font-size-2);
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionHeader > .AccordionTrigger:not([data-disabled]):hover {
+    background: var(--gray-a2);
+  }
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionHeader > .AccordionTrigger[data-disabled] {
+  color: var(--gray-11);
+  cursor: default;
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionHeader > .AccordionTrigger > .AccordionChevron {
+  flex: none;
+  color: var(--gray-11);
+}
+.radix-themes :is(.q-fold:not(.q-chat-order), .q-acc) > .AccordionItem > .AccordionContent {
+  color: var(--gray-12);
+  padding-inline: var(--space-3);
 }
 
 /* Callout: a card-material band in its tone. */
@@ -3471,16 +3770,6 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     transform: translate(-50%, -50%);
     min-height: 44px;
   }
-}
-
-/* m-24986801: a folded list («Descartadas», «Archivadas») — the summary is a flex row, which
-   drops the browser's own disclosure triangle, so it carries a chevron that turns when open. */
-.q-fold > summary { list-style: none; }
-.q-fold > summary::-webkit-details-marker { display: none; }
-.q-fold-chevron { transition: transform 160ms ease; flex-shrink: 0; }
-.q-fold[open] > summary .q-fold-chevron { transform: rotate(90deg); }
-@media (prefers-reduced-motion: reduce) {
-  .q-fold-chevron { transition: none; }
 }
 
 /* ── Not found (m-24840374) ───────────────────────────────────────────────────

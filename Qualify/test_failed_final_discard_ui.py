@@ -9,7 +9,7 @@ from uuid import UUID
 import pytest
 
 from . import content_generator, creative_pages, creative_vm, gallery_state, planner_provider
-from .discard_dialog import DISCARD_PARTS_SECONDS_TEXT
+from .discard_dialog import DISCARD_PARTS_SECONDS_TEXT, rejected_text, seconds_notice
 from .gallery_state import GalleryState
 from .test_campaigns_ui import _PostVar
 from .test_gallery import _post
@@ -183,3 +183,17 @@ def test_both_dialogs_add_the_seconds_only_for_a_video_made_of_parts() -> None:
         drawn = str(component.render())
         assert DISCARD_PARTS_SECONDS_TEXT[:35] in drawn  # before the first accent
         assert flag in drawn
+
+
+@pytest.mark.parametrize(
+    ("seconds", "said", "stays"),
+    [
+        (0, "Publicación rechazada: no saldrá.", {}),
+        (1, "Publicación rechazada: no saldrá. Te devolvimos 1 segundo.", {"duration": 8000}),
+        (12, "Publicación rechazada: no saldrá. Te devolvimos 12 segundos.", {"duration": 8000}),
+    ],
+)
+def test_rejecting_from_the_week_says_the_seconds_that_came_back(
+    seconds: int, said: str, stays: dict[str, int]
+) -> None:
+    assert (rejected_text(seconds), seconds_notice(seconds)) == (said, stays)

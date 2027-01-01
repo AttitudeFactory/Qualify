@@ -10,7 +10,10 @@ import reflex as rx
 from . import whatsapp_menu_upgrade_vm as vm
 from .ui import callout, choice_card, choice_card_check, tone_badge
 from .ui import tokens as T
-from .ui.steps import step_progress
+from .ui.steps import (
+    step_foot,
+    step_progress,
+)
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_vm import OPEN_EDITOR
 from .whatsapp_menu_route import CONNECT_NEEDS_OTHER, CONNECT_NEEDS_STEP
@@ -19,7 +22,6 @@ from .whatsapp_menu_upgrade_state import HEADING_ID
 from .whatsapp_menu_vm import CANCEL_BUTTON, SAVE_ONLY_BUTTON
 
 _COLUMN = {"spacing": "3", "width": "100%", "align_items": "start"}
-_PICK_ID = "whatsapp-menu-upgrade-pick"
 _COUNT_ID = "whatsapp-menu-upgrade-count"
 _FOLLOW_ID = "whatsapp-menu-upgrade-follow"
 
@@ -83,7 +85,7 @@ def order_form_offer() -> rx.Component:
     one. With unsaved changes, the way to save them: they are never saved for the owner nor
     lost."""
     return rx.cond(
-        S.offers_order_form & ~S.row_connects_form,
+        S.offers_order_form & ~S.step_connects_form,
         rx.vstack(
             rx.text(vm.OFFER_TITLE, size="2", weight="medium"),
             rx.text(
@@ -95,7 +97,7 @@ def order_form_offer() -> rx.Component:
             align_items="start",
         ),
         rx.cond(
-            S.has_menu & S.takes_order_form & ~S.order_form_ready & ~S.row_connects_form,
+            S.has_menu & S.takes_order_form & ~S.order_form_ready & ~S.step_connects_form,
             _button(OPEN_EDITOR, WhatsAppFormState.open_editor, variant="soft"),
             rx.fragment(),
         ),
@@ -156,11 +158,6 @@ def _doors() -> rx.Component:
         rx.cond(
             S.upgrade_has_follower,
             rx.text(vm.DOORS_FOLLOW, size="2", id=_FOLLOW_ID),
-            rx.fragment(),
-        ),
-        rx.cond(
-            S.upgrade_picked.length() == 0,
-            rx.text(vm.DOORS_PICK_ONE, size="2", color=T.TEXT_MUTED, id=_PICK_ID),
             rx.fragment(),
         ),
         **_COLUMN,
@@ -241,29 +238,30 @@ def _review() -> rx.Component:
 
 def _foot() -> rx.Component:
     unpicked = (S.upgrade_step == vm.STEP_DOORS) & (S.upgrade_picked.length() == 0)
-    neutral = {"variant": "soft", "disabled": S.saving, **T.tone_scheme("neutral")}
-    return rx.flex(
-        _button(CANCEL_BUTTON, S.set_upgrade_open(False), **neutral),
-        rx.cond(
-            S.upgrade_number > 1,
-            _button(vm.BACK_BUTTON, S.upgrade_back, **neutral),
-            rx.fragment(),
+
+    def foot(label: str, on_primary: Any, **props: Any) -> rx.Component:
+        return step_foot(
+            label,
+            step=S.upgrade_number,
+            on_primary=on_primary,
+            on_back=S.upgrade_back,
+            back_label=vm.BACK_BUTTON,
+            back_disabled=S.saving,
+            secondary=(CANCEL_BUTTON, S.set_upgrade_open(False)),
+            in_drawer=True,
+            **props,
+        )
+
+    return rx.match(
+        S.upgrade_step,
+        (vm.STEP_NO_DOORS, foot(vm.ADD_ANSWER, S.upgrade_add_answer)),
+        (vm.STEP_REVIEW, foot(SAVE_ONLY_BUTTON, S.save_upgrade, primary_loading=S.saving)),
+        foot(
+            vm.NEXT_BUTTON,
+            S.upgrade_next,
+            primary_disabled=unpicked,
+            reason=rx.cond(unpicked, vm.DOORS_PICK_ONE, ""),
         ),
-        rx.match(
-            S.upgrade_step,
-            (vm.STEP_NO_DOORS, _button(vm.ADD_ANSWER, S.upgrade_add_answer)),
-            (vm.STEP_REVIEW, _button(SAVE_ONLY_BUTTON, S.save_upgrade, loading=S.saving)),
-            _button(
-                vm.NEXT_BUTTON,
-                S.upgrade_next,
-                disabled=unpicked,
-                aria_describedby=rx.cond(unpicked, _PICK_ID, ""),
-            ),
-        ),
-        gap="0.75rem",
-        justify="end",
-        wrap="wrap",
-        width="100%",
     )
 
 

@@ -23,7 +23,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from qualify_creative.schemas import ContentBrief, EffectUse, SourceSegment
+from qualify_creative.schemas import ClipLogo, ContentBrief, EffectUse, SourceSegment
 from qualify_shared.objects.gate import ObjectGate
 from qualify_shared.objects.memory import MemoryObjectStore
 
@@ -317,7 +317,7 @@ def test_a_version_made_between_the_read_and_the_write_is_not_overwritten(
     actions = _actions(world)
     after: list[_Snapshot] = []
 
-    def another_tab(*_: Any) -> None:
+    def another_tab(*_: Any, **__: Any) -> None:
         world.repo.bump_revision(tenant_id=TENANT_ID, draft_id=made.clip_id)
         after.append(_Snapshot(world))
 
@@ -731,3 +731,98 @@ def test_threads_asking_at_once_make_one_client_of_the_store(
     with ThreadPoolExecutor(max_workers=8) as pool:
         gates = list(pool.map(ask, range(8)))
     assert len(made) == 1 and len({id(g) for g in gates}) == 1
+
+
+# ---------------------------------------------------------------------------
+# m-25454614: the Clip's logo
+
+LOGO_KEY = f"t/{TENANT_ID}/brand/{BRAND_ID}/logo.png"
+VARIANT_KEY = f"t/{TENANT_ID}/brand/{BRAND_ID}/logo-blanco.png"
+
+
+def _logo_edit(key: str | None = None, y: float = 0.2) -> act.LogoEdit:
+    return act.LogoEdit(placement=ClipLogo(x=0.5, y=y, width=0.3), key=key)
+
+
+def _save_made(world: World, clip: UUID, **more: Any) -> Any:
+    before, world.content._media = world.content._media, _Files()  # noqa: SLF001
+    _save(world, clip, _segments(world, clip), **more)
+    world.content._media = before  # noqa: SLF001
+    world.content.run_generation(tenant_id=TENANT_ID, draft_id=clip)
+    return _brief_of(world, clip).media
+
+
+def test_the_logo_is_added_moved_changed_and_removed() -> None:
+    world = _world()
+    made, _ = _made_clip(world)
+    clip = made.clip_id
+    parts = {p: world.repo.drafts[p] for p in made.part_ids}
+    calls = len(world.dispatcher.calls)
+
+    media = _save_made(world, clip, logo=_logo_edit(LOGO_KEY))
+    assert media.brand_logo_key == LOGO_KEY and media.clip_logo == _logo_edit().placement
+    untouched = _save_made(world, clip)
+    assert (untouched.brand_logo_key, untouched.clip_logo) == (LOGO_KEY, media.clip_logo)
+    media = _save_made(world, clip, logo=_logo_edit(y=0.7))
+    assert media.brand_logo_key == LOGO_KEY and media.clip_logo.y == 0.7
+    _replace_clip_media(world, clip, brand_logo_reference_keys=(VARIANT_KEY,))
+    media = _save_made(world, clip, logo=_logo_edit(VARIANT_KEY, y=0.7))
+    assert media.brand_logo_key == VARIANT_KEY and media.brand_logo_reference_keys == ()
+    media = _save_made(world, clip, logo=act.LogoEdit(placement=None))
+    assert media.clip_logo is None and media.brand_logo_key is None
+    media = _save_made(world, clip, logo=_logo_edit(LOGO_KEY))
+    assert media.brand_logo_key == LOGO_KEY and media.clip_logo == _logo_edit().placement
+    # the Clip only: no part made, asked or charged again
+    assert {p: world.repo.drafts[p] for p in made.part_ids} == parts
+    assert set(world.dispatcher.calls[calls:]) == {(TENANT_ID, clip)}
+
+
+def test_taking_the_logo_off_a_clip_made_before_changes_nothing_of_it() -> None:
+    """Its logo is painted on its AI blocks: the file stays for the ones made again."""
+    world = _world()
+    made, _ = _made_clip(world)
+    clip = made.clip_id
+    _replace_clip_media(world, clip, brand_logo_key=LOGO_KEY)
+    # an edit that says nothing of the logo never gives one to a Clip that names the file
+    assert _save_made(world, clip).clip_logo is None
+    media = _save_made(world, clip, logo=act.LogoEdit(placement=None))
+    assert media.clip_logo is None and media.brand_logo_key == LOGO_KEY
+
+
+def test_a_gone_logo_refuses_the_save_and_a_gone_block_is_told_first() -> None:
+    world = _world()
+    made, keys = _made_clip(world)
+    world.content._media = _Files(gone=(LOGO_KEY,))  # noqa: SLF001
+    snap = _Snapshot(world)
+    with pytest.raises(cap.ClipAiPartsRefused) as refused:
+        _save(world, made.clip_id, _segments(world, made.clip_id), logo=_logo_edit(LOGO_KEY))
+    assert refused.value.code == "logo_missing"
+    assert refused.value.owner_message == act.LOGO_MISSING_TEXT
+    assert snap.same(world)
+    world.content._media = _Files(gone=(LOGO_KEY, keys[0]))  # noqa: SLF001
+    with pytest.raises(act.ClipFilesMissing):
+        _save(world, made.clip_id, _segments(world, made.clip_id), logo=_logo_edit(LOGO_KEY))
+    assert snap.same(world)
+
+
+def test_the_1080p_of_a_clip_keeps_its_logo() -> None:
+    preview = f"t/{TENANT_ID}/generated/p/r1/video.mp4"
+    brief = _clip((_own(4.0), _own(3.0, preview)), ())
+    media = brief.media.model_copy(
+        update={"brand_logo_key": LOGO_KEY, "clip_logo": _logo_edit().placement}
+    )
+    brief = brief.model_copy(update={"media": media})
+    block = ChildFinal(
+        kind="ai_part",
+        draft_id=uuid4(),
+        slot=1,
+        revision=1,
+        asset_id=uuid4(),
+        preview_key=preview,
+        final_key=f"t/{TENANT_ID}/generated/p/r1/raw-1080.mp4",
+        seconds=3.0,
+    )
+    final = final_brief(brief, {preview: block})
+    assert final != brief and final.media.segments[1].key == block.final_key
+    assert final.media.clip_logo == media.clip_logo
+    assert final.media.brand_logo_key == LOGO_KEY

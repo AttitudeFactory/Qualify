@@ -2,7 +2,7 @@
 `docs/ux-video-por-planos.md` §3e and §4; m-25016656 redesign: the piece page's two
 columns, the whole video on the left, «Tus partes» as tiles that play in place).
 
-Built only from the design system's primitives (Liquid Glass rule: no new primitive):
+Built only from the design system's primitives:
 `card` as the surface, `progress_panel` while the parts are being joined (never a
 spinner: the stage's comment sits above the bar), `callout` for what blocks, expired
 parts and failures, `tag` for metadata and `signal_pill` for the join's state, by tone.

@@ -23,6 +23,7 @@ from .ui import (
     button_link,
     callout,
     card_grid,
+    confirm_dialog,
     drawer,
     dropzone,
     empty_state,
@@ -389,28 +390,18 @@ def _dialog(
     open: rx.Var[bool],
     on_open_change: Callable[..., Any],
 ) -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(title),
-            rx.alert_dialog.description(body, size="2"),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        vm.CANCEL, variant="soft", color_scheme="gray", disabled=S.busy, **_BIG
-                    ),
-                ),
-                # not `alert_dialog.action`: it would close before it is saved
-                _button(confirm, on_confirm, loading=S.busy),
-                justify="end",
-                gap="0.75rem",
-                margin_top="1.25rem",
-                wrap="wrap",
-            ),
-            max_width="28rem",
-            on_close_auto_focus=rx.call_script(FOCUS_SCRIPT).prevent_default,
-        ),
+    return confirm_dialog(
+        title,
+        body,
+        confirm=confirm,
+        on_confirm=on_confirm,
+        cancel=vm.CANCEL,
+        loading=S.busy,
+        cancel_disabled=S.busy,
+        close_on_confirm=False,  # it would close before it is saved
         open=open,
         on_open_change=on_open_change,
+        on_close_auto_focus=rx.call_script(FOCUS_SCRIPT).prevent_default,
     )
 
 
@@ -932,7 +923,6 @@ def _steps() -> rx.Component:
             step=S.step_no,
             on_primary=on_primary,
             on_later=later,
-            class_name="q-step-foot--even",
             **props,
         )
 

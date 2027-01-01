@@ -11,13 +11,17 @@ from qualify_api.creative.clip_ai_parts import AiPartVideo
 from qualify_creative.enums import BriefObjective, ContentFormat, ContentKind, ImageRoute
 from qualify_creative.schemas import (
     CharacterSceneItem,
+    ClipLogo,
     ContentBrief,
     EffectUse,
     MediaInputs,
     SourceSegment,
     VideoTextLayer,
+    VideoTextPosition,
 )
 
+from Qualify import clip_logo_vm, clip_texts_vm
+from Qualify import clip_made_editor_rows_vm as rows_vm
 from Qualify import clip_made_editor_vm as vm
 
 TENANT = UUID("11111111-1111-4111-8111-111111111111")
@@ -806,3 +810,154 @@ def test_a_block_after_one_of_4_7333_seconds_is_not_taken_for_a_text_pulled_back
     assert _seconds(edit.clip, "text-1") == (7.733, 11.733)  # whole: he put them together
     assert _seconds(edit.clip, "text-2") == (10.733, 12.733)
     assert (edit.shortened_texts, edit.clashing_texts) == ((), ("text-1", "text-2"))
+
+
+# -- a moved text (m-25454613) ------------------------------------------------------------
+
+
+def _moved_brief() -> ContentBrief:
+    """«uno» sits at «Abajo»; «dos», same place, was moved and shows over it."""
+    at = VideoTextPosition(x=0.3, y=0.4)
+    return _brief(
+        (
+            SourceSegment(key=OWN, start_s=0, end_s=5),
+            SourceSegment(key=OWN, start_s=5, end_s=10, transition_in=FADE),
+        ),
+        text_layers=(
+            VideoTextLayer(text="uno", start_s=3.5, end_s=4.7),
+            VideoTextLayer(text="dos", start_s=4.0, end_s=9, position=at),
+        ),
+    )
+
+
+def test_a_moved_text_round_trips_and_reaches_the_preview() -> None:
+    clip = vm.load(_moved_brief())
+    media = clip.brief.media
+
+    assert vm.save_args(clip)["text_layers"] == media.text_layers
+    assert not vm.changed(clip)
+    items = [dict(rows_vm.text_use(t)) for t in clip.texts]
+    assert [u["position"] for u in items] == [None, {"x": 0.3, "y": 0.4}]
+    shown = rows_vm.overlays(clip, vm.total_seconds(clip))
+    assert [o["position"] for o in shown] == [None, {"x": 0.3, "y": 0.4}]
+
+
+def test_a_change_keeps_the_position_and_a_place_button_drops_it() -> None:
+    clip = vm.load(_moved_brief())
+    item = clip.texts[1]
+    was = rows_vm.text_use(item)
+    total = vm.total_seconds(clip)
+
+    faded = clip_texts_vm.set_fade([was], item.id, 0.8)[0]
+    assert rows_vm.text_value(item.value, was, faded, total).position == item.value.position
+
+    placed = clip_texts_vm.set_place([was], item.id, "bottom")[0]
+    assert rows_vm.text_value(item.value, was, placed, total).position is None
+
+
+def test_a_moved_text_is_neither_cut_nor_a_clash() -> None:
+    clip = vm.load(_moved_brief())
+
+    short = vm.trim_block(clip, "block-1", 0, 3)
+
+    assert short.clashing_texts == ()
+    assert rows_vm.clashes(short.clip) == []
+    assert "texts_overlap" not in vm.problems(short.clip, TENANT)
+
+
+@pytest.mark.parametrize("moved", [0, 1])
+def test_a_text_is_not_cut_for_a_moved_one(moved: int) -> None:
+    """Without the move, «uno» is cut at 3.5 s, where «dos» starts after the trim."""
+    at = VideoTextPosition(x=0.3, y=0.4)
+    brief = _brief(
+        (SourceSegment(key=OWN, start_s=0, end_s=5), SourceSegment(key=OWN, start_s=5, end_s=10)),
+        text_layers=tuple(
+            VideoTextLayer(text=words, start_s=a, end_s=b, position=at if i == moved else None)
+            for i, (words, a, b) in enumerate((("uno", 1, 5.5), ("dos", 5.5, 9)))
+        ),
+    )
+
+    short = vm.trim_block(vm.load(brief), "block-1", 0, 3).clip
+
+    assert _seconds(short, "text-1") == (1, 5.5)
+
+
+# -- the logo (m-25454613, m-25454614) ------------------------------------------------------
+
+BRAND = uuid4()
+LOGO = f"t/{TENANT}/brand/{BRAND}/logo.png"
+LOGO_2 = f"t/{TENANT}/brand/{BRAND}/logo-2.png"
+
+
+def _with_logo(**media: Any) -> vm.MadeClip:
+    brief = _brief((SourceSegment(key=OWN, start_s=0, end_s=4),), **media)
+    return vm.load(brief.model_copy(update={"brand_id": BRAND}))
+
+
+def _saved_logo() -> vm.MadeClip:
+    spot = ClipLogo(x=0.3, y=0.4, width=0.25)
+    return _with_logo(brand_logo_key=LOGO, clip_logo=spot)
+
+
+@pytest.mark.parametrize(
+    "media", [{}, {"brand_logo_key": LOGO}], ids=["none", "the one the app picked"]
+)
+def test_a_clip_without_a_placed_logo_gets_none_by_opening_it(media: dict[str, Any]) -> None:
+    clip = _with_logo(**media)
+
+    assert clip.logo == {} and "logo" not in vm.save_args(clip) and not vm.changed(clip)
+
+
+def test_the_saved_logo_is_read_and_left_alone_until_he_touches_it() -> None:
+    clip = _saved_logo()
+
+    assert clip.logo == {"key": LOGO, "x": 0.3, "y": 0.4, "width": 0.25}
+    assert not vm.changed(clip) and set(vm.save_args(clip)) == {
+        "segments",
+        "text_layers",
+        "effects",
+    }
+    assert vm.set_logo(clip, dict(clip.logo)).clip is clip
+
+
+def test_putting_changing_sizing_moving_and_removing_the_logo() -> None:
+    clip = _with_logo()
+    put = vm.set_logo(clip, clip_logo_vm.put(clip.logo, LOGO)).clip
+
+    added = vm.save_args(put)["logo"]
+    assert added.key == LOGO and added.placement.width == clip_logo_vm.START_WIDTH
+    assert vm.problems(put, TENANT) == () and vm.changed(put)
+
+    moved = vm.set_logo(_saved_logo(), clip_logo_vm.moved(_saved_logo().logo, 0.7, 0.8)).clip
+    sized = vm.set_logo(moved, clip_logo_vm.sized(moved.logo, 40)).clip
+    asked = vm.save_args(sized)["logo"]
+    assert asked.key is None  # the same file
+    assert (asked.placement.x, asked.placement.y, asked.placement.width) == (0.7, 0.8, 0.4)
+
+    other = vm.set_logo(sized, clip_logo_vm.put(sized.logo, LOGO_2)).clip
+    asked = vm.save_args(other)["logo"]
+    assert asked.key == LOGO_2 and asked.placement.width == 0.4 and asked.placement.x == 0.7
+
+    gone = vm.set_logo(other, {}).clip
+    assert vm.save_args(gone)["logo"].placement is None
+    assert vm.problems(gone, TENANT) == ()
+
+
+def test_the_rules_are_checked_with_the_logo_as_it_would_be_saved() -> None:
+    clip = _with_logo()
+    theirs = f"t/{TENANT}/brand/{uuid4()}/logo.png"
+
+    put = vm.set_logo(clip, clip_logo_vm.put(clip.logo, theirs)).clip
+
+    assert vm.problems(put, TENANT) == ("logo_not_of_brand",)
+
+
+def test_a_block_remembers_that_its_video_was_made_with_the_logo_on_it() -> None:
+    def painted(part: dict[str, Any]) -> bool:
+        brief = _brief((SourceSegment(key=PART, start_s=0, end_s=5),))
+        video = AiPartVideo(asset_id=uuid4(), object_key=PART, seconds=5.0, params={"part": part})
+        clip = vm.load(brief, parts={PART: vm.PartFile(uuid4(), video)})
+        return clip.blocks[0].logo_painted
+
+    assert painted({"logo": {"x": 0.1, "y": 0.1, "width": 0.2}})
+    assert not painted({"logo": "sin logo"}) and not painted({})

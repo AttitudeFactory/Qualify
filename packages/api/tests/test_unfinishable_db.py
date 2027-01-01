@@ -196,6 +196,7 @@ def test_a_part_on_its_way_gives_back_its_own_when_it_ends_db(parts_world, ends:
     byparts._approve(parts_world)  # the finals wait for tonight
     _dies(service, tenant, ids[0], "lost")
     first, second, third = byparts.SECONDS
+    _sent(tenant, ids[1:])
 
     assert _settle(service, tenant, parent) == 1
     assert byparts._seconds_left(brand, tenant) == left - second - third
@@ -206,11 +207,30 @@ def test_a_part_on_its_way_gives_back_its_own_when_it_ends_db(parts_world, ends:
     if ends == "failed":
         media.fail.update(ids[1:])
     byparts._worker_pass(service, tenant)
+    _ended(tenant, ids[1:])
     assert unfinishable.settle_unfinished((tenant,), lambda: service) == 2
     assert byparts._seconds_left(brand, tenant) == left
     assert service.closed_final(tenant_id=tenant, draft_id=parent) == closed_video_text(
         "lost", seconds=sum(byparts.SECONDS)
     )
+
+
+def _sent(tenant: UUID, drafts: list[UUID]) -> None:
+    """Their finals were already asked of the vendor: a close leaves them to end."""
+    for draft in drafts:
+        _set_job(tenant, draft, "submitted", f"cgt-sent-{draft}")
+
+
+def _ended(tenant: UUID, drafts: list[UUID]) -> None:
+    """Out of the vendor's pool."""
+    with tenant_session(tenant) as session:
+        session.execute(
+            text(
+                "UPDATE creative_jobs SET status = 'succeeded' "
+                "WHERE kind = 'final' AND draft_id = ANY(:d)"
+            ),
+            {"d": drafts},
+        )
 
 
 def test_an_expired_preview_is_settled_without_a_tap_db(parts_world) -> None:  # noqa: ANN001
@@ -220,11 +240,13 @@ def test_an_expired_preview_is_settled_without_a_tap_db(parts_world) -> None:  #
     _job_is(tenant, ids[0], "failed", "rejected")
     _set_block(service, tenant, ids[0], {"status": "rendering", "rendering_at": 1.0})
     byparts._age(tenant, [ids[0]])
+    _sent(tenant, ids[1:])
 
     assert _settle(service, tenant, parent) == 1  # the other two are still on their way
     (block, *_) = byparts._part_blocks(tenant, ids)
     assert (block["status"], block["error"]) == ("failed", DRAFT_EXPIRED_TEXT)
     assert byparts._seconds_left(brand, tenant) == left - sum(byparts.SECONDS[1:])
+    _ended(tenant, ids[1:])
 
 
 def test_a_lost_raw_file_closes_the_video_db(

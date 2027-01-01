@@ -131,8 +131,8 @@ def test_the_owner_takes_a_menu_to_the_form(chats_page, width: int) -> None:  # 
     assert len(versions) == 2 and all(v.published_at is None for v in versions)
 
 
-def test_a_loose_form_step_is_connected_from_the_list_on_a_phone(chats_page) -> None:  # noqa: ANN001
-    """m-25434825: the list alone takes a new form step to being reached, and reuses it."""
+def test_a_loose_form_step_is_connected_from_its_editor_on_a_phone(chats_page) -> None:  # noqa: ANN001
+    """m-25434825: the editor takes a new form step to being reached, and reuses it."""
     from qualify_api.whatsapp.menus import PostgresMenuRepository
 
     page = chats_page
@@ -144,13 +144,12 @@ def test_a_loose_form_step_is_connected_from_the_list_on_a_phone(chats_page) -> 
     page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
     page.get_by_role("button", name="Agregar paso").click()
     page.get_by_role("menuitem", name="Formulario de pedido").click()
-    loose = page.get_by_text(
-        "Tu formulario está listo, pero todavía no está conectado a tu menú."
-    ).first  # its row; the open editor says it too
-    expect(loose).to_be_visible()
-    page.get_by_role("button", name="Guardar mis cambios").last.click()
-    connect = page.get_by_role("button", name="Usar mi formulario de pedido")
-    expect(connect).to_have_count(1, timeout=60_000)  # in the row, not at the top too
+    panel = page.locator("#whatsapp-menu-step-panel")
+    loose = panel.get_by_text("Tu formulario está listo, pero todavía no está conectado a tu menú.")
+    expect(loose).to_be_visible()  # a new step opens its editor
+    panel.get_by_role("button", name="Guardar mis cambios").click()
+    connect = panel.get_by_role("button", name="Usar mi formulario de pedido")
+    expect(connect).to_have_count(1, timeout=60_000)
     expect(connect).to_be_enabled()
     assert connect.bounding_box()["height"] >= 43.5
     _shot(page, "360-suelto")

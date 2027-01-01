@@ -40,8 +40,15 @@ from qualify_api.conversations.interactive import (
     clean_quick_replies,
     quick_replies_wire,
 )
+from qualify_api.conversations.text_limits import MAX_REPLY_BYTES, utf8_len
 
 SHAPE_VERSION_MEMORY = "memory-conversations-1.0.0"
+
+
+def _check_size(text: str) -> None:
+    """The refusal of the Instagram sender, so a test cannot queue what Meta would not."""
+    if utf8_len(text.strip()) > MAX_REPLY_BYTES:
+        raise ValueError(f"a message is at most {MAX_REPLY_BYTES} UTF-8 bytes")
 
 
 def _slice[T](items: list[T], cursor: str | None, page_size: int) -> Page[T]:
@@ -148,6 +155,7 @@ class MemoryConversationSender:
             raise ValueError("a recipient is required")
         if not text.strip():
             raise ValueError("an empty message cannot be sent")
+        _check_size(text)
         message: dict[str, Any] = {"text": text}
         replies = clean_quick_replies(quick_replies or ())
         if replies:
@@ -169,6 +177,7 @@ class MemoryConversationSender:
             raise ValueError("a private reply needs the comment it answers")
         if not text.strip():
             raise ValueError("an empty message cannot be sent")
+        _check_size(text)
         return {"recipient": {"comment_id": comment_id}, "message": {"text": text}}
 
     def build_media_payload(self, *, recipient_external_id: str, media_type: str) -> dict[str, Any]:

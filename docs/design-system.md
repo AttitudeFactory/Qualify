@@ -6,6 +6,8 @@
 
 > **v3 (2026-10-08):** el sistema adopta el **material** del kit Liquid Glass (LiquidOS Studio 3.0) conservando nuestra paleta, nuestra tipografía y nuestras primitivas. Lo que cambia está en §3.4 (material y diales), §4.2 (el menú de vidrio), §5 (skin de Radix, regla de espera), §9 (guard, hojas por dominio) y §10.8–10.17 (decisiones D1–D14 del plan). Lo que no se menciona sigue igual que en v2.
 
+> **Cambio de regla (fundador, 2026-12-31):** «Cambio la regla. Los componentes del kit se integran en Qualify/ui/. Sigue sin valer inventar componentes que no estén en el kit ni en nuestras pantallas.» Reemplaza a «no se crean componentes nuevos» (2026-10-08). Detalle en §9.1; el catálogo de qué está listo, pendiente o descartado es la skill `qualify-ui`.
+
 ---
 
 ## 0. Qué es esto y para quién
@@ -18,7 +20,7 @@ De ahí las tres preguntas que toda pantalla debe responder, en este orden y sin
 2. **¿Qué pasa?** (cifras, estados, señales)
 3. **¿Qué hago ahora?** (una acción principal por pantalla)
 
-**La premisa Liquid Glass (fundador, 2026-10-08).** El kit comprado (`reference/liquid-glass/`, vendorizado, no se edita) aporta **el material**: vidrio con refracción, relieve translúcido, brillo en el borde, su movimiento. Todo lo demás es nuestro y no se negocia: la **paleta** (acento teal, gris slate, tonos grass/amber/tomato — `rxconfig.py` sigue siendo el único sitio donde se cambia un color), la **tipografía** (IBM Plex Sans + Plex Mono, no la Inter del kit), las **primitivas** (`Qualify/ui/`) y el comportamiento (Radix). El tema arranca **en oscuro** (`appearance="dark"`), porque el material se definió en el Glass Lab del kit, que es dark-first; el claro sigue a un toggle de distancia con su propio material. Y una regla operativa que gobierna toda la migración: **no se crean componentes nuevos** — lo que una pantalla ya usa sin regla se trae al sistema (eso es migrar), lo que no existe ni en nuestras pantallas ni en el kit no se inventa (§9.1).
+**La premisa Liquid Glass (fundador, 2026-10-08).** El kit comprado (`reference/liquid-glass/`, vendorizado, no se edita) aporta **el material**: vidrio con refracción, relieve translúcido, brillo en el borde, su movimiento. Todo lo demás es nuestro y no se negocia: la **paleta** (acento teal, gris slate, tonos grass/amber/tomato — `rxconfig.py` sigue siendo el único sitio donde se cambia un color), la **tipografía** (IBM Plex Sans + Plex Mono, no la Inter del kit), las **primitivas** (`Qualify/ui/`) y el comportamiento (Radix). El tema arranca **en oscuro** (`appearance="dark"`), porque el material se definió en el Glass Lab del kit, que es dark-first; el claro sigue a un toggle de distancia con su propio material. Y una regla operativa: lo que una pantalla ya usa sin regla se trae al sistema (eso es migrar) y **no se inventan componentes** que no estén en el kit ni en nuestras pantallas. Desde el 2026-12-31 los componentes del kit sí se integran en `Qualify/ui/`, por lotes que aprueba el fundador (antes: «no se crean componentes nuevos»; la regla vigente está en §9.1).
 
 Este documento cubre: principios (§1), auditoría (§2), fundamentos/tokens y material (§3), layout (§4), componentes (§5), patrones (§6), escritura UX (§7), accesibilidad (§8), cómo extender (§9), decisiones con su justificación (§10) y el rediseño por paneles con vidrio (§11, propuesta).
 
@@ -139,7 +141,7 @@ Valores vigentes en `assets/qualify.css` (los de v2 que cambiaron se indican):
 | `T.SIDEBAR_W` / `T.SIDEBAR_ZEN_W` | 232px / 72px | sidebar expandida · rail zen |
 | `T.GAP` | 10px (6px < 900px) | aire entre islas, panel y borde de pantalla |
 | `T.CONTENT_MAX` | 1440px | tope del cuerpo en pantallas muy anchas |
-| `T.DIALOG_MAX` | 28rem (448px) | ancho máximo de una confirmación corta (`rx.alert_dialog`) |
+| `T.DIALOG_MAX` | 28rem (448px) | ancho máximo de una confirmación corta (`confirm_dialog`) |
 | Espaciado interno | escala Radix `spacing` 1-9 (4/8/12/16/24/32…) | `spacing="3"` dentro de tarjetas, `"4"` entre bloques |
 | `T.RADIUS_ISLAND` = `--q-lab-radius` | **32px** (antes 0.875rem; en zen también 32px) | islas del sidebar, panel de página |
 | `T.RADIUS_CARD` = `--lq-radius` | **20px** (antes 0.75rem) | `card`, overlays (popover, dropdown) |
@@ -332,7 +334,7 @@ def leads_index() -> rx.Component:
 - `app_shell(*children, rail=True)`: el **suelo** de la app (`.q-ground`, la escena Noir de §3.4) con dos cosas flotando encima — el sidebar (`nav` sticky, islas de vidrio) y el panel de página (`main`, **opaco**, `--color-panel-solid`, radio 32 px, `T.ELEV_ISLAND`). Renderiza una vez el filtro SVG `#q-refraction` del que todas las islas refractan. **El panel es el contenedor de scroll, no el documento**: mide exactamente `calc(100vh - 2 * gap)` y una página lo llena con `flex`/`height`, nunca con su propio `100vh`. `rail=False` deja el panel solo (el wizard del Brand Kit). El ítem activo se deriva de la ruta.
 - `page_header(title, subtitle=None, *actions, badge=None, kicker=None)`: h1 (size 6; size 5 en el celular, §11.9) + subtítulo; a la derecha, `actions` y el toggle de modo. Desde v3 es **una lámina de vidrio pegada arriba del panel** (`.q-page-header`: `position: sticky`, `--q-header-fill`, blur 18 px): el título y las acciones siguen al alcance mientras el cuerpo pasa por debajo. El relleno es blanco al 0,90 en claro y el del diálogo (`--q-dialog-fill`, 0,84) en oscuro: debajo pasan fotos y videos, y con menos el subtítulo gris bajaba de 4,5:1. `badge` va **junto al título** y describe la página ("demo", un conteo), nunca es una acción.
   - **Encabezado de página en el teléfono (≤ 640 px, m-25142793): se recoge al bajar.** Arriba de la página se ve todo: «Estás en {negocio}», el `kicker` si lo hay, el título y el subtítulo. Al bajar, el chip, el `kicker` y el subtítulo se van con el contenido y **solo queda fija la barra**: título (+ `badge`), las `actions` y el toggle de modo **en la esquina superior derecha**, con el mismo vidrio del header y su línea inferior. Alto fijo medido a 360 px: **60 px con un título corto y sin acciones** (antes ≈ 210 px); 76 px si el título necesita dos líneas (el título **nunca se corta**: se parte en dos líneas y el toggle sigue en su esquina); **con acciones, una fila más por cada fila de acciones**, siempre debajo del título y a lo ancho (m-25418612): 108 px con una acción y 48 px más por cada fila siguiente (el selector de número de WhatsApp ocupa la suya). Cómo: en el teléfono la lámina `.q-page-header` pasa a `display: contents` y la que es `sticky` es `.q-page-head-bar` (un `sticky` sólo se pega dentro de su padre: la barra tiene que ser hija de la columna del panel, no de un envoltorio que se va). Por eso el chip, el `kicker` y el subtítulo tienen una **copia fuera de la barra** (`.q-page-head-top`, `.q-page-head-sub`) y otra dentro de la columna del título (`.q-page-head-wide`); cada copia es `display: none` en el otro ancho, así se lee y se recorre con Tab una sola. El `h1` lleva `aria-describedby` hacia el subtítulo (`SUBTITLE_ID`), así un lector de pantalla oye la descripción con el título aunque en el teléfono el subtítulo quede después de los botones. Sigue habiendo **una** superficie con `backdrop-filter` en el header (la barra). La barra respeta `env(safe-area-inset-top)`. `--q-sticky-header-height` (`glass-nav.js`) mide lo que de verdad queda fijo y quien necesite el borde del header desde JS usa `T.pinned_header_js(...)`, no `.q-page-header` a secas. **Desde 641 px la fila se alinea arriba** (columna del título y cada acción, que bajan debajo de la columna, a la izquierda, cuando no caben) y el header queda fijo entero. El toggle no está en el flujo: siempre en la esquina superior derecha, centrado en la primera línea de 44 px (el título o, si hay «Volver», el enlace), a la misma altura en toda pantalla (m-25418612). Fuera de alcance: la cabeza del asistente (`step_head`).
-  - **Con un chat abierto en el computador (≥ 1024 px, m-25453527): la página no se desplaza.** El chat toma el alto que le deja la cabeza de la página (sin medidas fijas: si la cabeza crece, crecen menos los mensajes) y la lista se desplaza por dentro. En una ventana de hasta 850 px de alto la cabeza **oculta además el subtítulo**, como en el teléfono; el `h1` lo sigue nombrando. Una ventana demasiado baja para cabeza + 14rem de mensajes + caja de respuesta sí desplaza la página.
+  - **Con un chat abierto en el computador (≥ 1024 px, m-25453527): la página no se desplaza.** El chat toma el alto que le deja la cabeza de la página (sin medidas fijas: si la cabeza crece, crecen menos los mensajes) y la lista se desplaza por dentro. En una ventana de hasta 850 px de alto la cabeza **oculta además el subtítulo**, como en el teléfono; el `h1` lo sigue nombrando. Los mensajes no bajan de 12rem (salvo con «Botones» abierto, ver abajo); una ventana demasiado baja para cabeza + mensajes + caja de respuesta sí desplaza la página, y **hasta 660 px de alto la caja de respuesta queda además fija al pie** (los mensajes pasan por debajo). **En una ventana baja** (hasta 760 px de alto; hasta 860 px desde 1440 de ancho; hasta 930 px entre 1024 y 1279) se aprieta el aire de arriba (cabeza, pestañas con «Estás viendo» al lado de su lista, relleno de la tarjeta) y **las herramientas de la respuesta van en una sola fila que se desliza de lado**, con el borde desvanecido; con el teclado cada una entra completa (`assets/inbox-chat.js`). **Con «Botones» abierto**, a cualquier alto, los mensajes ceden su espacio al editor **hasta 5,5rem**, con el más reciente a la vista, antes de que la página se desplace («Mensajes guardados» es un panel flotante y no cuenta). No siempre alcanza: en Instagram, por encima de los límites de la ventana baja, la página todavía se desplaza algo (sin opciones, en las medidas probadas: hasta 80 px con «Qualify te sugiere» abierto y 30 px en 1280×761 con la columna cerrada). En Instagram, además, el editor crece con cada opción agregada: en 1366×660 y 1280×720 la página vuelve a desplazarse desde la primera. La lista de chats muestra la fila del chat abierto **una sola vez, al abrirlo** (se desplaza solo ella, sin animación): si la fila aparece después («Ver más», la actualización cada 15 s, otro filtro) la lista no se mueve, y tampoco se mueve a quien ya se haya desplazado por su cuenta. Desvanece su borde inferior mientras queden chats debajo.
 - `page_body(*children, spacing="4", align_items="start")`: aplica el gutter y el tope de ancho, y hace **entrar los bloques escalonados** al cargar (`.q-settle`, 40 ms entre hijos, tope a partir del quinto; sólo `transform`, nunca opacidad — una entrada no puede ser el único camino al contenido). Los hijos **no** llevan padding horizontal propio.
 - `section(title, *children, description=None, actions=())`: h2 con descripción y acciones para dividir un cuerpo largo.
 
@@ -568,8 +570,8 @@ anterior.»).
 
 **Implementación sugerida (PASOS-2).**
 
-- `step_frame(head, *body, foot)` en `Qualify/ui/layout.py`, junto a `app_shell`; `step_head(...)` y
-  `step_foot(...)` en `Qualify/ui/primitives.py`.
+- `step_frame(head, *body, foot)`, `step_head(...)`, `step_foot(...)` y `step_back_button(...)` están
+  en `Qualify/ui/steps.py`.
 - Una muestra en `/design` → «Flujo por pasos».
 - La regla en `test_design_system_guard.py`: ningún asistente arma a mano su «Paso N de M» ni su
   fila «Atrás · Siguiente».
@@ -579,6 +581,8 @@ anterior.»).
 ## 5. Componentes
 
 Todo en `Qualify/ui/primitives.py` salvo lo indicado. Radix (`rx.button`, `rx.input`, `rx.select`, `rx.table`, `rx.dialog`, `rx.alert_dialog`, `rx.tooltip`, `rx.switch`, `rx.accordion`, `rx.callout`, `rx.segmented_control`, `rx.popover`, `rx.dropdown_menu`, `rx.toast`) se usa **directamente** cuando no hay regla Qualify que encapsular; las primitivas existen solo donde hay una regla. Desde v3, **Radix directo no significa Radix crudo**: el bloque «Liquid Glass: Radix skin» de `assets/qualify.css` redibuja cada componente del kit sobre el selector `.rt-*` que lo renderiza (`.lq-button` → `.rt-Button`, `.lq-field` → `.rt-TextFieldRoot`, `.lq-dialog` → `.rt-BaseDialogContent`…), con los valores del kit y los tokens del puente. **Las semánticas siguen siendo las de Radix** — variantes, `color_scheme`, `size`, foco, Esc, focus trap — sólo cambia el material (§10.9). Las dos excepciones del kit que **no** se adoptan: `rx.skeleton` y `rx.spinner` directos (§5.4).
+
+**Acordeón.** Una sección plegable es `fold` (`more_options` es un botón con su contenido, no un acordeón: no lleva este aspecto); varias secciones de un mismo grupo (los tableros de Pinterest) son `rx.accordion` con `class_name="q-acc"` y `variant="ghost"`. El aspecto del kit lo pone `assets/qualify.css` sobre `.q-fold` y `.q-acc`, sin desenfoque porque se repite en listas; la pantalla no lo redibuja. Reflex nombra las partes `.AccordionItem`, `.AccordionTrigger`, `.AccordionChevron` y `.AccordionContent`, **sin** `rt-`: un selector `.rt-Accordion…` no pinta nada y el guard lo rechaza.
 
 ### 5.1 Superficies
 
@@ -597,7 +601,7 @@ Todo en `Qualify/ui/primitives.py` salvo lo indicado. Radix (`rx.button`, `rx.in
 | `signal_pill(label, tone)` | **default** para cualquier cosa con ciclo de vida: sentimiento, sync, intento de publicación | punto tono-9 + palabra, badge `soft` `radius=full` |
 | `tone_badge(label, tone, icon=None, size="1")` | verdicto a nivel tarjeta o celda que debe escanearse | icono 12px + palabra, `soft` |
 | `status_dot(tone)` | solo como parte de otra composición | nunca solo (P1) |
-| `sentiment_badge(var)` | sentimiento | `positive`/`POS→ok`, `negative`/`NEG→error`, `NEU→neutral`, `""→"Sin analizar"` (QUA-92: pendiente de análisis, nunca se confunde con NEU), resto `neutral` |
+| `sentiment_badge(var, uncertain)` | sentimiento | `positive`/`POS→ok`, `negative`/`NEG→error` y siempre «Negativa · no fiable», `NEU→neutral`; `uncertain` añade «sin certeza» a positiva o neutra, en `neutral` (m-24854496); todo conteo o filtro de negativos dice «no fiable» y va con `tone_notice()`; bajo un total va `NEGATIVE_TOTAL_HINT` y el «Negativos 0» de una publicación va en `neutral`; `""→"Sin analizar"` (QUA-92: pendiente de análisis, nunca se confunde con NEU), resto `neutral` |
 
 Skin del kit (`.lq-badge`): todo `rx.badge` es píldora (radio 999px), peso 650, tracking 0.03em, con el hairline de su propio tono (`soft` → `accent-a5`, `surface` → `accent-a6`; Radix re-mapea `--accent-*` al `color_scheme` del badge, así que el hairline es siempre del tono correcto).
 
@@ -637,7 +641,8 @@ Skin del kit (`.lq-badge`): todo `rx.badge` es píldora (radio 999px), peso 650,
 |---|---|---|
 | `callout(message, tone="info", icon=None)` | feedback **persistente y ubicado**: error de carga en lugar de la lista, error de acción **encima** de la lista (la lista sigue siendo válida), aviso de cuota. Material card en su tono (`.rt-CalloutRoot.rt-variant-surface`: radio 16 px, hairline `accent-a6` del tono) | confirmaciones transitorias → `rx.toast` |
 | `demo_notice(message)` | contenido de demo/temporal (banda punteada `warn`) | errores |
-| `rx.alert_dialog` | confirmar acciones destructivas o irreversibles (desconectar, borrar). Lámina `lq-dialog` (§5.8) | acciones reversibles |
+| `confirm_dialog(title, body, *extra, confirm=, on_confirm=)` | toda confirmación (§6.2). Lámina `lq-dialog` (§5.8). `trigger=` o `open=`, uno de los dos; `cancel=` y `on_cancel=` para la respuesta segura; `tone=` (`accent`, `error`, `warn`); `close_on_confirm=False` para esperar el guardado, con `loading=` | formularios y contenido (`rx.dialog`) |
+| `unsaved_dialog(title, description, stay=, discard=, save=, …)` | salir sin guardar: tres respuestas | una pregunta de sí o no (`confirm_dialog`) |
 | `rx.tooltip` | aclarar un marcador ("por verificar"). Vidrio **oscuro en los dos temas**, como lo dibuja el kit (`--q-tooltip-fill`) | contenido esencial |
 | `empty_state(icon, title, description, action=None, *, compact=False, card=False)` | lista vacía / sin configuración; `card=True` si el aviso está suelto en la página (§12.5) | como error |
 | `retry_callout(message, on_retry, *, session_lost=None, loading=False)` | falló una lectura (§12.5.1) | listas vacías; errores que repetir no arregla |
@@ -662,7 +667,7 @@ El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 
 - `ghost` = `lq-button--ghost`: sin relieve; dentro de tablas/filas y para el toggle de modo.
 - Pulsado: `scale(0.975)`. Deshabilitado: sin sombra ni movimiento.
 - No disponible pero enfocable: `q-button-off`. Es un `soft`/`outline`/`surface` con `aria-disabled` (nunca el `disabled` nativo, para que el lector de pantalla llegue a su motivo). Lleva los mismos grises que el principal deshabilitado: fondo `gray-a3`, texto `gray-a8`, borde `gray-a5`, sin elevarse al pasar el ratón y con `cursor: not-allowed`. Nunca un acento atenuado con opacidad, que parece activo (m-24993023, «Probar solo la parte 1»).
-- Destructiva: nunca `solid` en la pantalla. Abre un `rx.alert_dialog`, y ahí el verbo sí es `solid` tomato (el degradado toma la escala del `color_scheme`). El botón que abre el diálogo va en gris; el rojo sale solo en la confirmación (§12.9-1).
+- Destructiva: nunca `solid` en la pantalla. Abre un `confirm_dialog` con `tone="error"`, y ahí el verbo sí es `solid` tomato (el degradado toma la escala del `color_scheme`). El botón que abre el diálogo va en gris; el rojo sale solo en la confirmación (§12.9-1).
 - Tamaños: `2` por defecto; `1` dentro de badges de sesión/filas; `3` para la acción principal y para volver, «Reintentar» y los botones de un diálogo o de un estado vacío. El tamaño no reemplaza el alto de toque (`min_height=T.TAP`, §8).
 - Icono: el CSS lo mide, no la pantalla (`rx.icon_button` reescribe el `size` según el tamaño del botón: 12, 24, 36 o 48). Vale para el icono de lucide que es hijo directo del botón, también ocupado (`loading`) y en un enlace con aspecto de botón (`as_child`).
   - Botón de solo icono (`rx.icon_button`): 18 px en todos los tamaños, también size 1.
@@ -677,10 +682,13 @@ El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 
 |---|---|---|
 | `choice_chip(label, selected=, on_click=, count=None)` | una opción de una palabra que se elige o no (filtros de §12.3, «Sí»/«No») | **un solo botón** que cambia de aspecto (así no se pierde el foco): `soft` gris; elegida, `soft` de acento con visto y `aria-pressed`. Nunca `solid`. La cuenta solo se ve si es mayor que 0 |
 | `filter_row(*chips, label=)` | el grupo de `choice_chip` | baja de línea, `role="group"` con nombre. Excepción: en el teléfono, los filtros por tipo del paso «Contenido» de «Programar publicación» (`.q-kind-filters`) van en una sola fila que se desliza, con desvanecido en el borde (m-25434926) |
-| `tab_strip(pestañas, value=, on_change=, label=, select_id=)` | listas hermanas de una pantalla (§12.4) | `segmented_control` size 3 si su columna mide 800 px o más; si no, selector a lo ancho con «Estás viendo» |
-| `filter_select(label, *opciones, select_id=, value=, on_change=)` | un filtro de seis opciones o más | etiqueta visible en la misma línea que el selector |
+| `tab_strip(pestañas, value=, on_change=, label=, select_id=, short=)` | listas hermanas de una pantalla (§12.4) | `segmented_control` size 3 si su columna mide 800 px o más; si no, selector a lo ancho con «Estás viendo». `short=True` (dos o tres nombres cortos que caben en 320 px): siempre segmentos a lo ancho, sin selector ni `select_id` |
+| `filter_select(label, *opciones, select_id=, value=, on_change=)` | un filtro de seis opciones o más | etiqueta visible en la misma línea que el selector; `stacked=True` la pone arriba, `popper=True` para un selector dentro de un cajón y `menu_class=` para su menú |
 | `clear_filters_button(on_click)` | «Quitar filtros» | `ghost` gris; la pantalla decide cuándo se ve |
 | `filters_button(count, on_click)` | «Filtros», con varios grupos en un panel | con filtros activos, `soft` de acento y la cuenta |
+| `fold(title, content)` | una sección plegada | el título puede ser un componente (nombre y cuenta). `default_open=` se lee al montar; `open=` y `on_open_change=` la controla el estado. Lo cerrado no se monta |
+| `step_foot(…)` | el pie de un paso (§4.5) | además de lo de §4.5: `primary_icon=`, `primary_props=`, `back_label=`, `back_disabled=`, `above=` (un aviso sobre los botones) y `secondary=` (texto, evento) |
+| `step_back_button(on_click, label="Atrás")` | «Atrás» de un paso que dibuja su propia fila de botones | `soft` gris, 44 px |
 
 ### 5.6 Formularios (Radix directo, con el skin del kit)
 
@@ -688,7 +696,9 @@ El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 
 - **Menú de fuentes del generador (`.q-source-seg`, m-24985141):** el mismo `lq-segmented` con ícono lucide y nombre («Tus productos · Tu Galería · Subir · Publicaciones · Inspiración»). Regla de ancho: nunca scroll lateral ni texto cortado. La pista toma el ancho de su fila y cada opción el de su contenido (nunca `min-width: max-content`); la opción elegida muestra ícono y nombre y las demás solo el ícono, con su nombre en `aria-label` y `title`. Así caben las cinco en un celular de 375 px y en el drawer de 512 px. Como el indicador deslizante de Radix supone columnas iguales, se oculta y la opción elegida lleva la misma pestaña de vidrio. 44 px de alto; flechas, `aria-checked` y foco de Radix.
 - **Fotos por categoría en el generador (m-24985141):** Producto · Fondo · Estilo, la lista única del Clip, el Avatar y la Imagen, y el Carrusel diapositiva por diapositiva — ver [ux-fotos-por-categoria.md](ux-fotos-por-categoria.md).
 - **Avatar y fila de avatares (`.q-avatar-stack` sobre `rx.avatar`, m-24985141):** el `lq-avatar`/`lq-avatar-stack` del kit traído al skin (regla §9.1-8): 38 px, redondo, borde claro de 2 px, degradado del acento detrás de una foto que falta, iniciales en negrita de 0.8rem; en la fila cada uno se monta un tercio del diámetro (13 px) sobre el anterior, más que los 10 px del kit, que casi no se notaban; el borde de 2 px separa una burbuja de la otra. Uso: la fila «Producto» del panel del generador. Las burbujas muestran todas las referencias elegidas (fotos del producto, inspiración, videos con su póster o «▶», audios con «♪», lo subido, la Galería y las publicaciones) y solo caen a las fotos del producto elegido si no hay ninguna: hasta 4, o 3 y una «+N» que se lee «y N referencias más»; el grupo se lee «N referencias elegidas». Modo angosto (`.q-cr-product-chip` es un contenedor; ≤ 300 px, la columna izquierda de escritorio, unos 214 px): 2 burbujas de 24 px y su «+N», que cuenta todo lo oculto; el nombre en una línea con «…» y el nombre completo en `title`; el botón solo con su ícono, de 44×44, con `aria-label` y `title`. La fila nunca baja de línea ni se monta: el nombre se encoge (`flex: 1 1 0`, `min-width: 0`) y las burbujas y el botón no. **Segundo uso (m-25142725, plegar, Deivid 2026-11-30):** las filas cortas plegadas «Para la IA» de la línea de tiempo (§5.10.1), una por parte con IA, usan la misma pila con la misma regla (hasta 4, o 3 y «+N»; las fotos del producto cuentan una por una); lo que la IA no usa va primero con borde punteado `--amber-9` (`data-off`). En una fila de menos de 10 rem, una burbuja y «+N» del resto (`.q-avatar-more--narrow`), como el modo angosto de la fila del producto.
+- **Un valor en una escala: `ui.slider`** (el `lq-range` del kit): pista de 5 px en degradado del acento, pulgar de 18 px con borde claro de 3 px; fila de 24 px y, en el teléfono o con pantalla táctil, 44 px solo en el pulgar, con margen para no pisar a los vecinos (Radix cambia el valor al tocar: una banda alta lo cambiaría al desplazarse). En el teléfono (`pointer: coarse`) solo el pulgar toma el dedo: deslizar sobre la pista desplaza la página y tocarla ya no salta al punto. El nombre accesible es obligatorio (`aria_label`): Radix no lo pasa al pulgar y `assets/slider-name.js` lo copia. Con `default_value` + `key` si el arrastre no debe esperar al servidor.
 - Etiqueta visible encima (`rx.text size=2 weight=medium`), ayuda debajo en `size=1 TEXT_MUTED`. Placeholder = ejemplo, no etiqueta (excepción documentada: `/login` y `/registro`, donde interferir con el autocompletado del navegador está prohibido por el fallo firmado §6.1 — allí el placeholder es la etiqueta y así se queda).
+- Cantidades enteras pequeñas con un límite claro (semanas de una repetición, 1 a 12): `quantity_stepper` («− N +», botones de 44 px con nombre de lo que cambian; en el límite quedan `aria-disabled`, sin perder el foco). El dinero y las cifras exactas siguen en campos de texto.
 - `name`, `type` y `required` nativos: el navegador valida y autocompleta.
 - Error de envío en `callout("error")` **encima del formulario**, no como toast.
 - Selects para elegir entre entidades del tenant (cuentas conectadas); switches para monitorear/activar; búsquedas con `rx.input.slot(rx.icon("search"))`.
@@ -888,6 +898,36 @@ partes llegan con el editor de Video por partes (ED-07). Deivid decidió (D9) of
 todo lo que está en la pista se ve gratis en la vista previa antes de crear; lo que cuesta pasa
 al tocar «Crear». En la pantalla nunca se escriben «timeline», «track», «clip», «capa», «frame»,
 «render», «split» ni «trim»; «Cortar» es la palabra del dueño.
+
+**Mover en la vista previa y logo del video** (m-25454613 y m-25454614; plan firmado en
+`docs/plan-mover-textos-y-marca.md`). Se enciende con `edit_sequence_preview(move=…)`; apagado por
+defecto, y «Editar video» muestra lo guardado sin dejar mover.
+
+- **Lo que se ve es el video final.** `assets/preview-layout.js` pinta los textos y el logo con el
+  cálculo del video final (`assets/video-text-layout.js`, generado con `just preview-layout`; no se
+  edita a mano). Si ese cálculo rechaza un texto o el script no carga, el texto se ve con el CSS de antes.
+- **Elegir y mover** (`assets/preview-drag.js`): con el mouse se arrastra directo; con el dedo, un toque
+  elige y luego se arrastra, así la página se puede desplazar por encima. Solo se toma lo que se ve en ese
+  momento; el texto elegido se ve entero mientras el video está en pausa. Área de 44 px como mínimo y
+  borde blanco sobre lo dibujado. Mientras se arrastra se ven la zona segura y las guías del centro, con
+  imán. Un toque fuera, dentro del cuadro, o Escape lo suelta.
+- **Teclado:** Tab llega a cada texto y al logo; las flechas mueven 1 % y con Mayúsculas 5 %. La
+  posición se dice en palabras (`POSITION_WORDS`, «Arriba a la izquierda»), nunca en números.
+- **Un texto movido** no tiene marcado «Arriba», «En el medio» ni «Abajo»; tocar uno lo devuelve a ese
+  sitio. «Franja» solo sube y baja, y se explica.
+- **Logo:** pestaña propia del panel lateral (`logo_panel`), solo en un Clip armado por el dueño. Uno por
+  video, durante todo el video; se elige la versión y el tamaño, y se quita. También está en «Agregar»
+  (después de «Efecto») mientras quepa: con las partes con IA encendidas «Agregar» ya tiene sus 7
+  opciones y queda solo la pestaña. Sin logo propio, el video no lleva ninguno.
+- **El cuadro no cambia de tamaño** al elegir o soltar: con algún texto o logo mide lo mismo que con
+  algo elegido (`40svh` en contenedor angosto). Debajo, una sola línea dice qué hacer («Toca un texto o
+  tu logo…» / «Arrástralo…») y, en su lugar, por qué no se mueve hacia los lados.
+- **Al cerrar el panel** («Listo»), el texto o el logo recién puesto queda elegido, con el foco en su
+  agarre y el cuadro a la vista.
+- **Pestañas en el teléfono:** «¿Con qué lo armamos?» y «Texto en pantalla» se dibujan como «Fotos y
+  videos» y «Texto» (`FLOW_TAB_SHORT`); el nombre completo queda en `aria-label` y `title`. Con seis o siete pestañas la barra pasa a una segunda
+  fila (`.q-flow-seg`); ningún rótulo se monta sobre otro.
+- **Qué tapa a qué** se dice debajo de la vista previa y nunca impide crear.
 
 **Reglas del editor** (m-25026602). Son las reglas E1–E6 que ux-designer propuso el 2026-11-13
 en el ticket ED-00 (m-25026602), a pedido de Deivid. No son las decisiones D-E1…D-E6 del ADR 50
@@ -1120,7 +1160,7 @@ las del ejemplo del mockup: 2 partes con IA, una de 3 s):
   «Si lo quieres hoy, quita las 2 partes con IA: con tus fotos y tu video se crea gratis.»
 - **«Probar esta parte»** (respuesta 7) va en el panel de la parte, sin diálogo, con su línea
   de costo pegada: «Usa 1 vista previa. Te quedan {n}. Las demás las creas con «Crear».».
-- **Aprobar** es un diálogo (`rx.alert_dialog`, §5.4): «¿Aprobamos tu video?», con «Aprobar y
+- **Aprobar** es un diálogo (`confirm_dialog`, §5.5): «¿Aprobamos tu video?», con «Aprobar y
   usar {n} s» / «Todavía no»; solo cuentan los segundos de las partes con IA (D18).
 
 **Textos firmados nuevos** (todo lo demás sale de `part_editor_vm`, `reel_parts_vm`,
@@ -1347,7 +1387,7 @@ is_working            → loading_spinner("sm") + la frase        (sync/scraping
 La distinción `load_error` (tomato, reemplaza) vs `action_error` (amber, encima) es de producto: si la lista en pantalla sigue siendo verdad, no se la quita. Y la de `is_loading` (skeleton) vs `is_working` (spinner) es la regla de espera de §5.4.
 
 ### 6.2 Acción destructiva
-Botón `soft` gris con icono (§12.9-1) → `rx.alert_dialog` con título en infinitivo ("Desconectar cuenta"), descripción con la entidad en negrita y la consecuencia, `Cancelar` (soft) + verbo (solid tomato). El verbo del botón, del título del diálogo y del toast posterior es **el mismo** (§7.3).
+Botón `soft` gris con icono (§12.9-1) → `confirm_dialog` (§5.5) con título en infinitivo ("Desconectar cuenta"), descripción con la entidad y la consecuencia, «Cancelar» (soft gris) + verbo (solid tomato). La respuesta segura usa otra palabra solo si «Cancelar» se confunde: «Seguir editando», «Seguir aquí», «Seguir viendo resultados», «Todavía no». El verbo del botón, del título del diálogo y del toast posterior es **el mismo** (§7.3).
 
 Orden fijo de las acciones, igual en el celular y en el computador: la principal, después las
 secundarias en gris y «Descartar» al final, también en gris. Así están las tarjetas de Por aprobar y
@@ -1449,7 +1489,7 @@ Qué pasó (en términos del operador) + qué hacer. Nunca el stack trace, nunca
 5. Una sola acción `solid`. Verbos del glosario §7.2.
 6. Cifras con `q-nums`; ids con `mono`.
 7. Movimiento sólo con `T.SPRING`/`T.EASE` y las tres duraciones; elevación sólo `ELEV_*`, y sólo a través del sistema (`card`, clases `.q-*`): **ninguna página escribe `box_shadow=`, `backdrop_filter=` ni `text_shadow=`**. Si una tarjeta no hace nada al pulsarla, no se levanta. Vidrio ≤ 8 por pantalla, nunca en grids.
-8. **No inventes un componente.** Regla del plan (§0): un *widget* que una pantalla ya usa sin regla (un `rx.select`, un `rx.table`, un chip casero) **se trae al sistema** — regla en §5, skin en `qualify.css`, ejemplo en `/design` — eso es migrar. Lo que no existe ni en nuestras pantallas ni en el kit **no se crea**. Una primitiva nueva en `Qualify/ui/primitives.py` sólo se admite si (a) ≥ 2 pantallas ya repiten esa receta a mano **y** (b) el kit la trae; si no se cumplen ambas, se usa Radix directo con el skin global. Si falta un widget, la respuesta es «¿qué primitiva existente o qué Radix con skin lo resuelve?», no un archivo nuevo.
+8. **No inventes un componente.** (Regla cambiada por el fundador el 2026-12-31.) Mira primero el catálogo (skill `qualify-ui`: necesidad → componente → listo, pendiente o descartado). Un *widget* que una pantalla ya usa sin regla (un `rx.select`, un `rx.table`, un chip casero) **se trae al sistema** — regla en §5, skin en `qualify.css`, ejemplo en `/design` — eso es migrar, y no crea por sí solo una primitiva. Una primitiva nueva en `Qualify/ui/` sale de una de dos fuentes: (a) **el kit**, en un lote que el fundador aprobó y con una pantalla real que lo use; o (b) **una receta que al menos 2 de nuestras pantallas ya repiten a mano**; no hace falta que el kit la traiga cuando solo reúne piezas que ya existen (§11). Lo que no existe ni en nuestras pantallas ni en el kit **no se crea**; un componente del kit que ninguna pantalla usa se descarta, no se porta. Un componente portado está terminado cuando está en `Qualify/ui/`, tiene muestra en `/design`, figura en el catálogo `qualify-ui`, se usa en al menos un flujo y se ve bien en claro, oscuro y 375 px. No cambian: paleta y tipografía nuestras, Radix para el comportamiento, los guards de CI, los límites de blur; `liquidos.css` y `liquidos.js` nunca se cargan enteros y el kit no se edita.
 9. **Tu CSS va a la hoja de tu dominio (D10)**, no a `qualify.css`: `qualify-planner.css` (Planificador), `qualify-brand.css` (Brand Kit y creativo), `qualify-publish.css` (Publicar y catálogo), `qualify-inbox.css` (Contenido / inbox). `qualify.css` queda para tokens, puente, skin de Radix, shell y primitivas compartidas. Las hojas se registran en ese orden en `rx.App(stylesheets=…)` (`Qualify/Qualify.py`) y heredan todos los tokens. Se mueven bloques enteros, no se editan reglas al moverlas.
 10. **Pasa el guard.** `Qualify/test_design_system_guard.py` (AST puro, corre en el gate offline de `just test`) recorre todo módulo `Qualify/*.py` fuera de `ui/` y de `styleguide_page.py` (la guía renderiza las escalas crudas a propósito; es el único archivo con permiso para `rx.color`) y falla ante: un literal hex como valor de un prop o dentro de `style={…}` (los hex que son *datos* — una paleta leída de un logo, el color de una campaña — no son estilo y pasan); `rx.color(` fuera de `ui/`; `rx.skeleton(`/`rx.spinner(`; `box_shadow=`/`backdrop_filter=`/`text_shadow=`. Los módulos que los lotes A–E aún no migraron están en `_PENDING`: **un lote saca sus archivos de la lista como parte de su definición de hecho, nunca se vuelve a añadir uno**, y `test_pending_list_is_honest` expulsa de la lista a cualquier archivo que ya esté limpio (y rechaza nombres que no existen). Un módulo nuevo nace fuera de `_PENDING` — es decir, nace limpio.
 11. Ábrela en `/design` mentalmente: si tuviste que tocar una primitiva, muéstrala en `styleguide_page.py` y documéntala en §5.
@@ -1457,19 +1497,37 @@ Qué pasó (en términos del operador) + qué hacer. Nunca el stack trace, nunca
 
 #### 9.1.1 La deuda hecha a mano solo baja (CONS-6, m-25418604)
 
-`Qualify/test_design_debt_guard.py` cuenta, en los mismos módulos de página, tres cosas que ya existen y que no deben crecer. El tope de cada archivo está en `Qualify/design_debt_caps.py`, una línea por archivo: `"catalog_page.py": (medidas, títulos, enlaces),`.
+`Qualify/test_design_debt_guard.py` cuenta, en los mismos módulos de página, cuatro cosas que ya existen y que no deben crecer. El tope de cada archivo está en `Qualify/design_debt_caps.py`, una línea por archivo: `"catalog_page.py": (medidas, títulos, enlaces, medidas indirectas),`.
 
 | Qué cuenta | Detalle | Qué usar |
 |---|---|---|
 | Medidas a mano | `width`, `height`, `min_*` y `max_*` con un número o con un texto en `px`, `rem`, `em`, `ch`, `vh`, `vw`, `dvh`, `dvw`, `svh`, `vmin`, `vmax` o `pt` (también dentro de `calc()`, `min()`, `clamp()`, de `style={…}` y `_hover={…}`, de `rx.cond`, de valores por tamaño de pantalla y de las dos ramas de una condición). No cuentan los porcentajes sueltos, `auto`, `fit-content`, `0` ni los tokens (`T.TAP`) | Un token de `Qualify/ui/tokens.py` o una pieza de `Qualify/ui/` |
 | Títulos | `title_size=` en una llamada | `ui.page_header` sin `title_size` |
 | Enlaces con botón | `rx.link` o `rx.el.a` con un botón como hijo directo | `ui.button_link` |
+| Medidas indirectas | La misma medida cuando no está escrita directamente en la propiedad: en una variable, un valor por defecto, un argumento a una función de una página, algo importado de otra página, un diccionario de estilo guardado, `**{…}`, `_SIZES["sm"]`, lo que devuelve una función, una cuenta entre números o una unidad pegada a un valor (`f"{n}px"`). Cada lugar donde está escrita se cuenta una sola vez en toda la app, en su archivo, aunque se use muchas veces. Lo que viene de `Qualify/ui/` no cuenta | Un token de `Qualify/ui/tokens.py` o una pieza de `Qualify/ui/` |
 
 - **El tope es exacto.** Si la cuenta sube, la prueba falla y dice en qué líneas. Si baja, también falla y pide «lower the cap to N»: se corrige el número en la misma línea, y la línea se borra cuando el archivo queda en cero.
 - **Un tope nunca sube.** Se compara con el de `main`. Un archivo nuevo (una pantalla partida o renombrada) puede traer deuda si el total de esa regla no crece.
 - **Una medida que de verdad hace falta** se define en `Qualify/ui/` (un token o una pieza) y la página la usa; no se escribe en la página.
-- **Lo que no detecta:** copias de una pieza compartida, un enlace armado con otra función o con el botón más adentro, medidas en `assets/*.css`, valores guardados en una variable, lo que se pasa con `**{…}`, medidas armadas en un f-string (`f"{n}px"`) y porcentajes.
+- **Lo que no detecta:** copias de una pieza compartida (eso lo mira la prueba de abajo), un enlace armado con otra función o con el botón más adentro, medidas en `assets/*.css`, porcentajes y medidas que llegan por una `lambda`, un método, un bucle, un diccionario que se llena después, una instancia de clase u otras llamadas.
 - **Dos PR en verde pueden romperla juntos** (los dos bajan el mismo tope): `just architecture-guard`, que `just merge` corre, ejecuta esta prueba sobre el PR combinado con el `main` del momento.
+
+**Las piezas copiadas (m-25455919).** `Qualify/test_design_copies_guard.py` recorre los mismos módulos de página y falla si una arma a mano una pieza que ya existe. Sigue constantes, `rx.cond`, alias y lo que recibe una función `…button` de la página.
+
+| Detecta | Qué usar |
+|---|---|
+| Cualquier `rx.alert_dialog` | `confirm_dialog` o `unsaved_dialog` |
+| Botón o enlace con la flecha `arrow-left` o `chevron-left` | `back_link` (a un lugar) o `step_foot` / `step_back_button` (un paso atrás) |
+| Botón que dice «Volver», o que empieza con «Atrás», «‹» o «Volver a» (salvo «Volver a» + infinitivo, que es repetir) | lo mismo |
+| Aviso `callout(…, "error")` con su botón de reintentar al lado («Reintentar», «Intentar de nuevo», «Volver a intentar») | `retry_callout` |
+| `rx.segmented_control.root` | `tab_strip` o `filter_row` de `choice_chip` |
+| `rx.select.root` con «filter» en su valor o su manejador | `filter_select` |
+| `rx.el.details`, `rx.el.summary` o un acordeón de una sola sección | `fold` |
+| Las clases `q-empty`, `q-fold`, `q-step-foot`, `q-list-tabs` y `T.PAD_EMPTY` | la pieza |
+
+- **Una excepción** se anota en `_ALLOWED`, por archivo y función, con su regla y su motivo (§12.10). Si ya no coincide, la prueba falla.
+- **No detecta:** un botón hecho con otra cosa (`rx.box(on_click=…)` o una función de `Qualify/ui/`); un icono o un texto que llega del estado, de una `lambda`, un bucle o un método; una confirmación hecha con `rx.dialog`; un reintento que no está junto al error, o un error que no es `callout(…, "error")`; un filtro sin «filter» en el nombre; un plegado hecho con `rx.cond` (como `more_options`); un atrás o un reintento con otras palabras («Regresar», «Probar otra vez») o un «Volver a» + palabra terminada como infinitivo; un acordeón de una sección repartido (`*`) desde un nombre o una comprensión; un vacío o un pie con clases propias.
+- Cada pieza exportada por `Qualify/ui/` debe tener su muestra en `/design` (`test_design_system_guard.py`, con sus excepciones en `_NO_SAMPLE_NEEDED`).
 
 ### 9.2 Cómo cambiar el sistema
 - **Acento/gris/radio Radix/modo por defecto:** `rxconfig.py`. Un cambio. El tinte del material sigue al acento solo.
@@ -1487,7 +1545,7 @@ Cerrado por el lote 0 (2026-10-08): el tooltip zen que nunca se veía (ahora eti
 
 Abierto:
 
-1. **`liquidos.css` no se carga, por diseño** (D2, §3.4). Consecuencia: cada componente del kit que se quiera usar hay que redibujarlo en el skin; lo que el kit tiene y el skin aún no cubre (range/slider, check/radio, accordion, tabs, separator, `lq-tilt`/`lq-reveal`) **se ve Radix crudo** hasta que un lote lo necesite y lo traiga (regla §9.1-8). El JS del kit (ripple, sheen) tampoco: sólo la luz del puntero está portada, en `glass-nav.js`.
+1. **`liquidos.css` no se carga, por diseño** (D2, §3.4). Consecuencia: cada componente del kit que se quiera usar hay que redibujarlo en el skin; lo que el kit tiene y el skin aún no cubre (check/radio, tabs, separator, `lq-tilt`/`lq-reveal`) **se ve Radix crudo** hasta que un lote lo necesite y lo traiga (regla §9.1-8). El JS del kit (ripple, sheen) tampoco: sólo la luz del puntero está portada, en `glass-nav.js`.
 2. **Presupuesto de `backdrop-filter`.** El shell con sesión ya gasta 7 (6 islas + header). Un overlay abierto son 8; una página con vidrio propio se pasa. Medición por ruta pendiente (lote 6); la regla «nunca en grids» hay que comprobarla en planificador, borradores y catálogo (`.q-kind-chip--glass` ya lleva un blur de 6 px por tile).
 3. ~~**`prefers-reduced-motion` no es global**~~ — cerrado por m-24840374 (2026-11-16): apagado global como el de la landing (§3.3.1, §8).
 4. **Venv compartido con reflex 0.9.7 mientras `uv.lock` pide 0.9.12.** El skin se verificó en 0.9.7; las clases `.rt-*` de Radix Themes que el skin selecciona pueden cambiar entre versiones. No se sincroniza en worktrees (trampa documentada en `CLAUDE.md`); el upgrade se decide fuera de esta migración y obliga a repasar `/design`.
@@ -1517,7 +1575,7 @@ Abierto:
 - En v1 las tarjetas se distinguían por borde + fondo gray-2 y la sombra era exclusiva de lo que flota sobre la página. v2 la convirtió en «una sola sombra de reposo + ascenso reservado» (10.7); v3 pone las dos sombras del kit en ese mismo par (10.12). La idea que sobrevive: **la elevación significa algo**; lo que cambió es el valor, no la regla.
 
 ### 10.4 Primitivas mínimas, Radix directo para el resto
-- Solo se envolvió lo que porta una regla Qualify (tono, variante-por-categoría, gutter, forma de estados). Envolver `rx.button` o `rx.input` sin regla habría creado una API paralela sin valor. v3 lo lleva más lejos: Radix directo **recibe el material por skin global**, así que la primitiva sigue sin hacer falta (10.9), y la regla «no se crean componentes» de §9.1-8 la fija.
+- Solo se envolvió lo que porta una regla Qualify (tono, variante-por-categoría, gutter, forma de estados). Envolver `rx.button` o `rx.input` sin regla habría creado una API paralela sin valor. v3 lo lleva más lejos: Radix directo **recibe el material por skin global**, así que la primitiva sigue sin hacer falta (10.9), y §9.1-8 fija de dónde puede salir una primitiva nueva.
 
 ### 10.5 `/design` sin login y sin enlace en el sidebar
 - No contiene datos de tenant y sirve a quien construye pantallas, no al operador. Estar fuera del sidebar evita confundirlo con producto. Es también el único archivo que puede llamar `rx.color` (muestra las escalas crudas).
@@ -1627,10 +1685,11 @@ menú (N1). Esta sección **añade tres cosas**: una tercera columna (el panel d
 regla de cómo se ordena el área de trabajo, y la lista de componentes que cada patrón necesita.
 
 **Regla nueva sobre componentes (fundador, 2026-12-05, encargo de m-25240445):** lo que en las
-pantallas se arma a mano y debería ser un componente, **se vuelve componente**. Amplía §9.1-8: la
-condición (a) «≥ 2 pantallas repiten la receta» basta; la condición (b) «el kit la trae» deja de
-ser obligatoria cuando el componente solo reúne piezas que ya existen (tokens, materiales,
-primitivas). Lo que siga sin existir ni en las pantallas ni en el kit sigue sin inventarse. Cada
+pantallas se arma a mano y debería ser un componente, **se vuelve componente**. §9.1-8 ya recoge esta
+regla: una receta nuestra pasa a primitiva cuando ≥ 2 pantallas la repiten, sin que el kit la
+traiga, si solo reúne piezas que ya existen (tokens, materiales, primitivas); un componente del
+kit entra por un lote aprobado y con una pantalla real que lo use. Lo que no exista ni en las
+pantallas ni en el kit sigue sin inventarse. Cada
 patrón de abajo dice **qué componente lo lleva**: existente (`Qualify/ui/…`) o **NUEVO** (nombre
 propuesto; el nombre final lo fija `reflex-ui-engineer`).
 
@@ -2419,7 +2478,7 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 
 ### 11.12-t Historia 4: Promociones por WhatsApp, ajustes de chats y actividad (m-25249767)
 
-`/chats/ajustes` (y `/chats/ajustes/instagram`, la misma pantalla con las preguntas iniciales de una cuenta abiertas), `/chats/ajustes/formas-de-pago`, `/chats/ajustes/whatsapp`, `/chats/ajustes/whatsapp/perfil`, `/chats/ajustes/whatsapp/codigos-qr`, `/whatsapp/promociones` y `/connections/whatsapp/actividad`. Las páginas del número comparten el marco y los paneles de WhatsApp (§11.12-o), que ya estaban en el estilo nuevo; aquí se cierra lo que faltaba. Capturas `antes|despues-{computador,celular}-<pantalla>.png` en [`mockups/rediseno-copilot-glass/capturas/ajustes-chats/`](mockups/rediseno-copilot-glass/capturas/ajustes-chats/) (el negocio de prueba local no tiene número de WhatsApp: las páginas del número salen con su invitación a conectarlo).
+`/chats/ajustes` (y `/chats/ajustes/instagram`, la misma pantalla con las preguntas iniciales de una cuenta abiertas), `/chats/ajustes/formas-de-pago`, `/chats/ajustes/whatsapp`, `/chats/ajustes/whatsapp/perfil`, `/chats/ajustes/whatsapp/codigos-qr`, `/chats/ajustes/whatsapp/cuando-estas-cerrado`, `/whatsapp/promociones` y `/connections/whatsapp/actividad`. Las páginas del número comparten el marco y los paneles de WhatsApp (§11.12-o), que ya estaban en el estilo nuevo; aquí se cierra lo que faltaba. Capturas `antes|despues-{computador,celular}-<pantalla>.png` en [`mockups/rediseno-copilot-glass/capturas/ajustes-chats/`](mockups/rediseno-copilot-glass/capturas/ajustes-chats/) (el negocio de prueba local no tiene número de WhatsApp: las páginas del número salen con su invitación a conectarlo).
 
 - Ajustes de chats: los bloques van en `card_grid` (dos columnas en el computador, una en el teléfono). Si falla la lectura, su aviso con «Reintentar» (`retry_callout`) va donde irían las tarjetas de WhatsApp e Instagram; nunca se dibuja como «Todavía no tienes tu número de WhatsApp conectado» ni como «sin Instagram». Si la sesión se cerró, la pantalla muestra solo «Iniciar sesión».
 - «Formas de pago» y «Cómo llegar» (que dependen del número) esperan la lectura como una fila de esqueleto: no aparecen ni desaparecen después.
@@ -2427,6 +2486,7 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 - Páginas del número (menú, perfil, códigos QR, formas de pago, promociones): mientras no se leyeron los números, esqueleto; «Conecta tu WhatsApp para atender y vender desde aquí» solo sale cuando la lectura dijo que no hay número. Cualquier fallo de esa lectura ofrece «Reintentar», nunca un esqueleto que no termina.
 - Formas de pago: la lista o la invitación «Cobra por WhatsApp sin dictar tus datos» solo salen cuando se leyeron para el número en pantalla; antes, esqueleto.
 - Promociones por WhatsApp sigue pidiendo confirmación antes de enviar (§11.12-o): asistido, nunca automático.
+- «Cuando estás cerrado» (m-25460500): el interruptor, los pedidos y el mensaje son un solo borrador con un solo «Guardar» (el único botón sólido). El horario se muestra y se cambia en «Datos de tu negocio», nunca aquí. Sin horario el interruptor no se puede encender y el aviso lleva a agregarlo; si ya estaba encendido, dice que tus clientes no lo están recibiendo. La vista previa es la del servicio, con la hora real de apertura. Con cambios sin guardar, un enlace de la app o cambiar de número pregunta antes (`link_guard`). El «atrás» del teléfono o del navegador no pregunta: lo escrito se guarda por número mientras dure la sesión y aparece al volver, con «Tienes cambios sin guardar.» junto a «Guardar»; si lo guardado cambió mientras tanto, lo dice y ofrece «Ver lo guardado». También sobrevive a recargar la página. «Salir sin guardar», cerrar sesión o cambiar de negocio lo borra.
 - `/connections/whatsapp/actividad` no dibuja nada: lleva a «Resultados › WhatsApp» (§11.12-m).
 - El interruptor «Responder al primer mensaje» del menú tiene nombre para el lector de pantalla.
 
@@ -2515,7 +2575,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 | **Dónde** | Arriba del título, en el `kicker` de la cabecera; en el celular también. Nunca dentro del cuerpo |
 | **Cuándo** | En toda pantalla que se abre desde otra y no está en el menú |
 | **Cuándo no** | En una pantalla del menú. «Atrás», entre los pasos de un asistente, es otra cosa: `soft` gris en el pie (§4.5) |
-| **Qué cambia** | Hecho en CONS-11 (m-25418613): Datos de tu negocio, Ajustes de chats, Creadores, estilo de tu marca, Galería, las páginas de WhatsApp, Anuncios (resultados, formularios, «cuánto te conviene pagar»), las fichas y Tu semana, «Horario, menú y más», «Tus grupos», «Comentarios», la revisión final de Tu semana y la salida de `step_head`. Faltan `chat_thread.py`, `conversations_*`, `whatsapp_tab_chats.py`, `inbox_list_page.py`, `responder_*`, `reply_box*`, `whatsapp_chats_*`, `whatsapp_location_ui.back_to_chat_link`, `brand_kit_editor._return_link`, `account_compare_view`, `discover_accounts_view` y `catalog_*` |
+| **Qué cambia** | Hecho en CONS-11 (m-25418613): Datos de tu negocio, Ajustes de chats, Creadores, estilo de tu marca, Galería, las páginas de WhatsApp, Anuncios (resultados, formularios, «cuánto te conviene pagar»), las fichas y Tu semana, «Horario, menú y más», «Tus grupos», «Comentarios», la revisión final de Tu semana y la salida de `step_head`. Desde m-25455919, toda salida «‹ lugar» usa `back_link` |
 
 ### 12.3 Fila de filtros
 
@@ -2534,7 +2594,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 
 | | |
 |---|---|
-| **Pieza** | `tab_strip` (§5.5, `ui/primitives.py`): la usan Por responder, Resultados y Promociones por WhatsApp |
+| **Pieza** | `tab_strip` (§5.5, `ui/primitives.py`): toda lista hermana: Por responder, Resultados, Promociones por WhatsApp, Por aprobar y Aprobados, entre otras |
 | **Medida** | Si la columna mide 800 px o más, `segmented_control` size 3, alto `T.TAP`. Si no, un selector a lo ancho, `T.TAP`, con etiqueta visible («Estás viendo»). Se mide la columna y no la pantalla: con el menú abierto, en una tableta los segmentos no caben y el último queda cortado |
 | **Con un chat abierto** | En un celular (menos de 768 px) el selector de Por responder se oculta: el chat ocupa la pantalla con sus últimos mensajes y la caja de respuesta a la vista, y «‹ Por responder» vuelve a la lista y al selector. En una ventana de menos de 500 px de alto y hasta 640 px de ancho (también si el teclado encoge la página) la barra de abajo no aparece mientras haya un chat abierto: ese espacio es de los mensajes (m-25434918) |
 | **Botón** | Ninguno: es un control de lugar, no una acción. La pestaña activa va en gris 12 con el vidrio, como la opción del menú |
@@ -2638,3 +2698,19 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 4. **En la barra de abajo del celular, el lugar activo también va en gris 12,** igual que en el menú
    (§10.20-2). Hoy sigue en verde (`.q-bottom-cell` en `assets/qualify.css`). Ninguna historia lo
    cambia todavía.
+
+### 12.10 Excepciones (m-25455919)
+
+Aquí la pieza compartida no aplica. Las que la prueba de §9.1.1 vería están en su `_ALLOWED`.
+
+| Excepción | Motivo |
+|---|---|
+| La barra de confirmación del cajón de Tu semana y la fila de etiquetas del calendario | preguntan en el mismo lugar, dentro de un panel; la respuesta segura dice «Cancelar» |
+| Flechas de paginador, semana, cuadro de video, diapositiva y categoría | recorren, no vuelven a una pantalla («Atrás» del corte de video retrocede un cuadro) |
+| `segmented_control` que elige un valor o una forma de ver, y el tablero de referentes | no es una lista hermana ni un filtro |
+| Acordeones de varias secciones | `fold` es una sola sección |
+| Los selectores de número de WhatsApp | eligen de qué negocio se habla, no filtran |
+| Reintentar una acción que puede cobrar (generar de nuevo, leer otra vez a un creador) | repite la acción, no una lectura: no es `retry_callout` |
+| La espera de «Ideas para tus reels» | ocupa el lugar del vacío, pero es un trabajo en curso |
+| Los pasos de Seguimientos (`followups_page.py`) | van dentro de cada tarjeta de una lista (§4.5) |
+

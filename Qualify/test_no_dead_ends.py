@@ -23,10 +23,12 @@ _APP = Path(__file__).parent
 #     opens the same place (§11.12-j).
 #   - Por responder before Instagram's first check (m-25418623): nothing for the owner to
 #     do; the messages show up by themselves.
+#   - an empty category on the brand's sorting step: «Continuar» is in the step's foot.
 _EXCEPTIONS: frozenset[tuple[str, str]] = frozenset(
     {
         ("whatsapp_page.py", "Aún no tienes códigos QR"),
         ("content_generator.py", "ENHANCE_IDLE_TITLE"),
+        ("creative_wizard_pages.py", "BrandConnectState.stage_note"),
         ("conversations_page.py", "SUGGEST_PICK_TITLE"),
         ("conversations_page.py", "SUGGEST_LOCKED_TITLE"),
         ("home_page.py", "Conecta tu Instagram para ver esto"),

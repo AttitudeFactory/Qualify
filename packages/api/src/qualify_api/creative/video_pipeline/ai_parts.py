@@ -38,7 +38,7 @@ import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 from qualify_creative.effects import RecipeProblem
@@ -63,6 +63,9 @@ from qualify_api.creative.media import owned_by, parse_tenant_key
 from qualify_api.creative.part_extend import EXTEND_SOURCE_MIN_S, EXTEND_SOURCE_MIN_SLACK_S
 from qualify_api.creative.piece_sound_keys import piece_sound_seconds
 from qualify_api.stock.keys import is_stock_key
+
+if TYPE_CHECKING:
+    from qualify_api.creative.clip_avatar import LineBlock
 
 logger = logging.getLogger(__name__)
 
@@ -659,7 +662,7 @@ def _overlap(a0: float, a1: float, b0: float, b1: float) -> float:
     return max(0.0, min(a1, b1) - max(a0, b0))
 
 
-def _join_overlaps_s(segments: Sequence[SourceSegment]) -> list[float]:
+def _join_overlaps_s(segments: Sequence[SourceSegment | LineBlock]) -> list[float]:
     """The seconds each block overlaps the one before it at its join (0 for the first,
     a cut, or a join not drawn) — `recipe.block_overlaps`' frames at the speed step's
     rate, so the tracks' seconds are those of the video that comes out."""
@@ -778,9 +781,11 @@ def plan_references(
     return ReferencesPlan(tuple(parts), tuple(problems), tuple(notes))
 
 
-def _timeline(brief: ContentBrief) -> tuple[SourceSegment, ...]:
-    """The Clip's blocks as the owner sees them before «Crear»: with the avatar blocks it
-    still waits for at their estimated length, in their place (`virtual_brief`)."""
+def reference_timeline(brief: ContentBrief) -> tuple[SourceSegment, ...]:
+    """The Clip's blocks its tracks, texts, effects and joins are measured on
+    (`recipe.validate_recipe`'s `timeline`), as the owner sees them before «Crear»: with
+    the avatar blocks it still waits for at their estimated length, in their place
+    (`virtual_brief`); without any, `media.segments`."""
     media = brief.media
     if not media.clip_avatar_plan:
         return media.segments
@@ -796,14 +801,14 @@ def references_for_parts(
     """What each AI part of `brief`'s Clip takes from the tracks (`plan_references`),
     in the order of their blocks. The screen may call it before «Crear»; PR B builds each
     child's references from it. Pure."""
-    return plan_references(brief.media, segments=_timeline(brief), model=model).parts
+    return plan_references(brief.media, segments=reference_timeline(brief), model=model).parts
 
 
 def reference_notices(
     brief: ContentBrief, *, model: str | None = None
 ) -> tuple[ReferenceNote, ...]:
     """The notices about `brief`'s tracks (`ReferenceNotice`), never blocking. Pure."""
-    return plan_references(brief.media, segments=_timeline(brief), model=model).notices
+    return plan_references(brief.media, segments=reference_timeline(brief), model=model).notices
 
 
 def references_switched_off(media: MediaInputs) -> tuple[RecipeProblem, ...]:
@@ -833,7 +838,9 @@ def reference_problems(
     tenant_id: UUID | None = None,
     audio_seconds: Mapping[str, float] | None = None,
 ) -> tuple[RecipeProblem, ...]:
-    """Every refusal of a normal `local` Clip's tracks (`part=None`), in this order:
+    """Every refusal of a normal `local` Clip's tracks (`part=None`), measured on `segments`
+    (`media.segments` by default; with avatar blocks still to make, the caller passes
+    `reference_timeline`), in this order:
 
     - `references_and_old_fields`: tracks on a brief that does not say
       `references_version` 1 (`references_version`), or a brief on the tracks that still
@@ -951,6 +958,7 @@ __all__ = [
     "reference_notices",
     "reference_problems",
     "reference_text",
+    "reference_timeline",
     "references_for_parts",
     "references_switched_off",
     # m-25143472: what only guides the AI never goes into the video

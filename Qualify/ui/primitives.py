@@ -594,7 +594,27 @@ def pill_editor(
     )
 
 
-def sentiment_badge(sentiment: rx.Var[str]) -> rx.Component:
+#: m-24854496 (SENT-HAIKU-001): the model misses 1 of 3 complaints and invents some, so a
+#: negative label or count never shows without this, and no text may say there are none.
+UNRELIABLE = "no fiable"
+NEGATIVE_LABEL = f"Negativa · {UNRELIABLE}"
+#: A positive or neutral label the model gave with little confidence.
+UNCERTAIN = "sin certeza"
+TONE_NOTICE = (
+    "La IA pone el tono y falla con las quejas: se le escapan algunas y marca otras que no lo "
+    "son. Aunque diga 0, puede haber quejas: lee los textos. Los totales incluyen las que dicen "
+    f"«{UNCERTAIN}»."
+)
+#: Under every total of negatives.
+NEGATIVE_TOTAL_HINT = "No fiable: puede haber más"
+
+
+def tone_notice() -> rx.Component:
+    """The line that goes with every count or list of negatives."""
+    return rx.text(TONE_NOTICE, size="2", color=T.TEXT_MUTED)
+
+
+def sentiment_badge(sentiment: rx.Var[str], uncertain: rx.Var[bool] | bool = False) -> rx.Component:
     """Sentiment is a state: positive=ok, negative=error, anything else neutral.
 
     Matches two vocabularies that coexist in the product: the Mentions dashboard's own
@@ -603,16 +623,27 @@ def sentiment_badge(sentiment: rx.Var[str]) -> rx.Component:
     constraint allows. ``""`` matches explicitly to «Sin analizar»: the QUA-92 state for
     a comment with no ``comment_sentiment_results`` row yet under the current model
     version, which must never render as NEU (docs/design-system.md §6.1/§7.2 — a comment
-    pending analysis and one classified neutral are different facts)."""
+    pending analysis and one classified neutral are different facts).
+
+    A negative always says «no fiable»; ``uncertain`` (a VM decides it) adds «sin certeza»
+    to a positive or a neutral and takes the green away (m-24854496)."""
     return rx.match(
         sentiment,
         ("positive", signal_pill("Positiva", "ok")),
-        ("negative", signal_pill("Negativa", "error")),
-        ("POS", signal_pill("Positiva", "ok")),
-        ("NEG", signal_pill("Negativa", "error")),
-        ("NEU", signal_pill("Neutra", "neutral")),
+        ("negative", signal_pill(NEGATIVE_LABEL, "error")),
+        ("POS", _unsure_pill("Positiva", "ok", uncertain)),
+        ("NEG", signal_pill(NEGATIVE_LABEL, "error")),
+        ("NEU", _unsure_pill("Neutra", "neutral", uncertain)),
         ("", signal_pill("Sin analizar", "neutral")),
         signal_pill("Neutra", "neutral"),
+    )
+
+
+def _unsure_pill(label: str, tone: str, uncertain: rx.Var[bool] | bool) -> rx.Component:
+    return rx.cond(
+        uncertain,
+        signal_pill(f"{label} · {UNCERTAIN}", "neutral"),
+        signal_pill(label, tone),
     )
 
 
@@ -718,8 +749,8 @@ def refresh_button(
 
 def empty_state(
     icon: str,
-    title: str,
-    description: str | rx.Var[str] | rx.Component,
+    title: str | rx.Var[str],
+    description: str | rx.Var[str] | rx.Component | None,
     action: rx.Component | None = None,
     *,
     compact: bool = False,
@@ -730,7 +761,7 @@ def empty_state(
     ``compact`` (§11.7) is the suggestions panel's: smaller icon and title (an h3 under
     the panel's h2), little padding, and never a `solid` action (§11.6). ``card`` puts it
     in the system card, for one that is loose on the page body; leave it off inside a card,
-    drawer, dialog or panel."""
+    drawer, dialog or panel. ``description=None`` leaves the line out."""
     if compact and card:
         raise ValueError("empty_state: compact lives in a panel, it takes no card")
     notice = rx.center(
@@ -742,12 +773,18 @@ def empty_state(
                 as_="h3" if compact else "h2",
                 text_align="center",
             ),
-            rx.text(
-                description,
-                size="2",
-                color=T.TEXT_MUTED,
-                text_align="center",
-                max_width="440px",
+            *(
+                []
+                if description is None
+                else [
+                    rx.text(
+                        description,
+                        size="2",
+                        color=T.TEXT_MUTED,
+                        text_align="center",
+                        max_width="440px",
+                    )
+                ]
             ),
             *([action] if action is not None else []),
             spacing="2" if compact else "3",
@@ -1051,6 +1088,24 @@ def asset_script(name: str) -> str:
     """The text of a script under `assets/`, to run with `rx.call_script` when a screen
     mounts (the head copy may be dropped around hydration on older Reflex)."""
     return (_ASSETS / name).read_text(encoding="utf-8")
+
+
+#: Puts a slider's name on its thumb (`slider`).
+_SLIDER_NAME_SCRIPT = "slider-name.js"
+
+
+def slider(*, aria_label: str | rx.Var[str], **props: Any) -> rx.Component:
+    """A value on a scale: `rx.slider` with a required accessible name (the kit's
+    `lq-range`; its look is the skin in `assets/qualify.css`).
+
+    Every other prop (`value`, `default_value`, `key`, `on_change`, `on_value_commit`,
+    `min`, `max`, `step`, `disabled`, …) goes to Radix as given. Radix Themes does not
+    hand the name to the thumb, the element with `role="slider"`, so
+    `assets/slider-name.js` copies it there."""
+    return rx.fragment(
+        rx.box(display="none", on_mount=rx.call_script(asset_script(_SLIDER_NAME_SCRIPT))),
+        rx.slider(aria_label=aria_label, **props),
+    )
 
 
 THEME_TOGGLE_LABEL = "Cambiar entre tema claro y oscuro"
@@ -1620,52 +1675,81 @@ def filter_select(
     value: str | rx.Var[str],
     on_change: Any,
     min_width: str = "12rem",
+    stacked: bool = False,
+    popper: bool = False,
+    menu_class: str = "",
 ) -> rx.Component:
-    """Six options or more: a select with its label in sight, the two on one line."""
+    """Six options or more: a select with its label in sight, the two on one line.
+    ``stacked`` puts the label over a full-width trigger. ``popper`` opens the menu as a
+    popper, for a select inside a drawer, which would clip it. ``menu_class`` is the
+    menu's class."""
+    content_props: dict[str, Any] = {}
+    if popper:
+        content_props["position"] = "popper"
+    if menu_class:
+        content_props["class_name"] = menu_class
     return rx.flex(
         rx.el.label(rx.text(label, size="2", weight="medium", as_="span"), html_for=select_id),
         rx.select.root(
-            rx.select.trigger(id=select_id, min_height=T.TAP, min_width=min_width),
-            rx.select.content(*options),
+            rx.select.trigger(
+                id=select_id,
+                min_height=T.TAP,
+                min_width=min_width,
+                **({"width": "100%"} if stacked else {}),
+            ),
+            rx.select.content(*options, **content_props),
             value=value,
             on_change=on_change,
             size="2",
         ),
-        gap="0.5rem",
-        align="center",
-        wrap="nowrap",
+        **(
+            {"direction": "column", "gap": "0.25rem", "align": "stretch", "width": "100%"}
+            if stacked
+            else {"gap": "0.5rem", "align": "center", "wrap": "nowrap"}
+        ),
     )
 
 
 def tab_strip(
-    tabs: Sequence[tuple[str, str]] | rx.Var,
+    tabs: Sequence[tuple[str, str | rx.Var[str]]] | rx.Var,
     *,
     value: str | rx.Var[str],
     on_change: Any,
     label: str,
-    select_id: str,
+    select_id: str | None = None,
+    short: bool = False,
 ) -> rx.Component:
     """Sister lists of one screen (§12.4): a segmented control named ``label`` where its
     column has room (`_TABS_FIT`), else a full-width select: the segments do not shrink, so
     on a phone or a tablet beside the open menu the last ones would be cut off.
     ``tabs`` is a static sequence of (key, label), or a Var list of items with `.key` and
-    `.label`, whose labels may change (a figure in the text). ``on_change`` goes to both."""
+    `.label`, whose labels may change (a figure in the text). ``on_change`` goes to both.
+    ``short`` is for two or three short names that fit a 320 px column: always the segmented
+    control, as wide as its column, and no select (so no ``select_id``)."""
+    if not short and select_id is None:
+        raise ValueError("tab_strip: select_id is required unless short")
 
     def each(item: Callable[..., rx.Component]) -> list[rx.Component]:
         if isinstance(tabs, rx.Var):
             return [rx.foreach(tabs, lambda tab: item(tab.label, value=tab.key))]
         return [item(text, value=key) for key, text in tabs]
 
+    def segments(**props: Any) -> rx.Component:
+        return rx.segmented_control.root(
+            *each(rx.segmented_control.item),
+            value=value,
+            on_change=on_change,
+            size="3",
+            height=T.TAP,
+            aria_label=label,
+            **props,
+        )
+
+    if short:
+        return segments(width="100%")
     return rx.box(
         rx.box(
-            rx.segmented_control.root(
-                *each(rx.segmented_control.item),
-                value=value,
-                on_change=on_change,
-                size="3",
-                height=T.TAP,
-                aria_label=label,
-            ),
+            segments(),
             style={_TABS_TIGHT: {"display": "none"}},
         ),
         # A visible label says it is the way to the other lists, not a form field.
@@ -1785,10 +1869,37 @@ def menu_item(label: rx.Var[str] | str, icon: str | rx.Component, **props: Any) 
     )
 
 
-def fold(title: str | rx.Var[str], content: rx.Component, *, value: str = "fold") -> rx.Component:
+def fold(
+    title: str | rx.Var[str] | rx.Component,
+    content: rx.Component,
+    *,
+    value: str = "fold",
+    default_open: bool | rx.Var = False,
+    open: rx.Var[bool] | bool | None = None,
+    on_open_change: Any = None,
+    **props: Any,
+) -> rx.Component:
     """A section folded until the owner opens it: a Radix accordion of one item, ghost,
     closed by default, its header a full-width 44 px target (N12). Radix brings the
-    button, `aria-expanded` and the keyboard."""
+    button, `aria-expanded` and the keyboard. ``title`` may be a component (a name and
+    its count). ``default_open`` is read once, when the fold mounts. Closed content is not
+    mounted. ``open`` makes it controlled (the state says whether it is open, not
+    ``default_open``); ``on_open_change`` gets the new boolean. ``props`` go to the
+    accordion."""
+    if open is not None and default_open is not False:
+        raise ValueError("fold: open (controlled) and default_open are exclusive")
+    root: dict[str, Any] = {"collapsible": True, "variant": "ghost", "width": "100%"}
+    # `q-fold`: the content reads like the page, not like Radix's indented accent text
+    props["class_name"] = f"q-fold {props.get('class_name', '')}".strip()
+    if isinstance(default_open, rx.Var):
+        root["default_value"] = rx.cond(default_open, value, "")
+    elif default_open:
+        root["default_value"] = value
+    if open is not None:
+        root["value"] = rx.cond(open, value, "")
+    if on_open_change is not None:
+        root["on_value_change"] = lambda chosen: on_open_change(chosen != "")
+    root.update(props)
     return rx.accordion.root(
         rx.accordion.item(
             header=title,
@@ -1797,9 +1908,7 @@ def fold(title: str | rx.Var[str], content: rx.Component, *, value: str = "fold"
             # the header only: `& button` would also stretch every button in the content
             style={"& .AccordionTrigger": {"min_height": T.TAP, "width": "100%"}},
         ),
-        collapsible=True,
-        variant="ghost",
-        width="100%",
+        **root,
     )
 
 
@@ -2096,6 +2205,59 @@ def drawer(
     )
 
 
+def quantity_stepper(
+    value: int | rx.Var[int],
+    *,
+    min_value: int,
+    max_value: int,
+    label: str | rx.Var[str],
+    decrement_label: str,
+    increment_label: str,
+    on_decrement: Any = None,
+    on_increment: Any = None,
+    unit: str | rx.Var[str] = "",
+    disabled: bool | rx.Var[bool] = False,
+) -> rx.Component:
+    """A small whole quantity with a clear limit, as «− N +» (§5.6; the kit's quantity
+    stepper). Money and exact figures stay text fields.
+
+    ``label`` names the group and each button says what it changes («Una semana más»).
+    ``unit`` is written beside the number and read with it on every change. The handlers
+    take no value: the state adds or takes one and clamps. At a limit the button is
+    ``aria-disabled``, not ``disabled``, so the keyboard focus stays on it, and looks off."""
+    number = rx.Var.create(value).to(int)
+
+    def button(icon: str, name: str, at_limit: rx.Var, on_click: Any) -> rx.Component:
+        return rx.icon_button(
+            rx.icon(icon, aria_hidden="true"),
+            type="button",
+            variant="soft",
+            color_scheme="gray",
+            size="3",
+            aria_label=name,
+            title=name,
+            disabled=disabled,
+            custom_attrs={"aria-disabled": rx.cond(at_limit, "true", "false")},
+            class_name=rx.cond(at_limit, "q-button-off", ""),
+            **({"on_click": on_click} if on_click is not None else {}),
+        )
+
+    return rx.box(
+        button("minus", decrement_label, number <= min_value, on_decrement),
+        rx.el.span(
+            number,
+            *([" ", unit] if not (isinstance(unit, str) and not unit) else []),
+            aria_live="polite",
+            custom_attrs={"aria-atomic": "true"},
+            class_name="q-qty-value",
+        ),
+        button("plus", increment_label, number >= max_value, on_increment),
+        role="group",
+        aria_label=label,
+        class_name="q-qty",
+    )
+
+
 def stepper(
     labels: list[str],
     *,
@@ -2336,13 +2498,120 @@ def suggestion_card(
     )
 
 
+#: The safe answer of a confirmation (DS §6.2).
+CANCEL_LABEL = "Cancelar"
+
+
+def _either(first: bool | rx.Var[bool], second: bool | rx.Var[bool]) -> bool | rx.Var[bool]:
+    """``first or second`` for any mix of Python bools and Vars."""
+    if first is False:
+        return second
+    if second is False:
+        return first
+    if first is True or second is True:
+        return True
+    return first | second
+
+
+def confirm_dialog(
+    title: str | rx.Var,
+    body: str | rx.Var | None = None,
+    *extra: rx.Component | rx.Var,
+    confirm: str | rx.Var,
+    on_confirm: Any,
+    cancel: str | rx.Var = CANCEL_LABEL,
+    on_cancel: Any | None = None,
+    tone: str = "accent",
+    icon: str | None = None,
+    confirm_props: dict[str, Any] | None = None,
+    trigger: rx.Component | None = None,
+    open: bool | rx.Var[bool] | None = None,  # noqa: A002 — Radix's own prop name
+    on_open_change: Any | None = None,
+    loading: bool | rx.Var[bool] = False,
+    confirm_disabled: bool | rx.Var[bool] = False,
+    cancel_disabled: bool | rx.Var[bool] = False,
+    close_on_confirm: bool = True,
+    **content_props: Any,
+) -> rx.Component:
+    """The one confirmation (DS §6.2): a title, what happens (``body``, then ``extra``:
+    more lines, a callout, an error), the safe answer and the verb. ``cancel`` comes first
+    in the DOM, so it takes the focus on open and answers Esc. Stacked full width on a
+    phone, one row at the right from ``sm``.
+
+    Exactly one of ``trigger`` (the dialog opens itself) or ``open`` (a state's flag).
+    ``close_on_confirm=False`` keeps it open after the verb, for an answer the state
+    closes once the work ends; ``loading`` keeps the verb busy and unpressable meanwhile.
+    ``confirm_props`` go to the confirm button (a conditional colour, an id) and
+    ``content_props`` to the dialog's content."""
+    if (trigger is None) == (open is None):
+        raise ValueError("confirm_dialog needs exactly one of trigger or open")
+    # Its own width: `alert_dialog.action` puts a flex box around the button, which the
+    # column would stretch instead of the button.
+    big: dict[str, Any] = {
+        "size": "3",
+        "min_height": T.TAP,
+        "type": "button",
+        "width": rx.breakpoints(initial="100%", sm="auto"),
+    }
+
+    cancel_extra: dict[str, Any] = {}
+    if on_cancel is not None:
+        cancel_extra["on_click"] = on_cancel
+    if cancel_disabled is not False:
+        cancel_extra["disabled"] = cancel_disabled
+    safe = rx.alert_dialog.cancel(
+        rx.button(cancel, variant="soft", **T.tone_scheme("neutral"), **big, **cancel_extra)
+    )
+
+    look: dict[str, Any] = {**big, **T.tone_scheme(tone), "on_click": on_confirm}
+    off = _either(confirm_disabled, loading)
+    if off is not False:
+        look["disabled"] = off
+    if loading is not False:
+        look["loading"] = loading
+    look.update(confirm_props or {})
+    glyph = [] if icon is None else [rx.icon(icon, size=T.ICON_SM, aria_hidden="true")]
+    verb: rx.Component = rx.button(*glyph, confirm, **look)
+    if close_on_confirm:
+        verb = rx.alert_dialog.action(verb)
+
+    content_props.setdefault("max_width", T.DIALOG_MAX)
+    if body is None:
+        # Radix always points `aria-describedby` at a description: drop it when there is none
+        content_props["custom_attrs"] = {
+            "aria-describedby": rx.Var("undefined"),
+            **content_props.get("custom_attrs", {}),
+        }
+    content = rx.alert_dialog.content(
+        rx.alert_dialog.title(title),
+        *([] if body is None else [rx.alert_dialog.description(body)]),
+        *([rx.vstack(*extra, spacing="2", width="100%", margin_top="0.75rem")] if extra else []),
+        rx.flex(
+            safe,
+            verb,
+            direction=rx.breakpoints(initial="column", sm="row"),
+            justify="end",
+            gap="0.75rem",
+            margin_top="1.25rem",
+        ),
+        **content_props,
+    )
+
+    root_props: dict[str, Any] = {}
+    if on_open_change is not None:
+        root_props["on_open_change"] = on_open_change
+    if trigger is not None:
+        return rx.alert_dialog.root(rx.alert_dialog.trigger(trigger), content, **root_props)
+    return rx.alert_dialog.root(content, open=open, **root_props)
+
+
 def unsaved_dialog(
-    title: str,
+    title: str | rx.Var,
     description: str | rx.Var,
     *,
-    stay: str,
-    discard: str,
-    save: str,
+    stay: str | rx.Var,
+    discard: str | rx.Var,
+    save: str | rx.Var,
     open: rx.Var | bool,  # noqa: A002 — Radix's own prop name
     on_open_change: Any,
     on_discard: Any,
@@ -2378,6 +2647,7 @@ def unsaved_dialog(
                     type="button",
                     on_click=on_discard,
                     **discard_extra,
+                    class_name="q-danger-quiet",
                     **T.tone_scheme("error"),
                     **big,
                 ),

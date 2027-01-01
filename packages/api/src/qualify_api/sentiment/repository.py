@@ -45,13 +45,14 @@ the same way, not "cleaned up" into query-builder calls on faith.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID, uuid5
 
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import select, text
+from sqlalchemy import ColumnElement, and_, false, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 
 from qualify_api.inbox.models import Message, Thread
@@ -127,6 +128,89 @@ class AnalysisVersion:
     pipeline_version: str
     model_id: str
     model_revision: str | None
+    #: Any stored `model_revision` counts as this version (a vendor alias that is not a
+    #: pinned revision). What is stored is still the exact one.
+    any_revision: bool = False
+    #: Older versions whose rows still count: they are read as current and their texts are
+    #: not analyzed again (m-24854496).
+    also_current: tuple[AnalysisVersion, ...] = ()
+    #: A POS or NEU of THIS version (not of an older accepted one) under this score is
+    #: uncertain. Never applied to NEG: a complaint is shown however low its score.
+    uncertain_below: float | None = None
+
+    @property
+    def accepted(self) -> tuple[AnalysisVersion, ...]:
+        return (self, *self.also_current)
+
+    def matches(
+        self, detector_version: str, pipeline_version: str, model_id: str, model_revision: str
+    ) -> bool:
+        """Whether a stored row counts as this version, itself or an accepted older one.
+        `model_revision` is `""` for NULL, as in the results' unique indexes."""
+        return any(
+            (v.detector_version, v.pipeline_version, v.model_id)
+            == (detector_version, pipeline_version, model_id)
+            and (v.any_revision or (v.model_revision or "") == model_revision)
+            for v in self.accepted
+        )
+
+    def is_uncertain(self, label: str | None, score: float | None, detector: str | None) -> bool:
+        """Whether a stored label reads as «not sure» (`uncertain_below`)."""
+        return (
+            self.uncertain_below is not None
+            and score is not None
+            and label in _UNCERTAIN_LABELS
+            and detector == self.detector_version
+            and score < self.uncertain_below
+        )
+
+
+_UNCERTAIN_LABELS = ("POS", "NEU")
+
+
+def uncertain_clause(model: Any, version: AnalysisVersion) -> ColumnElement[bool]:
+    """`AnalysisVersion.is_uncertain` in SQL, over a results model."""
+    if version.uncertain_below is None:
+        return false()
+    return and_(
+        model.label.in_(_UNCERTAIN_LABELS),
+        model.detector_version == version.detector_version,
+        model.score < version.uncertain_below,
+    )
+
+
+def version_clause(model: Any, version: AnalysisVersion) -> ColumnElement[bool]:
+    """`AnalysisVersion.matches` in SQL, over a results model."""
+    clauses = []
+    for v in version.accepted:
+        parts = [
+            model.detector_version == v.detector_version,
+            model.pipeline_version == v.pipeline_version,
+            model.model_id == v.model_id,
+        ]
+        if not v.any_revision:
+            # COALESCE mirrors the unique index: a NULL revision equals NULL.
+            parts.append(func.coalesce(model.model_revision, "") == (v.model_revision or ""))
+        clauses.append(and_(*parts))
+    return or_(*clauses)
+
+
+def _version_sql(alias: str, version: AnalysisVersion) -> tuple[str, dict[str, object]]:
+    """The same clause as raw SQL with its parameters, for the queries that are `text()`."""
+    clauses: list[str] = []
+    params: dict[str, object] = {}
+    for i, v in enumerate(version.accepted):
+        clause = (
+            f"{alias}.detector_version = :dv{i} AND {alias}.pipeline_version = :pv{i}"
+            f" AND {alias}.model_id = :mid{i}"
+        )
+        params |= {f"dv{i}": v.detector_version, f"pv{i}": v.pipeline_version}
+        params[f"mid{i}"] = v.model_id
+        if not v.any_revision:
+            clause += f" AND COALESCE({alias}.model_revision, '') = :mrev{i}"
+            params[f"mrev{i}"] = v.model_revision or ""
+        clauses.append(f"({clause})")
+    return f"({' OR '.join(clauses)})", params
 
 
 @dataclass(frozen=True)
@@ -149,6 +233,8 @@ class AnalyzedComment:
     external_thread_id: str
     label: str | None
     score: float | None
+    #: `AnalysisVersion.is_uncertain`: a POS or NEU the model was not sure of.
+    uncertain: bool = False
 
 
 @dataclass(frozen=True)
@@ -235,6 +321,7 @@ class SentimentRepository(Protocol):
         connection_id: UUID,
         version: AnalysisVersion,
         limit: int | None = None,
+        exclude: Collection[UUID] = (),
     ) -> tuple[PendingComment, ...]:
         """Every un-analyzed inbound comment for the connection, current `version`,
         regardless of `monitored_media.is_monitored` (QUA-94, confirmed product
@@ -246,7 +333,8 @@ class SentimentRepository(Protocol):
 
         Newest first (`posted_at`, then id). `limit` bounds one pass (m-24852204: the
         automatic analysis takes a batch per connection, the rest waits for the next
-        pass); `None` = every pending comment."""
+        pass); `None` = every pending comment. `exclude` leaves out comments that ran out
+        of tries, so they never take a place in the batch."""
         ...
 
     def record_sentiment_result(
@@ -259,9 +347,11 @@ class SentimentRepository(Protocol):
         version: AnalysisVersion,
         label: str,
         score: float,
+        model_revision: str | None = None,
     ) -> bool:
-        """Returns `True` if a new row was inserted, `False` if this exact
-        (message, version) tuple was already recorded — never raises on a duplicate."""
+        """Returns `True` if a new row was inserted, `False` if the message already has a
+        row that counts as `version` — never raises on a duplicate. `model_revision`: the
+        model that answered, stored in place of the version's own."""
         ...
 
     def list_reel_summaries(
@@ -336,10 +426,7 @@ class MemorySentimentRepository:
 
     def __init__(self) -> None:
         # (message_id, detector_version, pipeline_version, model_id, model_revision or "")
-        self._recorded: set[tuple[UUID, str, str, str, str]] = set()
-        # Same key as `_recorded` -> (label, score). A second dict, not a merge into
-        # `_recorded`'s tuples, so `_recorded`'s role as a pure idempotency set stays
-        # unchanged for every caller that only needs membership (list_pending_for_analysis).
+        # -> (label, score)
         self._results: dict[tuple[UUID, str, str, str, str], tuple[str, float]] = {}
         # message_id -> (connection_id, source_id, text, author_username, posted_at,
         # external_thread_id, thread_id, deleted_at)
@@ -439,9 +526,8 @@ class MemorySentimentRepository:
         connection_id: UUID,
         version: AnalysisVersion,
         limit: int | None = None,
+        exclude: Collection[UUID] = (),
     ) -> tuple[PendingComment, ...]:
-        key_suffix = (version.detector_version, version.pipeline_version, version.model_id)
-        revision_key = version.model_revision or ""
         pending = []
         for message_id, (
             conn_id,
@@ -452,7 +538,7 @@ class MemorySentimentRepository:
         ) in self._messages.items():
             if conn_id != connection_id or comment_text is None or deleted_at is not None:
                 continue
-            if (message_id, *key_suffix, revision_key) in self._recorded:
+            if message_id in exclude or self._result_for(message_id, version) is not None:
                 continue
             pending.append(
                 (
@@ -475,18 +561,18 @@ class MemorySentimentRepository:
         version: AnalysisVersion,
         label: str,
         score: float,
+        model_revision: str | None = None,
     ) -> bool:
-        key = (
+        if self._result_for(message_id, version) is not None:
+            return False
+        revision = model_revision or version.model_revision or ""
+        self._results[
             message_id,
             version.detector_version,
             version.pipeline_version,
             version.model_id,
-            version.model_revision or "",
-        )
-        if key in self._recorded:
-            return False
-        self._recorded.add(key)
-        self._results[key] = (label, score)
+            revision,
+        ] = (label, score)
         return True
 
     def seed_commercial_intent(self, *, message_id: UUID, version: AnalysisVersion) -> None:
@@ -502,27 +588,22 @@ class MemorySentimentRepository:
             )
         )
 
-    def _label_for(self, message_id: UUID, version: AnalysisVersion) -> str | None:
-        key = (
-            message_id,
-            version.detector_version,
-            version.pipeline_version,
-            version.model_id,
-            version.model_revision or "",
-        )
-        result = self._results.get(key)
-        return result[0] if result is not None else None
+    def _result_for(self, message_id: UUID, version: AnalysisVersion) -> tuple[str, float] | None:
+        found = self._detected(message_id, version)
+        return found[:2] if found is not None else None
 
-    def _score_for(self, message_id: UUID, version: AnalysisVersion) -> float | None:
-        key = (
-            message_id,
-            version.detector_version,
-            version.pipeline_version,
-            version.model_id,
-            version.model_revision or "",
-        )
-        result = self._results.get(key)
-        return result[1] if result is not None else None
+    def _detected(
+        self, message_id: UUID, version: AnalysisVersion
+    ) -> tuple[str, float, str] | None:
+        """(label, score, detector_version) of the comment's current result."""
+        for (found_id, *key), (label, score) in self._results.items():
+            if found_id == message_id and version.matches(*key):
+                return label, score, key[0]
+        return None
+
+    def _label_for(self, message_id: UUID, version: AnalysisVersion) -> str | None:
+        result = self._result_for(message_id, version)
+        return result[0] if result is not None else None
 
     def list_reel_summaries(
         self,
@@ -660,8 +741,8 @@ class MemorySentimentRepository:
             # exclusion the Postgres SQL below applies via `m.deleted_at IS NULL`.
             if conn_id != connection_id or msg_thread_id != thread_id or deleted_at is not None:
                 continue
-            label = self._label_for(message_id, version)
-            score = self._score_for(message_id, version)
+            found = self._detected(message_id, version)
+            label, score, detector = found if found is not None else (None, None, None)
             if sentiment_filter == SENTIMENT_FILTER_PENDING and label is not None:
                 continue
             if sentiment_filter in ("POS", "NEG", "NEU") and label != sentiment_filter:
@@ -696,6 +777,7 @@ class MemorySentimentRepository:
                         external_thread_id=external_thread_id,
                         label=label,
                         score=score,
+                        uncertain=version.is_uncertain(label, score, detector),
                     ),
                 )
             )
@@ -727,29 +809,17 @@ class PostgresSentimentRepository:
         connection_id: UUID,
         version: AnalysisVersion,
         limit: int | None = None,
+        exclude: Collection[UUID] = (),
     ) -> tuple[PendingComment, ...]:
         with tenant_session(tenant_id) as session:
             already_analyzed = (
                 select(CommentSentimentResult.message_id)
                 .where(
                     CommentSentimentResult.message_id == Message.id,
-                    CommentSentimentResult.detector_version == version.detector_version,
-                    CommentSentimentResult.pipeline_version == version.pipeline_version,
-                    CommentSentimentResult.model_id == version.model_id,
+                    version_clause(CommentSentimentResult, version),
                 )
                 .exists()
             )
-            # COALESCE mirrors the migration's unique index: NULL model_revision must
-            # compare equal to NULL model_revision for "already analyzed" to hold.
-            if version.model_revision is None:
-                already_analyzed = already_analyzed.where(
-                    CommentSentimentResult.model_revision.is_(None)
-                )
-            else:
-                already_analyzed = already_analyzed.where(
-                    CommentSentimentResult.model_revision == version.model_revision
-                )
-
             rows = session.execute(
                 select(Message.id, Message.external_message_id, Message.text)
                 .join(Thread, Thread.id == Message.thread_id)
@@ -763,6 +833,7 @@ class PostgresSentimentRepository:
                     # applies.
                     Message.deleted_at.is_(None),
                     ~already_analyzed,
+                    *([Message.id.not_in(exclude)] if exclude else []),
                 )
                 .order_by(Message.posted_at.desc().nulls_last(), Message.id.desc())
                 .limit(limit)
@@ -783,9 +854,27 @@ class PostgresSentimentRepository:
         version: AnalysisVersion,
         label: str,
         score: float,
+        model_revision: str | None = None,
     ) -> bool:
         try:
             with tenant_session(tenant_id) as session:
+                # The unique index covers one exact version; a version that accepts others
+                # must not get a second row, or the reads that join would count it twice.
+                session.execute(
+                    text(
+                        "SELECT pg_advisory_xact_lock(hashtext('comment_sentiment'), hashtext(:m))"
+                    ),
+                    {"m": str(message_id)},
+                )
+                if session.scalar(
+                    select(CommentSentimentResult.id)
+                    .where(
+                        CommentSentimentResult.message_id == message_id,
+                        version_clause(CommentSentimentResult, version),
+                    )
+                    .limit(1)
+                ):
+                    return False
                 session.add(
                     CommentSentimentResult(
                         tenant_id=tenant_id,
@@ -795,7 +884,7 @@ class PostgresSentimentRepository:
                         detector_version=version.detector_version,
                         pipeline_version=version.pipeline_version,
                         model_id=version.model_id,
-                        model_revision=version.model_revision,
+                        model_revision=model_revision or version.model_revision,
                         label=label,
                         score=score,
                     )
@@ -883,7 +972,8 @@ class PostgresSentimentRepository:
             # already decorates (never filters) a Reel — see `ReelSummary`'s own
             # docstring for why a Reel itself always stays listed even if every one of
             # its comments is now soft-deleted.
-            agg_sql = """
+            version_sql, version_params = _version_sql("csr", version)
+            agg_sql = f"""
                 SELECT m.thread_id,
                   count(*) AS total,
                   count(*) FILTER (WHERE csr.label = 'POS') AS positive,
@@ -896,9 +986,7 @@ class PostgresSentimentRepository:
                   FROM comment_sentiment_results csr
                   WHERE csr.message_id = m.id
                     AND csr.tenant_id = :tenant_id
-                    AND csr.detector_version = :dv AND csr.pipeline_version = :pv
-                    AND csr.model_id = :mid
-                    AND COALESCE(csr.model_revision, '') = COALESCE(:mrev, '')
+                    AND {version_sql}
                   LIMIT 1
                 ) csr ON true
                 WHERE m.thread_id = ANY(:tids) AND m.direction = 'inbound'
@@ -910,10 +998,7 @@ class PostgresSentimentRepository:
                 {
                     "tids": thread_ids,
                     "tenant_id": str(tenant_id),
-                    "dv": version.detector_version,
-                    "pv": version.pipeline_version,
-                    "mid": version.model_id,
-                    "mrev": version.model_revision,
+                    **version_params,
                 },
             ).all()
             counts_by_thread = {str(row.thread_id): row for row in agg_rows}
@@ -961,7 +1046,8 @@ class PostgresSentimentRepository:
         #
         # `m.deleted_at IS NULL` (QUA-101): the widget counts comments that currently
         # exist on Instagram, not a comment count the account no longer reflects.
-        sql = """
+        version_sql, version_params = _version_sql("csr", version)
+        sql = f"""
             SELECT
               count(*) FILTER (WHERE csr.label = 'POS') AS positive,
               count(*) FILTER (WHERE csr.label = 'NEU') AS neutral,
@@ -973,9 +1059,7 @@ class PostgresSentimentRepository:
             LEFT JOIN comment_sentiment_results csr
               ON csr.message_id = m.id
               AND csr.tenant_id = :tenant_id
-              AND csr.detector_version = :dv AND csr.pipeline_version = :pv
-              AND csr.model_id = :mid
-              AND COALESCE(csr.model_revision, '') = COALESCE(:mrev, '')
+              AND {version_sql}
             WHERE m.tenant_id = :tenant_id
               AND t.connection_id = :cid AND t.channel = 'comment' AND m.direction = 'inbound'
               AND m.deleted_at IS NULL
@@ -986,10 +1070,7 @@ class PostgresSentimentRepository:
                 {
                     "tenant_id": str(tenant_id),
                     "cid": str(connection_id),
-                    "dv": version.detector_version,
-                    "pv": version.pipeline_version,
-                    "mid": version.model_id,
-                    "mrev": version.model_revision,
+                    **version_params,
                 },
             ).one()
             return GlobalSentimentSummary(
@@ -1028,18 +1109,17 @@ class PostgresSentimentRepository:
         #
         # `m.deleted_at IS NULL` (QUA-101): a comment Meta no longer returns must not
         # show up as active content in a Reel's comment list.
-        sql = """
+        version_sql, version_params = _version_sql("csr", version)
+        sql = f"""
             SELECT m.id, m.external_message_id, m.text, m.author_username, m.posted_at,
-                   csr.label, csr.score
+                   csr.label, csr.score, csr.detector_version
             FROM messages m
             LEFT JOIN LATERAL (
-              SELECT label, score
+              SELECT label, score, detector_version
               FROM comment_sentiment_results csr
               WHERE csr.message_id = m.id
                 AND csr.tenant_id = :tenant_id
-                AND csr.detector_version = :dv AND csr.pipeline_version = :pv
-                AND csr.model_id = :mid
-                AND COALESCE(csr.model_revision, '') = COALESCE(:mrev, '')
+                AND {version_sql}
               LIMIT 1
             ) csr ON true
             WHERE m.thread_id = :tid AND m.connection_id = :cid AND m.direction = 'inbound'
@@ -1049,10 +1129,7 @@ class PostgresSentimentRepository:
             "tid": str(thread_id),
             "cid": str(connection_id),
             "tenant_id": str(tenant_id),
-            "dv": version.detector_version,
-            "pv": version.pipeline_version,
-            "mid": version.model_id,
-            "mrev": version.model_revision,
+            **version_params,
             "null_sentinel": NULL_POSTED_AT_SENTINEL,
             "limit": limit,
         }
@@ -1113,6 +1190,7 @@ class PostgresSentimentRepository:
                     external_thread_id="",  # caller already knows thread_id; not re-fetched here
                     label=row.label,
                     score=row.score,
+                    uncertain=version.is_uncertain(row.label, row.score, row.detector_version),
                 )
                 for row in rows
             )

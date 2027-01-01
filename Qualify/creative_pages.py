@@ -106,7 +106,6 @@ from .post_card import (
 from .promotion_entry import card_promotion_link, promotion_link
 from .promotion_state import PromotionState
 from .r2_media import BACKEND_BASE
-from .seasonal_ui import fold_summary
 from .stale_notice import approved_notice, review_notice
 from .stories_page import story_share_block, story_share_button_id
 from .story_mark_ui import (
@@ -125,11 +124,13 @@ from .ui import (
     choice_card,
     choice_chip,
     clear_filters_button,
+    confirm_dialog,
     decision_foot,
     dropzone,
     empty_state,
     filter_row,
     filter_select,
+    fold,
     form_field,
     loading_spinner,
     page_body,
@@ -140,6 +141,7 @@ from .ui import (
     skeleton_rows,
     soon_badge,
     suggestion_card,
+    tab_strip,
     tone_badge,
 )
 from .ui import tokens as T
@@ -939,6 +941,7 @@ _CARD_STATE_ICON = {
     "scheduled": "calendar-check",
     "used": "history",
     "discarded": "circle-x",
+    "failed": "triangle-alert",
     "drafting": "loader",
     "preparing": "loader",
 }
@@ -954,7 +957,7 @@ _CARD_ACTION_ICON = {
 
 def _gallery_state_badge(post) -> rx.Component:
     """The publication's state on its media, in words: glyph + «Por revisar» · «Le falta
-    algo» · «Lista para programar» · «Ya salió» · «Descartada» (m-24842981)."""
+    algo» · «Lista para programar» · «Ya salió» · «Descartada» · «No salió» (m-24842981)."""
     return rx.box(
         rx.match(
             post.card_state,
@@ -1378,7 +1381,12 @@ def _gallery_empty() -> rx.Component:
         # m-24986801 (N8): nothing waits — say so; «Aprobados» is in the menu (§12.5: one action)
         empty_state(
             "circle-check",
-            "¡Al día! Nada espera tu aprobación",
+            # m-25437694: no «¡Al día!» over the ones folded below as not made
+            rx.cond(
+                GalleryState.failed_earlier_count > 0,
+                "Nada espera tu aprobación",
+                "¡Al día! Nada espera tu aprobación",
+            ),
             "Cuando crees una publicación, llega aquí para que la revises.",
             action=button_link(
                 rx.icon("sparkles", size=16),
@@ -1395,15 +1403,12 @@ def _gallery_empty() -> rx.Component:
 def list_tabs(posts_label: rx.Var[str], stickers_label: rx.Var[str]) -> rx.Component:
     """«Publicaciones (3)» | «Stickers y videos (5)» (m-24986801): the same two lists on
     «Por aprobar» and «Aprobados», the number in the words, `?ver=` in the address."""
-    return rx.segmented_control.root(
-        rx.segmented_control.item(posts_label, value=VIEW_POSTS),
-        rx.segmented_control.item(stickers_label, value=VIEW_STICKERS),
+    return tab_strip(
+        ((VIEW_POSTS, posts_label), (VIEW_STICKERS, stickers_label)),
         value=GalleryState.view,
         on_change=GalleryState.set_view,
-        size="2",
-        aria_label="Qué ver",
-        max_width="100%",
-        class_name="q-list-tabs",
+        label="Qué ver",
+        select_id="gallery-view-tabs",
     )
 
 
@@ -1420,42 +1425,39 @@ def list_panel(view: str, *children: rx.Component) -> rx.Component:
     )
 
 
+def _failed_earlier_fold() -> rx.Component:
+    """m-25437694: publications that failed more than 7 days ago: nothing is deleted."""
+    return rx.cond(
+        GalleryState.failed_earlier_count > 0,
+        fold(
+            "No salieron antes (" + GalleryState.failed_earlier_count.to_string() + ")",
+            rx.box(
+                rx.foreach(GalleryState.failed_earlier, _pending_card),
+                class_name="q-gallery q-gallery--cards",
+            ),
+        ),
+    )
+
+
 def _discarded_fold() -> rx.Component:
     """Discarded publications, folded at the foot of «Por aprobar» (founder decision D2):
     out of the way, and still there to create again."""
     return rx.cond(
         GalleryState.discarded_count > 0,
-        rx.el.details(
-            fold_summary("Descartadas (" + GalleryState.discarded_count.to_string() + ")"),
+        fold(
+            "Descartadas (" + GalleryState.discarded_count.to_string() + ")",
             rx.box(
                 rx.foreach(GalleryState.discarded, _pending_card),
                 class_name="q-gallery q-gallery--cards",
             ),
-            width="100%",
-            class_name="q-fold",
         ),
     )
 
 
-def load_error(retry_label: str = "Reintentar") -> rx.Component:
+def load_error() -> rx.Component:
     """The list failed to load (or to reload): say so, with a way to try again —
     never an empty state that claims there is nothing (shared by both lists)."""
-    return rx.cond(
-        GalleryState.error != "",
-        rx.vstack(
-            callout(GalleryState.error, "error"),
-            rx.button(
-                rx.icon("refresh-cw", size=15),
-                retry_label,
-                variant="soft",
-                size="2",
-                min_height=T.TAP,
-                on_click=GalleryState.reload,
-            ),
-            spacing="2",
-            width="100%",
-        ),
-    )
+    return rx.cond(GalleryState.error != "", retry_callout(GalleryState.error, GalleryState.reload))
 
 
 def _pending_posts() -> rx.Component:
@@ -1490,6 +1492,7 @@ def _pending_posts() -> rx.Component:
                     # A failed load says so above: never «¡Al día!» over it.
                     rx.cond(GalleryState.error != "", rx.fragment(), _gallery_empty()),
                 ),
+                _failed_earlier_fold(),
                 _discarded_fold(),
                 spacing="3",
                 width="100%",
@@ -3159,77 +3162,44 @@ def _review_panel() -> rx.Component:
 
 
 def _reject_dialog() -> rx.Component:
-    """A discard is asked once more: a mis-click must not throw a draft away."""
-    regenerate = CreativeState.reject_confirm == "regenerate"
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(
-                rx.cond(regenerate, "¿Pedir otra versión?", "¿Descartar esta publicación?")
-            ),
-            rx.alert_dialog.description(
-                rx.cond(
-                    regenerate,
-                    rx.cond(
-                        # its files left with the retention: there is nothing to go back to
-                        CreativeState.draft.media_purged,
-                        "Haremos otra versión con lo mismo que pediste.",
-                        "Haremos otra versión con lo mismo que pediste. La actual queda guardada "
-                        "para que puedas volver a ella.",
-                    ),
-                    "La publicación se descarta y no se genera nada nuevo. No se podrá "
-                    "aprobar ni publicar.",
-                ),
-                size="2",
+    """A discard is asked once more: a mis-click must not throw a draft away. One dialog
+    per question, each open for its own `reject_confirm`."""
+    return rx.fragment(
+        discard_dialog(
+            open_=(CreativeState.reject_confirm != "")
+            & (CreativeState.reject_confirm != "regenerate"),
+            description="La publicación se descarta y no se genera nada nuevo. No se podrá "
+            "aprobar ni publicar.",
+            on_confirm=CreativeState.confirm_reject,
+            on_open_change=CreativeState.set_reject_confirm_open,
+        ),
+        confirm_dialog(
+            "¿Pedir otra versión?",
+            rx.cond(
+                # its files left with the retention: there is nothing to go back to
+                CreativeState.draft.media_purged,
+                "Haremos otra versión con lo mismo que pediste.",
+                "Haremos otra versión con lo mismo que pediste. La actual queda guardada "
+                "para que puedas volver a ella.",
             ),
             # CREAR-5: what the new version uses and what would be left, before it is asked
             rx.cond(
-                regenerate & (CreativeState.regen_creations_text != ""),
+                CreativeState.regen_creations_text != "",
                 rx.cond(
                     CreativeState.regen_creations_short,
-                    callout(CreativeState.regen_creations_text, "warn", margin_top="0.75rem"),
-                    callout(CreativeState.regen_creations_text, "info", margin_top="0.75rem"),
+                    callout(CreativeState.regen_creations_text, "warn"),
+                    callout(CreativeState.regen_creations_text, "info"),
                 ),
             ),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        rx.icon("arrow-left", size=15),
-                        "Volver",
-                        variant="soft",
-                        color_scheme="gray",
-                        size="2",
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.cond(
-                        regenerate,
-                        rx.button(
-                            rx.icon("refresh-cw", size=15),
-                            "Sí, pedir otra versión",
-                            size="2",
-                            min_height="44px",
-                            on_click=CreativeState.confirm_reject,
-                            # without enough creations nothing is asked (CREAR-5)
-                            disabled=CreativeState.regen_creations_short,
-                            **T.tone_scheme("warn"),
-                        ),
-                        rx.button(
-                            rx.icon("circle-x", size=15),
-                            "Sí, descartar",
-                            size="2",
-                            on_click=CreativeState.confirm_reject,
-                            **T.tone_scheme("error"),
-                        ),
-                    ),
-                ),
-                justify="end",
-                gap="0.75rem",
-                margin_top="1.25rem",
-            ),
-            max_width="28rem",
+            confirm="Sí, pedir otra versión",
+            on_confirm=CreativeState.confirm_reject,
+            tone="warn",
+            icon="refresh-cw",
+            # without enough creations nothing is asked (CREAR-5)
+            confirm_disabled=CreativeState.regen_creations_short,
+            open=CreativeState.reject_confirm == "regenerate",
+            on_open_change=CreativeState.set_reject_confirm_open,
         ),
-        open=CreativeState.reject_confirm != "",
-        on_open_change=CreativeState.set_reject_confirm_open,
     )
 
 

@@ -75,7 +75,7 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from uuid import UUID
 
 from qualify_creative.creations import weight_for
@@ -84,6 +84,7 @@ from qualify_creative.schemas import (
     CLIP_MODE_OF_PART,
     LOCAL_TOTAL_MAX_S,
     SEGMENTS_MAX,
+    ClipLogo,
     ClipReference,
     ContentBrief,
     EffectUse,
@@ -105,15 +106,21 @@ from qualify_api.creative.clip_ai_parts import (
     has_ai_part_blocks,
     owner_deadline,
     part_state,
+    remaining_brief,
     removal_blocked,
     virtual_brief,
     without_tracks,
 )
 from qualify_api.creative.clip_avatar import (
+    _JOIN_EDGE_S,
+    ClipAvatarRefused,
     ClipRow,
+    LineBlock,
+    _laid_windows,
     block_stretches,
     is_generated_file,
     refuse_joined_avatar_effects,
+    refuse_planned_avatar_effects,
     stretch_problem,
     with_owner_rebuild,
 )
@@ -244,6 +251,9 @@ CANNOT_EDIT_TEXT = "Este tipo de video no se puede editar."
 FILE_MISSING_TEXT = "Ya no encontramos {name}. Quita ese bloque para guardar tus cambios."
 ALL_FILES_MISSING_TEXT = "Ya no encontramos los archivos de este video, así que no se puede editar."
 
+#: m-25454614: the Clip's logo is gone when its owner saves.
+LOGO_MISSING_TEXT = "Ya no encontramos tu logo. Elige otro o quítalo para guardar tus cambios."
+
 #: m-25389196: how long saving waits for all the files to be asked for.
 FILES_CHECK_SECONDS = 6.0
 
@@ -327,6 +337,18 @@ class ClipFilesMissing(ClipAiPartsRefused):
     def __init__(self, blocks: tuple[int, ...], owner_message: str) -> None:
         super().__init__("files_missing", owner_message, raw=f"blocks {list(blocks)}")
         self.blocks = blocks
+
+
+@dataclass(frozen=True)
+class LogoEdit:
+    """m-25454614: what «Editar video» does with the Clip's logo (`rearrange`). `placement`
+    None takes it off the video (and forgets its file; on a Clip without `clip_logo` it
+    changes nothing); else it goes there, with `key` another variant of the Brand Kit's logo
+    (None: the file it has). The service only requires `key` to be a file of the brand's
+    folder: offering only the Brand Kit's logos is the screen's job."""
+
+    placement: ClipLogo | None
+    key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -465,11 +487,15 @@ def with_block_added(
     """m-25142982: a made Clip's recipe with ONE new «parte con IA» block at `position`
     (from 0; its length the entry's `seconds`, its join `transition_in`, none on the first
     block) and its entry as `ai_parts[0]`. Its texts and effects (None keeps them) are
-    moved as the timeline the owner sees moves (`resolve`'s, joins not counted): what
-    starts at or after the block's start goes later by its seconds, what crosses it ends
-    later. A brief the server derives (`derived_from_brief_id`, kept or set to the
-    Clip's). Pure."""
+    moved on the JOINED video, where they are stored: what starts at or after where the
+    block after it started goes later by what the video grew (the new block's seconds less
+    its join), what ends after the block before it ended ends later. Both edges with
+    `retime_on_joined`'s margin, at any join. The way back, when the part never comes, is
+    that function's (`LineBlock.added`). A brief the server derives
+    (`derived_from_brief_id`, kept or set to the Clip's). Pure."""
     from qualify_creative.schemas import AI_PART_KIND, ai_part_key  # noqa: PLC0415
+
+    from qualify_api.creative.video_pipeline.ai_parts import _join_overlaps_s  # noqa: PLC0415
 
     media = brief.media
     if not 0 <= position <= len(media.segments):
@@ -482,13 +508,28 @@ def with_block_added(
         transition_in=None if position == 0 else transition_in,
     )
     segments = [*media.segments[:position], block, *media.segments[position:]]
-    at = sum(s.output_seconds for s in media.segments[:position])
-    grow = float(entry.seconds)
+    lengths = [s.output_seconds for s in media.segments]
+    was, now = _join_overlaps_s(media.segments), _join_overlaps_s(segments)
+    # `left`: where the block before ends; `at`: where the one after starts
+    if any(was[: position + 1]):
+        windows = _laid_windows(lengths, was)
+        left = windows[position - 1][1] if position else 0.0
+        at = windows[position][0] if position < len(windows) else left
+    else:
+        # cuts only: end to end
+        left = at = sum(lengths[:position])
+    grow = float(entry.seconds) - now[position]
+    if position < len(lengths):
+        grow -= now[position + 1] - was[position]
 
     def later(start: float, end: float | None) -> dict[str, float | None]:
+        # stored times are rounded to the millisecond; an edge is a sum with more decimals
+        goes = start >= at - _JOIN_EDGE_S
         return {
-            "start_s": round(start + grow if start >= at else start, 3),
-            "end_s": None if end is None else round(end + grow if end > at else end, 3),
+            "start_s": round(start + grow if goes else start, 3),
+            "end_s": None
+            if end is None
+            else round(end + grow if goes or end > left + _JOIN_EDGE_S else end, 3),
         }
 
     texts = (
@@ -650,11 +691,11 @@ def plan_trims(
         return TrimPlan(None)
     if sum(s.output_seconds for s in segments) > LOCAL_TOTAL_MAX_S + 1e-6:
         raise ClipAiPartsRefused("trim_too_long", TRIM_TOO_LONG_TEXT)
-    points: list[tuple[float, float]] = [(0.0, 0.0)]
-    for before, after in zip(brief.media.segments, segments, strict=True):
-        e, r = points[-1]
-        points.append((e + before.output_seconds, r + after.output_seconds))
-    resolved = _retimed(brief, segments, points)
+    line = [
+        LineBlock(before.output_seconds, before.transition_in, after)
+        for before, after in zip(brief.media.segments, segments, strict=True)
+    ]
+    resolved = _retimed(brief, line)
     media = resolved.brief.media
     derived = resolved.brief.model_copy(
         update={
@@ -674,6 +715,14 @@ def _generated_stretches(tenant_id: UUID, brief: ContentBrief) -> Counter[tuple[
         for s in brief.media.segments
         if s.kind == "video" and is_generated_file(tenant_id, s.key)
     )
+
+
+class Rearranged(NamedTuple):
+    """What `rearrange` did: the Clip's new brief, and the seconds of video that came back
+    from what was taken out (m-25460119)."""
+
+    brief_id: UUID
+    seconds_back: int = 0
 
 
 class ClipAiPartActions(ClipAiPartsService):
@@ -986,6 +1035,7 @@ class ClipAiPartActions(ClipAiPartsService):
         written: the Clip no longer waits, the part did not fail, or the video would be
         left with nothing to show (or would break a rule of its recipe)."""
         from qualify_api.creative.video_pipeline.recipe import (  # noqa: PLC0415
+            RecipeRefused,
             refuse_unbuilt_recipe,
         )
 
@@ -1005,8 +1055,36 @@ class ClipAiPartActions(ClipAiPartsService):
         kept = kept_brief(seen.brief, removed, seen.rows, made=seen.made)
         if not kept.media.segments:
             raise ClipAiPartsRefused("last_block", LAST_BLOCK_TEXT)
-        # the recipe it will be assembled from, checked as «Crear» checked it
-        refuse_unbuilt_recipe(virtual_brief(kept, tenant_id), tenant_id=tenant_id)
+        # the recipe it will be assembled from, its texts and effects already moved
+        # (m-25460987), checked as «Crear» checked it
+        gone_avatars = (
+            frozenset(
+                b.slot
+                for b in self._store.blocks_of(tenant_id=tenant_id, clip_id=clip_id)
+                if b.removed
+            )
+            if seen.brief.media.clip_avatar_plan
+            else frozenset()
+        )
+        rest = remaining_brief(
+            seen.brief,
+            tenant_id,
+            rows=seen.rows,
+            removed_parts=removed,
+            removed_avatars=gone_avatars,
+            made=seen.made,
+        )
+        refuse_unbuilt_recipe(rest, tenant_id=tenant_id)
+        try:
+            refuse_planned_avatar_effects(rest, tenant_id, gone_avatars)
+        except ClipAvatarRefused as exc:
+            # as a rule of the recipe: the screen says the part cannot be taken out, not
+            # to move an effect the owner cannot move on a waiting Clip. The avatars'
+            # code is no `RecipeRefusal`, so there is no problem to list, only the reason
+            logger.info("clip %s: AI part not removed (%s)", clip_id, exc.code)
+            refused = RecipeRefused(())
+            refused.reason = exc.code
+            raise refused from exc
         follower = dependent_follower(seen.rows, seen.row.slot)
         if removal_blocked(seen.rows, seen.row.slot):
             raise PartChangeRefused(PART_NEXT_BEING_MADE_TEXT)
@@ -1053,12 +1131,14 @@ class ClipAiPartActions(ClipAiPartsService):
         text_layers: Sequence[VideoTextLayer] | None = None,
         effects: Sequence[EffectUse] | None = None,
         expected_revision: int | None = None,
-    ) -> UUID:
+        logo: LogoEdit | None = None,
+    ) -> Rearranged:
         """A made Clip assembled again with its blocks (`segments`: their order, cuts and
         joins; one taken out), texts or effects changed (None keeps them) — every AI part
         reused as the recipe plays it, none asked for again; a stretch of an older version
         of a part is played from its active one (`refresh_gate`). Free, and it counts in
-        today's local cap (§13.5). The Clip's new brief id. `expected_revision`: the
+        today's local cap (§13.5). The Clip's new brief id, and the seconds of video that came
+        back from the queued finals of the parts taken out (m-25460119). `expected_revision`: the
         Clip's version the owner edited (m-25389196); another one now is `clip_moved`, so
         a late retry or a second tab never writes over a newer version. A screen ALWAYS
         sends it; None only for a caller that just read the Clip itself.
@@ -1074,7 +1154,15 @@ class ClipAiPartActions(ClipAiPartsService):
         (`avatar_block_speed`); an effect crosses an avatar (`avatar_block_effect`); a file is gone
         (`ClipFilesMissing`) or cannot be asked for now (`files_unchecked`); today's
         local cap is spent (`LocalDailyCapReached`) or the Clip moved meanwhile
-        (`clip_moved`)."""
+        (`clip_moved`).
+
+        `logo` (m-25454614, `LogoEdit`): None leaves it as it is — a Clip whose brief names
+        a logo file and no `clip_logo` gains none. Taking it off also clears
+        `brand_logo_key`: a brief with a file and no `clip_logo` reads as a Clip made before,
+        so its AI blocks made again would carry the logo the owner took off
+        (`parent_logo_key`). On such a Clip, whose logo is painted on its AI blocks, taking
+        it off changes nothing. A logo to draw whose file is gone is `logo_missing` (the
+        blocks' own notice first); one that is not this brand's is `RecipeRefused`."""
         from qualify_api.creative.video_pipeline.ai_parts import (  # noqa: PLC0415
             ai_part_blocks,
         )
@@ -1125,11 +1213,24 @@ class ClipAiPartActions(ClipAiPartsService):
         if any(key not in known and (key not in played or played[key] in removed) for key in keys):
             raise ClipAiPartsRefused("stretch_not_of_clip", STRETCH_NOT_OF_CLIP_TEXT)
         media = current.media
+        logo_change: dict[str, Any] = {}
+        if logo is not None and logo.placement is None:
+            if media.clip_logo is not None:
+                logo_change = {"clip_logo": None, "brand_logo_key": None}
+        elif logo is not None:
+            logo_change["clip_logo"] = logo.placement.model_dump()
+            if logo.key is not None:
+                logo_change["brand_logo_key"] = logo.key
+                # never both the Clip's logo and an extra reference (`MediaInputs`)
+                logo_change["brand_logo_reference_keys"] = tuple(
+                    k for k in media.brand_logo_reference_keys if k != logo.key
+                )
         fresh = ContentBrief.model_validate(
             {
                 **current.model_dump(),
                 "media": {
                     **media.model_dump(),
+                    **logo_change,
                     "segments": tuple(s.model_dump() for s in segments),
                     "text_layers": tuple(
                         t.model_dump()
@@ -1148,7 +1249,11 @@ class ClipAiPartActions(ClipAiPartsService):
         self._refuse_cuts_not_made(tenant_id, clip_id, current, fresh)
         self._refuse_avatar_rules(tenant_id, clip_id, fresh)
         # asks the file store: before any lock or transaction
-        self._refuse_missing_files(tenant_id, fresh.media.segments)
+        self._refuse_missing_files(
+            tenant_id,
+            fresh.media.segments,
+            logo_key=fresh.media.brand_logo_key if fresh.media.clip_logo is not None else None,
+        )
         row = ClipRow(
             id=clip.id,
             brand_id=clip.brand_id,
@@ -1158,9 +1263,12 @@ class ClipAiPartActions(ClipAiPartsService):
             parent_draft_id=None,
         )
         made_brief: list[UUID] = []
+        dropped = self._dropped_parts(tenant_id, clip_id, current, fresh)
+        back: list[int] = []
 
         def write() -> list[UUID]:
             self._fence_clip(tenant_id, clip, moved_text=SAVE_MOVED_TEXT)
+            back.append(self._withdraw_dropped(tenant_id, dropped))
             # the local cap, the Clip's charge row (0 creations), the revision, `drafting`
             # and its own dispatch after the commit
             made_brief.append(self._new_version(tenant_id, user_id, row, fresh))
@@ -1168,7 +1276,32 @@ class ClipAiPartActions(ClipAiPartsService):
 
         self._write_and_dispatch(tenant_id, write)
         logger.info("clip %s: assembled again by its owner, its AI parts reused", clip_id)
-        return made_brief[0]
+        return Rearranged(made_brief[0], back[0])
+
+    def _dropped_parts(
+        self, tenant_id: UUID, clip_id: UUID, current: ContentBrief, fresh: ContentBrief
+    ) -> list[UUID]:
+        """m-25460119: the parts with AI `current` plays a file of and `fresh` none."""
+
+        def played_by(brief: ContentBrief) -> set[UUID]:
+            keys = list({key for key, _, _ in _generated_stretches(tenant_id, brief)})
+            if not keys:
+                return set()
+            return set(self._parts.played(tenant_id=tenant_id, clip_id=clip_id, keys=keys).values())
+
+        return sorted(played_by(current) - played_by(fresh))
+
+    def _withdraw_dropped(self, tenant_id: UUID, part_ids: Sequence[UUID]) -> int:
+        """Their queued finals are not asked for (`parts.withdraw_children_finals`); the
+        seconds that came back. In the write, the Clip fenced."""
+        if not part_ids or not self._is_postgres():
+            return 0
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+
+        from qualify_api.creative.parts import withdraw_children_finals  # noqa: PLC0415
+
+        with tenant_session(tenant_id) as session:
+            return withdraw_children_finals(session, part_ids, "part_removed")
 
     def _refuse_cuts_not_made(
         self, tenant_id: UUID, clip_id: UUID, current: ContentBrief, fresh: ContentBrief
@@ -1239,13 +1372,18 @@ class ClipAiPartActions(ClipAiPartsService):
                 raise ClipAiPartsRefused(*problem, block=stretch.index)
         refuse_joined_avatar_effects(fresh.media.effects, segments, [b.index for b in blocks])
 
-    def _refuse_missing_files(self, tenant_id: UUID, segments: Sequence[SourceSegment]) -> None:
+    def _refuse_missing_files(
+        self, tenant_id: UUID, segments: Sequence[SourceSegment], *, logo_key: str | None = None
+    ) -> None:
         """m-25389196: every file the new recipe plays is still there. «Gone» (which ones,
-        `ClipFilesMissing`) is not «could not ask» (`files_unchecked`, temporary)."""
+        `ClipFilesMissing`) is not «could not ask» (`files_unchecked`, temporary).
+        m-25454614: `logo_key`, the logo it draws, is asked in the same batch."""
         gone_of = getattr(getattr(self._content, "_media", None), "file_gone", None)
         if not callable(gone_of):
             return
         keys = {s.key for s in segments}
+        if logo_key:
+            keys.add(logo_key)
         pool = ThreadPoolExecutor(max_workers=len(keys) or 1)
         try:
             asked = {key: pool.submit(gone_of, tenant_id, key) for key in keys}
@@ -1262,6 +1400,8 @@ class ClipAiPartActions(ClipAiPartsService):
             pool.shutdown(wait=False, cancel_futures=True)
         missing = tuple(at for at, s in enumerate(segments) if gone[s.key])
         if not missing:
+            if logo_key and gone[logo_key]:
+                raise ClipAiPartsRefused("logo_missing", LOGO_MISSING_TEXT)
             return
         if len(missing) == len(segments):
             raise ClipFilesMissing(missing, ALL_FILES_MISSING_TEXT)
@@ -1916,6 +2056,7 @@ class ClipAiPartActions(ClipAiPartsService):
                 return []  # made again meanwhile (another tab): nothing more
             if made:
                 check_local_daily_cap(repo, tenant_id=tenant_id)  # again, under the lock
+            self._retire_final(tenant_id, seen)  # before anything is charged
             creations = self._content.creations
             if creations is not None:
                 charges = [
@@ -2209,10 +2350,16 @@ class ClipAiPartActions(ClipAiPartsService):
             from qualify_shared.db.session import tenant_session  # noqa: PLC0415
             from sqlalchemy import text  # noqa: PLC0415
 
-            from qualify_api.creative.parts import lock_parent_for_part_change  # noqa: PLC0415
+            from qualify_api.creative.parts import (  # noqa: PLC0415
+                lock_finals,
+                lock_parent_for_part_change,
+            )
 
             with tenant_session(tenant_id) as session:
                 lock_parent_for_part_change(session, seen.clip.id)
+                # m-25460059: the part's final runs and jobs BEFORE its row, the order of
+                # `part_changing` and of the worker
+                lock_finals(session, seen.row.id)
                 clip = session.execute(
                     text("SELECT status, revision, brief_id FROM content_drafts WHERE id = :c"),
                     {"c": seen.clip.id},
@@ -2297,6 +2444,27 @@ class ClipAiPartActions(ClipAiPartsService):
         with tenant_session(tenant_id) as session:
             refreeze_step(session, row.id, row.revision, _new_part_brief)
 
+    def _retire_final(self, tenant_id: UUID, seen: _Seen) -> None:
+        """m-25460059: a part still `approved` (its Clip went back to «Por aprobar») leaves
+        behind the final of the version it replaces, as a video by parts does
+        (`parts.retire_unmade_final`): queued or failed, withdrawn and its seconds given
+        back; being made, refused with nothing written; made, untouched."""
+        if seen.child.status != APPROVED or not self._is_postgres():
+            return
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+
+        from qualify_api.creative.parts import (  # noqa: PLC0415
+            PART_FINAL_IN_FLIGHT_TEXT,
+            PartChangeRefused,
+            retire_unmade_final,
+        )
+
+        try:
+            with tenant_session(tenant_id) as session:
+                retire_unmade_final(session, seen.row.id, "part_remade")
+        except PartChangeRefused as refused:
+            raise ClipAiPartsRefused("part_final_in_flight", PART_FINAL_IN_FLIGHT_TEXT) from refused
+
     def _restart_part(
         self,
         tenant_id: UUID,
@@ -2307,14 +2475,14 @@ class ClipAiPartActions(ClipAiPartsService):
     ) -> None:
         """The part's new revision in `drafting`: its new brief (when it changes), the
         revision (the version shown is kept in its versions), its status — a failed part
-        through `PART_RETRY`, a made one through reject and regenerate — and its last
+        through `PART_RETRY`, a made or approved one through reject and regenerate — and its last
         failure words cleared."""
         repo = self._content.repository
         status = seen.child.status
         if status == FAILED:
             new_status = apply_transition(status, DraftTrigger.PART_RETRY)
         else:
-            if status == GENERATED:
+            if status in (GENERATED, APPROVED):
                 status = apply_transition(status, DraftTrigger.REJECT)
             new_status = apply_transition(status, DraftTrigger.REGENERATE)
         if fresh is not None:
@@ -2489,6 +2657,7 @@ __all__ = [
     "FOLLOWS_OLD_VERSION",
     "FOLLOWS_OLD_VERSION_TEXT",
     "LAST_BLOCK_TEXT",
+    "LOGO_MISSING_TEXT",
     "MODE_UNCHANGED_TEXT",
     "NO_PLACE_LEFT_TEXT",
     "PART_BEING_MADE_TEXT",
@@ -2516,6 +2685,7 @@ __all__ = [
     "ClipAiPartActions",
     "ClipAiPartsView",
     "ClipFilesMissing",
+    "LogoEdit",
     "extend_problem",
     "kept_brief",
     "mode_change_problem",

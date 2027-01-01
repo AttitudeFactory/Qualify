@@ -2,7 +2,7 @@
 
 Built only from the design system: `ui.drawer` (the whole screen on a phone, Esc / the ×
 / the backdrop = «Cancelar»), the catalog tile's video frame (`.q-catalog-video`),
-`callout`, `tone_badge`, the choice-card material for the part rows, Radix's slider for
+`callout`, `tone_badge`, the choice-card material for the part rows, `ui.slider` for
 the line and the same alert dialogs as «Quitar». One decision per step, in the order the
 epic gives: move the line → «Cortar aquí» → pick a part → «Quitar esta parte» →
 «Guardar partes». Phone first (360 px): «Cortar aquí» is the first button of the fixed
@@ -56,7 +56,16 @@ from .catalog_cut_vm import (
 from .catalog_gallery_state import CatalogGalleryState
 from .catalog_gallery_vm import CUT_RETRY
 from .post_card import viewable_src
-from .ui import callout, drawer, loading_spinner, media_thumb, progress_panel, tone_badge
+from .ui import (
+    callout,
+    confirm_dialog,
+    drawer,
+    loading_spinner,
+    media_thumb,
+    progress_panel,
+    slider,
+    tone_badge,
+)
 from .ui import tokens as T
 
 __all__ = ["cut_dialogs", "cut_drawer", "cut_part_thumbs"]
@@ -170,7 +179,7 @@ def _timeline() -> rx.Component:
             width="100%",
             margin_top="1.75rem",
         ),
-        rx.slider(
+        slider(
             # Uncontrolled while the finger drags (a server round trip never pulls the
             # thumb back); «Atrás» / «Adelante» move it by remounting it at the new
             # place (`line_key`).
@@ -511,7 +520,7 @@ def cut_drawer() -> rx.Component:
 
 
 def _question(
-    title: str | rx.Var,
+    title: str,
     text: str,
     *,
     open_: rx.Var[bool],
@@ -520,38 +529,17 @@ def _question(
     go_label: str,
     go: object,
     tone: str,
+    cancel: str = STAY,
 ) -> rx.Component:
-    """The system's confirmation: «Volver» first and on Esc, the verb second; stacked
-    full width on a phone."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(title),
-            *([rx.alert_dialog.description(text, size="2")] if text else []),
-            rx.box(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        rx.icon("arrow-left", size=T.ICON_SM),
-                        STAY,
-                        variant="soft",
-                        color_scheme=T.tone_scale("neutral"),
-                        type="button",
-                        on_click=stay,
-                        **_BIG,
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(go_label, type="button", on_click=go, **T.tone_scheme(tone), **_BIG),
-                ),
-                display="grid",
-                grid_template_columns=rx.breakpoints(
-                    initial="minmax(0, 1fr)", sm="repeat(2, minmax(0, 1fr))"
-                ),
-                gap="0.75rem",
-                margin_top="1.25rem",
-                width="100%",
-            ),
-            max_width="28rem",
-        ),
+    """The system's confirmation before a cut is saved or left."""
+    return confirm_dialog(
+        title,
+        text or None,
+        confirm=go_label,
+        on_confirm=go,
+        cancel=cancel,
+        on_cancel=stay,
+        tone=tone,
         open=open_,
         on_open_change=on_open_change,
     )
@@ -568,6 +556,7 @@ def cut_dialogs() -> rx.Component:
             go_label=SAVE,
             go=C.confirm_save,
             tone="accent",
+            cancel=CANCEL,
         ),
         _question(
             LEAVE_TITLE,

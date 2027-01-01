@@ -449,7 +449,13 @@ qué evidencia.
   Clip con partes de IA o de un video por partes ya no puede tener su final, vuelven los segundos
   de **todo** el video, una sola vez (`final_refund_reason = video_incomplete`), y aprobarlo de
   nuevo los cobra otra vez. **Descartar** un video de estos cuyo final falló devuelve lo mismo, aunque
-  todavía se pudiera reintentar; un video cuyo final no falló se descarta sin devolución. Detalle: `docs/adr-41-cola-generacion-concurrencia.md` §3.5.
+  todavía se pudiera reintentar; un video cuyo final no falló se descarta sin devolución. Al
+  cerrarse, los finales en cola que aún no se han enviado al proveedor se cancelan y no generan
+  gasto. Detalle: `docs/adr-41-cola-generacion-concurrencia.md` §3.5.
+- **Lo que el video ya no usa** (m-25460119): al descartar un video hecho de partes, o al quitar
+  una parte en «Editar video», los finales de esas partes que aún están en fila sin pedirse se
+  cancelan y vuelven sus segundos una sola vez; la pantalla dice cuántos. Si la parte vuelve al
+  video, aprobarlo la cobra de nuevo. Lo ya pedido o hecho no se devuelve.
 - **Las tareas fallidas no se cobran (H1, resuelta el 2026-10-24).** Las reglas oficiales de
   facturación de video lo dicen: «You are only charged for successfully generated videos. No fee
   is charged if generation fails due to reasons such as content moderation» (`model-pricing`,

@@ -9,6 +9,8 @@ without «Enviar». A composition of design-system pieces, no new component.
 
 from __future__ import annotations
 
+from typing import Any
+
 import reflex as rx
 
 from .chat_plus_picks import (
@@ -28,7 +30,10 @@ from .conversations_vm import VIDEO_TOO_LARGE_TEXT
 from .ui import callout, chat_bubble, drawer, media_thumb, skeleton_rows
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
-from .ui.steps import step_progress
+from .ui.steps import (
+    step_foot,
+    step_progress,
+)
 from .whatsapp_chats_vm import (
     NO_PHOTO_NOTICE,
     PAYMENTS_CHANGE,
@@ -95,12 +100,66 @@ _CAPTION_ID = "ig-pick-caption"
 _CAPTION_COUNT_ID = "ig-pick-caption-count"
 
 
+def _sent_preview() -> rx.Component:
+    """The bubbles of what arrives. While the text does not fit they scroll in a short
+    area (keyboard reachable: they hold nothing focusable), so the field and its error
+    stay on screen."""
+    piece = P.pick_selected_piece
+    capped = P.pick_caption_error != ""
+    return rx.box(
+        rx.vstack(
+            rx.cond(
+                P.pick_media_src != "",
+                chat_bubble(
+                    rx.box(
+                        media_thumb(
+                            P.pick_media_src,
+                            size=None,
+                            width="100%",
+                            height="12rem",
+                            alt=rx.cond(
+                                P.pick_source == PICK_PRODUCTS,
+                                P.pick_selected_product.alt,
+                                piece.alt,
+                            ),
+                            icon="image",
+                        ),
+                        rx.cond((P.pick_source == PICK_OFFER) & piece.is_video, video_mark()),
+                        position="relative",
+                        width="100%",
+                    ),
+                    direction="out",
+                    max_width="20rem",
+                    align_self="flex-end",
+                ),
+            ),
+            rx.cond(
+                P.pick_preview_text != "",
+                chat_bubble(
+                    rx.text(P.pick_preview_text, size="2", white_space="pre-wrap"),
+                    direction="out",
+                    max_width="20rem",
+                    align_self="flex-end",
+                ),
+            ),
+            spacing="3",
+            width="100%",
+        ),
+        max_height=rx.cond(capped, T.PREVIEW_CAP, "none"),
+        overflow_y=rx.cond(capped, "auto", "visible"),
+        tab_index=rx.cond(capped, 0, -1),
+        role="group",
+        aria_label="Vista previa de lo que se envía",
+        width="100%",
+        flex_shrink="0",
+    )
+
+
 def _media_review() -> rx.Component:
     """«Revisa y envía» of a product or the offer: on Instagram a picture carries no
     text, so what arrives is two messages — the picture (or the video's first frame,
     with ▶), then the text — shown as two bubbles; the text is edited under them.
     Without a picture Instagram takes, the text alone (WhatsApp's own notice)."""
-    piece = P.pick_selected_piece
     return rx.vstack(
         rx.cond(
             P.pick_as_text & (P.pick_source == PICK_PRODUCTS), callout(NO_PHOTO_NOTICE, "info")
@@ -110,38 +169,7 @@ def _media_review() -> rx.Component:
             (P.pick_source == PICK_OFFER) & P.pick_offer_too_large,
             callout(VIDEO_TOO_LARGE_TEXT, "warn"),
         ),
-        rx.cond(
-            P.pick_media_src != "",
-            chat_bubble(
-                rx.box(
-                    media_thumb(
-                        P.pick_media_src,
-                        size=None,
-                        width="100%",
-                        height="12rem",
-                        alt=rx.cond(
-                            P.pick_source == PICK_PRODUCTS, P.pick_selected_product.alt, piece.alt
-                        ),
-                        icon="image",
-                    ),
-                    rx.cond((P.pick_source == PICK_OFFER) & piece.is_video, video_mark()),
-                    position="relative",
-                    width="100%",
-                ),
-                direction="out",
-                max_width="20rem",
-                align_self="flex-end",
-            ),
-        ),
-        rx.cond(
-            P.pick_preview_text != "",
-            chat_bubble(
-                rx.text(P.pick_preview_text, size="2", white_space="pre-wrap"),
-                direction="out",
-                max_width="20rem",
-                align_self="flex-end",
-            ),
-        ),
+        _sent_preview(),
         # U1: on Instagram the text is its own message; U2: no WhatsApp notice here
         caption_editor(
             P,
@@ -171,38 +199,27 @@ def _body() -> rx.Component:
 
 
 def _footer() -> rx.Component:
-    return rx.vstack(
-        rx.cond(P.pick_send_error != "", callout(P.pick_send_error, "error")),
-        rx.hstack(
-            rx.button(
-                rx.icon(rx.cond(P.pick_step <= 1, "chevron-left", "arrow-left"), size=T.ICON_SM),
-                rx.cond(P.pick_step <= 1, PICK_BACK_TO_CHAT, PICK_BACK),
-                on_click=P.pick_back,
-                variant="soft",
-                size="3",
-                min_height=T.TAP,
-                **T.tone_scheme("neutral"),
-            ),
-            rx.spacer(),
-            rx.cond(
-                P.pick_reviewing,
-                rx.button(
-                    rx.icon("send", size=T.ICON_SM),
-                    rx.cond(
-                        (P.pick_send_error != "") & ~P.pick_sending, RETRY_LABEL, P.pick_send_label
-                    ),
-                    on_click=P.send_pick,
-                    disabled=~P.pick_can_send,
-                    aria_busy=rx.cond(P.pick_sending, "true", "false"),
-                    size="3",
-                    min_height=T.TAP,
-                ),
-            ),
-            width="100%",
-            align="center",
+    def foot(label: str | rx.Var[str] | None, **options: Any) -> rx.Component:
+        return step_foot(
+            label,
+            step=2,  # «Atrás» is on every step: on the first one it goes back to the chat
+            on_primary=P.send_pick,
+            on_back=P.pick_back,
+            back_label=rx.cond(P.pick_step <= 1, PICK_BACK_TO_CHAT, PICK_BACK),
+            above=rx.cond(P.pick_send_error != "", callout(P.pick_send_error, "error")),
+            in_drawer=True,
+            **options,
+        )
+
+    return rx.cond(
+        P.pick_reviewing,
+        foot(
+            rx.cond((P.pick_send_error != "") & ~P.pick_sending, RETRY_LABEL, P.pick_send_label),
+            primary_disabled=~P.pick_can_send,
+            primary_icon="send",
+            primary_props={"aria_busy": rx.cond(P.pick_sending, "true", "false")},
         ),
-        spacing="2",
-        width="100%",
+        foot(None),
     )
 
 

@@ -107,6 +107,7 @@ from .planner_vm import (
     date_label,
     event_actions,
     event_readiness,
+    failed_long_ago,
     goal_labels,
     instagram_link,
     is_pending,
@@ -330,8 +331,11 @@ def _post_option(
     occasion_label: str = "",
     can_discard_failed: bool = False,
     discard_gives_back: bool = False,
+    now: datetime | None = None,
 ) -> PostOptionVM:
-    """`occupied` is the POST's live event per output (`PlannerService.occupied_outputs`),
+    """`now` is when the screen reads (m-25437694: which failures are old).
+
+    `occupied` is the POST's live event per output (`PlannerService.occupied_outputs`),
     so each chip can say when and where that output goes out. `video_url` is the
     short-lived path of an R2-only video, for the drawer's preview frame."""
     chips = []
@@ -397,6 +401,10 @@ def _post_option(
         discard_gives_back=discard_gives_back,
     )
     vm = replace(vm, grid_url=grid_url or vm.thumbnail_url)
+    if vm.card_state == "failed":
+        vm = replace(
+            vm, failed_earlier=failed_long_ago(post.failed_at, now=now or datetime.now(UTC))
+        )
     if (
         video is not None
         and video.state in {"final_ready", "failed", "final_scheduled", "rendering"}
@@ -1083,11 +1091,15 @@ def set_event_goals(tenant_id: UUID, event_id: str, goals: tuple[str, ...]) -> N
     )
 
 
-def reject_post(tenant_id: UUID, event_id: str) -> None:
+def reject_post(tenant_id: UUID, event_id: str) -> int:
     """Reject the event's POST from the Planificador — the creative FSM's `reject` edge
     (legal only for a POST in review; anything else raises `InvalidTransition`). The event
-    stays scheduled and the worker will not publish it (the POST is not approved)."""
-    from .creative_provider import reject_draft  # noqa: PLC0415 — avoids an import cycle
+    stays scheduled and the worker will not publish it (the POST is not approved).
+    The seconds of video that came back (m-25460119)."""
+    from .creative_provider import (  # noqa: PLC0415 — avoids an import cycle
+        reject_draft,
+        seconds_back_on_discard,
+    )
 
     planned = production_planner_service().get(
         tenant_id=tenant_id, event_id=_uuid(event_id, UnknownEvent)
@@ -1102,6 +1114,7 @@ def reject_post(tenant_id: UUID, event_id: str) -> None:
         reason="Rechazado desde Tu semana",
         regenerate=False,
     )
+    return seconds_back_on_discard(tenant_id, planned.event.post_id)
 
 
 def record_upload_piece(tenant_id: UUID, upload: OwnUpload) -> UploadedPiece:

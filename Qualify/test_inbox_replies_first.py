@@ -33,11 +33,11 @@ def test_the_replies_ready_to_approve_come_first() -> None:
 
 def test_the_review_switches_only_live_behind_more_options() -> None:
     more = _src(inbox_page._more_options)
-    assert "rx.accordion.root(" in more
-    assert 'header="Más opciones: qué publicaciones revisar"' in more
+    assert "fold(" in more
+    assert '"Más opciones: qué publicaciones revisar"' in more
     assert "_review_choice_section()" in more
     # Closed on arrival: no default open item.
-    assert "default_value" not in more
+    assert "default_open" not in more
     assert "_candidates_body()" in _src(inbox_page._review_choice_section)
     assert '"Qué publicaciones revisar"' in _src(inbox_page._review_choice_section)
     # Nowhere else renders the switches' list.
@@ -99,8 +99,6 @@ def test_the_empty_replies_state_has_a_way_out() -> None:
 def test_pickers_and_search_are_fluid_with_a_cap() -> None:
     for fn in (
         inbox_page._connection_selector,
-        inbox_page._sentiment_filter_select,
-        inbox_page._intent_filter_select,
         inbox_page._comment_search_input,
     ):
         source = _src(fn)

@@ -27,16 +27,6 @@ PAGE_X = "var(--q-page-x)"
 SCROLL_MARGIN_TOP = "var(--q-sticky-header-height, 8rem)"
 """Measured sticky header height of the nearest page or drawer; safe before JS loads."""
 
-MAP_HEIGHT = f"clamp(24rem, calc(100vh - {SCROLL_MARGIN_TOP} - 13.5rem), 52rem)"
-"""The menu map: what is left of the window under the header, the title and the fixed line, so
-the zoom buttons at its foot are in sight without scrolling."""
-
-MAP_HEIGHT_NO_HELP = f"clamp(24rem, calc(100vh - {SCROLL_MARGIN_TOP} - 10.25rem), 52rem)"
-"""The same without the paragraph over the fixed line."""
-
-SIDE_PANEL_MAX_HEIGHT = f"calc(100vh - {SCROLL_MARGIN_TOP} - 8rem)"
-"""A panel pinned under the header, below its own row of tabs, that scrolls by itself."""
-
 
 def pinned_header_js(root: str) -> str:
     """A JS expression: the part of the page header in ``root`` (a JS expression for an
@@ -60,6 +50,9 @@ CONTENT_MAX = "var(--q-content-max)"
 READ_MAX = "var(--q-read-max)"
 #: Widest a short confirmation (`rx.alert_dialog`) gets; a phone narrows it on its own.
 DIALOG_MAX = "28rem"
+PREVIEW_CAP = "22dvh"
+"""A preview that has to leave room for the field under it (the «+» with a text over the
+limit)."""
 
 PAD_HEADER = f"1.5rem {PAGE_X} 1rem {PAGE_X}"
 """Page header block: title row + subtitle."""

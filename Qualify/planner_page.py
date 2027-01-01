@@ -74,6 +74,7 @@ from .ui import (
     clear_filters_button,
     drawer,
     empty_state,
+    filter_select,
     filters_button,
     page_body,
     page_header,
@@ -1105,18 +1106,18 @@ def _assign_button() -> rx.Component:
 
 
 def _connection_filter() -> rx.Component:
-    return rx.select.root(
-        rx.select.trigger(placeholder="Todas las cuentas", width="100%", min_height=T.TAP),
-        rx.select.content(
-            rx.select.item("Todas las cuentas", value="all"),
-            rx.foreach(
-                PlannerState.connections,
-                lambda c: rx.select.item(c.label, value=c.id),
-            ),
+    return filter_select(
+        "Cuenta",
+        rx.select.item("Todas las cuentas", value="all"),
+        rx.foreach(
+            PlannerState.connections,
+            lambda c: rx.select.item(c.label, value=c.id),
         ),
+        select_id="planner-connection-filter",
         value=PlannerState.connection_filter,
         on_change=PlannerState.set_connection_filter,
-        size="3",
+        stacked=True,
+        popper=True,
     )
 
 
@@ -1296,7 +1297,7 @@ def _tag_filter_row(tag) -> rx.Component:
         ),
         rx.hstack(
             rx.button(
-                "Volver",
+                "Cancelar",
                 size="2",
                 variant="soft",
                 color_scheme="gray",
@@ -1451,7 +1452,7 @@ def _filters_drawer() -> rx.Component:
     thumb-sized target and nothing hides behind a hover (N12)."""
     return drawer(
         rx.vstack(
-            _filter_section("Cuenta", _connection_filter()),
+            _connection_filter(),
             rx.divider(),
             _tags_filter(),
             rx.divider(),

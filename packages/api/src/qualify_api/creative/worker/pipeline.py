@@ -29,6 +29,7 @@ from qualify_api.creative.draft_mode import FINAL_LOST
 from qualify_api.creative.final_deadline import (
     FINAL_EXPIRED_TEXT,
     FinalDeadlineExpired,
+    FinalNotUsed,
     final_deadline_passed,
 )
 from qualify_api.creative.final_orders import order_stands
@@ -36,6 +37,7 @@ from qualify_api.creative.heavy_video import LocalVideoWait, held, hold, joining
 from qualify_api.creative.image_pipeline.compose_run import RenderWait
 from qualify_api.creative.part_final import JOIN_FINAL_PHASE, run_join_final
 from qualify_api.creative.part_join import JOIN_PHASE, run_join
+from qualify_api.creative.parts import withdraw_unused_final
 from qualify_api.creative.pipeline import (
     PipelineStore,
     decode_result,
@@ -184,20 +186,20 @@ class PipelineExecutor:
         )
         if budget is not None and estimate > budget.remaining_usd:
             raise ValueError("generation budget no longer covers this task")
+        if job.kind == q.KIND_FINAL:
+            with tenant_session(job.tenant_id) as session:
+                unused = withdraw_unused_final(session, job.job_id, job.claim_token)
+            if unused:  # committed: raised outside the transaction
+                raise FinalNotUsed(job.job_id)
         self._validate_reservation(job)
         self._stamp_started(job)
         # Credentials/budget checks can take time: recheck at the paid boundary too.
         if job.kind == q.KIND_FINAL and final_deadline_passed(job.deadline, datetime.now(UTC)):
             raise FinalDeadlineExpired(FINAL_EXPIRED_TEXT)
         with tenant_session(job.tenant_id) as session:
-            session.execute(
-                text("""
-                UPDATE creative_pipeline_steps SET error='submitting'
-                WHERE job_id=:j AND result IS NULL AND error IS NULL
-            """),
-                {"j": job.job_id},
-            )
-            session.execute(
+            # first, under the job's lock: a video closed since it was claimed cancels
+            # its job (m-25434896), and then nothing is asked
+            held = session.execute(
                 text(
                     "UPDATE creative_jobs SET not_before=:until WHERE id=:j "
                     "AND claim_token=:token AND status='claimed' AND vendor_task_id IS NULL"
@@ -207,6 +209,15 @@ class PipelineExecutor:
                     "token": job.claim_token,
                     "until": datetime.now(UTC) + q.SUBMIT_FENCE,
                 },
+            ).rowcount
+            if not held and job.kind == q.KIND_FINAL:
+                raise ValueError("job no longer belongs to the current piece revision")
+            session.execute(
+                text("""
+                UPDATE creative_pipeline_steps SET error='submitting'
+                WHERE job_id=:j AND result IS NULL AND error IS NULL
+            """),
+                {"j": job.job_id},
             )
         request = replace(request, observer=SubmissionRecorder(job))
         try:

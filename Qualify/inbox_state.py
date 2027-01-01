@@ -319,6 +319,14 @@ class InboxState(rx.State):
         return len(self.connections) > 0
 
     @rx.var
+    def only_tone_filter(self) -> bool:
+        return (
+            self.sentiment_filter != FILTER_ALL
+            and self.intent_filter == FILTER_ALL
+            and not self.search_query.strip()
+        )
+
+    @rx.var
     def can_sync(self) -> bool:
         return (
             bool(self.selected_connection_id)

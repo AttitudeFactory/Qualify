@@ -61,7 +61,6 @@ INTRO = (
     "Con sus últimos reels guardados. Marcamos el mejor en las cifras que se pueden "
     "comparar; tú decides qué pesa más para tu negocio."
 )
-BACK = "Volver a los reels"
 LOAD_FAILED = COMPARE_LOAD_FAILED
 #: Under an account's name: measured on fewer than 12 reels / on too few to say anything.
 WITH_REELS = "con {n} reels"
@@ -92,7 +91,6 @@ WEEKLY_FULL_ACTION = "Cambiar competidores"
 #: An inspiration: its reels in the list («Cuenta» = that account), free.
 SEE_REELS = "Ver sus reels"
 SEE_REELS_NAME = "Ver sus reels: {handle}"
-RETRY = "Intentar de nuevo"
 #: Over the figures when no account has `MIN_SAMPLE` reels kept (ux-designer): what to do.
 EMPTY_COMPETITORS = (
     "Todavía no tenemos sus reels. Las que se revisan cada lunes tendrán sus cifras aquí "
@@ -412,7 +410,6 @@ def weekly_keys(rows: Sequence[Mapping[str, str]]) -> list[str]:
 
 
 __all__ = [
-    "BACK",
     "BEST_REEL",
     "BODY_ROWS",
     "COMPARE_PARAM",

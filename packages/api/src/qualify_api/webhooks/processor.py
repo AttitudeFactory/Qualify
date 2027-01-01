@@ -83,7 +83,6 @@ DEFAULT_BATCH = 50
 TenantResolver = Callable[..., TenantResolution]
 MentionIngestor = Callable[..., Awaitable[UUID | None]]
 UsernameReader = Callable[..., str | None]
-MentionAnalyzer = Callable[..., None]
 
 
 @dataclass(frozen=True)
@@ -130,11 +129,7 @@ def mentions_handler(
     *,
     resolve: TenantResolver,
     ingest: MentionIngestor,
-    analyze: MentionAnalyzer | None = None,
 ) -> Handler:
-    """`analyze` (QUA-152) runs after the mention is persisted. Its result and any error
-    it raises are ignored: the outcome is decided before it runs and never changes."""
-
     async def handle(event: ClaimedEvent) -> Outcome:
         try:
             value = MentionsChangeValue.model_validate(event.value or {})
@@ -184,28 +179,9 @@ def mentions_handler(
             value.comment_id,
             mention_id,
         )
-        await _analyze_quietly(analyze, tenant_id=resolution.tenant_id, mention_id=mention_id)
         return Outcome(STATUS_PROCESSED)
 
     return handle
-
-
-async def _analyze_quietly(
-    analyze: MentionAnalyzer | None, *, tenant_id: UUID | None, mention_id: UUID
-) -> None:
-    """Sentiment right after ingest. Its result and any error are ignored: the event's
-    outcome is decided before it runs and never changes."""
-    if analyze is None:
-        return
-    try:
-        # Sync model call — off the event loop.
-        await asyncio.to_thread(analyze, tenant_id=tenant_id, mention_id=mention_id)
-    except Exception as exc:  # noqa: BLE001 — never changes the outcome
-        logger.warning(
-            "mentions webhook: mention_id=%s sentiment skipped (%s)",
-            mention_id,
-            type(exc).__name__,
-        )
 
 
 # `comments` changes a handler looked at and deliberately did not turn into a mention.
@@ -234,7 +210,6 @@ def comment_mentions_handler(
     resolve: TenantResolver,
     username_of: UsernameReader,
     ingest: MentionIngestor,
-    analyze: MentionAnalyzer | None = None,
 ) -> Handler:
     """Instagram `comments` changes: a comment on media the connected account owns. Meta
     delivers a comment there that @mentions the account under THIS field, with its text
@@ -339,7 +314,6 @@ def comment_mentions_handler(
             comment_id,
             mention_id,
         )
-        await _analyze_quietly(analyze, tenant_id=resolution.tenant_id, mention_id=mention_id)
         return Outcome(STATUS_PROCESSED)
 
     return handle
@@ -442,7 +416,6 @@ def production_processor(*, worker_id: str) -> Processor:
     from qualify_api.mail.handlers import production_resend_handlers  # noqa: PLC0415
     from qualify_api.meegle.handlers import production_meegle_handlers  # noqa: PLC0415
     from qualify_api.mentions.composition import (  # noqa: PLC0415
-        analyze_mention_after_ingest,
         connection_username,
         ingest_mention,
     )
@@ -456,6 +429,7 @@ def production_processor(*, worker_id: str) -> Processor:
         load_catalog_for_phone,
         load_order_payable,
     )
+    from qualify_api.whatsapp.closed_hours import load_closed_rules  # noqa: PLC0415
     from qualify_api.whatsapp.flow_status import (  # noqa: PLC0415
         FLOW_STATUS_HANDLER_KEY,
         production_flow_status_handler,
@@ -494,7 +468,6 @@ def production_processor(*, worker_id: str) -> Processor:
             "mentions": mentions_handler(
                 resolve=resolve_external_account,
                 ingest=ingest_mention,
-                analyze=analyze_mention_after_ingest,
             ),
             # A comment on the account's own media that @mentions it (Meta sends it as
             # `comments`, not `mentions`).
@@ -502,7 +475,6 @@ def production_processor(*, worker_id: str) -> Processor:
                 resolve=resolve_external_account,
                 username_of=connection_username,
                 ingest=ingest_mention,
-                analyze=analyze_mention_after_ingest,
             ),
             # WA-15: `products` nodes render the number's brand catalog (`brand_products`).
             WHATSAPP_MESSAGES_HANDLER_KEY: whatsapp_messages_handler(
@@ -515,6 +487,8 @@ def production_processor(*, worker_id: str) -> Processor:
                 payment_loader=load_payment_options_for_phone,
                 # m-25389303: a form order's total is shown only if Galería still sells it.
                 order_payable=load_order_payable,
+                # m-25460500: the owner's notice while the business is closed.
+                closed_loader=load_closed_rules,
                 # m-25362556: the menu's order form sends the number's published Flow.
                 flow_loader=load_order_flow_for_phone,
                 # m-25379646: a Flow reply is read with the spec of the Flow it answers.

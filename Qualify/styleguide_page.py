@@ -14,11 +14,14 @@ from typing import Any
 import reflex as rx
 from qualify_api.creative.part_progress import PartState
 
-from . import edit_sequence
+from . import clip_logo_vm, clip_texts_vm, edit_sequence
 from . import part_progress_vm as pp_vm
 from . import reel_parts_vm as rp_vm
 from .ask_more_vm import ASK_MORE_BUTTON
 from .ui import (
+    NEGATIVE_LABEL,
+    NEGATIVE_TOTAL_HINT,
+    UNRELIABLE,
     DragCard,
     OrbitItem,
     ai_mode_tag,
@@ -39,6 +42,7 @@ from .ui import (
     choice_card_number,
     choice_chip,
     clear_filters_button,
+    confirm_dialog,
     decision_foot,
     demo_notice,
     drawer,
@@ -69,6 +73,7 @@ from .ui import (
     progress_panel,
     progress_step_row,
     qualify_mark,
+    quantity_stepper,
     refresh_button,
     removable_pill,
     retry_callout,
@@ -79,10 +84,12 @@ from .ui import (
     skeleton_card,
     skeleton_grid,
     skeleton_rows,
+    slider,
     soon_badge,
     sort_handle,
     stat_card,
     status_dot,
+    step_back_button,
     step_foot,
     step_frame,
     step_head,
@@ -93,6 +100,8 @@ from .ui import (
     tab_strip,
     tag,
     tone_badge,
+    tone_notice,
+    unsaved_dialog,
 )
 from .ui import timeline_vm as tl_vm
 from .ui import tokens as T
@@ -104,6 +113,7 @@ from .ui.layout import (
     bottom_bar_more,
     nav_entry_sample,
 )
+from .ui.logo_panel import COVER_WORDS, preview_move
 from .ui.primitives import body_class
 from .ui.state import NavState
 from .ui.steps import REASON_ID_PAGE
@@ -140,12 +150,24 @@ class DrawerDemoState(rx.State):
     #: the option chosen in it.
     sheet_open: bool = False
     sheet_pick: str = "Todos"
+    #: `unsaved_dialog`'s sample.
+    unsaved_open: bool = False
     #: `expandable_text`'s sample: open or cut.
     expanded: bool = False
+    #: `quantity_stepper`'s sample.
+    quantity: int = 4
 
     @rx.event
     def set_open(self, value: bool) -> None:
         self.open = value
+
+    @rx.event
+    def set_unsaved_open(self, value: bool) -> None:
+        self.unsaved_open = value
+
+    @rx.event
+    def step_quantity(self, step: int) -> None:
+        self.quantity = min(max(self.quantity + (1 if step > 0 else -1), 1), 12)
 
     @rx.event
     def toggle_expanded(self) -> None:
@@ -336,6 +358,25 @@ class TimelineDemoState(rx.State):
     #: ED-01b: what the screen last heard of the preview's clock (only on a pause or a
     #: seek — never per frame), to show the channel works.
     heard: str = ""
+    #: m-25454614: the sample's logo, moved like the texts.
+    logo: dict[str, Any] = clip_logo_vm.put({}, "logo")
+
+    @rx.var
+    def logo_row(self) -> dict[str, str]:
+        return clip_logo_vm.preview_row(self.logo, "/qualify-icon-email.png")
+
+    @rx.event
+    def move(self, block: str, action: str, x: float, y: float) -> None:
+        """m-25454613: what the preview sends when something on it is chosen or moved."""
+        self.selected = "" if action == "release" else block
+        if action != "move":
+            return
+        if block == clip_logo_vm.BLOCK:
+            self.logo = clip_logo_vm.moved(self.logo, x, y)
+            return
+        self.overlays = [
+            {**o, "position": {"x": x, "y": y}} if o["id"] == block else o for o in self.overlays
+        ]
 
     @rx.var
     def total(self) -> str:
@@ -353,7 +394,15 @@ class TimelineDemoState(rx.State):
     @rx.var
     def sequence_texts(self) -> list[dict[str, str]]:
         return [
-            {"text": o.text, "place": o.place, "index": str(i)}
+            clip_texts_vm.preview_text_row(
+                i,
+                text=o.text,
+                place=o.place,
+                layout=o.layout,
+                palette=(),
+                position=None if o.position is None else {"x": o.position[0], "y": o.position[1]},
+                block=o.id,
+            )
             for i, o in enumerate(self._sequence().texts)
         ]
 
@@ -1170,7 +1219,7 @@ def _stats() -> rx.Component:
         stat_card("Total menciones", "1.204", "accent", hint="últimos 14 días"),
         stat_card("Positivas", "812", "ok"),
         stat_card("Neutras", "354", "neutral"),
-        stat_card("Negativas", "38", "error", hint="3 sin responder"),
+        stat_card("Negativas", "38", "error", hint=NEGATIVE_TOTAL_HINT),
         columns=rx.breakpoints(initial="2", md="4"),
         spacing="3",
         width="100%",
@@ -1186,6 +1235,7 @@ def _stat_variants() -> rx.Component:
                 "Negativas",
                 "38",
                 "error",
+                hint=NEGATIVE_TOTAL_HINT,
                 on_click=rx.toast.info("Muestra: aquí se filtra."),
                 pressed=rx.Var.create(True),
                 action="Viendo solo estas",
@@ -1283,7 +1333,7 @@ def _table() -> rx.Component:
                     "instagram",
                     "@juanp",
                     "Nunca más, 40 min esperando",
-                    "Negativa",
+                    NEGATIVE_LABEL,
                     "error",
                     "388",
                 ),
@@ -1427,13 +1477,30 @@ def _states() -> rx.Component:
 
 
 def _sentiment_badges() -> rx.Component:
+    return rx.vstack(
+        _sentiment_states(),
+        rx.hstack(  # a count of negatives: red only when there is one
+            tone_badge(f"Negativos 3 · {UNRELIABLE}", "error"),
+            tone_badge(f"Negativos 0 · {UNRELIABLE}", "neutral"),
+            spacing="2",
+            wrap="wrap",
+        ),
+        tone_notice(),
+        spacing="2",
+    )
+
+
+def _sentiment_states() -> rx.Component:
     """QUA-92: the four states `sentiment_badge` renders for the pipeline vocabulary
-    (`POS`/`NEG`/`NEU`/`""`) — `""` is «Sin analizar», never NEU."""
+    (`POS`/`NEG`/`NEU`/`""`) — `""` is «Sin analizar», never NEU. Then the two a model
+    was not sure of (m-24854496)."""
     return rx.hstack(
         sentiment_badge(rx.Var.create("POS")),
         sentiment_badge(rx.Var.create("NEG")),
         sentiment_badge(rx.Var.create("NEU")),
         sentiment_badge(rx.Var.create("")),
+        sentiment_badge(rx.Var.create("POS"), True),
+        sentiment_badge(rx.Var.create("NEU"), True),
         spacing="2",
         wrap="wrap",
     )
@@ -2156,6 +2223,15 @@ def _form_field_sample() -> rx.Component:
     )
 
 
+def _slider_sample() -> rx.Component:
+    return _sample(
+        "slider",
+        "Un valor en una escala (un tono, un punto de un video). Siempre con nombre accesible.",
+        slider(default_value=[60], aria_label="Entre formal y casual"),
+        slider(default_value=[30], disabled=True, aria_label="Línea de corte"),
+    )
+
+
 def _field_error_sample() -> rx.Component:
     return _sample(
         "field_error",
@@ -2186,6 +2262,33 @@ def _read_width_sample() -> rx.Component:
     )
 
 
+def _quantity_sample() -> rx.Component:
+    def weeks(value: int | rx.Var[int], **props) -> rx.Component:
+        return quantity_stepper(
+            value,
+            min_value=1,
+            max_value=12,
+            label="Cuántas semanas",
+            decrement_label="Una semana menos",
+            increment_label="Una semana más",
+            unit=rx.cond(rx.Var.create(value).to(int) == 1, "semana", "semanas"),
+            **props,
+        )
+
+    return _sample(
+        "quantity_stepper",
+        "Una cantidad pequeña y entera con un límite claro, aquí de 1 a 12. El dinero y las "
+        "cifras exactas siguen en campos de texto. Normal, en el mínimo y apagado.",
+        weeks(
+            DrawerDemoState.quantity,
+            on_decrement=DrawerDemoState.step_quantity(-1),
+            on_increment=DrawerDemoState.step_quantity(1),
+        ),
+        weeks(1),
+        weeks(6, disabled=True),
+    )
+
+
 def _fold_sample() -> rx.Component:
     return _sample(
         "fold",
@@ -2193,6 +2296,102 @@ def _fold_sample() -> rx.Component:
         fold(
             "Más opciones",
             rx.text("Aquí va lo que casi nunca se cambia.", size="2", color=T.TEXT_MUTED),
+        ),
+        fold(
+            rx.flex(
+                rx.text("Fotos", size="2"),
+                rx.badge("3", variant="soft", color_scheme="gray", radius="full"),
+                gap="0.5rem",
+                align="center",
+            ),
+            rx.text("Abierto desde el principio.", size="2", color=T.TEXT_MUTED),
+            value="fold-count",
+            default_open=True,
+        ),
+    )
+
+
+def _confirm_sample() -> rx.Component:
+    return _plain_sample(
+        "confirm_dialog",
+        "Confirmar (§6.2): «Cancelar» primero, con el foco y Esc; la acción, con su verbo.",
+        rx.flex(
+            confirm_dialog(
+                "¿Borrar este producto?",
+                "Se borra con sus fotos. No se puede deshacer.",
+                confirm="Sí, borrar",
+                on_confirm=rx.noop(),
+                tone="error",
+                icon="trash-2",
+                trigger=rx.button(
+                    "Borrar producto",
+                    variant="soft",
+                    size="3",
+                    min_height=T.TAP,
+                    **T.tone_scheme("error"),
+                ),
+            ),
+            confirm_dialog(
+                "¿Publicar ahora?",
+                "Sale en tu cuenta en este momento.",
+                rx.text("Instagram y Facebook.", size="2", color=T.TEXT_MUTED),
+                confirm="Publicar",
+                on_confirm=rx.noop(),
+                loading=True,
+                close_on_confirm=False,
+                trigger=rx.button("Publicar", variant="soft", size="3", min_height=T.TAP),
+            ),
+            gap="0.75rem",
+            wrap="wrap",
+        ),
+    )
+
+
+def _unsaved_sample() -> rx.Component:
+    return _plain_sample(
+        "unsaved_dialog",
+        "Salir con cambios sin guardar: tres respuestas, la segura primero.",
+        rx.box(
+            rx.button(
+                "Salir sin guardar",
+                on_click=DrawerDemoState.set_unsaved_open(True),
+                variant="soft",
+                size="3",
+                min_height=T.TAP,
+            ),
+            unsaved_dialog(
+                "¿Salir sin guardar?",
+                "Tienes cambios sin guardar.",
+                stay="Seguir editando",
+                discard="Salir sin guardar",
+                save="Guardar y salir",
+                open=DrawerDemoState.unsaved_open,
+                on_open_change=DrawerDemoState.set_unsaved_open,
+                on_discard=DrawerDemoState.set_unsaved_open(False),
+                on_save=DrawerDemoState.set_unsaved_open(False),
+            ),
+        ),
+    )
+
+
+def _drawer_foot_sample() -> rx.Component:
+    return _plain_sample(
+        "step_foot (above, secondary) · step_back_button",
+        "El pie de un cajón con un aviso encima y una segunda acción; y «Atrás» suelto.",
+        rx.vstack(
+            step_foot(
+                NEXT_LABEL,
+                step=2,
+                on_primary=rx.noop(),
+                on_back=rx.noop(),
+                in_drawer=True,
+                above=callout("Todavía no has puesto un código QR.", "warn", live=False),
+                secondary=("Seguir sin QR", rx.noop()),
+            ),
+            step_back_button(rx.noop()),
+            spacing="3",
+            width="100%",
+            align_items="start",
         ),
     )
 
@@ -2280,6 +2479,16 @@ def _filters_sample() -> rx.Component:
                 value="all",
                 on_change=rx.noop(),
             ),
+            filter_select(
+                "Cuenta",
+                rx.select.item("Todas las cuentas", value="all"),
+                rx.select.item("@tu_negocio", value="one"),
+                select_id="design-account-filter",
+                value="all",
+                on_change=rx.noop(),
+                stacked=True,
+                popper=True,
+            ),
             filter_row(
                 choice_chip("Todas", selected=True, count=5, on_click=rx.noop()),
                 choice_chip("Por revisar", selected=False, count=3, on_click=rx.noop()),
@@ -2304,13 +2513,29 @@ def _filters_sample() -> rx.Component:
 def _tabs_sample() -> rx.Component:
     return _plain_sample(
         "tab_strip",
-        "Las pestañas (§12.4): segmentos si caben; si no, un selector a lo ancho.",
-        tab_strip(
-            (("messages", "Mensajes"), ("buyers", "Quieren comprar · 3"), ("done", "Atendidos")),
-            value="messages",
-            on_change=rx.noop(),
-            label="Pestañas de ejemplo",
-            select_id="design-tabs",
+        "Las pestañas (§12.4): segmentos si caben; si no, un selector a lo ancho. Con dos o "
+        "tres nombres cortos (short=True), siempre segmentos a lo ancho.",
+        rx.vstack(
+            tab_strip(
+                (("approved", "Aprobadas"), ("unapproved", "Sin aprobar")),
+                value="approved",
+                on_change=rx.noop(),
+                label="Pestañas cortas de ejemplo",
+                short=True,
+            ),
+            tab_strip(
+                (
+                    ("messages", "Mensajes"),
+                    ("buyers", "Quieren comprar · 3"),
+                    ("done", "Atendidos"),
+                ),
+                value="messages",
+                on_change=rx.noop(),
+                label="Pestañas de ejemplo",
+                select_id="design-tabs",
+            ),
+            spacing="3",
+            width="100%",
         ),
     )
 
@@ -2328,6 +2553,8 @@ def _group_fundamentos() -> list[rx.Component]:
 def _group_botones() -> list[rx.Component]:
     return [
         _buttons(),
+        _confirm_sample(),
+        _unsaved_sample(),
         _filters_sample(),
         _tabs_sample(),
         _signals_sample(),
@@ -2345,6 +2572,8 @@ def _group_formularios(cards: list[rx.Component]) -> list[rx.Component]:
         _form_field_sample(),
         _field_error_sample(),
         _read_width_sample(),
+        _quantity_sample(),
+        _slider_sample(),
         _fold_sample(),
         _sample(
             "more_options",
@@ -2460,6 +2689,7 @@ def _group_navegacion() -> list[rx.Component]:
             "Hoja desde abajo para un filtro en el celular (RF-02/RF-13).",
             _bottom_sheet_sample(),
         ),
+        _drawer_foot_sample(),
         _orbit_sample(),
         _more_menu_sample(),
     ]
@@ -2668,7 +2898,9 @@ def _timeline_section() -> rx.Component:
                 "y vuelve a empezar, mover el cabezal busca, y los textos y el efecto salen "
                 "en su hora. El repositorio no tiene videos de ejemplo: cada video es una "
                 "tarjeta con su nombre (con su tiempo y su velocidad) y la foto es el "
-                "isotipo.",
+                "isotipo. Los textos y el logo se mueven sobre la vista previa: con el "
+                "ratón, con el dedo (después de tocarlos) y con las flechas del teclado. "
+                "Debajo se avisa qué tapa a qué.",
                 size="2",
                 color=T.TEXT_MUTED,
             ),
@@ -2678,7 +2910,7 @@ def _timeline_section() -> rx.Component:
                     # ED-01b: the preview in sequence and the timeline share one clock
                     # (same `[data-edit-sync]` box): ▶ plays end to end, the playhead
                     # follows, moving the playhead seeks
-                    edit_sequence_script(),
+                    edit_sequence_script(movable=True),
                     rx.box(
                         edit_sequence_preview(
                             sequence=s.sequence_json,
@@ -2700,6 +2932,9 @@ def _timeline_section() -> rx.Component:
                             sound_label="Activar sonido",
                             mute_label="Quitar sonido",
                             region_label="Vista previa de tu video",
+                            logo=s.logo_row,
+                            covers=COVER_WORDS,
+                            move=preview_move(s.move, s.selected),
                         ),
                         rx.cond(
                             s.heard != "",

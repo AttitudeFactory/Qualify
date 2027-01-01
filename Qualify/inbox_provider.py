@@ -340,6 +340,7 @@ def _to_comment_vm(
         posted_at=moment_label(comment.posted_at, zone) if comment.posted_at else "",
         external_thread_id=comment.external_thread_id,
         sentiment_label=label,
+        sentiment_uncertain=comment.uncertain,
         score_display=f"{comment.score:.2f}" if comment.score is not None else "",
         intent_analyzed=signal is not None,
         intent_chips=chips,

@@ -1255,14 +1255,14 @@ class CatalogState(rx.State):
 
     @rx.event
     def stay_in_editor(self) -> list[rx.event.EventSpec]:
-        """«Volver»: back to the editor, every change still there."""
+        """«Seguir editando»: back to the editor, every change still there."""
         self.leave_open = False
         self._leave_target = ""
         return self._restore_url()
 
     @rx.event
     def set_leave_open(self, value: bool) -> list[rx.event.EventSpec] | None:
-        """The dialog's own close (Esc) is «Volver»: the safe answer."""
+        """The dialog's own close (Esc) is «Seguir editando»: the safe answer."""
         return None if value else self.stay_in_editor()
 
     @rx.event

@@ -1,6 +1,6 @@
 """m-25389196 «Editar video» on a made Clip, the pure half: the saved recipe (`segments`,
-texts, effects, each block's `transition_in`) as blocks, texts and effects with an id of
-their own, the operations of the editor on them, and back to the arguments of
+texts, effects, each block's `transition_in`, the owner's logo) as blocks, texts and effects
+with an id of their own, the operations of the editor on them, and back to the arguments of
 `ClipAiPartActions.rearrange`. No Reflex state, no database, no texts for the owner: what
 an operation cannot do comes back as a code.
 
@@ -38,12 +38,12 @@ writes.
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import ValidationError
-from qualify_api.creative.clip_ai_part_actions import trim_problem, trimmable
+from qualify_api.creative.clip_ai_part_actions import LogoEdit, trim_problem, trimmable
 from qualify_api.creative.clip_ai_parts import (
     AiPartVideo,
     ClipAiPartsRefused,
@@ -65,10 +65,17 @@ from qualify_api.creative.video_pipeline.recipe import (
     unbuilt_recipe_problems,
     validate_brief_recipe,
 )
-from qualify_creative.schemas import ContentBrief, EffectUse, SourceSegment, VideoTextLayer
+from qualify_creative.schemas import (
+    ClipLogo,
+    ContentBrief,
+    EffectUse,
+    SourceSegment,
+    VideoTextLayer,
+)
 from qualify_creative.video.speed import SPEED_FPS
 
 from . import clip_editor_vm as cevm
+from . import clip_logo_vm
 from . import clip_texts_vm as ctv
 from . import editor_preview_contract as contract
 
@@ -160,7 +167,8 @@ class PartFile:
 class MadeBlock:
     """One block of the video. `segment` is the stored stretch until the owner changes
     it. An AI part may only be trimmed inside `made` (`(where its own video starts in the
-    file, usable seconds)`); `trim_code` says why it has none."""
+    file, usable seconds)`); `trim_code` says why it has none. `logo_painted`: its video was
+    made with the logo already on it."""
 
     id: str
     kind: BlockKind
@@ -168,6 +176,7 @@ class MadeBlock:
     part_id: UUID | None = None
     made: tuple[float, float] | None = None
     trim_code: str = ""
+    logo_painted: bool = False
 
 
 @dataclass(frozen=True)
@@ -217,13 +226,15 @@ class MadeEffect:
 
 @dataclass(frozen=True)
 class MadeClip:
-    """The made Clip as the editor holds it. `brief` is the stored one, never changed."""
+    """The made Clip as the editor holds it. `brief` is the stored one, never changed.
+    `logo`: the one drawn over the video (`clip_logo_vm.Logo`, {} = none)."""
 
     brief: ContentBrief
     blocks: tuple[MadeBlock, ...]
     texts: tuple[MadeText, ...]
     effects: tuple[MadeEffect, ...]
     next_id: int = 1
+    logo: clip_logo_vm.Logo = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -388,7 +399,7 @@ def _cut_clashes(
     out = []
     for item in texts:
         was = item.anchor.span
-        if was is not None and not item.blank:
+        if was is not None and not item.blank and item.value.position is None:
             now = spans[item.block_id]
             resized = abs((now[1] - now[0]) - (was[1] - was[0])) > _EPS
             value = item.value
@@ -397,6 +408,7 @@ def _cut_clashes(
                 other.value.start_s
                 for other in texts
                 if not other.blank
+                and other.value.position is None
                 and other.value.place == value.place
                 and value.start_s + _EPS < other.value.start_s < end - _EPS
                 and not _given_over(item.base, other.base)
@@ -417,6 +429,11 @@ def _settle(clip: MadeClip) -> MadeClip:
 
 
 # -- loading and saving --------------------------------------------------------------------
+
+
+def _logo_painted(video: AiPartVideo | None) -> bool:
+    made = (video.params or {}).get("part") if video is not None else None
+    return isinstance(made, Mapping) and isinstance(made.get("logo"), Mapping)
 
 
 def _made_window(brief: ContentBrief, video: AiPartVideo | None) -> tuple[Any, str]:
@@ -445,12 +462,19 @@ def load(
             block = replace(block, kind="photo")
         elif part is not None:
             made, code = _made_window(brief, part.video)
-            block = replace(block, kind="ai_part", part_id=part.part_id, made=made, trim_code=code)
+            block = replace(
+                block,
+                kind="ai_part",
+                part_id=part.part_id,
+                made=made,
+                trim_code=code,
+                logo_painted=_logo_painted(part.video),
+            )
         elif segment.key in avatar_keys:
             block = replace(block, kind="avatar")
         blocks.append(block)
-    clip = MadeClip(brief, tuple(blocks), (), ())
     media = brief.media
+    clip = MadeClip(brief, tuple(blocks), (), (), logo=clip_logo_vm.of_brief(media))
 
     def items(kind: type, prefix: str, values: Sequence[Any]) -> tuple[Any, ...]:
         found = []
@@ -465,13 +489,31 @@ def load(
     return replace(clip, texts=texts, effects=effects, next_id=number)
 
 
-def save_args(clip: MadeClip) -> dict[str, tuple[Any, ...]]:
-    """`segments`, `text_layers` and `effects` for `ClipAiPartActions.rearrange`."""
-    return {
+def _logo_edit(clip: MadeClip) -> LogoEdit | None:
+    """What saving does with the logo; None when it is the stored one, which is left alone."""
+    saved = clip_logo_vm.of_brief(clip.brief.media)
+    logo = clip.logo
+    if logo == saved:
+        return None
+    if not logo:
+        return LogoEdit(None)
+    key = str(logo["key"])
+    spot = ClipLogo(x=logo["x"], y=logo["y"], width=logo["width"])
+    return LogoEdit(spot, None if key == saved.get("key") else key)
+
+
+def save_args(clip: MadeClip) -> dict[str, Any]:
+    """`segments`, `text_layers`, `effects` and, only when he changed it, `logo` for
+    `ClipAiPartActions.rearrange`."""
+    args: dict[str, Any] = {
         "segments": _segments_of(clip.blocks),
         "text_layers": tuple(t.value for t in clip.texts if not t.blank),
         "effects": tuple(e.value for e in clip.effects),
     }
+    logo = _logo_edit(clip)
+    if logo is not None:
+        args["logo"] = logo
+    return args
 
 
 def changed(clip: MadeClip) -> bool:
@@ -490,12 +532,25 @@ def problems(clip: MadeClip, tenant_id: UUID | None = None) -> tuple[str, ...]:
     avatar); () when it can be saved."""
     media = clip.brief.media
     args = save_args(clip)
+    logo = args.pop("logo", None)
+    logo_change: dict[str, Any] = {}
+    # as `rearrange` writes it
+    if logo is not None and logo.placement is None:
+        logo_change = {"clip_logo": None, "brand_logo_key": None}
+    elif logo is not None:
+        logo_change["clip_logo"] = logo.placement.model_dump()
+        if logo.key is not None:
+            logo_change["brand_logo_key"] = logo.key
+            logo_change["brand_logo_reference_keys"] = tuple(
+                k for k in media.brand_logo_reference_keys if k != logo.key
+            )
     try:
         fresh = ContentBrief.model_validate(
             {
                 **clip.brief.model_dump(),
                 "media": {
                     **media.model_dump(),
+                    **logo_change,
                     **{
                         name: tuple(v.model_dump() for v in values) for name, values in args.items()
                     },
@@ -518,6 +573,13 @@ def problems(clip: MadeClip, tenant_id: UUID | None = None) -> tuple[str, ...]:
 # -- the operations ------------------------------------------------------------------------
 
 
+def set_logo(clip: MadeClip, logo: Mapping[str, object]) -> Edit:
+    """The video's logo as `logo` ({} = none); the same `clip` when nothing changes."""
+    if dict(logo) == clip.logo:
+        return Edit(clip)
+    return Edit(replace(clip, logo=dict(logo)))
+
+
 def _overlaps(clip: MadeClip) -> set[tuple[str, str]]:
     """The pairs of texts of one place that show at the same time."""
     total = _timeline(clip.blocks)[1]
@@ -526,7 +588,7 @@ def _overlaps(clip: MadeClip) -> set[tuple[str, str]]:
         return (value.start_s or 0.0, total if value.end_s is None else value.end_s)
 
     found = set()
-    shown = [text for text in clip.texts if not text.blank]
+    shown = [text for text in clip.texts if not text.blank and text.value.position is None]
     for at, one in enumerate(shown):
         for other in shown[at + 1 :]:
             a, b = span(one.value), span(other.value)

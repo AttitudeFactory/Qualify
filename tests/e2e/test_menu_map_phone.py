@@ -66,7 +66,7 @@ def _big_menu() -> dict[str, Any]:
     return data
 
 
-def _open_list(page: Page, base: str) -> None:
+def _open_editor(page: Page, base: str) -> None:
     page.goto(f"{base}/chats/ajustes/whatsapp")
     page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
 
@@ -134,15 +134,13 @@ def _back_stays(page: Page) -> None:
 
 
 def _go_to(page: Page, name: str) -> None:
-    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("combobox", name="Ir a…").click()
     # After the name, what the step still needs: «Horario · Falta completar».
     page.get_by_role("option", name=re.compile(f"^{re.escape(name)}( ·|$)")).click()
     page.wait_for_timeout(700)
 
 
 def test_the_map_on_a_phone(chats_page: Page) -> None:
-    from Qualify.whatsapp_menu_map_state import TOOLBAR_ELEMENT_ID
-
     page = chats_page
     tenant = page._qualify_e2e_tenant_id
     _seed(tenant, two_buttons=False)
@@ -153,13 +151,7 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     page.set_viewport_size(PHONE)
     _fingers(page)
 
-    # It opens as a list, and the map is one tap away.
-    _open_list(page, base)
-    as_list = page.get_by_role("radio", name="Lista", exact=True)
-    as_map = page.get_by_role("radio", name="Mapa", exact=True)
-    expect(as_list).to_be_checked()
-    _big_enough(as_map)
-    as_map.click()
+    _open_editor(page, base)
     canvas = _canvas(page)
     expect(page).to_have_url(re.compile("flujo=mapa&paso=1"))
 
@@ -168,10 +160,14 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     assert page.evaluate("document.querySelector('.q-map-view').scrollWidth") <= 360
     expect(page.get_by_role("navigation")).to_have_count(0)  # hidden: out of the reader's tree
     _uncovered(page)
-    _big_enough(page.get_by_role("combobox", name="Ir a un paso"))
+    _big_enough(page.get_by_role("combobox", name="Ir a…"))
+
+    # It opens on how the conversation starts. With this many ways in, the start is under them.
+    assert _inside(page, page.locator(".react-flow__node-entry[data-id^='entry:start:']"))
 
     # The start is there to be read, in one column, with every line in its place.
     start = page.locator(_CARD.format("inicio"))
+    _go_to(page, "Saludo")
     assert _inside(page, start)
     zoom = page.evaluate(
         "new DOMMatrix(document.querySelector('.react-flow__viewport').style.transform).a"
@@ -181,7 +177,7 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     lefts = {round(c.bounding_box()["x"]) for c in page.locator(".react-flow__node-step").all()}
     assert len(lefts) == 1, lefts
 
-    # It opens on the step chosen in the list, which always has one; the background lets go of it.
+    # It opens on the start of the menu; the background lets go of it.
     expect(start).to_have_attribute("aria-current", "true")
     expect(page.locator(".qm-edit")).to_have_count(1)
     frame = canvas.bounding_box()
@@ -206,7 +202,7 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     expect(edit).to_have_count(0)
     expect(page).to_have_url(re.compile("flujo=mapa&paso=1"))
 
-    # «Ir a un paso» finds one far away, chooses it, and its «Editar» is in sight.
+    # «Ir a…» finds one far away, chooses it, and its «Editar» is in sight.
     _go_to(page, "Duda 1.7")
     far = page.locator(_CARD.format("duda_1_7"))
     expect(far).to_have_attribute("aria-current", "true")
@@ -240,7 +236,7 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
         expect(page).to_have_url(re.compile("flujo=mapa&paso=2"))
         expect(page.locator(TITLE)).to_be_focused()
         assert page.locator(".q-map-step").bounding_box() == {"x": 0, "y": 0, **PHONE}
-        expect(page.get_by_role("combobox", name="Ir a un paso")).to_have_count(0)
+        expect(page.get_by_role("combobox", name="Ir a…")).to_have_count(0)
         field = _panel(page).locator("textarea").first
         field.click()
         page.keyboard.press("Control+A")
@@ -277,23 +273,20 @@ def test_the_map_on_a_phone(chats_page: Page) -> None:
     page.go_back()
     expect(_panel(page)).to_have_count(0)
 
-    # «Atrás» leaves the map, with the draft; the phone does not remember the map.
+    # «Atrás» leaves the map, with the draft.
+    advanced = page.get_by_role("button", name="Más opciones (avanzado)")
     page.go_back()
-    expect(as_list).to_be_checked()
+    expect(advanced).to_be_visible()
     expect(page.locator(".qm-canvas")).to_have_count(0)
     expect(page.get_by_text("Cambios sin guardar").first).to_be_visible()
 
-    # An entry, and the foot, leave the map for what they name.
-    as_map.click()
-    _canvas(page)
-    page.locator(".react-flow__node[data-id^='entry:']").first.dispatch_event("click")
-    expect(page.locator("#whatsapp-menu-entry")).to_be_focused()
-    as_map.click()
+    # The foot leaves the map for what it names.
+    advanced.click()
     _canvas(page)
     page.get_by_role("button", name="Listo, ir a publicar").click()
     expect(page.locator(".qm-canvas")).to_have_count(0)
-    expect(page.locator(f"#{TOOLBAR_ELEMENT_ID}")).to_be_focused()
-    expect(page.get_by_role("navigation").first).to_be_visible()
+    expect(page.get_by_text("Paso 4 de 4")).to_be_visible()
+    expect(page.get_by_role("button", name="Publicar en mi WhatsApp").first).to_be_visible()
 
     assert _versions(tenant) == versions, "looking at the map saved something"
     errors = [e for e in errors if "SideEffect(NullComponent)" not in e]
@@ -314,7 +307,7 @@ def test_the_guided_link_opens_the_map_on_a_phone(chats_page: Page) -> None:
     _big_enough(link)
     link.click()
     _canvas(page)
-    page.get_by_role("button", name="Volver a Paso 4").click()
+    page.get_by_role("button", name="Volver al paso 4").click()
     expect(link).to_be_visible()
 
 
@@ -325,14 +318,13 @@ def test_the_map_with_the_keyboard(chats_page: Page) -> None:
     base = re.match(r"https?://[^/]+", page.url)[0]
     page.emulate_media(reduced_motion="reduce")
     page.set_viewport_size({"width": 1440, "height": 900})
-    _open_list(page, base)
-    page.get_by_role("radio", name="Mapa", exact=True).click()
+    _open_editor(page, base)
     canvas = _canvas(page)
     start = page.locator(_CARD.format("inicio"))
 
     # The way out comes before the map; the map is one stop, and no line is one.
-    to_list = page.get_by_role("button", name="Ir a la lista")
-    assert to_list.evaluate(
+    way_out = page.get_by_role("button", name="Volver al paso 1")
+    assert way_out.evaluate(
         "(e, map) => !!(e.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING)",
         canvas.element_handle(),
     )
@@ -370,16 +362,12 @@ def test_the_map_with_the_keyboard(chats_page: Page) -> None:
     page.keyboard.up("Shift")
     expect(said).to_have_text(re.compile("^Moviste «"))
 
-    # On a phone with a keyboard, the way out shows when the focus gets to it.
+    # On a phone with a keyboard, the same way out.
     page.set_viewport_size(PHONE)
     _canvas(page)
-    skip = page.get_by_role("button", name="Ir a la lista")
-    assert skip.bounding_box()["width"] <= 2
-    skip.focus()
-    page.keyboard.press("Shift+Tab")
-    page.keyboard.press("Tab")
-    expect(skip).to_be_focused()
-    _big_enough(skip)
+    expect(way_out).to_have_count(1)  # the one of the computer goes
+    way_out.focus()
+    _big_enough(way_out)
     page.keyboard.press("Enter")
     expect(page.locator(".qm-canvas")).to_have_count(0)
 
@@ -425,8 +413,7 @@ def test_the_last_letters_stay_with_their_step(chats_page: Page, width: int, lag
         cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
         cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
 
-    _open_list(page, base)
-    page.get_by_role("radio", name="Mapa", exact=True).click()
+    _open_editor(page, base)
     canvas = _canvas(page)
     title, edit = page.locator(TITLE), page.locator(".qm-edit")
     back = page.get_by_role("button", name="Volver al mapa")
@@ -544,12 +531,11 @@ def test_with_no_switches_a_phone_has_the_map_to_view(chats_page: Page) -> None:
     try:
         for switch in switches:
             switch.write_text("<unset>", encoding="utf-8")
-        _open_list(page, base)
-        page.get_by_role("radio", name="Mapa", exact=True).click()
+        _open_editor(page, base)
         _canvas(page)
         expect(page).to_have_url(re.compile("flujo=mapa&paso=1"))
-        expect(page.locator(".qm-edit")).to_have_count(1)  # opens the same editor as the list
-        expect(page.get_by_role("button", name="Agregar paso")).to_have_count(0)
+        expect(page.locator(".qm-edit")).to_have_count(1)  # opens the editor of the step
+        _big_enough(page.get_by_role("button", name="Agregar paso"))
         only_to_view()
 
         # On a computer, where `edit` would show its controls.
@@ -557,7 +543,7 @@ def test_with_no_switches_a_phone_has_the_map_to_view(chats_page: Page) -> None:
         _canvas(page)
         page.wait_for_timeout(1_500)
         only_to_view()
-        expect(page.get_by_role("button", name="Agregar paso")).to_be_visible()  # as in the list
+        expect(page.get_by_role("button", name="Agregar paso")).to_be_visible()
     finally:
         for switch in switches:
             switch.unlink(missing_ok=True)

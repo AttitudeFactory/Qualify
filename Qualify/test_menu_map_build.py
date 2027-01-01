@@ -50,7 +50,7 @@ from .whatsapp_menu_edit_vm import (
     edit_said,
     edit_warned,
 )
-from .whatsapp_menu_map_state import FOCUS_STEP_TEXT, ORIGIN_LIST, PANEL_STEP, SHOW_MAP
+from .whatsapp_menu_map_state import FOCUS_STEP_TEXT, PANEL_EDIT, SHOW_MAP
 from .whatsapp_menu_route import LOOSE_PUBLISHED
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import (
@@ -351,19 +351,24 @@ def test_the_line_above_names_what_stops_saving(edit: WhatsAppMenuState) -> None
     assert line(one) == "Para guardar, completa «Botones»."
     assert line(two) == "Para guardar, completa «Botones» y 1 paso más."
     assert line(three) == "Para guardar, completa «Botones» y 2 pasos más."
-    marked = "lo marcado en rojo en «Entrada»"
-    for broken in (
-        {"start_node": "no"},
-        {"keywords": [KeywordForm("x", "no")]},
-        {"ice_breakers": [IceBreakerForm("¿Qué venden?", "no")]},
-        {"commands": [CommandForm("pedir", "Pide", "no")]},
-        {"fallback_node": "no"},
-    ):
+    for name, broken in {
+        "Cuando te escriben": {"start_node": "no"},
+        "Palabras clave": {"keywords": [KeywordForm("x", "no")]},
+        "Preguntas iniciales": {"ice_breakers": [IceBreakerForm("¿Qué venden?", "no")]},
+        "Comandos": {"commands": [CommandForm("pedir", "Pide", "no")]},
+        "Si seguimos sin entender": {"fallback_node": "no"},
+    }.items():
         only = replace(form, **broken)
-        assert line(only) == f"Para guardar, completa {marked}, debajo del mapa.", broken
-        assert line(only, below=False) == f"Para guardar, completa {marked}."
+        assert line(only) == (
+            f"Para guardar, completa lo marcado en rojo en «{name}», al inicio del mapa."
+        )
+        assert line(only, on_map=False) == (
+            f"Para guardar, completa lo marcado en rojo en «{name}»."
+        )
+    several = replace(form, start_node="no", keywords=[KeywordForm("x", "no")])
+    assert "en «Cuando te escriben» y «Palabras clave», al inicio del mapa." in line(several)
     both = {"start_node": "no"}
-    end = f"{marked}, debajo del mapa."
+    end = "lo marcado en rojo en «Cuando te escriben», al inicio del mapa."
     assert line(replace(one, **both)) == f"Para guardar, completa «Botones» y {end}"
     assert line(replace(two, **both)) == f"Para guardar, completa «Botones», 1 paso más y {end}"
     assert line(replace(three, **both)) == f"Para guardar, completa «Botones», 2 pasos más y {end}"
@@ -371,11 +376,15 @@ def test_the_line_above_names_what_stops_saving(edit: WhatsAppMenuState) -> None
 
 def test_the_line_of_the_open_map_follows_the_draft(edit: WhatsAppMenuState) -> None:  # noqa: F811
     edit.add_node(KIND_BUTTONS)
+    edit._tell_missing()
     assert edit.map_line == ["Para guardar, completa «Botones».", "error"]
     edit._apply(replace(edit._form(), start_node="no"))
-    assert edit.map_line[0].endswith("y lo marcado en rojo en «Entrada», debajo del mapa.")
-    edit.map_width(True)  # a phone's map takes the whole screen
-    assert edit.map_line[0].endswith("en «Entrada».")
+    named = "y lo marcado en rojo en «Cuando te escriben», al inicio del mapa."
+    assert edit.map_line[0].endswith(named)
+    edit.map_width(True)
+    assert edit.map_line[0].endswith(named)
+    edit.map_failed()  # chosen from a list, not at the start of any map
+    assert edit.map_line[0].endswith("en «Cuando te escriben».")
 
 
 TWO_SUMMARIES = "Solo puede haber un paso «Resumen del pedido» por menú."
@@ -392,7 +401,7 @@ def test_the_line_above_says_the_menu_error_when_nothing_is_marked() -> None:
     assert checked.menu_errors == [TWO_SUMMARIES] and not checked.entry_errors
     assert not any(n.has_issue for n in checked.nodes)
     assert vm.save_line(checked) == TWO_SUMMARIES
-    assert vm.save_line(checked, below=False) == TWO_SUMMARIES
+    assert vm.save_line(checked, on_map=False) == TWO_SUMMARIES
     several = replace(checked, menu_errors=[TWO_SUMMARIES, "Otra cosa."])
     assert vm.save_line(several) == f"{TWO_SUMMARIES} Otra cosa."
 
@@ -405,8 +414,8 @@ def test_a_marked_step_or_entry_goes_before_the_menu_error() -> None:
     assert vm.save_line(step) == "Para guardar, completa «Botones»."
     entry = validate_form(replace(form, start_node="no")).form
     assert entry.entry_errors
-    assert vm.save_line(replace(entry, menu_errors=[TWO_SUMMARIES]), below=False) == (
-        "Para guardar, completa lo marcado en rojo en «Entrada»."
+    assert vm.save_line(replace(entry, menu_errors=[TWO_SUMMARIES]), on_map=False) == (
+        "Para guardar, completa lo marcado en rojo en «Cuando te escriben»."
     )
 
 
@@ -452,7 +461,7 @@ def test_a_step_from_an_exit_is_one_change(
     assert new.title == KIND_LABELS[KIND_TEXT]
     assert _logged(caplog) == [f"whatsapp_menu_map_edit tenant={TENANT} kind=add"]
     assert edit.map_selected == edit.map_editing == new.node_id
-    assert edit.map_panel == PANEL_STEP and edit.nodes[edit.selected_node] == new
+    assert edit.map_panel == PANEL_EDIT and edit.nodes[edit.selected_node] == new
     assert edit.map_said["text"] == NOW_COMPLETE and edit.map_said["undo"]
     assert (edit.map_said["step"], edit.map_said["exit"]) == (step, exit_)
     now = _boxes(edit)
@@ -681,7 +690,7 @@ def test_another_business_cannot_ask() -> None:
 
 
 @pytest.mark.parametrize("how", ["off", "view", "phone", "closed"])
-def test_only_edit_on_a_computer_adds_and_removes(
+def test_only_edit_on_a_computer_adds_on_the_lines_and_the_others_still_remove(
     never: WhatsAppMenuState, monkeypatch: pytest.MonkeyPatch, how: str
 ) -> None:
     step, exit_, _was, other = _exit(never)
@@ -689,17 +698,17 @@ def test_only_edit_on_a_computer_adds_and_removes(
     if how == "phone":
         never.map_width(True)
     elif how == "closed":
-        never.leave_map(True)
+        never.leave_map()
     else:
         monkeypatch.setenv(MENU_MAP_SWITCH, how)
     never.map_add(KIND_TEXT, step, exit_)
     never.map_add(KIND_HANDOFF, step, exit_)
     never.map_add(KIND_HANDOFF, step, exit_, True)
-    _remove(never, other)
-    _remove(never, other, True)
-    if how == "phone":
-        never.add_node(KIND_TEXT)
+    _remove(never, other, True)  # a yes to a question nobody asked
     assert never._form() == form and not never.can_undo and never.map_said == {}
+    _remove(never, other)
+    gone = other not in {n.node_id for n in never.nodes}
+    assert gone == never.can_undo == (how != "closed")
 
 
 def test_what_is_gone_changes_nothing(never: WhatsAppMenuState) -> None:
@@ -732,45 +741,53 @@ def test_a_new_step_can_be_moved_and_ordered(
     assert edit.map_picture["held"] and store.stored() == {new: (400, 60)}
 
 
-# -- the list, which is in production ---------------------------------------------------
+# -- without the points of the lines: production, a phone, and no drawing ----------------
 
 
-@pytest.fixture(params=["off", "view", "edit", "open", "broken"])
-def listed(
+@pytest.fixture(params=["view", "phone", "off", "broken"])
+def plain(
     state: WhatsAppMenuState,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
 ) -> WhatsAppMenuState:
-    """The list with each switch, beside a map that only looks, and under one that failed."""
-    monkeypatch.setenv(MENU_MAP_SWITCH, {"open": "view", "broken": "edit"}.get(request.param, ""))
-    if request.param in ("off", "view", "edit"):
-        monkeypatch.setenv(MENU_MAP_SWITCH, request.param)
-    else:
-        state.open_map(ORIGIN_LIST)
-    if request.param == "broken":
+    how = request.param
+    monkeypatch.setenv(MENU_MAP_SWITCH, "view" if how == "phone" else how)
+    monkeypatch.setattr(map_state, "step_was_published", lambda *_, **__: False)
+    if how == "broken":
+        monkeypatch.setenv(MENU_MAP_SWITCH, "edit")
+    state.open_map(how == "phone")
+    if how == "broken":
         state.map_failed()
+    assert not state.map_edits or how == "broken"
     return state
 
 
-def test_the_list_adds_and_removes_as_always(
-    listed: WhatsAppMenuState, caplog: pytest.LogCaptureFixture
+def test_adding_and_removing_leaves_the_same_menu_everywhere(
+    plain: WhatsAppMenuState, caplog: pytest.LogCaptureFixture
 ) -> None:
-    before = listed._form()
+    before, drawn = plain._form(), not (plain.map_plain or plain.map_phone)
     with caplog.at_level(logging.INFO):
-        assert listed.add_node(KIND_BUTTONS) is None
-        new = listed.nodes[-1]
-        assert listed.selected_node == len(listed.nodes) - 1
+        assert plain.add_node(KIND_BUTTONS) == FOCUS_STEP_TEXT
+        new = plain.nodes[-1]
+        assert plain.selected_node == len(plain.nodes) - 1
+        assert plain.map_editing == new.node_id and plain.map_panel == PANEL_EDIT
         assert (new.title, new.options, new.next) == (KIND_LABELS[KIND_BUTTONS], [], "")
-        assert len(listed._undo_stack) == 1
-        form = listed._form()
-        toast = listed.remove_node(0)
-    assert _logged(caplog) == [] and listed.map_said == {}
-    assert listed.nodes[-1].node_id == new.node_id and len(listed._undo_stack) == 2
-    assert listed.selected_node == len(listed.nodes) - 1
-    assert "Quitamos el paso" in str(toast) and "Deshacer" in str(toast)
+        assert len(plain._undo_stack) == 1
+        form = plain._form()
+        told = _remove(plain, plain.nodes[0].node_id)
+    assert _logged(caplog) == [
+        f"whatsapp_menu_map_edit tenant={TENANT} kind={kind}" for kind in ("add", "remove")
+    ]
+    assert plain.nodes[-1].node_id == new.node_id and len(plain._undo_stack) == 2
+    assert plain.selected_node == len(plain.nodes) - 1
+    if drawn:  # beside the map, with its own «Deshacer»
+        assert told == SHOW_MAP and plain.map_said["undo"]
+    else:
+        assert "Quitamos el paso" in str(told) and "Deshacer" in str(told)
+        assert plain.map_said == {}
     kept = form_to_payload(form)
     del kept["nodes"][form.nodes[0].node_id]
-    assert form_to_payload(listed._form()) == kept  # what led to it asks for another
-    listed.undo_change(0, True)
-    listed.undo_change(0)
-    assert listed._form() == before and not listed.dirty
+    assert form_to_payload(plain._form()) == kept  # what led to it asks for another
+    plain.undo_change(0, True)
+    plain.undo_change(0)
+    assert plain._form() == before and not plain.dirty

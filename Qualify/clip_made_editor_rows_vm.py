@@ -30,7 +30,14 @@ from qualify_api.creative.clip_ai_part_actions import (
 from qualify_api.creative.clip_avatar import AVATAR_EFFECT_CODE, AVATAR_EFFECT_TEXT
 from qualify_creative.schemas import VideoTextLayer
 
-from . import ai_block_vm, clip_editor_vm, clip_joins_vm, clip_photos_vm, clip_texts_vm
+from . import (
+    ai_block_vm,
+    clip_editor_vm,
+    clip_joins_vm,
+    clip_logo_vm,
+    clip_photos_vm,
+    clip_texts_vm,
+)
 from . import clip_made_editor_vm as vm
 from . import editor_preview_contract as contract
 from .edit_sequence import PreviewSequence, from_timeline
@@ -265,6 +272,10 @@ def join_rows(
 # -- texts and effects ---------------------------------------------------------------------
 
 
+def _position(value: VideoTextLayer) -> dict[str, float] | None:
+    return None if value.position is None else value.position.model_dump()
+
+
 def _texts(clip: vm.MadeClip, total: float) -> list[dict[str, Any]]:
     return [
         {
@@ -273,6 +284,7 @@ def _texts(clip: vm.MadeClip, total: float) -> list[dict[str, Any]]:
             "start": item.value.start_s,
             "end": total if item.value.end_s is None else item.value.end_s,
             "place": item.value.place,
+            "position": _position(item.value),
             "fade": item.value.fade_s,
             "layout": item.value.layout_id,
             "motion_in": item.value.motion_in,
@@ -363,6 +375,7 @@ def text_use(item: vm.MadeText) -> dict[str, object]:
             "uid": item.id,
             "text": item.words,
             "place": value.place,
+            "position": _position(value),
             "start": value.start_s,
             "end": clip_texts_vm.OPEN_END if value.end_s is None else value.end_s,
             "fade": value.fade_s,
@@ -380,6 +393,7 @@ def text_use(item: vm.MadeText) -> dict[str, object]:
 #: What the panel changes of a text, and the field of the recipe it is.
 _TEXT_FIELDS: Final[Mapping[str, str]] = {
     "place": "place",
+    "position": "position",
     "start": "start_s",
     "end": "end_s",
     "fade": "fade_s",
@@ -665,6 +679,8 @@ def removed_line(items: Media, block_id: str) -> str:
 def returned_line(clip: vm.MadeClip, items: Media, item_id: str) -> str:
     """«Devolvimos la foto 2.» / «Devolvimos «Ven hoy».»: what «Deshacer» brought back, named
     as «Quitaste …» named it."""
+    if item_id == clip_logo_vm.BLOCK:
+        return clip_logo_vm.RETURNED_LINE
     gone = _first_sentence(removed_line(items, item_id))
     name = gone.removeprefix("Quitaste ").rstrip(".")
     name = name or next(iter(item_names(clip, [item_id])), "")

@@ -30,7 +30,6 @@ OFFERED: Final = "Ofrecer a tus clientes"
 NO_QR: Final = "Sin QR"
 EDIT: Final = "Editar"
 DELETE: Final = "Borrar"
-KEEP: Final = "Dejarla"
 EMPTY_TITLE: Final = "Cobra por WhatsApp sin dictar tus datos"
 EMPTY_TEXT: Final = (
     "Carga tu pago móvil, tu llave o tu QR una vez. Cuando alguien termine su pedido, le "

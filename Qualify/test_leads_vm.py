@@ -49,13 +49,13 @@ def test_pending_and_contacted_are_words_with_a_tone() -> None:
 def test_contacted_note_uses_the_business_zone() -> None:
     # 02:00 UTC on the 24th is still the 23rd in Bogotá.
     when = datetime(2026, 10, 24, 2, 0, tzinfo=UTC)
-    assert leads_vm.contacted_note(when, _BOGOTA) == "Le escribiste el 23 oct."
+    assert leads_vm.contacted_note(when, _BOGOTA, now=when) == "Le escribiste el 23 oct."
     assert leads_vm.contacted_note(None, _BOGOTA) == ""
 
 
 def test_registered_label_and_extra_summary() -> None:
     when = datetime(2026, 8, 14, 18, 3, tzinfo=UTC)
-    assert leads_vm.registered_label(when, _BOGOTA) == "Te dejó sus datos el 14 ago."
+    assert leads_vm.registered_label(when, _BOGOTA, now=when) == "Te dejó sus datos el 14 ago."
     assert leads_vm.extra_summary({"turno": "tarde", "zona": "oeste"}) == (
         "turno: tarde · zona: oeste"
     )

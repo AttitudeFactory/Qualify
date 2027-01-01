@@ -51,6 +51,11 @@ module by module, the signed decisions and the house rules.
   documented paths (founder, 2026-10-23) — full procedure, CI table and Actions budget:
   **`qualify-pr`**; what still needs the founder: **`qualify-prod-ops`**.
   Tickets: `meegle-ticket`. Client onboarding: `meegle-altas`.
+- **Screens** (founder, 2026-12-31, m-25456134): a **new screen or flow** is not coded until its
+  ticket has the use case + phone wireframe, approved by whoever asked
+  (`docs/formato-tickets-meegle.md`, «Dibujo de pantalla»). **Every PR touching `Qualify/` or
+  `assets/`** is looked at in the running app at 360 px and carries a «Pantalla» section, or
+  `just merge` refuses it (`qualify-pr`).
 
 ## Skills index (Qualify's own)
 
@@ -65,6 +70,7 @@ module by module, the signed decisions and the house rules.
 | `qualify-copy-es` | Any text a client reads |
 | `qualify-reflex` | Editing `Qualify/`, `assets/` or `rxconfig.py`; any Reflex question |
 | `qualify-ux` | Designing or reviewing a screen or flow: benefits not features, atomic steps, mobile |
+| `qualify-ui` | Choosing or porting a UI component: need → component → ready, pending or discarded |
 | `impeccable` (third-party) | Visual critique, audit or polish of a screen (`/impeccable critique …`), always on the running app's URL: its detector barely checks `.py`, so a clean result there means nothing. `docs/design-system.md`, `qualify-ux` and `qualify-copy-es` win over it. No `init`, `live`, `generate` or `hooks on`; no PRODUCT.md/DESIGN.md |
 | `qualify-measure` | Changing a prompt/model/vendor, building an eval, documenting a model test |
 | `qualify-prod-ops` | Production, deploys, secrets, outages |

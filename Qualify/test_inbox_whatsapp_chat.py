@@ -949,7 +949,7 @@ def test_a_desk_closes_the_chat_with_its_own_x() -> None:
         (str(whatsapp_header()), "back_to_inbox"),
     ):
         assert "Volver a Por responder" in rendered and "q-chat-close" in rendered
-        assert handler in rendered and "44px" in rendered
+        assert handler in rendered and "var(--q-tap)" in rendered  # T.TAP
     css = (Path(__file__).resolve().parents[1] / "assets" / "qualify-inbox.css").read_text()
     assert ".q-chat-head .q-chat-close {\n  display: none;" in css
     assert ".q-chat-head__id > .q-chat-close {\n    display: inline-flex;" in css

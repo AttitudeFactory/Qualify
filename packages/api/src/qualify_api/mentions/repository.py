@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
@@ -40,6 +40,7 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy import text as sql_text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -48,7 +49,7 @@ from qualify_api.mentions.models import (
     MentionSentimentFailure,
     MentionSentimentResult,
 )
-from qualify_api.sentiment.repository import AnalysisVersion
+from qualify_api.sentiment.repository import AnalysisVersion, uncertain_clause, version_clause
 
 ENRICHMENT_PENDING = "PENDING"
 ENRICHMENT_OK = "ENRICHED"
@@ -172,6 +173,8 @@ class MentionRecord:
     media_type: str | None = None
     sentiment_state: str = SENTIMENT_PENDING
     permalink: str | None = None
+    #: `AnalysisVersion.is_uncertain`: a POS or NEU the model was not sure of.
+    sentiment_uncertain: bool = False
 
 
 @dataclass(frozen=True)
@@ -311,7 +314,9 @@ def _clamp_page(page: int, total: int, page_size: int) -> int:
     return min(max(1, page), last)
 
 
-def _record(m: Mention, *, sentiment_label: str | None, sentiment_state: str) -> MentionRecord:
+def _record(
+    m: Mention, *, sentiment_label: str | None, sentiment_state: str, uncertain: bool
+) -> MentionRecord:
     return MentionRecord(
         id=m.id,
         connection_id=m.connection_id,
@@ -330,6 +335,7 @@ def _record(m: Mention, *, sentiment_label: str | None, sentiment_state: str) ->
         media_type=m.media_type,
         sentiment_state=sentiment_state,
         permalink=m.permalink,
+        sentiment_uncertain=uncertain,
     )
 
 
@@ -422,9 +428,10 @@ class MentionsRepository(Protocol):
         label: str,
         score: float,
         text_md5: str | None = None,
+        model_revision: str | None = None,
     ) -> bool:
-        """Returns `True` if a new row was inserted, `False` if this exact
-        (mention, version, text) tuple was already recorded — never raises on a duplicate,
+        """Returns `True` if a new row was inserted, `False` if the mention's text already
+        has a row that counts as `version` — never raises on a duplicate,
         same contract `sentiment.repository`'s own `record_sentiment_result` has.
 
         With `text_md5` (QUA-152, migration 0055) nothing is written when the mention's text
@@ -529,7 +536,8 @@ def _error_class(name: str) -> str:
 
 
 def _failure_version_filter(version: AnalysisVersion) -> list[ColumnElement[bool]]:
-    """Failures of `version` on the mention's CURRENT text (migration 0055)."""
+    """Failures of `version` on the mention's CURRENT text (migration 0055). Its own only:
+    what an older model could not read says nothing about this one."""
     return [
         MentionSentimentFailure.text_md5.is_not_distinct_from(Mention.analysis_text_md5),
         MentionSentimentFailure.detector_version == version.detector_version,
@@ -547,13 +555,18 @@ def _result_version_filter(version: AnalysisVersion) -> list[ColumnElement[bool]
     return [
         MentionSentimentResult.mention_id == Mention.id,
         MentionSentimentResult.text_md5.is_not_distinct_from(Mention.analysis_text_md5),
-        MentionSentimentResult.detector_version == version.detector_version,
-        MentionSentimentResult.pipeline_version == version.pipeline_version,
-        MentionSentimentResult.model_id == version.model_id,
-        MentionSentimentResult.model_revision.is_(None)
-        if version.model_revision is None
-        else MentionSentimentResult.model_revision == version.model_revision,
+        version_clause(MentionSentimentResult, version),
     ]
+
+
+def _uncertain_result(version: AnalysisVersion) -> ColumnElement[bool]:
+    """Whether the mention's current result is one the model was not sure of."""
+    return (
+        select(MentionSentimentResult.id)
+        .where(*_result_version_filter(version), uncertain_clause(MentionSentimentResult, version))
+        .correlate(Mention)
+        .exists()
+    )
 
 
 def _version_key(version: AnalysisVersion) -> tuple[str, str, str, str]:
@@ -705,11 +718,24 @@ class MemoryMentionsRepository:
         self._natural_keys[key] = mention_id
         return mention_id, True
 
+    def _detected(
+        self, mention_id: UUID, version: AnalysisVersion
+    ) -> tuple[str, float, str] | None:
+        """(label, score, detector_version) of the result on the mention's CURRENT text only
+        (migration 0055)."""
+        md5 = self._text_md5(mention_id) or ""
+        for (found_id, *found, found_md5), (label, score) in self._sentiment.items():
+            if found_id == mention_id and found_md5 == md5 and version.matches(*found):
+                return label, score, found[0]
+        return None
+
     def _label_for(self, mention_id: UUID, version: AnalysisVersion) -> str | None:
-        """The result on the mention's CURRENT text only (migration 0055)."""
-        key = (mention_id, *_version_key(version), self._text_md5(mention_id) or "")
-        result = self._sentiment.get(key)
-        return result[0] if result is not None else None
+        found = self._detected(mention_id, version)
+        return found[0] if found is not None else None
+
+    def _uncertain(self, mention_id: UUID, version: AnalysisVersion) -> bool:
+        found = self._detected(mention_id, version)
+        return found is not None and version.is_uncertain(*found)
 
     def list_mentions(
         self,
@@ -743,6 +769,7 @@ class MemoryMentionsRepository:
                 received_at=m.received_at,
                 enrichment_status=m.enrichment_status,
                 sentiment_label=self._label_for(m.id, version),
+                sentiment_uncertain=self._uncertain(m.id, version),
                 media_type=m.media_type,
                 permalink=m.permalink,
             )
@@ -807,7 +834,12 @@ class MemoryMentionsRepository:
         start = (current - 1) * page_size
         return MentionPage(
             rows=tuple(
-                _record(m, sentiment_label=label, sentiment_state=state)
+                _record(
+                    m,
+                    sentiment_label=label,
+                    sentiment_state=state,
+                    uncertain=self._uncertain(m.id, version),
+                )
                 for m, label, state in rows[start : start + page_size]
             ),
             counts=counts,
@@ -885,6 +917,7 @@ class MemoryMentionsRepository:
         label: str,
         score: float,
         text_md5: str | None = None,
+        model_revision: str | None = None,
     ) -> bool:
         m = self._mentions.get(mention_id)
         if m is None or m.tenant_id != tenant_id:
@@ -892,9 +925,10 @@ class MemoryMentionsRepository:
         current = self._text_md5(mention_id)
         if text_md5 is not None and text_md5 != current:
             return False  # the text changed since it was read: a stale result never lands
-        key = (mention_id, *_version_key(version), current or "")
-        if key in self._sentiment:
+        if self._label_for(mention_id, version) is not None:
             return False
+        stored = replace(version, model_revision=model_revision or version.model_revision)
+        key = (mention_id, *_version_key(stored), current or "")
         self._sentiment[key] = (label, score)
         return True
 
@@ -1113,7 +1147,11 @@ class PostgresMentionsRepository:
                 *_result_version_filter(version)
             )
             stmt = (
-                select(Mention, sentiment_subq.limit(1).scalar_subquery().label("sentiment_label"))
+                select(
+                    Mention,
+                    sentiment_subq.limit(1).scalar_subquery().label("sentiment_label"),
+                    _uncertain_result(version),
+                )
                 .where(Mention.tenant_id == tenant_id, Mention.removed_at.is_(None))
                 .order_by(Mention.received_at.desc(), Mention.id.desc())
                 .limit(limit)
@@ -1139,8 +1177,9 @@ class PostgresMentionsRepository:
                     sentiment_label=sentiment_label,
                     media_type=m.media_type,
                     permalink=m.permalink,
+                    sentiment_uncertain=uncertain,
                 )
-                for m, sentiment_label in rows
+                for m, sentiment_label, uncertain in rows
             )
 
     @staticmethod
@@ -1242,7 +1281,12 @@ class PostgresMentionsRepository:
 
             current = _clamp_page(page, counts.total, page_size)
             rows = session.execute(
-                select(Mention, inner.c.sentiment_label, inner.c.sentiment_state)
+                select(
+                    Mention,
+                    inner.c.sentiment_label,
+                    inner.c.sentiment_state,
+                    _uncertain_result(version),
+                )
                 .join(inner, inner.c.mention_id == Mention.id)
                 .where(*in_snapshot)
                 .order_by(inner.c.sort_at.desc(), inner.c.mention_id.desc())
@@ -1251,8 +1295,10 @@ class PostgresMentionsRepository:
             ).all()
             return MentionPage(
                 rows=tuple(
-                    _record(m, sentiment_label=label, sentiment_state=state_value)
-                    for m, label, state_value in rows
+                    _record(
+                        m, sentiment_label=label, sentiment_state=state_value, uncertain=uncertain
+                    )
+                    for m, label, state_value, uncertain in rows
                 ),
                 counts=counts,
                 page=current,
@@ -1341,6 +1387,7 @@ class PostgresMentionsRepository:
         label: str,
         score: float,
         text_md5: str | None = None,
+        model_revision: str | None = None,
     ) -> bool:
         # INSERT ... SELECT from the mention itself: the row is stamped with the mention's
         # CURRENT fingerprint, and with `text_md5` given nothing is inserted at all when
@@ -1351,15 +1398,29 @@ class PostgresMentionsRepository:
             literal(version.detector_version),
             literal(version.pipeline_version),
             literal(version.model_id),
-            literal(version.model_revision, type_=MentionSentimentResult.model_revision.type),
+            literal(
+                model_revision or version.model_revision,
+                type_=MentionSentimentResult.model_revision.type,
+            ),
             literal(label),
             literal(score),
             Mention.analysis_text_md5,
         ).where(Mention.id == mention_id, Mention.tenant_id == tenant_id)
         if text_md5 is not None:
             source = source.where(Mention.analysis_text_md5 == text_md5)
+        # One row per text among all the versions that count as this one, as in
+        # `sentiment.repository`: the unique index only covers one exact version.
+        source = source.where(
+            ~select(MentionSentimentResult.id).where(*_result_version_filter(version)).exists()
+        )
         try:
             with tenant_session(tenant_id) as session:
+                session.execute(
+                    sql_text(
+                        "SELECT pg_advisory_xact_lock(hashtext('mention_sentiment'), hashtext(:m))"
+                    ),
+                    {"m": str(mention_id)},
+                )
                 inserted = session.execute(
                     insert(MentionSentimentResult)
                     .from_select(

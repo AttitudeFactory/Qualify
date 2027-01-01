@@ -32,7 +32,7 @@ import reflex as rx
 from . import timeline_vm as vm
 from . import tokens as T
 from .expandable_text import LESS_LABEL, MORE_LABEL
-from .primitives import OrbitItem, asset_script, media_thumb, orbit_menu
+from .primitives import OrbitItem, asset_script, media_thumb, orbit_menu, slider
 
 #: The script's name under `assets/`.
 SCRIPT = "timeline.js"
@@ -905,7 +905,7 @@ def timeline_join_panel(
         *(
             [
                 # Deivid 2026-11-26: the duration on the same bar as a text's fade
-                # (`ui.text_panel._fade_row`): «Dura 0,5 s» over a Radix slider, 0,1 s a
+                # (`ui.text_panel._fade_row`): «Dura 0,5 s» over a `ui.slider`, 0,1 s a
                 # step, the arrows move it, named by its own words; never past what fits
                 rx.cond(
                     row["has_seconds"] == "1",
@@ -918,7 +918,7 @@ def timeline_join_panel(
                             id="clip-join-seconds-line",
                         ),
                         rx.text(row["overlap_line"], size="1", color=T.TEXT_MUTED),
-                        rx.slider(
+                        slider(
                             default_value=[seconds],
                             value=[seconds],
                             min=seconds_min,
@@ -1438,6 +1438,7 @@ def timeline_panel(
     on_place: Callable[[str, str], Any] | None = None,
     extra: rx.Component | None = None,
     nudges: rx.Var[bool] | bool = True,
+    pin_done: bool = False,
 ) -> rx.Component:
     """The chosen block's panel (§1.2/§1.3): its title, «Desde/Hasta» (a video),
     «Duración» (a photo) or «Empieza/Termina» (a text or effect) with «− ½ s / + ½ s»,
@@ -1446,7 +1447,8 @@ def timeline_panel(
     which lets the block go. ``on_nudge(id, edge, delta)``; ``nudges`` False hides the
     «− ½ s / + ½ s» rows (a block whose times the screen cannot change yet). ``extra``:
     the screen's own fields, before «Listo». Escape inside the panel lets the block go
-    too (`assets/timeline.js`, `data-tl-panel`)."""
+    too (`assets/timeline.js`, `data-tl-panel`). ``pin_done``: «Listo» stays at hand on a
+    phone while the panel scrolls, as in the text's panel."""
     extras: list[rx.Component] = []
     if on_speed is not None:
         extras.append(
@@ -1496,7 +1498,7 @@ def timeline_panel(
             rx.button(
                 vm.DONE_LABEL, type="button", on_click=on_done, class_name="q-tl-actions__btn"
             ),
-            class_name="q-tl-panel__done",
+            class_name="q-tl-panel__done q-text-panel__done" if pin_done else "q-tl-panel__done",
         ),
         class_name="q-tl-panel",
         tab_index=-1,

@@ -40,11 +40,13 @@ OTHER: Final = "other"
 
 @dataclass(frozen=True)
 class SaveOutcome:
-    """`text` "" = saved. `missing`: the blocks whose file is gone, by id."""
+    """`text` "" = saved. `missing`: the blocks whose file is gone, by id. `seconds_back`:
+    the seconds of video given back by what the save took out (m-25460119)."""
 
     text: str = ""
     code: str = ""
     missing: tuple[str, ...] = ()
+    seconds_back: int = 0
 
 
 def save_made_clip(
@@ -52,7 +54,7 @@ def save_made_clip(
 ) -> SaveOutcome:
     """Save the Clip as a new version of itself, only if it still is at `revision`."""
     try:
-        clip_ai_part_actions().rearrange(
+        done = clip_ai_part_actions().rearrange(
             tenant_id=tenant_id,
             user_id=user_id,
             clip_id=clip_id,
@@ -76,7 +78,7 @@ def save_made_clip(
         return SaveOutcome(str(refused) or SAVE_FAILED_TEXT, OTHER)
     except UnknownDraft:
         return SaveOutcome(SAVE_FAILED_TEXT, OTHER)
-    return SaveOutcome()
+    return SaveOutcome(seconds_back=getattr(done, "seconds_back", 0))
 
 
 def file_paths(

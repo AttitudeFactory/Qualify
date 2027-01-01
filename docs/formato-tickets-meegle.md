@@ -66,7 +66,7 @@ Si ya se conoce, con la evidencia (log, respuesta de la API, línea de código).
 - …
 
 **Criterios de aceptación**
-- [ ] …
+- [ ] … (si cobra, envía o publica: los casos de «Qué pasa si falla»)
 
 **Fuera de alcance**
 - …
@@ -84,8 +84,11 @@ Como <rol> quiero <capacidad> para <resultado>.
 **Propuesta**
 - …
 
+**Dibujo de pantalla**
+(Solo si crea una pantalla o un flujo; ver «Dibujo de pantalla» abajo. Si no, se borra.)
+
 **Criterios de aceptación**
-- [ ] …
+- [ ] … (si cobra, envía o publica: los casos de «Qué pasa si falla»)
 
 **Fuera de alcance**
 - …
@@ -107,11 +110,60 @@ Qué problema causa hoy no hacerlo (lentitud, riesgo, costo, deuda que frena otr
 El comando, test o medición que demuestra que quedó hecho y que no rompió nada.
 
 **Criterios de aceptación**
-- [ ] …
+- [ ] … (si cobra, envía o publica: los casos de «Qué pasa si falla»)
 
 **Fuera de alcance**
 - …
 ```
+
+### Qué pasa si falla
+
+Obligatorio en todo Bug, Feature o tarea que **cobra, envía o publica** (creaciones, segundos,
+vistas previas, mensajes, publicaciones). Cada caso que aplique se escribe como criterio de
+aceptación, con lo que debe pasar; los demás se nombran en una sola línea: `No aplica: …`.
+
+1. **Falla** el proveedor, Meta o la red: el dueño lo ve en la pantalla donde está (o, si ya no
+   está en la app, se dice dónde se entera) y tiene una salida que sí funciona.
+2. **Tarda o no llega:** hay un plazo; nada se queda en «Estamos preparando…» para siempre.
+3. **Se cancela, se edita o cambia a la mitad:** qué pasa con lo que ya estaba aprobado, en cola o
+   en marcha.
+4. **Doble toque, reintento automático o dos pestañas:** la misma acción no se cobra, envía ni
+   publica dos veces. Si «Intentar de nuevo» vuelve a cobrar, el ticket lo dice.
+5. **Falta algo** (cuenta desconectada, sesión vencida, permiso quitado, dato vacío o llave sin
+   configurar): se avisa antes de cobrar o encolar.
+6. **Dinero:** si algo no se entrega, qué pasa con lo cobrado, y el mensaje coincide con el registro
+   de cobros.
+7. **Salir y volver** (recargar, atrás, cambiar de chat): no se pierde lo escrito ni queda en
+   pantalla algo viejo.
+
+### Dibujo de pantalla
+
+Obligatorio **antes de programar** en toda épica, historia o Issue que crea una **pantalla o un
+flujo nuevo** (una pantalla, un paso o un recorrido que hoy no existe). Textos, colores, tamaños,
+mejoras de una pantalla que ya existe y arreglos no lo necesitan. Va en la descripción del ticket
+(en una épica, el diagrama general va en la Feature), como texto dentro de un bloque de código:
+
+```text
+CASO DE USO
+Dueño ── (Aprobar publicación)
+Salidas: atrás · falta un dato · error
+
+WIREFRAME (teléfono)
+┌────────────────────────────┐
+│ ‹ Por aprobar              │
+│ [ foto del producto ]      │
+│ «Hoy 2x1 en shawarma»      │
+│ [======= Aprobar =======]  │
+│ Cambiar texto · Descartar  │
+└────────────────────────────┘
+Casos difíciles: vacío · error · teclado o panel abierto · texto largo
+```
+
+- **Aprueba quien pide el trabajo**, y se escribe debajo: `Dibujo aprobado por: <nombre>, <fecha>`.
+  Un agente no aprueba.
+- Cada caso difícil dibujado pasa a ser un criterio de aceptación.
+- El ticket puede crearse sin dibujo, con la línea `Dibujo: pendiente`; no se programa así.
+- Los tickets ya abiertos se dibujan al tomarlos; lo que ya tiene código queda igual.
 
 ## 5. Del ticket al PR
 

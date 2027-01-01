@@ -214,7 +214,7 @@ def test_buscar_de_nuevo_without_the_account_says_so_and_spends_nothing(
 
 def test_the_editor_asks_before_searching_again() -> None:
     body = str(editor._referentes_body())
-    for text in (editor.REFRESH_TITLE, editor.REFRESH_BODY, "Ahora no", editor.REFRESH_BUTTON):
+    for text in (editor.REFRESH_TITLE, editor.REFRESH_BODY, "Cancelar", editor.REFRESH_BUTTON):
         assert json.dumps(text)[1:-1] in body
     assert "refresh_discovery" in body and "RefreshCw" in body
     # while it runs: the progress bar (never a spinner) and the error when it fails

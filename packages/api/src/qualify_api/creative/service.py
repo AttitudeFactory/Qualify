@@ -127,6 +127,7 @@ from qualify_api.creative.draft_mode import (
     FINAL_FAILURE_DUE,
     FINAL_LOST,
     FINAL_NOT_ORDERED_TEXT,
+    FINAL_UNSENT,
     FINAL_USAGE_DUE,
     draft_expired,
     draft_state,
@@ -1282,6 +1283,12 @@ class _VideoRow:
     def owed_again(self) -> bool:
         """m-25434896: given back because the video could not be completed."""
         return owed_again(self.status, self.videos, len(self.given_back), self.reason)
+
+
+def _withdrawn(assets: Iterable[ImageRecord]) -> bool:
+    """m-25460119: an approved part whose unsent final was taken back waits as before its
+    approval: it is ordered again as the first time, with the next attempt."""
+    return all((draft_state(a.params) or {}).get("status") == DRAFT_READY for a in assets)
 
 
 def _refuse_unsendable(assets: Iterable[ImageRecord]) -> None:
@@ -6432,6 +6439,15 @@ class ContentService:
                         self._order_finals(
                             tenant_id, child.id, waiting, manual=False, schedule_for=parent_id
                         )
+                    elif _withdrawn(waiting):
+                        self._order_finals(
+                            tenant_id,
+                            child.id,
+                            waiting,
+                            manual=False,
+                            schedule_for=parent_id,
+                            again=True,
+                        )
                     elif child.id in again:
                         try:
                             self._order_again(tenant_id, child.id, waiting, schedule_for=parent_id)
@@ -6653,8 +6669,9 @@ class ContentService:
         for anything else, without a quota, or when already paid. A final whose seconds
         were given back is not paid: approving orders it again, so it is charged again, that
         video's share only (m-25406928). On a piece still APPROVED (a part whose siblings
-        changed) it is ordered again as «Reintentar» does: free (D9) — unless it was given
-        back because the video could not be completed (`_owed_again`, m-25434896)."""
+        changed) a FAILED one is ordered again as «Reintentar» does: free (D9) — unless it was
+        given back because the video could not be completed (`_owed_again`, m-25434896). One
+        withdrawn before it was sent waits as any other and is charged again (m-25460119)."""
         if self._creations is None:
             return 0, 0
         if (again := self._owed_again(tenant_id, record)) is not None:
@@ -6675,7 +6692,7 @@ class ContentService:
                 marked = block.get("charge_revision")
                 by = (marked,) if isinstance(marked, int) else (generation, record.revision)
                 paid = [rows[r] for r in by if r in rows and rows[r].videos > 0]
-                if record.status == APPROVED:
+                if record.status == APPROVED and block.get("status") == DRAFT_FAILED:
                     owed += not paid
                 else:
                     owed += not any(row.pays(asset.id) for row in paid)
@@ -7096,6 +7113,15 @@ class ContentService:
                             manual=False,
                             schedule_for=clip_id,
                         )
+                    elif _withdrawn(assets):
+                        self._order_finals(
+                            tenant_id,
+                            child.id,
+                            assets,
+                            manual=False,
+                            schedule_for=clip_id,
+                            again=True,
+                        )
                     elif child.id in again:
                         self._order_again(tenant_id, child.id, assets, schedule_for=clip_id)
                     elif any(
@@ -7395,12 +7421,19 @@ class ContentService:
         from qualify_api.creative.clip_final import child_final_state  # noqa: PLC0415
 
         for child in children:
-            if child.record.status != APPROVED:
+            if child.record.status not in (APPROVED, GENERATED):
                 continue
             states = {
                 child_final_state(asset.params)
                 for asset in self._screen_videos(tenant_id, child.id)
             }
+            if child.record.status == GENERATED:
+                # m-25460059: a part whose making again was cancelled or did not come out
+                # shows its previous video, `generated`: a final in doubt is never asked
+                # again (it could be paid twice). Only the doubt
+                if "uncertain" in states:
+                    return True
+                continue
             if states & {"uncertain", "cancelled", "expired"}:
                 return True
             # m-25434896: a final to be charged again that may already have been sent
@@ -7472,6 +7505,8 @@ class ContentService:
         ):
             return None  # its final is made: nothing about its parts ends it
         found: dict[str, dict[UUID, list[tuple[UUID, Mapping[str, Any]]]]] = {}
+        #: m-25434896: cancelled unsent because of the close; a cause only when alone
+        unsent: list[tuple[str, UUID, UUID, Mapping[str, Any]]] = []
         for part in self._repo.parts_of(tenant_id=tenant_id, parent_id=parent_id):
             if part.status != APPROVED:
                 continue
@@ -7491,7 +7526,17 @@ class ContentService:
                     state = "closed"
                 elif state in ("failed", "kept", "waiting"):
                     continue
+                if block.get(FINAL_UNSENT):
+                    unsent.append((state, part.id, asset.id, block))
+                    continue
                 found.setdefault(state, {}).setdefault(part.id, []).append((asset.id, block))
+
+        snapshot = self._parts_store().read(tenant_id=tenant_id, parent_id=parent_id)
+        join = (snapshot.joined_block if snapshot is not None else None) or {}
+        parts_gone = join.get("status") == DRAFT_FAILED and bool(join.get("join_parts_gone"))
+        if not found and not parts_gone:
+            for state, part_id, asset_id, block in unsent:
+                found.setdefault(state, {}).setdefault(part_id, []).append((asset_id, block))
 
         def given_back(state: str) -> bool:
             return all(
@@ -7513,9 +7558,7 @@ class ContentService:
         for state, cause in (("cancelled", "cancelled"), ("closed", "stopped")):
             if state in found:
                 return cause, closed_final_text(given_back=given_back(state))
-        snapshot = self._parts_store().read(tenant_id=tenant_id, parent_id=parent_id)
-        join = (snapshot.joined_block if snapshot is not None else None) or {}
-        if join.get("status") == DRAFT_FAILED and join.get("join_parts_gone"):
+        if parts_gone:
             return "lost", lost_part_text(given_back=False)
         return None
 
@@ -7893,6 +7936,7 @@ class ContentService:
                     "failure_reason": None,
                     # charged again after it was lost: the new final is not lost (m-25419928)
                     **({FINAL_LOST: None} if source.get(FINAL_LOST) else {}),
+                    **({FINAL_UNSENT: None} if source.get(FINAL_UNSENT) else {}),
                     **(self._next_attempt(tenant_id, draft_id, asset) if again else {}),
                 },
             )
@@ -8632,6 +8676,34 @@ class ContentService:
         with tenant_session(tenant_id) as session:
             withdraw_queued_finals(session, record.id, reason, refuse_in_flight=refuse_in_flight)
 
+    def _withdraw_discarded_children(self, tenant_id: UUID, record: DraftRecord) -> None:
+        """m-25460119: the queued finals of the parts, scenes and avatars of a video thrown
+        out, and what came back kept on its videos for its screens to say
+        (`failed_final_discard.discarded_seconds`). In the discard's transaction, the
+        video locked."""
+        if record.parent_draft_id is not None:
+            return
+        if not isinstance(self._repo, PostgresContentRepository):
+            return
+        from qualify_api.creative.parts import withdraw_children_finals
+
+        with tenant_session(tenant_id) as session:
+            children = session.scalars(
+                text("SELECT id FROM content_drafts WHERE parent_draft_id = :d ORDER BY id"),
+                {"d": record.id},
+            ).all()
+            seconds = withdraw_children_finals(session, children, "discarded")
+            if seconds:
+                session.execute(
+                    text("""
+                    UPDATE image_assets SET params = jsonb_set(
+                        coalesce(params, '{}'::jsonb), '{discarded_seconds}',
+                        jsonb_build_array(CAST(:r AS int), CAST(:s AS int), 0))
+                    WHERE draft_id = :d
+                    """),
+                    {"r": record.revision, "s": seconds, "d": record.id},
+                )
+
     @fenced_regeneration
     @transactional_dispatch
     def reject(
@@ -8697,6 +8769,7 @@ class ContentService:
         elif has_queue(self):
             # m-25418467: one the vendor was already asked for is paid; the discard goes on
             self._withdraw_queued_finals(tenant_id, record, "discarded", refuse_in_flight=False)
+            self._withdraw_discarded_children(tenant_id, record)
         version = getattr(self._media, "new_generation_pipeline_version", PIPELINE_VERSION)
         stamped_revision = bool(regenerate and version == BRAND_APPLIED_PIPELINE_VERSION)
         if stamped_revision:

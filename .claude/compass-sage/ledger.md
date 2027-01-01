@@ -677,6 +677,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | revisor | review-agent | m-25434896 discarding a failed video, two review rounds | success | model=opus; design=none; escalated=no; found the panel without either way out and two seconds figures; cleared it on the second round |
 | 2026-12-30 | ux-designer | qualify-ux, qualify-copy-es | m-25434896 discarding a failed video, UX review | success | model=opus; design=none; escalated=no; a panel telling to retry with no button, and a discarded video still offering to spend |
 | 2026-12-30 | programador | - | m-25434896 no part is created for a discarded video | success | model=sonnet; design=none; escalated=no |
+| 2026-12-30 | programador | - | m-25434896 no final asked of the vendor for a video that cannot be completed | success | model=sonnet; design=none; escalated=no; discard needs no cancel (only offered with nothing queued) |
+| 2026-12-30 | revisor | review-agent | m-25434896 unsent finals of a closed video, review | success | model=opus; design=none; escalated=no; money, locks and sending fine; a cancelled sibling with an old preview changed the cause shown and crowded the retry list |
+| 2026-12-30 | programador | - | m-25434896 cancelled siblings keep quiet about the cause and leave the retry list | success | model=sonnet; design=none; escalated=no |
 | 2026-12-30 | lector | - | - | success | model=haiku; design=none; escalated=no; plan to move texts and logo by dragging: how the editor, the preview and the recipe place them today |
 | 2026-12-30 | lector | - | - | success | model=haiku; design=none; escalated=no; same plan: how the final video draws texts and logo, and what tests compare |
 | 2026-12-30 | tickets | - | m-25026566 | success | model=haiku; design=none; escalated=no; read only; no ticket covers dragging in the preview, ED-01 left it out of scope |
@@ -684,3 +687,100 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-30 | programador | - | m-25454613 server and render: a text goes where it was moved | success | model=sonnet; design=none; escalated=no |
 | 2026-12-30 | tickets | - | m-25454613 moved to In Progress | success | model=haiku; design=none; escalated=no |
 | 2026-12-30 | revisor | review-agent | m-25454613 server and render of a moved text | success | model=opus; design=none; escalated=no; no blockers; a moved band compared by a sideways position nobody draws |
+| 2026-12-31 | programador | — | m-25455918: design-debt guard follows measures through variables | success | model=sonnet; design=none; escalated=no; three rounds, two of them on forms the review found missing (helper and cross-file arguments) |
+| 2026-12-31 | revisor | review-agent | m-25455918: review and two re-reviews of the guard | success | model=opus; design=none; escalated=no; probes in the style of real pages found the helper-argument gap |
+| 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434833: map takes the page on a computer, one right panel, ways in edited from the map | success | model=opus; design=open; escalated=no; redirected once by the owner, second round fixed ten review findings |
+| 2026-12-31 | lector | — | m-25434833: what still depends on the list of steps | success | model=haiku; design=none; escalated=no |
+| 2026-12-31 | ux-designer | qualify-ux | m-25434833: review of the map panel from screenshots | success | model=opus; design=none; escalated=no; eight suggestions, six applied |
+| 2026-12-31 | revisor | review-agent | m-25434833: review and two re-reviews of the map panel | success | model=opus; design=none; escalated=no; an AI change told to nobody with the panel closed, focus not returned to a way in |
+| 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25455919: plan of the shared pieces | success | model=opus; design=open; escalated=no |
+| 2026-12-31 | programador | — | m-25455919: batches 0, A, B, C, D1, D2 and two fix rounds | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | revisor | review-agent | m-25455919: review in two halves and a re-review | success | model=opus; design=none; escalated=no; a 0-based step lost its «Atrás» |
+| 2026-12-31 | ux-designer | qualify-ux | m-25455919: two on-screen passes | partial | model=opus; design=none; escalated=no; ads radius fold and discover notices seen only as loose pieces |
+| 2026-12-30 | tickets | - | m-25454613 link of the PR; m-25454614 moved to In Progress | success | model=haiku; design=none; escalated=no |
+| 2026-12-30 | lector | - | m-25454614: how a Clip is assembled and who carries its logo (two reads) | success | model=haiku; design=none; escalated=no |
+| 2026-12-31 | programador | - | m-25454614 a Clip draws the logo its owner placed, and the review's fixes | partial | model=sonnet; design=none; escalated=no; cut by a network error with the fixes written, checked by the main thread |
+| 2026-12-31 | revisor | review-agent | m-25454614 review and a re-review of the fixes | success | model=opus; design=none; escalated=no; no blockers; a huge logo could take the worker's memory |
+| 2026-12-31 | programador | - | m-25460059 a part of a Clip back at the gate can be made again | success | model=sonnet; design=none; escalated=no; lock order taken from the video by parts; the shared test database holds leftover claimed finals that fill the pool |
+| 2026-12-31 | revisor | review-agent | m-25460059 a part of a Clip back at the gate can be made again | success | model=opus; design=none; escalated=no; fit to ship; a final in doubt could be asked again once the previous video came back |
+| 2026-12-31 | programador | - | m-25460059 a final in doubt is not asked again when the previous video comes back | success | model=sonnet; design=none; escalated=no |
+| 2026-12-30 | programador | - | m-25435740 a reference inside the Clip is accepted with an avatar before it | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | revisor | review-agent | m-25435740 review of b97a0a78b: a reference inside the Clip with an avatar before it | success | model=opus; design=none; escalated=no; no blockers, one test nit |
+| 2026-12-31 | programador | - | m-25460092 a Clip's texts, effects and joins count the avatars to come | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25434833: the list of steps removed, the map as the only editor, and two fix rounds | success | model=opus; design=open; escalated=no; the opening view first hid the ways in, then the steps |
+| 2026-12-31 | ux-designer | qualify-ux | m-25434833: on-screen review of the map as the only editor | partial | model=opus; design=none; escalated=no; saving and publishing not pressed; eight findings applied |
+| 2026-12-31 | revisor | review-agent | m-25434833: review and re-reviews of the removal of the list | success | model=opus; design=none; escalated=no; a late «atrás» reopened the map over step 4, AI changes landing with no notice |
+| 2026-12-31 | programador | (none) | m-25460582: Instagram's limit in bytes, and three review rounds | success | model=sonnet; design=none; escalated=no; moving the hint pushed «Enviar» off a 1280x800 screen, fixed in the last round |
+| 2026-12-31 | ux-designer | qualify-ux | m-25460582: on-screen review and re-review of the long-text notices | success | model=opus; design=none; escalated=no; found the error under the footer and a silent clip |
+| 2026-12-31 | revisor | review-agent | m-25460582: review and two re-reviews | success | model=opus; design=none; escalated=no; clipped texts still cut an emoji, history restore skipped the check |
+| 2026-12-31 | programador | - | m-25460119: queued finals of parts a video no longer uses are withdrawn (discard, «Editar video», worker net) | success | model=sonnet; design=none; escalated=no; all three cases reproduced before the fix; re-approving a withdrawn part charged it without ordering its final until fixed |
+| 2026-12-31 | tickets | meegle-ticket | m-25460655: ticket for phase 1 of the kit catalog, linked to the Liquid Glass epic | success | model=haiku; design=none; escalated=no; title kept without the area prefix |
+| 2026-12-31 | programador | qualify-ui (new) | m-25460655: the catalog skill, its guard and the review fixes | success | model=sonnet; design=none; escalated=no; the first guard missed classes, memos and Var helpers |
+| 2026-12-31 | programador | qualify-pr | m-25460655: the new kit rule in docs and roles, the preload and the «Componentes» line | success | model=sonnet; design=none; escalated=no; section 11 of the design system was left on the old conditions |
+| 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25460655: inventory of the kit and proposed batches | success | model=opus; design=open; escalated=no; code read only, no browser |
+| 2026-12-31 | general-purpose | qualify-dev-env | m-25460655: local checks and proof that the catalog guard goes red | success | model=sonnet; design=none; escalated=no; 288 passed |
+| 2026-12-31 | revisor | review-agent | m-25460655: review and re-review of phase 1 | success | model=opus; design=none; escalated=no; CI skipped the guard on catalog-only PRs |
+| 2026-12-31 | programador | qualify-ui, qualify-reflex | m-25460984: quantity stepper in the planner | success | model=sonnet; design=none; escalated=no; old sessions kept the count as text |
+| 2026-12-31 | revisor | review-agent | m-25460984: review and two re-reviews | success | model=opus; design=none; escalated=no; found test_clip_avatar_screens cannot run with -n (random ids) |
+| 2026-12-31 | ux-designer | qualify-ux, qualify-ui | m-25460982, m-25460983, m-25460984: the three batches in the running app | success | model=opus; design=none; escalated=no; found that scrolling over a slider changed its value |
+| 2026-12-31 | tickets | meegle-ticket | m-25460982, m-25460983, m-25460984: tickets created | success | model=haiku; design=none; escalated=no; three issues under the epic |
+| 2026-12-31 | programador | qualify-ui, qualify-reflex | m-25460983: accordion look on fold and Pinterest | success | model=sonnet; design=none; escalated=no; removed dead rt-Accordion rules |
+| 2026-12-31 | revisor | review-agent | m-25460983: review and two re-reviews | success | model=opus; design=none; escalated=no; five findings fixed |
+| 2026-12-31 | programador | qualify-ui, qualify-reflex | m-25460982: slider of the kit in Qualify/ui | success | model=sonnet; design=none; escalated=no; Radix Themes gives the thumb no props, so a small script names it |
+| 2026-12-31 | revisor | review-agent | m-25460982: review and two re-reviews | success | model=opus; design=none; escalated=no; six findings fixed, one accepted cost (drag only on touch) |
+| 2027-01-01 | programador | - | m-25460655: fixed clock for the tests that expired with the year | success | model=sonnet; design=none; escalated=no; offline suite also run with a January clock; another PR fixed one of the three first |
+| 2026-12-31 | lector | qualify-context | m-25460500: where hours and the WhatsApp menu live | partial | model=haiku; design=none; escalated=no; said no business hours existed, the business_info module had them |
+| 2026-12-31 | tickets | meegle-ticket | m-25460500: ticket created with its epic and criteria | success | model=haiku; design=none; escalated=no; the «Relacionado con» field rejects its options since a configuration change |
+| 2026-12-31 | backend-engineer | qualify-migration | m-25460500: open/closed hours, notice, orders-off rule, and two fix rounds | success | model=opus; design=open; escalated=no; an old confirmed order came back to life while closed |
+| 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25460500: «Cuando estás cerrado» screen and two fix rounds | success | model=opus; design=open; escalated=no; unsaved text first lost on «atrás», then shown as if saved |
+| 2026-12-31 | ux-designer | qualify-ux | m-25460500: review of the closed-notice screen and customer texts | partial | model=opus; design=none; escalated=no; code and 13 of 24 screenshots, live app not opened |
+| 2026-12-31 | revisor | review-agent | m-25460500: review and re-reviews of backend and screen | success | model=opus; design=none; escalated=no; one blocker and three should-fix, all reproduced; db tests not run |
+| 2026-12-31 | revisor | review-agent | m-25460092 two review rounds of the texts, effects and joins of a Clip with avatars | success | model=opus; design=none; escalated=no; first round asked for fixes, second found no blockers |
+| 2026-12-31 | programador | - | m-25460987 removing a part checks the Clip's texts and effects as it will be assembled | success | model=sonnet; design=none; escalated=no |
+
+| 2026-12-31 | revisor | review-agent | m-25460987 two review rounds of the check made when a part is taken out | success | model=opus; design=none; escalated=no; first round asked for changes, second approved |
+| 2026-12-31 | programador | - | m-25460992 texts and effects of a Clip with transitions move on the joined timeline | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | programador | - | m-25460992 review fixes: order kept across transitions, check moves in the assembly's two steps | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | revisor | review-agent | m-25460992 first review of the Clip texts and effects across transitions | success | model=opus; design=none; escalated=no; asked for changes |
+| 2026-12-31 | revisor | review-agent | m-25460992 second review after the order fixes | success | model=opus; design=none; escalated=no; no blockers, two adjustments |
+| 2026-12-31 | revisor | review-agent | m-25460992 third review, the first block left after a removal | success | model=opus; design=none; escalated=no; asked for the fix of the join into that block |
+| 2026-12-31 | tickets | - | m-25454614 comment with the link of the logo's PR | success | model=haiku; design=none; escalated=no |
+| 2026-12-31 | lector | - | m-25454613: how the preview draws and measures a text, and how the panel, the state and the logo picker work (two reads) | success | model=haiku; design=none; escalated=no |
+| 2026-12-31 | lector | - | m-25454614: where the subtitles fall, who picks a logo by itself and where a client uploads one | partial | model=haiku; design=none; escalated=no; four questions left unconfirmed, handed to the screen brief as checks |
+| 2026-12-31 | programador | - | m-25454613 the preview shares the final video's own text layout; a moved text keeps its position on every step | success | model=sonnet; design=none; escalated=no; nothing seen in a browser yet |
+| 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux, qualify-copy-es | m-25454613 + m-25454614 move texts and the logo on the preview of «Crear»; the preview paints with the final video's layout | success | model=opus; design=yes; escalated=no; found the brand logo would have been drawn twice on AI blocks |
+| 2026-12-31 | revisor | review-agent | m-25454613 + m-25454614 review of moving the texts and the logo in «Crear» | success | model=opus; design=none; escalated=no; a logo deleted from the brand blocked a Clip that does not carry it; four more, no blocker |
+| 2026-12-31 | ux-designer | qualify-ux | m-25454613 + m-25454614 on-screen review of moving the texts and the logo in «Crear» | success | model=opus; design=none; escalated=no; moving works, finding it does not: the new text is not in sight, the preview shrinks under the finger, no visible line says it |
+| 2026-12-31 | programador | implementation | m-25454613 + m-25454614 fixes of both reviews: 5 of code, 8 of UX | success | model=sonnet; design=none; escalated=no; it had not looked at all its own screenshots; two rows of tabs with 6 or 7 was its own call |
+| 2026-12-31 | revisor | review-agent | m-25454613 + m-25454614 second review, of the 13 fixes | success | model=opus; design=none; escalated=no; can be opened; two untested lines; for the PR of «Editar video»: taking the logo off must also clear its file |
+| 2026-12-31 | programador | implementation | m-25454613 two missing unit tests and one stale docstring | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | programador | implementation | m-25454613 split the 40svh preview rule a test reads on its own | success | model=sonnet; design=none; escalated=no; my batch run caught it, not the reviews |
+| 2026-12-31 | programador | - | m-25460500: a payments test that broke on New Year now pins its clock | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | programador | implementation | m-25454614 the logo panel uses the shared slider main brought | success | model=sonnet; design=none; escalated=no; e2e repeated on the new main |
+| 2026-12-31 | programador | measurement | m-25454614 memory of a Clip with a logo under 768 MB, Linux x86_64 | success | model=sonnet; design=none; escalated=no; worst case 462 MB; arm64 not measured |
+| 2026-12-31 | programador | - | m-25460992 first block left after a removal, and a video assembled locally | success | model=sonnet; design=none; escalated=no |
+| 2026-12-31 | revisor | review-agent | m-25460992 fourth review, approved | success | model=opus; design=none; escalated=no; approved |
+| 2027-01-01 | programador | qualify-reflex, qualify-ui | m-25437694 a publication that failed says «No salió» in «Por aprobar» | success | model=sonnet; design=none; escalated=no; e2e 10/10 at 360 and 1280 px; last two tweaks not seen on screen |
+| 2027-01-01 | reflex-ui-engineer | qualify-reflex | m-25434833: free pan of the menu map with trackpad, wheel and Space | success | model=opus; design=open; escalated=no; four rounds of fixes after the reviews |
+| 2027-01-01 | revisor | review-agent | m-25434833: three review rounds of the map's gestures | success | model=opus; design=none; escalated=no; no blockers, one medium per round in the first two |
+| 2027-01-01 | ux-designer | qualify-ux | m-25434833: UX review of the map's gestures | success | model=opus; design=none; escalated=no; four suggestions, all applied |
+| 2026-12-31 | tickets | ticket-ops | m-25454613 and m-25454614 criteria met by PR 3 ticked, PR linked | success | model=haiku; read back |
+| 2027-01-01 | programador | bug-fix | m-25454613 a native drag of a selection cancelled the move on the preview; the e2e pressed before the panel was gone | success | model=sonnet; design=none; escalated=no; both new drag tests fail without the fix |
+| 2027-01-01 | revisor | review-agent | m-25454613 drag with a selection, approved with three nits | success | model=opus; design=none; escalated=no |
+| 2027-01-01 | lector | code-read | m-25454613 how «Editar video» saves, its preview and the logo of AI blocks (3 reads) | success | model=haiku; design=none; escalated=no |
+| 2027-01-01 | tickets | ticket-ops | m-25454613 drag fix PR linked | success | model=haiku; numeric id needed |
+| 2027-01-01 | programador | bug-fix | m-25454614 taking the logo off a made Clip also forgets its file, so a redone AI block does not paint it again | success | model=sonnet; design=none; escalated=no; 45 offline and 35 db tests pass |
+| 2027-01-01 | programador | feature | m-25454613 m-25454614 move texts and the logo in «Editar video», screen part | success | model=sonnet; design=none; escalated=no; resumed for the review and UX fixes |
+| 2027-01-01 | revisor | review-agent | m-25454613 PR 4, no blockers; found unsaved changes lost when he opens another piece from «Tu marca» | success | model=opus; design=none; escalated=no |
+| 2027-01-01 | ux-designer | ux-review | m-25454613 PR 4 from 360 px pictures; four fixes taken, the first that «Listo» did not lead to the logo | success | model=opus; design=none; escalated=no |
+| 2027-01-01 | programador | bug-fix | m-25461614 a part added to a Clip over transitions moves its texts on the joined video, and gives them back when it never comes | success | model=sonnet; design=none; escalated=no |
+| 2027-01-01 | lector | code-reading | m-25461614 how a part added to a made Clip reaches the server and what happens when it never comes | success | model=haiku; design=none; escalated=no |
+| 2027-01-01 | revisor | review-agent | m-25461614 two rounds: a text at its scene's edge stretched over the added part by a rounding error, fixed; approved | success | model=opus; design=none; escalated=no |
+| 2027-01-01 | programador | test-run | m-25461614 768 db tests in 32 files on an own database and Redis, both deleted | success | model=sonnet; design=none; escalated=no |
+| 2027-01-01 | tickets | ticket-ops | m-25461614 created, criteria ticked and PR linked | success | model=haiku; read back |
+| 2027-01-01 | revisor | review-agent | m-25437694 code review | success | model=opus; design=none; escalated=no; apt, two nits |
+| 2027-01-01 | ux-designer | qualify-ux, qualify-copy-es | m-25437694 UX review | success | model=opus; design=none; escalated=no; from screenshots; badge contrast fixed before the PR |
+| 2027-01-01 | programador | bug-fix | m-25463128 a text at its scene's edge keeps its place when a part is added at a cut | success | model=sonnet; design=none; escalated=no |
+| 2027-01-01 | revisor | review-agent | m-25463128 no findings to fix; the changed test is legitimate | success | model=opus; design=none; escalated=no |
+| 2027-01-01 | programador | test-run | m-25463128 884 db tests in 37 files on own databases and Redis, all deleted | success | model=sonnet; design=none; escalated=no |
+| 2027-01-01 | tickets | ticket-ops | m-25463128 created, criteria ticked and PR linked | success | model=haiku; read back |

@@ -6,9 +6,18 @@ import reflex as rx
 
 from . import brand_style_vm as vm
 from .brand_style_state import BACK_ID, HEADING_ID, WARNING_ID, BrandStyleState
-from .catalog_gallery_page import style_fold, style_image_grid
+from .catalog_gallery_page import style_image_grid
 from .catalog_vm import BRAND_STYLE_PATH
-from .ui import button_link, callout, card, fold, retry_callout, skeleton_card, tone_badge
+from .ui import (
+    button_link,
+    callout,
+    card,
+    confirm_dialog,
+    fold,
+    retry_callout,
+    skeleton_card,
+    tone_badge,
+)
 from .ui import tokens as T
 
 S = BrandStyleState
@@ -112,41 +121,18 @@ def _list(rows: rx.Var[list[dict[str, str]]]) -> rx.Component:
 
 
 def _dialog() -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(vm.DIALOG_TITLE),
-            rx.alert_dialog.description(
-                vm.DIALOG_BODY_START + S.chosen_name + vm.DIALOG_BODY_END, size="2"
-            ),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        vm.CANCEL_LABEL,
-                        variant="soft",
-                        color_scheme="gray",
-                        size="3",
-                        min_height=T.TAP,
-                        disabled=S.busy,
-                    ),
-                ),
-                # not `alert_dialog.action`: it would close before the change is saved
-                rx.button(
-                    vm.CONFIRM_LABEL,
-                    size="3",
-                    min_height=T.TAP,
-                    loading=S.busy,
-                    on_click=S.confirm,
-                ),
-                justify="end",
-                gap="0.75rem",
-                margin_top="1.25rem",
-                wrap="wrap",
-            ),
-            max_width="28rem",
-            on_close_auto_focus=rx.call_script(_FOCUS_SCRIPT).prevent_default,
-        ),
+    return confirm_dialog(
+        vm.DIALOG_TITLE,
+        vm.DIALOG_BODY_START + S.chosen_name + vm.DIALOG_BODY_END,
+        confirm=vm.CONFIRM_LABEL,
+        on_confirm=S.confirm,
+        cancel=vm.CANCEL_LABEL,
+        loading=S.busy,
+        cancel_disabled=S.busy,
+        close_on_confirm=False,  # it would close before the change is saved
         open=S.dialog_open,
         on_open_change=S.set_dialog_open,
+        on_close_auto_focus=rx.call_script(_FOCUS_SCRIPT).prevent_default,
     )
 
 
@@ -174,7 +160,7 @@ def _card(icon: rx.Component) -> rx.Component:
             ),
             rx.cond(
                 S.images.length() > 0,
-                style_fold(
+                fold(
                     S.images_title,
                     rx.vstack(
                         rx.text(vm.IMAGES_NOTE, size="2", color=T.TEXT_MUTED),

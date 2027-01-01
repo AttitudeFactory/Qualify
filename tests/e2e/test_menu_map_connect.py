@@ -108,17 +108,26 @@ def _open(page: Page, *, width: int = 1760, height: int = 1000) -> Locator:
     page.set_viewport_size({"width": width, "height": height})
     page.goto(f"{base}/chats/ajustes/whatsapp")
     page.get_by_role("button", name="Más opciones (avanzado)").click(timeout=60_000)
-    page.get_by_role("radio", name="Mapa", exact=True).click()
     canvas = _canvas(page)
     canvas.evaluate("e => e.scrollIntoView({block: 'center'})")
     page.wait_for_timeout(500)
     return canvas
 
 
+def _down(page: Page) -> None:
+    """The map opens on its ways in: the background brings the steps under them up."""
+    x, y = _empty(page)
+    page.mouse.move(x, y + 260)
+    page.mouse.down()
+    page.mouse.move(x, y, steps=5)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+
+
 def _go(page: Page, name: str) -> None:
     # The whole map in sight: under the page's fixed header the click would scroll the page away.
     page.locator(".qm").first.evaluate("e => e.scrollIntoView({block: 'center'})")
-    page.get_by_role("combobox", name="Ir a un paso").click()
+    page.get_by_role("combobox", name="Ir a…").click()
     page.get_by_role("option", name=re.compile(f"^{name}")).first.click()
     page.wait_for_timeout(700)
 
@@ -139,10 +148,14 @@ def test_connecting_with_the_mouse(chats_page: Page) -> None:
     was = next(line for line in lines if line.startswith("inicio:0:")).split(":")[2]
     assert was == "productos"
     expect(said).to_have_text("")
-    expect(strip).to_contain_text("Toca el punto de una opción")
+    expect(page.locator(".qm-notes")).to_have_text("Mueve el mapa con la rueda o con dos dedos.")
+    page.mouse.move(*_empty(page))
+    page.mouse.wheel(0, 1)  # after it, the usual help
+    expect(page.locator(".qm-notes")).to_contain_text("Toca el punto de una opción")
     _shot(page, "conectar-quieto")
     page.set_viewport_size({"width": 1760, "height": 1000})
     page.wait_for_timeout(500)
+    _down(page)
 
     # Dropping on nothing, and Escape: nothing travels and nothing changes.
     sent, _got = socket.of(page, lambda: _pull(page, first, _empty(page)))
@@ -217,9 +230,7 @@ def test_connecting_with_the_mouse(chats_page: Page) -> None:
     # Two clicks. Before the second, the background gives it up.
     _go(page, "Saludo")
     first.click()
-    expect(said).to_have_text(
-        f"¿A dónde lleva «{label}»? Toca el paso o búscalo en «Ir a un paso»."
-    )
+    expect(said).to_have_text(f"¿A dónde lleva «{label}»? Toca el paso o búscalo en «Ir a…».")
     page.mouse.click(*_empty(page))
     expect(page.locator(".qm-row.is-from")).to_have_count(0)
     first.click()
@@ -270,7 +281,7 @@ def test_connecting_with_the_keyboard_and_a_long_list(chats_page: Page) -> None:
     expect(more.locator(".qm-exit")).to_have_count(3)
 
     # Chosen, it shows them all, over what is under it: no step and no height changes.
-    height = more.bounding_box()["height"]
+    height = more.evaluate("e => e.offsetHeight")  # without the zoom, which `_go` changes
     _go(page, "Más preguntas")
     expect(more.locator(".qm-exit")).to_have_count(5)
     expect(more.locator(".qm-all")).to_contain_text("Hablar con alguien")
@@ -281,7 +292,7 @@ def test_connecting_with_the_keyboard_and_a_long_list(chats_page: Page) -> None:
     expect(more.locator(".qm-exit")).to_have_count(5)
     assert page.evaluate(_AT) == at, "choosing a step moved the map"
     more.focus()
-    assert more.bounding_box()["height"] == pytest.approx(height, abs=1)
+    assert more.evaluate("e => e.offsetHeight") == height
     assert _places(page) == places
     if _SHOTS:
         page.screenshot(path=f"{_SHOTS}/lista-completa-1440.png")
@@ -370,7 +381,7 @@ def test_connecting_with_the_keyboard_and_a_long_list(chats_page: Page) -> None:
     # What was being typed is not lost by a connection made at once.
     page.keyboard.press("Enter")
     expect(page.locator("#whatsapp-menu-step-title")).to_be_focused()
-    body = page.locator("#whatsapp-menu-step-panel textarea").first
+    body = page.locator("#whatsapp-menu-step-panel textarea:not(#whatsapp-menu-ask)").first
     page.set_viewport_size({"width": 1760, "height": 1000})
     page.get_by_role("button", name="Alejar").click()  # room for another step
     page.wait_for_timeout(700)
@@ -427,7 +438,7 @@ def test_the_map_has_room_and_its_message_is_whole_at_1280(chats_page: Page, ste
     assert page.evaluate(_MESSAGE_CUT) <= 0  # how to use it
     expect(page.get_by_text("usa Mayús")).to_have_count(0)
 
-    # A connection by «Ir a un paso», also with more than 15 steps.
+    # A connection by «Ir a…», also with more than 15 steps.
     places = _places(page)
     _go(page, "Más preguntas")
     more = _step(page, "mas_preguntas")
@@ -492,6 +503,7 @@ def test_a_quick_hand_and_the_edge_of_the_map(chats_page: Page) -> None:
     canvas = _open(page)
     said = page.locator(".qm-strip").get_by_role("status")
     point = _step(page, "inicio").locator(".qm-exit").first
+    _down(page)
 
     # Pressed, moved and released before the page draws anything.
     point.evaluate(

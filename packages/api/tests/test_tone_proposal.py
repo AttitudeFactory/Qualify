@@ -141,6 +141,7 @@ def test_the_four_axes_come_back_with_their_evidence_and_their_provenance(
         _axis(fragment="esto no lo escribió nadie"),
         _axis(fragment="VENTE QUE SE ACABAN"),  # literal, not alike
         _axis(fragment="vente"),  # too short to show anything
+        _axis(fragment="empanadas calienticas"),  # two words
         _axis(fragment=""),  # the model saw no signal
         _axis(fragment=None),
         _axis(value=101),
@@ -208,6 +209,19 @@ def test_ordinary_words_are_not_an_address_nor_a_link(text: str) -> None:
     sent = tp.usable_texts([f"Buenos días a todos: {text}"])
     axis = tp.read_axis("formal_casual", _axis(fragment=text, reason=text), sent)
     assert axis is not None and axis.fragment == text
+
+
+@pytest.mark.parametrize("fragment", ["Abrimos de 🔥", "Abrimos de —"])
+def test_an_emoji_or_a_bare_sign_is_not_a_third_word(fragment: str) -> None:
+    sent = tp.usable_texts([f"{fragment} lunes a sábado, los esperamos"])
+    assert fragment in sent[0].text
+    assert tp.read_axis("formal_casual", _axis(fragment=fragment), sent) is None
+
+
+def test_a_word_of_one_letter_counts_in_a_fragment() -> None:
+    sent = tp.usable_texts(["Hoy ven y prueba las empanadas de la casa"])
+    axis = tp.read_axis("formal_casual", _axis(fragment="ven y prueba"), sent)
+    assert axis is not None and axis.fragment == "ven y prueba"
 
 
 def test_a_figure_with_a_period_is_a_figure_not_a_link() -> None:

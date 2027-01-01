@@ -5,8 +5,8 @@ from __future__ import annotations
 import reflex as rx
 
 from .ad_health_vm import AccountHealthVM
+from .ui import fold, tone_badge
 from .ui import tokens as T
-from .ui import tone_badge
 
 
 def health_status(health: AccountHealthVM) -> rx.Component:
@@ -60,8 +60,8 @@ def health_details(health: AccountHealthVM) -> rx.Component:
         ),
         rx.cond(
             (health.amount_spent_label != "") | (health.spend_cap_label != ""),
-            rx.el.details(
-                rx.el.summary("Gasto y límite de la cuenta", min_height="44px", cursor="pointer"),
+            fold(
+                "Gasto y límite de la cuenta",
                 rx.vstack(
                     rx.cond(
                         health.amount_spent_label != "",
@@ -80,7 +80,6 @@ def health_details(health: AccountHealthVM) -> rx.Component:
                     spacing="2",
                     padding_top="0.5rem",
                 ),
-                width="100%",
             ),
             rx.fragment(),
         ),

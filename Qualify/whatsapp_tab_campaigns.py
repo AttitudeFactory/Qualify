@@ -662,7 +662,6 @@ def _wizard_footer() -> rx.Component:
         "step": S.step + 1,
         "on_back": S.back,
         "in_drawer": True,
-        "class_name": "q-step-foot--even",
     }
     return rx.vstack(
         rx.cond(S.w_error != "", tone_banner(S.w_error, S.w_error_tone), rx.fragment()),

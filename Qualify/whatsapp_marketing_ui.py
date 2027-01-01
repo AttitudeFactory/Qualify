@@ -13,7 +13,11 @@ from typing import Any
 
 import reflex as rx
 
-from .ui import callout, tone_badge
+from .ui import (
+    callout,
+    confirm_dialog,
+    tone_badge,
+)
 from .ui import tokens as T
 
 _TONES = ("ok", "warn", "error", "info", "neutral")
@@ -82,25 +86,14 @@ def confirm_action(
 ) -> rx.Component:
     """Destructive or irreversible action: alert dialog with the same verb on the title,
     the button and the toast (docs/design-system.md §6.2)."""
-    return rx.alert_dialog.root(
-        rx.alert_dialog.trigger(trigger),
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(title),
-            rx.alert_dialog.description(description, size="2"),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        dismiss, variant="soft", min_height="44px", **T.tone_scheme("neutral")
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(verb, on_click=on_confirm, min_height="44px", **T.tone_scheme(tone)),
-                ),
-                spacing="3",
-                margin_top="1rem",
-                justify="end",
-            ),
-        ),
+    return confirm_dialog(
+        title,
+        description,
+        confirm=verb,
+        on_confirm=on_confirm,
+        cancel=dismiss,
+        tone=tone,
+        trigger=trigger,
     )
 
 

@@ -154,6 +154,8 @@ Cada fila dice lo que hoy hace el código. Cuando la decisión cambió, la colum
 | D-E5 | Una parte ya creada se cambia **en el mismo editor** («Rehacer esta parte»). | Sin cambio en la decisión; falta construirla (ED-08 m-25026640, después de ED-07; §6). |
 | D-E6 | Los cambios se **guardan al momento**, sin botón «Guardar», y la línea viva del editor anuncia cada uno. **No hay «Deshacer».** | Firmado: «se guarda al momento, con “Deshacer”». → Deivid, 2026-11-19 · #743: se quita «Deshacer». |
 
+Rehacer una parte de un Clip que volvió a «Por aprobar» (la parte sigue aprobada) retira el final de la versión reemplazada, como en el video por partes: en cola o fallido, se cancela y devuelve sus segundos una vez; en camino, se rechaza sin escribir ni cobrar; ya hecho, no se toca y sus segundos no vuelven (m-25460059). Si el final de una parte quedó en duda y vuelve su versión anterior (rehacer cancelado o fallido), no se pide otra vez: podría pagarse dos veces.
+
 ### 2.3 Otras decisiones de Deivid tomadas al construir
 
 | Fecha | Decisión | Dónde quedó | Toca |
@@ -181,6 +183,7 @@ Cada fila dice lo que hoy hace el código. Cuando la decisión cambió, la colum
 | 2026-11-24 | «Siempre más chica» (Deivid, opción A): con los rangos escalados, un texto largo salía igual en «Pequeña» y «Mediana» (84→57 y 112→76 se pisan y el render elige el mayor que cabe). Ahora el render mide primero «Mediana» para ese texto: «Pequeña» es siempre el 75 % de ese tamaño y «Grande» el 125 % (si no cabe, baja hasta el mayor que cabe, nunca menos que «Mediana» ni que 95 px). La vista previa ya los dibujaba así. Además, el panel avisa «palabra demasiado larga para la pantalla» antes del video final, con el criterio del render (`word_too_wide`: más ancha que 952 px al tamaño mínimo 57 / 76 / 95 px) | m-25029108 | D1 |
 | 2026-11-24 | «Que siempre esté centrado» (Deivid): el texto va centrado en los 3 tamaños, los 3 lugares y los 4 fondos; el «Recuadro de tu color» también queda centrado en la pantalla, la «Franja» sigue de borde a borde. Lo dibuja `video_text` v2 (`layout.ts` `centred`); por eso **todo texto** se pide ahora a v2, también el de «Sombra» sin nada elegido, que cambia de job id (la imagen alineada a la izquierda de v1 no se vuelve a servir). v1 sigue publicada para lo que ya dibujó. Orden de despliegue: render antes que la app | m-25029108 | D1 |
 | 2026-12-30 | **Excepción a «siempre centrado»** (Deivid): el dueño puede arrastrar un texto a cualquier punto de la zona segura del video. Las líneas siguen centradas entre sí y conservan su tamaño. «Sombra» movida se recorta detrás de las letras; «Franja» solo sube y baja. Si un texto movido tapa algo, la pantalla avisa y deja crear. Un texto sin mover sigue igual | [Plan](plan-mover-textos-y-marca.md) · m-25454613 (`VideoTextLayer.position`) | D1 |
+| 2026-12-30 | El Clip armado en el editor puede llevar un logo del Brand Kit, solo si el dueño lo agrega. Va encima de los efectos y debajo de los textos, tal como está guardado. Un Clip anterior no gana logo | [Plan](plan-mover-textos-y-marca.md) · m-25454614 (`MediaInputs.clip_logo`) | D1 |
 
 ## 3. Encaje con las reglas y los ADR firmados
 

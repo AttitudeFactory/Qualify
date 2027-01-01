@@ -111,6 +111,7 @@ from .variations_state import VariationsState
 from .voice_lab import VoiceLabState
 from .whatsapp_page import (
     whatsapp_activity_index,
+    whatsapp_closed_index,
     whatsapp_index,
     whatsapp_payments_index,
     whatsapp_profile_index,
@@ -212,6 +213,9 @@ app = QualifyApp(
         rx.el.script(WINDOW_FOCUS),
         rx.script(src="/deck-drag.js"),
         rx.script(src="/rank-drag.js"),
+        # m-25453527: around an open chat, the list shows its row and the reply tools follow
+        # the keyboard
+        rx.script(src="/inbox-chat.js"),
         # m-24842964 (NAV-7): Reflex's own viewport meta plus `viewport-fit=cover`, so
         # `env(safe-area-inset-*)` reports the gesture bar and the phone's bottom bar
         # sits above it (docs/design-system.md §4.4). Declaring a viewport meta here is
@@ -476,6 +480,12 @@ app.add_page(
     route="/chats/ajustes/whatsapp/codigos-qr",
     on_load=[AuthState.require_login, WhatsAppState.enter_page],
     title="Qualify · Códigos QR",
+)
+app.add_page(
+    whatsapp_closed_index,
+    route="/chats/ajustes/whatsapp/cuando-estas-cerrado",
+    on_load=[AuthState.require_login, WhatsAppState.enter_page],
+    title="Qualify · Cuando estás cerrado",
 )
 app.add_page(
     whatsapp_payments_index,

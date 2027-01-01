@@ -1,7 +1,7 @@
 """What the menu map draws (m-25434828, m-25434829): its switches, its shape and its texts.
 
 Exits, returns, loose steps and entries come from `menu_route`; nothing here computes a route.
-The words are the list's. Shape and texts travel apart: typing changes texts, and only a new
+The words are the editor's. Shape and texts travel apart: typing changes texts, and only a new
 shape needs `map_picture` again.
 """
 
@@ -19,6 +19,7 @@ from uuid import UUID
 
 from qualify_api.whatsapp.menus.starter import _texts, find_gaps, is_payment_answer
 
+from .chat_settings_vm import STARTER_QUESTIONS_TITLE
 from .menu_map_layout import (
     _LANE_BOTTOM,
     _LANE_GAP,
@@ -41,12 +42,18 @@ from .whatsapp_menu_edit_vm import exit_id
 from .whatsapp_menu_route import (
     BROKEN_TARGET,
     END_HERE,
+    ENTRY_COMMAND,
+    ENTRY_FALLBACK,
+    ENTRY_ICE_BREAKER,
     ENTRY_KEYWORD,
+    ENTRY_START,
     EXIT_AFTER,
     FORM_SPARE,
+    KEYWORDS_SHOWN,
     LOOSE_FORM,
     LOOSE_STEP,
     RETURN_TO,
+    START_LABEL,
     START_STEP,
     MenuRoute,
     RouteEntry,
@@ -68,6 +75,7 @@ from .whatsapp_menu_vm import (
     NONE_VALUE,
     PAUSED_HELP,
     MenuForm,
+    NodeChoiceVM,
     NodeForm,
     _node_payload,
     excerpt,
@@ -87,7 +95,7 @@ _warned_lists: set[str] = set()
 
 LEADS_TO: Final = "Lleva a {step}"
 MORE_OPTIONS: Final = "y {n} más"
-#: On the card; the open step explains it with the list's words.
+#: On the card; the open step explains it.
 LOOSE_SHORT: Final = "Nadie llega aquí"
 NOTICE_ERROR: Final = "Revisar"
 NOTICE_PENDING: Final = "Falta completar"
@@ -101,8 +109,26 @@ LINE_OLDER_LIVE: Final = (
 LINE_NOTHING_LIVE: Final = "Tus clientes todavía no ven este menú."
 LINE_SEEN: Final = "Esto es lo que ven tus clientes."
 SAVE_FIX: Final = "Para guardar, completa {what}."
-SAVE_ENTRY: Final = "lo marcado en rojo en «Entrada»"
-SAVE_ENTRY_BELOW: Final = ", debajo del mapa"
+FIX_THIS: Final = "Completar {what}"
+SAVE_ENTRY: Final = "lo marcado en rojo en {where}"
+#: At the left on a computer, on top on a phone.
+AT_MAP_START: Final = ", al inicio del mapa"
+
+#: The panel of each kind of way in. Each has a place on the map, also when there is none yet.
+ENTRY_TITLES: Final[dict[str, str]] = {
+    ENTRY_START: START_LABEL,
+    ENTRY_KEYWORD: "Palabras clave",
+    ENTRY_ICE_BREAKER: STARTER_QUESTIONS_TITLE,
+    ENTRY_COMMAND: "Comandos",
+    ENTRY_FALLBACK: "Si seguimos sin entender",
+}
+#: Two ways in with the same name, told apart in a list by the step each leads to.
+NAMED_BY_STEP: Final = "{name} → {step}"
+_ENTRY_EMPTY: Final[dict[str, str]] = {
+    ENTRY_KEYWORD: "Agregar palabras clave",
+    ENTRY_ICE_BREAKER: "Agregar preguntas iniciales",
+    ENTRY_COMMAND: "Agregar comandos",
+}
 
 OPTIONS_SHOWN: Final = 3
 TEXT_SHOWN: Final = 90  # what fits in the two lines of the card
@@ -168,17 +194,82 @@ def steps_named(names: Sequence[str], shown: int) -> list[str]:
     return [*names[:shown], *rest]
 
 
-def save_line(form: MenuForm, *, below: bool = True) -> str:
+def entry_kinds_wrong(form: MenuForm) -> list[str]:
+    """The kinds of way in with something in red, in an annotated form."""
+    rows = {
+        ENTRY_KEYWORD: ("keywords", form.keywords),
+        ENTRY_ICE_BREAKER: ("ice_breakers", form.ice_breakers),
+        ENTRY_COMMAND: ("commands", form.commands),
+    }
+    named = {ENTRY_FALLBACK: "fallback_node"} | {kind: key for kind, (key, _) in rows.items()}
+    wrong = {kind for kind, key in named.items() if key in form.entry_errors}
+    wrong |= {kind for kind, (_, ways) in rows.items() if any(way.errors for way in ways)}
+    others = form.entry_errors.keys() - set(named.values())
+    # "_entry" (a way in to a step that is gone) comes with the kind that has it, when it is known.
+    if others - {"_entry"} or (others and not wrong):
+        wrong.add(ENTRY_START)
+    return [kind for kind in ENTRY_TITLES if kind in wrong]
+
+
+#: On its button, which has one line.
+_TO_FIX_SHOWN: Final = 24
+
+
+def first_to_fix(form: MenuForm) -> tuple[str, str, str]:
+    """(step id, kind of way in, what its button says) of the first thing `save_line` names in an
+    annotated form that the panel can open: one of the first two, or neither."""
+    ids = [n.node_id.strip() for n in form.nodes]
+    for i, node in enumerate(form.nodes):
+        if node.has_issue:
+            if ids[i] and ids.index(ids[i]) == i:
+                return ids[i], "", FIX_THIS.format(what=f"«{excerpt(node.label, _TO_FIX_SHOWN)}»")
+            break  # the panel would open another one
+    kind = next(iter(entry_kinds_wrong(form)), "")
+    if not kind:
+        return "", "", ""
+    title = ENTRY_TITLES[kind]
+    named = title[:1].lower() + title[1:] if kind in _ENTRY_EMPTY else f"«{title}»"
+    return "", kind, FIX_THIS.format(what=named)
+
+
+def save_entry(form: MenuForm, *, on_map: bool = True) -> str:
+    """Where what is in red is, by its name; `on_map`: and where that is in the drawing."""
+    *others, last = [f"«{ENTRY_TITLES[kind]}»" for kind in entry_kinds_wrong(form)]
+    where = f"{', '.join(others)} y {last}" if others else last
+    return SAVE_ENTRY.format(where=where) + (AT_MAP_START if on_map else "")
+
+
+def save_line(form: MenuForm, *, on_map: bool = True) -> str:
     """What to complete before saving an annotated form, or "". With no step or entry marked, the
-    menu's own errors say it. `below`: «Entrada» is under the map."""
+    menu's own errors say it. `on_map`: there is a drawing to look at."""
     parts = steps_named([f"«{n.label}»" for n in form.nodes if n.has_issue], 1)
-    ways = [*form.keywords, *form.ice_breakers, *form.commands]
-    if form.entry_errors or any(way.errors for way in ways):
-        parts.append(SAVE_ENTRY + (SAVE_ENTRY_BELOW if below else ""))
+    if entry_kinds_wrong(form):
+        parts.append(save_entry(form, on_map=on_map))
     if not parts:
         return " ".join(form.menu_errors)
     *others, last = parts
     return SAVE_FIX.format(what=f"{', '.join(others)} y {last}" if others else last)
+
+
+def step_choices(nodes: Sequence[NodeForm], lines: Sequence[StepLines]) -> list[NodeChoiceVM]:
+    """The steps to choose from without the drawing (`step:{id}`), with what is missing in each."""
+    out: dict[str, NodeChoiceVM] = {}
+    for node, name, line in zip(nodes, node_labels(nodes), lines):
+        step_id = node.node_id.strip()
+        note = NOTICE_ERROR if node.has_issue else LOOSE_SHORT if line.is_loose else ""
+        if step_id:
+            choice = NodeChoiceVM(f"step:{step_id}", f"{name} · {note}" if note else name)
+            out.setdefault(step_id, choice)
+    return list(out.values())
+
+
+def entry_choices(form: MenuForm) -> list[NodeChoiceVM]:
+    """The ways in to choose from without the drawing: `entry:{kind}`."""
+    wrong = entry_kinds_wrong(form)
+    return [
+        NodeChoiceVM(f"entry:{kind}", f"{name} · {NOTICE_ERROR}" if kind in wrong else name)
+        for kind, name in ENTRY_TITLES.items()
+    ]
 
 
 def live_line(*, fix: str, paused: bool, live_number: str, seen: bool) -> tuple[str, str]:
@@ -336,7 +427,33 @@ def map_draft(
             "broken": BROKEN_TARGET if entry.broken else "",
             "notes": list(entry.notes),
         }
+        same = [e for e in route.entries if e.kind == entry.kind and e.target == entry.target]
+        if entry.kind == ENTRY_KEYWORD and len(same) > 1:  # each one opens its own row
+            texts[key]["rows"] = [e.row for e in same[: KEYWORDS_SHOWN + 1]]
+    shown = {e.id.split(":")[1] for e in entries}
+    rows = (form.keywords, form.ice_breakers, form.commands)
+    for (kind, title), written in zip(_ENTRY_EMPTY.items(), rows, strict=True):
+        if kind not in shown:  # to add the first one, or to reach those that lead nowhere yet
+            entries.append(EntryBox(key := f"entry:{kind}:", _ENTRY_H, None))
+            texts[key] = {"title": ENTRY_TITLES[kind], "broken": "", "notes": []}
+            if not written:
+                texts[key] |= {"title": title, "empty": True}
+    _tell_apart({e.id: e.target for e in entries}, texts)
     return MapDraft(MapShape(tuple(boxes), tuple(links), tuple(entries), len(LANES)), texts)
+
+
+def _tell_apart(leads: Mapping[str, str | None], texts: dict[str, dict[str, Any]]) -> None:
+    """`choice`: the name in «Ir a…» of the ways in whose title is also another one's."""
+    titles = Counter(texts[key]["title"] for key in leads)
+    seen: Counter[str] = Counter()
+    for key, target in leads.items():
+        title = texts[key]["title"]
+        if titles[title] == 1:
+            continue
+        step = texts[target]["title"] if target else BROKEN_TARGET
+        name = NAMED_BY_STEP.format(name=title, step=step)
+        seen[name] += 1
+        texts[key]["choice"] = name if seen[name] == 1 else f"{name} ({seen[name]})"
 
 
 def map_picture(shape: MapShape, direction: Direction = "LR") -> dict[str, Any]:
@@ -587,9 +704,47 @@ def _unfinished(node: NodeForm, steps: Collection[str]) -> bool:
     return waits or unnamed or not node.body.strip() or (has_options and not node.options)
 
 
+def entry_row(route: MenuRoute, key: str, row: int = -1) -> int:
+    """The row of its table that a way in on the map is; of several keywords, `row` when it is one
+    of them and else the first. Or -1."""
+    first = next((entry for pill, _, entry in _entry_pills(route) if pill == key), None)
+    if first is None:
+        return -1
+    return row if row >= 0 and entry_key(route, first.kind, row) == key else first.row
+
+
+def entry_key(route: MenuRoute, kind: str, row: int) -> str:
+    """The way in on the map that has that row, or "": an empty or repeated word leads nowhere."""
+    found = next((e for e in route.entries if e.kind == kind and e.row == row >= 0), None)
+    for key, _, entry in _entry_pills(route) if found else ():
+        if entry is found or (kind == entry.kind == ENTRY_KEYWORD and entry.target == found.target):
+            return key
+    return ""
+
+
+def entry_rows(form: MenuForm, kind: str) -> tuple[Any, ...]:
+    """What is written in the table of a kind of way in."""
+    rows = {
+        ENTRY_KEYWORD: [(k.word, k.node) for k in form.keywords],
+        ENTRY_ICE_BREAKER: [(i.text, i.node) for i in form.ice_breakers],
+        ENTRY_COMMAND: [(c.name, c.hint, c.node) for c in form.commands],
+    }
+    return tuple(rows.get(kind, ()))
+
+
+def follow_row(before: Sequence[Any], row: int, now: Sequence[Any]) -> int:
+    """Where the row `row` of `before` is after a change, or -1 when it is gone."""
+    if not 0 <= row < len(before):
+        return -1
+    if len(now) == len(before):  # it was written in, or another one was
+        return row
+    same = [i for i, written in enumerate(now) if written == before[row]]
+    return min(same, key=lambda i: abs(i - row), default=-1)
+
+
 def _entry_pills(route: MenuRoute) -> list[tuple[str, str, RouteEntry]]:
-    """(key, label, entry), one per way in; the keywords of one step share theirs, as in the
-    list. The key is `entry:{kind}:{step}`, with `#2`… when it repeats."""
+    """(key, label, entry), one per way in; the keywords of one step share
+    theirs. The key is `entry:{kind}:{step}`, with `#2`… when it repeats."""
     pills: dict[str, tuple[str, str, RouteEntry]] = {}
     for target in dict.fromkeys(e.target for e in route.entries):
         same = [e for e in route.entries if e.target == target]

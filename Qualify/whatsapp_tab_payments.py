@@ -9,17 +9,21 @@ with its visible label, `empty_state`, `drawer` + `step_progress`, `choice_card`
 
 from __future__ import annotations
 
+from typing import Any
+
 import reflex as rx
 from qualify_api.whatsapp.payments import PaymentNameUnprintable
 
 from .ui import (
     DragCard,
     asset_script,
+    back_link,
     callout,
     card,
     chat_bubble,
     choice_card,
     choice_card_check,
+    confirm_dialog,
     drawer,
     dropzone,
     empty_state,
@@ -30,7 +34,10 @@ from .ui import (
     tone_badge,
 )
 from .ui import tokens as T
-from .ui.steps import step_progress
+from .ui.steps import (
+    step_foot,
+    step_progress,
+)
 from .whatsapp_chats_vm import MAX_PHOTO_BYTES
 from .whatsapp_payments_state import (
     _NO_SESSION,
@@ -53,7 +60,6 @@ from .whatsapp_payments_vm import (
     HELP,
     INSTRUCTIONS_HELP,
     INSTRUCTIONS_LABEL,
-    KEEP,
     NAME_LABEL,
     NEXT,
     NO_BRAND,
@@ -258,24 +264,12 @@ def _list(buttons_hint: bool | rx.Var = True) -> rx.Component:
 
 
 def _delete_dialog() -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title(P.delete_title_text),
-            rx.alert_dialog.description(DELETE_TEXT, size="2"),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(KEEP, variant="soft", **_BIG, **T.tone_scheme("neutral")),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(DELETE, on_click=P.confirm_delete, **_BIG, **T.tone_scheme("error")),
-                ),
-                spacing="3",
-                margin_top="1rem",
-                justify="end",
-                wrap="wrap",
-            ),
-            max_width="28rem",
-        ),
+    return confirm_dialog(
+        P.delete_title_text,
+        DELETE_TEXT,
+        confirm=DELETE,
+        on_confirm=P.confirm_delete,
+        tone="error",
         open=P.delete_open,
         on_open_change=P.set_delete_open,
     )
@@ -529,15 +523,20 @@ def _step_preview() -> rx.Component:
 
 
 def _footer() -> rx.Component:
-    back = rx.button(
-        rx.icon("chevron-left", size=T.ICON_SM),
-        BACK,
-        on_click=P.back_step,
-        variant="soft",
-        type="button",
-        **_BIG,
-        **T.tone_scheme("neutral"),
-    )
+    def foot(label: str, on_primary: Any, *, back: bool = True, **props: Any) -> rx.Component:
+        return step_foot(
+            label,
+            step=P.step,
+            on_primary=on_primary,
+            on_back=P.back_step if back else None,
+            back_label=BACK,
+            in_drawer=True,
+            **props,
+        )
+
+    def last(*, back: bool) -> rx.Component:
+        return foot(SAVE, P.save_flow, back=back, primary_loading=P.saving)
+
     return rx.vstack(
         # step 1's problems are the name's: they show under the name field, but the long one
         # goes here, where a phone always has it in view, with the id the field names
@@ -546,43 +545,19 @@ def _footer() -> rx.Component:
             callout(P.f_error, "warn", id="q-pay-name-error", role="alert"),
             rx.cond((P.f_error != "") & (P.step != 1), callout(P.f_error, "warn")),
         ),
-        rx.hstack(
-            rx.cond((P.step > 1) & ~(P.editing & (P.step == STEPS)), back),
-            rx.spacer(),
-            rx.match(
-                P.step,
-                (
-                    3,
-                    rx.hstack(
-                        rx.cond(
-                            P.preview_qr == "",
-                            rx.button(
-                                NO_QR_BUTTON,
-                                on_click=P.skip_qr,
-                                variant="soft",
-                                type="button",
-                                **_BIG,
-                                **T.tone_scheme("neutral"),
-                            ),
-                        ),
-                        rx.button(NEXT, on_click=P.next_step, type="button", **_BIG),
-                        spacing="2",
-                    ),
-                ),
-                (
-                    STEPS,
-                    rx.button(SAVE, on_click=P.save_flow, loading=P.saving, type="button", **_BIG),
-                ),
-                rx.button(
-                    NEXT,
-                    rx.icon("arrow-right", size=T.ICON_SM),
-                    on_click=P.next_step,
-                    type="button",
-                    **_BIG,
+        rx.match(
+            P.step,
+            (
+                3,
+                rx.cond(
+                    P.preview_qr == "",
+                    foot(NEXT, P.next_step, secondary=(NO_QR_BUTTON, P.skip_qr)),
+                    foot(NEXT, P.next_step),
                 ),
             ),
-            width="100%",
-            align="center",
+            # editing: no way back from the last step
+            (STEPS, rx.cond(P.editing, last(back=False), last(back=True))),
+            foot(NEXT, P.next_step),
         ),
         spacing="2",
         width="100%",
@@ -643,20 +618,8 @@ def payments_tab(
         # came from a chat's «Cambiar estos datos» (m-24971198): the way back to it
         rx.cond(
             P.return_to != "",
-            # ONE link styled as a button (as_child): screen readers hear it once
-            rx.button(
-                rx.link(
-                    rx.icon("chevron-left", size=T.ICON_SM),
-                    BACK_TO_CHAT,
-                    href=P.return_to,
-                    underline="none",
-                ),
-                as_child=True,
-                variant="ghost",
-                size="2",
-                min_height=T.TAP,
-                **T.tone_scheme("neutral"),
-            ),
+            # ONE link styled as a button: screen readers hear it once
+            back_link("Chat", href=P.return_to, aria_label=BACK_TO_CHAT),
         ),
         *(
             [rx.heading(TITLE, size="4", as_="h2"), rx.text(HELP, size="2", color=T.TEXT_MUTED)]

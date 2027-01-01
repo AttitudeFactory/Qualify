@@ -432,9 +432,6 @@ class WhatsAppFormState(rx.State):
                 self.switching = True
                 return
             menu = await self.get_state(WhatsAppMenuState)
-            params = menu._flow_params()
-            if params.get("flujo") != vm.FLOW_NAME:
-                menu._form_from = dict(params)
             self.is_open = True
             lost = same and self._lost and not self.busy
             waiting = menu._has_form_proposal(context[:2])

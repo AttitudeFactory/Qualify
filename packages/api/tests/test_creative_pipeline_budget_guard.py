@@ -11,6 +11,7 @@ from qualify_creative.enums import GenerationTask
 from qualify_creative.pricing import JsonPricingTable
 from qualify_creative.providers import GenerationRequest, RenderedPrompt
 
+from qualify_api.creative import job_queue as q
 from qualify_api.creative.worker.pipeline import PipelineExecutor
 
 
@@ -51,7 +52,7 @@ def _submit(monkeypatch: pytest.MonkeyPatch, remaining_usd: Decimal) -> None:
         raise _Fits
 
     monkeypatch.setattr(executor, "_validate_reservation", stop)
-    executor.submit(SimpleNamespace(tenant_id=uuid4()))
+    executor.submit(SimpleNamespace(tenant_id=uuid4(), kind=q.KIND_PREVIEW))
 
 
 def test_the_guard_refuses_what_only_covered_input_plus_output(

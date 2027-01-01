@@ -4,6 +4,7 @@ restricts it and `QUALIFY_MENU_MAP` turns it off."""
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,7 +17,8 @@ from . import menu_map_vm as vm
 from . import whatsapp_menu_map_state as map_module
 from . import whatsapp_menu_provider as provider
 from .test_whatsapp_menu_guided import MENU_ID, TENANT, V1, _detail, _state, _version
-from .whatsapp_menu_map_state import MAP_OFF, ORDER_FAILED, ORIGIN_GUIDED, ORIGIN_LIST
+from .whatsapp_menu_map_state import MAP_OFF, ORDER_FAILED
+from .whatsapp_menu_map_ui import menu_map
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import KIND_TEXT
 
@@ -100,35 +102,33 @@ def test_the_default_map_neither_edits_nor_offers_the_ai(monkeypatch: pytest.Mon
     monkeypatch.delenv(vm.MENU_MAP_TENANTS)  # the AI switch is on: the mode alone withholds it
     state = _state(monkeypatch)
     _business(monkeypatch, state, TENANT)
-    state.advanced_open = True
-    state.open_map(ORIGIN_LIST)
+    state.open_map()
     assert state.map_shown and state.map_on
     assert not (state.map_edits or state.map_ai_on)
 
 
 @pytest.mark.parametrize("event", ["map_edit", "map_entry", "set_map_panel"])
-def test_a_map_turned_off_while_open_closes_and_says_so(
+def test_a_map_turned_off_while_open_gives_a_list_to_choose_from_and_says_so(
     monkeypatch: pytest.MonkeyPatch, event: str
 ) -> None:
     state = _state(monkeypatch)
     _business(monkeypatch, state, TENANT)
-    state.advanced_open = True
-    state.open_map(ORIGIN_LIST)
+    state.open_map()
     state.set_node_field("body", "Sigue la edición")
     before = state._form()
     argument = {
         "map_edit": state.nodes[1].node_id,
         "map_entry": next(key for key in state.map_texts if key.startswith("entry:")),
-        "set_map_panel": "step",
+        "set_map_panel": "edit",
     }[event]
     assert state.map_shown and state.map_on and state.map_edits and state.map_ai_on
 
     monkeypatch.setenv(vm.MENU_MAP_SWITCH, "off")
-    said = getattr(state, event)(argument)
-    assert MAP_OFF in str(said)
+    getattr(state, event)(argument)
     _off(state)
+    assert state.map_plain and state.map_choices
     assert state._form() == before and state.dirty
-    assert getattr(state, event)(argument) is None  # closed: nothing more to say
+    assert json.dumps(MAP_OFF)[1:-1] in str(menu_map())
 
 
 def test_an_invalid_list_is_warned_once_and_without_its_value(
@@ -152,9 +152,10 @@ def _business(monkeypatch: pytest.MonkeyPatch, state: WhatsAppMenuState, tenant:
 
 
 def _off(state: WhatsAppMenuState) -> None:
-    assert not (state.map_open or state.map_on or state.map_edits or state.map_ai_on)
-    assert not state.map_shown and state.map_picture == {} and state.map_texts == {}
-    assert state.map_editing == ""
+    """No map, by any way: at most what takes its place, to choose from."""
+    assert not (state.map_on or state.map_edits or state.map_ai_on)
+    assert state.map_picture == {} and state.map_texts == {} and state.map_said == {}
+    assert state.map_plain
 
 
 def _run(name: str, state: WhatsAppMenuState, *args: Any) -> Any:
@@ -169,24 +170,23 @@ def test_another_business_gets_no_map_by_any_event(monkeypatch: pytest.MonkeyPat
     for name in ("save_step_positions", "clear_step_positions", "restore_step_positions"):
         monkeypatch.setattr(map_module, name, lambda *a, **k: pytest.fail("stored"))
     state = _state(monkeypatch)  # `TENANT`: not listed
-    state.advanced_open = state._map_remembered = True
     before = state._form()
     first, second = (n.node_id for n in state.nodes[:2])
 
-    assert state.open_map(ORIGIN_LIST) is None
-    assert state.open_map(ORIGIN_GUIDED) is None
-    assert state.show_steps_as("map") is None
-    state.set_advanced(False)
-    state.set_advanced(True)  # the remembered view was the map
+    for phone in (True, False):
+        state.open_map(phone)
+        _off(state)
+        state.leave_map()
     address.update({"flujo": "mapa", "paso": "2", "objeto": MENU_ID})  # by its address
     state.restore_flow()
-    assert not state.flow_ready
+    _off(state)
     address.clear()
     state.map_width(False)
     state.map_select(second)
-    assert state.map_edit(first) is None
-    assert state.map_entry("entry:start:x") is None
-    assert state.set_map_panel("step") is None
+    state.map_edit(first)
+    state.map_entry("entry:start:x")
+    state.set_map_panel("edit")
+    _off(state)
     exit_id = "next"
     state.map_connect(first, exit_id, second)
     state.map_disconnect(first, exit_id)
@@ -214,8 +214,7 @@ def test_the_listed_business_has_it_and_another_one_never_inherits_it(
     monkeypatch.setenv(vm.MENU_MAP_TENANTS, str(OURS))
     state = _state(monkeypatch)
     _business(monkeypatch, state, OURS)
-    state.advanced_open = True
-    state.open_map(ORIGIN_LIST)
+    state.open_map()
     state.map_edit(state.nodes[1].node_id)
     assert state.map_shown and state.map_on and state.map_edits and state.map_ai_on
 
@@ -226,8 +225,7 @@ def test_the_listed_business_has_it_and_another_one_never_inherits_it(
     _business(monkeypatch, state, TENANT)
     state.menu = state.menu.__class__(**{**state.menu.__dict__, "menu_id": MENU_ID})
     state._show_detail(_detail([_version(V1, 1)]), load_form=True)
-    state.advanced_open = True
-    assert state.open_map(ORIGIN_LIST) is None
+    state.open_map()
     _off(state)
 
 
@@ -237,8 +235,7 @@ def test_an_open_map_closes_when_the_business_is_not_listed(
     monkeypatch.setenv(vm.MENU_MAP_TENANTS, str(OURS))
     state = _state(monkeypatch)
     _business(monkeypatch, state, OURS)
-    state.advanced_open = True
-    state.open_map(ORIGIN_LIST)
+    state.open_map()
     _business(monkeypatch, state, TENANT)
     state.set_node_field("body", "Sigue la edición")
     _off(state)
