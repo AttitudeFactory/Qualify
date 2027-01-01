@@ -6,6 +6,7 @@ late focus and cold-address races without depending on animation timing.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -81,6 +82,27 @@ delete nodes.change; // owning context disappeared before the native hook arrive
 __qPartEditor.restoreAfterClose('change');
 assert.equal(document.activeElement, nodes.heading);
 """)
+
+
+def test_an_open_part_writes_the_address_that_reopens_it() -> None:
+    """A reload or «adelante» reads this address back: with another step in it, the sheet
+    closed and the owner landed on a step they had not asked for (m-24985141 moved the
+    parts to step 1)."""
+    from .test_part_editor import editor
+
+    state = editor(2)
+    key = state.reel_edit_key
+    script = re.search(r"window\.__qPartEditor\?\.open\([^)]*\);", str(state.edit_reel_part(key)))
+    assert script is not None
+    search = "?paso=1&parte=2"
+    run(
+        "location.href = 'http://localhost/create?paso=1';"
+        + script[0]
+        + f"assert.equal(new URL(location.href).search, '{search}');"
+    )
+    state.set_reel_edit_open(False)
+    state.reconcile_reel_editor_route(search)
+    assert state.reel_edit_open and state.reel_edit_key == key and state.create_step_n == 1
 
 
 @pytest.mark.parametrize("raw", ["99", "", "-1"])
