@@ -86,6 +86,18 @@ def test_a_queued_or_failed_send_older_than_the_inbound_is_ignored() -> None:
     assert not awaits_reply(_open(MessageFact("inbound", T0), MENU, automation_sends=old[1:]), NOW)
 
 
+def test_the_closed_notice_answers_nothing_sent_or_queued() -> None:
+    """m-25460500."""
+    notice = MessageFact("outbound", LATER, automatic=True, notice=True)
+    sent = AutomationSend("sent", LATER, notice=True)
+    assert awaits_reply(_open(IN, notice, automation_sends=(sent,)), NOW)
+    assert awaits_reply(
+        _open(IN, automation_sends=(AutomationSend("pending", LATER, notice=True),)), NOW
+    )
+    assert not awaits_reply(_open(IN, notice, MENU), NOW)  # the menu answered too
+    assert not awaits_reply(_open(IN, notice, OWNER), NOW)
+
+
 def test_handed_to_a_person_counts_even_after_the_menus_message() -> None:
     assert awaits_reply(_open(IN, MENU, handed_to_person=True), NOW)
 

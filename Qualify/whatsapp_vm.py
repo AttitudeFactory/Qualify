@@ -31,9 +31,11 @@ from .chat_settings_vm import (
 from .chat_settings_vm import (
     CHAT_SETTINGS_TITLE as CHAT_SETTINGS_TITLE,
 )
+from .chat_settings_vm import CLOSED_TITLE as CLOSED_TITLE
 from .chat_settings_vm import (
     MENU_TITLE as MENU_TITLE,
 )
+from .chat_settings_vm import SETTINGS_CLOSED_ROUTE as SETTINGS_CLOSED_ROUTE
 from .chat_settings_vm import (
     SETTINGS_PAYMENTS_ROUTE as SETTINGS_PAYMENTS_ROUTE,
 )
@@ -112,6 +114,8 @@ TAB_QR = "qr"
 #: pago» since m-25027373 (`PANEL_PAGES`).
 TAB_PAYMENTS = "pagos"
 TAB_ACTIVITY = "actividad"
+#: m-25460500: the message outside the business's hours (`whatsapp_tab_closed`).
+TAB_CLOSED = "cerrado"
 TAB_MENU = "menu"
 # WA-18 (QUA-217/218/219): own files `whatsapp_tab_templates.py`, `_contacts.py`, `_campaigns.py`.
 TAB_TEMPLATES = "plantillas"
@@ -173,6 +177,7 @@ SUBTABS: dict[str, tuple[tuple[str, str, str], ...]] = {
         (TAB_PAYMENTS, "pagos", "Formas de pago"),
         (TAB_QR, "qr", "Códigos QR"),
         (TAB_ACTIVITY, "actividad", "Actividad"),
+        (TAB_CLOSED, "cerrado", CLOSED_TITLE),
     ),
 }
 
@@ -219,6 +224,7 @@ PANEL_PAGES: Final[Mapping[str, str]] = {
     TAB_PROFILE: SETTINGS_PROFILE_ROUTE,
     TAB_PAYMENTS: SETTINGS_PAYMENTS_ROUTE,
     TAB_QR: SETTINGS_QR_ROUTE,
+    TAB_CLOSED: SETTINGS_CLOSED_ROUTE,
 }
 #: The pages `WhatsAppState` draws ONE panel on, by route (`/connections` is
 #: `ConnectionsState`'s page: it only reads the numbers there).
