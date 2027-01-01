@@ -748,3 +748,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-31 | programador | implementation | m-25454613 split the 40svh preview rule a test reads on its own | success | model=sonnet; design=none; escalated=no; my batch run caught it, not the reviews |
 | 2026-12-31 | programador | - | m-25460500: a payments test that broke on New Year now pins its clock | success | model=sonnet; design=none; escalated=no |
 | 2026-12-31 | programador | implementation | m-25454614 the logo panel uses the shared slider main brought | success | model=sonnet; design=none; escalated=no; e2e repeated on the new main |
+| 2026-12-31 | programador | measurement | m-25454614 memory of a Clip with a logo under 768 MB, Linux x86_64 | success | model=sonnet; design=none; escalated=no; worst case 462 MB; arm64 not measured |
