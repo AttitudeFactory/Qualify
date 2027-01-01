@@ -56,6 +56,7 @@ from .whatsapp_vm import (
     SUBTABS,
     TAB_ACTIVITY,
     TAB_CAMPAIGNS,
+    TAB_CLOSED,
     TAB_CONNECTION,
     TAB_CONTACTS,
     TAB_KEYS,
@@ -350,6 +351,7 @@ def test_one_task_left_tu_numero() -> None:
         "Formas de pago",  # m-24955648
         "Códigos QR",
         "Actividad",
+        "Cuando estás cerrado",  # m-25460500
     ]
     # Every panel the body renders sits under exactly one top tab.
     assert TAB_KEYS == {
@@ -362,6 +364,7 @@ def test_one_task_left_tu_numero() -> None:
         TAB_PAYMENTS,
         TAB_QR,
         TAB_ACTIVITY,
+        TAB_CLOSED,
     }
 
 
@@ -534,6 +537,7 @@ def _mounts(component: rx.Component, gates: tuple[tuple[str, bool], ...] = ()) -
         (whatsapp_page.whatsapp_profile_index, TAB_PROFILE),
         (whatsapp_page.whatsapp_qr_index, TAB_QR),
         (whatsapp_page.whatsapp_payments_index, TAB_PAYMENTS),
+        (whatsapp_page.whatsapp_closed_index, TAB_CLOSED),
     ],
 )
 def test_no_panel_mounts_outside_its_pages_section(page: typing.Any, mine: str) -> None:
@@ -601,6 +605,7 @@ def test_addresses_are_the_owner_words() -> None:
     assert tab_url(TAB_QR) == "/chats/ajustes/whatsapp/codigos-qr"
     assert tab_url(TAB_PROFILE) == "/chats/ajustes/whatsapp/perfil"
     assert tab_url(TAB_PAYMENTS) == "/chats/ajustes/formas-de-pago"
+    assert tab_url(TAB_CLOSED) == "/chats/ajustes/whatsapp/cuando-estas-cerrado"
     assert tab_url(TAB_ACTIVITY) == "/resultados?tab=whatsapp"  # m-25143230
     assert tab_url(TAB_CONNECTION) == "/connections"
     assert tab_url("<script>") == "/connections"
@@ -736,6 +741,7 @@ def _signed_in(monkeypatch: pytest.MonkeyPatch, tenant: str) -> None:
         ("/chats/ajustes/whatsapp/perfil", TAB_PROFILE),
         ("/chats/ajustes/whatsapp/codigos-qr?tab=numero&sub=perfil", TAB_QR),
         ("/chats/ajustes/formas-de-pago/", TAB_PAYMENTS),
+        ("/chats/ajustes/whatsapp/cuando-estas-cerrado?cuenta=x", TAB_CLOSED),
         ("/whatsapp/promociones", TAB_CAMPAIGNS),
         ("/whatsapp/promociones?sub=aprobados", TAB_TEMPLATES),
         ("/whatsapp/promociones/?sub=clientes", TAB_CONTACTS),
@@ -848,6 +854,10 @@ def _present(rendered: str, text: str) -> bool:
             ("Códigos QR", "Crear código", "Copiar enlace", "Descargar PNG", "Eliminar"),
         ),
         (whatsapp_page.whatsapp_payments_index, ("Formas de pago", "Agregar forma de pago")),
+        (
+            whatsapp_page.whatsapp_closed_index,
+            ("Avisar que estoy cerrado", "Así lo lee tu cliente", "Volver al texto sugerido"),
+        ),
     ],
 )
 def test_each_moved_panel_renders_on_its_page(page: typing.Any, texts: tuple[str, ...]) -> None:
@@ -926,6 +936,7 @@ def test_route_is_registered_behind_login() -> None:
         ("whatsapp_profile_index", "/chats/ajustes/whatsapp/perfil"),
         ("whatsapp_qr_index", "/chats/ajustes/whatsapp/codigos-qr"),
         ("whatsapp_payments_index", "/chats/ajustes/formas-de-pago"),
+        ("whatsapp_closed_index", "/chats/ajustes/whatsapp/cuando-estas-cerrado"),
     ],
 )
 def test_every_new_page_is_registered_behind_login(page: str, route: str) -> None:
