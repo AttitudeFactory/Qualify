@@ -685,5 +685,24 @@ def test_a_part_made_again_keeps_two_retries_db(monkeypatch: pytest.MonkeyPatch,
     if then == "withdrawn_again":
         discard_and_approve()
     assert _jobs(tenant, part)[-1][0] == "queued"
-    print("JOBS", _jobs(tenant, part))
+    assert _retries_until_spent(content, tenant, part) == 2
+
+
+def test_numbers_past_the_one_decided_give_no_extra_retry_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Five finals withdrawn in a row, the last by making the part again: its new final
+    starts below the numbers they used."""
+    clip = _Clip(monkeypatch)
+    tenant, content, part = clip.tenant, clip.content, clip.part
+    for _ in range(4):
+        clip.edit_text()
+        content.reject(tenant_id=tenant, draft_id=clip.clip, reason="no", user_id=clip.user)
+        clip.restore_version()
+        clip.approve()
+    clip.edit_text()
+    clip.redo()  # the fifth
+    clip.made_again()
+    clip.approve()
+    assert [j[:2] for j in _jobs(tenant, part)[-2:]] == [("cancelled", 4), ("queued", 0)]
     assert _retries_until_spent(content, tenant, part) == 2

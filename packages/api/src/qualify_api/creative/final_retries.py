@@ -259,14 +259,14 @@ def cancelled_unsent(session: Session, job: Mapping[str, Any]) -> int:
     """This video's attempts cancelled before being sent, which used up no try: of this
     revision, those cancelled because the video was closed (`parts.cancel_unsent_finals`,
     m-25434896); of any, those withdrawn because nothing was going to use them
-    (`FINAL_WITHDRAWN`, m-25460119), whose next order keeps counting `final_attempt` up."""
+    (`FINAL_WITHDRAWN`, m-25460119) with a number below `job`'s that no other final used."""
     return int(
         session.scalar(
             text("""
             SELECT count(DISTINCT c.final_attempt) FROM creative_jobs c WHERE c.draft_id = :d
               AND c.kind = 'final' AND c.position = :p AND c.status = 'cancelled'
               AND (c.revision = :r AND c.last_error = :why
-                OR c.last_error = :withdrawn AND NOT EXISTS (
+                OR c.last_error = :withdrawn AND c.final_attempt < :n AND NOT EXISTS (
                   SELECT 1 FROM creative_jobs o WHERE o.draft_id = c.draft_id
                     AND o.kind = 'final' AND o.position = c.position
                     AND o.final_attempt = c.final_attempt
@@ -276,6 +276,7 @@ def cancelled_unsent(session: Session, job: Mapping[str, Any]) -> int:
                 "d": job["draft_id"],
                 "r": job["revision"],
                 "p": job["position"],
+                "n": job["final_attempt"],
                 "why": VIDEO_INCOMPLETE,
                 "withdrawn": FINAL_WITHDRAWN,
             },
