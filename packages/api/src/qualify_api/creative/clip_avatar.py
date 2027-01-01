@@ -1225,6 +1225,9 @@ class LineBlock(NamedTuple):
     transition_in: EffectUse | None
     #: the stretch it plays now; None: taken out
     real: SourceSegment | None
+    #: a block its owner added to a made video; taken out, the blocks around it get back
+    #: the join they had
+    added: bool = False
 
 
 @dataclass(frozen=True)
@@ -1262,7 +1265,9 @@ def retime_on_joined(
     Where blocks were taken out, a time over them goes to where the block left before
     them ends (0 with none), and the block after them starts no text sooner than that:
     at the join they now share it starts once the transition is over. With no block left
-    between a start and its end it is dropped. Then cut where the joined blocks end
+    between a start and its end it is dropped. Except a block its owner `added`, taken
+    out: the join around it is the one the video had, so it owns no time another block
+    holds and starts no text later. Then cut where the joined blocks end
     (`recipe.joined_end_s`) and dropped when it would start at or after it. The first
     block never keeps a join (nothing before it to join with).
 
@@ -1283,16 +1288,27 @@ def retime_on_joined(
     margins = [_JOIN_EDGE_S if overlap else 0.0 for overlap in joins]
     #: for each block, where the last block that stays before it ends on the real video
     before: list[float] = []
-    left_end = 0.0
-    for window in real:
+    #: for each block, whether the blocks taken out right before it leave a new join
+    new_join: list[bool] = []
+    left_end, gone = 0.0, False
+    for block, window in zip(line, real, strict=True):
         before.append(left_end)
+        new_join.append(gone)
         if window is not None:
-            left_end = window[1]
+            left_end, gone = window[1], False
+        elif not block.added:
+            gone = True
+    #: blocks added and then taken out
+    undone = [block.added and block.real is None for block in line]
 
     def holding(t: float, since: int = 0) -> Iterator[int]:
         for i in range(since, len(planned)):
             if planned[i][0] - margins[i] <= t <= planned[i][1] + margins[i + 1]:
                 yield i
+
+    def owners(t: float, since: int = 0) -> list[int]:
+        found = list(holding(t, since))
+        return [i for i in found if not undone[i]] or found
 
     def inside(t: float, block: int) -> float:
         (ps, pe), (rs, re) = planned[block], real[block]  # type: ignore[misc]
@@ -1317,9 +1333,9 @@ def retime_on_joined(
         return left_end + (t - (planned[-1][1] if planned else 0.0))
 
     def move(start: float, end: float | None) -> tuple[float, float | None] | None:
-        first = max(holding(start), default=None)
+        first = max(owners(start), default=None)
         since = len(planned) if first is None else first
-        last = len(planned) - 1 if end is None else next(holding(end, since), None)
+        last = len(planned) - 1 if end is None else next(iter(owners(end, since)), None)
         over = range(since, len(planned) if last is None else last + 1)
         stay = [i for i in over if real[i] is not None]
         if first is None:
@@ -1330,7 +1346,7 @@ def retime_on_joined(
             new_start = before[first]
         else:
             new_start = inside(start, first)
-            if first and real[first - 1] is None:
+            if first and new_join[first]:
                 new_start = max(new_start, before[first])
         new_end: float | None = None
         if end is not None:

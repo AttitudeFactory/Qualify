@@ -4088,6 +4088,7 @@ class ContentService:
             AiPartsReady,
             PostgresAiPartsStore,
             ai_parts_gate,
+            is_added_part_brief,
             resolve,
         )
         from qualify_api.creative.clip_avatar import (  # noqa: PLC0415
@@ -4144,7 +4145,8 @@ class ContentService:
             )
             return None
         if isinstance(plan, PlanReady) and isinstance(parts, AiPartsReady):
-            resolved = resolve(plan.brief, parts.videos)
+            added = is_added_part_brief(brief, made=draft.active_version_id is not None)
+            resolved = resolve(plan.brief, parts.videos, added=added)
             for asset_id, wish in resolved.wishes:  # m-25400156
                 parts_store.set_cut_wish(tenant_id=tenant_id, asset_id=asset_id, wish=wish)
             fresh, made_from = self._replace_clip_brief(tenant_id, draft, resolved.brief)
