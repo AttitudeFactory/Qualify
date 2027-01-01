@@ -216,7 +216,9 @@ def test_the_screens_text_backgrounds_and_motions_are_the_backends(screen: Modul
         "unknown_text_size",
         "text_too_long_for_large",
     )
-    assert get_args(screen.RecipeProblem)[-6:] == codes
+    logo = ("logo_without_file", "logo_not_of_brand", "logo_unreadable")
+    assert get_args(screen.RecipeProblem)[-9:] == codes + logo
+    assert set(logo) <= set(schemas.RECIPE_REFUSALS)
     # m-25114465 appended two block codes after them (the screen has no use for them yet),
     # and m-25129405 the «parte con IA» codes after those
     at = schemas.RECIPE_REFUSALS.index(codes[0])

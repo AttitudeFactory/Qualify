@@ -458,12 +458,18 @@
      `fade`), as CSS variables on the overlay; «Letra por letra» lays the whole text out
      in its `[data-seq-type]` line, a span per character (React renders nothing there),
      so the lines never reflow while typing, and shows the letters typed so far. Paused
-     or dragged, the same `t` gives the same look. */
-  function seqPaintText(el, text, t, on, still) {
+     or dragged, the same `t` gives the same look. A text laid out by `preview-layout.js`
+     (`data-laid`, m-25454613) types over those lines instead: they are the final video's.
+     `held`: the one being placed, with the video paused, shows whole. Answers how much of
+     it is seen. */
+  function seqPaintText(el, text, t, on, still, held) {
     var line = el.querySelector("[data-seq-type]");
-    var typed = on && text && text.motion_in === "typewriter" && line ? seqTypeLayout(line, text) : null;
+    var types = on && text && text.motion_in === "typewriter";
+    var laid = types && window.__qPreviewLayout ? seqLaidLetters(el, text) : null;
+    var typed = laid || (types && line ? seqTypeLayout(line, text) : null);
     var timed = typed ? Object.assign({}, text, { breaks: typed.breaks }) : text;
     var frame = on && text ? core().textFrame(timed, t, still) : { a: 0, dy: 0, s: 1, chars: -1 };
+    if (on && held) frame = { a: 1, dy: 0, s: 1, chars: -1 };
     var a = String(frame.a);
     var dy = String(frame.dy);
     var s = String(frame.s);
@@ -477,12 +483,23 @@
       // eats; letter i shows once `chars` > i
       var n = 0;
       for (var i = 0; i < typed.spans.length; i++) {
-        var show = typing && !typed.eaten[i] && n < frame.chars;
+        // the laid letters are the text itself: all of them show once it is typed
+        var show = laid && !typing ? true : typing && !typed.eaten[i] && n < frame.chars;
         if (!typed.eaten[i]) n += 1;
         var vis = show ? "" : "hidden";
         if (typed.spans[i].style.visibility !== vis) typed.spans[i].style.visibility = vis;
       }
     }
+    return frame.a;
+  }
+
+  /* The letters of a text `preview-layout.js` laid out, in `seqTypeLayout`'s shape: a space
+     a line break eats is not in those lines, so none is `eaten` and `breaks` is what the
+     whole text has over them. */
+  function seqLaidLetters(el, text) {
+    var spans = window.__qPreviewLayout.letters(el);
+    if (!spans || !spans.length) return null;
+    return { spans: spans, eaten: [], breaks: core().typedChars(text.text).length - spans.length };
   }
 
   /* «Letra por letra»: the `[data-seq-type]` line holds the text as the render types it
@@ -554,11 +571,21 @@
         if (el.style.clipPath !== clip) el.style.clipPath = clip;
       }
     );
+    var picked = st.playing ? null : host.querySelector("[data-vt-handle][data-picked]");
+    var seen = {};
     Array.prototype.forEach.call(host.querySelectorAll("[data-seq-text]"), function (el) {
       var index = parseInt(el.getAttribute("data-seq-text"), 10);
       var on = texts.indexOf(index) >= 0;
+      var held = !!picked && picked.getAttribute("data-vt-text") === String(index);
       if (on !== el.hasAttribute("data-on")) el.toggleAttribute("data-on", on);
-      seqPaintText(el, (st.seq.texts || [])[index], st.t, on, still);
+      seen[index] = seqPaintText(el, (st.seq.texts || [])[index], st.t, on, still, held) > 0;
+    });
+    // m-25454613: only what shows at this moment can be taken (`preview-drag.js`); the logo
+    // shows during the whole video
+    Array.prototype.forEach.call(host.querySelectorAll("[data-vt-handle]"), function (el) {
+      var index = el.getAttribute("data-vt-text");
+      var on = index ? !!seen[index] : total > 0;
+      if (on !== el.hasAttribute("data-on")) el.toggleAttribute("data-on", on);
     });
     Array.prototype.forEach.call(host.querySelectorAll("[data-seq-effect]"), function (el) {
       var on = effects.indexOf(parseInt(el.getAttribute("data-seq-effect"), 10)) >= 0;

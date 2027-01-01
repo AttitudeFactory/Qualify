@@ -54,6 +54,7 @@ from . import ai_block_vm as ai_vm
 from . import clip_avatar_vm as avatar_vm
 from . import clip_editor_vm as vm
 from . import clip_joins_vm as joins_vm
+from . import clip_logo_vm as logo_vm
 from . import clip_photos_vm as photos_vm
 from . import clip_refs_vm as refs_vm
 from . import clip_text_ai_vm as ai_text_vm
@@ -79,6 +80,7 @@ from .ui.clip_player import (
     clip_player_script,
 )
 from .ui.edit_preview import edit_sequence_preview, edit_sequence_script
+from .ui.logo_panel import COVER_WORDS, logo_panel, preview_move
 from .ui.primitives import (
     ai_mode_tag,
     asset_script,
@@ -142,6 +144,13 @@ def _preview() -> rx.Component:
             # ED-07: the AI part's mark, while the state says the switch is on
             # (m-25112921: and an avatar's, «Avatar 1 · se crea al tocar «Crear»»)
             ai_mark=S.clip_seconds_bars_on,
+            # m-25454613 / m-25454614: the logo, what covers what, and moving them by hand
+            heading=S.clip_brand_font,
+            logo=S.clip_logo_row,
+            logo_base=BACKEND_BASE,
+            on_logo_error=S.renew_clip_logo,
+            covers=COVER_WORDS,
+            move=preview_move(S.move_on_clip_preview, S.clip_preview_picked),
         ),
         # the own R2 video has no playable path yet: ask for one (each time it is due)
         rx.cond(
@@ -396,6 +405,7 @@ def _text_panel() -> rx.Component:
         on_text_color=S.set_clip_text_text_color,
         on_size=S.set_clip_text_size,
         on_use_placement=S.use_clip_text_placement,
+        place_tip=logo_vm.MOVE_TIP,
         under_field=rx.cond(
             S.clip_text_ai_on,
             clip_text_ai(
@@ -442,6 +452,9 @@ def _brand_font(path: rx.Var | None = None, css_url: rx.Var | None = None) -> rx
     ).to(str)
     tail = rx.Var.create('"); font-display: swap; }').to(str)
     return rx.fragment(
+        # what the final video draws with when the brand has no family it knows; on its
+        # own link, so a family Google Fonts does not have cannot take it down
+        rx.el.link(rel="stylesheet", href=clip_texts_vm.FALLBACK_FONT_CSS_URL),
         rx.cond(
             path != "",
             rx.el.style(head + BACKEND_BASE + path + tail),
@@ -450,6 +463,22 @@ def _brand_font(path: rx.Var | None = None, css_url: rx.Var | None = None) -> rx
             css_url != "",
             rx.el.link(rel="stylesheet", href=css_url),
         ),
+    )
+
+
+def _logo() -> rx.Component:
+    """m-25454614: the logo's panel, in the side panel and under the timeline."""
+    return logo_panel(
+        choices=S.clip_logo_choices,
+        has_logo=S.clip_logo.contains("key"),
+        missing=S.clip_logo_missing,
+        size=S.clip_logo_size,
+        svg_only=S.clip_logo_svg_only,
+        on_choose=S.choose_clip_logo,
+        on_size=S.resize_clip_logo,
+        on_remove=S.remove_clip_logo,
+        on_check=S.check_clip_logo,
+        base=BACKEND_BASE,
     )
 
 
@@ -2539,6 +2568,7 @@ def _block_extra() -> rx.Component:
         ("photo", rx.fragment(_not_for_video_panel(), _photo_block(), _use_as_ref())),
         (ai_vm.TL_KIND, _ai_part()),
         (avatar_vm.KIND, _avatar_panel()),
+        (logo_vm.BLOCK, _logo()),
         (
             "video",
             rx.fragment(
@@ -2608,22 +2638,34 @@ def _join_panel() -> rx.Component:
     )
 
 
-#: Where the focus goes when the side panel closes: what opened it — the «Producto»
-#: row's «Cambiar» (`data-flow-opener`) or the «+» (the orbit's options are gone by
-#: then) —, else the chosen block; never while another drawer took over. m-25143223: the
-#: opener may also name a timeline block (`data-tl-id`, an AI part's «Cambiar por otro
-#: tramo del reel»): its block takes the focus back.
+#: Where the focus goes when the side panel closes. m-25454613: with something chosen on
+#: the preview (the text or the logo just put), its handle, with the frame in view (the
+#: handle shows a moment later: it is looked for a few times). Else what opened the panel
+#: — the «Producto» row's «Cambiar» (`data-flow-opener`) or the «+» (the orbit's options
+#: are gone by then) —, else the chosen block; never while another drawer took over.
+#: m-25143223: the opener may also name a timeline block (`data-tl-id`, an AI part's
+#: «Cambiar por otro tramo del reel»): its block takes the focus back.
 FLOW_FOCUS_SCRIPT = (
     "window.setTimeout(function () {"
     " if (document.querySelector('.rt-DialogContent[data-state=\"open\"]')) return;"
     " var box = document.querySelector('[data-edit-sync]'); if (!box) return;"
+    " var left = 10;"
+    " (function seat() {"
+    " var host = box.querySelector('[data-edit-seq-host]');"
+    " var id = (host && host.getAttribute('data-vt-chosen')) || '';"
+    " var h = id && box.querySelector('[data-vt-handle=\"' + id + '\"]');"
+    " if (h && !(h.hasAttribute('data-on') && h.hasAttribute('data-laid'))"
+    " && --left > 0) return window.setTimeout(seat, 60);"
+    " if (h && h.offsetParent) {"
+    " h.closest('.q-edit-preview__frame').scrollIntoView({block: 'center'});"
+    " return h.focus({preventScroll: true}); }"
     " var o = box.getAttribute('data-flow-opener');"
     " var b = (o && document.getElementById(o))"
     " || (o && Array.prototype.find.call(box.querySelectorAll('[data-tl-id]'),"
     " function (e) { return e.getAttribute('data-tl-id') === o; }))"
     " || box.querySelector('[data-orbit-trigger]')"
     " || box.querySelector('.q-tl__item[data-tl-chosen=\"true\"] [data-tl-block]');"
-    " if (b) b.focus(); }, 60)"
+    " if (b) b.focus(); })(); }, 60)"
 )
 
 
@@ -2637,14 +2679,23 @@ def _flow_tabs() -> rx.Component:
     the media sources: the chosen tab shows both, the others their icon). m-25142725:
     «Referencia» last, only while the state says the AI parts are on (`clip_ai_on`)."""
     # m-25143223: «Lo que quedó fuera del reel» after it, only while the reel was cut
+    # m-25454614: «Logo» after «Efecto», only on a video made here
+    return rx.cond(
+        S.clip_edit_local,
+        _flow_tabs_of((*vm.FLOW_TABS[:3], vm.LOGO_TAB, *vm.FLOW_TABS[3:])),
+        _flow_tabs_of(vm.FLOW_TABS),
+    )
+
+
+def _flow_tabs_of(tabs: tuple[tuple[str, str, str], ...]) -> rx.Component:
     return rx.cond(
         S.clip_ai_on,
         rx.cond(
             S.clip_left_out_on,
-            _flow_tab_bar((*vm.FLOW_TABS, vm.REF_TAB, left_out_vm.TAB)),
-            _flow_tab_bar((*vm.FLOW_TABS, vm.REF_TAB)),
+            _flow_tab_bar((*tabs, vm.REF_TAB, left_out_vm.TAB)),
+            _flow_tab_bar((*tabs, vm.REF_TAB)),
         ),
-        _flow_tab_bar(vm.FLOW_TABS),
+        _flow_tab_bar(tabs),
     )
 
 
@@ -2654,7 +2705,7 @@ def _flow_tab_bar(tabs: tuple[tuple[str, str, str], ...]) -> rx.Component:
             *(
                 rx.segmented_control.item(
                     rx.icon(icon, size=16, aria_hidden="true"),
-                    rx.el.span(name, class_name="q-source-seg__text"),
+                    rx.el.span(vm.FLOW_TAB_SHORT.get(flow, name), class_name="q-source-seg__text"),
                     value=flow,
                     min_height="44px",
                     aria_label=name,
@@ -2667,7 +2718,7 @@ def _flow_tab_bar(tabs: tuple[tuple[str, str, str], ...]) -> rx.Component:
             on_change=S.switch_clip_flow,
             size="2",
             aria_label=vm.FLOW_TABS_LABEL,
-            class_name="q-source-seg",
+            class_name="q-source-seg q-flow-seg",
         ),
         width="100%",
         min_width="0",
@@ -2688,10 +2739,9 @@ def _flow_drawer(media_body: rx.Component) -> rx.Component:
             S.clip_tl_flow != "",
             rx.vstack(
                 _flow_tabs(),
-                # the first tab's name is its question already, and «Texto en pantalla»
-                # has its own title and help: no second line for them
+                # «Texto en pantalla» has its own title and help: no second line for it
                 rx.cond(
-                    (S.clip_tl_flow != vm.FLOW_MEDIA) & (S.clip_tl_flow != vm.FLOW_TEXT),
+                    S.clip_tl_flow != vm.FLOW_TEXT,
                     rx.heading(_flow_question(), as_="h3", size="3"),
                 ),
                 rx.match(
@@ -2699,6 +2749,7 @@ def _flow_drawer(media_body: rx.Component) -> rx.Component:
                     (vm.FLOW_MEDIA, media_body),
                     (vm.FLOW_TEXT, _text_tab()),
                     (vm.FLOW_EFFECT, _effects()),
+                    (vm.FLOW_LOGO, _logo()),
                     (vm.FLOW_IDEA, _idea()),
                     (vm.FLOW_REF, _ref_tab()),  # m-25142725
                     (vm.FLOW_LEFT_OUT, _left_out_tab()),  # m-25143223
@@ -2904,7 +2955,32 @@ def _tracks() -> rx.Component:
     )
 
 
+def _add_options() -> tuple[tuple[str, str, str], ...]:
+    return ai_vm.add_options((*tl_vm.ADD_OPTIONS, tl_vm.AVATAR_ADD), on=True)
+
+
+def _logo_add_options() -> tuple[tuple[str, str, str], ...]:
+    """m-25454614: without the AI parts' two options there is room for «Logo», after
+    «Efecto»; with them «Agregar» already holds its 7 (`ORBIT_MAX_ITEMS`)."""
+    base = (*tl_vm.ADD_OPTIONS, tl_vm.AVATAR_ADD)
+    after = [key for key, _icon, _text in base].index(vm.FLOW_EFFECT) + 1
+    return (*base[:after], vm.LOGO_TAB, *base[after:])
+
+
 def _actions() -> rx.Component:
+    return rx.cond(
+        S.clip_ai_on,
+        _actions_bar(
+            (*_add_options(), (vm.FLOW_REF, refs_vm.ADD_ICON, refs_vm.ADD_LABEL)),
+            {ai_vm.ADD_KEY: S.clip_ai_on, vm.FLOW_REF: S.clip_ai_on},
+        ),
+        _actions_bar(_logo_add_options(), {vm.FLOW_LOGO: S.clip_edit_local}),
+    )
+
+
+def _actions_bar(
+    options: tuple[tuple[str, str, str], ...], shown: dict[str, rx.Var]
+) -> rx.Component:
     return timeline_actions(
         S.clip_tl_chosen_kind,
         on_add=S.open_clip_flow,
@@ -2925,11 +3001,8 @@ def _actions() -> rx.Component:
         # ED-07: «Parte con IA», drawn only while the state says the switch is on
         # (`clip_ai_on`, read on the server — as `clip_editor_shown` for the editor)
         # m-25142725: «Mostrar a la IA» after it, also behind the switch
-        add_options=(
-            *ai_vm.add_options((*tl_vm.ADD_OPTIONS, tl_vm.AVATAR_ADD), on=True),
-            (vm.FLOW_REF, refs_vm.ADD_ICON, refs_vm.ADD_LABEL),
-        ),
-        add_shown={ai_vm.ADD_KEY: S.clip_ai_on, vm.FLOW_REF: S.clip_ai_on},
+        add_options=options,
+        add_shown=shown,
         add_note=S.clip_tl_add_note,
     )
 
@@ -2973,7 +3046,7 @@ def arma_tu_video(media_body: rx.Component, general: rx.Component | None = None)
     # a wide step, as tall as the screen allows on a phone (`[data-edit-sync]`: one
     # clock for preview and tracks)
     edit = rx.box(
-        edit_sequence_script(),
+        edit_sequence_script(movable=True),
         timeline_script(),
         rx.box(display="none", on_mount=rx.call_script(asset_script(ROOM_SCRIPT))),
         _preview(),

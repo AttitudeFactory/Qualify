@@ -15,5 +15,5 @@
     "isolatedModules": true,
     "types": ["node"]
   },
-  "include": ["src/**/*", "remotion.config.ts", "templates/**/*.json"]
+  "include": ["src/**/*", "preview/**/*", "remotion.config.ts", "templates/**/*.json"]
 }

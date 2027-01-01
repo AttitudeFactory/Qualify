@@ -37,7 +37,8 @@ def _put_on(state: CreativeState, text: str, *parts: str, place: str = "") -> st
         state._clip_text_time(uid, start, end)
     if place:
         CreativeState.set_clip_text_place.fn(state, uid, place)
-    CreativeState.done_clip_block.fn(state)
+    CreativeState.done_clip_block.fn(state)  # the panel shuts, the text stays chosen
+    CreativeState.done_clip_block.fn(state)  # …and is let go
     return uid
 
 
@@ -400,6 +401,7 @@ def test_a_session_with_the_old_text_loads_as_text_one(editor_on: None) -> None:
             "uid": "t1",
             "text": "2×1 hoy",
             "place": "top",
+            "position": None,
             "start": 3.0,
             "end": -1.0,
             "blocks": [],
@@ -562,9 +564,10 @@ def test_letra_por_letra_past_40_letters_is_not_taken(editor_on: None) -> None:
 
 def test_the_brand_typography_reaches_the_preview() -> None:
     state = _timeline_state()
-    assert (state.clip_text_font_family, state.clip_text_font_css_url) == ("", "")
+    assert state.clip_text_font_family == '"Noto Sans", sans-serif'
+    assert state.clip_text_font_css_url == ""
     state.clip_brand_font = "Montserrat"
-    assert state.clip_text_font_family == '"Montserrat", sans-serif'
+    assert state.clip_text_font_family == '"Montserrat", "Noto Sans", sans-serif'
     assert state.clip_text_font_css_url.startswith("https://fonts.googleapis.com/css2?family=")
     state.clip_brand_font_path = "/r2media/tok"
     assert state.clip_text_font_family.startswith('"QualifyBrandHeading"')
@@ -714,8 +717,9 @@ def test_closing_a_written_new_text_scrolls_to_its_block_and_stays_quiet(
     assert state.clip_edit_notice == ""  # no generic «Pusiste un texto.» on its first save
     events = CreativeState.done_clip_block.fn(state)  # «Listo»: the panel closes
     assert f'__qTimelineRevealNew("texto-{uid}")' in _scripts(events)
-    # a later edit of that text says its line, and its panel no longer says where it went
-    CreativeState.select_clip_block.fn(state, clip_texts_vm.text_block_id(uid))
+    # it stays chosen (m-25454613): a later edit says its line, and its panel no longer
+    # says where it went
+    assert state.clip_edit_block == clip_texts_vm.text_block_id(uid)
     assert state.clip_text_panel_row["added_line"] == ""
     CreativeState.set_clip_text_value.fn(state, uid, "Hoy 3×2")
     CreativeState.commit_clip_text.fn(state, uid, "")

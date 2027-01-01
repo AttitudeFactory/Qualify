@@ -82,6 +82,7 @@ from qualify_api.creative.placement_advice import (
     warning_text,
 )
 from qualify_api.creative.placement_ai import TEXT_PREFERENCE
+from qualify_creative.schemas import VideoTextLayer
 
 from . import clip_editor_vm as cevm
 from . import clip_text_ai_vm as ai_vm
@@ -142,6 +143,8 @@ FADE_OUT_LABEL = "Tarda en salir"
 # -- ED-13 C: the text's background («Fondo de las letras») --------------------------------
 
 LAYOUT_DEFAULT = "scrim"
+#: «Franja»: it spans the width, so a moved one only goes up and down.
+BAND_LAYOUT = "band"
 LAYOUT_TITLE = "Fondo de las letras"
 #: `(layout id, name, what it is)`, in the order of the 2×2 grid (Deivid 2026-11-23).
 LAYOUT_CHOICES: tuple[tuple[str, str, str], ...] = (
@@ -544,6 +547,41 @@ def _better_place(
     return ""
 
 
+def nearest_place(use: Mapping[str, object]) -> str:
+    """The place a text is closest to: its `place`, or for a moved one the third of the
+    canvas its centre is in (the server's rule, `VideoTextLayer.nearest_place`)."""
+    place = normalize_place(use.get("place"))
+    position = normalize_position(use.get("position"))
+    if position is None:
+        return place
+    layer = VideoTextLayer.model_validate({"text": "·", "place": place, "position": position})
+    return layer.nearest_place
+
+
+#: Where something moved by hand is, in words: the canvas in three rows of three.
+POSITION_WORDS: tuple[tuple[str, str, str], ...] = (
+    ("Arriba a la izquierda", "Arriba al centro", "Arriba a la derecha"),
+    ("En el medio a la izquierda", "En el medio", "En el medio a la derecha"),
+    ("Abajo a la izquierda", "Abajo al centro", "Abajo a la derecha"),
+)
+
+
+def position_words(x: float, y: float) -> str:
+    """«Arriba a la izquierda»: where a centre at `x`, `y` (fractions of the canvas) is.
+    `assets/preview-drag.js` reads the same table."""
+
+    def third(value: float) -> int:
+        return 0 if value < 1 / 3 else (1 if value < 2 / 3 else 2)
+
+    return POSITION_WORDS[third(y)][third(x)]
+
+
+def is_moved(use: Mapping[str, object]) -> bool:
+    """The owner moved it: it is out of the rules about places (two in one, «Abajo»
+    under the subtitles), as on the server."""
+    return normalize_position(use.get("position")) is not None
+
+
 def places_taken(
     resolved: Sequence[Mapping[str, object]], uid: str, *, start: float, end: float
 ) -> list[str]:
@@ -554,7 +592,7 @@ def places_taken(
         dict.fromkeys(
             str(u.get("place"))
             for u in _shown(resolved)
-            if str(u.get("uid")) != uid and _overlap(me, u)
+            if str(u.get("uid")) != uid and not is_moved(u) and _overlap(me, u)
         )
     )
 
@@ -789,6 +827,13 @@ def normalize_place(value: object) -> str:
     return str(value) if str(value) in PLACES else DEFAULT_PLACE
 
 
+def normalize_position(value: object) -> dict[str, float] | None:
+    """Where the owner moved a text, ``{"x", "y"}`` as fractions of the canvas to four
+    decimals; None for nothing, half a position or a value out of 0-1."""
+    at = contract.position_of(value)
+    return None if at is None else {"x": at[0], "y": at[1]}
+
+
 def normalize_layout(value: object) -> str:
     """One of `contract.VIDEO_TEXT_LAYOUTS`; anything else is «Sombra» (`scrim`)."""
     return str(value) if str(value) in contract.VIDEO_TEXT_LAYOUTS else LAYOUT_DEFAULT
@@ -822,6 +867,8 @@ def normalize_text_use(raw: Mapping[str, object], uid: str = "") -> dict[str, ob
         "uid": str(raw.get("uid") or uid),
         "text": normalize_text(raw.get("text")),
         "place": normalize_place(raw.get("place")),
+        # moved by hand (None = at its `place`)
+        "position": normalize_position(raw.get("position")),
         "start": round(start, 2),
         "end": OPEN_END if end < 0 else round(end, 2),
         "blocks": list(dict.fromkeys(blocks)),
@@ -1094,10 +1141,25 @@ def set_place(
     uses: Sequence[Mapping[str, object]], uid: str, place: str, *, subtitles: bool = False
 ) -> list[dict[str, object]]:
     """«Arriba · En el medio · Abajo»; any other value — or «Abajo» while subtitles are
-    on — leaves it."""
+    on — leaves it. A moved text goes back to the place's own spot."""
     if not place_offered(place, subtitles=subtitles):
         return [dict(u) for u in uses]
-    return _edit(uses, uid, place=place)
+    return _edit(uses, uid, place=place, position=None)
+
+
+def set_position(
+    uses: Sequence[Mapping[str, object]], uid: str, x: object, y: object
+) -> list[dict[str, object]]:
+    """The text moved by hand, its centre at `x`, `y` (kept inside 0-1; «Franja» only
+    goes up and down, so its x is the middle). Unreadable numbers leave it."""
+    across, down = _num(x, math.nan), _num(y, math.nan)
+    use = next((u for u in uses if str(u.get("uid")) == uid), None)
+    if use is None or math.isnan(across) or math.isnan(down):
+        return [dict(u) for u in uses]
+    if normalize_layout(use.get("layout")) == BAND_LAYOUT:
+        across = 0.5
+    at = {"x": min(max(across, 0.0), 1.0), "y": min(max(down, 0.0), 1.0)}
+    return _edit(uses, uid, position=at)
 
 
 def set_fade(
@@ -1117,7 +1179,11 @@ def set_layout(
     use = next((u for u in uses if str(u.get("uid")) == uid), None)
     if use is not None and normalize_layout(use.get("layout")) == layout:
         return [dict(u) for u in uses]
-    return _edit(uses, uid, layout=layout, box_color="", text_color="")
+    changes: dict[str, object] = {"layout": layout, "box_color": "", "text_color": ""}
+    position = normalize_position(use.get("position")) if use is not None else None
+    if layout == BAND_LAYOUT and position:
+        changes["position"] = {**position, "x": 0.5}
+    return _edit(uses, uid, **changes)
 
 
 def set_box_color(
@@ -1261,8 +1327,8 @@ def _overlap(a: Mapping[str, object], b: Mapping[str, object]) -> bool:
 
 def text_clashes(resolved: Sequence[Mapping[str, object]]) -> list[tuple[str, str, str]]:
     """Every pair of written texts in the same place at the same time: `(uid, uid,
-    place)`, in the texts' order."""
-    shown = _shown(resolved)
+    place)`, in the texts' order. A moved text is in none."""
+    shown = [u for u in _shown(resolved) if not is_moved(u)]
     out: list[tuple[str, str, str]] = []
     for i, a in enumerate(shown):
         for b in shown[i + 1 :]:
@@ -1277,7 +1343,11 @@ def under_subtitles(
     """The written texts «Abajo» while subtitles are on (the subtitles would cover them)."""
     if not subtitles:
         return []
-    return [str(u["uid"]) for u in _shown(resolved) if u.get("place") == SUBTITLES_PLACE]
+    return [
+        str(u["uid"])
+        for u in _shown(resolved)
+        if u.get("place") == SUBTITLES_PLACE and not is_moved(u)
+    ]
 
 
 def clashing_uids(
@@ -1372,6 +1442,7 @@ def text_layers_for_recipe(
             if finish is not None and finish >= top - 0.01:
                 finish = None
         mark = ai_vm.provenance(use, str(use["text"]))
+        position = normalize_position(use.get("position"))
         layers.append(
             contract.VideoTextLayer(
                 text=str(use["text"]).strip(),
@@ -1389,6 +1460,7 @@ def text_layers_for_recipe(
                 box_color=box_color or None,
                 text_color=text_color or None,
                 text_size=normalize_size(use.get("size")),
+                position=(position["x"], position["y"]) if position else None,
             )
         )
     return tuple(layers)
@@ -1430,6 +1502,7 @@ def timeline_text_overlays(
             "box_color": normalize_box_color(use.get("box_color")),
             "text_color": normalize_box_color(use.get("text_color")),
             "size": normalize_size(use.get("size")),
+            "position": normalize_position(use.get("position")),
             "warn": str(use["uid"]) in clashing,
         }
         for use in ordered(resolved)
@@ -1554,7 +1627,7 @@ def text_panel_row(
     text = str(use.get("text") or "")
     fade = normalize_fade(use.get("fade"))
     bottom_free = place_offered(SUBTITLES_PLACE, subtitles=subtitles)
-    covered = not bottom_free and str(use.get("place")) == SUBTITLES_PLACE
+    covered = not bottom_free and str(use.get("place")) == SUBTITLES_PLACE and not is_moved(use)
     layout = normalize_layout(use.get("layout"))
     motion_in = normalize_motion_in(use.get("motion_in"))
     motion_out = normalize_motion_out(use.get("motion_out"))
@@ -1563,14 +1636,19 @@ def text_panel_row(
     in_name, out_name = MOTION_IN_NAMES[motion_in], MOTION_OUT_NAMES[motion_out]
     size = normalize_size(use.get("size"))
     large_ok = large_allowed(text)
-    hint = placement_hint(placement, str(use.get("place")), subtitles=subtitles, taken=taken)
+    at = normalize_position(use.get("position"))
+    hint = placement_hint(placement, nearest_place(use), subtitles=subtitles, taken=taken)
     return {
         "id": text_block_id(str(use["uid"])),
         "uid": str(use["uid"]),
         "kind": "text",
         "text": text,
-        "place": str(use["place"]),
-        "place_choice": place_choice(str(use["place"]), covered=covered),
+        # a moved text sits at none of the three places: none is marked, and choosing any
+        # takes it back there
+        "place": "" if at else str(use["place"]),
+        "place_choice": position_words(at["x"], at["y"])
+        if at
+        else place_choice(str(use["place"]), covered=covered),
         "panel": f"{TITLE} · de {tl.clock(start)} a {tl.clock(end)}",
         "name": text_name(text, start, end) if text.strip() else TITLE,
         "time_line": time_line(start, end),
@@ -1621,6 +1699,10 @@ def text_panel_row(
 
 #: The `@font-face` family the brand's uploaded font file is registered under.
 BRAND_FONT_FAMILY = "QualifyBrandHeading"
+#: What the final video draws with when the brand has no known family
+#: (`FALLBACK_HEADING`, packages/render/src/fonts.ts), and its stylesheet.
+FALLBACK_FONT_FAMILY = "Noto Sans"
+FALLBACK_FONT_CSS_URL = "https://fonts.googleapis.com/css2?family=Noto+Sans:wght@700&display=swap"
 #: The CSS variable the preview's frame reads its texts' family from.
 FONT_VAR = "--q-text-font"
 #: How far before the moment a chosen motion is shown from (and after it, until).
@@ -1634,13 +1716,19 @@ def _clean_family(name: str) -> str:
 
 def brand_font_family(name: str, *, has_file: bool = False) -> str:
     """The texts' `font-family` in the preview: the uploaded file's face first (with the
-    family name after it), else the family name (Google Fonts), "" for none (the page's
-    title typography stays)."""
+    family name after it), else the family name (Google Fonts); then, and for none, the
+    final video's own fallback."""
     clean = _clean_family(name)
-    named = f'"{clean}", ' if clean else ""
-    if has_file:
-        return f'"{BRAND_FONT_FAMILY}", {named}sans-serif'
-    return f"{named}sans-serif" if clean else ""
+    families = [BRAND_FONT_FAMILY] if has_file else []
+    families += [clean] if clean and clean != FALLBACK_FONT_FAMILY else []
+    families.append(FALLBACK_FONT_FAMILY)
+    return ", ".join([*(f'"{family}"' for family in families), "sans-serif"])
+
+
+def _quoted(text: str) -> str:
+    """A text named in a sentence: on one line, cut with «…» past 24 characters."""
+    words = " ".join(str(text or "").split())
+    return words if len(words) <= 24 else f"{words[:23]}…"
 
 
 def preview_text_row(
@@ -1653,20 +1741,29 @@ def preview_text_row(
     box_color: str = "",
     text_color: str = "",
     size: str = "",
+    position: object = None,
+    block: str = "",
 ) -> dict[str, str]:
     """A text of the preview in sequence as strings: what it says, where, its background
     (`layout`), whether it is long (the smaller title size), and the box's colours
     (`contract.text_box_colors`: «Franja» dark and neutral with white letters,
     «Recuadro de tu color» on the brand's accent with legible letters — or, on either,
     the colour the owner picked (`box_color`) with `contract.box_ink`'s letters).
-    «Sin fondo»: its letters in the colour picked (`text_color`, round 3), else white."""
+    «Sin fondo»: its letters in the colour picked (`text_color`, round 3), else white.
+    `x` / `y`: where a moved text's centre is, "" when it sits at its `place`. `block`: its
+    block on the timeline; `name`: what a screen reader calls it («Texto 1: Hoy 2x1»)."""
     kind = normalize_layout(layout)
+    at = normalize_position(position)
+    if at and kind == BAND_LAYOUT:
+        at = {**at, "x": 0.5}
     background, ink = contract.text_box_colors(
         kind, contract.palette_of(palette), normalize_box_color(box_color) or None
     )
     if kind in TEXT_COLOR_LAYOUTS:
         ink = normalize_box_color(text_color) or ink
     return {
+        "id": block,
+        "name": f"Texto {int(index) + 1}: {_quoted(text)}",
         "text": text,
         "place": place,
         "index": str(int(index)),
@@ -1676,6 +1773,8 @@ def preview_text_row(
         "ink": ink,
         # round 4: the letters' size («Mediana» = the sizes the preview had)
         "size": normalize_size(size),
+        "x": f"{at['x']:g}" if at else "",
+        "y": f"{at['y']:g}" if at else "",
     }
 
 

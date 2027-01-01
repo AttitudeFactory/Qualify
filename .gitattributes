@@ -1,3 +1,5 @@
 # Impeccable's launchers break if Windows checkouts change their line endings.
 **/skills/impeccable/scripts/impeccable text eol=lf
 **/skills/impeccable/scripts/impeccable.cmd -text
+# Generated from packages/render and compared byte by byte with a fresh build.
+assets/video-text-layout.js text eol=lf
