@@ -42,7 +42,7 @@ _TOUCH = "Toca un bloque para cambiarlo."
 _MOVE = "Mantén pulsado un bloque y arrástralo para moverlo."
 _TOUCH_JOIN = "Toca el punto entre dos bloques para elegir cómo pasa tu video de uno al otro."
 _ENTRY_NOTE = (
-    "Cambia el orden, los recortes, los efectos y las palabras que salen en el video. Gratis."
+    "Cambia el orden, los recortes, los efectos, las palabras y el logo de tu video. Gratis."
 )
 _OTHER_FILES = "Para usar otras fotos, videos o música, crea un video nuevo."
 
@@ -1105,3 +1105,167 @@ def test_taking_a_part_out_says_the_seconds_that_came_back(
         Path(shots).mkdir(parents=True, exist_ok=True)
         screen.page.screenshot(path=str(Path(shots) / "375-aviso-segundos.png"))
     assert notice.evaluate(_NOTICE_WHOLE) == ""
+
+
+# -- the logo and the preview (m-25454613, m-25454614) -----------------------------------------
+
+
+def _a_logo(business: _Business, folder: Path) -> str:
+    from PIL import Image
+    from qualify_api.creative.brand_kit_store import (
+        BrandAsset,
+        BrandKitStore,
+        brand_asset_prefix,
+    )
+
+    picture = folder / "logo.png"
+    Image.new("RGBA", (600, 300), (250, 200, 40, 255)).save(picture)
+    key = f"{brand_asset_prefix(business.tenant, business.brand)}logo.png"
+    business.put(key, picture)
+    asset = BrandAsset(
+        kind="logo",
+        slot="main",
+        object_key=key,
+        filename="logo.png",
+        content_type="image/png",
+        label="",
+    )
+    BrandKitStore().replace_assets(
+        tenant_id=business.tenant, brand_id=business.brand, assets=[asset]
+    )
+    return key
+
+
+def _drag(page: Any, handle: Any, dx: float, dy: float) -> None:
+    """With the finger still down half way, the page has not moved."""
+    handle.evaluate("el => el.scrollIntoView({block: 'center'})")
+    page.wait_for_timeout(500)
+    # a closing panel still covers the preview for a moment after it is hidden
+    page.wait_for_function(
+        """el => { const b = el.getBoundingClientRect();
+           const x = b.x + b.width / 2, y = b.y + b.height / 2;
+           return el.contains(document.elementFromPoint(x, y)); }""",
+        arg=handle.element_handle(),
+        timeout=10_000,
+    )
+    scrolled = "() => [scrollY, document.querySelector('main.q-panel')?.scrollTop ?? 0]"
+    before = page.evaluate(scrolled)
+    box = handle.bounding_box()
+    assert box
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + dx, y + dy, steps=8)
+    assert page.evaluate(scrolled) == before
+    assert handle.evaluate("el => getComputedStyle(el).touchAction") == "none"
+    page.mouse.up()
+
+
+def _stored(business: _Business, clip: uuid.UUID) -> Any:
+    from qualify_api.creative.service import PostgresContentRepository
+
+    repo = PostgresContentRepository()
+    draft = repo.get_draft(tenant_id=business.tenant, draft_id=clip)
+    brief = repo.get_brief(tenant_id=business.tenant, brief_id=draft.brief_id)
+    return brief.media
+
+
+def _add(page: Any, what: str) -> None:
+    page.get_by_role("button", name="Agregar", exact=True).click()
+    page.get_by_role("menuitem", name=what, exact=True).click()
+
+
+def _our_logo(page: Any) -> Any:
+    ours = page.get_by_role("radiogroup", name="¿Cuál logo usas?")
+    return ours.get_by_role("radio", name="Tu logo", exact=True)
+
+
+def test_the_logo_and_a_text_are_dragged_and_saved_where_they_were_left(
+    signed_up_page: Any, app_server: str, business: _Business, tmp_path: Path
+) -> None:
+    screen = _Screen(signed_up_page, app_server, 375)
+    page = screen.page
+    business.voice()
+    key = _a_logo(business, tmp_path)
+    clip = business.clip(dressed=False)
+    screen.opened(clip)
+
+    _add(page, "Texto")
+    page.locator("#clip-text-field").fill("2x1 hoy")
+    page.get_by_role("button", name="Listo", exact=True).click()
+    _add(page, "Logo")
+    panel = page.locator('[data-tl-panel="logo"]')
+    expect(panel).to_be_focused()
+    _our_logo(page).click()
+    expect(screen.status).to_have_text("Pusiste tu logo.")
+    logo = page.locator('[data-vt-handle="logo"]')
+    expect(logo).to_have_attribute("data-on", "", timeout=20_000)
+    expect(screen.remove).to_have_count(0)  # «Quitar logo» is the only one
+    screen.done_seen()
+    screen.look("c-01-logo-puesto")
+    # «Listo» brings the preview to him, with the logo ready to be moved
+    panel.get_by_role("button", name="Listo", exact=True).click()
+    expect(logo).to_be_in_viewport(ratio=1)
+    expect(logo).to_be_focused()
+
+    at = page.locator("[data-vt-logo]")
+    before = at.get_attribute("data-y")
+    _drag(page, logo, 30, 60)
+    expect(at).not_to_have_attribute("data-y", before or "", timeout=15_000)
+    across = at.get_attribute("data-x")
+    logo.focus()
+    screen.press(logo, "ArrowRight", 3)
+    expect(at).not_to_have_attribute("data-x", across or "", timeout=15_000)
+
+    text = page.locator('[data-vt-handle="text-1"]')
+    words = page.locator("[data-seq-text]").first
+    before = words.get_attribute("data-y")
+    _drag(page, text, 0, -50)
+    expect(words).not_to_have_attribute("data-y", before or "", timeout=15_000)
+    expect(text).to_have_attribute("data-picked", "")
+    screen.look("c-02-texto-movido")
+
+    screen.save.click()
+    screen.says("Estamos armando tu video.")
+    expect(page.locator("[data-sonner-toast]").filter(has_text="Te devolvimos")).to_have_count(0)
+    media = _stored(business, clip)
+    assert media.brand_logo_key == key
+    assert media.clip_logo.y > 0.15 and media.clip_logo.x > 0.06
+    assert media.text_layers[0].position is not None
+    screen.clean("true collapsible collapsible")
+
+
+def test_a_logo_is_uploaded_without_losing_the_changes_and_can_be_given_back(
+    signed_up_page: Any, app_server: str, business: _Business, tmp_path: Path
+) -> None:
+    screen = _Screen(signed_up_page, app_server, 375)
+    page = screen.page
+    screen.opened(business.clip(dressed=False))
+    screen.take_out("block-2", 2)
+    _add(page, "Logo")
+    upload = page.get_by_role("link", name="Subir logo")
+    expect(upload).to_be_visible()
+    screen.look("c-03-sin-logo")
+
+    upload.click()
+    expect(page).to_have_url(re.compile(r"/brand/kit"), timeout=20_000)
+    expect(screen.question).to_have_count(0)
+    _a_logo(business, tmp_path)
+    page.get_by_role("link", name=re.compile("Volver a tu publicación")).first.click()
+    expect(page).to_have_url(re.compile("editar=video"), timeout=20_000)
+    expect(screen.blocks).to_have_count(2, timeout=30_000)
+    if not page.locator('[data-tl-panel="logo"]').count():
+        _add(page, "Logo")
+    _our_logo(page).click(timeout=30_000)
+    logo = page.locator('[data-vt-handle="logo"]')
+    expect(logo).to_have_attribute("data-on", "", timeout=20_000)
+
+    page.get_by_role("button", name="Quitar logo", exact=True).click()
+    expect(screen.status).to_have_text("Quitaste tu logo.")
+    expect(logo).to_have_count(0)
+    expect(page.get_by_role("button", name="Agregar", exact=True)).to_be_focused()
+    screen.look("c-04-logo-quitado")
+    page.get_by_role("button", name="Deshacer", exact=True).click()
+    expect(screen.status).to_have_text("Devolvimos tu logo.")
+    expect(logo).to_have_attribute("data-on", "", timeout=20_000)
+    screen.clean("true collapsible collapsible")

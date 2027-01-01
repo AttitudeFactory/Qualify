@@ -7,7 +7,14 @@ from __future__ import annotations
 
 import reflex as rx
 
-from . import clip_editor_view, clip_editor_vm, clip_joins_vm, clip_photos_vm, clip_texts_vm
+from . import (
+    clip_editor_view,
+    clip_editor_vm,
+    clip_joins_vm,
+    clip_logo_vm,
+    clip_photos_vm,
+    clip_texts_vm,
+)
 from . import clip_made_editor_state as state
 from .catalog_cut_page import _question
 from .catalog_cut_vm import LEAVE_DISCARD, UNDO
@@ -24,6 +31,7 @@ from .ui import tokens as T
 from .ui.clip_player import SOUND_LABEL
 from .ui.edit_preview import edit_sequence_preview, edit_sequence_script
 from .ui.layout import page_body, page_header
+from .ui.logo_panel import COVER_WORDS, logo_panel, preview_move
 from .ui.primitives import (
     asset_script,
     back_link,
@@ -118,6 +126,9 @@ def _preview() -> rx.Component:
             heading=S.font_name,
             logo=S.seq_logo,
             logo_base=BACKEND_BASE,
+            on_logo_error=S.renew_logo,
+            covers=COVER_WORDS,
+            move=preview_move(S.move_on_preview, S.preview_picked),
         ),
         _brand_font(S.font_path, S.font_css_url),
         class_name="q-edit__preview",
@@ -201,6 +212,39 @@ def _block_panel() -> rx.Component:
     )
 
 
+def _logo_panel() -> rx.Component:
+    """The logo chosen, with the panel of «Crear»."""
+    return timeline_panel(
+        S.chosen,
+        on_nudge=lambda _id, _edge, _delta: rx.noop(),
+        on_done=S.done,
+        nudges=False,
+        pin_done=True,
+        extra=rx.vstack(
+            rx.cond(S.logo_painted_line != "", callout(S.logo_painted_line, "warn")),
+            logo_panel(
+                choices=S.logo_choices,
+                has_logo=S.logo_on,
+                missing=S.logo_missing,
+                size=S.logo_size,
+                svg_only=S.logo_svg_only,
+                unread=S.logo_unread,
+                on_retry=S.retry_logos,
+                on_choose=S.choose_logo,
+                on_size=S.resize_logo,
+                on_remove=S.remove_logo,
+                on_check=S.check_logo,
+                base=BACKEND_BASE,
+                upload_url=S.logo_upload_url,
+                keep_changes=True,
+            ),
+            spacing="3",
+            width="100%",
+            align_items="start",
+        ),
+    )
+
+
 def _text_panel() -> rx.Component:
     """The chosen text, with the panel of «Crear»; its times change on the track."""
     return text_panel(
@@ -263,11 +307,12 @@ def _effects_drawer() -> rx.Component:
 def _add() -> rx.Component:
     """«Agregar» with nothing chosen: other files need a new video."""
     kinds = (clip_editor_vm.FLOW_TEXT, clip_editor_vm.FLOW_EFFECT)
+    options = [option for option in timeline_vm.ADD_OPTIONS if option[0] in kinds]
     add = timeline_add(
         S.add,
         off={clip_editor_vm.FLOW_TEXT: S.texts_full, clip_editor_vm.FLOW_EFFECT: S.effects_full},
         note=S.add_note,
-        options=[option for option in timeline_vm.ADD_OPTIONS if option[0] in kinds],
+        options=[*options, clip_editor_vm.LOGO_TAB],
     )
     return rx.fragment(add, _note(state.OTHER_FILES))
 
@@ -331,7 +376,7 @@ def _refusal() -> rx.Component:
 def _editor() -> rx.Component:
     chosen = S.selected != ""
     edit = rx.box(
-        edit_sequence_script(),
+        edit_sequence_script(movable=True),
         timeline_script(),
         rx.box(display="none", on_mount=rx.call_script(asset_script(ROOM_SCRIPT))),
         _preview(),
@@ -351,7 +396,11 @@ def _editor() -> rx.Component:
                 # what is chosen changes on the track itself and in its panel
                 rx.cond(
                     chosen,
-                    rx.el.div(_remove(), custom_attrs={"data-tl-actions": ""}),
+                    # the logo's «Quitar» is in its panel
+                    rx.cond(
+                        S.selected != clip_logo_vm.BLOCK,
+                        rx.el.div(_remove(), custom_attrs={"data-tl-actions": ""}),
+                    ),
                     rx.cond(S.join_open == "", _add()),
                 ),
                 class_name="q-tl-stack__actions",
@@ -360,7 +409,14 @@ def _editor() -> rx.Component:
         ),
         rx.box(
             _refusal(),
-            rx.cond(chosen, rx.cond(S.text_open, _text_panel(), _block_panel())),
+            rx.cond(
+                chosen,
+                rx.cond(
+                    S.selected == clip_logo_vm.BLOCK,
+                    _logo_panel(),
+                    rx.cond(S.text_open, _text_panel(), _block_panel()),
+                ),
+            ),
             rx.cond(S.join_open != "", _join_panel()),
             class_name="q-edit__main",
             id="q-clip-editor-panels",

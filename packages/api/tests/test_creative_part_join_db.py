@@ -560,6 +560,8 @@ def test_a_clip_of_the_editor_never_puts_its_logo_on_its_ai_blocks_db(world) -> 
     # a Clip of the editor made before the owner could put a logo keeps its own
     assert ask(clip_reference_mode="local", clip_logo=None) == "t/logo.png"
     assert ask(clip_logo={"x": 0.5, "y": 0.5, "width": 0.3}) is None
+    # taken off in «Editar video»: no file is left for a block made again
+    assert ask(clip_logo=None, brand_logo_key=None) is None
 
 
 def _parent_with_parts(service, parts_service, tenant, brand, user):  # noqa: ANN001, ANN202

@@ -340,9 +340,10 @@ class ClipFilesMissing(ClipAiPartsRefused):
 @dataclass(frozen=True)
 class LogoEdit:
     """m-25454614: what «Editar video» does with the Clip's logo (`rearrange`). `placement`
-    None takes it off the video; else it goes there, with `key` another variant of the Brand
-    Kit's logo (None: the file it has). The service only requires `key` to be a file of the
-    brand's folder: offering only the Brand Kit's logos is the screen's job."""
+    None takes it off the video (and forgets its file; on a Clip without `clip_logo` it
+    changes nothing); else it goes there, with `key` another variant of the Brand Kit's logo
+    (None: the file it has). The service only requires `key` to be a file of the brand's
+    folder: offering only the Brand Kit's logos is the screen's job."""
 
     placement: ClipLogo | None
     key: str | None = None
@@ -1135,9 +1136,12 @@ class ClipAiPartActions(ClipAiPartsService):
         (`clip_moved`).
 
         `logo` (m-25454614, `LogoEdit`): None leaves it as it is — a Clip whose brief names
-        a logo file and no `clip_logo` gains none. Taking it off keeps `brand_logo_key`. A
-        logo to draw whose file is gone is `logo_missing` (the blocks' own notice first);
-        one that is not this brand's is `RecipeRefused`."""
+        a logo file and no `clip_logo` gains none. Taking it off also clears
+        `brand_logo_key`: a brief with a file and no `clip_logo` reads as a Clip made before,
+        so its AI blocks made again would carry the logo the owner took off
+        (`parent_logo_key`). On such a Clip, whose logo is painted on its AI blocks, taking
+        it off changes nothing. A logo to draw whose file is gone is `logo_missing` (the
+        blocks' own notice first); one that is not this brand's is `RecipeRefused`."""
         from qualify_api.creative.video_pipeline.ai_parts import (  # noqa: PLC0415
             ai_part_blocks,
         )
@@ -1189,11 +1193,12 @@ class ClipAiPartActions(ClipAiPartsService):
             raise ClipAiPartsRefused("stretch_not_of_clip", STRETCH_NOT_OF_CLIP_TEXT)
         media = current.media
         logo_change: dict[str, Any] = {}
-        if logo is not None:
-            logo_change["clip_logo"] = (
-                None if logo.placement is None else logo.placement.model_dump()
-            )
-            if logo.placement is not None and logo.key is not None:
+        if logo is not None and logo.placement is None:
+            if media.clip_logo is not None:
+                logo_change = {"clip_logo": None, "brand_logo_key": None}
+        elif logo is not None:
+            logo_change["clip_logo"] = logo.placement.model_dump()
+            if logo.key is not None:
                 logo_change["brand_logo_key"] = logo.key
                 # never both the Clip's logo and an extra reference (`MediaInputs`)
                 logo_change["brand_logo_reference_keys"] = tuple(

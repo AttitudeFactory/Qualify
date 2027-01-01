@@ -11,6 +11,7 @@ from qualify_api.creative.clip_ai_parts import AiPartVideo
 from qualify_creative.enums import BriefObjective, ContentFormat, ContentKind, ImageRoute
 from qualify_creative.schemas import (
     CharacterSceneItem,
+    ClipLogo,
     ContentBrief,
     EffectUse,
     MediaInputs,
@@ -19,9 +20,9 @@ from qualify_creative.schemas import (
     VideoTextPosition,
 )
 
+from Qualify import clip_logo_vm, clip_texts_vm
 from Qualify import clip_made_editor_rows_vm as rows_vm
 from Qualify import clip_made_editor_vm as vm
-from Qualify import clip_texts_vm
 
 TENANT = UUID("11111111-1111-4111-8111-111111111111")
 OWN = f"uploads/{TENANT}/a.mp4"
@@ -879,3 +880,84 @@ def test_a_text_is_not_cut_for_a_moved_one(moved: int) -> None:
     short = vm.trim_block(vm.load(brief), "block-1", 0, 3).clip
 
     assert _seconds(short, "text-1") == (1, 5.5)
+
+
+# -- the logo (m-25454613, m-25454614) ------------------------------------------------------
+
+BRAND = uuid4()
+LOGO = f"t/{TENANT}/brand/{BRAND}/logo.png"
+LOGO_2 = f"t/{TENANT}/brand/{BRAND}/logo-2.png"
+
+
+def _with_logo(**media: Any) -> vm.MadeClip:
+    brief = _brief((SourceSegment(key=OWN, start_s=0, end_s=4),), **media)
+    return vm.load(brief.model_copy(update={"brand_id": BRAND}))
+
+
+def _saved_logo() -> vm.MadeClip:
+    spot = ClipLogo(x=0.3, y=0.4, width=0.25)
+    return _with_logo(brand_logo_key=LOGO, clip_logo=spot)
+
+
+@pytest.mark.parametrize(
+    "media", [{}, {"brand_logo_key": LOGO}], ids=["none", "the one the app picked"]
+)
+def test_a_clip_without_a_placed_logo_gets_none_by_opening_it(media: dict[str, Any]) -> None:
+    clip = _with_logo(**media)
+
+    assert clip.logo == {} and "logo" not in vm.save_args(clip) and not vm.changed(clip)
+
+
+def test_the_saved_logo_is_read_and_left_alone_until_he_touches_it() -> None:
+    clip = _saved_logo()
+
+    assert clip.logo == {"key": LOGO, "x": 0.3, "y": 0.4, "width": 0.25}
+    assert not vm.changed(clip) and set(vm.save_args(clip)) == {
+        "segments",
+        "text_layers",
+        "effects",
+    }
+    assert vm.set_logo(clip, dict(clip.logo)).clip is clip
+
+
+def test_putting_changing_sizing_moving_and_removing_the_logo() -> None:
+    clip = _with_logo()
+    put = vm.set_logo(clip, clip_logo_vm.put(clip.logo, LOGO)).clip
+
+    added = vm.save_args(put)["logo"]
+    assert added.key == LOGO and added.placement.width == clip_logo_vm.START_WIDTH
+    assert vm.problems(put, TENANT) == () and vm.changed(put)
+
+    moved = vm.set_logo(_saved_logo(), clip_logo_vm.moved(_saved_logo().logo, 0.7, 0.8)).clip
+    sized = vm.set_logo(moved, clip_logo_vm.sized(moved.logo, 40)).clip
+    asked = vm.save_args(sized)["logo"]
+    assert asked.key is None  # the same file
+    assert (asked.placement.x, asked.placement.y, asked.placement.width) == (0.7, 0.8, 0.4)
+
+    other = vm.set_logo(sized, clip_logo_vm.put(sized.logo, LOGO_2)).clip
+    asked = vm.save_args(other)["logo"]
+    assert asked.key == LOGO_2 and asked.placement.width == 0.4 and asked.placement.x == 0.7
+
+    gone = vm.set_logo(other, {}).clip
+    assert vm.save_args(gone)["logo"].placement is None
+    assert vm.problems(gone, TENANT) == ()
+
+
+def test_the_rules_are_checked_with_the_logo_as_it_would_be_saved() -> None:
+    clip = _with_logo()
+    theirs = f"t/{TENANT}/brand/{uuid4()}/logo.png"
+
+    put = vm.set_logo(clip, clip_logo_vm.put(clip.logo, theirs)).clip
+
+    assert vm.problems(put, TENANT) == ("logo_not_of_brand",)
+
+
+def test_a_block_remembers_that_its_video_was_made_with_the_logo_on_it() -> None:
+    def painted(part: dict[str, Any]) -> bool:
+        brief = _brief((SourceSegment(key=PART, start_s=0, end_s=5),))
+        video = AiPartVideo(asset_id=uuid4(), object_key=PART, seconds=5.0, params={"part": part})
+        clip = vm.load(brief, parts={PART: vm.PartFile(uuid4(), video)})
+        return clip.blocks[0].logo_painted
+
+    assert painted({"logo": {"x": 0.1, "y": 0.1, "width": 0.2}})
+    assert not painted({"logo": "sin logo"}) and not painted({})
