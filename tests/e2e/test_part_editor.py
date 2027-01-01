@@ -104,7 +104,8 @@ def test_manual_parts_editor_history_focus_and_six_active_limit(
         socket.on("framereceived", received)
 
     page.on("websocket", connected)
-    with page.expect_websocket() as connection:
+    # Vite's own reload socket may open first, and it never carries the app's frames.
+    with page.expect_websocket(lambda ws: "/_event" in ws.url) as connection:
         page.goto(f"{app_server}/create?producto={product}")
     socket = connection.value
     monitoring = [False]
@@ -199,12 +200,12 @@ def test_manual_parts_editor_history_focus_and_six_active_limit(
               window.__ui4StepMarker.isConnected""")
 
     clip = page.get_by_role("radio", name=re.compile(r"^Clip"))
-    # The existing mobile kind picker starts collapsed beside its «Cambiar» button.
-    if width < 900:
-        toggle = page.locator("[aria-controls=create-kind-options]")
-        expect(toggle).to_be_visible(timeout=30_000)
-        if not clip.is_visible():
-            toggle.click()
+    # The kind picker folds behind «Cambiar» by the room it has, not by the window: at
+    # 1280 px the open «Qualify te sugiere» column folds it too (m-25418625).
+    toggle = page.locator("[aria-controls=create-kind-options]")
+    expect(toggle.or_(clip).first).to_be_visible(timeout=30_000)
+    if not clip.is_visible():
+        toggle.click()
     expect(clip).to_be_visible(timeout=30_000)
     clip.click()
     page.get_by_role("button", name="Armar mi video por partes", exact=True).click()
@@ -299,7 +300,7 @@ def test_manual_parts_editor_history_focus_and_six_active_limit(
         page.go_back()
     expect(dialog).not_to_be_visible()
     expect(page).not_to_have_url(re.compile(r"[?&]parte="))
-    expect(page).to_have_url(re.compile(r"[?&]paso=2(?:&|$)"))
+    expect(page).to_have_url(re.compile(r"[?&]paso=1(?:&|$)"))
     # Forward opens a route again; its full refresh is deliberately retained.
     page.evaluate("window.__ui4MarkerObserver.disconnect()")
     monitoring[0] = False
@@ -314,13 +315,22 @@ def test_manual_parts_editor_history_focus_and_six_active_limit(
     page.evaluate("window.__ui4MarkerObserver.disconnect()")
 
     # The summary targets the missing row without starting a paid proposal/generation.
-    for step in (3, 4, 5):
+    for step in (2, 3, 4):
         page.get_by_role("button", name="Siguiente", exact=True).click()
         expect(page).to_have_url(re.compile(rf"[?&]paso={step}(?:&|$)"))
-    page.get_by_role("button", name=re.compile(r"^Escribir qué pasa")).click()
+    describe = page.get_by_role("button", name=re.compile(r"^Escribir qué pasa"))
+    if os.environ.get("QUALIFY_CREATIVE_DISPATCHER") == "queue":
+        describe.click()
+    else:
+        # The harness's default: without the generation queue a description would not
+        # unlock creating, so the action hides (m-24993023) and the list is the way in.
+        expect(page.get_by_text(re.compile("^Ahora no podemos crear con IA"))).to_be_visible()
+        expect(describe).to_have_count(0)
+        page.get_by_role("button", name="Cambiar Partes", exact=True).click()
+        page.get_by_role("button", name="Cambiar la parte 2", exact=True).click()
     expect(dialog).to_be_visible()
     expect(dialog.get_by_role("heading", name="Parte 2 de 2", exact=True)).to_be_visible()
-    expect(page).to_have_url(re.compile(r"[?&]paso=2(?:&|$)"))
+    expect(page).to_have_url(re.compile(r"[?&]paso=1(?:&|$)"))
     expect(dialog.get_by_label("¿Qué pasa en esta parte?")).to_have_value("")
     dialog.get_by_label("¿Qué pasa en esta parte?").fill("El vaso aparece solo")
     dialog.get_by_role("button", name="Guardar", exact=True).click()
@@ -351,6 +361,6 @@ def test_manual_parts_editor_history_focus_and_six_active_limit(
         )
     ).to_be_visible()
     assert page.locator("body").evaluate("el => el.scrollWidth <= innerWidth")
-    page.goto(f"{app_server}/create?paso=2&parte=99")
+    page.goto(f"{app_server}/create?paso=1&parte=99")
     expect(page).not_to_have_url(re.compile(r"[?&]parte="))
     expect(page.get_by_role("dialog")).not_to_be_visible()
