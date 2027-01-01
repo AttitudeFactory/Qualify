@@ -4,6 +4,30 @@
 (`eval-copy`, 27 casos) sigue **sin medir**: esas medidas son de
 [Claude Opus 5.5](claude-opus-5-5.md), el modelo anterior.
 
+## Prueba DISENOLIBRE-009 — 2027-01-01 · con `diseno-libre-v6` el fondo se parte sobre la unión de la carne y el pollo en 3 de 3 intentos del pedido 05
+
+Opus 5.6, esfuerzo `medium`, pedido 05 de Bianki tres veces, US$1,20. Ninguna pieza dibuja un producto. Dos de las tres salieron casi iguales; al fundador le sirven las tres. No es el camino del producto y v6 no estaba en producción. [Detalle](pruebas.md#disenolibre-009).
+
+## Prueba DISENOLIBRE-008 — 2026-12-31 · `diseno-libre-v5` no dibuja productos de marca en el 04 ni en el 05; el 04 sacó las botellas de la foto
+
+Opus 5.6, esfuerzo `medium`, pedidos 04 y 05 de Bianki, una vez cada uno, US$0,69. Ninguna pieza dibuja una botella ni escribe «Coca-Cola» y el fondo negro no queda a la vista. El 05 conserva las botellas de la foto; el 04 las saca. No es el camino del producto y v5 no está en producción. [Detalle](pruebas.md#disenolibre-008).
+
+## Prueba DISENOLIBRE-007 — 2026-12-31 · `diseno-libre-v5` vuelve a dibujar una boca en 2 de 3 intentos del pedido 02
+
+Opus 5.6, esfuerzo `medium`, pedido 02 de Bianki tres veces, US$1,12. Ninguna pieza deja a la vista el fondo negro ni dibuja un producto. El fundador no las ha juzgado. El 04 y el 05, que nombran Coca-Cola, se probaron después (DISENOLIBRE-008). No es el camino del producto y v5 no está en producción. [Detalle](pruebas.md#disenolibre-007).
+
+## Prueba DISENOLIBRE-006 — 2026-12-31 · `diseno-libre-v4` ya no deja a la vista el fondo negro de la foto; queda abierto el caso de las botellas
+
+Opus 5.6, esfuerzo `medium`, pedidos 02, 04, 05 y 06 de Bianki, US$1,60. El fondo negro no se ve en ningún primer diseño (con v3, en los cuatro) ni en ninguna pieza final. En el 05 sacó las botellas de la foto y escribió «+ Coca-Cola»; el 04 las conservó. No es el camino del producto y v4 no está en producción. [Detalle](pruebas.md#disenolibre-006).
+
+## Prueba DISENOLIBRE-005 — 2026-12-31 · `diseno-libre-v3` deja de dibujar la bebida de marca, pero conserva mucho más el fondo negro de la foto: así no está listo
+
+Opus 5.6, esfuerzo `medium`, pedidos 01 a 06 de Bianki en dos corridas, US$1,54 de gasto real (el US$1,18 anotado antes para 04 y 05 estaba mal). Ningún primer diseño dibuja una botella. El fondo negro de la foto queda a la vista en 5 de 6 primeros diseños, contra 1 de 6 con v2; la causa probable es la regla nueva, sin probar. No es el camino del producto y falta el juicio del fundador. [Detalle](pruebas.md#disenolibre-005).
+
+## Prueba DISENOLIBRE-REVISION-001 — 2026-12-30 · los criterios de Impeccable no se adoptan: ganan 5 pares, pierden 2, 3 iguales
+
+Opus 5.6, esfuerzo `medium`, prompt `diseno-libre-v2`: la revisión propia de «Diseño libre» de hoy contra la misma con criterios de Impeccable, en 10 pedidos de Bianki. US$7,61; US$0,475 por pieza hoy y US$0,493 con los criterios. Voto a ciegas del fundador: no llega a los 7 pares que pedía la regla. No es el camino del producto. [Detalle](pruebas.md#disenolibre-revision-001).
+
 ## Prueba DISENOLIBRE-004 — 2026-12-30 · en producción, no pasa: publicaría 7 de 10 y 2 cayeron al módulo de antes
 
 Diez pedidos de Bianki: US$5,54 en total, US$0,554 y 288,5 s de media. De las 8 del camino nuevo publicaría 7; rechazó la 04 porque tapó la marca del refresco con una etiqueta inventada. Dos cayeron al módulo de antes porque la revisión de frases juzga cada renglón del titular por separado. [Detalle](pruebas.md#disenolibre-004).

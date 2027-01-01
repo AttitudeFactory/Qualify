@@ -19,8 +19,12 @@ from PIL import Image, ImageOps
 from qualify_api.claude_tools import ModelConfig
 
 MODEL = ModelConfig("claude-opus-5-6", effort="medium")
-#: v1 is what the blind test measured. v2 only says the rules the checks gained afterwards
-PROMPT_VERSION = "diseno-libre-v2"
+#: v1 is what the blind test measured. v2 only says the rules the checks gained afterwards.
+#: v3 adds: no branded product without its photo, nothing over the product or its pack's brand.
+#: v4 adds: a plain photo background is cut away, never left showing.
+#: v5 says that illustrating a scene around the product is welcome
+#: v6 asks the composition to carry on a division of the product (two halves, two flavours)
+PROMPT_VERSION = "diseno-libre-v6"
 #: every call of one piece together
 PIECE_USD = Decimal("0.75")
 MAX_REVIEWS = 3
@@ -45,6 +49,19 @@ en CSS. No inventes datos, promesas, ofertas ni cualidades que no te hayan dado,
 palabras («diez mil», «dos por uno»). De una pieza de referencia se toma el estilo, nunca \
 sus frases.
 
+Productos: todo producto, envase o marca de otra empresa que se vea en la pieza sale de una foto \
+recibida. Si el pedido nombra uno que no tiene foto (una bebida, un postre), no lo dibujes ni lo \
+imites con formas, SVG o una etiqueta, porque se ve falso: si hace falta mencionarlo, hazlo solo \
+con texto, y nunca de modo que contradiga lo que muestra la foto. Con formas y SVG sí puedes \
+ilustrar una escena alrededor del producto que cuente la idea; lo que no se puede es fabricar con \
+ellos productos, envases ni marcas. Si el producto de la foto trae una división clara (dos \
+mitades, dos sabores), continúala en la composición: la línea donde el fondo cambia de color cae \
+exactamente sobre ella, con su misma inclinación. El producto de la foto se ve como es: no lo \
+deformes ni le cambies los colores, y no pongas encima de él, ni de la marca de su envase, texto, \
+fajas, etiquetas ni formas. El fondo de la foto no es parte del producto: si es liso (negro, \
+blanco), quítalo siguiendo su contorno, sin cortarle nada al producto, y que no asome como borde, \
+banda ni círculo.
+
 Texto: español neutro, trato de «tú», sin emojis.
 
 Técnica:
@@ -60,9 +77,11 @@ Responde con el documento completo en un único bloque ```html."""
 
 REVIEW = """Mira el PNG de tu pieza como un director de arte exigente: jerarquía, el producto como \
 protagonista, espacio desperdiciado, recortes, contraste, legibilidad en un teléfono y coherencia \
-con la marca. Di en pocas líneas qué falla y devuelve el documento corregido completo en un bloque \
-```html. Si ya no hay nada que mejorar, no devuelvas HTML y termina con una línea que diga solo \
-approved."""
+con la marca. Comprueba que no dibujaste ningún producto ni marca sin foto, que el fondo liso de \
+la foto no asoma, que si el producto trae una división el cambio de color del fondo cae justo \
+sobre ella y que nada tapa el producto ni la marca de su envase. Di en pocas líneas qué \
+falla y devuelve el documento corregido completo en un bloque ```html. Si ya no hay nada que \
+mejorar, no devuelvas HTML y termina con una línea que diga solo approved."""
 
 
 @dataclass(frozen=True)
