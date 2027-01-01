@@ -6,8 +6,9 @@
    focusable (`aria-disabled="true"`, «Letra por letra» past 40 letters) takes the focus
    and is not chosen: its reason is the visible line under the grid. A natively `disabled`
    card cannot take the focus, so the arrows skip it; when the only card left is already the
-   chosen one, the key is left alone (a single unchosen card is chosen). Home / End go to the first / last card. Sent by `rx.call_script` when the
-   group mounts (`ui.choice_group` and the editor's panels); the guard keeps one listener. */
+   chosen one, the key is left alone (a single unchosen card is chosen). Home / End go to
+   the first / last card. Sent by `rx.call_script` when the group mounts (`ui.choice_group`
+   and the editor's panels); the guard keeps one listener. */
 (function () {
   "use strict";
   if (window.__qChoiceRadio) return;
