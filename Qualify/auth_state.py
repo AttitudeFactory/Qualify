@@ -420,6 +420,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .voice_lab import VoiceLabState
     from .whatsapp_campaigns_state import WhatsAppCampaignsState
     from .whatsapp_chats_state import WhatsAppChatsState
+    from .whatsapp_closed_state import WhatsAppClosedState
     from .whatsapp_contacts_state import WhatsAppContactsState
     from .whatsapp_form_state import WhatsAppFormState
     from .whatsapp_location_state import WhatsAppLocationState
@@ -541,6 +542,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         # m-24955648 «Formas de pago»: the business's methods, the open form and the QR
         # parked for it
         WhatsAppPaymentsState,
+        WhatsAppClosedState,  # m-25460500: the message outside the hours
         # m-24955919 «Fotos y videos de tu negocio»: the business's own media (their
         # view paths), its jobs and the cached brand id
         CatalogGalleryState,

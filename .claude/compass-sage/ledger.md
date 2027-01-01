@@ -718,7 +718,15 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | revisor | review-agent | m-25460655: review and re-review of phase 1 | success | model=opus; design=none; escalated=no; CI skipped the guard on catalog-only PRs |
 | 2026-12-31 | programador | qualify-ui, qualify-reflex | m-25460982: slider of the kit in Qualify/ui | success | model=sonnet; design=none; escalated=no; Radix Themes gives the thumb no props, so a small script names it |
 | 2026-12-31 | revisor | review-agent | m-25460982: review and two re-reviews | success | model=opus; design=none; escalated=no; six findings fixed, one accepted cost (drag only on touch) |
+| 2027-01-01 | programador | - | m-25460655: fixed clock for the tests that expired with the year | success | model=sonnet; design=none; escalated=no; offline suite also run with a January clock; another PR fixed one of the three first |
+| 2026-12-31 | lector | qualify-context | m-25460500: where hours and the WhatsApp menu live | partial | model=haiku; design=none; escalated=no; said no business hours existed, the business_info module had them |
+| 2026-12-31 | tickets | meegle-ticket | m-25460500: ticket created with its epic and criteria | success | model=haiku; design=none; escalated=no; the «Relacionado con» field rejects its options since a configuration change |
+| 2026-12-31 | backend-engineer | qualify-migration | m-25460500: open/closed hours, notice, orders-off rule, and two fix rounds | success | model=opus; design=open; escalated=no; an old confirmed order came back to life while closed |
+| 2026-12-31 | reflex-ui-engineer | qualify-reflex, qualify-ux | m-25460500: «Cuando estás cerrado» screen and two fix rounds | success | model=opus; design=open; escalated=no; unsaved text first lost on «atrás», then shown as if saved |
+| 2026-12-31 | ux-designer | qualify-ux | m-25460500: review of the closed-notice screen and customer texts | partial | model=opus; design=none; escalated=no; code and 13 of 24 screenshots, live app not opened |
+| 2026-12-31 | revisor | review-agent | m-25460500: review and re-reviews of backend and screen | success | model=opus; design=none; escalated=no; one blocker and three should-fix, all reproduced; db tests not run |
 | 2026-12-31 | revisor | review-agent | m-25460092 two review rounds of the texts, effects and joins of a Clip with avatars | success | model=opus; design=none; escalated=no; first round asked for fixes, second found no blockers |
 | 2026-12-31 | programador | - | m-25460987 removing a part checks the Clip's texts and effects as it will be assembled | success | model=sonnet; design=none; escalated=no |
 
 | 2026-12-31 | revisor | review-agent | m-25460987 two review rounds of the check made when a part is taken out | success | model=opus; design=none; escalated=no; first round asked for changes, second approved |
+| 2026-12-31 | programador | - | m-25460500: a payments test that broke on New Year now pins its clock | success | model=sonnet; design=none; escalated=no |

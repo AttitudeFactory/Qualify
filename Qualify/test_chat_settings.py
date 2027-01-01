@@ -95,6 +95,7 @@ def test_the_hub_has_three_cards_and_every_setting_of_today() -> None:
     # number's profile and QR codes, which left «Tu número».
     assert [(row.title, row.href) for row in WHATSAPP_ROWS] == [
         (MENU_TITLE, tab_url(TAB_MENU)),
+        ("Cuando estás cerrado", "/chats/ajustes/whatsapp/cuando-estas-cerrado"),  # m-25460500
         ("Perfil", tab_url(TAB_PROFILE)),
         ("Códigos QR", tab_url(TAB_QR)),
     ]

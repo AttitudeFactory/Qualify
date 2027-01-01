@@ -13,6 +13,9 @@ sería … para configuración». Each panel has its own page, served by `WhatsA
     Códigos QR      → `/chats/ajustes/whatsapp/codigos-qr` (`whatsapp_qr_index`)
     Formas de pago  → `/chats/ajustes/formas-de-pago` (`whatsapp_payments_index`)
 
+«Cuando estás cerrado» (m-25460500) was born as one more of these pages:
+`/chats/ajustes/whatsapp/cuando-estas-cerrado` (`whatsapp_closed_index`).
+
 `/whatsapp` draws nothing (`whatsapp_index`): every address of it redirects once to the
 new place (`whatsapp_vm.legacy_panel_target`) and the menu has no «WhatsApp» entry.
 
@@ -41,6 +44,8 @@ plugs in from its own file.
 """
 
 from __future__ import annotations
+
+from typing import Any
 
 import reflex as rx
 
@@ -74,6 +79,8 @@ from .ui import (
 from .ui import tokens as T
 from .ui.primitives import BodyWidth
 from .ui.route_history import route_history
+from .whatsapp_closed_state import WhatsAppClosedState
+from .whatsapp_closed_vm import SUBTITLE as CLOSED_SUBTITLE
 from .whatsapp_location_ui import back_to_chat_link, map_point_block
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_metrics_block import metrics_block
@@ -81,6 +88,7 @@ from .whatsapp_payments_vm import HELP as PAYMENTS_HELP
 from .whatsapp_payments_vm import TITLE as PAYMENTS_TITLE
 from .whatsapp_state import _NO_SESSION, WhatsAppState
 from .whatsapp_tab_campaigns import campaigns_tab, send_promotion_button
+from .whatsapp_tab_closed import closed_tab
 from .whatsapp_tab_contacts import add_contact_button, contacts_tab
 from .whatsapp_tab_menu import back_from_map, menu_step_frame, menu_tab
 from .whatsapp_tab_payments import payments_tab
@@ -92,6 +100,7 @@ from .whatsapp_vm import (
     ACTIVITY_TITLE,
     CHAT_SETTINGS_ROUTE,
     CHAT_SETTINGS_TITLE,
+    CLOSED_TITLE,
     CONNECTIONS_ROUTE,
     CONNECTIONS_TITLE,
     MAX_ABOUT_CHARS,
@@ -116,6 +125,7 @@ from .whatsapp_vm import (
     REVIEW_ACTION,
     SECTION_PROMOTIONS,
     TAB_CAMPAIGNS,
+    TAB_CLOSED,
     TAB_CONNECTION,
     TAB_CONTACTS,
     TAB_MENU,
@@ -162,7 +172,7 @@ def _number_item(number: WhatsAppNumberVM) -> rx.Component:
     return rx.select.item(number.label, value=number.connection_id)
 
 
-def number_selector() -> rx.Component:
+def number_selector(on_change: Any = WhatsAppState.select_connection) -> rx.Component:
     """Shown only when the tenant has more than one WhatsApp number."""
     return rx.cond(
         WhatsAppState.has_many_numbers,
@@ -176,7 +186,7 @@ def number_selector() -> rx.Component:
             ),
             rx.select.content(rx.foreach(WhatsAppState.numbers, _number_item)),
             value=WhatsAppState.selected_connection_id,
-            on_change=WhatsAppState.select_connection,
+            on_change=on_change,
         ),
         rx.fragment(),
     )
@@ -282,6 +292,7 @@ def tab_body() -> rx.Component:
             (TAB_PROFILE, profile_tab()),
             (TAB_PAYMENTS, payments_tab(heading=False)),
             (TAB_QR, qr_tab()),
+            (TAB_CLOSED, closed_tab()),
             (TAB_MENU, menu_tab()),
             (TAB_TEMPLATES, templates_tab()),
             (TAB_CONTACTS, contacts_tab()),
@@ -508,6 +519,7 @@ def _panel_page(
     back: rx.Component,
     *,
     selector: bool = True,
+    on_number: Any = WhatsAppState.select_connection,
     width: BodyWidth = "full",
 ) -> rx.Component:
     """m-25027373: one of the number's old panels on its own page — the same panel,
@@ -516,7 +528,9 @@ def _panel_page(
     back are the page's."""
     return app_shell(
         _history(),
-        page_header(title, subtitle, *([number_selector()] if selector else []), kicker=back),
+        page_header(
+            title, subtitle, *([number_selector(on_number)] if selector else []), kicker=back
+        ),
         _whatsapp_body(mine=_on_panel(panel), width=width),
     )
 
@@ -545,6 +559,18 @@ def whatsapp_payments_index() -> rx.Component:
     # (`SAME_FOR_ALL`, said on the page).
     return _panel_page(
         TAB_PAYMENTS, PAYMENTS_TITLE, PAYMENTS_HELP, back_to_chat_settings(), selector=False
+    )
+
+
+def whatsapp_closed_index() -> rx.Component:
+    """`/chats/ajustes/whatsapp/cuando-estas-cerrado` (m-25460500)."""
+    return _panel_page(
+        TAB_CLOSED,
+        CLOSED_TITLE,
+        CLOSED_SUBTITLE,
+        back_to_chat_settings(),
+        on_number=WhatsAppClosedState.choose_number,
+        width="read",
     )
 
 
