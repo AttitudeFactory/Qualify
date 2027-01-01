@@ -893,6 +893,36 @@ todo lo que está en la pista se ve gratis en la vista previa antes de crear; lo
 al tocar «Crear». En la pantalla nunca se escriben «timeline», «track», «clip», «capa», «frame»,
 «render», «split» ni «trim»; «Cortar» es la palabra del dueño.
 
+**Mover en la vista previa y logo del video** (m-25454613 y m-25454614; plan firmado en
+`docs/plan-mover-textos-y-marca.md`). Se enciende con `edit_sequence_preview(move=…)`; apagado por
+defecto, y «Editar video» muestra lo guardado sin dejar mover.
+
+- **Lo que se ve es el video final.** `assets/preview-layout.js` pinta los textos y el logo con el
+  cálculo del video final (`assets/video-text-layout.js`, generado con `just preview-layout`; no se
+  edita a mano). Si ese cálculo rechaza un texto o el script no carga, el texto se ve con el CSS de antes.
+- **Elegir y mover** (`assets/preview-drag.js`): con el mouse se arrastra directo; con el dedo, un toque
+  elige y luego se arrastra, así la página se puede desplazar por encima. Solo se toma lo que se ve en ese
+  momento; el texto elegido se ve entero mientras el video está en pausa. Área de 44 px como mínimo y
+  borde blanco sobre lo dibujado. Mientras se arrastra se ven la zona segura y las guías del centro, con
+  imán. Un toque fuera, dentro del cuadro, o Escape lo suelta.
+- **Teclado:** Tab llega a cada texto y al logo; las flechas mueven 1 % y con Mayúsculas 5 %. La
+  posición se dice en palabras (`POSITION_WORDS`, «Arriba a la izquierda»), nunca en números.
+- **Un texto movido** no tiene marcado «Arriba», «En el medio» ni «Abajo»; tocar uno lo devuelve a ese
+  sitio. «Franja» solo sube y baja, y se explica.
+- **Logo:** pestaña propia del panel lateral (`logo_panel`), solo en un Clip armado por el dueño. Uno por
+  video, durante todo el video; se elige la versión y el tamaño, y se quita. También está en «Agregar»
+  (después de «Efecto») mientras quepa: con las partes con IA encendidas «Agregar» ya tiene sus 7
+  opciones y queda solo la pestaña. Sin logo propio, el video no lleva ninguno.
+- **El cuadro no cambia de tamaño** al elegir o soltar: con algún texto o logo mide lo mismo que con
+  algo elegido (`40svh` en contenedor angosto). Debajo, una sola línea dice qué hacer («Toca un texto o
+  tu logo…» / «Arrástralo…») y, en su lugar, por qué no se mueve hacia los lados.
+- **Al cerrar el panel** («Listo»), el texto o el logo recién puesto queda elegido, con el foco en su
+  agarre y el cuadro a la vista.
+- **Pestañas en el teléfono:** «¿Con qué lo armamos?» y «Texto en pantalla» se dibujan como «Fotos y
+  videos» y «Texto» (`FLOW_TAB_SHORT`); el nombre completo queda en `aria-label` y `title`. Con seis o siete pestañas la barra pasa a una segunda
+  fila (`.q-flow-seg`); ningún rótulo se monta sobre otro.
+- **Qué tapa a qué** se dice debajo de la vista previa y nunca impide crear.
+
 **Reglas del editor** (m-25026602). Son las reglas E1–E6 que ux-designer propuso el 2026-11-13
 en el ticket ED-00 (m-25026602), a pedido de Deivid. No son las decisiones D-E1…D-E6 del ADR 50
 §2.2, aunque nacieron el mismo día. La línea de tiempo editable que Deivid firmó el 2026-11-14

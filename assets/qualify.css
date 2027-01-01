@@ -2876,6 +2876,14 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   min-height: 44px;
 }
 .radix-themes .q-source-seg .rt-SegmentedControlIndicator { display: none; }
+/* The editor's tabs can be six or seven: at 360 px they take a second row rather than
+   print the chosen name over its neighbour (m-25454614). */
+.radix-themes .rt-SegmentedControlRoot.q-source-seg.q-flow-seg {
+  display: flex;
+  flex-wrap: wrap;
+}
+.radix-themes .q-flow-seg .rt-SegmentedControlItem { flex: 1 0 auto; }
+.radix-themes .q-flow-seg .rt-SegmentedControlItemLabel { padding-inline: 0.5rem; }
 .radix-themes .q-source-seg .rt-SegmentedControlItem { min-width: 44px; min-height: 44px; }
 .radix-themes .q-source-seg .rt-SegmentedControlItem[data-state="on"] {
   border-radius: var(--segmented-control-border-radius);

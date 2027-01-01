@@ -57,12 +57,16 @@ def logo_plain_name(label: str) -> str:
     return LOGO_PLAIN_NAMES.get(clean.lower(), clean)
 
 
+LOGO_MISSING_TEXT = "Falta elegir tu logo"
+
+
 def brand_resources_text(
     *,
     logo_label: str,
     other_logos: int,
     elements: int,
     other_logo_labels: tuple[str, ...] = (),
+    logo_missing: bool = False,
 ) -> str:
     """«Tu logo: el dibujo con el nombre · También: solo el dibujo · 1 imagen de tu
     marca»; «Sin logo» when none. The logos are named (live test 2026-11-03, draft
@@ -74,6 +78,8 @@ def brand_resources_text(
         if logo_label
         else "Sin logo"
     ]
+    if logo_missing:  # m-25454614: the one on the video is not in the brand any more
+        parts = [LOGO_MISSING_TEXT]
     named = [logo_plain_name(label) for label in other_logo_labels if label]
     if named and len(named) == other_logos:
         parts.append("También: " + ", ".join(named))

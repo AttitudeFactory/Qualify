@@ -1313,7 +1313,8 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   top: 0;
   height: 45%;
   align-items: flex-start;
-  padding-top: 14.06%;
+  /* the safe zone's 270 px of 1920: a padding in % would be of the WIDTH */
+  padding-top: 25cqw;
   background: linear-gradient(to bottom, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0.6) 60%, transparent);
 }
 .q-edit-preview__text:not([data-layout="band"], [data-layout="brand_fill"], [data-layout="shadow"])[data-place="middle"] {
@@ -1326,7 +1327,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   bottom: 0;
   height: 45%;
   align-items: flex-end;
-  padding-bottom: 20%;
+  padding-bottom: 35.56cqw; /* 384 px of 1920 */
   background: linear-gradient(to top, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0.6) 60%, transparent);
 }
 .q-edit-preview__text-line {
@@ -2344,6 +2345,124 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-edit-preview .q-edit-seq__type { visibility: hidden; }
 .q-edit-seq [data-seq-text][data-typing] .q-edit-seq__full { visibility: hidden; }
 .q-edit-seq [data-seq-text][data-on][data-typing] .q-edit-seq__type { visibility: visible; }
+/* m-25454613: a text laid out as the final video lays it (`assets/preview-layout.js`,
+   `data-laid`): its overlay is the whole frame, the letters and what is behind them are in
+   the two boxes the script fills, and the box above stays only for a screen reader. */
+.q-edit-seq .q-edit-seq__overlay[data-seq-text][data-laid] {
+  inset: 0;
+  height: auto;
+  padding: 0;
+  background: none;
+}
+.q-edit-seq [data-seq-text][data-laid] .q-edit-preview__text-box {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  transform: none;
+}
+.q-edit-seq__under,
+.q-edit-seq__words { position: absolute; inset: 0; pointer-events: none; }
+.q-edit-seq__words {
+  font-family: var(--q-text-font, var(--heading-font-family, inherit));
+  font-weight: 700;
+  font-kerning: normal;
+  letter-spacing: 0;
+  text-rendering: geometricPrecision;
+  white-space: pre;
+  color: var(--q-text-ink, white);
+  transform: translateY(calc(var(--q-dy, 0) * 177.78cqw)) scale(var(--q-s, 1));
+}
+/* m-25454614: the logo, over the effects and under the texts. These numbers are the
+   script's own once it runs; without it, the same centre and width. */
+.q-edit-seq__logo {
+  position: absolute;
+  z-index: 2;
+  left: calc(var(--q-lx, 0.5) * 100%);
+  top: calc(var(--q-ly, 0.5) * 100%);
+  width: calc(var(--q-lw, 0.22) * 100%);
+  max-width: none;
+  height: auto;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+/* Moving them (`assets/preview-drag.js`): a frame over each, only while it shows. The page
+   scrolls under a finger until the thing is chosen. */
+.q-edit-move {
+  position: absolute;
+  z-index: 3;
+  left: var(--q-x);
+  top: var(--q-y);
+  width: var(--q-w);
+  height: var(--q-h);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.q-edit-move:not([data-on]),
+.q-edit-move:not([data-laid]) { display: none; }
+.q-edit-move:focus { outline: none; }
+.q-edit-move::after {
+  content: "";
+  position: absolute;
+  inset: var(--q-py, 0) var(--q-px, 0);
+  border-radius: 4px;
+  pointer-events: none;
+}
+/* white with a dark edge: it is seen over any video */
+.q-edit-move:hover::after { box-shadow: 0 0 0 1px var(--black-a9), 0 0 0 2px var(--white-a10); }
+.q-edit-move[data-picked]::after,
+.q-edit-move:focus-visible::after {
+  box-shadow: 0 0 0 1px var(--black-a10), 0 0 0 3px white, 0 0 0 4px var(--black-a10);
+}
+.q-edit-move[data-picked] { z-index: 5; touch-action: none; }
+.q-edit-seq[data-vt-live] .q-edit-move { cursor: grabbing; }
+/* ▶ is in the middle, where the finger goes: out of the way while something is chosen */
+.q-edit-seq:not([data-edit-state="playing"]) .q-edit-preview__frame:has(.q-edit-move[data-picked][data-on]) .q-edit-preview__play {
+  visibility: hidden;
+}
+.q-edit-guide { position: absolute; z-index: 4; display: none; pointer-events: none; }
+.q-edit-guide--safe {
+  inset: 25cqw 5.93cqw 35.56cqw;
+  border: 1px dashed white;
+  outline: 1px dashed var(--black-a9);
+  border-radius: 4px;
+}
+.q-edit-guide--x { top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; }
+.q-edit-guide--y { left: 0; right: 0; top: calc(50% - 1px); height: 2px; }
+.q-edit-guide--x,
+.q-edit-guide--y { background: var(--accent-9); box-shadow: 0 0 0 1px var(--white-a9); }
+.q-edit-seq[data-vt-live] .q-edit-guide--safe,
+.q-edit-seq[data-vt-snap~="x"] .q-edit-guide--x,
+.q-edit-seq[data-vt-snap~="y"] .q-edit-guide--y { display: block; }
+/* One line under the frame: the three share a cell (no jump between them), three lines
+   tall at most, only with something to move. */
+.q-edit-move-words { display: none; width: 100%; min-height: 3lh; line-height: var(--line-height-2); }
+.q-edit-seq:has(.q-edit-move) .q-edit-move-words { display: grid; align-content: start; }
+.q-edit-move-why,
+.q-edit-move-tip {
+  grid-area: 1 / 1;
+  margin: 0;
+  font-size: var(--font-size-2);
+  color: var(--gray-12);
+  text-align: center;
+}
+.q-edit-move-tip--picked,
+.q-edit-seq:has(.q-edit-move[data-picked]) .q-edit-move-tip--idle,
+.q-edit-move-words:has(.q-edit-move-why:not(:empty)) .q-edit-move-tip { visibility: hidden; }
+.q-edit-seq:has(.q-edit-move[data-picked]) .q-edit-move-words:has(.q-edit-move-why:empty)
+  .q-edit-move-tip--picked { visibility: visible; }
+/* the logo's size bar: 44 px for a finger */
+.q-logo-size .rt-SliderRoot { min-height: 44px; }
+.q-logo-size .rt-SliderThumb::before { width: 44px; height: 44px; }
+.q-edit-covers { width: 100%; }
+.q-edit-covers:has([data-vt-notes]:empty) { display: none; }
+.q-edit-covers p { margin: 0; }
 /* ED-13 C/D: the text panel's choices, two by two (`ui.text_panel`) */
 .q-text-choices {
   display: grid;
@@ -2519,6 +2638,11 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 }
 @container edit-host (max-width: 45.99rem) {
   .q-edit--timeline[data-chosen="true"] .q-edit-seq .q-edit-preview__frame {
+    height: min(40svh, 100cqw * 16 / 9);
+  }
+  /* m-25454613: with something to move the frame keeps one size, chosen or not: what
+     is touched never leaves from under the finger */
+  .q-edit--timeline .q-edit-seq .q-edit-preview__frame:has([data-vt-handle]) {
     height: min(40svh, 100cqw * 16 / 9);
   }
 }

@@ -36,10 +36,14 @@ by the script, in the final video's time).
 
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
 import reflex as rx
 
 from . import tokens as T
-from .primitives import asset_script
+from .primitives import LoadingImg, asset_script, callout
 
 #: The script's name under `assets/` (`edit_preview_script`).
 SCRIPT = "edit-preview.js"
@@ -302,11 +306,189 @@ SEQ_CORE_SCRIPT = "edit-sequence-core.js"
 TIME_GLOBAL = "window.__qEditSeqTime"
 
 
-def edit_sequence_script() -> rx.Component:
-    """Mount the sequence's clock and `assets/edit-preview.js` (sequence mode included);
-    both guard against running twice — a second run only attaches new previews."""
-    script = asset_script(SEQ_CORE_SCRIPT) + ";" + asset_script(SCRIPT)
+#: The final video's own calculation of a text and a logo (generated from
+#: `packages/render/preview/`: `just preview-layout`), what paints with it, and the drag.
+LAYOUT_CALC_SCRIPT = "video-text-layout.js"
+LAYOUT_SCRIPT = "preview-layout.js"
+MOVE_SCRIPT = "preview-drag.js"
+#: The global `preview-drag.js` fills before pressing the hidden button of a move.
+MOVE_GLOBAL = "window.__qPreviewMove"
+
+
+def edit_sequence_script(*, movable: bool = False) -> rx.Component:
+    """Mount the sequence's clock, `assets/edit-preview.js` (sequence mode included) and
+    what paints the texts and the logo where the final video puts them; all guard against
+    running twice — a second run only attaches new previews. ``movable``: the drag too."""
+    # The generated file declares its global with `var`, local to the function that
+    # `call_script` runs it in: it goes to `window` by hand.
+    calc = asset_script(LAYOUT_CALC_SCRIPT) + (
+        ";window.__qVideoTextLayout = window.__qVideoTextLayout || __qVideoTextLayout"
+    )
+    names = [LAYOUT_SCRIPT, *([MOVE_SCRIPT] if movable else [])]
+    script = ";".join(
+        [asset_script(SEQ_CORE_SCRIPT), asset_script(SCRIPT), calc, *map(asset_script, names)]
+    )
     return rx.box(display="none", on_mount=rx.call_script(script))
+
+
+@dataclass(frozen=True)
+class CoverWords:
+    """What the preview says when something moved covers something else. Its marks:
+    ``{text}`` the one on top, ``{other}`` the one under it, ``{when}`` one of ``range``
+    (``{from}``, ``{to}``) or ``always``."""
+
+    over_logo: str
+    over_text: str
+    range: str
+    always: str
+
+
+@dataclass(frozen=True)
+class PreviewMove:
+    """Moving the texts and the logo on the preview (`assets/preview-drag.js`).
+    ``on_move(id, action, x, y)``: ``action`` «choose», «release» or «move» (sent once, when
+    the finger lets go; the centre already inside the safe zone, fractions of the canvas).
+    ``chosen``: the chosen block's id. ``logo_name``: the logo's accessible name.
+    ``hint``: how to move it, for a screen reader; ``wide`` / ``wide_logo`` / ``band``: why
+    it does not go sideways; ``positions``: where it is, in words, three rows of three."""
+
+    on_move: object
+    chosen: rx.Var[str]
+    logo_name: str
+    hint: str
+    wide: str
+    wide_logo: str
+    band: str
+    tip: str
+    tip_picked: str
+    positions: Sequence[Sequence[str]]
+
+
+def _move_trigger(on_move: object) -> rx.Component:
+    """The hidden button `preview-drag.js` presses: the handler receives
+    ``(id, action, x, y)`` read from `MOVE_GLOBAL` at that moment."""
+    block = rx.Var(f"String(({MOVE_GLOBAL} || {{}}).id || '')", _var_type=str)
+    action = rx.Var(f"String(({MOVE_GLOBAL} || {{}}).action || '')", _var_type=str)
+    x = rx.Var(f"Number(({MOVE_GLOBAL} || {{}}).x || 0)", _var_type=float)
+    y = rx.Var(f"Number(({MOVE_GLOBAL} || {{}}).y || 0)", _var_type=float)
+    return rx.el.button(
+        type="button",
+        on_click=on_move(block, action, x, y),  # type: ignore[operator]
+        tab_index=-1,
+        aria_hidden="true",
+        display="none",
+        custom_attrs={"data-vt-trigger": ""},
+    )
+
+
+_MOVE_HINT_ID = "q-edit-move-hint"
+
+
+def _move_handle(block: rx.Var | str, name: rx.Var | str, index: rx.Var | str) -> rx.Component:
+    """What takes a text or the logo: a frame over it, put there by `preview-layout.js`.
+    It says itself when chosen (`aria-pressed`, by the script, ahead of the screen)."""
+    return rx.box(
+        role="button",
+        tab_index=0,
+        aria_label=name,
+        aria_describedby=_MOVE_HINT_ID,
+        class_name="q-edit-move",
+        custom_attrs={"data-vt-handle": block, "data-vt-text": index},
+    )
+
+
+def _seq_logo(row: rx.Var, base: rx.Var[str] | str, on_error: object | None) -> rx.Component:
+    """The logo over the effects and under the texts, during the whole video. Until
+    `preview-layout.js` places it, the CSS does, from the same numbers."""
+    return LoadingImg.create(
+        src=base + row["view"].to(str),
+        alt="",
+        draggable=False,
+        class_name="q-edit-seq__logo",
+        style={"--q-lx": row["x"], "--q-ly": row["y"], "--q-lw": row["w"]},
+        **({"on_error": on_error} if on_error is not None else {}),
+        custom_attrs={
+            "data-vt-logo": "",
+            "data-vt-id": "logo",
+            "data-x": row["x"],
+            "data-y": row["y"],
+            "data-w": row["w"],
+        },
+    )
+
+
+def _move_layer(texts: rx.Var, logo: rx.Var | None, move: PreviewMove) -> list[rx.Component]:
+    """Over the picture: the guides seen while something is moved, and a handle per thing
+    (the logo first: a text goes over it, in the video and under the finger)."""
+    logo_handle = (
+        [rx.cond(logo["view"] != "", _move_handle("logo", move.logo_name, ""))]
+        if logo is not None
+        else []
+    )
+    return [
+        *(
+            rx.el.span(
+                aria_hidden="true",
+                class_name=f"q-edit-guide q-edit-guide--{name}",
+            )
+            for name in ("safe", "x", "y")
+        ),
+        *logo_handle,
+        rx.foreach(texts, lambda row: _move_handle(row["id"], row["name"], row["index"])),
+    ]
+
+
+def _move_words(move: PreviewMove) -> rx.Component:
+    """Under the frame: how it moves (screen readers), where it is now (said, not shown)
+    and one visible line: what to do (nothing chosen / chosen) or, while it is tried, why
+    it does not go sideways (the script writes that one). The three share a cell, so the
+    page does not jump from one to another; without anything to move, none shows."""
+    return rx.box(
+        rx.el.span(move.hint, id=_MOVE_HINT_ID, class_name="q-edit-sr"),
+        rx.el.span(
+            aria_live="polite",
+            class_name="q-edit-sr",
+            custom_attrs={
+                "data-vt-said": "",
+                "data-words": json.dumps([list(r) for r in move.positions], ensure_ascii=False),
+            },
+        ),
+        rx.el.p(
+            role="status",
+            class_name="q-edit-move-why",
+            custom_attrs={
+                "data-vt-why": "",
+                "data-wide": move.wide,
+                "data-logo": move.wide_logo,
+                "data-band": move.band,
+            },
+        ),
+        rx.el.p(move.tip, class_name="q-edit-move-tip q-edit-move-tip--idle"),
+        rx.el.p(move.tip_picked, class_name="q-edit-move-tip q-edit-move-tip--picked"),
+        class_name="q-edit-move-words",
+    )
+
+
+def _cover_notes(words: CoverWords) -> rx.Component:
+    """What covers what, one line each: `preview-layout.js` writes them with these
+    sentences. The live region is always there; the callout shows with a line in it."""
+    return rx.box(
+        callout(
+            rx.box(
+                custom_attrs={
+                    "data-vt-notes": "",
+                    "data-over-logo": words.over_logo,
+                    "data-over-text": words.over_text,
+                    "data-range": words.range,
+                    "data-always": words.always,
+                },
+            ),
+            "warn",
+            live=False,
+        ),
+        role="status",
+        class_name="q-edit-covers",
+    )
 
 
 def _time_trigger(on_time: object) -> rx.Component:
@@ -334,7 +516,11 @@ def _seq_text(row: rx.Var) -> rx.Component:
     lays the whole text out, a span per character, in the empty `[data-seq-type]` line laid
     over the whole one (which keeps the box its final size, hidden meanwhile) and shows the
     letters typed so far on the final video's clock — React never renders children there,
-    so the two never fight."""
+    so the two never fight.
+
+    m-25454613: `assets/preview-layout.js` draws the letters where the final video puts them
+    in the two EMPTY boxes (`data-vt-under`, `data-vt-words`), from the `data-*` below, and
+    marks this one `data-laid`; without that mark the box above is what shows."""
     return rx.box(
         rx.box(
             rx.el.p(row["text"], class_name="q-edit-preview__text-line q-edit-seq__full"),
@@ -345,6 +531,16 @@ def _seq_text(row: rx.Var) -> rx.Component:
             ),
             class_name="q-edit-preview__text-box",
         ),
+        rx.el.div(
+            aria_hidden="true",
+            class_name="q-edit-seq__under",
+            custom_attrs={"data-vt-under": ""},
+        ),
+        rx.el.div(
+            aria_hidden="true",
+            class_name="q-edit-seq__words",
+            custom_attrs={"data-vt-words": ""},
+        ),
         class_name="q-edit-preview__text q-edit-seq__overlay",
         style={"--q-text-bg": row["bg"], "--q-text-ink": row["ink"]},
         custom_attrs={
@@ -354,6 +550,12 @@ def _seq_text(row: rx.Var) -> rx.Component:
             # ED-13 round 4: «Pequeña» / «Mediana» / «Grande» scale both title sizes
             "data-size": row["size"],
             "data-seq-text": row["index"],
+            "data-vt-id": row["id"],
+            "data-text": row["text"],
+            "data-x": row["x"],
+            "data-y": row["y"],
+            "data-bg": row["bg"],
+            "data-ink": row["ink"],
         },
     )
 
@@ -402,6 +604,12 @@ def edit_sequence_preview(
     clock: bool = True,
     effect_url_base: tuple[str, rx.Var[str]] | None = None,
     ai_mark: rx.Var[bool] | bool = False,
+    heading: rx.Var[str] | str = "",
+    logo: rx.Var[Mapping[str, str]] | None = None,
+    logo_base: rx.Var[str] | str = "",
+    on_logo_error: object | None = None,
+    covers: CoverWords | None = None,
+    move: PreviewMove | None = None,
 ) -> rx.Component:
     """The preview of a whole video in order (ED-01b): `sequence` is
     `edit_sequence.PreviewSequence.to_json()`; `texts`/`effects` its overlays as rows
@@ -418,7 +626,13 @@ def edit_sequence_preview(
     line under the frame is not drawn at all (the frame gets its height).
 
     ``effect_url_base`` `(mark, origin)`: an effect row's address carrying `mark` gets
-    `origin` there (the R2 «Así se ve» videos live on the backend's origin, m-25120474)."""
+    `origin` there (the R2 «Así se ve» videos live on the backend's origin, m-25120474).
+
+    ``heading``: the NAME of the brand's typography (the final video sizes a script face
+    apart). ``logo``: its row (``view`` its address, "" = none; ``x``, ``y``, ``w`` as
+    fractions), ``logo_base`` what goes before that address and ``on_logo_error`` what is
+    done when it does not load. ``covers``: say what covers what. ``move``: the texts and
+    the logo can be moved here (off by default)."""
     layer = "q-edit-preview__video q-edit-seq__layer"
     frame = rx.box(
         # m-25114465: the photo of the block that goes on UNDER the next one while that
@@ -450,7 +664,13 @@ def edit_sequence_preview(
             for name in ("a", "b")
         ),
         rx.foreach(effects, lambda row: _seq_effect(row, effect_url_base)),
+        *(
+            [rx.cond(logo["view"] != "", _seq_logo(logo, logo_base, on_logo_error))]
+            if logo is not None
+            else []
+        ),
         rx.foreach(texts, _seq_text),
+        *(_move_layer(texts, logo, move) if move is not None else []),
         # ED-07 (m-25026638): over a «parte con IA» not made yet, its mark — «✦ Parte con
         # IA 1 · se crea al tocar «Crear»» (`.q-ai-mark`, docs/design-system.md §5.10.1);
         # the script writes its words and shows it only while the clock is on that part.
@@ -620,16 +840,26 @@ def edit_sequence_preview(
         frame,
         *note,
         rx.cond(slower, rx.text(slower_text, size="1", color=T.TEXT_MUTED, text_align="center")),
+        *([_move_words(move)] if move is not None else []),
+        *([_cover_notes(covers)] if covers is not None else []),
         _duration_trigger(on_duration),
         _time_trigger(on_time),
+        *([_move_trigger(move.on_move)] if move is not None else []),
         role="region",
         aria_label=region_label,
-        custom_attrs={"data-edit-seq-host": "", "data-edit-seq": sequence},
+        custom_attrs={
+            "data-edit-seq-host": "",
+            "data-edit-seq": sequence,
+            "data-vt-heading": heading,
+            **({"data-vt-chosen": move.chosen} if move is not None else {}),
+        },
         class_name="q-edit-preview q-edit-seq",
     )
 
 
 __all__ = [
+    "CoverWords",
+    "PreviewMove",
     "REPORT_GLOBAL",
     "SCRIPT",
     "SEQ_CORE_SCRIPT",

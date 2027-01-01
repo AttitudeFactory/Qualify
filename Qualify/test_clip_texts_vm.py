@@ -397,6 +397,7 @@ def test_the_old_text_becomes_text_one() -> None:
             "uid": "t1",
             "text": "2×1",
             "place": "top",
+            "position": None,
             "start": 1.5,
             "end": vm.OPEN_END,
             "blocks": [],
@@ -745,13 +746,18 @@ def test_a_text_block_has_its_handles_on_purpose() -> None:
 
 
 def test_the_brand_font_family() -> None:
-    assert vm.brand_font_family("") == ""
-    assert vm.brand_font_family("Montserrat") == '"Montserrat", sans-serif'
+    # m-25454613: the final video's own fallback, never the page's typography
+    assert vm.brand_font_family("") == '"Noto Sans", sans-serif'
+    assert vm.brand_font_family("Noto Sans") == '"Noto Sans", sans-serif'
+    assert vm.brand_font_family("Montserrat") == '"Montserrat", "Noto Sans", sans-serif'
     assert vm.brand_font_family("Montserrat", has_file=True) == (
-        '"QualifyBrandHeading", "Montserrat", sans-serif'
+        '"QualifyBrandHeading", "Montserrat", "Noto Sans", sans-serif'
     )
-    assert vm.brand_font_family("", has_file=True) == '"QualifyBrandHeading", sans-serif'
-    assert vm.brand_font_family('Ev"il};') == '"Evil", sans-serif'  # nothing breaks the CSS
+    assert vm.brand_font_family("", has_file=True) == (
+        '"QualifyBrandHeading", "Noto Sans", sans-serif'
+    )
+    # nothing breaks the CSS
+    assert vm.brand_font_family('Ev"il};') == '"Evil", "Noto Sans", sans-serif'
 
 
 # -- ED-13 (Deivid 2026-11-23): the colour of «Franja» / «Recuadro de tu color» -------------
@@ -955,3 +961,87 @@ def test_the_letters_size_is_picked_and_grande_needs_a_short_text() -> None:
         == "small"
     )
     assert vm.preview_text_row(0, text="Hoy", place="top", layout="scrim")["size"] == "medium"
+
+
+# -- a moved text (m-25454613) ------------------------------------------------------------
+
+
+def _moved(uid: str = "t1", **more: object) -> dict[str, object]:
+    base = {"uid": uid, "text": "Hola", "place": "bottom", "start": 0.0, "end": 4.0}
+    return vm.normalize_text_use({**base, "position": {"x": 0.3, "y": 0.4}, **more})
+
+
+def test_a_position_is_kept_rounded_and_a_broken_one_is_none() -> None:
+    assert _moved(position={"x": 0.123456, "y": 1})["position"] == {"x": 0.1235, "y": 1.0}
+    for bad in (None, {}, {"x": 0.5}, {"x": 2, "y": 0.5}, {"x": "a", "y": 0.5}, "0.5,0.5"):
+        assert _moved(position=bad)["position"] is None, bad
+
+
+def test_changing_anything_but_the_place_keeps_the_position() -> None:
+    at = {"x": 0.3, "y": 0.4}
+    uses = [_moved()]
+    uses = vm.set_text(uses, "t1", "Otra cosa")
+    uses = vm.set_size(uses, "t1", "small")
+    uses = vm.set_layout(uses, "t1", "shadow")
+    uses = vm.set_text_color(uses, "t1", vm.BLACK)
+    uses = vm.set_motion_in(uses, "t1", "zoom")
+    uses = vm.set_fade(uses, "t1", 0.8)
+    assert uses[0]["position"] == at
+    media = [{"id": "foto-1", "kind": "photo", "seconds": 5.0, "key": "a"}]
+    assert vm.nudge_text(uses, media, "t1", "end", -1.0)[0]["position"] == at
+    assert vm.follow_text_media(uses, media)[0][0]["position"] == at
+    assert vm.resolve_text_uses(uses, media)[0]["position"] == at
+
+
+def test_a_place_button_takes_a_moved_text_back() -> None:
+    assert vm.set_place([_moved()], "t1", "top")[0]["position"] is None
+    assert vm.set_place([_moved()], "t1", "bottom")[0]["position"] is None
+    refused = vm.set_place([_moved()], "t1", "bottom", subtitles=True)
+    assert refused[0]["position"] is not None
+
+
+def test_moving_a_text() -> None:
+    use = vm.normalize_text_use({"uid": "t1", "text": "Hola"})
+    assert vm.set_position([use], "t1", 0.2, 1.4)[0]["position"] == {"x": 0.2, "y": 1.0}
+    assert vm.set_position([use], "t1", "no", 0.5) == [use]
+    band = vm.set_layout([use], "t1", "band")
+    assert vm.set_position(band, "t1", 0.2, 0.6)[0]["position"] == {"x": 0.5, "y": 0.6}
+    assert vm.set_layout([_moved()], "t1", "band")[0]["position"] == {"x": 0.5, "y": 0.4}
+
+
+def test_the_recipe_and_the_preview_carry_the_position() -> None:
+    [layer] = vm.text_layers_for_recipe([_moved()])
+    assert layer.position == (0.3, 0.4)
+    assert vm.timeline_text_overlays([_moved()])[0]["position"] == {"x": 0.3, "y": 0.4}
+    row = vm.preview_text_row(0, text="a", place="top", layout="scrim", position={"x": 0, "y": 1})
+    assert (row["x"], row["y"]) == ("0", "1")
+    band = vm.preview_text_row(
+        0, text="a", place="top", layout="band", position={"x": 0.1, "y": 0.2}
+    )
+    assert (band["x"], band["y"]) == ("0.5", "0.2")
+    still = vm.preview_text_row(0, text="a", place="top", layout="scrim")
+    assert (still["x"], still["y"]) == ("", "")
+
+
+def test_a_moved_text_is_out_of_the_rules_about_places() -> None:
+    still = vm.normalize_text_use(
+        {"uid": "t2", "text": "Dos", "place": "bottom", "start": 0.0, "end": 4.0}
+    )
+    pair = [_moved(), still]
+    assert vm.text_clashes(pair) == [] and vm.clashing_uids(pair) == []
+    assert vm.texts_problem(pair) == ""
+    assert vm.under_subtitles([_moved()], subtitles=True) == []
+    assert vm.texts_problem([_moved()], subtitles=True) == ""
+    assert vm.places_taken(pair, "t3", start=0.0, end=4.0) == ["bottom"]
+    assert vm.places_taken([_moved()], "t3", start=0.0, end=4.0) == []
+    row = vm.text_panel_row(
+        {**_moved(), "start": 0.0, "end": 4.0, "open": False}, [], subtitles=True
+    )
+    assert row["covered_note"] == ""
+
+
+def test_the_placement_warning_reads_the_nearest_place() -> None:
+    assert vm.nearest_place(_moved(position={"x": 0.5, "y": 0.1})) == "top"
+    assert vm.nearest_place(_moved(position={"x": 0.5, "y": 0.5})) == "middle"
+    assert vm.nearest_place(_moved(position={"x": 0.5, "y": 0.9}, place="top")) == "bottom"
+    assert vm.nearest_place(_moved(position=None, place="top")) == "top"

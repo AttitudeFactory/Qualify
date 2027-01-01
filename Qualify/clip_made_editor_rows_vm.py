@@ -265,6 +265,10 @@ def join_rows(
 # -- texts and effects ---------------------------------------------------------------------
 
 
+def _position(value: VideoTextLayer) -> dict[str, float] | None:
+    return None if value.position is None else value.position.model_dump()
+
+
 def _texts(clip: vm.MadeClip, total: float) -> list[dict[str, Any]]:
     return [
         {
@@ -273,6 +277,7 @@ def _texts(clip: vm.MadeClip, total: float) -> list[dict[str, Any]]:
             "start": item.value.start_s,
             "end": total if item.value.end_s is None else item.value.end_s,
             "place": item.value.place,
+            "position": _position(item.value),
             "fade": item.value.fade_s,
             "layout": item.value.layout_id,
             "motion_in": item.value.motion_in,
@@ -363,6 +368,7 @@ def text_use(item: vm.MadeText) -> dict[str, object]:
             "uid": item.id,
             "text": item.words,
             "place": value.place,
+            "position": _position(value),
             "start": value.start_s,
             "end": clip_texts_vm.OPEN_END if value.end_s is None else value.end_s,
             "fade": value.fade_s,
@@ -380,6 +386,7 @@ def text_use(item: vm.MadeText) -> dict[str, object]:
 #: What the panel changes of a text, and the field of the recipe it is.
 _TEXT_FIELDS: Final[Mapping[str, str]] = {
     "place": "place",
+    "position": "position",
     "start": "start_s",
     "end": "end_s",
     "fade": "fade_s",
