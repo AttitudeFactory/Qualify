@@ -748,7 +748,13 @@ class PlannerService:
         the ones that cannot be planned; `gallery.gallery_state` says which is which."""
         return self._posts.list_for_brand(tenant_id=tenant_id, brand_id=brand_id)
 
-    def list_unscheduled(self, *, tenant_id: UUID, brand_id: UUID) -> list[PostSummary]:
+    def list_unscheduled(
+        self,
+        *,
+        tenant_id: UUID,
+        brand_id: UUID,
+        schedulable: Sequence[PostSummary] | None = None,
+    ) -> list[PostSummary]:
         """Schedulable POSTs with no scheduled/publishing/published event: what still
         waits for its FIRST date. A cancelled or failed event frees its POST. The one rule
         behind «Tu semana»'s notice and its button, «Por programar» and the menu's number.
@@ -766,7 +772,10 @@ class PlannerService:
         nowhere and never will: the worker only takes events inside their window
         (`list_due`, `claim`), so planning again cannot publish twice. It does not count
         as the date of a `recurrente` POST, which waits again. A one-shot POST stays out,
-        as always: its event is on the calendar as «Vencido», to be moved from there."""
+        as always: its event is on the calendar as «Vencido», to be moved from there.
+
+        `schedulable`: what the caller has just read with `list_schedulable` for this same
+        tenant and brand, so it is not read twice."""
         now = self._clock()
         planned: dict[UUID, set[str | None]] = {}
         standing: dict[UUID, set[str | None]] = {}  # the same, without the expired dates
@@ -776,9 +785,11 @@ class PlannerService:
                 status=event.status, scheduled_at=event.scheduled_at, now=now
             ):
                 standing.setdefault(event.post_id, set()).add(event.output_port)
+        if schedulable is None:
+            schedulable = self._posts.list_schedulable(tenant_id=tenant_id, brand_id=brand_id)
         return [
             post
-            for post in self._posts.list_schedulable(tenant_id=tenant_id, brand_id=brand_id)
+            for post in schedulable
             if not self._fully_planned(
                 post, (standing if is_reusable(post) else planned).get(post.post_id, set())
             )
