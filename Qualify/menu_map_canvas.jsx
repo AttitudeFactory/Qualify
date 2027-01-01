@@ -155,7 +155,7 @@ const rowOf = (i) => Math.min(i, SHOWN);
 const kindOf = (id) => (id.startsWith("entry:") ? id.split(":")[1] : "");
 const entryOf = (picture, kind) => picture.entries.find((e) => kindOf(e.id) === kind)?.id;
 
-let rolled = false; // the wheel already moved the map: how to do it is not told again
+let rolled = false; // a person already moved the map: how to do it is not told again
 let landed = 0; // the last `place.landing` shown: drawing the map again does not go back there
 
 const Row = ({ icon: Icon, tone = "", height, children }) => (
@@ -381,23 +381,28 @@ const Step = memo(
 const within = (by, at, size) =>
   by > 0 ? Math.min(by, Math.max(0, at)) : Math.max(by, Math.min(0, at - size));
 
-// The page is still bringing the drawing in, on the side this wheel goes to, and can go on.
-function pageTakes(body, deltaY) {
-  const { top, bottom } = body.getBoundingClientRect();
-  if (deltaY > 0 ? bottom <= window.innerHeight + 1 : top >= -1) return false;
-  for (let e = body.parentElement; e; e = e.parentElement) {
-    const scrolls =
-      e === document.scrollingElement || /auto|scroll/.test(getComputedStyle(e).overflowY);
-    const room = deltaY > 0 ? e.scrollHeight - e.clientHeight - e.scrollTop : e.scrollTop;
-    if (scrolls && room >= 1) return true;
+// The page is still bringing the map in, on the side this wheel goes to, and can go on. The map whole,
+// with the buttons and the help under the drawing, and as seen: what scrolls may end before the window.
+function pageTakes(map, deltaY) {
+  let [from, to] = [0, window.innerHeight];
+  let room = false;
+  for (let e = map.parentElement; e; e = e.parentElement) {
+    const page = e === document.scrollingElement;
+    if (!page && !/auto|scroll/.test(getComputedStyle(e).overflowY)) continue;
+    if (!page) {
+      const top = e.getBoundingClientRect().top + e.clientTop;
+      [from, to] = [Math.max(from, top), Math.min(to, top + e.clientHeight)];
+    }
+    room ||= (deltaY > 0 ? e.scrollHeight - e.clientHeight - e.scrollTop : e.scrollTop) >= 1;
   }
-  return false;
+  const { top, bottom } = map.getBoundingClientRect();
+  return room && (deltaY > 0 ? bottom > to + 1 : top < from - 1);
 }
 
 // On a computer the wheel is the map's over all the drawing, also over what floats on it and over the
 // names of the lanes, which are outside React Flow's frame: every event is handed to the frame.
 // `nowheel` keeps it for a box that scrolls (see the styles). `carries`: a step or a line is held.
-// `rein`: how much of a movement is allowed. `onRoll`: the wheel moves the map.
+// `rein`: how much of a movement is allowed. `onRoll`: a person moves the map.
 function useWheel(box, flow, down, { carries, rein, onRoll }) {
   const now = useRef({});
   now.current = { carries, rein, onRoll };
@@ -454,7 +459,7 @@ function useWheel(box, flow, down, { carries, rein, onRoll }) {
       // Some systems turn the wheel sideways with Shift and others leave it to the page.
       if (event.shiftKey) [deltaX, deltaY] = [deltaX || deltaY, 0];
       const upright = Math.abs(deltaY) > Math.abs(deltaX);
-      if (upright && !now.current.carries() && pageTakes(body, deltaY)) return;
+      if (upright && !now.current.carries() && pageTakes(box.current, deltaY)) return;
       event.preventDefault();
       const unit = [1, 20, body.clientHeight][deltaMode]; // as React Flow: 20 pixels a line
       const [dx, dy] = now.current.rein(flow.getViewport(), -deltaX * unit, -deltaY * unit);
@@ -497,7 +502,7 @@ const KEEPS_SPACE =
 // with the keyboard, so with the mouse over the drawing they wait for the key to go up, and a press
 // of the mouse in between calls them off. React Flow has a key for this, but not over a step that
 // can be dragged. All on the window, before anyone else, and without drawing the map again.
-function useHand(box, flow, down, rein) {
+function useHand(box, flow, down, rein, onRoll) {
   useEffect(() => {
     if (down) return undefined;
     const canvas = box.current.querySelector(".qm-canvas");
@@ -577,6 +582,7 @@ function useHand(box, flow, down, rein) {
       const view = flow.getViewport();
       const [dx, dy] = rein(view, clientX - grip.x, clientY - grip.y);
       flow.setViewport({ x: view.x + dx, y: view.y + dy, zoom: view.zoom });
+      onRoll();
       Object.assign(grip, { x: clientX, y: clientY });
     };
     const heard = {
@@ -597,7 +603,7 @@ function useHand(box, flow, down, rein) {
       forget();
       all.forEach(([name, on]) => window.removeEventListener(name, on, true));
     };
-  }, [box, flow, down, rein]);
+  }, [box, flow, down, rein, onRoll]);
 }
 
 // Several keywords in one way in: a click on one, or on «y {n} más», is told by its row.
@@ -1429,12 +1435,13 @@ function MenuMapView({
       within(dy, clientHeight / 2 - y, height * zoom),
     ];
   }, []);
+  const onRoll = useCallback(() => setRolls((rolled = true)), []);
   useWheel(box, flow, down, {
     carries: () => last.current.carries || !!dragging.current,
     rein,
-    onRoll: () => setRolls((rolled = true)),
+    onRoll,
   });
-  useHand(box, flow, down, rein);
+  useHand(box, flow, down, rein, onRoll);
   // The background, dragged with the mouse or a finger. React Flow has no such limit: its own
   // (`translateExtent`) would also pull back a map that opened outside.
   const panned = useRef(null);
@@ -1442,6 +1449,7 @@ function MenuMapView({
     const was = panned.current;
     panned.current = view;
     if (!event || event.type === "wheel" || was?.zoom !== view.zoom) return;
+    onRoll();
     const [dx, dy] = rein(was, view.x - was.x, view.y - was.y);
     const next = { x: was.x + dx, y: was.y + dy, zoom: was.zoom };
     if (Math.hypot(next.x - view.x, next.y - view.y) < 0.01) return;

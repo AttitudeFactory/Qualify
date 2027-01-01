@@ -566,10 +566,16 @@ def test_back_from_the_header_of_the_page(chats_page: Page, height: int) -> None
     """CA19: with the map cut, the wheel first brings it in, down to its buttons."""
     page = chats_page
     _start(page, width=1366, height=height)
-    y = height - 68
-    page.evaluate(
-        "() => { for (let e = document.querySelector('.qm'); e; e = e.parentElement)"
-        " e.scrollTop = 0; }"
+    # Only the top of the drawing is in, and the mouse is on it. It stays over the drawing, and not
+    # over the buttons, until they are in too.
+    y = page.evaluate(
+        """() => {
+          const panel = document.querySelector('.q-panel');
+          const y = Math.round(panel.getBoundingClientRect().bottom) - 95;
+          const top = document.querySelector('.qm-body').getBoundingClientRect().top;
+          panel.scrollTop += top - y + 10;
+          return y;
+        }"""
     )
     page.wait_for_timeout(300)
     assert page.evaluate(_CUT)[1] > 50
@@ -599,8 +605,8 @@ def test_back_from_the_header_of_the_page(chats_page: Page, height: int) -> None
     turns = []
     while page.evaluate(_CUT)[1] > 1:
         turns.append(turn(40))
-        assert len(turns) < 20, turns
-    assert turns and set(turns) == {(True, False)}
+        assert turns[-1] == (True, False), (turns, page.evaluate(_CUT))
+    assert len(turns) > 5
     whole = page.get_by_role("button", name="Ver todo el menú")
     expect(whole).to_be_in_viewport(ratio=1)
     expect(page.locator(".qm-notes")).to_be_in_viewport(ratio=1)
