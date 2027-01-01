@@ -2805,6 +2805,8 @@ class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
     #: m-25389196: «Editar video»'s address was opened over an open text edit: coming back to
     #: the piece's own keeps what he typed instead of reading it again.
     _edit_kept: bool = False
+    #: m-25386973: «¿Descartar tus cambios?» is open
+    edit_discard_open: bool = False
     # Hashtags the brand's catalog associates with the caption's words (read when the
     # editor opens and when the caption loses focus), and the free-form tag being typed.
     edit_catalog_tags: list[str] = []
@@ -21530,7 +21532,7 @@ class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
                     self._route_draft_id() == draft_id
                     and await self._edit_login_context() == context
                 ):
-                    self.edit_mode = False
+                    self.edit_mode = self.edit_discard_open = False
                     self.just_approved = False
                     self.draft_slide = 0
                     self._apply_detail(vm)
@@ -21634,6 +21636,7 @@ class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
         # dropped and the button freed (also heals a flag a server restart left on).
         self._ai_hashtags_call = fresh_mark()
         self.ai_hashtags_loading = False
+        self.edit_discard_open = False  # the question was about the text being replaced
         for variant in self.draft.variants if self.draft is not None else ():
             if variant.variant_id == self.selected_variant_id:
                 self.edit_hook = variant.hook
@@ -21686,7 +21689,7 @@ class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
             self.detail_error = self.detail_way_out = ""
             self.action_error = ""
             self.poll_timed_out = False
-            self.edit_mode = False
+            self.edit_mode = self.edit_discard_open = False
             self.just_approved = False
             self.retrying_final = False  # a restart mid-retry left it on
             # what approving uses belongs to the piece that was on screen
@@ -21969,6 +21972,45 @@ class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
         self.edit_mode = True
         return CreativeState.load_catalog_hashtags
 
+    def _edit_has_changes(self) -> bool:
+        """Some field of the editor differs from the selected variant's saved copy."""
+        return any(
+            (
+                self.edit_hook,
+                self.edit_caption,
+                self.edit_hashtags,
+                self.edit_cta,
+                self.edit_script,
+                self.edit_ads_cta_type,
+                self.edit_ads_destination_url,
+            )
+            != (
+                variant.hook,
+                variant.caption,
+                variant.hashtags_text,
+                variant.cta,
+                variant.script,
+                variant.ads_cta_type,
+                variant.ads_destination_url,
+            )
+            for variant in (self.draft.variants if self.draft is not None else ())
+            if variant.variant_id == self.selected_variant_id
+        )
+
+    @rx.event
+    def request_cancel_edit(self) -> None:
+        """«Cancelar»: asks first when there is something to lose."""
+        if self.edit_saving:
+            return
+        if self._edit_has_changes():
+            self.edit_discard_open = True
+        else:
+            self.cancel_edit()
+
+    @rx.event
+    def set_edit_discard_open(self, value: bool) -> None:
+        self.edit_discard_open = value
+
     @rx.event
     def cancel_edit(self) -> None:
         """Discard unsaved changes: the fields show the saved copy again."""
@@ -21982,7 +22024,7 @@ class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
         async with self:
             if self.edit_saving or not self.edit_conflict:
                 return
-            self.edit_mode = False
+            self.edit_mode = self.edit_discard_open = False
             self.edit_conflict = False
             self._edit_revision = None
             self.action_error = ""
@@ -22086,7 +22128,7 @@ class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
                 if not await self._edit_response_current(context, draft_id, variant_id, route_id):
                     return
                 self.edit_saving = False
-                self.edit_mode = False
+                self.edit_mode = self.edit_discard_open = False
                 self.action_error = _NOT_EDITABLE
             await self._reload_detail()
             return
@@ -22104,7 +22146,7 @@ class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
             self.edit_saving = False
             self.edit_blocking = list(failures)
             if not failures:
-                self.edit_mode = False  # saved: back to read-only
+                self.edit_mode = self.edit_discard_open = False  # saved: back to read-only
                 self._edit_revision = None
         if not failures:
             await self._reload_detail()

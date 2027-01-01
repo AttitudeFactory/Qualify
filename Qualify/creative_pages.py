@@ -2009,6 +2009,20 @@ def _media_column_files() -> rx.Component:
     )
 
 
+def _discard_edit_dialog() -> rx.Component:
+    """m-25386973: «Cancelar» with unsaved text asks before dropping it."""
+    return confirm_dialog(
+        "¿Descartar tus cambios?",
+        "Lo que escribiste no se guarda.",
+        cancel="Seguir editando",
+        confirm="Descartar",
+        on_confirm=CreativeState.cancel_edit,
+        tone="error",
+        open=CreativeState.edit_discard_open,
+        on_open_change=CreativeState.set_edit_discard_open,
+    )
+
+
 def _edit_actions() -> rx.Component:
     """One action bar, always at the foot of the copy, in both modes: «Editar texto»
     while reading; «Cancelar» and «Guardar cambios» while editing (saving re-runs the
@@ -2039,7 +2053,7 @@ def _edit_actions() -> rx.Component:
                         "Cancelar",
                         variant="soft",
                         color_scheme="gray",
-                        on_click=CreativeState.cancel_edit,
+                        on_click=CreativeState.request_cancel_edit,
                         disabled=CreativeState.edit_saving,
                         size="2",
                         min_height=T.TAP,
@@ -3478,6 +3492,7 @@ def _decision_bar_or_nothing() -> rx.Component:
                 ),
             ),
             _reject_dialog(),
+            _discard_edit_dialog(),
         ),
         # Nothing to decide (already approved/staged/published): no bar at all — the
         # status badge at the top already says where the draft stands.
