@@ -571,6 +571,23 @@ def test_the_brand_kits_images_are_offered_but_never_its_fonts(
     assert rows[2]["usage"] == "En la bolsa de delivery, siempre visible"
 
 
+@pytest.mark.parametrize(
+    ("logos", "only_svg"), [(("svg",), True), (("svg", "png"), False), ((), False)]
+)
+def test_a_brand_whose_logos_are_all_svg_is_told_apart(
+    monkeypatch: pytest.MonkeyPatch, logos: tuple[str, ...], only_svg: bool
+) -> None:
+    from qualify_api.creative import brand_kit_store as store_module
+    from qualify_api.creative.brand_kit_store import BrandAsset
+
+    assets = [BrandAsset(kind="logo", slot="", object_key=f"t/logo.{ext}") for ext in logos]
+    assets.append(BrandAsset(kind="extra", slot="1", object_key="t/bolsa.webp"))  # not a logo
+    monkeypatch.setattr(
+        store_module, "BrandKitStore", lambda: SimpleNamespace(list_assets=lambda **_: assets)
+    )
+    assert creative_provider.only_svg_logos(_TENANT_ID, _BRAND_ID) is only_svg
+
+
 def _state_with_brand_media() -> CreativeState:
     state = CreativeState()
     prefix = f"t/{_TENANT_ID}/brand"

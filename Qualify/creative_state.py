@@ -134,6 +134,7 @@ from . import (
     clip_editor_vm,
     clip_gallery_vm,
     clip_joins_vm,
+    clip_logo_vm,
     clip_photos_vm,
     clip_refs_vm,
     clip_text_ai_vm,
@@ -176,6 +177,7 @@ from .catalog_vm import (
     create_mode_from_query,
     product_id_from_query,
 )
+from .clip_logo_state import ClipLogoMixin
 from .clip_part_try_state import ClipPartTryMixin
 from .create_style_gate import FOCUS_SCRIPT, StyleGate
 from .creative_provider import (
@@ -242,6 +244,7 @@ from .creative_provider import (
     retry_final,
     route_options_for,
     save_kit,
+    seconds_back_on_discard,
     submit_brief,
     submit_clip_blocks_brief,
     submit_parts_brief,
@@ -340,6 +343,7 @@ from .creative_vm import (
     video_seconds_use_notice,
     videos_short_text,
 )
+from .discard_dialog import discard_done_text, seconds_notice
 from .final_review_provider import rejoining_text
 from .fresh_mark import fresh_mark, mark_field
 from .gallery_state import schedule_readiness
@@ -1789,7 +1793,7 @@ def _on_create(notice: str) -> str:
 _CLIP_TRACK_LISTS = ("clip_images", "clip_videos", "clip_ai_parts", "clip_avatars")
 
 
-class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
+class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
     """State for /brand, /brand/voice, /create, /drafts and /drafts/[draft_id]."""
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -4977,7 +4981,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             assets = list(await asyncio.to_thread(brand_media, tenant_id, brand_id))
         except Exception as exc:  # the uploads still work: never a reason to block
             logger.warning("brand media unreadable: %s", type(exc).__name__)
-            assets = []
+            assets = None  # what was read before stays: not read is not deleted
         try:
             campaigns = await asyncio.to_thread(brand_campaign_options, tenant_id, brand_id)
         except Exception as exc:  # the piece can still be independent, or a new campaign's
@@ -5006,7 +5010,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             if not (returning and self.selected_route in enabled):
                 self._select_default_route()
             self.kit_voice_missing = voice_missing
-            self._set_brand_media(assets)
+            self._set_brand_media(self.brand_media_items if assets is None else assets)
             if campaigns is not None:
                 self._set_gen_campaigns(campaigns)
             # m-24820842: the replica option follows the kit as it is now; a failed read
@@ -13057,6 +13061,9 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         row = timeline_vm.find_block(self._clip_tl_rows(), self.clip_edit_block)
         if not row and self._clip_text_current():
             return {"id": self.clip_edit_block, "kind": "text", "label": clip_texts_vm.TITLE}
+        if self.clip_edit_block == clip_logo_vm.BLOCK and self.clip_logo and self._clip_local():
+            name = clip_logo_vm.TITLE  # m-25454614: on the video, not on the tracks
+            return {"id": clip_logo_vm.BLOCK, "kind": "logo", "label": name, "panel": name}
         return row
 
     @rx.var
@@ -13071,6 +13078,17 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
     def clip_tl_selected(self) -> str:
         """The id the timeline marks chosen ("" with a flow open)."""
         return self.clip_tl_chosen.get("id", "")
+
+    @rx.var
+    def clip_preview_picked(self) -> str:
+        """The thing chosen on the preview (m-25454613): the chosen block; with the side
+        panel open, the text or the logo that panel is about, so it is seen as it is put."""
+        flow = clip_editor_vm.flow_of(self.clip_edit_block)
+        if flow == clip_editor_vm.FLOW_TEXT and self._clip_text_current():
+            return clip_texts_vm.text_block_id(self._clip_text_current())
+        if flow == clip_editor_vm.FLOW_LOGO and self.clip_logo:
+            return clip_logo_vm.BLOCK
+        return self.clip_edit_block
 
     @rx.var
     def clip_tl_flow(self) -> str:
@@ -13381,6 +13399,8 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                 box_color=o.box_color,
                 text_color=o.text_color,
                 size=o.size,
+                position=None if o.position is None else {"x": o.position[0], "y": o.position[1]},
+                block=o.id,
             )
             for i, o in enumerate(self._clip_sequence(guides=False).texts)
         ]
@@ -13744,6 +13764,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         self.clip_edit_playhead = 0.0
         self._clip_clear_legacy_text()
         self.clip_text_uses = []
+        self.clip_logo = {}
         self.clip_text_error = ""
         self._clip_text_put = []
         self._clip_text_fresh = self._clip_text_quiet = self._clip_text_fresh_line = ""
@@ -13921,6 +13942,8 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                 return guides[0]["foot"], "warn"
         if found[0]:
             return found
+        if self._clip_local() and clip_logo_vm.is_missing(self.clip_logo, self.brand_media_items):
+            return clip_logo_vm.MISSING, "warn"
         # m-25112921: what the server would refuse of the avatars (smoke over one, 3 a day,
         # a text longer than its block…), in its words, before «Crear»
         avatar = self._clip_avatar_problem()[0] if self.clip_avatars else ""
@@ -14018,6 +14041,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             "effects": data["effects"],
             "clip_audio": False,
             "clip_subtitles": False,
+            **clip_logo_vm.media(self.clip_logo, self.brand_logo_reference_keys),
             **ai,
         }
 
@@ -14568,7 +14592,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             return None
         hint = clip_texts_vm.placement_hint(
             self._clip_placement_kept(),
-            str(use.get("place")),
+            clip_texts_vm.nearest_place(use),
             subtitles=self._clip_subtitles_on(),
             taken=self._clip_text_places_taken(resolved, use),
         )
@@ -14881,6 +14905,8 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         if clip_refs_vm.is_ref(block):
             # m-25142725: `?bloque=referencia-foto-2`
             slug = clip_refs_vm.slug(self.clip_refs, block, clip_editor_vm.media_total(media))
+        if block == clip_logo_vm.BLOCK:
+            slug = block
         return rx.call_script(
             clip_editor_vm.block_url_script(clip_editor_vm.BLOCK_PARAM, slug, flow=flow)
         )
@@ -14896,16 +14922,21 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         # EF-20 review: «Listo: el texto quedó …» belongs to the panel it was said in —
         # another text chosen or the panel closed lets it go
         self._clip_placement_done = self._clip_placement_done_line = ""
+        # m-25454613: closing the panel on the very text just put still scrolls to it
         closing = not new or clip_editor_vm.is_flow(new)
+        closing = closing or new == clip_texts_vm.text_block_id(fresh)
         if closing and fresh and self._clip_text_has(fresh) and not self._clip_text_fresh:
             return clip_texts_vm.text_block_id(fresh)
         return ""
 
-    def _clip_choose(self, block: str, *, keep_aim: bool = False) -> list[rx.event.EventSpec]:
+    def _clip_choose(
+        self, block: str, *, keep_aim: bool = False, reveal: bool = True
+    ) -> list[rx.event.EventSpec]:
         """One thing under the timeline at a time: a block (its panel) or a flow. ED-12
         review: leaving «Foto o video» for anything else lets its place go — what comes
         in next goes at the end, as before — unless the panel is closing (`keep_aim`:
-        «Tu Galería»'s files still go in, then `jump_clip_preview` lets it go)."""
+        «Tu Galería»'s files still go in, then `jump_clip_preview` lets it go).
+        `reveal` False: chosen on the preview, the page does not scroll to its panel."""
         self._clip_notice_done()
         shown = ""  # m-25114465: a text just put, to scroll to once its panel closes
         media = clip_editor_vm.FLOW_MEDIA
@@ -14930,7 +14961,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         events = [*self._clip_ai_trim_events()] if block != self.clip_edit_block else []
         self.clip_edit_block = block
         events.append(self._clip_block_url(block))
-        if block:
+        if block and reveal:
             events.append(rx.call_script(f"window.__qTimeline?.reveal({json.dumps(block)})"))
         if shown:
             events.append(rx.call_script(clip_editor_vm.reveal_new_script(shown)))
@@ -14952,7 +14983,8 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         from .gen_gallery_pick_state import GenGalleryPickState  # noqa: PLC0415
 
         media = clip_editor_vm.flow_of(self.clip_edit_block) == clip_editor_vm.FLOW_MEDIA
-        events: list[Any] = list(self._clip_choose("", keep_aim=True))
+        after = self._clip_close_pick()
+        events: list[Any] = list(self._clip_choose(after, keep_aim=True, reveal=False))
         if media:
             self._stop_playing()
             events.append(GenGalleryPickState.finish(MEDIA_DRAWER_CLIP))
@@ -15102,6 +15134,8 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             return []
         if flow == clip_editor_vm.FLOW_TEXT and self.clip_text_full:
             return []
+        if flow == clip_editor_vm.FLOW_LOGO and not self._clip_local():
+            return []  # m-25454614: only a video made here carries it
         return self._clip_open_flow(flow)
 
     @rx.event
@@ -15743,6 +15777,8 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             return []
         if label != clip_editor_vm.REMOVE:
             return []
+        if block == clip_logo_vm.BLOCK:
+            return self.remove_clip_logo()
         if ai_block_vm.is_token(block):
             return self._clip_remove_ai_part(block)  # ED-07: a «parte con IA»
         if clip_avatar_vm.is_placeholder(block):
@@ -17221,6 +17257,8 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             return "", side
         media, overlays, _total = self._clip_tl()
         block = clip_editor_vm.block_from_slug(media, overlays, slug)
+        if slug == clip_logo_vm.BLOCK and self.clip_logo:
+            block = slug
         side = (
             self._clip_text_let_go(self.clip_edit_block, block)
             if block != self.clip_edit_block
@@ -20458,16 +20496,21 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             "carousel",
             "clip",
         ):
-            asset = self._brand_asset(self.brand_logo_key) if self.brand_logo_key else None
-            others = [self._brand_asset(key) for key in self.brand_logo_reference_keys]
+            # m-25454614: a video made here carries only the logo put on it
+            made_here = kind == "clip" and not parts and self._clip_local()
+            shown = str(self.clip_logo.get("key") or "") if made_here else self.brand_logo_key
+            asset = self._brand_asset(shown) if shown else None
+            extra = [] if made_here else self.brand_logo_reference_keys
+            others = [self._brand_asset(key) for key in extra]
             row(
                 "Recursos de tu marca",
                 brand_resources_text(
                     logo_label=(asset.get("label") or "Logo")
                     if asset is not None
-                    else ("Logo" if self.brand_logo_key else ""),
-                    other_logos=len(self.brand_logo_reference_keys),
+                    else ("Logo" if shown else ""),
+                    other_logos=len(extra),
                     elements=len(self.brand_element_keys),
+                    logo_missing=made_here and self.clip_logo_missing,
                     other_logo_labels=tuple(
                         (other.get("label") or "") if other is not None else "" for other in others
                     ),
@@ -20479,7 +20522,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                 else "details",
                 thumb=(asset.get("view") or "") if asset is not None else "",
             )
-            if kind != "template" and self.brand_logo_key:
+            if kind != "template" and self.brand_logo_key and not made_here:
                 # repeats the owner's «¿Dónde lo ponemos?» (UX review 2026-11-03)
                 row(
                     "Dónde irá tu logo",
@@ -22892,6 +22935,9 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
                 self._take_draft_poll(vm.draft_id)
         if regenerate:
             await self._load_regen_creations(tenant_id, brand_id, draft_uuid)
+        else:
+            seconds = await asyncio.to_thread(seconds_back_on_discard, tenant_id, draft_uuid)
+            yield rx.toast.success(discard_done_text(seconds), **seconds_notice(seconds))
         yield PendingState.refresh_now  # m-24842963: discarded or regenerated, recount
         if should_poll:
             # the regeneration says "listo" even from another tab (pendientes §5)

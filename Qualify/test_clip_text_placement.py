@@ -747,5 +747,5 @@ async def test_review_nit1_the_confirmation_goes_with_another_text_or_the_panel_
     assert state.clip_text_panel_row["placement_done"] != ""
     CreativeState.done_clip_block.fn(state)  # the panel shut
     assert state._clip_placement_done == state._clip_placement_done_line == ""
-    CreativeState.select_clip_block.fn(state, clip_texts_vm.text_block_id(uid))
+    assert state.clip_edit_block == clip_texts_vm.text_block_id(uid)  # it stays chosen
     assert state.clip_text_panel_row["placement_done"] == ""

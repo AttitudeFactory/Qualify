@@ -137,7 +137,8 @@ def test_worker_has_exactly_what_it_needs(engines, sql: str) -> None:
         _INSERT_DELIVERY,
         "SELECT linked_page_id FROM social_connections LIMIT 1",
         "UPDATE social_connections SET status = status WHERE false",
-        "SELECT 1 FROM tenants LIMIT 1",
+        # 0220 grants id, timezone and country: nothing that says who the client is.
+        "SELECT name FROM tenants LIMIT 1",
         "SELECT 1 FROM oauth_credentials LIMIT 1",
         "SELECT 1 FROM mentions LIMIT 1",
         # 0057 (WA-04) gave it SELECT/INSERT/UPDATE on the conversation — never DELETE.
@@ -259,6 +260,15 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
         # 0060 (WA-18) adds `waba_id`: template webhooks resolve the tenant by WABA.
         ("qualify_webhook_worker", "whatsapp_phone_numbers", c, "SELECT")
         for c in ("id", "tenant_id", "connection_id", "phone_number_id", "brand_id", "waba_id")
+    } | {
+        # 0220 (m-25460500): the closed notice — its settings, the hours and the clock.
+        ("qualify_webhook_worker", "whatsapp_phone_numbers", c, "SELECT")
+        for c in ("closed_notice_enabled", "closed_notice_text", "closed_takes_orders")
+    } | {
+        ("qualify_webhook_worker", "brand_opening_hours", c, "SELECT")
+        for c in ("tenant_id", "brand_id", "weekday", "opens_at", "closes_at")
+    } | {
+        ("qualify_webhook_worker", "tenants", c, "SELECT") for c in ("id", "timezone", "country")
     } | {
         # 0059 (WA-15): the menu's `products` node reads the brand's active catalog.
         ("qualify_webhook_worker", "brand_products", c, "SELECT")
@@ -390,6 +400,21 @@ def test_exactly_the_documented_grants_and_nothing_more(engines) -> None:
             "created_at",
         )
     }
+
+
+def test_the_worker_reads_only_the_notice_columns_of_the_outbox(engines) -> None:
+    """0220 (m-25460500): never the queued bodies (`payload`) nor who wrote them."""
+    with engines["owner"].connect() as conn:
+        columns = set(
+            conn.execute(
+                text(
+                    "SELECT column_name FROM information_schema.column_privileges "
+                    "WHERE grantee = 'qualify_webhook_worker' "
+                    "AND table_name = 'whatsapp_outbox' AND privilege_type = 'SELECT'"
+                )
+            ).scalars()
+        )
+    assert columns == {"thread_id", "wamid", "kind", "status", "created_at", "closed_since"}
 
 
 _FLOW_ALERT_KEYS = (

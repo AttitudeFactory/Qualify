@@ -994,7 +994,9 @@ class DbPartJoins:
         )
 
     def parent_logo_key(self, *, tenant_id: UUID, part_id: UUID) -> str | None:
-        """The logo chosen for a part's video by parts (its parent's brief), or None."""
+        """The logo chosen for a part's video by parts (its parent's brief), or None. A Clip
+        with `clip_logo` (m-25454614) draws that logo over the whole video: on its AI blocks
+        too, it would come out twice. One made before keeps its logo on them."""
         with tenant_session(tenant_id) as session:
             return session.execute(
                 text("""
@@ -1002,6 +1004,7 @@ class DbPartJoins:
                 JOIN content_drafts p ON p.tenant_id = c.tenant_id AND p.id = c.parent_draft_id
                 JOIN content_briefs b ON b.id = p.brief_id
                 WHERE c.id = :c
+                  AND b.media->>'clip_logo' IS NULL
             """),
                 {"c": part_id},
             ).scalar()

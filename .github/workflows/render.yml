@@ -10,6 +10,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'packages/render/**'
+      - 'assets/video-text-layout.js'
       - 'packages/creative/src/qualify_creative/brand_system/recipe_library.*'
       - '.github/workflows/render.yml'
       - '.github/scripts/check-release-layers.sh'
@@ -17,6 +18,7 @@ on:
     branches: ["main"]
     paths:
       - 'packages/render/**'
+      - 'assets/video-text-layout.js'
       - 'packages/creative/src/qualify_creative/brand_system/recipe_library.*'
       - '.github/workflows/render.yml'
       - '.github/scripts/check-release-layers.sh'

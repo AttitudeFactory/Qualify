@@ -16,9 +16,12 @@ from qualify_creative.schemas import (
     MediaInputs,
     SourceSegment,
     VideoTextLayer,
+    VideoTextPosition,
 )
 
+from Qualify import clip_made_editor_rows_vm as rows_vm
 from Qualify import clip_made_editor_vm as vm
+from Qualify import clip_texts_vm
 
 TENANT = UUID("11111111-1111-4111-8111-111111111111")
 OWN = f"uploads/{TENANT}/a.mp4"
@@ -806,3 +809,73 @@ def test_a_block_after_one_of_4_7333_seconds_is_not_taken_for_a_text_pulled_back
     assert _seconds(edit.clip, "text-1") == (7.733, 11.733)  # whole: he put them together
     assert _seconds(edit.clip, "text-2") == (10.733, 12.733)
     assert (edit.shortened_texts, edit.clashing_texts) == ((), ("text-1", "text-2"))
+
+
+# -- a moved text (m-25454613) ------------------------------------------------------------
+
+
+def _moved_brief() -> ContentBrief:
+    """«uno» sits at «Abajo»; «dos», same place, was moved and shows over it."""
+    at = VideoTextPosition(x=0.3, y=0.4)
+    return _brief(
+        (
+            SourceSegment(key=OWN, start_s=0, end_s=5),
+            SourceSegment(key=OWN, start_s=5, end_s=10, transition_in=FADE),
+        ),
+        text_layers=(
+            VideoTextLayer(text="uno", start_s=3.5, end_s=4.7),
+            VideoTextLayer(text="dos", start_s=4.0, end_s=9, position=at),
+        ),
+    )
+
+
+def test_a_moved_text_round_trips_and_reaches_the_preview() -> None:
+    clip = vm.load(_moved_brief())
+    media = clip.brief.media
+
+    assert vm.save_args(clip)["text_layers"] == media.text_layers
+    assert not vm.changed(clip)
+    items = [dict(rows_vm.text_use(t)) for t in clip.texts]
+    assert [u["position"] for u in items] == [None, {"x": 0.3, "y": 0.4}]
+    shown = rows_vm.overlays(clip, vm.total_seconds(clip))
+    assert [o["position"] for o in shown] == [None, {"x": 0.3, "y": 0.4}]
+
+
+def test_a_change_keeps_the_position_and_a_place_button_drops_it() -> None:
+    clip = vm.load(_moved_brief())
+    item = clip.texts[1]
+    was = rows_vm.text_use(item)
+    total = vm.total_seconds(clip)
+
+    faded = clip_texts_vm.set_fade([was], item.id, 0.8)[0]
+    assert rows_vm.text_value(item.value, was, faded, total).position == item.value.position
+
+    placed = clip_texts_vm.set_place([was], item.id, "bottom")[0]
+    assert rows_vm.text_value(item.value, was, placed, total).position is None
+
+
+def test_a_moved_text_is_neither_cut_nor_a_clash() -> None:
+    clip = vm.load(_moved_brief())
+
+    short = vm.trim_block(clip, "block-1", 0, 3)
+
+    assert short.clashing_texts == ()
+    assert rows_vm.clashes(short.clip) == []
+    assert "texts_overlap" not in vm.problems(short.clip, TENANT)
+
+
+@pytest.mark.parametrize("moved", [0, 1])
+def test_a_text_is_not_cut_for_a_moved_one(moved: int) -> None:
+    """Without the move, «uno» is cut at 3.5 s, where «dos» starts after the trim."""
+    at = VideoTextPosition(x=0.3, y=0.4)
+    brief = _brief(
+        (SourceSegment(key=OWN, start_s=0, end_s=5), SourceSegment(key=OWN, start_s=5, end_s=10)),
+        text_layers=tuple(
+            VideoTextLayer(text=words, start_s=a, end_s=b, position=at if i == moved else None)
+            for i, (words, a, b) in enumerate((("uno", 1, 5.5), ("dos", 5.5, 9)))
+        ),
+    )
+
+    short = vm.trim_block(vm.load(brief), "block-1", 0, 3).clip
+
+    assert _seconds(short, "text-1") == (1, 5.5)

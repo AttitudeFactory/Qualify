@@ -92,7 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           docs='^(docs|bitacora|reference|\.claude|\.agents)/|^(README|AGENTS)\.md$|^mkdocs\.yml$'
-          tested='^(docs/(design-system|contrato-editor-unico|guia-etiquetado-sentimiento)\.md|docs/modelos-generativos/ve05-anotacion-cortes-rostros\.csv|\.claude/skills/qualify-dev-env/SKILL\.md|\.claude/settings\.json)$|^docs/mockups/editor-unico/'
+          tested='^(docs/(design-system|contrato-editor-unico|guia-etiquetado-sentimiento)\.md|docs/modelos-generativos/ve05-anotacion-cortes-rostros\.csv|\.claude/skills/qualify-dev-env/SKILL\.md|\.claude/skills/qualify-ui/(SKILL|references/internal)\.md|\.claude/settings\.json)$|^docs/mockups/editor-unico/'
           # Its own statement: a git failure (bad SHA, missing history) must fail the step.
           files=$(git diff --no-renames --name-only "${BASE_SHA}...${HEAD_SHA}")
           code=$(grep -vE "$docs" <<<"$files" || true; grep -E "$tested" <<<"$files" || true)

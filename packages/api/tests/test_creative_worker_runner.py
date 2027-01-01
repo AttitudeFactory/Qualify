@@ -29,6 +29,7 @@ import pytest
 from qualify_creative.adapters.byteplus_ark import VendorBusy
 
 from qualify_api.creative import job_queue as q
+from qualify_api.creative.final_deadline import FinalNotUsed
 from qualify_api.creative.worker import lanes, runner
 from qualify_api.creative.worker.downloads import DownloadGate
 from qualify_api.creative.worker.executor import JobContext, RetryLater, TaskPoll
@@ -383,6 +384,22 @@ def test_a_rejected_submit_is_not_billed_and_fails_the_piece() -> None:
     assert vendor.submits == []
     assert vendor.finished == [(job_id, None, "failed")]
     assert store.jobs[job_id].last_error == "RuntimeError"
+
+
+def test_a_final_no_longer_used_frees_its_slot_and_closes_nothing() -> None:
+    """m-25460119: the executor withdrew its job itself; no try spent, no video failed."""
+    store, vendor, clock = MemoryStore(), FakeBytePlus(), Clock()
+    job_id = store.add(A)
+    worker = make_worker(store, vendor, clock)
+
+    def withdraw(*_: object) -> str:
+        store.jobs[job_id].status = q.CANCELLED
+        raise FinalNotUsed(job_id)
+
+    vendor.submit = withdraw
+    assert worker.process(one(worker)) == runner.FAILED_OUTCOME
+    assert store.jobs[job_id].status == q.CANCELLED
+    assert vendor.finished == [] and store.slot_of(job_id) is None
 
 
 def test_the_job_s_product_cutout_reaches_the_executor() -> None:

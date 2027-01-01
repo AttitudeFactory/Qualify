@@ -16,6 +16,7 @@ offline in `test_creative_part_join.py`)."""
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -538,6 +539,27 @@ def test_a_new_text_keeps_the_parents_picture_db(world) -> None:  # noqa: ANN001
     v1 = _scalar(tenant, "SELECT id FROM piece_versions WHERE draft_id=:p AND revision=1", p=parent)
     service.restore_version(tenant_id=tenant, draft_id=parent, version_id=v1)  # type: ignore[arg-type]
     assert _scalar(tenant, picture, p=parent) == poster
+
+
+def test_a_clip_of_the_editor_never_puts_its_logo_on_its_ai_blocks_db(world) -> None:  # noqa: ANN001
+    """m-25454614: it draws its logo over the whole video; on a block too it is twice."""
+    _, _, _, _, tenant, _, parent, ids = world
+
+    def ask(**media: object) -> str | None:
+        with tenant_session(tenant) as session:
+            session.execute(
+                text("""
+                UPDATE content_briefs SET media = media || CAST(:m AS jsonb)
+                WHERE id = (SELECT brief_id FROM content_drafts WHERE id = :p)
+                """),
+                {"m": json.dumps(media), "p": parent},
+            )
+        return DbPartJoins().parent_logo_key(tenant_id=tenant, part_id=ids[0])
+
+    assert ask(brand_logo_key="t/logo.png") == "t/logo.png"  # a video by parts
+    # a Clip of the editor made before the owner could put a logo keeps its own
+    assert ask(clip_reference_mode="local", clip_logo=None) == "t/logo.png"
+    assert ask(clip_logo={"x": 0.5, "y": 0.5, "width": 0.3}) is None
 
 
 def _parent_with_parts(service, parts_service, tenant, brand, user):  # noqa: ANN001, ANN202
