@@ -182,8 +182,8 @@ como una hoja. En el celular no cambió nada.
   se guarda nada. No aparece mientras se conecta o se mueve un paso, ni en lugar de un aviso o de las notas de un paso.
 - **Si el menú queda fuera de la vista** (solo en la computadora): cuando el mapa se detiene, lo haya movido lo
   que lo haya movido, y ningún paso ni entrada toca el marco, esa ayuda dice «Tu menú quedó fuera de la vista. Toca
-  «Ver todo el menú».». Se quita cuando el mapa se detiene con alguno a la vista. No cambia a mitad de un
-  movimiento. Va antes que la ayuda de la rueda, la de los grupos y las notas de un paso, pero no reemplaza un aviso
+  «Ver todo el menú».». Se quita cuando el mapa se detiene con alguno a la vista. También se
+  revisa al cambiar el tamaño del marco (se abre el panel o cambia la ventana). No cambia a mitad de un movimiento. Va antes que la ayuda de la rueda, la de los grupos y las notas de un paso, pero no reemplaza un aviso
   ni la ayuda de conectar o mover un paso.
 - **En Windows y Linux cambió:** la rueda clásica movía la página y ahora mueve el mapa. Es una sola regla
   para todos los sistemas, porque el navegador no dice si el gesto viene de una rueda o de un panel táctil,

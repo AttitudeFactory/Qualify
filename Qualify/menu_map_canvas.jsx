@@ -904,10 +904,19 @@ function Groups({ picture, texts, tab, here, onEnter, onStay }) {
 }
 
 // Whether the map stopped with no step nor way in inside the frame. It is asked once the map is
-// still, whatever moved it, and not while the mouse holds it: nothing changes along the way.
+// still, whatever moved it, and not while the mouse holds it: nothing changes along the way. Also
+// when the frame changes size (the panel opens, the window), which does not move the map.
 function useAway(box, places) {
   const { x, y, zoom } = useViewport();
   const [away, setAway] = useState(false);
+  const [size, setSize] = useState("");
+  useEffect(() => {
+    const frame = box.current?.querySelector(".react-flow__renderer");
+    if (!frame) return undefined;
+    const seen = new ResizeObserver(() => setSize(`${frame.clientWidth}x${frame.clientHeight}`));
+    seen.observe(frame);
+    return () => seen.disconnect();
+  }, [box]);
   useEffect(() => {
     let timer = 0;
     const look = () => {
@@ -929,7 +938,7 @@ function useAway(box, places) {
     };
     timer = setTimeout(look, SETTLED);
     return () => clearTimeout(timer);
-  }, [box, places, x, y, zoom]);
+  }, [box, places, x, y, zoom, size]);
   return away;
 }
 

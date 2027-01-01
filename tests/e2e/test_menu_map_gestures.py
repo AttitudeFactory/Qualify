@@ -629,6 +629,13 @@ def test_the_menu_out_of_view(chats_page: Page) -> None:
     notes, whole = page.locator(".qm-notes"), page.get_by_role("button", name="Ver todo el menú")
     x, y = _middle(page.locator(".qm-canvas"))
 
+    def near() -> None:
+        whole.click()
+        page.wait_for_timeout(600)
+        while page.evaluate(_VIEW)[2] < 0.9:
+            page.get_by_role("button", name="Acercar").click()
+            page.wait_for_timeout(400)
+
     def corner() -> None:
         page.mouse.move(x, y)
         for _ in range(10):
@@ -641,6 +648,7 @@ def test_the_menu_out_of_view(chats_page: Page) -> None:
     whole.click()
     expect(notes).not_to_have_text(_AWAY)
     assert page.evaluate(_SEEN) > 0
+    near()
     corner()
     for _ in range(10):
         page.mouse.wheel(60, -60)
@@ -649,8 +657,7 @@ def test_the_menu_out_of_view(chats_page: Page) -> None:
 
     # By dragging, with Space or from the background: only once the mouse lets go.
     for key in ("Space", None):
-        whole.click()
-        page.wait_for_timeout(600)
+        near()
         from_x, from_y = (x, y) if key else _empty(page)
         page.mouse.move(from_x, from_y)
         if key:
@@ -666,6 +673,31 @@ def test_the_menu_out_of_view(chats_page: Page) -> None:
         expect(notes).to_have_text(_AWAY)
     whole.click()
     expect(notes).not_to_have_text(_AWAY)
+
+    # The frame changes size and the map does not move: looked at again, both ways. The nearest
+    # step to the right is left just outside.
+    near()
+    corner()
+    gap = page.evaluate(
+        """() => {
+          const f = document.querySelector('.qm .react-flow__renderer').getBoundingClientRect();
+          return Math.min(...[...document.querySelectorAll('.qm-step, .qm-entry')]
+            .map(e => e.getBoundingClientRect())
+            .filter(r => r.bottom > f.top && r.top < f.bottom).map(r => r.left)) - f.right;
+        }"""
+    )
+    page.mouse.wheel(gap - 60, 0)
+    page.wait_for_timeout(600)
+    view = page.evaluate(_VIEW)
+    expect(notes).to_have_text(_AWAY)
+    for width, seen in ((1700, True), (1366, False)):
+        page.set_viewport_size({"width": width, "height": 640})
+        if seen:
+            expect(notes).not_to_have_text(_AWAY)
+        else:
+            expect(notes).to_have_text(_AWAY)
+        assert (page.evaluate(_SEEN) > 0) == seen
+        assert page.evaluate(_VIEW) == view
 
 
 def test_the_way_back_and_how_to_move(chats_page: Page) -> None:
