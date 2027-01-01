@@ -32,7 +32,7 @@ import reflex as rx
 from . import timeline_vm as vm
 from . import tokens as T
 from .expandable_text import LESS_LABEL, MORE_LABEL
-from .primitives import OrbitItem, asset_script, media_thumb, orbit_menu
+from .primitives import OrbitItem, asset_script, media_thumb, orbit_menu, slider
 
 #: The script's name under `assets/`.
 SCRIPT = "timeline.js"
@@ -905,7 +905,7 @@ def timeline_join_panel(
         *(
             [
                 # Deivid 2026-11-26: the duration on the same bar as a text's fade
-                # (`ui.text_panel._fade_row`): «Dura 0,5 s» over a Radix slider, 0,1 s a
+                # (`ui.text_panel._fade_row`): «Dura 0,5 s» over a `ui.slider`, 0,1 s a
                 # step, the arrows move it, named by its own words; never past what fits
                 rx.cond(
                     row["has_seconds"] == "1",
@@ -918,7 +918,7 @@ def timeline_join_panel(
                             id="clip-join-seconds-line",
                         ),
                         rx.text(row["overlap_line"], size="1", color=T.TEXT_MUTED),
-                        rx.slider(
+                        slider(
                             default_value=[seconds],
                             value=[seconds],
                             min=seconds_min,

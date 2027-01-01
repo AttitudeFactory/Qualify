@@ -83,6 +83,7 @@ from .ui import (
     skeleton_card,
     skeleton_grid,
     skeleton_rows,
+    slider,
     soon_badge,
     sort_handle,
     stat_card,
@@ -2215,6 +2216,15 @@ def _form_field_sample() -> rx.Component:
     )
 
 
+def _slider_sample() -> rx.Component:
+    return _sample(
+        "slider",
+        "Un valor en una escala (un tono, un punto de un video). Siempre con nombre accesible.",
+        slider(default_value=[60], aria_label="Entre formal y casual"),
+        slider(default_value=[30], disabled=True, aria_label="Línea de corte"),
+    )
+
+
 def _field_error_sample() -> rx.Component:
     return _sample(
         "field_error",
@@ -2528,6 +2538,7 @@ def _group_formularios(cards: list[rx.Component]) -> list[rx.Component]:
         _form_field_sample(),
         _field_error_sample(),
         _read_width_sample(),
+        _slider_sample(),
         _fold_sample(),
         _sample(
             "more_options",
