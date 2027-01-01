@@ -10,8 +10,6 @@
        pointer (`.q-dragging`) — scale only, no tilt.
      - moving more than `MOVE_CANCEL_PX` before the hold armed it → neither: most likely
        a scroll, so the page keeps it.
-   An armed press never ends in a click (m-25463198): the one the browser sends after its
-   release is swallowed, so it cannot flip a `<label>`'s control under the pointer.
 
    The list makes room LIVE (§ request 2026-10-05, "hay un pequeño delay al momento de
    cambiar de posición, muy feo"). It used to wait: the card flew onto its target, the
@@ -63,33 +61,8 @@
   var RETURN_MS = 420; // must outlast `.q-drag-return`'s transition
   var OUTSIDE_PX = 32; // this far outside the grid, a release puts everything back
   var GIVE_UP_MS = 2500; // no new order came back (a failed move): put everything back
-  var CLICK_WAIT_MS = 300; // the click of a release comes right after it, or never
 
   var drag = null;
-  var clickTimer = 0;
-
-  /* One click, right after an armed press is released. `detail` 0 is the keyboard (or a
-     script), never that click. Capture on the document: before React and the label. */
-  function swallowClick(e) {
-    if (e.detail === 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    stopSwallowing();
-  }
-
-  function stopSwallowing() {
-    window.clearTimeout(clickTimer);
-    document.removeEventListener("click", swallowClick, true);
-  }
-
-  function swallowNextClick() {
-    stopSwallowing();
-    document.addEventListener("click", swallowClick, true);
-    clickTimer = window.setTimeout(stopSwallowing, CLICK_WAIT_MS);
-  }
-
-  // a new press means that click is not coming: what follows is a genuine one
-  document.addEventListener("pointerdown", stopSwallowing, true);
 
   function sameGroup(card) {
     var group = card.getAttribute("data-rank-group");
@@ -432,8 +405,6 @@
       return;
     }
 
-    // before every way out below; a cancelled pointer sends no click
-    if (e.type === "pointerup") swallowNextClick();
     document.body.removeAttribute("data-rank-dragging");
     d.card.classList.remove("q-armed", "q-moving");
 
