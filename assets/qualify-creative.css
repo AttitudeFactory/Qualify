@@ -243,6 +243,7 @@
 /* History. */
 .q-gcard--used { border-color: var(--blue-a7); }
 .q-gcard--discarded { border: 2px dashed var(--tomato-a7); }
+.q-gcard--failed { border: 2px dashed var(--tomato-a7); }
 .q-gcard--discarded .q-gcard-media { filter: grayscale(0.85); opacity: 0.6; }
 
 .q-gcard-media { position: relative; aspect-ratio: 4 / 3; overflow: hidden; background: var(--q-field-fill); border-radius: calc(var(--q-radius-card) - 2px) calc(var(--q-radius-card) - 2px) 0 0; }
@@ -266,6 +267,7 @@
 .q-gstate--needs_action { color: var(--amber-9); }
 .q-gstate--used { color: var(--blue-9); }
 .q-gstate--discarded { color: var(--tomato-9); }
+.q-gstate--failed { color: var(--tomato-9); }
 .q-gcard .q-kind-chip--glass {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -357,7 +359,9 @@ a.q-gcard-media { display: block; text-decoration: none; color: inherit; }
 .q-gcard--needs_action.q-chip-temp--hot,
 .q-gcard--draft.q-chip-temp--hot,
 .q-gcard--discarded.q-chip-temp--hot,
-.q-gcard--discarded.q-chip-temp--cold { border-style: dashed; }
+.q-gcard--discarded.q-chip-temp--cold,
+.q-gcard--failed.q-chip-temp--hot,
+.q-gcard--failed.q-chip-temp--cold { border-style: dashed; }
 
 
 /* ── Carrusel (§ 2026-10-09): la tira de miniaturas y el editor de la diapositiva ──

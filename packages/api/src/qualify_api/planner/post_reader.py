@@ -100,6 +100,10 @@ class PostSummary:
     # How the POST is reused over time (RECURRENTE/PROMOCIONAL…) — QUA-109.
     reuse_type: str | None = None
     lifecycle_status: str = ""
+    # m-25437694: of a POST that failed only, why (`FailureReason`, "" when none was kept)
+    # and when (ISO-8601, the draft's `updated_at`, stamped as it fails).
+    failure_reason: str = ""
+    failed_at: str | None = None
     # An http(s) URL, or a local upload-store key the UI resolves with
     # `rx.get_upload_url`. Never a video file nor an object-store (R2) key.
     thumbnail_url: str | None = None

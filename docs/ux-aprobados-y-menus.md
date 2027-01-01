@@ -143,6 +143,7 @@ a la que le falta algo «ya no espera tu aprobación».
 |---|---|---|---|
 | Por revisar | `review` | **Por aprobar** | espera tu «Aprobar» |
 | Creándose | `drafting` | **Por aprobar** | todavía no la puedes decidir; cuando esté, se decide aquí |
+| No salió | `failed` | **Por aprobar**, en la lista 7 días desde el fallo (filtro «No salió», botón «Ver qué pasó»); después, plegada al pie en «No salieron antes (N)» (m-25437694) | no se pudo crear; el detalle dice por qué. No suma en el número del menú |
 | Descartada | `discarded` | **Por aprobar**, plegada al pie (D2) | la decidiste en contra; se puede volver a crear desde aquí |
 | Le falta algo | `missing` | **Aprobados**, primeras | ya la aprobaste; le falta algo para salir |
 | Preparando el video final | `preparing` | **Aprobados** | aprobada, en espera |

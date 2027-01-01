@@ -757,3 +757,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | programador | measurement | m-25454614 memory of a Clip with a logo under 768 MB, Linux x86_64 | success | model=sonnet; design=none; escalated=no; worst case 462 MB; arm64 not measured |
 | 2026-12-31 | programador | - | m-25460992 first block left after a removal, and a video assembled locally | success | model=sonnet; design=none; escalated=no |
 | 2026-12-31 | revisor | review-agent | m-25460992 fourth review, approved | success | model=opus; design=none; escalated=no; approved |
+| 2027-01-01 | programador | qualify-reflex, qualify-ui | m-25437694 a publication that failed says «No salió» in «Por aprobar» | success | model=sonnet; design=none; escalated=no; screen not opened in a browser |
