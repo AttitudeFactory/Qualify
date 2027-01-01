@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[3] / "dev" / "local-reset.py"
 DOWN = "compose --profile render down -v"
 SECRET = "s3cr3t-pass"
+UNSET_PGSERVICE = "Quita la variable PGSERVICE de tu terminal y vuelve a intentarlo."
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the fake docker needs a shebang")
 
@@ -108,6 +110,8 @@ def test_local_dsns_are_accepted(tmp_path: Path) -> None:
         f'export QUALIFY_ADMIN_DSN="postgresql://a:{SECRET}@127.0.1.1/q"  # comment\n'
         f"QUALIFY_WEBHOOK_DSN=postgresql://a:{SECRET}@[::1]:5432/q\n"
         "QUALIFY_CREDENTIAL_DSN=postgresql:///q?host=/var/run/postgresql\n"
+        f"QUALIFY_REELS_WORKER_DSN=postgresql://a:{SECRET}@localhost/q"
+        "?application_name=x&connect_timeout=5&sslmode=disable\n"
         "# QUALIFY_MIGRATION_DSN=postgresql://a:b@db.example.com/q\n",
         encoding="utf-8",
     )
@@ -138,6 +142,10 @@ def test_a_remote_dsn_in_the_environment_is_refused(tmp_path: Path, name: str) -
         f"postgresql://u:{SECRET}@[::1/q",
         f"postgresql://u:{SECRET}@localhost/q_${{SUFFIX}}",
         f"postgresql://u:{SECRET}@localhost/q?service=prod",
+        f"postgresql://u:{SECRET}@localhost:5432/q#?host=db.example.com",
+        f"postgresql://u:{SECRET}@localhost:5432/q?conninfo=hostaddr%3D203.0.113.9",
+        f"postgresql://u:{SECRET}@localhost:5432/q?x%3D1%20host=db.example.com",
+        f"postgresql://u:{SECRET}@db.example.com,@localhost:5432/q",
     ],
 )
 def test_a_remote_or_unreadable_dsn_in_the_dotenv_is_refused(tmp_path: Path, dsn: str) -> None:
@@ -175,7 +183,6 @@ def test_an_encoded_at_sign_in_the_query_is_accepted(tmp_path: Path) -> None:
     [
         {"PGHOST": "db.example.com"},
         {"PGHOSTADDR": "10.0.0.5"},
-        {"PGSERVICE": "prod"},
     ],
 )
 def test_a_hostless_dsn_follows_libpq_variables(tmp_path: Path, variable: dict[str, str]) -> None:
@@ -183,14 +190,43 @@ def test_a_hostless_dsn_follows_libpq_variables(tmp_path: Path, variable: dict[s
     assert "QUALIFY_APP_DSN" in _refused(result, calls)
 
 
-def test_pghost_and_pgservice_do_not_matter_when_the_dsn_names_a_host(tmp_path: Path) -> None:
+def test_pghost_does_not_matter_when_the_dsn_names_a_host(tmp_path: Path) -> None:
     result, _ = _reset(
-        tmp_path,
-        QUALIFY_APP_DSN="postgresql://localhost/q",
-        PGHOST="db.example.com",
-        PGSERVICE="prod",
+        tmp_path, QUALIFY_APP_DSN="postgresql://localhost/q", PGHOST="db.example.com"
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("service", ["prod", ""])
+@pytest.mark.parametrize("dsn", ["postgresql://localhost/q", "postgresql:///q"])
+def test_pgservice_is_refused_even_empty_or_when_the_dsn_names_a_host(
+    tmp_path: Path, dsn: str, service: str
+) -> None:
+    result, calls = _reset(tmp_path, QUALIFY_APP_DSN=dsn, PGSERVICE=service)
+    assert UNSET_PGSERVICE in _refused(result, calls)
+
+
+def test_pgservice_is_named_for_a_dsn_of_the_dotenv_too(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("QUALIFY_APP_DSN=postgresql://localhost/q\n", encoding="utf-8")
+    result, calls = _reset(tmp_path, PGSERVICE="prod")
+    assert UNSET_PGSERVICE in _refused(result, calls)
+
+
+def test_pgservice_does_not_matter_without_any_dsn(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("QUALIFY_APP_DSN=\n", encoding="utf-8")
+    result, calls = _reset(tmp_path, PGSERVICE="prod")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls[-1] == DOWN
+
+
+def test_the_dsn_reader_itself_refuses_pgservice(monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = importlib.util.spec_from_file_location("local_reset", SCRIPT)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setenv("PGSERVICE", "")
+    with pytest.raises(ValueError):
+        module._dsn_hosts("postgresql://localhost/q")
 
 
 @pytest.mark.parametrize("query", ["", "?host=localhost"])

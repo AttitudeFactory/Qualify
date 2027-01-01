@@ -78,8 +78,9 @@ MEDIA_TITLE = STYLE_MEDIA_TITLE
 #: Shared by production and every developer's `.env`; a lock keeps its files for 90 days.
 PRODUCTION_BUCKET = "qualify-artifacts"
 _LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"}
-#: DSN query keys the driver obeys over the address: with one, what we show is not the target.
-_DSN_OVERRIDES = {"host", "hostaddr", "port", "dbname", "service"}
+#: The only DSN query keys allowed. The driver obeys others over the address (`host`, `dbname`,
+#: `service`, `conninfo`...): with one, what we show might not be the target.
+_SAFE_QUERY_KEYS = ("application_name", "connect_timeout", "sslmode")
 _CONTENT_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -119,11 +120,28 @@ class Target:
 def read_target() -> Target:
     """From the environment; `bucket` is empty when the storage settings are incomplete."""
     url = make_url(app_dsn())
-    overrides = sorted(_DSN_OVERRIDES & set(url.query))
+    overrides = sorted(set(url.query) - set(_SAFE_QUERY_KEYS))
     if overrides:
         raise LoadRefused(
             f"the database address sets {', '.join(overrides)} after «?», so the target "
             "shown would not be the one written: put it in the address itself"
+        )
+    # libpq takes from the environment what the address leaves unset: these move the target.
+    moving = [
+        name
+        for name, moves in (
+            ("PGSERVICE", "PGSERVICE" in os.environ),
+            ("PGHOSTADDR", bool(os.environ.get("PGHOSTADDR"))),
+            ("PGHOST", not url.host and bool(os.environ.get("PGHOST"))),
+            ("PGPORT", url.port is None and bool(os.environ.get("PGPORT"))),
+            ("PGDATABASE", not url.database and bool(os.environ.get("PGDATABASE"))),
+        )
+        if moves
+    ]
+    if moving:
+        raise LoadRefused(
+            f"the environment sets {', '.join(moving)}, so the target shown would not be the "
+            "one written: unset it"
         )
     try:
         bucket = R2Settings.from_env().bucket
