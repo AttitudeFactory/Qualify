@@ -14,6 +14,15 @@ Resolves m-<número>
 
 <!-- Una o dos frases: qué cambia y por qué. Enlaza el issue / doc / ADR si aplica. -->
 
+<!--
+Si el PR toca Qualify/ o assets/, añade esta sección fuera del comentario (skill qualify-pr):
+
+## Pantalla
+- Vista a 360 px: sí — <estados vistos>
+- Escrito por: <agente o persona>
+- Componentes: <los usados>; del kit habría servido mejor: <cuál, o «ninguno»>
+-->
+
 ## Verificación
 
 - [ ] Rama, título y descripción llevan `m-<número>` del ticket de Meegle

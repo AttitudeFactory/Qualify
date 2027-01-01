@@ -6,6 +6,8 @@
 
 > **v3 (2026-10-08):** el sistema adopta el **material** del kit Liquid Glass (LiquidOS Studio 3.0) conservando nuestra paleta, nuestra tipografía y nuestras primitivas. Lo que cambia está en §3.4 (material y diales), §4.2 (el menú de vidrio), §5 (skin de Radix, regla de espera), §9 (guard, hojas por dominio) y §10.8–10.17 (decisiones D1–D14 del plan). Lo que no se menciona sigue igual que en v2.
 
+> **Cambio de regla (fundador, 2026-12-31):** «Cambio la regla. Los componentes del kit se integran en Qualify/ui/. Sigue sin valer inventar componentes que no estén en el kit ni en nuestras pantallas.» Reemplaza a «no se crean componentes nuevos» (2026-10-08). Detalle en §9.1; el catálogo de qué está listo, pendiente o descartado es la skill `qualify-ui`.
+
 ---
 
 ## 0. Qué es esto y para quién
@@ -18,7 +20,7 @@ De ahí las tres preguntas que toda pantalla debe responder, en este orden y sin
 2. **¿Qué pasa?** (cifras, estados, señales)
 3. **¿Qué hago ahora?** (una acción principal por pantalla)
 
-**La premisa Liquid Glass (fundador, 2026-10-08).** El kit comprado (`reference/liquid-glass/`, vendorizado, no se edita) aporta **el material**: vidrio con refracción, relieve translúcido, brillo en el borde, su movimiento. Todo lo demás es nuestro y no se negocia: la **paleta** (acento teal, gris slate, tonos grass/amber/tomato — `rxconfig.py` sigue siendo el único sitio donde se cambia un color), la **tipografía** (IBM Plex Sans + Plex Mono, no la Inter del kit), las **primitivas** (`Qualify/ui/`) y el comportamiento (Radix). El tema arranca **en oscuro** (`appearance="dark"`), porque el material se definió en el Glass Lab del kit, que es dark-first; el claro sigue a un toggle de distancia con su propio material. Y una regla operativa que gobierna toda la migración: **no se crean componentes nuevos** — lo que una pantalla ya usa sin regla se trae al sistema (eso es migrar), lo que no existe ni en nuestras pantallas ni en el kit no se inventa (§9.1).
+**La premisa Liquid Glass (fundador, 2026-10-08).** El kit comprado (`reference/liquid-glass/`, vendorizado, no se edita) aporta **el material**: vidrio con refracción, relieve translúcido, brillo en el borde, su movimiento. Todo lo demás es nuestro y no se negocia: la **paleta** (acento teal, gris slate, tonos grass/amber/tomato — `rxconfig.py` sigue siendo el único sitio donde se cambia un color), la **tipografía** (IBM Plex Sans + Plex Mono, no la Inter del kit), las **primitivas** (`Qualify/ui/`) y el comportamiento (Radix). El tema arranca **en oscuro** (`appearance="dark"`), porque el material se definió en el Glass Lab del kit, que es dark-first; el claro sigue a un toggle de distancia con su propio material. Y una regla operativa: lo que una pantalla ya usa sin regla se trae al sistema (eso es migrar) y **no se inventan componentes** que no estén en el kit ni en nuestras pantallas. Desde el 2026-12-31 los componentes del kit sí se integran en `Qualify/ui/`, por lotes que aprueba el fundador (antes: «no se crean componentes nuevos»; la regla vigente está en §9.1).
 
 Este documento cubre: principios (§1), auditoría (§2), fundamentos/tokens y material (§3), layout (§4), componentes (§5), patrones (§6), escritura UX (§7), accesibilidad (§8), cómo extender (§9), decisiones con su justificación (§10) y el rediseño por paneles con vidrio (§11, propuesta).
 
@@ -1453,7 +1455,7 @@ Qué pasó (en términos del operador) + qué hacer. Nunca el stack trace, nunca
 5. Una sola acción `solid`. Verbos del glosario §7.2.
 6. Cifras con `q-nums`; ids con `mono`.
 7. Movimiento sólo con `T.SPRING`/`T.EASE` y las tres duraciones; elevación sólo `ELEV_*`, y sólo a través del sistema (`card`, clases `.q-*`): **ninguna página escribe `box_shadow=`, `backdrop_filter=` ni `text_shadow=`**. Si una tarjeta no hace nada al pulsarla, no se levanta. Vidrio ≤ 8 por pantalla, nunca en grids.
-8. **No inventes un componente.** Regla del plan (§0): un *widget* que una pantalla ya usa sin regla (un `rx.select`, un `rx.table`, un chip casero) **se trae al sistema** — regla en §5, skin en `qualify.css`, ejemplo en `/design` — eso es migrar. Lo que no existe ni en nuestras pantallas ni en el kit **no se crea**. Una primitiva nueva en `Qualify/ui/primitives.py` sólo se admite si (a) ≥ 2 pantallas ya repiten esa receta a mano **y** (b) el kit la trae; si no se cumplen ambas, se usa Radix directo con el skin global. Si falta un widget, la respuesta es «¿qué primitiva existente o qué Radix con skin lo resuelve?», no un archivo nuevo.
+8. **No inventes un componente.** (Regla cambiada por el fundador el 2026-12-31.) Mira primero el catálogo (skill `qualify-ui`: necesidad → componente → listo, pendiente o descartado). Un *widget* que una pantalla ya usa sin regla (un `rx.select`, un `rx.table`, un chip casero) **se trae al sistema** — regla en §5, skin en `qualify.css`, ejemplo en `/design` — eso es migrar, y no crea por sí solo una primitiva. Una primitiva nueva en `Qualify/ui/` sale de una de dos fuentes: (a) **el kit**, en un lote que el fundador aprobó y con una pantalla real que lo use; o (b) **una receta que al menos 2 de nuestras pantallas ya repiten a mano**; no hace falta que el kit la traiga cuando solo reúne piezas que ya existen (§11). Lo que no existe ni en nuestras pantallas ni en el kit **no se crea**; un componente del kit que ninguna pantalla usa se descarta, no se porta. Un componente portado está terminado cuando está en `Qualify/ui/`, tiene muestra en `/design`, figura en el catálogo `qualify-ui`, se usa en al menos un flujo y se ve bien en claro, oscuro y 375 px. No cambian: paleta y tipografía nuestras, Radix para el comportamiento, los guards de CI, los límites de blur; `liquidos.css` y `liquidos.js` nunca se cargan enteros y el kit no se edita.
 9. **Tu CSS va a la hoja de tu dominio (D10)**, no a `qualify.css`: `qualify-planner.css` (Planificador), `qualify-brand.css` (Brand Kit y creativo), `qualify-publish.css` (Publicar y catálogo), `qualify-inbox.css` (Contenido / inbox). `qualify.css` queda para tokens, puente, skin de Radix, shell y primitivas compartidas. Las hojas se registran en ese orden en `rx.App(stylesheets=…)` (`Qualify/Qualify.py`) y heredan todos los tokens. Se mueven bloques enteros, no se editan reglas al moverlas.
 10. **Pasa el guard.** `Qualify/test_design_system_guard.py` (AST puro, corre en el gate offline de `just test`) recorre todo módulo `Qualify/*.py` fuera de `ui/` y de `styleguide_page.py` (la guía renderiza las escalas crudas a propósito; es el único archivo con permiso para `rx.color`) y falla ante: un literal hex como valor de un prop o dentro de `style={…}` (los hex que son *datos* — una paleta leída de un logo, el color de una campaña — no son estilo y pasan); `rx.color(` fuera de `ui/`; `rx.skeleton(`/`rx.spinner(`; `box_shadow=`/`backdrop_filter=`/`text_shadow=`. Los módulos que los lotes A–E aún no migraron están en `_PENDING`: **un lote saca sus archivos de la lista como parte de su definición de hecho, nunca se vuelve a añadir uno**, y `test_pending_list_is_honest` expulsa de la lista a cualquier archivo que ya esté limpio (y rechaza nombres que no existen). Un módulo nuevo nace fuera de `_PENDING` — es decir, nace limpio.
 11. Ábrela en `/design` mentalmente: si tuviste que tocar una primitiva, muéstrala en `styleguide_page.py` y documéntala en §5.
@@ -1539,7 +1541,7 @@ Abierto:
 - En v1 las tarjetas se distinguían por borde + fondo gray-2 y la sombra era exclusiva de lo que flota sobre la página. v2 la convirtió en «una sola sombra de reposo + ascenso reservado» (10.7); v3 pone las dos sombras del kit en ese mismo par (10.12). La idea que sobrevive: **la elevación significa algo**; lo que cambió es el valor, no la regla.
 
 ### 10.4 Primitivas mínimas, Radix directo para el resto
-- Solo se envolvió lo que porta una regla Qualify (tono, variante-por-categoría, gutter, forma de estados). Envolver `rx.button` o `rx.input` sin regla habría creado una API paralela sin valor. v3 lo lleva más lejos: Radix directo **recibe el material por skin global**, así que la primitiva sigue sin hacer falta (10.9), y la regla «no se crean componentes» de §9.1-8 la fija.
+- Solo se envolvió lo que porta una regla Qualify (tono, variante-por-categoría, gutter, forma de estados). Envolver `rx.button` o `rx.input` sin regla habría creado una API paralela sin valor. v3 lo lleva más lejos: Radix directo **recibe el material por skin global**, así que la primitiva sigue sin hacer falta (10.9), y §9.1-8 fija de dónde puede salir una primitiva nueva.
 
 ### 10.5 `/design` sin login y sin enlace en el sidebar
 - No contiene datos de tenant y sirve a quien construye pantallas, no al operador. Estar fuera del sidebar evita confundirlo con producto. Es también el único archivo que puede llamar `rx.color` (muestra las escalas crudas).
@@ -1649,10 +1651,11 @@ menú (N1). Esta sección **añade tres cosas**: una tercera columna (el panel d
 regla de cómo se ordena el área de trabajo, y la lista de componentes que cada patrón necesita.
 
 **Regla nueva sobre componentes (fundador, 2026-12-05, encargo de m-25240445):** lo que en las
-pantallas se arma a mano y debería ser un componente, **se vuelve componente**. Amplía §9.1-8: la
-condición (a) «≥ 2 pantallas repiten la receta» basta; la condición (b) «el kit la trae» deja de
-ser obligatoria cuando el componente solo reúne piezas que ya existen (tokens, materiales,
-primitivas). Lo que siga sin existir ni en las pantallas ni en el kit sigue sin inventarse. Cada
+pantallas se arma a mano y debería ser un componente, **se vuelve componente**. §9.1-8 ya recoge esta
+regla: una receta nuestra pasa a primitiva cuando ≥ 2 pantallas la repiten, sin que el kit la
+traiga, si solo reúne piezas que ya existen (tokens, materiales, primitivas); un componente del
+kit entra por un lote aprobado y con una pantalla real que lo use. Lo que no exista ni en las
+pantallas ni en el kit sigue sin inventarse. Cada
 patrón de abajo dice **qué componente lo lleva**: existente (`Qualify/ui/…`) o **NUEVO** (nombre
 propuesto; el nombre final lo fija `reflex-ui-engineer`).
 
