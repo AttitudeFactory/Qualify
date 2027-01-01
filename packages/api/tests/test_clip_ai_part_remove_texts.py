@@ -521,6 +521,42 @@ def test_an_avatar_is_asked_again_after_a_removed_part_and_the_smoke_stays_off_i
     )
 
 
+def test_a_part_whose_removal_puts_smoke_on_the_avatar_is_not_removed() -> None:
+    # own 5 s, part 5 s faded, avatar 5 s: the smoke (6-9.9) is over the part, and over the
+    # avatar only on the joined video, which «Crear» accepts. Without the part it is 5-5.4
+    brief = _clip((_own(5.0), _faded(_block(0, 5))), (_entry(5),))
+    m = Mixed(brief)
+    media = m.brief().media
+    (entry,) = media.clip_avatar_plan
+    smoke = EffectUse(effect_id="humo_capa", version=1, start_s=6.0, end_s=9.9)
+    m._replace(  # noqa: SLF001
+        m.brief().model_copy(
+            update={
+                "media": media.model_copy(
+                    update={
+                        "clip_avatar_plan": (entry.model_copy(update={"at": 2}),),
+                        "effects": (smoke,),
+                    }
+                )
+            }
+        )
+    )
+    assert validate_brief_recipe(m.brief(), tenant_id=TENANT_ID) == ()
+    m.fail_part(0)
+    m.run()
+    snap, stored = _Snapshot(m.world), m.brief()
+    with pytest.raises(RecipeRefused) as refused:
+        _mixed_actions(m).remove_part(
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            clip_id=m.made.clip_id,
+            part_id=m.made.part_ids[0],
+        )
+    assert refused.value.reason == "avatar_block_effect"
+    assert snap.same(m.world)
+    assert m.brief() == stored
+
+
 def test_a_third_of_a_millisecond_from_a_sped_up_stretch_is_not_a_crossing() -> None:
     # own 8 s, own 5 s at x3, part 4 s, avatar: without the part the smoke ends at 9.667
     # and the avatar starts at 9.66667

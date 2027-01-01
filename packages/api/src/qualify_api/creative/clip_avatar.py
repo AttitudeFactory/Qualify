@@ -1255,8 +1255,9 @@ def retime_on_joined(
     and drawn. A start belongs to the last planned block that contains it and an end to
     the first one (from the start's on), so over a join the start is the entering block's
     and the end the leaving one's. In a block that stays, what is inside its planned joins
-    keeps its distance to that edge and the rest is moved in proportion (a block that no
-    longer holds both joins: all of it in proportion; the recipe's checks refuse it).
+    keeps its distance to that edge and the rest is moved in proportion. The join with the
+    next block counts only when that block stays. A block shorter than its two joins is
+    moved all in proportion.
 
     Where blocks were taken out, a time over them goes to where the block left before
     them ends (0 with none), and the block after them starts no text sooner than that:
@@ -1298,7 +1299,9 @@ def retime_on_joined(
         if pe <= ps:
             return rs
         length, was = re - rs, pe - ps
-        into, out = joins[block], joins[block + 1]
+        # a join into a block taken out is gone; `into` stays: the block kept its join
+        stays = block + 1 < len(real) and real[block + 1] is not None
+        into, out = joins[block], joins[block + 1] if stays else 0.0
         offset = min(max(t, ps), pe) - ps
         if length < into + out:
             return rs + offset * length / was

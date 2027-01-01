@@ -754,3 +754,47 @@ def test_a_part_too_short_for_its_two_joins_is_refused() -> None:
     made = cap.resolve(brief, {0: _video(0.8)}).brief
     codes = [p.code for p in validate_brief_recipe(made, tenant_id=TENANT_ID)]
     assert "transitions_longer_than_block" in codes
+
+
+# -- a block shortened next to one taken out -----------------------------------------------------
+
+
+def _faded_by(segment: SourceSegment, seconds: float) -> SourceSegment:
+    use = EffectUse(effect_id="fundido", version=2, params={"duration_s": seconds})
+    return segment.model_copy(update={"transition_in": use})
+
+
+def _shortened_by_a_removed_part(fade: float, came_out: float, smoke: Span) -> ContentBrief:
+    """Avatar 5 s; a part (faded) that comes out `came_out` s; a faded part taken out; own
+    5 s. The smoke is over the part that stays."""
+    brief = _clip(
+        (_faded_by(_block(0, 5), fade), _faded_by(_block(1, 5), fade), _own(5.0)),
+        (_entry(5), _entry(5)),
+        clip_avatar_plan=(_slot(0),),
+        **_media(smoke),
+    )
+    return cap.resolve(_fit(brief, 5.0), {0: _video(came_out)}).brief
+
+
+def test_the_join_into_a_removed_block_no_longer_counts() -> None:
+    made = _shortened_by_a_removed_part(0.8, 1.5, (5.0, 8.0))
+    _moved_to(made, (5.0, 5.5))  # it does not go back over the avatar (it ends at 5.0)
+    assert validate_brief_recipe(made, tenant_id=TENANT_ID) == ()
+
+
+def test_smoke_over_a_part_trimmed_to_its_join_stays() -> None:
+    made = _shortened_by_a_removed_part(0.5, 1.0, (5.5, 8.5))
+    _moved_to(made, (5.056, 5.389))
+
+
+def test_a_first_block_shorter_than_its_planned_joins_moves_in_proportion() -> None:
+    """The block that becomes the first one loses its join in: 1.5 s holds the one left
+    (the recipe is accepted) but not the two it was planned with."""
+    brief = _clip(
+        (_block(0, 5), _faded_by(_block(1, 5), 0.8), _faded_by(_own(5.0), 0.8)),
+        (_entry(5), _entry(5)),
+        **_media((4.5, 8.0)),
+    )
+    made = cap.resolve(brief, {1: _video(1.5)}).brief
+    _moved_to(made, (0.09, 1.14))
+    assert validate_brief_recipe(made, tenant_id=TENANT_ID) == ()
