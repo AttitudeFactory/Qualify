@@ -16,6 +16,11 @@ class FinalDeadlineExpired(ValueError):
     """Local validation proved expiry before any paid vendor submission."""
 
 
+class FinalNotUsed(Exception):
+    """m-25460119: the video no longer uses the final the worker was about to ask for; it
+    was withdrawn (job cancelled, seconds back) and nothing was asked."""
+
+
 def deadline_for_preview(created_at: float | datetime) -> datetime:
     """Use the vendor preview's creation instant; never reset its TTL on retry/enqueue.
 

@@ -301,7 +301,7 @@ def test_a_removed_first_avatar_leaves_no_join_on_the_first_block() -> None:
     (part,) = recipe_of(brief)
     assert clip_seconds(part) == 15.0
     (text,) = brief.media.text_layers
-    assert (text.start_s, text.end_s) == (2.0, 4.0)
+    assert (text.start_s, text.end_s) == (2.5, 4.5)
     assert _codes(brief) == []
 
 
@@ -320,7 +320,7 @@ def _ends(brief: ContentBrief) -> tuple[float, float, float]:
         (2, 3.0, 8.0, 17.5, 17.5),
         (0, 7.0, 10.0, 21.5, 21.5),
         (1, 7.0, 8.0, 21.5, 21.5),
-        (2, 7.0, 8.0, 21.3, 21.5),
+        (2, 7.0, 8.0, 21.5, 21.5),
         # removed: what came after the avatar moves back with its scene
         (0, None, 3.0, 14.5, 14.5),
         (1, None, 8.0, 14.5, 14.5),

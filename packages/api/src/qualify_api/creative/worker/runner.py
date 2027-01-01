@@ -52,6 +52,7 @@ from qualify_api.creative import job_queue as q
 from qualify_api.creative.final_deadline import (
     FINAL_EXPIRED_TEXT,
     FinalDeadlineExpired,
+    FinalNotUsed,
     final_deadline_passed,
 )
 from qualify_api.creative.queue_dispatch import SubmissionUncertain
@@ -220,6 +221,9 @@ class CreativeWorker:
                 return self._end(claim, executor, ctx, None, "expired", error=FINAL_EXPIRED_TEXT)
             try:
                 task_id = executor.submit(ctx)
+            except FinalNotUsed:  # its job is over already: only its place to free
+                self.store.release(claim, now=self.clock())
+                return FAILED_OUTCOME
             except FinalDeadlineExpired:
                 return self._end(claim, executor, ctx, None, "expired", error=FINAL_EXPIRED_TEXT)
             except VendorBusy as busy:

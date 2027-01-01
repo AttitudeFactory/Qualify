@@ -106,6 +106,7 @@ _SIDEBAR_EXPECTED: dict[str, str | None] = {
     "/chats/ajustes/whatsapp/perfil": "Ajustes de chats",
     "/chats/ajustes/whatsapp/codigos-qr": "Ajustes de chats",
     "/chats/ajustes/formas-de-pago": "Ajustes de chats",
+    "/chats/ajustes/whatsapp/cuando-estas-cerrado": "Ajustes de chats",
     # m-25143230: only redirects, into «Resultados › WhatsApp».
     "/connections/whatsapp/actividad": "Resultados",
     "/publish": "Publicar ahora",

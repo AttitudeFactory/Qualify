@@ -34,6 +34,7 @@ Any PR that changes a file under `Qualify/` or `assets/` (tests aside) puts this
 ## Pantalla
 - Vista a 360 px: sí — <estados vistos>
 - Escrito por: <agente o persona>
+- Componentes: <los usados>; del kit habría servido mejor: <cuál, o «ninguno»>
 ```
 
 A `fix` PR adds:
@@ -48,6 +49,8 @@ A `fix` PR adds:
   up, `just shot /ruta` saves a capture) and go through what applies: empty, error, long text,
   keyboard or panel open, first tap, back. List what was seen and what was not. `no — <motivo>` and
   `no aplica — sin efecto visible` are valid; an invented `sí` is not.
+- **Componentes:** what the screen uses and which kit component would have fit better, if any
+  (`qualify-ui` catalog); `just merge` does not require this line.
 - **Origen:** find the PR that introduced the broken lines (`git log -L` or `git blame`, then its
   merge commit). «no se sabe» only after looking.
 - The check only sees that the lines are written, not that they are true.

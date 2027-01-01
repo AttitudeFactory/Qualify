@@ -14,3 +14,5 @@ The Reflex app already exists here (`rxconfig.py`, `Qualify/`): never run `refle
 
 Before handing over a change here: look at the screen at 360 px; the PR needs its «Pantalla»
 section (`qualify-pr`); a new screen or flow needs its drawing in the ticket first.
+
+Before picking or adding a UI component, read the `qualify-ui` skill (its catalog).

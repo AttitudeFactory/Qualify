@@ -75,7 +75,7 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from uuid import UUID
 
 from qualify_creative.creations import weight_for
@@ -114,6 +114,7 @@ from qualify_api.creative.clip_ai_parts import (
 from qualify_api.creative.clip_avatar import (
     ClipAvatarRefused,
     ClipRow,
+    LineBlock,
     block_stretches,
     is_generated_file,
     refuse_joined_avatar_effects,
@@ -483,7 +484,7 @@ def with_block_added(
     """m-25142982: a made Clip's recipe with ONE new «parte con IA» block at `position`
     (from 0; its length the entry's `seconds`, its join `transition_in`, none on the first
     block) and its entry as `ai_parts[0]`. Its texts and effects (None keeps them) are
-    moved as the timeline the owner sees moves (`resolve`'s, joins not counted): what
+    moved end to end, joins not counted (unlike `clip_avatar.retime_on_joined`): what
     starts at or after the block's start goes later by its seconds, what crosses it ends
     later. A brief the server derives (`derived_from_brief_id`, kept or set to the
     Clip's). Pure."""
@@ -668,11 +669,11 @@ def plan_trims(
         return TrimPlan(None)
     if sum(s.output_seconds for s in segments) > LOCAL_TOTAL_MAX_S + 1e-6:
         raise ClipAiPartsRefused("trim_too_long", TRIM_TOO_LONG_TEXT)
-    points: list[tuple[float, float]] = [(0.0, 0.0)]
-    for before, after in zip(brief.media.segments, segments, strict=True):
-        e, r = points[-1]
-        points.append((e + before.output_seconds, r + after.output_seconds))
-    resolved = _retimed(brief, segments, points)
+    line = [
+        LineBlock(before.output_seconds, before.transition_in, after)
+        for before, after in zip(brief.media.segments, segments, strict=True)
+    ]
+    resolved = _retimed(brief, line)
     media = resolved.brief.media
     derived = resolved.brief.model_copy(
         update={
@@ -692,6 +693,14 @@ def _generated_stretches(tenant_id: UUID, brief: ContentBrief) -> Counter[tuple[
         for s in brief.media.segments
         if s.kind == "video" and is_generated_file(tenant_id, s.key)
     )
+
+
+class Rearranged(NamedTuple):
+    """What `rearrange` did: the Clip's new brief, and the seconds of video that came back
+    from what was taken out (m-25460119)."""
+
+    brief_id: UUID
+    seconds_back: int = 0
 
 
 class ClipAiPartActions(ClipAiPartsService):
@@ -1101,12 +1110,13 @@ class ClipAiPartActions(ClipAiPartsService):
         effects: Sequence[EffectUse] | None = None,
         expected_revision: int | None = None,
         logo: LogoEdit | None = None,
-    ) -> UUID:
+    ) -> Rearranged:
         """A made Clip assembled again with its blocks (`segments`: their order, cuts and
         joins; one taken out), texts or effects changed (None keeps them) — every AI part
         reused as the recipe plays it, none asked for again; a stretch of an older version
         of a part is played from its active one (`refresh_gate`). Free, and it counts in
-        today's local cap (§13.5). The Clip's new brief id. `expected_revision`: the
+        today's local cap (§13.5). The Clip's new brief id, and the seconds of video that came
+        back from the queued finals of the parts taken out (m-25460119). `expected_revision`: the
         Clip's version the owner edited (m-25389196); another one now is `clip_moved`, so
         a late retry or a second tab never writes over a newer version. A screen ALWAYS
         sends it; None only for a caller that just read the Clip itself.
@@ -1227,9 +1237,12 @@ class ClipAiPartActions(ClipAiPartsService):
             parent_draft_id=None,
         )
         made_brief: list[UUID] = []
+        dropped = self._dropped_parts(tenant_id, clip_id, current, fresh)
+        back: list[int] = []
 
         def write() -> list[UUID]:
             self._fence_clip(tenant_id, clip, moved_text=SAVE_MOVED_TEXT)
+            back.append(self._withdraw_dropped(tenant_id, dropped))
             # the local cap, the Clip's charge row (0 creations), the revision, `drafting`
             # and its own dispatch after the commit
             made_brief.append(self._new_version(tenant_id, user_id, row, fresh))
@@ -1237,7 +1250,32 @@ class ClipAiPartActions(ClipAiPartsService):
 
         self._write_and_dispatch(tenant_id, write)
         logger.info("clip %s: assembled again by its owner, its AI parts reused", clip_id)
-        return made_brief[0]
+        return Rearranged(made_brief[0], back[0])
+
+    def _dropped_parts(
+        self, tenant_id: UUID, clip_id: UUID, current: ContentBrief, fresh: ContentBrief
+    ) -> list[UUID]:
+        """m-25460119: the parts with AI `current` plays a file of and `fresh` none."""
+
+        def played_by(brief: ContentBrief) -> set[UUID]:
+            keys = list({key for key, _, _ in _generated_stretches(tenant_id, brief)})
+            if not keys:
+                return set()
+            return set(self._parts.played(tenant_id=tenant_id, clip_id=clip_id, keys=keys).values())
+
+        return sorted(played_by(current) - played_by(fresh))
+
+    def _withdraw_dropped(self, tenant_id: UUID, part_ids: Sequence[UUID]) -> int:
+        """Their queued finals are not asked for (`parts.withdraw_children_finals`); the
+        seconds that came back. In the write, the Clip fenced."""
+        if not part_ids or not self._is_postgres():
+            return 0
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+
+        from qualify_api.creative.parts import withdraw_children_finals  # noqa: PLC0415
+
+        with tenant_session(tenant_id) as session:
+            return withdraw_children_finals(session, part_ids, "part_removed")
 
     def _refuse_cuts_not_made(
         self, tenant_id: UUID, clip_id: UUID, current: ContentBrief, fresh: ContentBrief

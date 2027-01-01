@@ -388,7 +388,7 @@ def _cut_clashes(
     out = []
     for item in texts:
         was = item.anchor.span
-        if was is not None and not item.blank:
+        if was is not None and not item.blank and item.value.position is None:
             now = spans[item.block_id]
             resized = abs((now[1] - now[0]) - (was[1] - was[0])) > _EPS
             value = item.value
@@ -397,6 +397,7 @@ def _cut_clashes(
                 other.value.start_s
                 for other in texts
                 if not other.blank
+                and other.value.position is None
                 and other.value.place == value.place
                 and value.start_s + _EPS < other.value.start_s < end - _EPS
                 and not _given_over(item.base, other.base)
@@ -526,7 +527,7 @@ def _overlaps(clip: MadeClip) -> set[tuple[str, str]]:
         return (value.start_s or 0.0, total if value.end_s is None else value.end_s)
 
     found = set()
-    shown = [text for text in clip.texts if not text.blank]
+    shown = [text for text in clip.texts if not text.blank and text.value.position is None]
     for at, one in enumerate(shown):
         for other in shown[at + 1 :]:
             a, b = span(one.value), span(other.value)
