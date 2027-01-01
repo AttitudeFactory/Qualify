@@ -412,6 +412,16 @@ def caption_editor(
                 width="100%",
                 align="center",
             ),
+            # above the field: under it, the panel's footer covers it
+            rx.cond(
+                S.pick_caption_error != "",
+                rx.text(
+                    S.pick_caption_error,
+                    size="1",
+                    color=T.tone_color("error", 11),
+                    role="status",
+                ),
+            ),
             rx.text_area(
                 id=caption_id,
                 value=S.pick_caption,
@@ -421,10 +431,6 @@ def caption_editor(
                 width="100%",
                 size="3",
                 custom_attrs={"aria-describedby": count_id},
-            ),
-            rx.cond(
-                S.pick_caption_error != "",
-                rx.text(S.pick_caption_error, size="1", color=T.tone_color("error", 11)),
             ),
             rx.cond(
                 ((S.pick_source == PICK_PIECES) | (S.pick_source == PICK_OFFER))

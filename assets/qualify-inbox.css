@@ -735,6 +735,14 @@ textarea.q-reply-field,
   overflow-y: auto;
   resize: none;
 }
+/* m-25460582: on desktop the field gives up the split hint's line and gap, so «Enviar» stays. */
+@media (min-width: 1024px) {
+  .q-reply-box:has(.q-reply-parts) .q-reply-field textarea,
+  .q-reply-box:has(.q-reply-parts) textarea.q-reply-field,
+  .q-reply-box:has(.q-reply-parts) .q-reply-field .rt-TextAreaInput {
+    max-height: 8rem;
+  }
+}
 /* An empty box is one line: the hint never wraps (it would size the box to two). */
 .q-reply-field textarea::placeholder,
 textarea.q-reply-field::placeholder,

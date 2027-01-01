@@ -351,6 +351,14 @@ def test_an_empty_or_too_long_text_is_refused(text: str) -> None:
     assert world.outbox.rows == {}
 
 
+def test_the_followup_limit_is_1000_utf8_bytes() -> None:
+    world = World()
+    followup = world.open().followup
+    with pytest.raises(ValueError, match="a follow-up message is at most 1000 UTF-8 bytes"):
+        world.approve(followup.id, text="á" * 500 + "a")
+    assert world.outbox.rows == {}
+
+
 def test_a_notice_is_refused_while_public_notice_is_not_available() -> None:
     world = World()
     followup = world.open().followup

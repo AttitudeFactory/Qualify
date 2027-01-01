@@ -54,6 +54,7 @@ from qualify_api.auth import NotAMember
 from qualify_api.claude_tools import ClaudeToolError, MissingAPIKey
 from qualify_api.conversations.contracts import UnknownChannel
 from qualify_api.conversations.outbox import ApprovalRequired, PrivateReplyExists
+from qualify_api.conversations.text_limits import MAX_REPLY_BYTES, utf8_len
 from qualify_api.followups.repository import InvalidFollowupTransition, UnknownFollowup
 from qualify_api.followups.service import CapabilityUnavailable, RouteUnavailable
 from sqlalchemy.exc import SQLAlchemyError
@@ -72,6 +73,7 @@ from .followups_vm import (
     STEP_REPLY,
     STEP_REVIEW,
     STEP_TITLES,
+    TOO_LONG,
     VIEW_MESSAGES,
     VIEW_PARAM,
     VIEW_QUERIES,
@@ -107,7 +109,6 @@ _ALREADY_REPLIED = (
 )
 _NO_ROUTE = "Ahora mismo no hay forma de escribirle a esta persona:"
 _EMPTY = "Escribe el mensaje antes de aprobarlo."
-_TOO_LONG = "El mensaje es demasiado largo (máximo 1000 caracteres)."
 _NOTICE_EMPTY = "Escribe lo que dejamos en su comentario o desmarca la casilla."
 _NOTICE_TOO_LONG = "Lo que dejamos en su comentario es demasiado largo (máximo 300 caracteres)."
 _SEND_FAILED = "No pudimos enviar el mensaje. Vuelve a intentarlo en un momento."
@@ -249,6 +250,15 @@ class FollowupsState(rx.State):
         auth = await self.get_state(AuthState)
         return tenant_uuid(auth.session_tenant_id) if auth.session_tenant_id else None
 
+    @rx.var
+    def too_long_ids(self) -> list[str]:
+        """The cards whose message does not fit in one Instagram message."""
+        return [
+            followup_id
+            for followup_id, text in self.edits.items()
+            if utf8_len(text.strip()) > MAX_REPLY_BYTES
+        ]
+
     def _known(self, followup_id: str) -> FollowupCardVM | None:
         return next((c for c in self.cards if c.followup_id == followup_id), None)
 
@@ -323,6 +333,9 @@ class FollowupsState(rx.State):
         if step == STEP_REVIEW and not self.edits.get(followup_id, "").strip():
             self.steps = {**self.steps, followup_id: STEP_REPLY}
             return rx.toast.warning(_EMPTY, duration=_TOAST_MS)
+        if step == STEP_REVIEW and followup_id in self.too_long_ids:
+            self.steps = {**self.steps, followup_id: STEP_REPLY}  # the field says why
+            return None
         self.steps = {**self.steps, followup_id: step}
         self._focused_query = f"{followup_id}:{step}"
         return rx.call_script(query_settle_script(followup_id))
@@ -345,7 +358,9 @@ class FollowupsState(rx.State):
         if _uuid(wanted) is None or self._known(wanted) is None:
             self.flow_card_id = ""
             return
-        if requested == STEP_REVIEW and not self.edits.get(wanted, "").strip():
+        if requested == STEP_REVIEW and (
+            not self.edits.get(wanted, "").strip() or wanted in self.too_long_ids
+        ):
             requested = STEP_REPLY
         self.flow_direction = step_direction(
             self.steps.get(wanted, STEP_ASKED), requested, self.flow_direction
@@ -634,7 +649,7 @@ class FollowupsState(rx.State):
             if "notice" in reason:
                 warning = _NOTICE_TOO_LONG
             else:
-                warning = _TOO_LONG if "at most" in reason else _EMPTY
+                warning = TOO_LONG if "at most" in reason else _EMPTY
             yield rx.toast.warning(warning, duration=_TOAST_MS)
         except (ApprovalRequired, UnknownChannel, *_DB_ERRORS) as exc:
             logger.error("followups approve failed: %s", type(exc).__name__)

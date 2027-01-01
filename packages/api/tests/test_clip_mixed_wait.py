@@ -327,9 +327,9 @@ def test_the_assembly_runs_fit_plan_then_resolve_on_its_result(
         calls.append(("fit_plan", bool(args[0].media.clip_avatar_plan)))
         return real_fit(*args, **kwargs)
 
-    def resolve(brief: ContentBrief, videos: Any) -> Any:
+    def resolve(brief: ContentBrief, videos: Any, **kwargs: Any) -> Any:
         calls.append(("resolve", bool(brief.media.clip_avatar_plan)))
-        return real_resolve(brief, videos)
+        return real_resolve(brief, videos, **kwargs)
 
     monkeypatch.setattr(ca, "fit_plan", fit)
     monkeypatch.setattr(cap, "resolve", resolve)

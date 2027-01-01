@@ -27,10 +27,10 @@ in `RenderedTemplate.blanks` so the screen can point at them.
 ## Limits, and why
 
 - `title` 1–60 characters (a picker label, one line: whitespace is collapsed);
-- `body` 1–1000 characters: ONE Instagram DM (`service.MAX_REPLY_CHARS`). A template
-  never silently becomes two messages; a person who writes more in the composer still can
-  (`reply_text` splits at sentence boundaries). A rendered body may exceed 1000 once
-  `{marca}` is substituted — the same split covers it.
+- `body` 1–1000 characters (0079's CHECK). Instagram's limit for one DM is 1000 UTF-8
+  BYTES (`text_limits.MAX_REPLY_BYTES`), so an accented body near the top, or one that
+  grows past it once `{marca}` is substituted, goes out as several messages
+  (`reply_text` splits at sentence boundaries).
 - at most `MAX_TEMPLATES_PER_CONNECTION` (50) per account: a picker longer than that is
   not a picker. Enforced under the per-account lock (see below).
 
@@ -100,8 +100,8 @@ from qualify_api.conversations.models import (
 from qualify_api.conversations.repository import ThreadRecord
 
 MAX_TITLE_CHARS: Final = 60
-# One Instagram DM — `service.MAX_REPLY_CHARS` (a test pins the two equal; importing the
-# service here would pull the outbox in). Mirrored by 0079's CHECK.
+# Characters, mirrored by 0079's CHECK. Not Instagram's limit, which is in bytes
+# (`text_limits`): `reply_text` splits a longer one.
 MAX_BODY_CHARS: Final = 1000
 MAX_TEMPLATES_PER_CONNECTION: Final = 50
 #: A template with buttons is one button template: `interactive`'s 640, mirrored by 0084.

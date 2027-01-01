@@ -562,6 +562,19 @@ def test_the_canvas_draws_with_the_measures_of_the_layout() -> None:
     assert f"const ROW_H = {ROW_H};" in canvas
 
 
+def test_every_box_that_scrolls_in_the_map_is_known() -> None:
+    """On the drawing the wheel moves the map, so a box that scrolls there needs the classes of
+    «Cómo se mueve el mapa» (docs/design-system-mapa-menu.md). These two are under the drawing,
+    where the wheel is theirs. A new one: decide which it is, then add it here."""
+    folder = Path(__file__).parent
+    css = re.sub(r"/\*.*?\*/", "", (folder / "menu_map_canvas.css").read_text("utf-8"), flags=re.S)
+    scrolls = re.findall(r"([^{}]+)\{[^{}]*overflow(?:-[xy])?:[^;}]*(?:auto|scroll)\b", css)
+    assert {selector.strip() for selector in scrolls} == {".qm-notes", ".qm-strip-text"}
+    canvas = (folder / "menu_map_canvas.jsx").read_text("utf-8")
+    assert not re.search(r"overflow[XY]?\"?:\s*\"(auto|scroll)", canvas)
+    assert ".qm-canvas .nowheel{overscroll-behavior:contain}" in css
+
+
 def test_the_pinned_react_flow_is_the_locked_one() -> None:
     root = Path(__file__).parents[1]
     config = (root / "rxconfig.py").read_text(encoding="utf-8")
