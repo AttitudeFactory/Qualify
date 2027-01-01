@@ -236,6 +236,38 @@ def test_pghostaddr_redirects_a_dsn_that_names_a_host(tmp_path: Path, query: str
     assert "apunta a 10.0.0.5, que no es este equipo" in _refused(result, calls)
 
 
+@pytest.mark.parametrize("query", ["?hostaddr=", "?hostaddr"])
+def test_a_blank_hostaddr_does_not_override_pghostaddr(tmp_path: Path, query: str) -> None:
+    """The driver drops a blank value, so libpq still takes the variable."""
+    dsn = f"postgresql://localhost/q{query}"
+    result, calls = _reset(tmp_path, QUALIFY_APP_DSN=dsn, PGHOSTADDR="10.0.0.5")
+    assert "apunta a 10.0.0.5, que no es este equipo" in _refused(result, calls)
+
+
+def test_a_blank_host_does_not_override_pghost(tmp_path: Path) -> None:
+    result, calls = _reset(
+        tmp_path, QUALIFY_APP_DSN="postgresql:///q?host=", PGHOST="db.example.com"
+    )
+    assert "apunta a db.example.com, que no es este equipo" in _refused(result, calls)
+
+
+@pytest.mark.parametrize(
+    "query", ["conninfo=hostaddr%3D203.0.113.9", "port=5433", "x%3D1%20host=db.example.com"]
+)
+def test_a_refused_query_key_says_which_variable_and_what_may_go(
+    tmp_path: Path, query: str
+) -> None:
+    dsn = f"postgresql://u:{SECRET}@localhost/q?{query}"
+    result, calls = _reset(tmp_path, QUALIFY_APP_DSN=dsn)
+    output = _refused(result, calls)
+    assert (
+        "Después de «?», QUALIFY_APP_DSN solo puede llevar: host, hostaddr, application_name, "
+        "connect_timeout, sslmode." in output
+    )
+    for leaked in ("conninfo", "203.0.113.9", "5433", "x=1", "x%3D1", "db.example", "postgresql"):
+        assert leaked not in output
+
+
 def test_the_dsn_hostaddr_wins_over_pghostaddr(tmp_path: Path) -> None:
     dsn = "postgresql://localhost/q?hostaddr=127.0.0.1"
     result, _ = _reset(tmp_path, QUALIFY_APP_DSN=dsn, PGHOSTADDR="10.0.0.5")

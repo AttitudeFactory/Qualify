@@ -119,7 +119,18 @@ class Target:
 
 def read_target() -> Target:
     """From the environment; `bucket` is empty when the storage settings are incomplete."""
-    url = make_url(app_dsn())
+    dsn = app_dsn()
+    # An unescaped `@` in a password leaves part of it in the host, the database or a query key,
+    # and make_url's errors can quote it: nothing of such an address is repeated.
+    try:
+        url = make_url(dsn) if dsn.count("@") <= 1 else None
+    except Exception:  # noqa: BLE001 — its message may quote the password
+        url = None
+    if url is None:
+        raise LoadRefused(
+            "the database address cannot be read: check the port, and write an «@» of the "
+            "password as %40"
+        )
     overrides = sorted(set(url.query) - set(_SAFE_QUERY_KEYS))
     if overrides:
         raise LoadRefused(
@@ -133,7 +144,7 @@ def read_target() -> Target:
             ("PGSERVICE", "PGSERVICE" in os.environ),
             ("PGHOSTADDR", bool(os.environ.get("PGHOSTADDR"))),
             ("PGHOST", not url.host and bool(os.environ.get("PGHOST"))),
-            ("PGPORT", url.port is None and bool(os.environ.get("PGPORT"))),
+            ("PGPORT", not url.port and bool(os.environ.get("PGPORT"))),
             ("PGDATABASE", not url.database and bool(os.environ.get("PGDATABASE"))),
         )
         if moves

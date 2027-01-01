@@ -337,6 +337,26 @@ def test_query_keys_that_cannot_move_the_connection_are_accepted(
     assert brand_style_load.read_target().db_host == "localhost"
 
 
+@pytest.mark.parametrize(
+    "address",
+    [
+        "u:pa@ss-s3cr3t@localhost:5432/db_test",  # the password ends up in the host
+        "u:pa@ss/s3cr3t@localhost:5432/db_test",  # in the database
+        "u:pa@ss?s3cr3t=1@localhost:5432/db_test",  # in a query key
+        "u:pa@ss:s3cr3t@localhost:5432/db_test",  # make_url quotes it in its error
+        "u:p@localhost:s3cr3t/db_test",
+    ],
+)
+def test_an_address_that_cannot_be_read_says_nothing_of_it(
+    monkeypatch: pytest.MonkeyPatch, address: str
+) -> None:
+    monkeypatch.setenv("QUALIFY_APP_DSN", f"postgresql+psycopg://{address}")
+    with pytest.raises(brand_style_load.LoadRefused, match="cannot be read") as refused:
+        brand_style_load.read_target()
+    assert "s3cr3t" not in str(refused.value) and "localhost" not in str(refused.value)
+    assert refused.value.__context__ is None  # no traceback can show the driver's error
+
+
 def test_the_production_address_is_read_as_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("QUALIFY_APP_DSN", "postgresql+psycopg://u:p@postgres:5432/qualify")
     monkeypatch.setenv("QUALIFY_DEPLOY_ENV", "production")
@@ -353,6 +373,7 @@ def test_the_production_address_is_read_as_it_is(monkeypatch: pytest.MonkeyPatch
         ("localhost:5432/db_test", "PGHOSTADDR", "127.0.0.1"),
         ("/db_test", "PGHOST", "db.example"),
         ("localhost/db_test", "PGPORT", "6543"),
+        ("localhost:0/db_test", "PGPORT", "6543"),  # the driver drops a port 0
         ("localhost:5432", "PGDATABASE", "otra"),
         ("localhost:5432/", "PGDATABASE", "otra"),
     ],

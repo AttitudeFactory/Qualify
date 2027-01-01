@@ -29,6 +29,10 @@ class Refusal(Exception):
     """Why nothing may be deleted. The message is printed: never put a DSN in it."""
 
 
+class QueryKeyRefused(ValueError):
+    """A DSN carries a query key outside `QUERY_KEYS`."""
+
+
 def _dotenv(path: str) -> list[tuple[str, str]]:
     """Every DSN assignment in a dotenv file, repeated names included."""
     if not os.path.exists(path):
@@ -81,14 +85,15 @@ def _dsn_hosts(dsn: str) -> list[str]:
     query = parse_qsl(parts.query, keep_blank_values=True)
     for key, value in query:
         if key not in QUERY_KEYS:
-            raise ValueError
+            raise QueryKeyRefused
         if key in ("host", "hostaddr"):
             entries += value.split(",")
     hosts = [_host(entry) for entry in entries]
     if not any(hosts):  # libpq falls back to its environment variables
         hosts = [_host(entry) for entry in os.environ.get("PGHOST", "").split(",")]
-    # PGHOSTADDR redirects a DSN that names a host too; only its own `hostaddr` overrides it.
-    if "hostaddr" not in dict(query):
+    # PGHOSTADDR redirects a DSN that names a host too; only its own `hostaddr` overrides it,
+    # and not a blank one: the driver drops it.
+    if not any(key == "hostaddr" and value for key, value in query):
         hosts += [_host(entry) for entry in os.environ.get("PGHOSTADDR", "").split(",")]
     return hosts
 
@@ -110,6 +115,11 @@ def check_dsns() -> None:
     for name, dsn in found:
         try:
             hosts = _dsn_hosts(dsn)
+        except QueryKeyRefused:
+            raise Refusal(
+                f"Después de «?», {name} solo puede llevar: {', '.join(QUERY_KEYS)}. "
+                "Cámbialo en tu entorno o en .env y vuelve a intentarlo."
+            ) from None
         except ValueError:
             raise Refusal(
                 f"No pude leer a qué servidor apunta {name}. Revísalo en tu entorno o en .env."

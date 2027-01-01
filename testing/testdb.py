@@ -151,6 +151,11 @@ def _query_keys(dsn: str) -> set[str]:
         return set()
 
 
+def _shown(name: str | None) -> str | None:
+    """A database name fit to print: with an unescaped `@`, part of the password lands in it."""
+    return name if name is None or _SAFE_NAME.match(name) else "(not a plain database name)"
+
+
 def is_test_database(name: str | None) -> bool:
     return bool(
         name and name != DEV_DB_NAME and name.endswith(TEST_DB_SUFFIX) and _SAFE_NAME.match(name)
@@ -182,7 +187,7 @@ def guard_problems(env: Mapping[str, str] | None = None) -> list[str]:
         names.add(name)
         if not is_test_database(name):
             problems.append(
-                f"{var} points at database {name!r}; tests may only use a database named "
+                f"{var} points at database {_shown(name)!r}; tests may only use a database named "
                 f"'*{TEST_DB_SUFFIX}' (never {DEV_DB_NAME!r})"
             )
         if _query_keys(dsn) - set(SAFE_QUERY_KEYS):
@@ -191,7 +196,8 @@ def guard_problems(env: Mapping[str, str] | None = None) -> list[str]:
                 f"{', '.join(SAFE_QUERY_KEYS)}"
             )
     if len(names) > 1:
-        problems.append(f"the DSNs disagree on the database: {sorted(map(str, names))}")
+        shown = sorted(str(_shown(name)) for name in names)
+        problems.append(f"the DSNs disagree on the database: {shown}")
     redis_db = _redis_db(env.get(REDIS_VAR, ""))
     if redis_db is None or redis_db == 0:
         problems.append(

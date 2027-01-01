@@ -109,6 +109,18 @@ def test_a_query_key_that_could_replace_the_database_is_refused(query: str) -> N
         assert leaked not in problem
 
 
+def test_a_password_that_spilled_into_the_database_name_is_not_printed() -> None:
+    env: dict[str, str] = {}
+    testdb.apply_test_defaults(env)
+    env["QUALIFY_APP_DSN"] = "postgresql+psycopg://u:pa@ss/s3cr3t@localhost:5432/qualify_test"
+    problems = testdb.guard_problems(env)
+    assert any(p.startswith("QUALIFY_APP_DSN ") for p in problems)
+    assert any("disagree" in p for p in problems)
+    for problem in problems:
+        assert "not a plain database name" in problem
+        assert "s3cr3t" not in problem
+
+
 def test_the_query_keys_that_cannot_move_the_connection_are_accepted() -> None:
     env: dict[str, str] = {}
     testdb.apply_test_defaults(env)
