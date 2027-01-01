@@ -42,7 +42,7 @@ from qualify_api.conversations.outbox import (
     PrivateReplyTarget,
 )
 from qualify_api.conversations.repository import ConversationRepository, ThreadRecord
-from qualify_api.conversations.service import MAX_REPLY_CHARS
+from qualify_api.conversations.text_limits import MAX_REPLY_BYTES, utf8_len
 from qualify_api.conversations.window import (
     WindowState,
     private_reply_deadline,
@@ -347,8 +347,8 @@ class FollowupService:
         body = text.strip()
         if not body:
             raise ValueError("an empty message cannot be sent")
-        if len(body) > MAX_REPLY_CHARS:
-            raise ValueError(f"a message is at most {MAX_REPLY_CHARS} characters")
+        if utf8_len(body) > MAX_REPLY_BYTES:
+            raise ValueError(f"a follow-up message is at most {MAX_REPLY_BYTES} UTF-8 bytes")
         notice_body = (notice_text or "").strip()
         if notice_body:
             notice = self._capabilities.availability(Capability.PUBLIC_NOTICE)

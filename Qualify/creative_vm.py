@@ -62,7 +62,7 @@ STATUS_LABELS: dict[str, str] = {
     DraftStatus.REJECTED.value: "Rechazado",
     DraftStatus.STAGED.value: "Preparado en Meta",
     DraftStatus.PUBLISHED.value: "Publicado",
-    DraftStatus.FAILED.value: "Fallido",
+    DraftStatus.FAILED.value: "No salió",
 }
 
 #: DraftStatus value -> Radix color scheme for the badge. Never color alone in the UI —

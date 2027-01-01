@@ -107,6 +107,7 @@ from .planner_vm import (
     date_label,
     event_actions,
     event_readiness,
+    failed_long_ago,
     goal_labels,
     instagram_link,
     is_pending,
@@ -330,8 +331,11 @@ def _post_option(
     occasion_label: str = "",
     can_discard_failed: bool = False,
     discard_gives_back: bool = False,
+    now: datetime | None = None,
 ) -> PostOptionVM:
-    """`occupied` is the POST's live event per output (`PlannerService.occupied_outputs`),
+    """`now` is when the screen reads (m-25437694: which failures are old).
+
+    `occupied` is the POST's live event per output (`PlannerService.occupied_outputs`),
     so each chip can say when and where that output goes out. `video_url` is the
     short-lived path of an R2-only video, for the drawer's preview frame."""
     chips = []
@@ -397,6 +401,10 @@ def _post_option(
         discard_gives_back=discard_gives_back,
     )
     vm = replace(vm, grid_url=grid_url or vm.thumbnail_url)
+    if vm.card_state == "failed":
+        vm = replace(
+            vm, failed_earlier=failed_long_ago(post.failed_at, now=now or datetime.now(UTC))
+        )
     if (
         video is not None
         and video.state in {"final_ready", "failed", "final_scheduled", "rendering"}
@@ -797,7 +805,9 @@ def load_week(
         if p.event.status != "cancelled"
     ]
     schedulable = service.list_schedulable(tenant_id=tenant_id, brand_id=brand_id)
-    unscheduled = service.list_unscheduled(tenant_id=tenant_id, brand_id=brand_id)
+    unscheduled = service.list_unscheduled(
+        tenant_id=tenant_id, brand_id=brand_id, schedulable=schedulable
+    )
     waiting = {str(p.post_id) for p in unscheduled}
     occupied = service.occupied_outputs(tenant_id=tenant_id, brand_id=brand_id)
     video_urls = _week_video_urls(tenant_id, planned)

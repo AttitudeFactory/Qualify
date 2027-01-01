@@ -34,7 +34,7 @@ from qualify_api.conversations.memory_source import (
 from qualify_api.conversations.outbox import MemoryConversationOutboxRepository
 from qualify_api.conversations.repository import MemoryConversationRepository
 from qualify_api.conversations.service import (
-    MAX_REPLY_CHARS,
+    MAX_REPLY_BYTES,
     ConversationService,
     ThreadChangedSinceSeen,
 )
@@ -173,7 +173,7 @@ def test_an_instagram_send_lands_in_conversation_outbox_with_its_approval(world:
 
 
 def test_a_long_instagram_text_is_split_the_way_reply_text_splits_it(world: _World) -> None:
-    text = ("palabra " * (MAX_REPLY_CHARS // 8 + 20)).strip()
+    text = ("palabra " * (MAX_REPLY_BYTES // 8 + 20)).strip()
     ids = world.dispatcher.send_text(
         tenant_id=TENANT, thread_id=world.ig_thread, text=text, approval=world.approval()
     )

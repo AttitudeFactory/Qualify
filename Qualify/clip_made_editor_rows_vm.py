@@ -30,7 +30,14 @@ from qualify_api.creative.clip_ai_part_actions import (
 from qualify_api.creative.clip_avatar import AVATAR_EFFECT_CODE, AVATAR_EFFECT_TEXT
 from qualify_creative.schemas import VideoTextLayer
 
-from . import ai_block_vm, clip_editor_vm, clip_joins_vm, clip_photos_vm, clip_texts_vm
+from . import (
+    ai_block_vm,
+    clip_editor_vm,
+    clip_joins_vm,
+    clip_logo_vm,
+    clip_photos_vm,
+    clip_texts_vm,
+)
 from . import clip_made_editor_vm as vm
 from . import editor_preview_contract as contract
 from .edit_sequence import PreviewSequence, from_timeline
@@ -672,6 +679,8 @@ def removed_line(items: Media, block_id: str) -> str:
 def returned_line(clip: vm.MadeClip, items: Media, item_id: str) -> str:
     """«Devolvimos la foto 2.» / «Devolvimos «Ven hoy».»: what «Deshacer» brought back, named
     as «Quitaste …» named it."""
+    if item_id == clip_logo_vm.BLOCK:
+        return clip_logo_vm.RETURNED_LINE
     gone = _first_sentence(removed_line(items, item_id))
     name = gone.removeprefix("Quitaste ").rstrip(".")
     name = name or next(iter(item_names(clip, [item_id])), "")

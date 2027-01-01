@@ -112,9 +112,11 @@ from qualify_api.creative.clip_ai_parts import (
     without_tracks,
 )
 from qualify_api.creative.clip_avatar import (
+    _JOIN_EDGE_S,
     ClipAvatarRefused,
     ClipRow,
     LineBlock,
+    _laid_windows,
     block_stretches,
     is_generated_file,
     refuse_joined_avatar_effects,
@@ -340,9 +342,10 @@ class ClipFilesMissing(ClipAiPartsRefused):
 @dataclass(frozen=True)
 class LogoEdit:
     """m-25454614: what «Editar video» does with the Clip's logo (`rearrange`). `placement`
-    None takes it off the video; else it goes there, with `key` another variant of the Brand
-    Kit's logo (None: the file it has). The service only requires `key` to be a file of the
-    brand's folder: offering only the Brand Kit's logos is the screen's job."""
+    None takes it off the video (and forgets its file; on a Clip without `clip_logo` it
+    changes nothing); else it goes there, with `key` another variant of the Brand Kit's logo
+    (None: the file it has). The service only requires `key` to be a file of the brand's
+    folder: offering only the Brand Kit's logos is the screen's job."""
 
     placement: ClipLogo | None
     key: str | None = None
@@ -484,11 +487,15 @@ def with_block_added(
     """m-25142982: a made Clip's recipe with ONE new «parte con IA» block at `position`
     (from 0; its length the entry's `seconds`, its join `transition_in`, none on the first
     block) and its entry as `ai_parts[0]`. Its texts and effects (None keeps them) are
-    moved end to end, joins not counted (unlike `clip_avatar.retime_on_joined`): what
-    starts at or after the block's start goes later by its seconds, what crosses it ends
-    later. A brief the server derives (`derived_from_brief_id`, kept or set to the
-    Clip's). Pure."""
+    moved on the JOINED video, where they are stored: what starts at or after where the
+    block after it started goes later by what the video grew (the new block's seconds less
+    its join), what ends after the block before it ended ends later. Both edges with
+    `retime_on_joined`'s margin, at any join. The way back, when the part never comes, is
+    that function's (`LineBlock.added`). A brief the server derives
+    (`derived_from_brief_id`, kept or set to the Clip's). Pure."""
     from qualify_creative.schemas import AI_PART_KIND, ai_part_key  # noqa: PLC0415
+
+    from qualify_api.creative.video_pipeline.ai_parts import _join_overlaps_s  # noqa: PLC0415
 
     media = brief.media
     if not 0 <= position <= len(media.segments):
@@ -501,13 +508,28 @@ def with_block_added(
         transition_in=None if position == 0 else transition_in,
     )
     segments = [*media.segments[:position], block, *media.segments[position:]]
-    at = sum(s.output_seconds for s in media.segments[:position])
-    grow = float(entry.seconds)
+    lengths = [s.output_seconds for s in media.segments]
+    was, now = _join_overlaps_s(media.segments), _join_overlaps_s(segments)
+    # `left`: where the block before ends; `at`: where the one after starts
+    if any(was[: position + 1]):
+        windows = _laid_windows(lengths, was)
+        left = windows[position - 1][1] if position else 0.0
+        at = windows[position][0] if position < len(windows) else left
+    else:
+        # cuts only: end to end
+        left = at = sum(lengths[:position])
+    grow = float(entry.seconds) - now[position]
+    if position < len(lengths):
+        grow -= now[position + 1] - was[position]
 
     def later(start: float, end: float | None) -> dict[str, float | None]:
+        # stored times are rounded to the millisecond; an edge is a sum with more decimals
+        goes = start >= at - _JOIN_EDGE_S
         return {
-            "start_s": round(start + grow if start >= at else start, 3),
-            "end_s": None if end is None else round(end + grow if end > at else end, 3),
+            "start_s": round(start + grow if goes else start, 3),
+            "end_s": None
+            if end is None
+            else round(end + grow if goes or end > left + _JOIN_EDGE_S else end, 3),
         }
 
     texts = (
@@ -1135,9 +1157,12 @@ class ClipAiPartActions(ClipAiPartsService):
         (`clip_moved`).
 
         `logo` (m-25454614, `LogoEdit`): None leaves it as it is — a Clip whose brief names
-        a logo file and no `clip_logo` gains none. Taking it off keeps `brand_logo_key`. A
-        logo to draw whose file is gone is `logo_missing` (the blocks' own notice first);
-        one that is not this brand's is `RecipeRefused`."""
+        a logo file and no `clip_logo` gains none. Taking it off also clears
+        `brand_logo_key`: a brief with a file and no `clip_logo` reads as a Clip made before,
+        so its AI blocks made again would carry the logo the owner took off
+        (`parent_logo_key`). On such a Clip, whose logo is painted on its AI blocks, taking
+        it off changes nothing. A logo to draw whose file is gone is `logo_missing` (the
+        blocks' own notice first); one that is not this brand's is `RecipeRefused`."""
         from qualify_api.creative.video_pipeline.ai_parts import (  # noqa: PLC0415
             ai_part_blocks,
         )
@@ -1189,11 +1214,12 @@ class ClipAiPartActions(ClipAiPartsService):
             raise ClipAiPartsRefused("stretch_not_of_clip", STRETCH_NOT_OF_CLIP_TEXT)
         media = current.media
         logo_change: dict[str, Any] = {}
-        if logo is not None:
-            logo_change["clip_logo"] = (
-                None if logo.placement is None else logo.placement.model_dump()
-            )
-            if logo.placement is not None and logo.key is not None:
+        if logo is not None and logo.placement is None:
+            if media.clip_logo is not None:
+                logo_change = {"clip_logo": None, "brand_logo_key": None}
+        elif logo is not None:
+            logo_change["clip_logo"] = logo.placement.model_dump()
+            if logo.key is not None:
                 logo_change["brand_logo_key"] = logo.key
                 # never both the Clip's logo and an extra reference (`MediaInputs`)
                 logo_change["brand_logo_reference_keys"] = tuple(

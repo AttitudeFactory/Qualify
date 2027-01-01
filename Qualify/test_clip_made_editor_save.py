@@ -227,3 +227,18 @@ def test_saving_says_the_seconds_of_what_was_taken_out(
 
     assert outcome == save.SaveOutcome(seconds_back=seconds)
     assert freed_text(outcome.seconds_back) == said
+
+
+def test_the_logo_goes_with_the_save_only_when_he_changed_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[Any] = []
+    actions = SimpleNamespace(rearrange=lambda **asked: calls.append(asked))
+    monkeypatch.setattr(save, "clip_ai_part_actions", lambda: actions)
+    logo = {"key": f"t/{_TENANT}/brands/b/assets/logo.png", "x": 0.1, "y": 0.2, "width": 0.3}
+
+    save.save_made_clip(_TENANT, _USER, _CLIP, _full(), 3)
+    save.save_made_clip(_TENANT, _USER, _CLIP, vm.set_logo(_full(), logo).clip, 3)
+
+    assert "logo" not in calls[0]
+    assert calls[1]["logo"].key == logo["key"] and calls[1]["logo"].placement.width == 0.3

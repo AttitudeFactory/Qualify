@@ -6,13 +6,21 @@ from __future__ import annotations
 
 import ast
 import inspect
+import json
+import re
 import textwrap
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 from qualify_api.planner.gallery import GalleryState as DerivedState
+from qualify_api.planner.post_reader import ApprovalStatus, PostSummary
 from qualify_api.planner.publishable import REASON_TEXT, UnpublishableReason
 
+from . import planner_provider
 from .gallery_state import GalleryState
 from .pending_state import PendingState
+from .pending_vm import count_to_approve
 from .planner_state import MODE_ASSIGN, PlannerState
 from .planner_vm import (
     CARD_ACTION_PLANNER,
@@ -28,11 +36,14 @@ from .planner_vm import (
     CategoryOptionVM,
     ConnectionChoiceVM,
     build_post_option,
+    can_schedule_again,
     card_state,
     category_options,
     filter_posts,
+    gallery_filter_from_param,
     history_help,
     history_word,
+    is_pending_card,
 )
 
 
@@ -82,10 +93,17 @@ def test_gallery_distinguishes_video_creation_types_even_when_a_video_failed() -
 # --- the card's derived state and history --------------------------------------------
 
 
-def test_gallery_labels_are_the_five_post_states_and_none_of_the_event_words() -> None:
+def test_gallery_labels_are_the_six_post_states_and_none_of_the_event_words() -> None:
     assert {s.value for s in DerivedState} == set(GALLERY_LABELS)
     words = {label for label, _tone in GALLERY_LABELS.values()}
-    assert words == {"Creándose", "Le falta algo", "Lista para programar", "Ya salió", "Descartada"}
+    assert words == {
+        "Creándose",
+        "Le falta algo",
+        "Lista para programar",
+        "Ya salió",
+        "Descartada",
+        "No salió",
+    }
     assert words.isdisjoint({"Programado", "Pendiente", "Publicado", "Vencido", "Fallido"})
     # m-24842981: the filters are the card's states — «Por revisar» split out first
     assert [label for _value, label in GALLERY_STATE_FILTERS] == [
@@ -97,6 +115,7 @@ def test_gallery_labels_are_the_five_post_states_and_none_of_the_event_words() -
         "Ya salió",
         "Descartada",
         "Creándose",
+        "No salió",
     ]
 
 
@@ -128,6 +147,7 @@ def test_each_card_state_has_its_words_and_its_one_main_button() -> None:
         "used": _post("d", state="used", times_published=1),
         "discarded": _post("e", state="discarded", approval="rejected"),
         "drafting": _post("f", state="draft", approval="not_ready", lifecycle_status="drafting"),
+        "failed": _post("h", state="failed", approval="not_ready", lifecycle_status="failed"),
     }
     seen = {
         key: (p.card_state, p.card_label, p.card_action, p.card_action_label)
@@ -141,6 +161,7 @@ def test_each_card_state_has_its_words_and_its_one_main_button() -> None:
         "used": ("used", "Ya salió", CARD_ACTION_VIEW, "Ver"),
         "discarded": ("discarded", "Descartada", CARD_ACTION_VIEW, "Ver"),
         "drafting": ("drafting", "Creándose", CARD_ACTION_VIEW, "Ver"),
+        "failed": ("failed", "No salió", CARD_ACTION_VIEW, "Ver qué pasó"),
     }
     # the drawer's pill prints the same words as the card
     assert cases["review"].gallery_label == "Por revisar"
@@ -884,6 +905,17 @@ def test_both_screens_reuse_the_one_card_and_say_the_specs_words() -> None:
         assert says(approved, text), text
 
 
+def test_the_empty_list_says_al_dia_only_with_no_old_failure_below() -> None:
+    from .creative_pages import _gallery_empty
+
+    ternary = r'failed_earlier_count\w* > 0\) \? ("[^"]*") : ("[^"]*")'
+    title = re.search(ternary, str(_gallery_empty()))
+    assert title is not None
+    with_old, without = (json.loads(text) for text in title.groups())
+    assert with_old == "Nada espera tu aprobación"
+    assert without == "¡Al día! Nada espera tu aprobación"
+
+
 def test_a_failed_load_never_says_al_dia_and_the_filters_wait_for_posts() -> None:
     import inspect
 
@@ -1132,3 +1164,98 @@ async def test_quick_approve_without_access_says_so_long_enough_to_read(monkeypa
     assert approved == [] and state.busy_post_id == ""
     assert len(events) == 1 and NOT_A_MEMBER_MESSAGE in str(events[0])
     assert '["duration"] : 10000' in str(events[0])
+
+
+# --- m-25437694: «No salió» ----------------------------------------------------------------
+
+_NOW = datetime(2030, 3, 10, 12, tzinfo=UTC)
+
+
+def _summary(*, age: timedelta, reason: str = "provider_error", status: str = "failed"):
+    return PostSummary(
+        post_id=uuid4(),
+        brand_id=uuid4(),
+        title="Promo",
+        approval=ApprovalStatus.PENDING if status == "generated" else ApprovalStatus.NOT_READY,
+        lifecycle_status=status,
+        failure_reason=reason,
+        failed_at=(_NOW - age).isoformat() if status == "failed" else None,
+    )
+
+
+def _card(post: PostSummary):
+    return planner_provider._post_option(post, now=_NOW)
+
+
+def test_a_failure_stays_seven_days_and_then_folds_apart() -> None:
+    second = timedelta(seconds=1)
+    for age, folded in (
+        (timedelta(0), False),
+        (timedelta(days=7) - second, False),
+        (timedelta(days=7), True),
+        (timedelta(days=7) + second, True),
+    ):
+        card = _card(_summary(age=age))
+        assert (card.card_state, card.failed_earlier, is_pending_card(card)) == (
+            "failed",
+            folded,
+            not folded,
+        ), age
+    # made again and failed again (failed → drafting → failed): back in the list
+    first = _summary(age=timedelta(days=30))
+    again = replace(first, lifecycle_status="drafting", failure_reason="", failed_at=None)
+    anew = replace(first, failed_at=(_NOW - timedelta(minutes=1)).isoformat())
+    seen = [_card(post) for post in (first, again, anew)]
+    assert [(c.card_state, c.failed_earlier, is_pending_card(c)) for c in seen] == [
+        ("failed", True, False),
+        ("drafting", False, True),
+        ("failed", False, True),
+    ]
+    # an old failure with no reason kept is one too
+    assert _card(_summary(age=timedelta(days=1), reason="")).card_state == "failed"
+
+
+def test_what_the_owner_cancelled_stays_folded_as_before() -> None:
+    card = _card(_summary(age=timedelta(0), reason="cancelled"))
+    assert (card.card_state, card.card_label, card.failed_earlier) == (
+        "discarded",
+        "Descartada",
+        False,
+    )
+    assert not is_pending_card(card)
+
+
+def test_a_failed_publication_offers_no_decision() -> None:
+    for reason in ("provider_error", "timeout", ""):
+        card = _card(_summary(age=timedelta(0), reason=reason))
+        assert not (card.can_review or card.schedulable or card.can_discard_failed)
+        assert not can_schedule_again(card)
+        assert card.card_action == CARD_ACTION_VIEW
+
+
+def test_the_counter_the_filter_and_the_link_say_what_is_seen() -> None:
+    new = _summary(age=timedelta(days=1))
+    waiting = _summary(age=timedelta(0), status="generated")
+    old = _summary(age=timedelta(days=9))
+    cancelled = _summary(age=timedelta(0), reason="cancelled")
+    state = GalleryState()
+    state.posts = [_card(p) for p in (new, waiting, old, cancelled)]
+    state.loading = False
+    # by creation date as read: a failure is not sent to the end
+    assert [p.post_id for p in state.visible] == [str(new.post_id), str(waiting.post_id)]
+    assert state.posts_tab_label == "Publicaciones (2)"
+    assert (state.failed_earlier_count, state.discarded_count) == (1, 1)
+    assert state.state_counts["failed"] == 1 and state.show_state_chips
+    state.set_state_filter(gallery_filter_from_param("no-salio"))
+    assert [p.post_id for p in state.visible] == [str(new.post_id)]
+    # the menu's number only counts what can be decided
+    assert count_to_approve([new, old, cancelled]) == 0
+
+
+def test_a_list_of_only_failed_ones_is_not_all_done() -> None:
+    state = GalleryState()
+    state.posts = [_card(_summary(age=timedelta(days=1)))]
+    state.loading = False
+    assert state.pending_count == 1 and state.visible_count == 1
+    state.posts = [_card(_summary(age=timedelta(days=8)))]
+    assert state.pending_count == 0 and state.failed_earlier_count == 1

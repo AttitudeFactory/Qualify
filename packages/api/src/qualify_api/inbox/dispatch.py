@@ -252,7 +252,7 @@ class ChatDispatcher:
         request_key: str | None = None,
     ) -> list[UUID]:
         """Queue the owner's approved text on the thread's own channel; returns the outbox
-        row ids (Instagram splits a text over 1000 characters into several messages;
+        row ids (Instagram splits a text over 1000 UTF-8 bytes into several messages;
         WhatsApp queues one). The approval is checked before the channel is read;
         WhatsApp receives only `approval.user_id` (module docstring). A `request_key`
         already queued returns those rows instead of queueing again, except a `failed`/`dead`

@@ -2,9 +2,10 @@
 (() => {
   if (window.__qPartEditor) return;
   window.__qPartEditor = {
-    open(n) {
+    // `step`: the one the parts live on, told by the server (`_PARTS_STEP`).
+    open(n, step) {
       const u = new URL(location.href);
-      u.searchParams.set('paso', '2'); u.searchParams.set('parte', String(n));
+      u.searchParams.set('paso', String(step)); u.searchParams.set('parte', String(n));
       if (u.href !== location.href) history.pushState({...history.state, qPartEntry: true}, '', u);
     },
     focus() { document.getElementById('q-part-editor-question')?.focus({preventScroll:true}); },

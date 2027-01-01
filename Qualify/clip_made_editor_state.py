@@ -37,6 +37,13 @@ from . import editor_preview_contract as contract
 from .auth_state import AuthState
 from .clip_joins_vm import FIND_HINT
 from .clip_made_edit_state import DETAIL_TITLE_ID, NO_CHANGES, SAVE_NOTE, focus_script
+from .clip_made_editor_logo import (
+    RENEW_EVERY_S,
+    SHOW_LOGO,
+    ClipMadeLogoMixin,
+    read_brand_logos,
+    with_logo_views,
+)
 from .clip_made_editor_provider import MadeClipRead, read_made_clip
 from .clip_made_editor_save import (
     DAY_SPENT,
@@ -75,15 +82,17 @@ _HISTORY_BACK: Final = "window.history.back()"
 
 EDIT_VIDEO: Final = "Editar video"
 EDIT_NOTE: Final = (
-    "Cambia el orden, los recortes, los efectos y las palabras que salen en el video. Gratis."
+    "Cambia el orden, los recortes, los efectos, las palabras y el logo de tu video. Gratis."
 )
 HINT: Final = "Toca un bloque para cambiarlo."
 HINT_AI: Final = (
     "Toca un bloque para cambiarlo. Para rehacer o sumar una parte con IA, vuelve a la publicación."
 )
 HINT_MOVE: Final = "Mantén pulsado un bloque y arrástralo para moverlo."
-#: Beside «Agregar», which offers only texts and effects.
+#: Beside «Agregar», which offers only texts, effects and the logo.
 OTHER_FILES: Final = "Para usar otras fotos, videos o música, crea un video nuevo."
+#: Back on a Clip left with changes (through «Subir logo») for another publication.
+UNSAVED_BACK: Final = "Aquí están los cambios que no habías guardado."
 WAIT_NOTE: Final = "Puedes salir: te espera en Por aprobar. Tu versión anterior queda guardada."
 OPEN_NEW_VERSION: Final = "Abrir la versión nueva"
 OLD_VERSION: Final = (
@@ -143,7 +152,7 @@ def _plain(value: Any) -> Any:
     return getattr(value, "__wrapped__", value)
 
 
-class ClipMadeEditorState(rx.State):
+class ClipMadeEditorState(ClipMadeLogoMixin, rx.State):
     """One made Clip open in the editor."""
 
     #: The piece in the editor ("" = closed).
@@ -210,8 +219,6 @@ class ClipMadeEditorState(rx.State):
     font_family: str = ""
     #: The typography's name (the final video sizes a script face apart).
     font_name: str = ""
-    #: m-25454614: the logo it was made with, for the preview (`clip_logo_vm.preview_row`).
-    seq_logo: dict[str, str] = {}
     font_path: str = ""
     font_css_url: str = ""
 
@@ -290,7 +297,7 @@ class ClipMadeEditorState(rx.State):
         self.texts_written = 0
         self.effect_lanes, self.effect_names, self.frames = [], [], {}
         self.seq_json, self.seq_texts, self.seq_effects = "", [], []
-        self.seq_logo = {}
+        self._reset_logo()
         self._clip = None
         self._revision = 0
         self._paths, self._seconds, self._strips, self._before_keys = {}, {}, {}, {}
@@ -380,12 +387,15 @@ class ClipMadeEditorState(rx.State):
             for at, o in enumerate(shown.effects)
         ]
         clip = self._made()
-        logo = clip_logo_vm.of_brief(clip.brief.media) if clip else {}
-        self.seq_logo = clip_logo_vm.preview_row(logo, self._paths.get(str(logo.get("key")), ""))
+        if clip is not None:
+            self._draw_logo(clip, editor_href(self.piece_id))
 
     @rx.var
     def chosen(self) -> dict[str, str]:
-        """The chosen block's row ({} = none)."""
+        """The chosen block's row ({} = none). The logo is on the video, not on the tracks."""
+        if self.selected == clip_logo_vm.BLOCK:
+            name = clip_logo_vm.TITLE
+            return {"id": clip_logo_vm.BLOCK, "kind": "logo", "label": name, "panel": name}
         rows = [*self.media_rows, *self.text_rows, *(r for lane in self.effect_lanes for r in lane)]
         return timeline_vm.find_block(rows, self.selected) if self.selected else {}
 
@@ -517,6 +527,10 @@ class ClipMadeEditorState(rx.State):
                 self._opened_in_app = True
                 return [rx.redirect(editor_href(piece))]
         if self.piece_id:
+            clip = self._made()
+            if self.changed and not self.saving and clip is not None:
+                # left without being asked («Subir logo»): they come back with the Clip
+                self._kept = {**self._kept, self.piece_id: (clip, SaveOutcome())}
             self._reset()
         if not piece or not wanted:
             return []
@@ -558,6 +572,7 @@ class ClipMadeEditorState(rx.State):
         strips: dict[str, Any] = {}
         look: Any = None
         rubro = spent = ""
+        logos: list[dict[str, str]] | None = []
         if tenant_id is None:
             words = NO_SESSION_TEXT
         else:
@@ -571,7 +586,9 @@ class ClipMadeEditorState(rx.State):
                 else:
                     clip = read.clip if kept is None else _plain(kept[0])
                     own = [{"key": b.segment.key} for b in clip.blocks if b.kind == "video"]
+                    logos = await read_brand_logos(tenant_id, clip.brief.brand_id)
                     paths = await asyncio.to_thread(file_paths, tenant_id, self._files(clip))
+                    paths = with_logo_views(paths, logos)
                     look = await asyncio.to_thread(preview_look, tenant_id, clip)
                     rubro = await asyncio.to_thread(business_rubro, tenant_id, clip)
                     spent = await asyncio.to_thread(day_spent_text, tenant_id)
@@ -591,6 +608,7 @@ class ClipMadeEditorState(rx.State):
                 self._clip = clip
                 self._revision = read.revision
                 self._paths, self._strips = paths, strips
+                self._brand_logos, self.logo_unread = logos or [], logos is None
                 self._palette, self._rubro = list(look.palette), rubro
                 self.day_spent = spent
                 self.font_path, self.font_name = look.font_path, look.font_name
@@ -605,13 +623,16 @@ class ClipMadeEditorState(rx.State):
         yield rx.call_script(focus_script(TITLE_ID))
 
     def _bring_back(self, outcome: SaveOutcome, read: MadeClipRead) -> None:
-        """His refused changes, shown again with why: over the version just read when its
-        recipe is the one he changed, else over a newer one, which is never written over."""
+        """His unsaved changes shown again, with why when a save refused them (`outcome` is
+        empty when he only went elsewhere): over the version just read when its recipe is the
+        one he changed, else over a newer one, which is never written over."""
         self._forget_kept(self.piece_id)
         clip = self._made()
         if clip is not None and read.clip is not None:
             if read.clip.brief.media != clip.brief.media:
                 self._refused(SaveOutcome(SAVE_MOVED_TEXT, MOVED), None)
+            elif not outcome.text:
+                self.notice = UNSAVED_BACK
             elif outcome.code != MOVED:
                 self._refused(outcome, None)
 
@@ -739,7 +760,10 @@ class ClipMadeEditorState(rx.State):
         clip = self._made()
         left_empty = clip is not None and block.startswith("text-")
         left_empty = left_empty and all(t.id != block for t in clip.texts)
-        return self._focus_block("" if left_empty else block)
+        if block == clip_logo_vm.BLOCK and clip is not None and clip.logo:
+            return rx.call_script(SHOW_LOGO)  # «Toca «Listo» para verlo y moverlo»
+        no_block = left_empty or block == clip_logo_vm.BLOCK
+        return self._focus_block("" if no_block else block)
 
     @staticmethod
     def _focus_block(block_id: str) -> rx.event.EventSpec:
@@ -789,6 +813,8 @@ class ClipMadeEditorState(rx.State):
         clip, gone = self._made(), self.selected
         if self._busy() or clip is None or label != clip_editor_vm.REMOVE:
             return None
+        if gone == clip_logo_vm.BLOCK:
+            return None  # «Quitar logo», in its panel
         missing = list(self._missing)
         items = self._items()
         at = next((n for n, i in enumerate(items) if i["id"] == gone), None)
@@ -828,6 +854,8 @@ class ClipMadeEditorState(rx.State):
         self._clip = clip
         self._draw()
         self.notice = rows_vm.returned_line(clip, self._items(), back)
+        if back == clip_logo_vm.BLOCK:
+            return [self._focus_block("")]  # it has no block on the tracks
         return self._go_on_at(back)
 
     def _with_its_words(self, clip: vm.MadeClip, text_id: str) -> vm.MadeClip:
@@ -976,7 +1004,10 @@ class ClipMadeEditorState(rx.State):
                 self.join_open = ""
                 self._draw_joins()
             elif self.selected:
+                was = self.selected
                 self._choose("")
+                if was == clip_logo_vm.BLOCK:
+                    return self._focus_block("")
             return None
         item = self._item(block_id)
         if key not in ("ArrowLeft", "ArrowRight"):
@@ -1086,6 +1117,8 @@ class ClipMadeEditorState(rx.State):
         clip, items = self._made(), self._items()
         if self._busy() or clip is None:
             return []
+        if what == clip_editor_vm.FLOW_LOGO:
+            return self._add_logo()
         if what == clip_editor_vm.FLOW_EFFECT and not self.effects_full:
             self._choose("")
             self.effect_parts, self.effect_error = rows_vm.effect_part_ids(clip), ""
@@ -1499,8 +1532,7 @@ class ClipMadeEditorState(rx.State):
     @staticmethod
     def _files(clip: vm.MadeClip) -> list[tuple[str, str]]:
         files = [(b.segment.key, "image" if b.kind == "photo" else "video") for b in clip.blocks]
-        logo = clip_logo_vm.of_brief(clip.brief.media)
-        return [*files, (str(logo["key"]), "image")] if logo else files
+        return [*files, (str(clip.logo["key"]), "image")] if clip.logo else files
 
     @rx.event(background=True)
     async def renew_paths(self) -> None:
@@ -1510,13 +1542,35 @@ class ClipMadeEditorState(rx.State):
             mark, clip, tenant_id = self._generation, self._made(), await self._tenant()
         if tenant_id is None or clip is None:
             return
+        logos = await read_brand_logos(tenant_id, clip.brief.brand_id)  # he may have added one
         files = self._files(clip)
         paths = await asyncio.to_thread(file_paths, tenant_id, files, renew=[k for k, _ in files])
         spent = await asyncio.to_thread(day_spent_text, tenant_id)
         async with self:
             if self._generation == mark:
                 self.day_spent = spent
+                if logos is not None:
+                    self._brand_logos, self.logo_unread = logos, False
+                else:
+                    self.logo_unread = not self._brand_logos  # not «he has none»
+                paths = with_logo_views(paths, self._brand_logos)
                 self._paths, self._renewed = {**self._paths, **paths}, []
+                self._draw()
+
+    @rx.event(background=True)
+    async def renew_logo(self) -> None:
+        """The logo's picture did not load: its address may have expired."""
+        async with self:
+            mark, clip, tenant_id = self._generation, self._made(), await self._tenant()
+            key = str(clip.logo.get("key", "")) if clip else ""
+            now = time.time()
+            if not key or tenant_id is None or now - self._logo_asked.get(key, 0.0) < RENEW_EVERY_S:
+                return
+            self._logo_asked = {**self._logo_asked, key: now}
+        paths = await asyncio.to_thread(file_paths, tenant_id, [(key, "image")], renew=[key])
+        async with self:
+            if self._generation == mark and paths.get(key):
+                self._paths = {**self._paths, **paths}
                 self._draw()
 
     # -- saving ----------------------------------------------------------------------------
@@ -1575,7 +1629,8 @@ class ClipMadeEditorState(rx.State):
                     self.saved_piece, self.saved_revision = piece, revision
                     self.landed_piece = self.landed = ""
                     self._saved_recipe = recipe
-                    self._forget_kept(piece)
+                    if not self._newer_kept(piece, recipe):
+                        self._forget_kept(piece)
                     if outcome.seconds_back:  # m-25460119: shown wherever he is
                         said = freed_text(outcome.seconds_back)
                         events = [rx.toast.success(said, **seconds_notice(outcome.seconds_back))]
@@ -1591,7 +1646,8 @@ class ClipMadeEditorState(rx.State):
                         self.day_spent = outcome.text
                     events = [rx.call_script(focus_script(ERROR_ID))]
                 else:
-                    self._kept = {**self._kept, piece: (clip, outcome)}
+                    if not self._newer_kept(piece, recipe):
+                        self._kept = {**self._kept, piece: (clip, outcome)}
                     if here and not self.changed:  # he came back meanwhile: they come back too
                         self._reset(piece)
                         self.loading = True
@@ -1614,6 +1670,12 @@ class ClipMadeEditorState(rx.State):
         """These same changes, over that same version, were saved from here."""
         saved = (self.saved_piece, self.saved_revision, _plain(self._saved_recipe))
         return saved == (piece, revision, recipe)
+
+    def _newer_kept(self, piece: str, recipe: Any) -> bool:
+        """Changes kept for `piece` that are not the ones sent: he went on after that save was
+        given up for lost, so its late answer neither replaces nor drops them."""
+        kept = self._kept.get(piece)
+        return kept is not None and vm.save_args(_plain(kept[0])) != recipe
 
     def _forget_kept(self, piece: str) -> None:
         self._kept = {p: v for p, v in self._kept.items() if p != piece}

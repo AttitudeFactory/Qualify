@@ -20,7 +20,10 @@ Look here before writing raw Reflex. Import from `Qualify/ui` (`from .ui import 
    an approved kit batch and a real screen, or a recipe at least two of our screens repeat (§9.1-8).
 
 Buttons, inputs, selects, tables, dialogs and toasts are Radix directly (`rx.button`,
-`rx.input`, …): the CSS skin gives them the material, so do not wrap them (§5.5–5.8).
+`rx.input`, …): the CSS skin gives them the material, so do not wrap them (§5.5–5.8). A switch or
+a checkbox **with its words** is the exception: `switch_row` and `check_row` (§5.9) hold the row's
+layout, tap area and accessibility. Screens that still build that row by hand are migrated in
+parts.
 
 ## Rules
 
@@ -74,6 +77,9 @@ Say which components the PR used, and which kit one would have fitted better (or
 | Optional fields or section folded | `more_options`, `fold` | ready |
 | Upload or drop files | `dropzone` | ready |
 | Choose a card (selected, check, order number) | `choice_card`, `choice_card_check`, `choice_card_number` | ready |
+| Content of a choice card: title, detail, check | `choice_card_body` | ready |
+| On/off setting as a row (text left, switch right, help or reason why it is off) | `switch_row` | ready |
+| Checkbox with its words (44 px, whole row) | `check_row` | ready |
 | Pick a product | `product_tile` | ready |
 | Picture or video in a frame or tile | `media_thumb`, `media_tile` | ready |
 | Filters of a list | `filter_row`, `choice_chip`, `filter_select`, `filters_button`, `clear_filters_button` | ready |
@@ -100,7 +106,7 @@ equivalent or the reason it was discarded: [references/kit.md](references/kit.md
 | Need | Kit component | State → screen that would use it |
 |---|---|---|
 | Card that leans to the pointer | `lq-tilt` | pending, low value → `brand_style_choice_page.py` |
-| Check, radio, task list | `lq-check`, `lq-radio` | pending (skin; only the fill colour is ours) → `ad_forms_page.py`, `promotion_audience_ui.py`, `content_generator.py` |
+| Radio | `lq-radio` | pending (skin; only the fill colour is ours) → `content_generator.py` |
 | Listen to an audio | audio controls | pending → `whatsapp_tab_chats.py`, `conversations_page.py`, `voice_lab.py` |
 
 ## Kit: discarded

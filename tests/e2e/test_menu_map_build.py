@@ -451,7 +451,7 @@ def test_the_loose_lane_and_what_is_missing(chats_page: Page) -> None:
 
     # Several ways in left without a step: the message is whole, and the line above says where.
     _go(page, "Horario")
-    page.mouse.wheel(0, 600)
+    page.evaluate("window.scrollBy(0, 600)")
     page.wait_for_timeout(500)
     _step(page, "horario").focus()
     page.keyboard.press("Delete")

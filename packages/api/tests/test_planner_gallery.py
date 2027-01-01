@@ -1,6 +1,6 @@
 """QUA-118: the POST's gallery state (`planner.gallery`) — pure, no DB.
 
-Five states + the «Usado» badge, derived from the three existing layers (lifecycle,
+Six states + the «Usado» badge, derived from the three existing layers (lifecycle,
 approval, publishability) and the POST's event history. Nothing persisted.
 """
 
@@ -22,6 +22,7 @@ def _post(
     times_published: int = 0,
     live: bool = False,
     reuse_type: str | None = None,
+    reason: str = "",
 ) -> PostSummary:
     return PostSummary(
         post_id=uuid4(),
@@ -33,6 +34,7 @@ def _post(
         times_published=times_published,
         has_live_event=live,
         reuse_type=reuse_type,
+        failure_reason=reason,
     )
 
 
@@ -41,9 +43,28 @@ def _post(
     [
         # Draft: still being produced.
         (_post(ApprovalStatus.NOT_READY, lifecycle="drafting", publishable=False), "draft"),
-        # Discarded: rejected by the human, or generation failed.
+        # Discarded: rejected by the human, or cancelled by them (m-25437694).
         (_post(ApprovalStatus.REJECTED, lifecycle="rejected", publishable=False), "discarded"),
-        (_post(ApprovalStatus.NOT_READY, lifecycle="failed", publishable=False), "discarded"),
+        (
+            _post(
+                ApprovalStatus.NOT_READY,
+                lifecycle="failed",
+                publishable=False,
+                reason="cancelled",
+            ),
+            "discarded",
+        ),
+        # Failed: it did not come out, whatever the reason kept, or with none (old rows).
+        (_post(ApprovalStatus.NOT_READY, lifecycle="failed", publishable=False), "failed"),
+        *[
+            (
+                _post(
+                    ApprovalStatus.NOT_READY, lifecycle="failed", publishable=False, reason=reason
+                ),
+                "failed",
+            )
+            for reason in ("provider_error", "timeout")
+        ],
         # Needs action: in review, or approved with a red evaluation.
         (_post(ApprovalStatus.PENDING, lifecycle="generated", publishable=False), "needs_action"),
         (_post(ApprovalStatus.PENDING, lifecycle="generated", publishable=True), "needs_action"),
@@ -79,11 +100,12 @@ def test_only_recurrente_is_reusable() -> None:
     assert not is_reusable(_post(reuse_type=None))
 
 
-def test_the_five_states_are_exactly_five() -> None:
+def test_the_six_states_are_exactly_six() -> None:
     assert {s.value for s in GalleryState} == {
         "draft",
         "needs_action",
         "schedulable",
         "used",
         "discarded",
+        "failed",
     }

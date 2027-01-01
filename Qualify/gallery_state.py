@@ -290,6 +290,15 @@ class GalleryState(rx.State):
         return len(self.discarded)
 
     @rx.var
+    def failed_earlier(self) -> list[PostOptionVM]:
+        """m-25437694: failed long ago, folded on their own above «Descartadas»."""
+        return [p for p in self.posts if p.failed_earlier]
+
+    @rx.var
+    def failed_earlier_count(self) -> int:
+        return len(self.failed_earlier)
+
+    @rx.var
     def state_counts(self) -> dict[str, int]:
         """How many POSTs each state chip would show — the number on each chip."""
         counts = {value: 0 for value, _label in PENDING_STATE_FILTERS}

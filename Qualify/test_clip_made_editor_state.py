@@ -17,9 +17,10 @@ import pytest
 import reflex as rx
 from qualify_api.creative.clip_ai_parts import AiPartVideo
 from qualify_api.creative.clip_avatar import AVATAR_EFFECT_TEXT
-from qualify_creative.schemas import EffectUse
+from qualify_creative.schemas import ClipLogo, EffectUse
 
-from . import clip_editor_vm, clip_joins_vm, clip_texts_vm
+from . import clip_editor_vm, clip_joins_vm, clip_logo_vm, clip_texts_vm
+from . import clip_made_editor_logo as logo_side
 from . import clip_made_editor_rows_vm as rows_vm
 from . import clip_made_editor_save as save
 from . import clip_made_editor_state as editor
@@ -30,9 +31,11 @@ from .clip_made_editor_provider import MadeClipRead
 from .clip_made_editor_save import DAY_SPENT, FILES_MISSING, MOVED, OTHER, SaveOutcome
 from .clip_made_editor_state import ClipMadeEditorState
 from .creative_provider import ClipTextLook
-from .test_clip_made_editor_vm import AVATAR, OWN, PART, _full, _two_texts
+from .test_clip_made_editor_vm import AVATAR, BRAND, OWN, PART, _full, _two_texts
 
 _TENANT, _USER = UUID(int=101), UUID(int=103)
+_LOGO = f"t/{_TENANT}/brand/{BRAND}/logo.png"
+_LOGO_2 = f"t/{_TENANT}/brand/{BRAND}/logo-2.png"
 _CLIP, _OTHER = str(UUID(int=7)), str(UUID(int=9))
 S = ClipMadeEditorState
 
@@ -43,7 +46,9 @@ def _clip() -> vm.MadeClip:
     media = full.brief.media.model_copy(update={"effects": ()})
     parts = {PART: vm.PartFile(full.blocks[2].part_id, _part_video())}
     return vm.load(
-        full.brief.model_copy(update={"media": media}), parts=parts, avatar_keys={AVATAR}
+        full.brief.model_copy(update={"media": media, "brand_id": BRAND}),
+        parts=parts,
+        avatar_keys={AVATAR},
     )
 
 
@@ -67,6 +72,10 @@ class _World:
         self.renewed: list[Any] = []
         self.on_save: Any = None
         self.spent = ""
+        #: The state `_to` moves around.
+        self.state: Any = None
+        #: The brand's files as `brand_media` lists them; None = they cannot be read.
+        self.brand: list[dict[str, str]] | None = [_brand_row(_LOGO), _brand_row(_LOGO_2)]
         self.session = (str(_TENANT), "login-1")
         #: `CreativeState`: «Editar texto» open over this piece.
         self.creative = SimpleNamespace(edit_mode=False, draft=None, _edit_kept=False)
@@ -84,6 +93,10 @@ class _World:
     def paths(self, _tenant: UUID, files: Any, renew: Any = ()) -> dict[str, str]:
         self.renewed.extend(renew)
         return {key: f"/m/{key}" for key, _kind in files}
+
+
+def _brand_row(key: str, kind: str = "logo") -> dict[str, str]:
+    return {"key": key, "label": "", "view": f"/m/{key}", "kind": kind, "usage": ""}
 
 
 @pytest.fixture
@@ -118,6 +131,14 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     monkeypatch.setattr(editor, "read_strips", lambda *_a: SimpleNamespace(strips={}))
     monkeypatch.setattr(editor, "acting_user_id", lambda _tenant: _USER)
     monkeypatch.setattr(editor, "save_made_clip", box.save)
+
+    def brand_media(_tenant: UUID, _brand: UUID) -> list[dict[str, str]]:
+        if box.brand is None:
+            raise RuntimeError("no database")
+        return box.brand
+
+    monkeypatch.setattr(logo_side, "brand_media", brand_media)
+    monkeypatch.setattr(logo_side, "only_svg_logos", lambda *_a: True)
     return box
 
 
@@ -804,7 +825,9 @@ def test_a_save_that_ends_in_another_session_leaves_no_trace(
     assert state.piece_id == "" and state.error == "" and not state.changed
 
 
-def _saves_again(world: _World, state: ClipMadeEditorState, retry: Any) -> list[str]:
+def _saves_again(
+    world: _World, state: ClipMadeEditorState, retry: Any, ends: SaveOutcome | None = None
+) -> list[str]:
     """A save given up for lost that ends well after `retry`, another save, has ended. What
     both of them said."""
     said: list[str] = []
@@ -821,7 +844,7 @@ def _saves_again(world: _World, state: ClipMadeEditorState, retry: Any) -> list[
                 S.check_saving.fn(state)
                 assert not state.saving and state.error
                 await retry(said)
-                world.outcome = SaveOutcome()
+                world.outcome = ends or SaveOutcome()
             return call(*args)
 
         editor.asyncio.to_thread = lost_call
@@ -889,6 +912,56 @@ def test_the_same_changes_after_a_lost_save_just_close(world: _World) -> None:
 
     _saves_again(world, state, nothing)
     assert state.piece_id == "" and state.saved_piece == _CLIP and state.error == ""
+
+
+def _lost_then_left(world: _World, state: ClipMadeEditorState) -> Any:
+    """What he does while a save given up for lost is still on its way: goes on, and leaves."""
+
+    async def goes_on_and_leaves(_said: list[str]) -> None:
+        S.drop_block.fn(state, "block-3", "move", 0)
+        _to(world, _OTHER)
+        assert _CLIP in state._kept
+
+    return goes_on_and_leaves
+
+
+@pytest.mark.parametrize("text", ["", "No pudimos guardar tus cambios."], ids=["saved", "refused"])
+def test_a_lost_saves_late_answer_keeps_what_he_changed_after(world: _World, text: str) -> None:
+    state = world.state = _changed(world)
+    go = _lost_then_left(world, state)
+    _saves_again(world, state, go, SaveOutcome(text, OTHER if text else ""))
+
+    assert vm.save_args(state._kept[_CLIP][0])["segments"] != vm.save_args(world.clip)["segments"]
+    assert _order_of(state._kept[_CLIP][0])[0] == "block-3"
+
+
+def _order_of(clip: Any) -> list[str]:
+    return [block.id for block in clip.blocks]
+
+
+def test_after_a_late_success_the_kept_changes_come_back_as_a_newer_version(
+    world: _World,
+) -> None:
+    state = world.state = _changed(world)
+    _saves_again(world, state, _lost_then_left(world, state))
+
+    media = world.clip.brief.media.model_copy(update={"text_layers": ()})
+    brief = world.clip.brief.model_copy(update={"media": media})
+    world.read = MadeClipRead("", 4, dataclasses.replace(world.clip, brief=brief))
+    _to(world, _CLIP)
+    asyncio.run(_all(S.read.fn(state)))
+
+    assert state.moved and state.error == editor.SAVE_MOVED_TEXT
+    assert _order(state)[0] == "block-3"
+
+
+def test_leaving_while_it_saves_keeps_nothing_aside(world: _World) -> None:
+    state = world.state = _changed(world)
+    state.saving, state._in_flight = True, {_CLIP: time.time()}
+
+    _to(world, _OTHER)
+
+    assert state._kept == {}
 
 
 # -- leaving -------------------------------------------------------------------------------
@@ -1289,3 +1362,323 @@ def test_a_save_that_gave_seconds_back_says_so_once(
     said = [event for event in _save(state) if "Te devolvimos" in event]
     assert len(said) == (1 if seconds else 0)
     assert all("8000" in event for event in said)
+
+
+# -- the logo and the preview (m-25454613, m-25454614) -----------------------------------------
+
+
+def _logo(state: ClipMadeEditorState) -> dict[str, Any]:
+    return dict(state._made().logo)
+
+
+def _position(state: ClipMadeEditorState, at: int = 0) -> Any:
+    return vm.save_args(state._made())["text_layers"][at].position
+
+
+def test_the_logo_is_put_changed_sized_removed_and_given_back(world: _World) -> None:
+    state = _open(world)
+    assert not state.logo_on and [row["key"] for row in state.logo_choices] == [_LOGO, _LOGO_2]
+
+    assert state.add(clip_editor_vm.FLOW_LOGO)
+    assert state.selected == "logo" and state.chosen["panel"] == clip_logo_vm.TITLE
+    assert state.chosen_label == clip_logo_vm.TITLE and state.help_lines == []
+
+    S.choose_logo.fn(state, "t/another/tenant.png")
+    assert not state.logo_on and not state.changed
+    S.choose_logo.fn(state, _LOGO)
+    assert state.notice == clip_logo_vm.ADDED_LINE and state.changed
+    assert state.seq_logo["view"] == f"/m/{_LOGO}" and state.preview_picked == "logo"
+
+    S.resize_logo.fn(state, [40])
+    S.move_on_preview.fn(state, "logo", "move", 0.7, 0.8)
+    S.choose_logo.fn(state, _LOGO_2)
+    assert state.notice == clip_logo_vm.CHANGED_LINE
+    before = _logo(state)
+    assert before == {"key": _LOGO_2, "x": 0.7, "y": 0.8, "width": 0.4}
+
+    assert S.remove_logo.fn(state) is not None
+    assert state.selected == "" and not state.logo_on and state.can_undo
+    assert state.notice == clip_logo_vm.REMOVED_LINE
+
+    S.undo.fn(state)
+    assert _logo(state) == before and state.notice == clip_logo_vm.RETURNED_LINE
+
+
+def test_done_and_escape_leave_the_logo(world: _World) -> None:
+    state = _open(world)
+
+    state.add(clip_editor_vm.FLOW_LOGO)
+    assert 'focusAfter("")' in _script(S.done.fn(state)) and state.selected == ""
+    state.add(clip_editor_vm.FLOW_LOGO)
+    assert S.block_key.fn(state, "logo", "", "Escape") is not None and state.selected == ""
+
+
+def test_done_with_the_logo_on_the_video_shows_it_on_the_preview(world: _World) -> None:
+    state = _open(world)
+    state.add(clip_editor_vm.FLOW_LOGO)
+    S.choose_logo.fn(state, _LOGO)
+
+    script = _script(S.done.fn(state))
+
+    assert state.selected == ""
+    assert "scrollIntoView" in script and "prefers-reduced-motion" in script
+    assert 'data-vt-handle="logo"' in script and "focusAfter" not in script
+
+
+def test_the_logo_panel_pins_done_and_can_read_the_logos_again() -> None:
+    panel = str(view._logo_panel())
+
+    assert "q-text-panel__done" in panel and "retry_logos" in panel
+    assert clip_logo_vm.RETRY in panel
+
+
+def test_reading_the_logos_again_offers_them_without_touching_the_video(world: _World) -> None:
+    world.brand = None
+    state = _changed(world)
+    kept = state._made()
+    assert state.logo_unread and state.logo_choices == []
+
+    asyncio.run(_all_none(S.retry_logos.fn(state)))
+    assert state.logo_unread  # still not readable
+
+    world.brand = [_brand_row(_LOGO)]
+    asyncio.run(_all_none(S.retry_logos.fn(state)))
+    asyncio.run(_all_none(S.retry_logos.fn(state)))
+
+    assert not state.logo_unread and state._made() == kept
+    assert [row["key"] for row in state.logo_choices] == [_LOGO]
+    assert state.logo_choices[0]["view"]
+
+
+def _retry(state: ClipMadeEditorState) -> str:
+    """What «Reintentar» answers with, its words included."""
+    event = asyncio.run(S.retry_logos.fn(state))
+    return f"{event} {getattr(event, 'args', '')}"
+
+
+def test_reading_the_logos_again_says_when_it_still_cannot(world: _World) -> None:
+    world.brand = None
+    state = _open(world)
+
+    assert clip_logo_vm.STILL_UNREAD in _retry(state)
+
+
+def test_a_brand_with_only_svg_logos_hears_so_after_reading_again(world: _World) -> None:
+    world.brand = None
+    state = _open(world)
+    world.brand = []
+
+    assert "check_logo" in _retry(state)
+    world.brand = [_brand_row(_LOGO)]
+    assert "check_logo" not in _retry(state)
+
+
+@pytest.mark.parametrize("readable", [True, False])
+def test_logos_read_for_a_screen_already_gone_are_dropped(
+    world: _World, monkeypatch: pytest.MonkeyPatch, readable: bool
+) -> None:
+    world.brand = None
+    state = _open(world)
+
+    def gone(_tenant: UUID, _brand: UUID) -> list[dict[str, str]]:
+        state._reset()
+        if not readable:
+            raise OSError("down")
+        return [_brand_row(_LOGO)]
+
+    monkeypatch.setattr(logo_side, "brand_media", gone)
+
+    assert _retry(state) == "None "
+    assert state.logo_choices == [] and state._brand_logos == []
+
+
+def test_what_is_dragged_on_the_preview_is_chosen_and_moved(world: _World) -> None:
+    state = _open(world)
+
+    S.move_on_preview.fn(state, "text-1", "choose", 0, 0)
+    assert state.selected == "text-1" and not state.changed
+    S.move_on_preview.fn(state, "text-1", "move", 0.25, 0.75)
+    at = _position(state)
+    assert (at.x, at.y) == (0.25, 0.75) and state.changed
+    S.set_text_place.fn(state, "text-1", "top")
+    assert _position(state) is None
+
+    S.move_on_preview.fn(state, "text-2", "release", 0, 0)
+    assert state.selected == "text-1"  # not the chosen one
+    S.move_on_preview.fn(state, "text-1", "release", 0, 0)
+    assert state.selected == ""
+
+
+def test_a_band_only_goes_up_and_down(world: _World) -> None:
+    state = _open(world)
+    S.select.fn(state, "text-1")
+    S.set_text_layout.fn(state, "text-1", "band")
+
+    S.move_on_preview.fn(state, "text-1", "move", 0.9, 0.3)
+
+    at = _position(state)
+    assert (at.x, at.y) == (0.5, 0.3)
+
+
+def test_the_preview_ignores_what_is_not_there_and_while_busy(world: _World) -> None:
+    state = _open(world)
+    for block in ("text-99", "logo", "block-1", ""):
+        S.move_on_preview.fn(state, block, "move", 0.5, 0.5)
+    assert state.selected == "" and not state.changed
+
+    state.saving = True
+    S.move_on_preview.fn(state, "text-1", "move", 0.2, 0.2)
+    S.choose_logo.fn(state, _LOGO)
+    assert state.selected == "" and not state.changed and not state.logo_on
+
+
+def test_a_logo_the_brand_lost_is_said_only_when_the_brand_was_read(world: _World) -> None:
+    media = world.clip.brief.media.model_copy(
+        update={"brand_logo_key": _LOGO, "clip_logo": ClipLogo(x=0.3, y=0.4, width=0.25)}
+    )
+    brief = world.clip.brief.model_copy(update={"media": media})
+    world.clip = dataclasses.replace(world.clip, brief=brief, logo=clip_logo_vm.of_brief(media))
+    world.read = MadeClipRead("", 3, world.clip)
+
+    world.brand = []
+    assert _open(world).logo_missing
+
+    world.brand = None
+    state = _open(world)
+    assert state.ready and state.logo_unread and not state.logo_missing
+    assert state.seq_logo["view"] == f"/m/{_LOGO}" and not state.changed
+
+
+def test_the_logo_address_is_asked_again_only_every_so_often(world: _World) -> None:
+    state = _open(world)
+    S.choose_logo.fn(state, _LOGO)
+
+    asyncio.run(_all_none(S.renew_logo.fn(state)))
+    asyncio.run(_all_none(S.renew_logo.fn(state)))
+    assert world.renewed == [_LOGO]
+
+    state._logo_asked = {_LOGO: time.time() - logo_side.RENEW_EVERY_S - 1}
+    asyncio.run(_all_none(S.renew_logo.fn(state)))
+    assert world.renewed == [_LOGO, _LOGO]
+
+
+def test_the_panel_knows_the_way_back_the_parts_with_a_logo_and_the_svg_case(
+    world: _World,
+) -> None:
+    world.brand = []
+    state = _open(world)
+    assert state.logo_upload_url == (
+        f"/brand/kit?seccion=brandboard&volver=/drafts/{_CLIP}%3Feditar%3Dvideo"
+    )
+    assert state.logo_painted_line == "" and not state.logo_svg_only
+    asyncio.run(_all_none(S.check_logo.fn(state)))
+    assert state.logo_svg_only
+
+    blocks = tuple(
+        dataclasses.replace(b, logo_painted=b.kind == "ai_part") for b in world.clip.blocks
+    )
+    world.read = MadeClipRead("", 3, dataclasses.replace(world.clip, blocks=blocks))
+    state = _open(world)
+    assert state.logo_painted_line == ""  # no logo to put and none on the video
+    world.brand = [_brand_row(_LOGO)]
+    state = _open(world)
+    assert state.logo_painted_line == clip_logo_vm.PAINTED
+    S.choose_logo.fn(state, _LOGO)
+    assert state.logo_painted_line == clip_logo_vm.PAINTED_ON
+    S.select.fn(state, next(b.id for b in blocks if b.logo_painted))
+    S.bar_action.fn(state, clip_editor_vm.REMOVE)
+    assert state.logo_painted_line == ""  # the part is no longer in the video
+
+
+# -- left without being asked («Subir logo»), and the brand's addresses ------------------------
+
+
+def _to(world: _World, piece: str, *, editing: bool = True) -> list[Any]:
+    world.path, world.query = f"/drafts/{piece}", {"editar": "video"} if editing else {}
+    return _sync(world.state)
+
+
+def _gone_and_back(world: _World, *, editing: bool = True) -> ClipMadeEditorState:
+    state = world.state = _changed(world)
+    _to(world, _OTHER, editing=editing)
+    assert len(_to(world, _CLIP)) == 1
+    asyncio.run(_all(S.read.fn(state)))
+    return state
+
+
+@pytest.mark.parametrize("editing", [True, False], ids=["its editor", "its detail"])
+def test_changes_left_for_another_publication_come_back(world: _World, editing: bool) -> None:
+    state = _gone_and_back(world, editing=editing)
+
+    assert state.changed and _order(state)[0] == "block-2"  # as he left them
+    assert state.notice == editor.UNSAVED_BACK
+    assert state.error == "" and not state.moved and not state.can_undo
+
+
+def test_changes_left_behind_never_go_over_a_newer_version(world: _World) -> None:
+    state = world.state = _changed(world)
+    _to(world, _OTHER)
+    media = world.clip.brief.media.model_copy(update={"text_layers": ()})
+    brief = world.clip.brief.model_copy(update={"media": media})
+    world.read = MadeClipRead("", 4, dataclasses.replace(world.clip, brief=brief))
+    _to(world, _CLIP)
+    asyncio.run(_all(S.read.fn(state)))
+
+    assert state.moved and state.error == editor.SAVE_MOVED_TEXT
+    assert state.notice != editor.UNSAVED_BACK
+
+
+def test_leaving_without_saving_brings_nothing_back(world: _World) -> None:
+    state = world.state = _changed(world)
+    S.discard.fn(state)
+    _to(world, _OTHER)
+    _to(world, _CLIP)
+    asyncio.run(_all(S.read.fn(state)))
+
+    assert not state.changed and _order(state)[0] == "block-1" and state.notice == ""
+
+
+def test_logos_that_cannot_be_read_again_are_not_said_to_be_none(world: _World) -> None:
+    world.brand = []
+    state = _changed(world)
+    world.brand = None
+
+    asyncio.run(_all_none(S.renew_paths.fn(state)))
+
+    assert state.logo_unread
+
+
+def test_a_logo_uploaded_meanwhile_is_offered_on_the_way_back(world: _World) -> None:
+    world.brand = []
+    state = _changed(world)
+    assert state.logo_choices == []
+
+    world.brand = [_brand_row(_LOGO)]
+    (event,) = _sync(state)
+    assert event is S.renew_paths
+    asyncio.run(_all_none(S.renew_paths.fn(state)))
+
+    assert [row["key"] for row in state.logo_choices] == [_LOGO]
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["read", "renew_paths"])
+def test_an_empty_file_address_leaves_the_brands_logo_one(
+    world: _World, monkeypatch: pytest.MonkeyPatch, again: bool
+) -> None:
+    def paths(_tenant: UUID, files: Any, renew: Any = ()) -> dict[str, str]:
+        return {key: "" if key == _LOGO else f"/m/{key}" for key, _kind in files}
+
+    monkeypatch.setattr(editor, "file_paths", paths)
+    media = world.clip.brief.media.model_copy(
+        update={"brand_logo_key": _LOGO, "clip_logo": ClipLogo(x=0.3, y=0.4, width=0.25)}
+    )
+    brief = world.clip.brief.model_copy(update={"media": media})
+    clip = dataclasses.replace(world.clip, brief=brief, logo=clip_logo_vm.of_brief(media))
+    world.read = MadeClipRead("", 3, clip)
+
+    state = _open(world)
+    if again:
+        state._paths = {**state._paths, _LOGO: ""}
+        asyncio.run(_all_none(S.renew_paths.fn(state)))
+
+    assert state.seq_logo["view"] == f"/m/{_LOGO}"

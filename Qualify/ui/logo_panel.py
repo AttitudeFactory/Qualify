@@ -1,7 +1,9 @@
 """The logo's panel of «Arma tu video» (m-25454614), a self-contained component: it receives
 its Vars and events and knows no state. The same one in the side panel («Agregar → Logo»)
 and under the timeline when the logo is chosen: which logo (a radiogroup of cards, one tab
-stop), its size and «Quitar logo». With no logo to choose, why, and where to upload one."""
+stop), its size and «Quitar logo». With no logo to choose, why, and where to upload one
+(``upload_url``; ``keep_changes``: a screen that keeps its unsaved changes while he is away
+says so, and `assets/leave-links.js` does not ask)."""
 
 from __future__ import annotations
 
@@ -92,10 +94,15 @@ def logo_panel(
     on_remove: Any,
     on_check: Any,
     base: rx.Var[str] | str = "",
+    upload_url: rx.Var[str] | str = vm.UPLOAD_URL,
+    keep_changes: bool = False,
+    unread: rx.Var[bool] | bool = False,
+    on_retry: Any = None,
 ) -> rx.Component:
     """``choices``: `clip_logo_vm.choices` rows (``base`` before each ``view``);
     ``missing``: the one on the video is not in the brand any more; ``size``: % of the
-    video's width; ``on_check``: asked once when there is no logo to choose."""
+    video's width; ``on_check``: asked once when there is no logo to choose; ``on_retry``:
+    while ``unread``, reads them again instead of offering to upload one he may have."""
     pick = rx.vstack(
         rx.text(vm.CHOICES_LABEL, size="2", weight="medium", id=_CHOICES_ID),
         rx.grid(
@@ -113,16 +120,35 @@ def logo_panel(
         width="100%",
         align_items="start",
     )
+    upload = button_link(
+        rx.icon("upload", size=T.ICON_SM, aria_hidden="true"),
+        vm.UPLOAD,
+        href=upload_url,
+        variant="surface",
+        min_height=T.TAP,
+        **({"custom_attrs": {"data-leave-keep": ""}} if keep_changes else {}),
+    )
+    if on_retry is not None:
+        upload = rx.cond(
+            unread,
+            rx.button(
+                rx.icon("refresh-cw", size=T.ICON_SM, aria_hidden="true"),
+                vm.RETRY,
+                type="button",
+                variant="surface",
+                min_height=T.TAP,
+                on_click=on_retry,
+            ),
+            upload,
+        )
     none = rx.vstack(
         rx.box(display="none", on_mount=on_check),
-        rx.text(rx.cond(svg_only, vm.SVG_ONLY, vm.NO_LOGO), size="2", role="status"),
-        button_link(
-            rx.icon("upload", size=T.ICON_SM, aria_hidden="true"),
-            vm.UPLOAD,
-            href=vm.UPLOAD_URL,
-            variant="surface",
-            min_height=T.TAP,
+        rx.text(
+            rx.cond(unread, vm.UNREAD, rx.cond(svg_only, vm.SVG_ONLY, vm.NO_LOGO)),
+            size="2",
+            role="status",
         ),
+        upload,
         spacing="3",
         width="100%",
         align_items="start",

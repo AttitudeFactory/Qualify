@@ -955,6 +955,7 @@ GALLERY_LABELS: dict[str, tuple[str, str]] = {
     "schedulable": ("Lista para programar", "ok"),
     "used": ("Ya salió", "info"),
     "discarded": ("Descartada", "error"),
+    "failed": ("No salió", "error"),
 }
 GALLERY_FILTER_ALL = "all"
 
@@ -1004,6 +1005,7 @@ CARD_STATES: dict[str, CardStateVM] = {
         CardStateVM("used", "Ya salió", "info", CARD_ACTION_VIEW, "Ver"),
         CardStateVM("discarded", "Descartada", "error", CARD_ACTION_VIEW, "Ver"),
         CardStateVM("drafting", "Creándose", "neutral", CARD_ACTION_VIEW, "Ver"),
+        CardStateVM("failed", "No salió", "error", CARD_ACTION_VIEW, "Ver qué pasó"),
     )
 }
 _CARD_STATE_BY_GALLERY: dict[str, str] = {
@@ -1012,6 +1014,7 @@ _CARD_STATE_BY_GALLERY: dict[str, str] = {
     "schedulable": "ready",
     "used": "used",
     "discarded": "discarded",
+    "failed": "failed",
 }
 GALLERY_STATE_FILTERS: tuple[tuple[str, str], ...] = tuple(
     (key, state.label) for key, state in CARD_STATES.items()
@@ -1019,13 +1022,23 @@ GALLERY_STATE_FILTERS: tuple[tuple[str, str], ...] = tuple(
 
 # m-24986801 (docs/ux-aprobados-y-menus.md §2–§3): «Por aprobar» keeps only what waits
 # for the owner's decision; what they already approved lives in «Aprobados»; what they
-# discarded is folded at the foot of «Por aprobar» (founder decision D2).
-PENDING_CARD_STATES: frozenset[str] = frozenset({"review", "drafting"})
+# discarded is folded at the foot of «Por aprobar» (founder decision D2). m-25437694: one
+# that failed stays in the list for `FAILED_SHOWN_FOR`, then folds apart.
+PENDING_CARD_STATES: frozenset[str] = frozenset({"review", "drafting", "failed"})
 APPROVED_CARD_STATES: frozenset[str] = frozenset(
     {"missing", "preparing", "ready", "scheduled", "used"}
 )
 DISCARDED = "discarded"
-#: «Por aprobar»'s state chips («Todas · Por revisar · Creándose»), in reading order.
+#: m-25437694: how long a publication that failed stays in the list.
+FAILED_SHOWN_FOR = timedelta(days=7)
+
+
+def failed_long_ago(failed_at: str | None, *, now: datetime) -> bool:
+    """Whether a failure of `failed_at` (ISO-8601) has left the list by `now`."""
+    return bool(failed_at) and now - datetime.fromisoformat(failed_at) >= FAILED_SHOWN_FOR
+
+
+#: «Por aprobar»'s state chips («Todas · Por revisar · Creándose · No salió»), in order.
 PENDING_STATE_FILTERS: tuple[tuple[str, str], ...] = tuple(
     (key, label) for key, label in GALLERY_STATE_FILTERS if key in PENDING_CARD_STATES
 )
@@ -1049,6 +1062,7 @@ GALLERY_FILTER_SLUGS: dict[str, str] = {
     "listo": "ready",
     "usado": "used",
     "desechado": DISCARDED,
+    "no-salio": "failed",
 }
 
 
@@ -1102,8 +1116,9 @@ def is_approved_card(post: PostOptionVM) -> bool:
 
 def is_pending_card(post: PostOptionVM) -> bool:
     """«Por aprobar»: everything not discarded that the owner has not approved yet. An
-    own-media piece (m-25019217) never is: it was born approved, from «Publicar»."""
-    if post.content_kind == OWN_MEDIA_KIND:
+    own-media piece (m-25019217) never is: it was born approved, from «Publicar». One that
+    failed `FAILED_SHOWN_FOR` ago is not either (`failed_earlier`)."""
+    if post.content_kind == OWN_MEDIA_KIND or post.failed_earlier:
         return False
     return post.card_state != DISCARDED and not is_approved_card(post)
 
@@ -1196,8 +1211,9 @@ def stories_option(posts: Iterable[PostOptionVM]) -> list[CategoryOptionVM]:
 
 
 def sort_pending(posts: Iterable[PostOptionVM]) -> list[PostOptionVM]:
-    """«Por aprobar»: «Por revisar» first, then «Creándose» (stable: newest first kept)."""
-    order = {"review": 0, "drafting": 1}
+    """«Por aprobar»: «Por revisar» first, then «Creándose» (stable: newest first kept).
+    One that failed keeps its place by date among the first: it is not sent to the end."""
+    order = {"review": 0, "failed": 0, "drafting": 1}
     return sorted(posts, key=lambda p: order.get(p.card_state, 9))
 
 
@@ -1512,6 +1528,8 @@ class PostOptionVM:
     card_action_label: str = "Ver"
     history_word: str = ""
     history_help: str = ""
+    #: m-25437694: failed more than `FAILED_SHOWN_FOR` ago: folded, out of the list.
+    failed_earlier: bool = False
     # founder 2026-10-24: a vista previa waiting for approval says until when
     # («Apruébala antes del jueves 30 de octubre para tener el video final.»); once it
     # expired, the card offers «Crearla otra vez».
