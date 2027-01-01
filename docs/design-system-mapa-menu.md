@@ -187,7 +187,7 @@ paso, con `menu_diff` (`qualify_api.whatsapp.menus.diff`).
   | Qué ven hoy | «Tus clientes siguen viendo la versión 4.» |
   | Ninguna diferencia | «Esto es lo que ven tus clientes.» |
   | Nunca se publicó | «Tus clientes todavía no ven este menú.» |
-  | Hay algo sin guardar | Al final, siempre: «Todavía no has guardado.» Se va al guardar, al descartar o al deshacer hasta lo guardado |
+  | Hay algo sin guardar | Al final, siempre: «Todavía no has guardado.» Se va al guardar, al descartar o cuando el borrador vuelve a ser lo guardado, al deshacer o a mano |
 
 - **Con el menú en pausa** se compara con la versión que vuelve al reanudar. La línea dice primero que está en
   pausa, después los cambios y «Si lo reanudas, vuelve la versión 4, sin estos cambios.»
@@ -205,6 +205,20 @@ paso, con `menu_diff` (`qualify_api.whatsapp.menus.diff`).
 | CA29 | «Todavía no has guardado.» sale al editar y se va al guardar | `test_a_step_says_it_is_not_published`; al deshacer y al descartar, `Qualify/test_menu_map_unpublished.py` |
 | CA30 | El puntero encima no le quita el borde a una entrada sin publicar | `test_a_way_in_and_a_step_moved_by_hand` |
 | CA31 | De varias entradas se marca solo la que cambió | `test_one_of_several_ways_in`, en `Qualify/test_menu_map_unpublished.py` |
+
+**El paso elegido sigue a la vista** (m-25434833):
+
+- **En el celular**, al tocar un paso cortado el mapa sube o baja solo lo necesario para verlo entero, con su
+  «Editar»: los vecinos siguen ahí. Al volver del editor, el mapa está donde
+  la persona lo dejó; solo se mueve si el paso quedó fuera de la vista.
+- **Si el marco se acorta** (la línea de arriba ocupa un renglón más, aparecen las barras del navegador), el paso
+  que se veía entero sigue entero. Si la persona lo dejó cortado o fuera, o está moviendo el mapa, no se toca.
+- **Con Tab**, el mapa trae el paso al marco y la página no se mueve.
+
+| N.º | Criterio | Prueba |
+| --- | --- | --- |
+| CA32 | El paso elegido sigue entero cuando el marco se acorta; donde lo dejó el dedo, se queda | `test_the_chosen_step_stays_whole_when_the_map_shrinks`, en `tests/e2e/test_menu_map_phone.py` |
+| CA33 | Tab hacia un paso fuera de la vista mueve el mapa, no la página | `test_tab_brings_the_map_and_not_the_page`, en `tests/e2e/test_menu_map_gestures.py` |
 
 **Cómo se mueve el mapa** (m-25434833). En el computador, el dibujo se mueve libre a lo ancho y a lo alto,
 como una hoja. En el celular no cambió nada.
