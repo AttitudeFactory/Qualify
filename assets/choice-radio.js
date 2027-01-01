@@ -5,8 +5,8 @@
    own `click`, so the screen's handler is the one that decides. A card that is off but
    focusable (`aria-disabled="true"`, «Letra por letra» past 40 letters) takes the focus
    and is not chosen: its reason is the visible line under the grid. A natively `disabled`
-   card cannot take the focus, so the arrows skip it; with no other card to go to, the key
-   is left alone. Home / End go to the first / last card. Sent by `rx.call_script` when the
+   card cannot take the focus, so the arrows skip it; when the only card left is already the
+   chosen one, the key is left alone (a single unchosen card is chosen). Home / End go to the first / last card. Sent by `rx.call_script` when the
    group mounts (`ui.choice_group` and the editor's panels); the guard keeps one listener. */
 (function () {
   "use strict";
@@ -32,7 +32,7 @@
     else if (e.key === "Home") to = 0;
     else if (e.key === "End") to = cards.length - 1;
     else return;
-    if (cards.length === 1) return;
+    if (cards.length === 1 && radio.getAttribute("aria-checked") === "true") return;
     e.preventDefault();
     e.stopPropagation();
     var card = cards[to];

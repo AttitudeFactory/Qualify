@@ -37,12 +37,13 @@ let listener;
 global.window = {};
 global.document = { addEventListener: (_type, fn) => { listener = fn; } };
 require(SCRIPT);
-function group(n, off = [], soft = []) {
+function group(n, off = [], soft = [], on = []) {
   const g = { focused: null, clicks: [], prevented: false };
   g.querySelectorAll = () => g.cards;
   g.cards = Array.from({ length: n }, (_, i) => {
     const attrs = { tabindex: i === 0 ? "0" : "-1" };
     if (soft.includes(i)) attrs["aria-disabled"] = "true";
+    if (on.includes(i)) attrs["aria-checked"] = "true";
     const card = {
       disabled: off.includes(i),
       setAttribute: (k, v) => { attrs[k] = v; },
@@ -109,8 +110,16 @@ def test_a_disabled_card_is_skipped_and_gets_no_tab_stop() -> None:
 
 @needs_node
 def test_with_no_other_card_to_go_to_the_key_is_left_alone() -> None:
-    got = _run("const g = group(2, [1]); return [press(g, 0, 'ArrowDown'), press(g, 0, 'End')];")
+    got = _run(
+        "const g = group(2, [1], [], [0]); return [press(g, 0, 'ArrowDown'), press(g, 0, 'End')];"
+    )
     assert got == [{"focused": None, "clicks": [], "prevented": False, "stops": [0]}] * 2
+
+
+@needs_node
+@pytest.mark.parametrize("key", ["ArrowDown", "ArrowUp", "Home", "End"])
+def test_a_single_unchosen_card_is_chosen(key: str) -> None:
+    assert _run(f"return press(group(1), 0, {key!r});") == _moved(0)
 
 
 @needs_node
