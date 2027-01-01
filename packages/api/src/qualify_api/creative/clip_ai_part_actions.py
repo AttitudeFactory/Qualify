@@ -114,6 +114,7 @@ from qualify_api.creative.clip_ai_parts import (
 from qualify_api.creative.clip_avatar import (
     ClipAvatarRefused,
     ClipRow,
+    LineBlock,
     block_stretches,
     is_generated_file,
     refuse_joined_avatar_effects,
@@ -483,7 +484,7 @@ def with_block_added(
     """m-25142982: a made Clip's recipe with ONE new «parte con IA» block at `position`
     (from 0; its length the entry's `seconds`, its join `transition_in`, none on the first
     block) and its entry as `ai_parts[0]`. Its texts and effects (None keeps them) are
-    moved as the timeline the owner sees moves (`resolve`'s, joins not counted): what
+    moved end to end, joins not counted (unlike `clip_avatar.retime_on_joined`): what
     starts at or after the block's start goes later by its seconds, what crosses it ends
     later. A brief the server derives (`derived_from_brief_id`, kept or set to the
     Clip's). Pure."""
@@ -668,11 +669,11 @@ def plan_trims(
         return TrimPlan(None)
     if sum(s.output_seconds for s in segments) > LOCAL_TOTAL_MAX_S + 1e-6:
         raise ClipAiPartsRefused("trim_too_long", TRIM_TOO_LONG_TEXT)
-    points: list[tuple[float, float]] = [(0.0, 0.0)]
-    for before, after in zip(brief.media.segments, segments, strict=True):
-        e, r = points[-1]
-        points.append((e + before.output_seconds, r + after.output_seconds))
-    resolved = _retimed(brief, segments, points)
+    line = [
+        LineBlock(before.output_seconds, before.transition_in, after)
+        for before, after in zip(brief.media.segments, segments, strict=True)
+    ]
+    resolved = _retimed(brief, line)
     media = resolved.brief.media
     derived = resolved.brief.model_copy(
         update={
