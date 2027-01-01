@@ -5449,7 +5449,7 @@ class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
         self._arm_editor_close_load()
         return [
             go_to_step(self._CREATE_ROUTE, _PARTS_STEP),
-            rx.call_script(f"window.__qPartEditor?.open({self.reel_edit_index});"),
+            rx.call_script(f"window.__qPartEditor?.open({self.reel_edit_index}, {_PARTS_STEP});"),
             CreativeState.inspect_part_videos,
             CreativeState.inspect_part_merge,
         ]
