@@ -5,7 +5,7 @@ prepares once lives apart from the messages, in «Ajustes de chats» under «Ati
 screen, three cards, no tabs (mockup `docs/mockups/chats-unificados.html`, part F):
 
     Para todos tus chats   Mensajes guardados · Formas de pago · Cómo llegar
-    WhatsApp               Tu menú de bienvenida · Perfil · Códigos QR
+    WhatsApp               Tu menú de bienvenida · Cuando estás cerrado · Perfil · Códigos QR
     Instagram              Preguntas iniciales (one row per connected account)
 
 Each row opens the screen that already exists. Names: «Tu menú de bienvenida» is the
@@ -46,6 +46,8 @@ SETTINGS_INSTAGRAM_ROUTE: Final = "/chats/ajustes/instagram"
 SETTINGS_PROFILE_ROUTE: Final = "/chats/ajustes/whatsapp/perfil"
 SETTINGS_QR_ROUTE: Final = "/chats/ajustes/whatsapp/codigos-qr"
 SETTINGS_PAYMENTS_ROUTE: Final = "/chats/ajustes/formas-de-pago"
+#: m-25460500: what a customer reads outside the business's hours.
+SETTINGS_CLOSED_ROUTE: Final = "/chats/ajustes/whatsapp/cuando-estas-cerrado"
 
 CHAT_SETTINGS_TITLE: Final = "Ajustes de chats"
 CHAT_SETTINGS_SUBTITLE: Final = (
@@ -132,6 +134,7 @@ WHATSAPP_NUMBER_ROWS: Final = tuple(r for r in ALL_CHATS_ROWS if r.key in WHATSA
 #: «Perfil»'s, founder-approved 2026-11-27 (m-25131413).
 PROFILE_TITLE: Final = "Perfil"
 QR_TITLE: Final = "Códigos QR"
+CLOSED_TITLE: Final = "Cuando estás cerrado"
 WHATSAPP_ROWS: Final[tuple[SettingRowVM, ...]] = (
     SettingRowVM(
         "menu",
@@ -140,6 +143,13 @@ WHATSAPP_ROWS: Final[tuple[SettingRowVM, ...]] = (
         "preguntas de siempre.",
         SETTINGS_WHATSAPP_ROUTE,
         "list",
+    ),
+    SettingRowVM(
+        "cerrado",
+        CLOSED_TITLE,
+        "Lo que lee tu cliente si te escribe fuera de tu horario, y si puede dejarte pedidos.",
+        SETTINGS_CLOSED_ROUTE,
+        "moon",
     ),
     SettingRowVM(
         "perfil",
