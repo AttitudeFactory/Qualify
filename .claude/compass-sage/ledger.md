@@ -766,6 +766,12 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-31 | tickets | ticket-ops | m-25454613 and m-25454614 criteria met by PR 3 ticked, PR linked | success | model=haiku; read back |
 | 2027-01-01 | programador | bug-fix | m-25454613 a native drag of a selection cancelled the move on the preview; the e2e pressed before the panel was gone | success | model=sonnet; design=none; escalated=no; both new drag tests fail without the fix |
 | 2027-01-01 | revisor | review-agent | m-25454613 drag with a selection, approved with three nits | success | model=opus; design=none; escalated=no |
+| 2027-01-01 | lector | code-read | m-25454613 how «Editar video» saves, its preview and the logo of AI blocks (3 reads) | success | model=haiku; design=none; escalated=no |
+| 2027-01-01 | tickets | ticket-ops | m-25454613 drag fix PR linked | success | model=haiku; numeric id needed |
+| 2027-01-01 | programador | bug-fix | m-25454614 taking the logo off a made Clip also forgets its file, so a redone AI block does not paint it again | success | model=sonnet; design=none; escalated=no; 45 offline and 35 db tests pass |
+| 2027-01-01 | programador | feature | m-25454613 m-25454614 move texts and the logo in «Editar video», screen part | success | model=sonnet; design=none; escalated=no; resumed for the review and UX fixes |
+| 2027-01-01 | revisor | review-agent | m-25454613 PR 4, no blockers; found unsaved changes lost when he opens another piece from «Tu marca» | success | model=opus; design=none; escalated=no |
+| 2027-01-01 | ux-designer | ux-review | m-25454613 PR 4 from 360 px pictures; four fixes taken, the first that «Listo» did not lead to the logo | success | model=opus; design=none; escalated=no |
 | 2027-01-01 | programador | bug-fix | m-25461614 a part added to a Clip over transitions moves its texts on the joined video, and gives them back when it never comes | success | model=sonnet; design=none; escalated=no |
 | 2027-01-01 | lector | code-reading | m-25461614 how a part added to a made Clip reaches the server and what happens when it never comes | success | model=haiku; design=none; escalated=no |
 | 2027-01-01 | revisor | review-agent | m-25461614 two rounds: a text at its scene's edge stretched over the added part by a rounding error, fixed; approved | success | model=opus; design=none; escalated=no |

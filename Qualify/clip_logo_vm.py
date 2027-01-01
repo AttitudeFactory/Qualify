@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from urllib.parse import quote
 
 from qualify_creative.schemas import CLIP_LOGO_WIDTH_MAX, CLIP_LOGO_WIDTH_MIN
 
@@ -38,7 +39,26 @@ SVG_ONLY = (
     "Este logo no sirve para video. Súbelo como foto (PNG o JPG) y vuelve: tu video te espera aquí."
 )
 UPLOAD = "Subir logo"
-UPLOAD_URL = "/brand/kit?seccion=brandboard&volver=/create"
+
+
+def upload_url(back: str) -> str:
+    """Where a logo is uploaded, with the way back to `back` (a route of this app)."""
+    return f"/brand/kit?seccion=brandboard&volver={quote(back, safe='/')}"
+
+
+UPLOAD_URL = upload_url("/create")
+#: «Editar video» only: the brand's logos could not be read, and the button that reads them.
+UNREAD = "No pudimos cargar tus logos. Toca «Reintentar»."
+RETRY = "Reintentar"
+STILL_UNREAD = "Todavía no pudimos cargar tus logos. Prueba en un momento."
+#: «Editar video» only: parts with AI that were made with the logo on them, before and after
+#: the owner puts his.
+PAINTED = (
+    "Tus partes con IA ya muestran tu logo. Si lo pones aquí, en esas partes se verá dos veces."
+)
+PAINTED_ON = (
+    "En tus partes con IA tu logo se ve dos veces, porque ya lo traían. Si no te gusta, quita este."
+)
 #: In «Recursos de tu marca», the way to the logo's tab.
 GO = "Poner tu logo en el video"
 GO_CHANGE = "Cambiar o quitar tu logo"
@@ -47,6 +67,7 @@ ADDED_LINE = "Pusiste tu logo."
 CHANGED_LINE = "Cambiaste tu logo."
 MOVED_LINE = "Moviste tu logo."
 REMOVED_LINE = "Quitaste tu logo."
+RETURNED_LINE = "Devolvimos tu logo."
 
 #: Moving things on the preview.
 MOVE_HINT = (
@@ -148,6 +169,16 @@ def choices(
         for a in assets
         if a.get("kind") == "logo" and a.get("key")
     ]
+
+
+def painted_line(painted: bool, on: bool, to_choose: bool) -> str:
+    """What is warned about the parts with AI that already show the logo; "" when there is
+    nothing he could do about it (none on the video and none to put)."""
+    if not painted:
+        return ""
+    if on:
+        return PAINTED_ON
+    return PAINTED if to_choose else ""
 
 
 def preview_row(logo: Mapping[str, object], view: str) -> dict[str, str]:
