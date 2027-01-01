@@ -94,6 +94,7 @@ from qualify_api.conversations.interactive import (
     clean_quick_replies,
     quick_replies_wire,
 )
+from qualify_api.conversations.text_limits import MAX_REPLY_BYTES, utf8_len
 
 logger = logging.getLogger("qualify_api.conversations.instagram")
 
@@ -668,8 +669,8 @@ class InstagramDirectSender:
         body = text.strip()
         if not body:
             raise ValueError("an empty message cannot be sent")
-        if len(body.encode("utf-8")) > 1000:
-            raise ValueError("a message is at most 1000 UTF-8 bytes")
+        if utf8_len(body) > MAX_REPLY_BYTES:
+            raise ValueError(f"a message is at most {MAX_REPLY_BYTES} UTF-8 bytes")
         message: dict[str, Any] = {"text": body}
         replies = clean_quick_replies(quick_replies or ())
         if replies:
@@ -700,8 +701,8 @@ class InstagramDirectSender:
         body = text.strip()
         if not body:
             raise ValueError("an empty message cannot be sent")
-        if len(body.encode("utf-8")) > 1000:
-            raise ValueError("a message is at most 1000 UTF-8 bytes")
+        if utf8_len(body) > MAX_REPLY_BYTES:
+            raise ValueError(f"a message is at most {MAX_REPLY_BYTES} UTF-8 bytes")
         return {"recipient": {"comment_id": comment_id}, "message": {"text": body}}
 
     def build_media_payload(self, *, recipient_external_id: str, media_type: str) -> dict[str, Any]:

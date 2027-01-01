@@ -50,6 +50,9 @@ CONTENT_MAX = "var(--q-content-max)"
 READ_MAX = "var(--q-read-max)"
 #: Widest a short confirmation (`rx.alert_dialog`) gets; a phone narrows it on its own.
 DIALOG_MAX = "28rem"
+PREVIEW_CAP = "22dvh"
+"""A preview that has to leave room for the field under it (the «+» with a text over the
+limit)."""
 
 PAD_HEADER = f"1.5rem {PAGE_X} 1rem {PAGE_X}"
 """Page header block: title row + subtitle."""
