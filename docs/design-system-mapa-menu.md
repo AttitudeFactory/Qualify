@@ -156,7 +156,7 @@ como una hoja. En el celular no cambió nada.
 | --- | --- | --- | --- |
 | Dos dedos en el panel táctil, Magic Mouse o rueda | Mueve el mapa a lo ancho y a lo alto, lo mismo que los dedos | Igual; la rueda clásica, arriba y abajo | No aplica |
 | Mayús y rueda | A los lados | A los lados | No aplica |
-| Dos dedos o rueda, arriba o abajo, con el dibujo cortado por la ventana de ese lado | Primero la página, hasta que el dibujo se ve entero; después el mapa | Igual | No aplica |
+| Dos dedos o rueda, arriba o abajo, con el mapa cortado de ese lado | Primero la página, hasta que se ve el mapa completo, con sus botones; después el mapa | Igual | No aplica |
 | Pellizcar | Acerca o aleja donde está el puntero; nunca la página. También en Safari | Igual | Acerca o aleja |
 | Cmd y rueda, o Ctrl y rueda | Acerca o aleja donde está el puntero | Ctrl y rueda | No aplica |
 | Arrastrar el fondo, o con el botón del medio | Mueve el mapa | Igual | Un dedo mueve el mapa, también sobre un paso |
@@ -235,7 +235,7 @@ Lista a mano, **todavía sin hacer en equipos reales**:
 - [ ] Todo lo anterior en Chrome, Firefox y Safari. En Safari, pellizcar llega de otra forma y solo se probó con eventos simulados: míralo primero.
 - [ ] Espacio y arrastrar, y Cmd+Tab con Espacio presionado.
 - [ ] Un menú de 60 pasos: el mapa no salta.
-- [ ] Ir al encabezado de la página y volver, con el panel táctil y con el puntero abajo: el dibujo queda entero.
+- [ ] Ir al encabezado de la página y volver, con el panel táctil y con el puntero abajo: se ve el mapa completo, con sus botones.
 
 **Al abrir** se ve cómo empieza la conversación: «Cuando te escriben» y, si caben con letra legible, también
 el paso inicial, o al menos su nombre. Si no caben, manda la entrada. Salir del mapa pone el foco en el título del paso guiado.
