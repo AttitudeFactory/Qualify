@@ -157,6 +157,8 @@ Cerrar un chat en Instagram no necesita migración: `threads.status` ya admite `
 > entregó en m-25026457 (PR #653): en Instagram solo un mensaje realmente nuevo reabre un chat
 > cerrado; WhatsApp sigue reabriendo con cualquier entrante, incluso repetido (seguimiento sin
 > ticket). Detalle: `docs/epica-bandeja-unica.md` §6 (ii) y (vii).
+> El aviso «estamos cerrados» de WhatsApp (m-25460500) no cuenta como respuesta: el chat que solo
+> recibió ese aviso sigue en «Por responder».
 
 ## 3. Respuesta automática (menú) también en Instagram Direct
 

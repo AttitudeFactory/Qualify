@@ -114,6 +114,12 @@ class WhatsAppPhoneNumber(Base):
             ["social_connections.id", "social_connections.tenant_id"],
             name="fk_wa_phone_conn_tenant",
         ),
+        # 0220 (m-25460500): the owner's closed notice.
+        CheckConstraint(
+            "closed_notice_text IS NULL OR (btrim(closed_notice_text) <> ''"
+            " AND char_length(closed_notice_text) <= 500)",
+            name="ck_wa_phone_closed_notice_text",
+        ),
         Index("ix_wa_phone_tenant", "tenant_id"),
         Index("ix_wa_phone_connection", "connection_id"),
     )
@@ -148,6 +154,21 @@ class WhatsAppPhoneNumber(Base):
     location_address: Mapped[str | None] = mapped_column(Text, nullable=True)
     location_updated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    # 0220 (m-25460500): what the number answers while the business is closed
+    # (`whatsapp.closed_hours`, owner input). NULL text = the default one.
+    closed_notice_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=sql_now("false")
+    )
+    closed_notice_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    closed_takes_orders: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=sql_now("true")
+    )
+    closed_notice_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    closed_notice_updated_by: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
 
 
@@ -254,6 +275,18 @@ class WhatsAppOutboxItem(Base):
             "created_at",
             postgresql_where=sql_now("thread_id IS NOT NULL"),
         ),
+        # 0220 (m-25460500): one closed notice per chat and closed period.
+        CheckConstraint(
+            "closed_since IS NULL OR (kind = 'automation' AND thread_id IS NOT NULL)",
+            name="ck_wa_outbox_closed_since",
+        ),
+        Index(
+            "uq_wa_outbox_closed_notice",
+            "thread_id",
+            "closed_since",
+            unique=True,
+            postgresql_where=sql_now("closed_since IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -293,6 +326,10 @@ class WhatsAppOutboxItem(Base):
     # `created_at`, which every row of one transaction shares (`now()`). `GENERATED
     # ALWAYS`: the database assigns it, the ORM never writes it.
     seq: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
+    # 0220 (m-25460500): only the closed notice has it — when the closed period it was
+    # sent for began. It is the once-per-period mark, and what tells the inbox that this
+    # row answered nothing (`inbox.awaiting`).
+    closed_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class WhatsAppMenu(Base):

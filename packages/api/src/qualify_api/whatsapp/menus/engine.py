@@ -118,6 +118,7 @@ from qualify_shared.money import (
 from qualify_shared.social.wa_shapes import WAMessage
 
 from qualify_api.catalog.order import FALLBACK_CATEGORY, category_key
+from qualify_api.whatsapp.closed_texts import ClosedNow
 from qualify_api.whatsapp.menus.phrases import (
     MAX_LINE_QTY,
     MAX_NOTE_CHARS,
@@ -157,6 +158,7 @@ from qualify_api.whatsapp.menus.starter import (
     ADDED_BODY_V1,
     CONFIRMED_MESSAGE,
     PAYMENT_ANSWER_UNSET,
+    PERSON_TEXT,
     PICKUP_CONFIRMED_MESSAGE,
     composed_payment_text,
     find_gaps,
@@ -237,6 +239,11 @@ ORDER_REPRICED_BELOW: Final = "Abajo va el precio de hoy."
 ORDER_REPRICED_BELOW_MANY: Final = "Abajo van los precios de hoy."
 ORDER_EXPIRED_NOTICE: Final = (
     "Tu pedido anterior se cerró porque pasaron varias horas. Ármalo de nuevo aquí cuando quieras."
+)
+#: m-25460500: the same while closed and no orders are taken. The opening was already said.
+ORDER_EXPIRED_CLOSED_NOTICE: Final = (
+    "Tu pedido anterior se borró porque pasaron varias horas. Puedes armarlo de nuevo cuando "
+    "abramos."
 )
 # m-25192038: the product a customer just added (a typed number sets its quantity) and
 # the note they wrote on the order.
@@ -783,6 +790,7 @@ def expire_stale_order(
     now: datetime,
     last_activity: datetime | None = None,
     idle: timedelta = CART_IDLE_TTL,
+    paused: tuple[datetime, datetime] | None = None,
 ) -> ThreadMenuState:
     """An unfinished cart (lines, or «Confirmar» pressed and the address never sent) is
     dropped after `idle` without a customer message: the state comes back with the cart
@@ -792,12 +800,22 @@ def expire_stale_order(
     (the row's `updated_at`, written by every save — in production always set). With
     neither the cart is kept: nothing is dropped that cannot be dated. A recorded order
     (`_order`) is never touched. `CTX_ORDER_EXPIRED` is set so `step` tells the customer,
-    once, before answering (`ORDER_EXPIRED_NOTICE`)."""
+    once, before answering (`ORDER_EXPIRED_NOTICE`).
+
+    `paused` (m-25460500): the latest period in which no orders were taken (start, end). For a
+    cart not confirmed yet, the part of it after the last activity is not idle time, and
+    nothing else is discounted: one already stale when it began, or left through several of
+    them, still expires. A confirmed order could be finished meanwhile, so it gets no
+    discount: days later, a greeting would be saved as its address."""
     if not _has_cart(state.context):
         return state
     touched = _when(state.context.get(CTX_ORDER_TOUCHED_AT)) or last_activity
+    confirmed = bool(state.context.get(CTX_ORDER_CONFIRMED))
     try:
-        fresh = touched is None or now - touched < idle
+        waited = timedelta(0)
+        if touched is not None and paused is not None and not confirmed:
+            waited = max(waited, paused[1] - max(paused[0], touched))
+        fresh = touched is None or now - touched - waited < idle
     except TypeError:  # a naive stored instant: not comparable, treat as stale
         fresh = False
     if fresh:
@@ -1254,6 +1272,9 @@ def render_node(
                     footer=node.footer,
                 )
             )
+        elif isinstance(node, _ORDER_STEPS) and _orders_off():
+            refused = _refuse_order(definition, replace(state, context=context))
+            return replace(refused, actions=[*actions, *refused.actions])
         elif isinstance(node, ProductsNode):
             if not catalog:
                 actions.append(SendText(_with_help(node.empty_body, help_line)))
@@ -1326,6 +1347,7 @@ def render_node(
                 and collected.get(DELIVERY_FIELD) == DELIVERY_PICKUP
             ):
                 message = PICKUP_CONFIRMED_MESSAGE  # the default text, said for pickup
+            message = _said(message)
             actions.append(SendText(_with_help(message, help_line)))
             paused = replace(state, node_id=None, context=context, paused=True)
             actions.append(Handoff(node.reason, _summary(paused, current)))
@@ -1344,6 +1366,8 @@ _OFFERED: ContextVar[Sequence[PaymentOption]] = ContextVar("wa_payment_offered",
 _LIVE: ContextVar[bool] = ContextVar("wa_live_catalog", default=False)
 #: The steps rendered during one `step_with_place` call, in order. `None` in a real chat.
 _RENDERED: ContextVar[list[str] | None] = ContextVar("wa_rendered_steps", default=None)
+#: `step`'s `closed` (m-25460500), the same way. `None`: open, or the owner does not use it.
+_CLOSED: ContextVar[ClosedNow | None] = ContextVar("wa_closed_now", default=None)
 
 PAYMENT_NODE_ID: Final = "__payment__"
 PAYMENT_ROW_PREFIX: Final = "pay:"
@@ -1364,10 +1388,34 @@ PAYMENT_CLOSING: Final = (
 PAYMENT_ON_DELIVERY_CLOSING: Final = (
     "Pagas al recibir tu pedido. Una persona del equipo te confirma en un momento."
 )
+_CLOSED_BY: Final = "Ahora estamos cerrados. Abrimos {apertura}. "
+#: m-25460500: Qualify's own texts that promise an answer soon, said while closed. Matched
+#: whole: a text the owner changed is not in here, so it is never touched.
+_CLOSED_VARIANTS: Final[dict[str, str]] = {
+    PERSON_REQUEST_MESSAGE: _CLOSED_BY + "Una persona del equipo te responde cuando abramos.",
+    PERSON_TEXT: _CLOSED_BY + "Una persona del equipo te responde cuando abramos.",
+    UNKNOWN_HANDOFF_MESSAGE: _CLOSED_BY + "Una persona del equipo te ayuda cuando abramos.",
+    CONFIRMED_MESSAGE: "¡Gracias! Recibimos tu pedido. "
+    + _CLOSED_BY
+    + "Una persona del equipo te confirma el pedido y el tiempo de entrega cuando abramos.",
+    PICKUP_CONFIRMED_MESSAGE: "¡Gracias! Recibimos tu pedido. "
+    + _CLOSED_BY
+    + "Una persona del equipo te confirma a qué hora puedes pasar a buscarlo cuando abramos.",
+}
 #: The closing of a card whose order is in more than one currency (UX review).
 PAYMENT_MIXED_CLOSING: Final = (
     "Antes de pagar, espera un momento: una persona del equipo te confirma cuánto pagar en "
     "{currency}."
+)
+_CLOSED_VARIANTS[PAYMENT_ON_DELIVERY_CLOSING] = (
+    "Pagas al recibir tu pedido. "
+    + _CLOSED_BY
+    + "Una persona del equipo te confirma cuando abramos."
+)
+_CLOSED_VARIANTS[PAYMENT_MIXED_CLOSING] = (
+    "No pagues todavía. "
+    + _CLOSED_BY
+    + "Una persona del equipo te confirma cuánto pagar en {currency} cuando abramos."
 )
 PAYMENT_CHOSEN_CURRENCY: Final = "la moneda que elegiste"
 #: The choice recorded when the customer did not pick a method.
@@ -1400,6 +1448,42 @@ PAYMENT_PROOF_MESSAGE: Final = (
 MAX_CAPTION_LEN: Final = 1024
 
 
+_ORDER_STEPS: Final = (ProductsNode, OrderSummaryNode, FlowNode)
+
+
+def _said(text: str) -> str:
+    """One of Qualify's own texts as it is said now: another while closed."""
+    return said_while(text, _CLOSED.get())
+
+
+def said_while(text: str, closed: ClosedNow | None) -> str:
+    """`_said` for a text sent outside a `step`."""
+    return text if closed is None else closed.instead_of(text, _CLOSED_VARIANTS)
+
+
+def _orders_off() -> bool:
+    """m-25460500: closed, and the owner takes no orders meanwhile."""
+    closed = _CLOSED.get()
+    return closed is not None and not closed.takes_orders
+
+
+def _builds_order(definition: MenuDefinition, node_id: str | None) -> bool:
+    """The steps where a cart is started, filled or confirmed."""
+    node = definition.nodes.get(node_id) if node_id else None
+    return isinstance(node, _ORDER_STEPS) or node_id in _after_pick_nodes(definition)
+
+
+def _refuse_order(definition: MenuDefinition, state: ThreadMenuState) -> RenderResult:
+    """The closed text in place of an order step. The cart is untouched; the customer stays
+    where they were, unless that was a step of the order: then the next message opens the
+    menu, so their questions are not read as an order."""
+    closed = _CLOSED.get()
+    assert closed is not None
+    if _builds_order(definition, state.node_id):
+        state = replace(state, node_id=None)
+    return RenderResult([] if closed.refusal_said else [SendText(closed.no_orders)], state)
+
+
 def payment_card_caption(
     option: PaymentOption,
     *,
@@ -1408,6 +1492,7 @@ def payment_card_caption(
     totals: dict[str, Decimal] | None = None,
     limit: int = MAX_CAPTION_LEN,
     closing: str | None = None,
+    closed: ClosedNow | None = None,
 ) -> str:
     """The card's text (spec §3): instructions, «Total: …» (when there is an order),
     «Te confirmamos el monto en …» when the method's currency is not the order's (never
@@ -1421,20 +1506,26 @@ def payment_card_caption(
     the closing becomes «Antes de pagar, espera un momento: …» (UX review of m-25192036):
     one method cannot take two currencies at once, so a person tells the customer how
     much to pay before they pay (nothing is converted). `closing` replaces the default
-    ending of a card with no total."""
+    ending of a card with no total. `closed` (m-25460500) is for a card built outside a
+    `step`, which has its own."""
+    closed = closed or _CLOSED.get()
     if totals is None and total is not None:
         totals = {(order_currency or "").strip().upper(): total}
     tail: list[str] = []
     method_currency = (option.currency or "").strip().upper()
     if closing is None:
-        closing = PAYMENT_ON_DELIVERY_CLOSING if option.pay_on_delivery else PAYMENT_CLOSING
+        closing = (
+            said_while(PAYMENT_ON_DELIVERY_CLOSING, closed)
+            if option.pay_on_delivery
+            else PAYMENT_CLOSING
+        )
     if totals:
         tail.append(PAYMENT_TOTAL_LINE.format(total=format_totals(totals)))
         if len(totals) > 1:
             currency = (
                 currency_words(method_currency) if method_currency else PAYMENT_CHOSEN_CURRENCY
             )
-            closing = PAYMENT_MIXED_CLOSING.format(currency=currency)
+            closing = said_while(PAYMENT_MIXED_CLOSING, closed).format(currency=currency)
         elif method_currency and method_currency != next(iter(totals)):
             tail.append(PAYMENT_CURRENCY_LINE.format(currency=currency_words(method_currency)))
     tail_text = "\n".join(tail)
@@ -1453,11 +1544,17 @@ def payment_card(
     order_currency: str | None = None,
     totals: dict[str, Decimal] | None = None,
     closing: str | None = None,
+    closed: ClosedNow | None = None,
 ) -> SendPaymentCard:
     return SendPaymentCard(
         method_id=option.id,
         caption=payment_card_caption(
-            option, total=total, order_currency=order_currency, totals=totals, closing=closing
+            option,
+            total=total,
+            order_currency=order_currency,
+            totals=totals,
+            closing=closing,
+            closed=closed,
         ),
         qr_media_key=option.qr_media_key,
         brand_id=option.brand_id,
@@ -1623,7 +1720,7 @@ def _payment_handoff(
     else:  # the held handoff is gone (menu edited meanwhile): the built-in one
         paused = replace(resumed, paused=True)
         result = RenderResult(
-            [SendText(UNKNOWN_HANDOFF_MESSAGE), Handoff("payment", _summary(paused, ""))],
+            [SendText(_said(UNKNOWN_HANDOFF_MESSAGE)), Handoff("payment", _summary(paused, ""))],
             paused,
         )
     actions = list(result.actions)
@@ -1785,6 +1882,8 @@ def _handle_at_node(
 
     if isinstance(node, ProductsNode):
         assert state.node_id is not None
+        if _orders_off():
+            return _refuse_order(definition, state)
         if not catalog:
             return None
         current, shown, _ = _products_view(node, catalog, _view_from_context(state.context))
@@ -1843,6 +1942,8 @@ def _handle_at_node(
         )
         if picked is None:
             return None
+        if picked != ORDER_CANCEL_ID and _orders_off():
+            return _refuse_order(definition, state)
         context = copy.deepcopy(state.context)
         if picked == ORDER_CONFIRM_ID:
             context[CTX_ORDER_CONFIRMED] = True
@@ -1899,7 +2000,7 @@ def _unknown(
         paused = replace(state, node_id=None, paused=True, attempts=0)
         return RenderResult(
             [
-                SendText(UNKNOWN_HANDOFF_MESSAGE),
+                SendText(_said(UNKNOWN_HANDOFF_MESSAGE)),
                 Handoff(UNKNOWN_INPUT_REASON, _summary(paused, state.node_id or "")),
             ],
             paused,
@@ -1978,7 +2079,10 @@ def _person_handoff(
         return render_node(definition, target, replace(state, attempts=0), catalog)
     paused = replace(state, node_id=None, paused=True, attempts=0)
     return RenderResult(
-        [SendText(PERSON_REQUEST_MESSAGE), Handoff(PERSON_REQUEST_REASON, _summary(paused, ""))],
+        [
+            SendText(_said(PERSON_REQUEST_MESSAGE)),
+            Handoff(PERSON_REQUEST_REASON, _summary(paused, "")),
+        ],
         paused,
     )
 
@@ -2053,6 +2157,8 @@ def _set_quantity(
     qty = _typed_quantity(definition, state, inbound)
     if qty is None:
         return None
+    if _orders_off():  # not None, or «3» would be read as the third button («Cancelar»)
+        return _refuse_order(definition, state)
     product_id = state.context[CTX_LAST_ADDED]
     context = copy.deepcopy(state.context)
     in_range = 1 <= qty <= MAX_LINE_QTY
@@ -2129,6 +2235,8 @@ def _take_note(
     the order: kept, confirmed on top of the same step, shown in the summary, recorded
     with the order for the owner."""
     if inbound.kind != "text" or state.node_id not in _order_nodes(definition):
+        return None
+    if _orders_off():
         return None
     if not state.context.get(CTX_ORDER):
         return None
@@ -2207,6 +2315,11 @@ def _stale_reply(
                 definition, target, _maybe_cancel(definition, state, value, target), catalog
             )
         return None
+    if _orders_off() and (
+        value.startswith(PRODUCT_ROW_PREFIX)
+        or (value in (ORDER_CONFIRM_ID, ORDER_ADD_MORE_ID) and summaries)
+    ):
+        return _refuse_order(definition, state)
     products = [n for n in definition.nodes.items() if isinstance(n[1], ProductsNode)]
     if len(products) == 1:
         products_id, products_node = products[0]
@@ -2318,6 +2431,7 @@ def step(
     catalog: Sequence[CatalogItem] = (),
     payment_methods: Sequence[PaymentOption] = (),
     live_catalog: bool = False,
+    closed: ClosedNow | None = None,
 ) -> StepResult:
     """Advance one thread by one inbound event. See the module docstring for the rules.
     `payment_methods` are the business's active methods (m-24955648); empty keeps the
@@ -2327,9 +2441,16 @@ def step(
     `live_catalog=True` says `catalog` is the business's catalog as it is NOW (the
     handler's): the cart is re-read from it first (`refresh_order`), so a changed price
     or a product no longer offered is never shown stale. Left `False` (a test, a
-    preview with a partial catalog) the cart is kept as stored."""
+    preview with a partial catalog) the cart is kept as stored.
+
+    `closed` (m-25460500; the caller has the clock) says the business is closed now and its
+    owner answers for it: Qualify's own texts stop promising an answer soon, and with
+    `takes_orders` False no order is started, filled or confirmed. Questions, a person and a
+    cancellation work as always. An order confirmed BEFORE closing still finishes (address,
+    payment), so it reaches a person instead of being lost."""
     token = _OFFERED.set(payment_methods)
     live_token = _LIVE.set(live_catalog)
+    closed_token = _CLOSED.set(closed)
     try:
         return _step(
             definition,
@@ -2342,6 +2463,7 @@ def step(
     finally:
         _OFFERED.reset(token)
         _LIVE.reset(live_token)
+        _CLOSED.reset(closed_token)
 
 
 @dataclass(frozen=True)
@@ -2442,7 +2564,10 @@ def _step(
     result: RenderResult
     hold = True
     # Not for an order the live catalog just emptied: there is nothing left to review.
-    review = bool(state.context.get(CTX_MENU_CHANGED)) and bool(state.context.get(CTX_ORDER))
+    pending_review = bool(state.context.get(CTX_MENU_CHANGED))
+    # While no orders are taken the review waits, still pending, for the opening.
+    waits = pending_review and _orders_off() and bool(state.context.get(CTX_ORDER))
+    review = pending_review and bool(state.context.get(CTX_ORDER)) and not waits
     reviewed = False
     if inbound.kind == "welcome":
         if not entry.on_first_message:
@@ -2488,6 +2613,8 @@ def _step(
                 local = _take_note(definition, state, inbound, catalog)
             if local is not None:
                 result = RenderResult(local.actions, replace(local.state, attempts=0))
+            elif _orders_off() and _builds_order(definition, state.node_id):
+                result = _refuse_order(definition, state)
             elif node is not None and not isinstance(node, TextNode | HandoffNode):
                 result = _unknown(definition, state, node, catalog)
             elif inbound.first_message and not entry.on_first_message:
@@ -2515,7 +2642,9 @@ def _step(
         context = copy.deepcopy(result.state.context)
         context.pop(CTX_PAYMENT_INFO)
         result = replace(result, state=replace(result.state, context=context))
-    if CTX_MENU_CHANGED in result.state.context and (reviewed or not review or result.state.paused):
+    if CTX_MENU_CHANGED in result.state.context and (
+        reviewed or not (review or waits) or result.state.paused
+    ):
         context = copy.deepcopy(result.state.context)
         context.pop(CTX_MENU_CHANGED)
         result = replace(result, state=replace(result.state, context=context))
@@ -2535,7 +2664,8 @@ def _step(
     ):
         actions = _merge_welcome(_cart_changed_notice(definition, result.state.node_id), actions)
     if expired:  # told once, before the answer (review of m-25192036)
-        actions.insert(0, SendText(ORDER_EXPIRED_NOTICE))
+        gone = ORDER_EXPIRED_CLOSED_NOTICE if _orders_off() else ORDER_EXPIRED_NOTICE
+        actions.insert(0, SendText(gone))
     if result.state.context != before:
         actions.append(SetContext(copy.deepcopy(result.state.context)))
     handed_off = any(isinstance(a, Handoff) for a in actions)
@@ -2550,6 +2680,7 @@ __all__ = [
     "CATEGORIES_BACK_LABEL",
     "CTX_ORDER_EXPIRED",
     "CTX_ORDER_NOTICE",
+    "ORDER_EXPIRED_CLOSED_NOTICE",
     "ORDER_EXPIRED_NOTICE",
     "PAYMENT_MIXED_CLOSING",
     "CTX_ORDER_TOUCHED_AT",
