@@ -177,6 +177,7 @@ def _monitoring_switch(candidate: CandidateMediaVM) -> rx.Component:
         ),
         spacing="1",
         align="center",
+        class_name="q-inbox-monitor",
     )
 
 
@@ -228,6 +229,7 @@ def _candidate_card_content(candidate: CandidateMediaVM) -> rx.Component:
             spacing="3",
             align="center",
             width="100%",
+            class_name="q-inbox-row",
         ),
         padding="1rem 1.25rem",
         # Full width of the body: every row's switch/actions line up on one right edge

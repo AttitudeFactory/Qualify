@@ -181,7 +181,7 @@ def _pin_list(target: str) -> rx.Component:
 def _boards(target: str) -> rx.Component:
     def board_item(board: rx.Var[BoardVM]) -> rx.Component:
         return rx.accordion.item(
-            header=rx.text(board.name, min_height="44px", display="flex", align_items="center"),
+            header=rx.text(board.name),
             content=rx.cond(P.board_id == board.id, _pin_list(target), rx.fragment()),
             value=board.id,
             key=board.id,
@@ -189,6 +189,7 @@ def _boards(target: str) -> rx.Component:
 
     return rx.vstack(
         rx.text("Abre un tablero para ver sus imágenes.", size="2", color=T.TEXT_MUTED),
+        # not `fold`: one open value over several boards, with the arrows between headers
         rx.accordion.root(
             rx.foreach(P.board_items, board_item),
             type="single",
@@ -196,8 +197,9 @@ def _boards(target: str) -> rx.Component:
             value=P.board_id,
             on_value_change=P.choose_board,
             disabled=P.importing,
-            variant="surface",
+            variant="ghost",
             width="100%",
+            class_name="q-acc",
             id=f"pinterest-{target}-boards",
         ),
         rx.cond(P.loading & (P.board_items.length() == 0), skeleton_card(2)),
