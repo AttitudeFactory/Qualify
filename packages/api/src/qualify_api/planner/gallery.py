@@ -1,6 +1,6 @@
 """The POST's state as the gallery shows it (QUA-118) — pure, derived, never persisted.
 
-Five states, one per card, plus the «Usado ×N» badge. They are the POST's states — a
+Six states, one per card, plus the «Usado ×N» badge. They are the POST's states — a
 different entity from the five states of a `calendar_event` (Programado · Pendiente ·
 Publicado · Vencido · Fallido, `Qualify/planner_vm.py`) and deliberately a different
 vocabulary. Nothing here is written anywhere: a fourth persisted layer of state is the
@@ -10,7 +10,8 @@ POST's event history (`PostSummary.times_published` / `has_live_event`).
 
 Rules, in order (the first that applies wins):
 
-- DISCARDED — the human rejected it, or generation failed.
+- DISCARDED — the human rejected it, or cancelled its generation.
+- FAILED — generation failed on its own: the owner has to know (m-25437694).
 - DRAFT — still being produced (nothing to review yet).
 - NEEDS_ACTION — generated and waiting for review, or approved but not publishable (the
   card prints the evaluator's reason).
@@ -26,7 +27,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from qualify_creative.enums import ReuseType
+from qualify_creative.enums import FailureReason, ReuseType
 
 from qualify_api.creative import fsm as draft_fsm
 from qualify_api.planner.post_reader import ApprovalStatus, PostSummary
@@ -38,6 +39,7 @@ class GalleryState(StrEnum):
     SCHEDULABLE = "schedulable"
     USED = "used"
     DISCARDED = "discarded"
+    FAILED = "failed"
 
 
 def is_reusable(post: PostSummary) -> bool:
@@ -51,8 +53,13 @@ def is_used(post: PostSummary) -> bool:
 
 
 def gallery_state(post: PostSummary) -> GalleryState:
-    if post.approval is ApprovalStatus.REJECTED or post.lifecycle_status == draft_fsm.FAILED:
+    if post.approval is ApprovalStatus.REJECTED:
         return GalleryState.DISCARDED
+    if post.lifecycle_status == draft_fsm.FAILED:
+        # the owner cancelled it: their own decision, not a piece that did not come out
+        if post.failure_reason == FailureReason.CANCELLED.value:
+            return GalleryState.DISCARDED
+        return GalleryState.FAILED
     if post.approval is ApprovalStatus.NOT_READY:
         return GalleryState.DRAFT
     if post.approval is ApprovalStatus.PENDING or not post.is_publishable:

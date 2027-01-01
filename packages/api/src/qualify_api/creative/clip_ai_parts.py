@@ -433,9 +433,9 @@ class PostgresAiPartsStore:
                        COALESCE(jsonb_typeof(b.media->'part'->'extend_own') = 'object', false)
                            AS own_video,
                        {asked_sql("d")} AS asked,
-                       -- m-25129407 (review): when the part last moved. A failure does not
-                       -- always write `updated_at` (`finish_generation`, the reaper), but it
-                       -- always gives its vista previa back at its revision and ends its job
+                       -- m-25129407 (review): when the part last moved. A failure dates
+                       -- `updated_at` (m-25437694); older ones did not always, but they
+                       -- gave their vista previa back at its revision and ended their job
                        GREATEST(
                            d.updated_at,
                            (SELECT max(c.refunded_at) FROM creation_charges c

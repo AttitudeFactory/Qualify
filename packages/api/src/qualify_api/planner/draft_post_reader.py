@@ -679,6 +679,8 @@ class DraftPostReader:
             content_kind=brief.kind if brief is not None else "",
             reuse_type=draft.reuse_type,  # `ReuseType` (0027, QUA-109); None until set
             lifecycle_status=draft.status,
+            failure_reason=(draft.failure_reason or "") if draft.status == draft_fsm.FAILED else "",
+            failed_at=(draft.updated_at.isoformat() if draft.status == draft_fsm.FAILED else None),
             thumbnail_url=thumbnail,
             video_object_key=video_object_key,
             caption_excerpt=_excerpt(_caption(variant)),
