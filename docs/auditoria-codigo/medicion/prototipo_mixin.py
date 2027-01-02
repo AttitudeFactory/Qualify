@@ -9,6 +9,7 @@ or something below it (absolute: Reflex cannot follow a relative import inside a
 """
 
 import ast
+import subprocess
 import sys
 from pathlib import Path
 
@@ -80,6 +81,15 @@ for node in cls.body:
         kept += chunk
 base, mixin = "creative_state_base", f"creative_{key}_mixin"
 title = f"{key.capitalize()}Mixin"
+root = folder.parent.resolve()
+git = ["git", "-C", str(root)]
+top = subprocess.run([*git, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+if top.returncode or Path(top.stdout.strip()).resolve() != root:
+    raise SystemExit(f"{root} is not a git checkout: refusing to write")
+targets = [f"Qualify/{n}.py" for n in (base, mixin, "creative_state")]
+status = [*git, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", *targets]
+if subprocess.run(status, capture_output=True, text=True, check=True).stdout:
+    raise SystemExit("the files to write have uncommitted changes: refusing to write")
 (folder / f"{base}.py").write_text("".join(lines[:prefix_end]) + cut(helpers))
 listed = "".join(f"    {n},\n" for n in names if n in used)
 (folder / f"{mixin}.py").write_text(

@@ -17,11 +17,11 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from solo_local import assert_local
+
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT)]
-for name, value in os.environ.items():
-    if name.endswith("_DSN") and value and "localhost" not in value and "127.0.0.1" not in value:
-        raise SystemExit(f"{name} is not local: refusing to write")
+assert_local()
 if os.environ.get("QUALIFY_AUTH_FAKE") != "1":
     raise SystemExit("QUALIFY_AUTH_FAKE=1 is required")
 
@@ -52,7 +52,7 @@ def chats(tenant: uuid.UUID, connection: uuid.UUID, count: int, messages: int) -
                 tenant_id=tenant,
                 connection_id=connection,
                 channel="whatsapp",
-                external_thread_id=f"5730066{i:05d}",
+                external_thread_id=f"0000000{i:05d}",
                 status="open",
                 last_message_at=last,
                 last_inbound_at=last,

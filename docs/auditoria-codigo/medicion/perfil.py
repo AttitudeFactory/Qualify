@@ -17,6 +17,7 @@ from collections import Counter
 from statistics import median
 from uuid import UUID
 
+from solo_local import assert_local
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
@@ -25,6 +26,7 @@ module, name = sys.argv[2].split(":")
 times = int(sys.argv[3]) if sys.argv[3:] else 15
 args = json.loads(sys.argv[4]) if sys.argv[4:] else []
 call = getattr(importlib.import_module(module), name)
+assert_local()  # after the import: it may load a .env (Reflex does)
 tenants = [UUID(u["tenant"]) for u in users]
 seen: Counter[str] = Counter()
 spent: Counter[str] = Counter()

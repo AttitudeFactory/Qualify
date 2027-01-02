@@ -8,6 +8,8 @@ const { chromium } = require("playwright");
 const fs = require("fs");
 const [users, count, seconds, out, flow = "mixto"] = process.argv.slice(2);
 const BASE = process.env.MEDIR_BASE || "http://localhost:3000";
+if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(BASE).hostname))
+  throw new Error("MEDIR_BASE is not local: refusing to run");
 const everyone = JSON.parse(fs.readFileSync(users, "utf8")).slice(0, Number(count));
 const { MEDIR_CARGA: LOAD, MEDIR_GRABAR: RECORD } = process.env;
 const PAUSE = Number(process.env.MEDIR_PAUSA || 0);

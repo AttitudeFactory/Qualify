@@ -143,8 +143,9 @@ Las 15 opciones están en `opciones.csv`.
 
 ### H11 · Más hilos
 
-Con 16 en vez de 6, abrir un chat empeora 30 % y solo mejora en 1 de 5 vueltas. Con 200 piezas, unas
-lecturas mejoran y otras empeoran. Descartada.
+Con 16 en vez de 6, abrir un chat salió 30 % más lento, con un ruido de 34 %, y solo mejoró en 1 de 5
+vueltas: no se demostró una mejora ni un daño. Con 200 piezas, unas lecturas mejoran y otras empeoran.
+Descartada por falta de ganancia.
 
 ## 4. Lo que estaba escrito, frente a los datos
 
@@ -183,7 +184,9 @@ conectado cerró en 2. No se buscó la causa ni se comprobó si pasa en producci
 - Son 1 navegador real y 9 personas grabadas.
 - Dos clics de «Crear pieza» no respondieron en 15 s, uno en cada versión. No se encontró la causa.
 - No se midió crear una pieza de principio a fin: eso usa proveedores pagados.
-- `main` siguió avanzando desde el código medido: todas las cifras son de ese código.
+- `main` siguió avanzando desde el código medido y las cifras son de ese código. La excepción son dos
+  filas de `filtro_agentes.csv` (H07 y H08), que usan los PR 1328 y 1317, posteriores; con los PR de
+  antes las medianas son las mismas.
 - Los límites de 20 %, 25 %, 30 % y 400 líneas son acuerdos, no datos.
 
 ## 6. Experimento con agentes: piloto hecho, 24 corridas en pausa

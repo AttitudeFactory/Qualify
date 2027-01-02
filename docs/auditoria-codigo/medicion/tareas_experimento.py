@@ -43,12 +43,32 @@ def tests(files: list[str]) -> str:
     return ", ".join(f"{n} {what}" for n, what in found) or last
 
 
+def require_disposable() -> None:
+    """clean() discards work: run only on a linked worktree that has nothing to lose."""
+    try:
+        top, own, common = git(
+            "rev-parse",
+            "--path-format=absolute",
+            "--show-toplevel",
+            "--git-dir",
+            "--git-common-dir",
+        ).splitlines()
+        dirty = git("status", "--porcelain", "--untracked-files=all")
+    except (subprocess.CalledProcessError, OSError):
+        raise SystemExit(f"{tree} is not a git worktree: refusing to run") from None
+    if Path(top).resolve() != tree or tree == repo or Path(own).resolve() == Path(common).resolve():
+        raise SystemExit(f"{tree} is not the top of a linked worktree: refusing to run")
+    if dirty:
+        raise SystemExit(f"{tree} has uncommitted changes: refusing to run")
+
+
 def clean(commit: str) -> None:
     git("reset", "-q", "--hard")
     git("clean", "-qfd")
     git("checkout", "-q", "--detach", commit)
 
 
+require_disposable()  # once: later the tree is dirtied by this script itself
 for merge in merges:
     parent = git("rev-parse", f"{merge}^1").strip()
     changed = git("diff", "--name-only", "--diff-filter=AM", parent, merge).split()
