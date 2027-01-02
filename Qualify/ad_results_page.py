@@ -38,17 +38,7 @@ from .ui import (
     skeleton_card,
 )
 from .ui import tokens as T
-
-
-def _fact(label: str, value: str | rx.Var[str]) -> rx.Component:
-    return rx.vstack(
-        rx.text(label, size="1", color=T.TEXT_MUTED),
-        rx.text(value, size="3", weight="medium", overflow_wrap="anywhere"),
-        spacing="1",
-        align_items="start",
-        min_width="0",
-        width="100%",
-    )
+from .ui.fact import fact
 
 
 def _story_mark(row: rx.Var[AdResultVM]) -> rx.Component:
@@ -89,7 +79,7 @@ def _ad(row: rx.Var[AdResultVM]) -> rx.Component:
                     ),
                     rx.text(row.title, weight="medium", class_name="q-clamp-3"),
                     rx.text(row.account, size="2", color=T.TEXT_MUTED, overflow_wrap="anywhere"),
-                    _fact("Presupuesto aprobado al crear", row.approved_budget),
+                    fact("Presupuesto aprobado al crear", row.approved_budget, size="3"),
                     rx.text("Última consulta: " + row.checked_label, size="1", color=T.TEXT_MUTED),
                     rx.cond(
                         row.rejection_reason != "",
@@ -260,10 +250,10 @@ def _daily(row: rx.Var[AdDayVM]) -> rx.Component:
         rx.vstack(
             rx.heading(row.label, size="4", as_="h3"),
             rx.grid(
-                _fact("Gasto", row.spend),
-                _fact("Clics", row.clicks),
-                _fact("Personas que lo vieron", row.reach),
-                _fact("Veces que se mostró", row.impressions),
+                fact("Gasto", row.spend, size="3"),
+                fact("Clics", row.clicks, size="3"),
+                fact("Personas que lo vieron", row.reach, size="3"),
+                fact("Veces que se mostró", row.impressions, size="3"),
                 columns=rx.breakpoints(initial="1", sm="2"),
                 spacing="4",
                 width="100%",
@@ -271,9 +261,9 @@ def _daily(row: rx.Var[AdDayVM]) -> rx.Component:
             fold(
                 "Ver costos y proporción de clics",
                 rx.vstack(
-                    _fact("Clics por cada 100 veces que se mostró", row.ctr),
-                    _fact("Costo por clic", row.cpc),
-                    _fact("Costo por mil veces que se mostró", row.cpm),
+                    fact("Clics por cada 100 veces que se mostró", row.ctr, size="3"),
+                    fact("Costo por clic", row.cpc, size="3"),
+                    fact("Costo por mil veces que se mostró", row.cpm, size="3"),
                     align_items="start",
                     spacing="3",
                     width="100%",
@@ -431,10 +421,15 @@ def _edit_confirmation() -> rx.Component:
                             rx.cond(
                                 S.edit_review.budget_changed,
                                 rx.vstack(
-                                    _fact("Presupuesto total actual", S.edit_review.current_budget),
-                                    _fact(
+                                    fact(
+                                        "Presupuesto total actual",
+                                        S.edit_review.current_budget,
+                                        size="3",
+                                    ),
+                                    fact(
                                         "Presupuesto total después del cambio",
                                         S.edit_review.new_budget,
+                                        size="3",
                                     ),
                                     spacing="3",
                                     width="100%",
@@ -443,8 +438,10 @@ def _edit_confirmation() -> rx.Component:
                             rx.cond(
                                 S.edit_review.end_changed,
                                 rx.vstack(
-                                    _fact("Final actual", S.edit_review.current_end),
-                                    _fact("Final después del cambio", S.edit_review.new_end),
+                                    fact("Final actual", S.edit_review.current_end, size="3"),
+                                    fact(
+                                        "Final después del cambio", S.edit_review.new_end, size="3"
+                                    ),
                                     spacing="3",
                                     width="100%",
                                 ),
@@ -629,27 +626,29 @@ def _advice() -> rx.Component:
 
 def _detail_facts() -> rx.Component:
     return rx.vstack(
-        _fact("Cuenta para anuncios", S.detail.promotion.account),
-        _fact(
+        fact("Cuenta para anuncios", S.detail.promotion.account, size="3"),
+        fact(
             rx.cond(
                 S.detail.promotion.stale,
                 "Presupuesto total guardado",
                 "Presupuesto total actual comprobado",
             ),
             S.detail.promotion.current_budget,
+            size="3",
         ),
-        _fact(
+        fact(
             rx.cond(S.detail.promotion.stale, "Final guardado", "Final actual comprobado"),
             S.detail.promotion.current_end_label,
+            size="3",
         ),
-        _fact("Presupuesto aprobado al crear", S.detail.promotion.approved_budget),
+        fact("Presupuesto aprobado al crear", S.detail.promotion.approved_budget, size="3"),
         rx.text(
             "El presupuesto aprobado es el original; no confirma cambios hechos en Meta.",
             size="1",
             color=T.TEXT_MUTED,
         ),
-        _fact("Final aprobado al crear", S.detail.promotion.end_label),
-        _fact("Última consulta del estado", S.detail.promotion.checked_label),
+        fact("Final aprobado al crear", S.detail.promotion.end_label, size="3"),
+        fact("Última consulta del estado", S.detail.promotion.checked_label, size="3"),
         spacing="3",
         align_items="start",
         width="100%",
@@ -755,7 +754,11 @@ def _detail() -> rx.Component:
         _advice(),
         card(
             rx.vstack(
-                _fact("Conversaciones vinculadas en Qualify", S.detail.observed_conversations),
+                fact(
+                    "Conversaciones vinculadas en Qualify",
+                    S.detail.observed_conversations,
+                    size="3",
+                ),
                 rx.text(
                     "Recuento acumulado de conversaciones con un mensaje vinculado a este anuncio. "
                     "No equivale a ventas ni al recuento de Meta.",
@@ -763,8 +766,8 @@ def _detail() -> rx.Component:
                     color=T.TEXT_MUTED,
                 ),
                 rx.grid(
-                    _fact("Clientes interesados en comprar", S.detail.interested_people),
-                    _fact("Costo por cliente interesado", S.detail.interested_cost),
+                    fact("Clientes interesados en comprar", S.detail.interested_people, size="3"),
+                    fact("Costo por cliente interesado", S.detail.interested_cost, size="3"),
                     columns=rx.breakpoints(initial="1", sm="2"),
                     spacing="3",
                     width="100%",

@@ -138,7 +138,6 @@ from .whatsapp_vm import (
     WhatsAppNumberVM,
 )
 
-_TONES = ("ok", "warn", "error", "info", "neutral")
 # N12: every target of the no-number state is at least 44 px tall.
 _TAP = {"min_height": T.TAP}
 _PHOTO_UPLOAD_ID = "whatsapp_profile_photo"
@@ -148,19 +147,6 @@ _PHOTO_ACCEPT = {"image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"]}
 # ======================================================================================
 # Tone helpers — the VM ships the tone as data, the system needs it at build time.
 # ======================================================================================
-
-
-def banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
-    """A `callout` in a Var tone, shown only when there is a message."""
-    return rx.cond(
-        message != "",
-        rx.match(
-            tone,
-            *[(t, callout(message, t)) for t in _TONES[:-1]],
-            callout(message, "neutral"),
-        ),
-        rx.fragment(),
-    )
 
 
 # ======================================================================================
@@ -435,9 +421,10 @@ def _whatsapp_body(
                             WhatsAppState.number_needs_help
                             & (WhatsAppState.active_tab != TAB_CONNECTION),
                             rx.vstack(
-                                banner(
+                                callout(
                                     WhatsAppState.selected_number.health_label,
                                     WhatsAppState.selected_number.health_tone,
+                                    hide_empty=True,
                                 ),
                                 _review_request(),
                                 spacing="3",
@@ -773,7 +760,11 @@ def _verify_block(number: WhatsAppNumberVM) -> rx.Component:
         verify_button(number),
         rx.cond(
             _is_shown(number),
-            banner(WhatsAppState.connection_banner, WhatsAppState.connection_banner_tone),
+            callout(
+                WhatsAppState.connection_banner,
+                WhatsAppState.connection_banner_tone,
+                hide_empty=True,
+            ),
             rx.fragment(),
         ),
         rx.text(VERIFY_NOTE, size="1", color=T.TEXT_MUTED),
@@ -793,7 +784,7 @@ def _card_status(number: WhatsAppNumberVM) -> rx.Component:
     return rx.vstack(
         rx.cond(
             (active | (number.status == "pending")) & (number.health_tone != "ok"),
-            banner(number.health_label, number.health_tone),
+            callout(number.health_label, number.health_tone, hide_empty=True),
             rx.fragment(),
         ),
         rx.cond(_troubled(number), _verify_block(number), rx.fragment()),
@@ -1032,7 +1023,7 @@ def profile_form() -> rx.Component:
 def profile_tab() -> rx.Component:
     return rx.vstack(
         back_to_chat_link(),
-        banner(WhatsAppState.profile_banner, WhatsAppState.profile_banner_tone),
+        callout(WhatsAppState.profile_banner, WhatsAppState.profile_banner_tone, hide_empty=True),
         # A failed read shows its error where the form goes; a form already read stays.
         rx.cond(
             WhatsAppState.profile_load_error != "",
@@ -1272,7 +1263,7 @@ def _qr_list() -> rx.Component:
 
 def qr_tab() -> rx.Component:
     return rx.vstack(
-        banner(WhatsAppState.qr_banner, WhatsAppState.qr_banner_tone),
+        callout(WhatsAppState.qr_banner, WhatsAppState.qr_banner_tone, hide_empty=True),
         _qr_create_card(),
         rx.hstack(
             rx.heading("Tus códigos", size="3", as_="h2"),
