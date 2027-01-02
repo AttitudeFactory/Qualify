@@ -68,6 +68,8 @@ Say which components the PR used, and which kit one would have fitted better (or
 | Values the owner curates (hashtags, words, files) | `removable_pill`, `pill_editor` | ready |
 | Text cut with «Ver más» | `expandable_text` | ready |
 | List that is a table on a computer and one card per row on a phone | `table_or_cards`, `card_line` | ready |
+| Copy a text the owner takes elsewhere, with its notice | `copy_button` | ready |
+| «?» with a short explanation of a figure | `help_popover` | ready |
 | Persistent notice (its tone may come from the state), load error with retry, demo band | `callout`, `retry_callout`, `demo_notice` | ready |
 | Read the screen again | `refresh_button` | ready |
 | Nothing to show yet | `empty_state` | ready |
@@ -117,7 +119,7 @@ equivalent or the reason it was discarded: [references/kit.md](references/kit.md
 
 No screen of ours needs these, so they are not ported; the reason for each is in
 [references/kit.md](references/kit.md): dial, press ripple, appear on scroll, card that turns
-over, right-click menu, button with a second action, one-time code, accent colour picker, copy,
+over, right-click menu, button with a second action, one-time code, accent colour picker,
 code display, line and area chart, donut, rating, follow, profile, friends, activity feed, pricing
 table, clock, counter, countdown, weather, typed text, etched type and icons, quote card, dynamic
 island, call state, keyboard, QR-style marker, moving background, marketing site, Glass Lab,

@@ -142,6 +142,7 @@ from .ui import (
 from .ui import tokens as T
 from .ui.clip_player import clip_player, clip_player_notice, clip_player_script
 from .ui.primitives import MORE_OPTIONS_LABEL
+from .ui.small_actions import copy_button
 from .ui.steps import step_foot, step_frame, step_head, step_sync
 from .upload_images import PHOTO_MAX_BYTES
 from .variations_state import VariationsState
@@ -7106,15 +7107,13 @@ def _script_result() -> rx.Component:
             ),
         ),
         rx.hstack(
-            rx.button(
-                rx.icon("copy", size=14),
+            copy_button(
+                variant.script_clipboard,
                 rx.cond(has_shots, "Copiar guion y tomas", "Copiar guion"),
-                variant="soft",
-                size="1",
-                on_click=[
-                    rx.set_clipboard(variant.script_clipboard),
-                    rx.toast.success("Guion copiado"),
-                ],
+                "Guion copiado",
+                # as tall as the «Descargar» beside it: 44 px on a phone, 32 on a computer
+                min_height="0",
+                class_name="q-tap-phone",
             ),
             # a script has no file: its «Descargar» is the .zip of its words (m-24828908)
             piece_download_button(
@@ -7142,13 +7141,7 @@ def _copy_block(label: str, text: rx.Var[str], copied: str) -> rx.Component:
     return rx.vstack(
         rx.text(label, size="2", weight="medium", color=T.TEXT_MUTED),
         rx.text(text, size="2", white_space="pre-wrap"),
-        rx.button(
-            rx.icon("copy", size=14),
-            "Copiar",
-            variant="soft",
-            size="1",
-            on_click=[rx.set_clipboard(text), rx.toast.success(copied)],
-        ),
+        copy_button(text, "Copiar", copied),
         spacing="2",
         width="100%",
         align_items="start",
@@ -7161,13 +7154,7 @@ def _post_text() -> rx.Component:
     return rx.vstack(
         rx.text("Texto de la publicación", size="2", weight="medium", color=T.TEXT_MUTED),
         rx.text(variant.rendered_caption, size="2", white_space="pre-wrap"),
-        rx.button(
-            rx.icon("copy", size=14),
-            "Copiar texto",
-            variant="soft",
-            size="1",
-            on_click=rx.set_clipboard(variant.rendered_caption),
-        ),
+        copy_button(variant.rendered_caption, "Copiar texto", "Texto copiado"),
         spacing="2",
         width="100%",
         align_items="start",

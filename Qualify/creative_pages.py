@@ -146,6 +146,7 @@ from .ui import (
 )
 from .ui import tokens as T
 from .ui.overview import progress_total
+from .ui.small_actions import copy_button
 from .ui.steps import REASON_ID_PAGE
 from .whatsapp_form_vm import TOO_LONG
 
@@ -3876,18 +3877,7 @@ def _parts_post_text() -> rx.Component:
         _card(
             rx.heading(POST_TEXT_TITLE, size="3", as_="h3"),
             rx.text(variant.rendered_caption, size="2", white_space="pre-wrap"),
-            rx.button(
-                rx.icon("copy", size=14),
-                COPY_TEXT_LABEL,
-                variant="soft",
-                size="2",
-                min_height="44px",
-                # the owner hears it went through, as «Guion copiado» in the generator
-                on_click=[
-                    rx.set_clipboard(variant.rendered_caption),
-                    rx.toast.success(COPIED_TEXT),
-                ],
-            ),
+            copy_button(variant.rendered_caption, COPY_TEXT_LABEL, COPIED_TEXT),
         ),
     )
 

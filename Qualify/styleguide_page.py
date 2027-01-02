@@ -47,6 +47,7 @@ from .ui import (
     choice_group,
     clear_filters_button,
     confirm_dialog,
+    copy_button,
     decision_foot,
     demo_notice,
     drawer,
@@ -61,6 +62,7 @@ from .ui import (
     fold,
     form_field,
     go_to_step,
+    help_popover,
     kv,
     loading_spinner,
     media_thumb,
@@ -2214,6 +2216,32 @@ def _choice_number_sample() -> rx.Component:
     )
 
 
+def _copy_sample() -> rx.Component:
+    return _sample(
+        "copy_button",
+        "Copiar un texto que la persona se lleva a otro lado (un enlace, un guion, un texto "
+        "para publicar). Siempre avisa que quedó copiado.",
+        copy_button("Hoy 2x1 en shawarma de pollo", "Copiar texto", "Texto copiado"),
+    )
+
+
+def _help_sample() -> rx.Component:
+    return _sample(
+        "help_popover",
+        "El «?» junto a una cifra: una explicación corta, al tocar o con el teclado. Lo que "
+        "hace falta para decidir va escrito en la pantalla.",
+        rx.hstack(
+            rx.text("Interacción", size="2"),
+            help_popover(
+                "Interacción",
+                "Los me gusta y comentarios de sus últimas publicaciones, entre sus seguidores.",
+            ),
+            spacing="1",
+            align="center",
+        ),
+    )
+
+
 def _progress_total_sample() -> rx.Component:
     return _sample(
         "progress_total",
@@ -2805,6 +2833,8 @@ def _group_tarjetas(cards: list[rx.Component]) -> list[rx.Component]:
         _expandable_sample(),
         _fact_sample(),
         _table_or_cards_sample(),
+        _copy_sample(),
+        _help_sample(),
         _back_link_sample(),
         _timeline_section(),
         _ai_part_section(),
