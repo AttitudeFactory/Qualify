@@ -56,7 +56,6 @@ def test_the_keyboard_opens_a_publication_of_the_calendar(
     expect(chips.first).to_have_accessible_name(
         re.compile(r"^\S{3} \d{1,2} \S{3} · \d{1,2}:\d{2} [ap]\. m\. · ")
     )
-    print("NAME", chips.first.get_attribute("aria-label"))
 
     for _ in range(80):
         page.keyboard.press("Tab")
