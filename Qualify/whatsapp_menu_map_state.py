@@ -79,6 +79,7 @@ from .whatsapp_menu_route import LOOSE_PUBLISHED, MenuRoute
 from .whatsapp_menu_vm import (
     GUIDED_STEPS,
     KIND_LABELS,
+    PUBLISH_NEEDS_FIX,
     SAVE_NEEDS_FIX,
     STEP_REMOVED,
     UNDO_LABEL,
@@ -322,16 +323,20 @@ class MenuMapView(rx.State, mixin=True):
         """[text, tone] of the fixed line above the map."""
         live = next((v.label.split()[-1] for v in self.versions if v.is_live), "")
         form = replace(self._form(), entry_errors=self.entry_errors, menu_errors=self.menu_errors)
-        fix = save_line(form, on_map=not self.map_plain)
+        alone = self._saves_alone()
+        fix = save_line(form, on_map=not self.map_plain, autosave=alone)
+        marked = PUBLISH_NEEDS_FIX if alone else SAVE_NEEDS_FIX
         return list(
             live_line(
-                fix=fix or (SAVE_NEEDS_FIX if self.error_count > self._hushed else ""),
+                fix=fix or (marked if self.error_count > self._hushed else ""),
                 paused=self.menu.is_paused,
                 live_number=live if self.menu.is_published else "",
                 diff=self._map_diff,
                 on_map=not self.map_plain,
                 # Written back by hand, it is what is saved: undoing (`undo_change`) says so too.
-                dirty=self.dirty and self._stored != (self.editing_version_id, self._undo_last),
+                dirty=not alone
+                and self.dirty
+                and self._stored != (self.editing_version_id, self._undo_last),
             )
         )
 
@@ -414,6 +419,7 @@ class MenuMapView(rx.State, mixin=True):
         self._shut_panel()
         self._drop_map_data()
         self._leave_ask()
+        self._store_soon()
 
     def _read_switch(self) -> bool:
         """Whether the map is on, read again: turned off with the map open, the drawing goes."""
@@ -746,6 +752,7 @@ class MenuMapView(rx.State, mixin=True):
         self._drop_panel_question()
         if self.map_panel:
             self._panel_last = (self.map_panel, self.map_entry_kind)
+            self._store_soon()
         self.map_panel = self.map_editing = self.map_entry_kind = self.map_entry_key = ""
         self._entry_at = (-1, ())
         self._tell_missing()

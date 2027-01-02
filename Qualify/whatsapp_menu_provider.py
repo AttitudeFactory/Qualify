@@ -65,10 +65,13 @@ from qualify_api.whatsapp.client import (
 )
 from qualify_api.whatsapp.menus import (
     InvalidStepPositions,
+    MenuDraftConflict,
+    MenuDraftRecord,
     MenuIsAnswering,
     MenuNotFound,
     MenuRecord,
     MenuRepository,
+    MenuVersionConflict,
     MenuVersionNotFound,
     MenuVersionRecord,
     PostgresMenuRepository,
@@ -115,6 +118,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from .menu_map_vm import menu_map_mode
+from .whatsapp_menu_draft_vm import FORM_VERSION, stored_form
+from .whatsapp_menu_undo import Snapshot
 from .whatsapp_menu_vm import (
     MenuCardInput,
     MenuSummaryVM,
@@ -439,6 +444,11 @@ class MenuDetail:
     #: Version id → who wrote the AI change it holds; a version without one is not here.
     ai: dict[str, AiSource] = field(default_factory=dict)
     read_at: float = 0.0  # just before the read: a move stored since is newer than `positions`
+    #: After a `save_version` that emptied a draft of ours whose answer never came: the
+    #: revision it left.
+    draft_left: int | None = None
+    #: What is not published yet (`whatsapp_menu_draft_vm`); None when it could not be read.
+    draft: MenuDraftRecord | None = field(default_factory=lambda: MenuDraftRecord(UUID(int=0)))
 
 
 def _positions(repo: MenuRepository, tenant_id: UUID, menu_id: UUID) -> StepPositions:
@@ -450,6 +460,14 @@ def _positions(repo: MenuRepository, tenant_id: UUID, menu_id: UUID) -> StepPosi
     except SQLAlchemyError as exc:
         logger.error("whatsapp menu step positions unread: %s", type(exc).__name__)
         return {}
+
+
+def _draft(repo: MenuRepository, tenant_id: UUID, menu_id: UUID) -> MenuDraftRecord | None:
+    try:
+        return repo.get_draft(tenant_id=tenant_id, menu_id=menu_id)
+    except SQLAlchemyError as exc:
+        logger.error("whatsapp menu draft unread: %s", type(exc).__name__)
+        return None
 
 
 def menu_detail(
@@ -469,7 +487,96 @@ def menu_detail(
         positions=_positions(repo, tenant_id, menu_id),
         ai={str(v.id): v.ai for v in versions if v.ai},
         read_at=read_at,
+        draft=_draft(repo, tenant_id, menu_id),
     )
+
+
+class DraftConflict(MenuVersionConflict):
+    """Somebody else saved first. `revision` is the stored draft's, to write over it if the owner
+    says so; `over_draft`: it holds changes of theirs, not only a version."""
+
+    def __init__(self, latest: int, stored: MenuDraftRecord, mine: int) -> None:
+        super().__init__(latest)
+        self.revision = stored.revision
+        self.held = stored.form is not None
+        self.over_draft = self.held and stored.revision != mine
+
+
+@dataclass(frozen=True)
+class DraftWrite:
+    """One save of the draft. `snapshot` empty: nothing is pending any more, so empty it.
+    `sent`: the ones before whose answer never came; any of them may be what is stored."""
+
+    menu_id: str
+    snapshot: Snapshot = field(repr=False)
+    revision: int
+    base_version: int
+    from_version_id: str
+    ai: AiSource | None
+    sent: tuple[Snapshot, ...] = field(default=(), repr=False)
+
+
+def _is_ours(stored: MenuDraftRecord, revision: int, sent: tuple[Snapshot, ...]) -> bool:
+    """`stored` is one of our own saves since `revision`, whose answer was lost."""
+    return revision < stored.revision <= revision + len(sent) and any(
+        stored.form == (stored_form(snapshot) if snapshot else None) for snapshot in sent
+    )
+
+
+def store_draft(
+    tenant_id: UUID,
+    scope: NumberScope,
+    write: DraftWrite,
+    *,
+    email: str = "",
+    repo: MenuRepository | None = None,
+) -> MenuDraftRecord:
+    """Raises `DraftConflict`, and `MenuDraftNotSaved` when trying again may work."""
+    repo = repo or default_repository()
+    menu_id = UUID(write.menu_id)
+    _owned_menu(repo, tenant_id, scope, menu_id)
+    user_id = user_id_for(tenant_id, email) if email else None
+
+    def put(revision: int) -> MenuDraftRecord:
+        if not write.snapshot:
+            return repo.clear_draft(
+                tenant_id=tenant_id, menu_id=menu_id, expected_revision=revision
+            )
+        return repo.save_draft(
+            tenant_id=tenant_id,
+            menu_id=menu_id,
+            form=stored_form(write.snapshot),
+            form_version=FORM_VERSION,
+            base_version=write.base_version,
+            from_version_id=UUID(write.from_version_id) if write.from_version_id else None,
+            expected_revision=revision,
+            ai=write.ai,
+            user_id=user_id,
+        )
+
+    try:
+        try:
+            return put(write.revision)
+        except MenuDraftConflict as exc:
+            ours = _is_ours(exc.current, write.revision, write.sent)
+            if exc.latest_version != write.base_version or not ours:
+                raise
+            return put(exc.current.revision)
+    except MenuDraftConflict as exc:
+        raise DraftConflict(exc.latest_version, exc.current, write.revision) from None
+
+
+def drop_draft(
+    tenant_id: UUID,
+    scope: NumberScope,
+    menu_id: UUID,
+    revision: int,
+    *,
+    repo: MenuRepository | None = None,
+) -> MenuDraftRecord:
+    """Empty a draft the owner chose to leave; one saved since is `DraftConflict`."""
+    write = DraftWrite(str(menu_id), (), revision, 0, "", None)
+    return store_draft(tenant_id, scope, write, repo=repo)
 
 
 def save_step_positions(
@@ -568,22 +675,48 @@ def save_version(
     *,
     expected_latest: int | None,
     ai: AiSource | None = None,
+    draft_revision: int | None = None,
+    draft_sent: tuple[Snapshot, ...] = (),
     repo: MenuRepository | None = None,
 ) -> MenuDetail:
     """Raises `pydantic.ValidationError` (the repository validates again — the editor's
     check is a convenience, the write is the guarantee) and `MenuVersionConflict` when the
-    menu holds a version newer than `expected_latest`. `ai`: who wrote the change it holds."""
+    menu holds a version newer than `expected_latest`. `ai`: who wrote the change it holds.
+    `draft_revision`: the draft it was made from, emptied with it; the conflict is then a
+    `DraftConflict`, also when somebody saved that draft since. `draft_sent`: as in `DraftWrite`."""
     repo = repo or default_repository()
     _owned_menu(repo, tenant_id, scope, menu_id)
-    saved = repo.save_version(
-        tenant_id=tenant_id,
-        menu_id=menu_id,
-        definition=payload,
-        expected_latest=expected_latest,
-        ai=ai,
-    )
+
+    def put(revision: int | None) -> MenuVersionRecord:
+        return repo.save_version(
+            tenant_id=tenant_id,
+            menu_id=menu_id,
+            definition=payload,
+            expected_latest=expected_latest,
+            ai=ai,
+            draft_revision=revision,
+        )
+
+    left = None
+    try:
+        try:
+            saved = put(draft_revision)
+        except MenuDraftConflict as exc:
+            found = exc.current
+            ours = draft_revision is not None and _is_ours(found, draft_revision, draft_sent)
+            if exc.latest_version != (expected_latest or 0) or not ours:
+                raise
+            saved = put(found.revision)
+            left = found.revision + (found.form is not None)
+    except MenuDraftConflict as exc:
+        raise DraftConflict(exc.latest_version, exc.current, draft_revision or 0) from None
+    except MenuVersionConflict as exc:
+        if draft_revision is None:
+            raise
+        stored = repo.get_draft(tenant_id=tenant_id, menu_id=menu_id)
+        raise DraftConflict(exc.latest, stored, draft_revision) from None
     detail = menu_detail(tenant_id, scope, menu_id, repo=repo)
-    return replace(detail, saved_id=str(saved.id), saved_version=saved.version)
+    return replace(detail, saved_id=str(saved.id), saved_version=saved.version, draft_left=left)
 
 
 def set_paused(

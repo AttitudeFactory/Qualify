@@ -14,6 +14,7 @@ from .menu_map_vm import GO_PUBLISH
 from .ui import back_link, callout, loading_spinner, retry_callout
 from .ui import tokens as T
 from .whatsapp_menu_ask_ui import ask_card
+from .whatsapp_menu_autosave_ui import save_line
 from .whatsapp_menu_map_state import (
     CHOOSE_ID,
     KEEP_STEP_ID,
@@ -261,6 +262,7 @@ def _choose() -> rx.Component:
 
 def menu_map() -> rx.Component:
     return rx.vstack(
+        save_line(),
         rx.cond(
             S.nodes.length() == 1,
             rx.text(ONE_STEP, size="2", color=T.TEXT_MUTED),
@@ -456,6 +458,7 @@ def map_side(step: rx.Component, entry: rx.Component, preview: rx.Component) -> 
         S.map_panel != "",
         rx.box(
             _panel_head(),
+            rx.cond(S.map_phone, save_line(), rx.fragment()),  # over the line of the map
             rx.cond(S.map_panel == PANEL_PREVIEW, preview, editor),
             id=STEP_PANEL_ID,
             class_name=rx.cond(

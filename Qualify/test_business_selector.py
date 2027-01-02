@@ -260,6 +260,20 @@ async def test_switching_mints_a_pass_and_abandons_this_state(monkeypatch, backe
     assert state.business_chip_label == "Abriendo Polette…"
 
 
+async def test_what_is_not_stored_stops_the_switch(monkeypatch, backend, passes) -> None:
+    from . import whatsapp_menu_autosave_state as autosave
+
+    async def told(_auth) -> str:
+        return "No pudimos guardar tus últimos cambios"
+
+    monkeypatch.setattr(autosave, "store_before_switch", told)
+    state = await _in_bianki(monkeypatch)
+    events = await _run(AuthState.switch_business.fn(state, "1"))
+    assert passes == {} and len(events) == 1
+    assert "No pudimos guardar tus últimos cambios" in str(events[0])
+    assert state.session_tenant_id == str(BIANKI) and state.opening_business == ""
+
+
 async def test_switching_to_a_business_without_a_seat_keeps_the_current_session(
     monkeypatch, backend, passes
 ) -> None:

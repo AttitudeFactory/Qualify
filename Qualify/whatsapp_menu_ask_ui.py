@@ -136,7 +136,12 @@ def ask_card() -> rx.Component:
                 rx.el.label(
                     rx.text(vm.TITLE, as_="span", size="3", weight="bold"), html_for=ASK_FIELD_ID
                 ),
-                rx.text(vm.HELP, size="1", color=T.TEXT_MUTED, id=_HELP_ID),
+                rx.text(
+                    rx.cond(S.saves_alone, vm.HELP_ALONE, vm.HELP),
+                    size="1",
+                    color=T.TEXT_MUTED,
+                    id=_HELP_ID,
+                ),
                 spacing="0",
             ),
             rx.text_area(

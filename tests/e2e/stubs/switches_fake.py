@@ -7,9 +7,10 @@
   reads as empty, and «Publicar en mi WhatsApp» and «Publicar mi formulario» (m-25434832)
   succeed, so those screens can be seen. Every other Graph call still fails: flip it only
   around those.
+- `menu-autosave-fails`: the database refuses the drafts of its menus.
+- `menu-publish-fails`: and to publish them.
 
-And three for the whole app: the files `menu-map`, `menu-map-ai` and `menu-map-tenants` hold the
-`QUALIFY_MENU_MAP`, the `QUALIFY_MENU_MAP_AI` and the `QUALIFY_MENU_MAP_TENANTS` of the moment, so
+And the ones of `_FILES` for the whole app: each file holds its variable of the moment, so
 that the files of one session can ask for different modes and businesses (m-25434835,
 m-25434965, m-25434833). A file that says `<unset>` takes its variable away.
 """
@@ -31,11 +32,13 @@ _FILES = {
     "QUALIFY_MENU_MAP": "menu-map",
     "QUALIFY_MENU_MAP_AI": "menu-map-ai",
     "QUALIFY_MENU_MAP_TENANTS": "menu-map-tenants",
+    "QUALIFY_MENU_AUTOSAVE": "menu-autosave",
+    "QUALIFY_MENU_AUTOSAVE_TENANTS": "menu-autosave-tenants",
 }
 
 
 class _Environ(type(os.environ)):  # type: ignore[misc]
-    """`menu_map_mode` and `menu_map_ai_enabled` read their variables on every call."""
+    """The switches of the menu read their variables on every call."""
 
     def __getitem__(self, key: str) -> str:
         if key in _FILES:
@@ -104,6 +107,25 @@ def install() -> None:
     InjectingCredentialResolver.client_for = _client_for
     HttpWhatsAppClient.get_business_profile = _get_profile
     HttpWhatsAppClient.set_conversational_automation = _set_automation
+
+    from qualify_api.whatsapp.menus import MenuDraftNotSaved, PostgresMenuRepository
+    from sqlalchemy.exc import OperationalError
+
+    save_draft = PostgresMenuRepository.save_draft
+    publish_version = PostgresMenuRepository.publish_version
+
+    def _save_draft(self: Any, *, tenant_id: UUID, **kwargs: Any) -> Any:
+        if _on("menu-autosave-fails", tenant_id):
+            raise MenuDraftNotSaved("08006")
+        return save_draft(self, tenant_id=tenant_id, **kwargs)
+
+    def _publish_version(self: Any, *, tenant_id: UUID, **kwargs: Any) -> Any:
+        if _on("menu-publish-fails", tenant_id):
+            raise OperationalError("", {}, Exception())
+        return publish_version(self, tenant_id=tenant_id, **kwargs)
+
+    PostgresMenuRepository.save_draft = _save_draft
+    PostgresMenuRepository.publish_version = _publish_version
 
     # `Qualify` is not on the path yet at start-up; `tenant.py` imports only `uuid`.
     sys.path.append(str(Path(__file__).resolve().parents[3]))

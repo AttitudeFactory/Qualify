@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import reflex as rx
 
+from . import whatsapp_menu_draft_vm as draft_vm
 from .catalog_group_vm import GROUP_BUTTON
 from .catalog_group_vm import NAME_HELP as CATEGORY_NAME_HELP
 from .catalog_group_vm import NAME_LABEL as CATEGORY_NAME_LABEL
@@ -85,7 +86,8 @@ from .ui.steps import (
 )
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_ui import form_editor
-from .whatsapp_form_vm import KEEP_MINE, USE_THEIRS
+from .whatsapp_menu_autosave_ui import last_letters, save_line
+from .whatsapp_menu_draft_vm import NOTE_CHOOSE, OVER_OWN_DRAFT
 from .whatsapp_menu_map_state import (
     MAP_FLOW,
     STEPS_CARD_ID,
@@ -131,7 +133,6 @@ from .whatsapp_menu_state import (
     MENUS_HEADING_ID,
 )
 from .whatsapp_menu_state import WhatsAppMenuState as S
-from .whatsapp_menu_upgrade_state import _focus
 from .whatsapp_menu_upgrade_ui import loose_form_action, order_form_dialog, order_form_offer
 from .whatsapp_menu_vm import (
     ADDRESS_ASK,
@@ -142,6 +143,7 @@ from .whatsapp_menu_vm import (
     ANSWERS_FULL,
     BUTTONS_HEADING,
     CANCEL_BUTTON,
+    CATALOG_BACK_HINT,
     CATALOG_FIX_FIRST,
     CATALOG_SAVED_HINT,
     CHANGE_ORDER,
@@ -151,6 +153,7 @@ from .whatsapp_menu_vm import (
     DELETE_MENU_ITEM,
     DELETE_TITLE,
     DELETE_UNDO,
+    DELETE_UNPUBLISHED,
     DELETE_UNSAVED,
     DELETE_YES,
     GAP_FILL_HINT,
@@ -188,12 +191,12 @@ from .whatsapp_menu_vm import (
     IMPORT_READING_TEXT,
     IMPORT_REVIEW,
     IMPORT_REVIEW_HELP,
+    IMPORT_REVIEW_HELP_ALONE,
     IMPORT_SKIP,
     IMPORT_SLOW,
     IMPORT_UNCHECK_ALL,
     IMPORT_USE,
     IMPORT_USE_SENTENCE,
-    KEEP_MINE_HINT,
     KIND_BUTTONS,
     KIND_COLLECT,
     KIND_FLOW,
@@ -230,7 +233,6 @@ from .whatsapp_menu_vm import (
     PUBLISH_VERSION_YES,
     PUBLISHED_BUT_PAUSED,
     RESUME_BUTTON,
-    SAVE_CONFLICT,
     SAVE_ONLY_BUTTON,
     SUGGEST_AGAIN,
     SUGGEST_ANSWER,
@@ -245,8 +247,8 @@ from .whatsapp_menu_vm import (
     TEMPLATE_FAST_FOOD,
     TEMPLATE_TELL,
     UNDO_LABEL,
+    UNPUBLISHED_TAG,
     UNSAVED_TAG,
-    USE_THEIRS_HINT,
     AnswerVM,
     CatalogRowVM,
     CatalogSectionVM,
@@ -334,7 +336,33 @@ _UNDO_KEY_DISARM = (
 _BANNER_TARGET = {"id": BANNER_ID, "tab_index": -1, "scroll_margin_top": _UNDER_HEADER}
 
 
-def _choice(label: str, hint: str, on_click: rx.event.EventType, **props: object) -> rx.Component:
+def _discarded_said() -> rx.Component:
+    return rx.flex(
+        rx.text(S.banner, size="2"),
+        rx.button(
+            rx.icon("undo-2", size=T.ICON_SM),
+            UNDO_LABEL,
+            on_click=S.undo_discard,
+            disabled=~S.can_undo,
+            variant="soft",
+            size="2",
+            min_height=TARGET_MIN,
+        ),
+        wrap="wrap",
+        align="center",
+        spacing="3",
+    )
+
+
+def _banner() -> rx.Component:
+    """`hide_empty` takes only text, and this one may carry a button."""
+    said = rx.cond(S.discard_undoable, _discarded_said(), S.banner)
+    return rx.cond(S.banner != "", callout(said, S.banner_tone, **_BANNER_TARGET), rx.fragment())
+
+
+def _choice(
+    label: rx.Var, hint: rx.Var, on_click: rx.event.EventType, **props: object
+) -> rx.Component:
     return rx.vstack(
         rx.button(
             label,
@@ -350,27 +378,50 @@ def _choice(label: str, hint: str, on_click: rx.event.EventType, **props: object
     )
 
 
+# The card pushes down what is under it. While a field is being typed in it waits, and the line of
+# the autosave says it, until the field is left («Elegir» leaves it too). A moment later, so that
+# what was tapped does not move away from the finger.
+_CONFLICT_SHOWN = f"""
+(() => {{
+  const card = document.getElementById('{CONFLICT_ID}');
+  const typing = () => document.activeElement?.matches('input, textarea');
+  if (!card) return;
+  if (!typing()) {{ card.focus(); return; }}
+  if (!document.querySelector('.q-menu-save-line[data-note="{NOTE_CHOOSE}"]')) return;
+  card.style.display = 'none';
+  const left = () => setTimeout(() => {{
+    if (card.isConnected && typing()) return;
+    document.removeEventListener('focusout', left);
+    card.style.display = '';
+  }}, 300);
+  document.addEventListener('focusout', left);
+}})()
+"""
+
+
 def _save_conflict() -> rx.Component:
     """m-25434820: another tab or phone saved first. The alert region stays mounted so it
-    is announced; the notice takes the focus, wherever the save was tapped."""
+    is announced; the notice takes the focus, wherever the save was tapped. Not from a field
+    being typed in, when it was the autosave that found the other change."""
+    own = S.conflict_over == OVER_OWN_DRAFT
     return rx.box(
         rx.cond(
             S.conflict_latest > 0,
             rx.vstack(
-                callout(SAVE_CONFLICT, "warn", live=False),
+                callout(S.conflict_words[0], "warn", live=False),
                 rx.flex(
                     # Filled where «Publicar» (off during a conflict) was; soft in steps 1
                     # to 3, whose «Siguiente» stays on.
                     _choice(
-                        KEEP_MINE,
-                        KEEP_MINE_HINT,
-                        S.keep_mine,
+                        S.conflict_words[1],
+                        S.conflict_words[2],
+                        rx.cond(own, S.use_theirs(), S.keep_mine()),
                         variant=rx.cond(S.advanced_open | (S.guided_step == 4), "solid", "soft"),
                     ),
                     _choice(
-                        USE_THEIRS,
-                        USE_THEIRS_HINT,
-                        S.use_theirs,
+                        S.conflict_words[3],
+                        S.conflict_words[4],
+                        rx.cond(own, S.keep_mine(), S.use_theirs()),
                         variant="soft",
                         **T.tone_scheme("neutral"),
                     ),
@@ -379,7 +430,7 @@ def _save_conflict() -> rx.Component:
                 ),
                 id=CONFLICT_ID,
                 tab_index=-1,
-                on_mount=_focus(CONFLICT_ID),
+                on_mount=rx.call_script(_CONFLICT_SHOWN),
                 scroll_margin_top=_UNDER_HEADER,
                 spacing="3",
                 width="100%",
@@ -846,7 +897,11 @@ def _delete_dialog() -> rx.Component:
         rx.text(p.delete_case, size="2", color=T.TEXT_MUTED),
         rx.cond(
             S.dirty,
-            rx.text(DELETE_UNSAVED, size="2", color=T.TEXT_MUTED),
+            rx.text(
+                rx.cond(S.saves_alone, DELETE_UNPUBLISHED, DELETE_UNSAVED),
+                size="2",
+                color=T.TEXT_MUTED,
+            ),
             rx.fragment(),
         ),
         rx.text(DELETE_UNDO, size="2", weight="medium"),
@@ -991,7 +1046,11 @@ def _menus_card() -> rx.Component:
                         width="100%",
                         align="start",
                     ),
-                    rx.cond(S.dirty, tag(UNSAVED_TAG), rx.fragment()),
+                    rx.cond(
+                        S.saves_alone,
+                        rx.cond(S.differs_from_live, tag(UNPUBLISHED_TAG), rx.fragment()),
+                        rx.cond(S.dirty, tag(UNSAVED_TAG), rx.fragment()),
+                    ),
                     order_form_offer(),
                     order_form_dialog(),
                     rx.cond(S.advanced_open & S.has_menu, _publish_area(), rx.fragment()),
@@ -1087,6 +1146,46 @@ def _publish_dialog() -> rx.Component:
     )
 
 
+def _discard_dialog() -> rx.Component:
+    return confirm_dialog(
+        draft_vm.DISCARD_TITLE,
+        S.discard_text,
+        rx.text(S.discard_lost, size="2", color=T.TEXT_MUTED),
+        confirm=draft_vm.DISCARD,
+        on_confirm=S.discard_changes,
+        tone="error",
+        open=S.discard_confirm_open,
+        on_open_change=S.set_discard_confirm_open,
+    )
+
+
+def _discard_action() -> rx.Component:
+    return rx.vstack(
+        # Keeps its place, so nothing moves on each save; not a live region.
+        rx.text(
+            draft_vm.DISCARD_KEPT,
+            size="2",
+            color=T.TEXT_MUTED,
+            visibility=rx.cond(S.can_discard & ~S.unstored, "visible", "hidden"),
+        ),
+        rx.button(
+            rx.icon("rotate-ccw", size=T.ICON_SM),
+            draft_vm.DISCARD,
+            on_click=S.set_discard_confirm_open(True),
+            disabled=~S.can_discard,
+            variant="ghost",
+            size="3",
+            **T.tone_scheme("neutral"),
+            min_height=TARGET_MIN,
+            margin="0",
+        ),
+        spacing="1",
+        align_items="start",
+        width="100%",
+        padding_top="1rem",
+    )
+
+
 def _actions() -> rx.Component:
     return rx.flex(
         rx.button(
@@ -1114,16 +1213,22 @@ def _actions() -> rx.Component:
             display=rx.breakpoints(initial=rx.cond(S.map_shown, "none", "inline-flex"), lg="none"),
             min_height=TARGET_MIN,
         ),
-        rx.button(
-            rx.icon("save", size=T.ICON_SM),
-            SAVE_ONLY_BUTTON,
-            on_click=S.save_current_version,
-            disabled=~S.can_save | S.publishing | (S.card_busy != ""),
-            loading=S.saving & ~S.publishing,
-            variant="soft",
-            size="3",
-            **T.tone_scheme("neutral"),
-            min_height=TARGET_MIN,
+        # With the autosave there is nothing to save by hand; over a draft that could not be read,
+        # `save_line` has the button.
+        rx.cond(
+            S.autosave_on,
+            rx.fragment(),
+            rx.button(
+                rx.icon("save", size=T.ICON_SM),
+                SAVE_ONLY_BUTTON,
+                on_click=S.save_current_version,
+                disabled=~S.can_save | S.publishing | (S.card_busy != ""),
+                loading=S.saving & ~S.publishing,
+                variant="soft",
+                size="3",
+                **T.tone_scheme("neutral"),
+                min_height=TARGET_MIN,
+            ),
         ),
         # In «Más opciones» the main button says why it is off, never a silent block.
         rx.cond(
@@ -1152,6 +1257,7 @@ def _actions() -> rx.Component:
             ),
             rx.fragment(),
         ),
+        rx.cond(S.discard_offered, _discard_action(), rx.fragment()),
         spacing="2",
         wrap="wrap",
         align="center",
@@ -2758,6 +2864,7 @@ def _answer_panel() -> rx.Component:
                     aria_label="Volver a tus respuestas",
                 ),
                 rx.dialog.title(rx.cond(a.label != "", a.label, "Tu respuesta"), margin="0"),
+                save_line(),  # the page's is behind this panel
                 rx.cond(a.review_note != "", callout(a.review_note, "warn"), rx.fragment()),
                 _field(
                     "Nombre (lo que ve tu cliente)",
@@ -3148,13 +3255,14 @@ def _address_choice(value: str, title: str, description: str) -> rx.Component:
 def _guided_products() -> rx.Component:
     g = S.guided
     # Going to Catálogo saves first (N6); with something to fix it cannot, and says so.
-    leave_blocked = S.dirty & (S.error_count > 0)
+    # The autosave stores them as they are.
+    leave_blocked = S.dirty & (S.error_count > 0) & ~S.saves_alone
 
     def leave_hint() -> rx.Component:
         return rx.cond(
             leave_blocked,
             rx.text(CATALOG_FIX_FIRST, size="1", color=T.tone_color("warn", 11)),
-            _hint(CATALOG_SAVED_HINT),
+            _hint(rx.cond(S.saves_alone, CATALOG_BACK_HINT, CATALOG_SAVED_HINT)),
         )
 
     catalog = rx.cond(
@@ -3207,7 +3315,7 @@ def _guided_products() -> rx.Component:
                 min_height=TARGET_MIN,
             ),
             rx.button(
-                "Guardar y cambiar mis productos",
+                rx.cond(S.saves_alone, "Cambiar mis productos", "Guardar y cambiar mis productos"),
                 on_click=S.save_and_open_catalog,
                 disabled=leave_blocked | S.saving | S.publishing,
                 loading=S.saving & ~S.publishing,
@@ -3228,7 +3336,9 @@ def _guided_products() -> rx.Component:
             rx.vstack(
                 rx.button(
                     rx.icon("plus", size=T.ICON_SM),
-                    "Guardar y agregar mis productos",
+                    rx.cond(
+                        S.saves_alone, "Agregar mis productos", "Guardar y agregar mis productos"
+                    ),
                     on_click=S.save_and_open_catalog,
                     disabled=leave_blocked | S.saving | S.publishing,
                     loading=S.saving & ~S.publishing,
@@ -3422,6 +3532,7 @@ def _guided_card() -> rx.Component:
     """The default view: one decision per step (guide N6), the same form underneath."""
     return card(
         rx.vstack(
+            save_line(),
             rx.text(S.guided_help, size="2", color=T.TEXT_MUTED),
             rx.match(
                 S.guided_step,
@@ -3999,7 +4110,11 @@ def _import_review() -> rx.Component:
     return rx.vstack(
         _import_heading(
             r.title,
-            rx.text(IMPORT_REVIEW_HELP, size="2", color=T.TEXT_MUTED),
+            rx.text(
+                rx.cond(S.saves_alone, IMPORT_REVIEW_HELP_ALONE, IMPORT_REVIEW_HELP),
+                size="2",
+                color=T.TEXT_MUTED,
+            ),
             heading_id=IMPORT_REVIEW_HEADING_ID,
         ),
         rx.cond(
@@ -4112,6 +4227,7 @@ def _editor() -> rx.Component:
             rx.cond(S.map_shown, _advanced(), _guided_card()),
             _import_dialog(),
             _publish_dialog(),
+            _discard_dialog(),
             form_editor(),
             spacing="4",
             width="100%",
@@ -4165,9 +4281,10 @@ def menu_tab() -> rx.Component:
             opening=S.flow_move.to_string(),
             objeto=S.menu.menu_id,
         ),
-        callout(S.banner, S.banner_tone, hide_empty=True, **_BANNER_TARGET),
+        _banner(),
         _save_conflict(),
         rx.cond(ready & S.has_menu, _undo_key(), rx.fragment()),
+        rx.cond(ready & S.has_menu & S.autosave_on, last_letters(), rx.fragment()),
         # A failed read shows its error where the menus go; menus already read stay.
         rx.cond(
             S.load_error != "",
@@ -4184,7 +4301,7 @@ def menu_tab() -> rx.Component:
             ),
         ),
         # m-25434822: closing or reloading the tab with unsaved menu or order form warns.
-        close_guard(S.dirty | WhatsAppFormState.dirty, MENU_GUARD),
+        close_guard(S.unkept | WhatsAppFormState.dirty, MENU_GUARD),
         spacing="4",
         width="100%",
         align_items="start",

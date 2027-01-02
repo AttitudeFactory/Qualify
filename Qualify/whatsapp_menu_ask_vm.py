@@ -24,6 +24,7 @@ from .whatsapp_menu_vm import (
     KIND_BUTTONS,
     KIND_TEXT,
     NONE_VALUE,
+    PUBLISH_NEEDS_FIX,
     SAVE_NEEDS_FIX,
     MenuForm,
     NodeForm,
@@ -36,6 +37,7 @@ from .whatsapp_menu_vm import (
 
 TITLE: Final = "¿Qué quieres cambiar?"
 HELP: Final = "Pídelo con tus palabras. Lo hace una IA: revísalo antes de guardar."
+HELP_ALONE: Final = "Pídelo con tus palabras. Lo hace una IA: revísalo antes de publicar."
 EXAMPLE: Final = "Ej.: agrega al inicio la opción Domicilios"
 SEND: Final = "Hacer el cambio"
 CANCEL: Final = "Cancelar"
@@ -58,6 +60,16 @@ DONE_GAPS: Final = _UNSAVED + "Completa lo que está entre [ ] para poder public
 DONE_BLOCKED: Final = _UNSAVED + "Para guardarlo, completa lo que falta."
 _CHECK: Final = "Revisa lo que falta antes de publicar."
 DONE_CHECK: Final = _UNSAVED + _CHECK
+#: The same once the editor saves by itself: an error stops publishing, not saving.
+ALONE: Final[dict[str, str]] = {
+    said: "Hicimos el cambio, pero todavía no está publicado. " + rest
+    for said, rest in (
+        (DONE, DONE.removeprefix(_UNSAVED)),
+        (DONE_GAPS, DONE_GAPS.removeprefix(_UNSAVED)),
+        (DONE_BLOCKED, "Para publicarlo, completa lo que falta."),
+        (DONE_CHECK, _CHECK),
+    )
+}
 TO_DO: Final = "Te falta completar:"
 #: The rest of the menu, which the change did not touch; the second one when it is the only row.
 ALSO: Final = "En tu menú también falta completar"
@@ -422,6 +434,7 @@ def done(
     gaps: Mapping[str, Sequence[str]],
     held: bool,
     on_map: bool = True,
+    autosave: bool = False,
 ) -> AskAnswerVM:
     """The list, for the annotated draft on screen: first what is left to do, one line per step and
     one for the rest of the menu, and then what changed, one line per kind. A step that is gone is
@@ -451,7 +464,8 @@ def done(
     if others:
         pending.append(AskRowVM(ROW_PENDING, ALSO if pending else ONLY, others))
     elif blocked and not pending:  # of no step nor way in
-        pending.append(AskRowVM(ROW_PENDING, "", " ".join(form.menu_errors) or SAVE_NEEDS_FIX))
+        fix = PUBLISH_NEEDS_FIX if autosave else SAVE_NEEDS_FIX
+        pending.append(AskRowVM(ROW_PENDING, "", " ".join(form.menu_errors) or fix))
         count = 1
     left += count
 
@@ -466,6 +480,7 @@ def done(
     if change.start and change.start in names and form.start_node.strip() == change.start:
         rows.append(AskRowVM(ROW_START, _START, NOW_STARTS.format(step=names[change.start][1:-1])))
     text = DONE_BLOCKED if blocked else DONE_CHECK if held else DONE_GAPS if gaps else DONE
+    text = ALONE[text] if autosave else text
     return AskAnswerVM("done", text, change.summary, pending, rows, left)
 
 
@@ -484,7 +499,7 @@ def left_text(answer: AskAnswerVM) -> str:
     """How much is left; that nothing is, only when the menu can be published."""
     if answer.left:
         return LEFT_MANY.format(n=answer.left) if answer.left > 1 else LEFT_ONE
-    return LEFT_NONE if answer.text == DONE else _CHECK
+    return LEFT_NONE if answer.text in (DONE, ALONE[DONE]) else _CHECK
 
 
 __all__ = [

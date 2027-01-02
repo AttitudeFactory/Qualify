@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
@@ -32,6 +31,7 @@ from .whatsapp_menu_vm import (
     IMPORT_FAILED,
     IMPORT_FAILED_PHASE,
     IMPORT_UPLOAD_FAILED,
+    newest_number,
     product_rows,
     with_review_notes,
 )
@@ -70,6 +70,8 @@ class MenuProposing(rx.State, mixin=True):
     #: Answer (option id) → what to check in it, until its «Listo». Of this session only.
     review_answers: dict[str, str] = {}
     _proposal: dict[str, Any] = {}
+    #: A reviewed proposal (`_KEPT`) while the owner chooses on the page: it was paid.
+    _proposal_waiting: dict[str, Any] = {}
     _propose_source: dict[str, str] = {}  # {} | {id, url} | {id, name} (the staged file)
     #: The owner asked for a proposal and has not left that step: only then is one paid.
     _propose_asked: bool = False
@@ -108,20 +110,44 @@ class MenuProposing(rx.State, mixin=True):
         self.import_phase = phase
         self._refresh_import()
 
+    def _proposal_to_keep(self) -> dict[str, Any]:
+        """Read before the dialog gives way to the choice card."""
+        reviewed = self._proposal and self.import_phase in (vm.REVIEW, vm.UNSAVED)
+        if reviewed and self._saves_alone():
+            return self._keeping_proposal()
+        return self._proposal_waiting
+
+    def _proposal_back(self, waiting: dict[str, Any]) -> rx.event.EventSpec | None:
+        """Once the owner chose: the proposal that waited, to be used over what was chosen."""
+        self._proposal_waiting = {}
+        if not waiting:
+            return None
+        self._restore_proposal(waiting, vm.REVIEW)
+        return _focus(HEADING_ID)
+
     def _stop_proposal(self, text: str) -> None:
         """The menu was edited under the dialog: the edit stays on screen, unsaved."""
         self._drop_import()
         self.banner, self.banner_tone = text, "warn"
 
-    def _show_newer_than_proposal(self, stored: MenuDetail, base: dict[str, Any]) -> None:
+    def _stop_edited(self) -> None:
+        alone = self._saves_alone()
+        self._stop_proposal(vm.EDITED_MEANWHILE_ALONE if alone else vm.EDITED_MEANWHILE)
+
+    def _show_newer_than_proposal(
+        self, stored: MenuDetail, base: dict[str, Any]
+    ) -> rx.event.EventSpec | None:
         """Another save came first: it is opened and the proposal stays, to be saved over it."""
+        if focus := self._choose_over(stored):
+            return focus
         if self._upgrade_edited(base):
-            self._stop_proposal(vm.EDITED_MEANWHILE)
-            return
+            self._stop_edited()
+            return None
         kept = self._keeping_proposal()
         self._show_detail(stored, load_form=True)
         self._restore_proposal(kept, vm.REVIEW)
         self.propose_error = vm.CHANGED_ELSEWHERE
+        return None
 
     def _show_propose(self, phase: str) -> rx.event.EventSpec:
         self.import_phase = phase
@@ -140,13 +166,17 @@ class MenuProposing(rx.State, mixin=True):
             return None
         if self.conflict_latest:  # nothing to save over until the owner chooses
             return self._show_conflict()
+        if focus := self._asked_over_own():
+            return focus
         start = self._start_proposal(new=False)
-        return self._show_propose(vm.UNSAVED) if self.dirty else start
+        # With the autosave, `save_proposal` keeps what is typed, or asks.
+        ask = self.dirty and not self._saves_alone()
+        return self._show_propose(vm.UNSAVED) if ask else start
 
     @rx.event(background=True)
     async def save_then_propose(self) -> AsyncIterator[rx.event.EventSpec]:
         async with self:
-            if self.import_phase != vm.UNSAVED:
+            if self.import_phase != vm.UNSAVED or self._proposal:
                 return
         saved = await self._save_now()
         if not isinstance(saved, bool):  # the choice is on the page, not in this dialog
@@ -174,6 +204,8 @@ class MenuProposing(rx.State, mixin=True):
 
     @rx.event
     def propose_back(self) -> rx.event.EventSpec | None:
+        if self.import_phase == vm.UNSAVED and self._proposal and not self.saving:
+            return self._show_propose(vm.REVIEW)
         before = {vm.LIST: vm.TELL, vm.REVIEW: vm.LIST, IMPORT_FAILED_PHASE: vm.LIST}
         if not self.proposing or self.saving or self.import_phase not in before:
             return None
@@ -331,23 +363,48 @@ class MenuProposing(rx.State, mixin=True):
         self._show_propose(vm.REVIEW)
 
     @rx.event(background=True)
-    async def save_proposal(self) -> AsyncIterator[rx.event.EventSpec]:
-        """«Guardar sin publicar»: always a new version. `save_upgrade`'s checks; here a
-        menu changed elsewhere is opened and the proposal stays, to be saved over it."""
-        from .whatsapp_menu_state import _newest_number  # noqa: PLC0415 — cycle
+    async def save_proposal(self, over: bool = False) -> AsyncIterator[rx.event.EventSpec]:
+        """«Guardar sin publicar» / «Usar esta versión»: always a new version. `save_upgrade`'s
+        checks; here a menu changed elsewhere is opened and the proposal stays, to be saved over
+        it. With the autosave, what is typed becomes a version first; with something to fix it
+        cannot, and is lost only after «Reemplazarlos» (`over`)."""
 
+        async with self:
+            asked = over is True and self.import_phase == vm.UNSAVED and bool(self._proposal)
+            ready = (self.import_phase == vm.REVIEW or asked) and not self._upgrade_busy()
+            focus = self._asked_over_own() if ready else None
+            typed = ready and not focus and self.dirty and self._saves_alone()
+            keep, drop = typed and self.error_count == 0, typed and asked
+            if asked and ready and not focus:
+                self._show_propose(vm.REVIEW)
+            elif typed and not keep:
+                focus = self._show_propose(vm.UNSAVED)
+        if focus:
+            yield focus
+            return
+        if keep:
+            kept = await self._save_now()
+            if not isinstance(kept, bool):  # the choice is on the page, not in this dialog
+                yield kept
+                return
+            async with self:
+                self.banner = ""  # the dialog covers it
+                if not kept:
+                    self.propose_error = vm.SAVE_FAILED
+                    return
         async with self:
             if self.import_phase != vm.REVIEW or not self._proposal or self._upgrade_busy():
                 return
             scope = self._scope_value()
             if scope is None:
                 return
-            if self.dirty:  # never lost: the proposal replaces what the editor holds
-                self._stop_proposal(vm.EDITED_MEANWHILE)
+            if self.dirty and not drop:  # never lost: the proposal replaces what the editor holds
+                self._stop_edited()
                 return
             payload = dict(self._proposal["payload"])
             menu_id, mark, base = self.menu.menu_id, self._editor_mark, self._valid_payload
             expected = self.seen_version
+            alone = self._saves_alone()
             newest = self.versions[0].version_id if self.versions else ""
             _tenant, tenant_id, _email = await self._session()
             if tenant_id is None:
@@ -368,6 +425,8 @@ class MenuProposing(rx.State, mixin=True):
                         self.propose_error = GONE if gone else vm.SAVE_FAILED
                 return
             found = stored.versions[0].version_id if stored.versions else ""
+            if alone and newest_number(stored.versions) == expected:
+                newest = found  # known only by its number since «Quedarme con lo mío»
             # A save that landed but could not be read back: this retry finds its own version.
             landed = found != newest and stored.payloads.get(found) == payload
             async with self:
@@ -375,19 +434,18 @@ class MenuProposing(rx.State, mixin=True):
                     self.saving = False
                     return
                 if landed:
-                    self.saving = False
-                    self._show_detail(stored, load_form=False)
-                    number = _newest_number(stored.versions)
-                    stored = replace(stored, saved_id=found, saved_version=number)
-                    self.seen_version, self.conflict_latest = number, 0
+                    stored = self._take_landed(stored, base)
                 elif self._upgrade_edited(base):
                     self.saving = False
-                    self._stop_proposal(vm.EDITED_MEANWHILE)
+                    self._stop_edited()
                     return
                 elif found != newest:
                     self.saving = False
-                    self._show_newer_than_proposal(stored, base)
-                    return
+                    focus = self._show_newer_than_proposal(stored, base)
+            if found != newest and not landed:
+                if focus:
+                    yield focus
+                return
             detail: MenuDetail | None = stored
             if not landed:
                 detail = await self._save_outside_lock(
@@ -397,7 +455,9 @@ class MenuProposing(rx.State, mixin=True):
                     stored = await asyncio.to_thread(menu_detail, tenant_id, scope, UUID(menu_id))
                     async with self:
                         if mark == self._editor_mark:
-                            self._show_newer_than_proposal(stored, base)
+                            focus = self._show_newer_than_proposal(stored, base)
+                    if focus:
+                        yield focus
                     return
             async with self:
                 if mark != self._editor_mark:
@@ -410,19 +470,23 @@ class MenuProposing(rx.State, mixin=True):
                 if self._upgrade_edited(base):  # the edit stays; the new version waits
                     self.editing_version_id = saved_id
                     self._rebuild_cards()
-                    self._stop_proposal(vm.EDIT_KEPT.format(n=number))
-                    return
-                kept = self._keeping_proposal()
-                self._open_version(saved_id)
-                self.seen_version = number  # never a version that landed after ours
-                self.review_answers = dict(kept["_proposal"]["checks"])
-                self.answers = with_review_notes(self.answers, self.review_answers)
-                self.propose_saved = vm.SAVED.format(n=number)
-                self.propose_text = ""
-                self._restore_proposal(kept, vm.PRODUCTS)
-                if not self.import_review.new_products:
-                    self._after_products()
-            yield _focus(HEADING_ID)
+                    said = vm.EDIT_KEPT_ALONE if self._saves_alone() else vm.EDIT_KEPT
+                    self._stop_proposal(said.format(n=number))
+                    focus = self._show_conflict() if self.conflict_latest else None
+                else:
+                    kept = self._keeping_proposal()
+                    self._open_version(saved_id)
+                    self.seen_version = number  # never a version that landed after ours
+                    self.review_answers = dict(kept["_proposal"]["checks"])
+                    self.answers = with_review_notes(self.answers, self.review_answers)
+                    self.propose_saved = vm.SAVED.format(n=number)
+                    self.propose_text = ""
+                    self._restore_proposal(kept, vm.PRODUCTS)
+                    if not self.import_review.new_products:
+                        self._after_products()
+                    focus = _focus(HEADING_ID)
+            if focus:
+                yield focus
         except Exception as exc:  # noqa: BLE001 — a dialog that waits forever cannot be closed
             logger.error("whatsapp menu proposal save failed: %s", type(exc).__name__)
             async with self:
