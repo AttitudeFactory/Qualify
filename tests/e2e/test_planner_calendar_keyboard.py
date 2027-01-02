@@ -7,6 +7,7 @@ NEVER publishes: two attempts Instagram already accepted are seeded in the datab
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -22,10 +23,10 @@ _AT = """() => {
 }"""
 #: How far the page and the week's own box are scrolled.
 _SCROLL = "() => [window.scrollY, document.querySelector('.q-cal').scrollTop]"
-#: Scrolls the week until the first publication's top is the sticky day row's top.
-_UNDER_THE_DAY_ROW = """() => {
-  const top = sel => document.querySelector(sel).getBoundingClientRect().top;
-  document.querySelector('.q-cal').scrollTop += top('.q-cal-chip') - top('.q-cal-head');
+#: Scrolls the week until the top of the first `sel` is the sticky day row's top.
+_UNDER_THE_DAY_ROW = """sel => {
+  const top = s => document.querySelector(s).getBoundingClientRect().top;
+  document.querySelector('.q-cal').scrollTop += top(sel) - top('.q-cal-head');
 }"""
 _CLEAR_OF_THE_DAY_ROW = """e => e.getBoundingClientRect().top
   >= document.querySelector('.q-cal-head').getBoundingClientRect().bottom"""
@@ -51,6 +52,11 @@ def test_the_keyboard_opens_a_publication_of_the_calendar(
     chips = page.locator(".q-cal-chip")
     expect(chips).to_have_count(2, timeout=60_000)
     page.wait_for_timeout(1_500)  # the page's first reads redraw it
+    # the name starts with the day: «Sáb 2 ene · 9:05 a. m. · …»
+    expect(chips.first).to_have_accessible_name(
+        re.compile(r"^\S{3} \d{1,2} \S{3} · \d{1,2}:\d{2} [ap]\. m\. · ")
+    )
+    print("NAME", chips.first.get_attribute("aria-label"))
 
     for _ in range(80):
         page.keyboard.press("Tab")
@@ -66,7 +72,7 @@ def test_the_keyboard_opens_a_publication_of_the_calendar(
     page.keyboard.press("Tab")
     assert page.evaluate(_AT) == "chip 1"
     # left right under the sticky day row, tabbing back brings it out from under it
-    page.evaluate(_UNDER_THE_DAY_ROW)
+    page.evaluate(_UNDER_THE_DAY_ROW, ".q-cal-chip")
     page.keyboard.press("Shift+Tab")
     assert page.evaluate(_AT) == "chip 0"
     page.wait_for_timeout(300)
@@ -111,3 +117,30 @@ def test_closing_with_the_mouse_leaves_no_preview_open(
     expect(chip).to_be_focused()
     page.wait_for_timeout(800)  # past the preview's opening delay
     expect(page.locator(".rt-HoverCardContent")).to_have_count(0)
+
+
+def test_tabbing_back_to_a_folded_chip_leaves_it_clear_of_the_day_row(
+    pre_fase_c_page,  # noqa: ANN001 — a Playwright Page with an Instagram account
+    app_server: str,
+) -> None:
+    """«N publicaciones» (and «+N más», the same class) never stays under the day row."""
+    _skip_without_fake_bucket()
+    page = pre_fase_c_page
+    page.set_viewport_size({"width": 1280, "height": 900})
+    now = datetime.now(UTC).replace(second=0, microsecond=0)
+    _seed(
+        page._qualify_e2e_tenant_id,
+        page._qualify_e2e_user_id,
+        [(now - timedelta(minutes=12), "IMAGE"), (now - timedelta(minutes=10), "IMAGE")],
+    )
+    page.goto(f"{app_server}/planner?vista=calendario")
+    group = page.locator(".q-cell-group")
+    expect(group).to_have_count(1, timeout=60_000)
+    page.wait_for_timeout(1_500)  # the page's first reads redraw it
+    group.focus()
+    page.keyboard.press("Tab")
+    page.evaluate(_UNDER_THE_DAY_ROW, ".q-cell-group")
+    page.keyboard.press("Shift+Tab")
+    expect(group).to_be_focused()
+    page.wait_for_timeout(300)
+    assert group.evaluate(_CLEAR_OF_THE_DAY_ROW)

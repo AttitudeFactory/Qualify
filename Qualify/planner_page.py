@@ -328,9 +328,12 @@ def _calendar_chip(event) -> rx.Component:
         # closing the panel with the mouse would leave it open with no pointer on it (Radix
         # skips opening when the focus event is default-prevented).
         on_focus=_PREVIEW_ON_KEYBOARD_FOCUS,
-        # The accessible name says everything the glyphs say: title, channel,
+        # The accessible name says the day, which only the column shows, and everything
+        # the glyphs say: title, channel,
         # destination, temperature and the event's state word (QUA-118).
-        aria_label=event.time_label
+        aria_label=event.date_label
+        + " · "
+        + event.time_label
         + " · "
         + event.title
         + " · "
