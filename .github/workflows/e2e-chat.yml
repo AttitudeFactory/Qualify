@@ -1,0 +1,149 @@
+# Playwright chat tests (m-25455307): `just e2e-chat` on a PR that touches a chat screen, as two
+# parallel jobs, `e2e-chat (box)` and `e2e-chat (others)`. The checks are informational: never
+# required, and `just merge` does not read them, so look at both before merging. No secrets and no
+# paid call: throwaway services with dev passwords, a fake bucket, no render service (a test that
+# needs it skips).
+#
+# Review on 2027-01-28: turn it off if it caught no real bug or gave a false red in more than
+# 1 of 10 runs.
+name: e2e-chat
+
+on:
+  pull_request:
+    branches: ["main"]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      # Only the chat files of WhatsApp: most `whatsapp_*` is menu, templates, campaigns, payments.
+      - 'Qualify/whatsapp_chats_*'
+      - 'Qualify/whatsapp_tab_chats.py'
+      - 'Qualify/whatsapp_page.py'
+      - 'Qualify/whatsapp_state.py'
+      - 'Qualify/whatsapp_provider.py'
+      - 'Qualify/whatsapp_vm.py'
+      - 'Qualify/whatsapp_send_doubts.py'
+      - 'Qualify/conversations_*'
+      - 'Qualify/chat_*'
+      - 'Qualify/reply_*'
+      - 'Qualify/replies_*'
+      - 'Qualify/post_card.py'
+      - 'Qualify/reconnect_panel.py'
+      - 'Qualify/inbox*'
+      - 'Qualify/responder*'
+      - 'Qualify/ui/**'
+      - 'assets/qualify.css'
+      - 'assets/qualify-inbox*'
+      - 'assets/inbox-chat*'
+      # How the app is built and the environment the harness boots it with.
+      - 'rxconfig.py'
+      - 'reflex.lock/**'
+      - 'dev/safe.env'
+      - 'tests/e2e/stubs/**'
+      # The group (listed in the justfile, above the `e2e-chat` recipe) and what it imports.
+      - 'tests/e2e/test_reply_box.py'
+      - 'tests/e2e/test_reply_box_width.py'
+      - 'tests/e2e/test_reply_box_height.py'
+      - 'tests/e2e/test_reply_box_font.py'
+      - 'tests/e2e/test_reply_box_name.py'
+      - 'tests/e2e/test_reply_box_buttons_tap.py'
+      - 'tests/e2e/test_chat_thread.py'
+      - 'tests/e2e/test_inbox_whatsapp_chat.py'
+      - 'tests/e2e/test_chat_sent_previews.py'
+      - 'tests/e2e/test_phone_360_layout.py'
+      - 'tests/e2e/test_touch_field_font.py'
+      - 'tests/e2e/chat_fixtures.py'
+      - 'tests/e2e/sent_preview_fixtures.py'
+      - 'tests/e2e/conftest.py'
+      - '.github/workflows/e2e-chat.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-chat-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  UV_LOCKED: "1"
+  UV_PYTHON_DOWNLOADS: automatic
+  JUST_VERSION: "1.58.0"
+
+jobs:
+  # Not one of the names `just merge` reads.
+  e2e-chat:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [box, others]
+    # The whole group took 17-29 min outside GitHub (2026-12-31), so each half should be about
+    # 9-15: a timeout is not a red test.
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: qualify_test
+          POSTGRES_USER: qualify_owner
+          POSTGRES_PASSWORD: ci
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U qualify_owner -d qualify_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+      redis:
+        image: redis:7
+        ports:
+          - "6379:6379"
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TZ: America/Bogota
+      QUALIFY_MIGRATION_DSN: postgresql+psycopg://qualify_owner:ci@localhost:5432/qualify_test
+      QUALIFY_APP_DSN: postgresql+psycopg://qualify_app:app_dev@localhost:5432/qualify_test
+      QUALIFY_ADMIN_DSN: postgresql+psycopg://qualify_admin:admin_dev@localhost:5432/qualify_test
+      QUALIFY_CREDENTIAL_DSN: postgresql+psycopg://qualify_credential:credential_dev@localhost:5432/qualify_test
+      QUALIFY_WEBHOOK_DSN: postgresql+psycopg://qualify_webhook:webhook_dev@localhost:5432/qualify_test
+      QUALIFY_WEBHOOK_WORKER_DSN: postgresql+psycopg://qualify_webhook_worker:webhook_worker_dev@localhost:5432/qualify_test
+      QUALIFY_CREATIVE_WORKER_DSN: postgresql+psycopg://qualify_creative_worker:creative_worker_dev@localhost:5432/qualify_test
+      QUALIFY_REDIS_URL: redis://localhost:6379/15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Reflex needs Node (same line as deploy/Dockerfile): npm installs the frontend packages
+      # of reflex.lock/. It downloads its own Bun.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.22"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - run: uv sync --locked
+      - name: Install Chromium
+        run: uv run --no-sync --with pytest-playwright playwright install --with-deps chromium
+      - name: just e2e-chat-${{ matrix.part }}
+        # The harness writes the app's reflex.log to a new temp dir: TMPDIR makes it findable.
+        env:
+          TMPDIR: ${{ runner.temp }}/e2e-tmp
+        run: |
+          mkdir -p "$TMPDIR"
+          uvx --from "rust-just==${JUST_VERSION}" just e2e-chat-${{ matrix.part }} -v -rfEsxX --durations=10 \
+            --screenshot=only-on-failure --output=test-results
+      # The repo is public, so only these two kinds of file: screenshots of seeded businesses
+      # and the log of an app running on the fake environment (this job has no secret).
+      - name: Upload what failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-chat-failure-${{ matrix.part }}
+          path: |
+            test-results/**/*.png
+            ${{ runner.temp }}/e2e-tmp/qualify-e2e-logs-*/reflex.log
+          retention-days: 5
+          if-no-files-found: ignore

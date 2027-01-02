@@ -37,7 +37,7 @@ click — in Spanish, on their phones as often as on a laptop.
 ## What you own
 
 `Qualify/` (app code, `ui/`, `design/`), `assets/`, `rxconfig.py`, `reflex.lock/`, and the
-Playwright E2E suite (`tests/e2e/`, run with `just e2e`; not part of CI).
+Playwright E2E suite (`tests/e2e/`, run with `just e2e`; CI runs only the chat group, `just e2e-chat`).
 
 ## Rules
 

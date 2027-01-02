@@ -19,11 +19,12 @@ MORE = "Más acciones de este chat"
 #: The messages are on screen and the server has answered THIS load of the page (its visit,
 #: `route_history`). In development React's strict mode mounts the page twice, so its
 #: «leave» and second «enter» draw the chat, take it away and draw it again after a load:
-#: whatever is pressed before that ends goes away with the first drawing.
+#: whatever is pressed before that ends goes away with the first drawing. A screen with no
+#: chat open passes, as the argument, the selector of what it needs instead.
 _LOADED = """
-() => {
+(what) => {
   const visit = document.querySelector('main.q-panel .q-route-pop')?.dataset;
-  return !!document.querySelector('.q-chat-thread .q-chat-msg')
+  return !!document.querySelector(what || '.q-chat-thread .q-chat-msg')
     && !!visit?.historyLease && visit.historyLease === visit.historyAck;
 }
 """
