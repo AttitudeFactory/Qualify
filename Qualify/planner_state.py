@@ -1293,6 +1293,11 @@ class PlannerState(rx.State):
             )
         ):
             return PlannerState.restore_flow
+        # A new visit does not show the last one's error while it reads (`loading` too, so
+        # the no-accounts notice does not show in between).
+        if self.load_error:
+            self.load_error = ""
+            self.loading = True
         self.monday_iso = requested_week
         if view:
             self.view_mode = view

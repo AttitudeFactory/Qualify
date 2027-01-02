@@ -12,6 +12,7 @@ import io
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -110,13 +111,18 @@ def _seed_not_ready(tenant_id: uuid.UUID) -> None:
         session.execute(
             text("UPDATE image_assets SET object_key = NULL WHERE draft_id = :d"), {"d": draft_id}
         )
+        # 30 minutes ahead, but never past the week the page opens on (Sunday night)
+        now = datetime.now(ZoneInfo("America/Bogota"))
+        next_monday = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(
+            days=7 - now.weekday()
+        )
         session.add(
             CalendarEvent(
                 tenant_id=tenant_id,
                 brand_id=brand_id,
                 post_id=draft_id,
                 connection_id=connection_id,
-                scheduled_at=datetime.now(UTC) + timedelta(minutes=30),
+                scheduled_at=min(now + timedelta(minutes=30), next_monday - timedelta(minutes=1)),
                 scheduled_tz="America/Bogota",
                 status="scheduled",
                 destination="post",

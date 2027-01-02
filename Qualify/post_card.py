@@ -403,7 +403,12 @@ def post_card(
                 body,
                 href=href,
                 title="Ver publicación",
-                aria_label="Ver publicación: " + post.title,
+                # the name replaces the body's text: say its state and notice too
+                aria_label="Ver publicación: "
+                + post.title
+                + ". "
+                + post.gallery_label
+                + rx.cond(post.readiness_note != "", ". " + post.readiness_note, ""),
                 border_radius=T.RADIUS_CONTROL,  # rounds the focus ring
                 underline="none",
                 color="inherit",

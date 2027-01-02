@@ -2279,7 +2279,11 @@ def test_the_panel_card_opens_from_its_body_and_its_button_takes_the_width() -> 
     link = view.index("jsx(RadixThemesLink")
     assert 'draggable:"false"' in view[link : view.index("q-post-media", link)]
     assert 'title:"Ver publicaci\\u00f3n"' in view
-    assert '"aria-label":("Ver publicaci\\u00f3n: "' in view
+    name = view[view.index('"aria-label":') :]
+    assert name.index('"Ver publicaci\\u00f3n: "') < name.index('["title"]')
+    name = name[: name.index("className:")]
+    assert name.index('["title"]') < name.index('["gallery_label"]')
+    assert name.index('["gallery_label"]') < name.index('["readiness_note"]')
     assert '["borderRadius"] : "var(--q-radius-control)"' in view
     assert '},"Ver publicaci' not in view  # no «Ver publicación» button beside the other
     label = view.index('"Elegir d\\u00eda y hora"')
