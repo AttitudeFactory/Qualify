@@ -811,3 +811,15 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2027-01-02 | programador | qualify-reflex, qualify-ui, qualify-copy-es | planner batch 1, nine UI errors (m-25465435) | success | model=sonnet; design=none; escalated=no; found by itself that narrow list cards still overlapped and fixed it |
 | 2027-01-02 | revisor | review-agent | planner batch 1 final diff (m-25465435) | success | model=opus; design=none; escalated=no; 2 should-fix (false no-accounts notice, titles squeezed near 500 px), 3 minor |
 | 2027-01-02 | ux-designer | qualify-ux | planner batch 1 before the PR (m-25465435) | success | model=opus; design=none; escalated=no; 7 suggestions, saw the five states nobody had; used the local database admin user to clean its rows |
+| 2027-01-02 | lector | — | inventory of front A for catalog batches 2-3 | success | model=haiku; design=none; escalated=no; where each notice and datum repeats |
+| 2027-01-02 | lector | — | inventory of front B for catalog batches 2-3 | success | model=haiku; design=none; escalated=no; tables, cards and progress bars |
+| 2027-01-02 | lector | — | inventory of front C for catalog batches 2-3 | success | model=haiku; design=none; escalated=no; copy, help and creator photo; the photo was left out |
+| 2027-01-02 | ux-designer | qualify-ux, qualify-ui | one drawing with the six pieces, approved by the founder | success | model=opus; design=open; escalated=no; light and dark at 360 px |
+| 2027-01-02 | tickets | meegle-ticket | m-25464047, m-25464048, m-25464049 created | success | model=haiku; design=none; escalated=no; one per front |
+| 2027-01-02 | programador | — | m-25464047 state-toned callout and fact | success | model=sonnet; design=none; escalated=no; a 0 was drawn as «Sin datos», found in review |
+| 2027-01-02 | programador | — | m-25464048 table_or_cards and progress_total, in two stages | success | model=sonnet; design=none; escalated=no; second stage after front A |
+| 2027-01-02 | programador | — | m-25464049 copy_button and help_popover, in two stages | success | model=sonnet; design=none; escalated=no; second stage after front B |
+| 2027-01-02 | revisor | review-agent | m-25464047 review and re-review | success | model=opus; design=none; escalated=no; no blocker, two should-fix |
+| 2027-01-02 | revisor | review-agent | m-25464048 review | success | model=opus; design=none; escalated=no; two nits, fixed |
+| 2027-01-02 | revisor | review-agent | m-25464049 review | success | model=opus; design=none; escalated=no; one nit, fixed |
+| 2027-01-02 | ux-designer | qualify-ux | the three fronts in the running app | success | model=opus; design=none; escalated=no; partial: some screens not reached; found the «?» off its corner |

@@ -24,7 +24,7 @@ from .ui import (
     tag,
 )
 from .ui import tokens as T
-from .whatsapp_marketing_ui import table_or_cards, tone_banner
+from .ui.overview import table_or_cards
 from .whatsapp_metrics_state import WhatsAppMetricsState as S
 from .whatsapp_metrics_vm import PERIODS, BarVM, CostLineVM, EntryVM
 
@@ -285,7 +285,7 @@ def _analytics() -> rx.Component:
 def _analytics_notice() -> rx.Component:
     """Why Meta's figures are missing; a disconnected number also says where to go."""
     return rx.vstack(
-        tone_banner(S.analytics_notice, S.analytics_notice_tone),
+        callout(S.analytics_notice, S.analytics_notice_tone, hide_empty=True),
         rx.cond(
             S.analytics_disconnected,
             rx.link(

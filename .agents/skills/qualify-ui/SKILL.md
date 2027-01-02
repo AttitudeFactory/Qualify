@@ -60,17 +60,22 @@ Say which components the PR used, and which kit one would have fitted better (or
 | Brand mark and wordmark | `qualify_mark`, `brand_mark` | ready |
 | One figure with its label | `stat_card` | ready |
 | One datum to check and change | `summary_row`, `change_button` | ready |
-| Label/value detail, identifiers and handles | `kv`, `mono` | ready |
+| Label/value side by side, identifiers and handles | `kv`, `mono` | ready |
+| Datum to read, label above and value below («Sin datos» when empty) | `fact` | ready |
 | State with a lifecycle (dot or soft badge) | `signal_pill`, `status_dot`, `tone_badge` | ready |
 | Platform, category, «Pronto», AI mode badges | `platform_badge`, `tag`, `soon_badge`, `ai_mode_tag` | ready |
 | Sentiment, with its «no fiable» notice | `sentiment_badge`, `tone_notice` | ready |
 | Values the owner curates (hashtags, words, files) | `removable_pill`, `pill_editor` | ready |
 | Text cut with «Ver más» | `expandable_text` | ready |
-| Persistent notice, load error with retry, demo band | `callout`, `retry_callout`, `demo_notice` | ready |
+| List that is a table on a computer and one card per row on a phone | `table_or_cards`, `card_line` | ready |
+| Copy a text the owner takes elsewhere, with its notice | `copy_button` | ready |
+| «?» with a short explanation of a figure | `help_popover` | ready |
+| Persistent notice (its tone may come from the state), load error with retry, demo band | `callout`, `retry_callout`, `demo_notice` | ready |
 | Read the screen again | `refresh_button` | ready |
 | Nothing to show yet | `empty_state` | ready |
 | Content loading | `skeleton_card`, `skeleton_rows`, `skeleton_grid` | ready |
 | Work in progress (ring; blocking wait with bar) | `loading_spinner`, `progress_panel`, `progress_step_row` | ready |
+| How far along a total is, while the screen stays usable | `progress_total` | ready |
 | Field with label, help and error | `form_field`, `field_error` | ready |
 | Small whole quantity with a clear limit (− N +) | `quantity_stepper` | ready |
 | Value on a scale (range slider) | `slider` | ready |
@@ -114,7 +119,7 @@ equivalent or the reason it was discarded: [references/kit.md](references/kit.md
 
 No screen of ours needs these, so they are not ported; the reason for each is in
 [references/kit.md](references/kit.md): dial, press ripple, appear on scroll, card that turns
-over, right-click menu, button with a second action, one-time code, accent colour picker, copy,
+over, right-click menu, button with a second action, one-time code, accent colour picker,
 code display, line and area chart, donut, rating, follow, profile, friends, activity feed, pricing
 table, clock, counter, countdown, weather, typed text, etched type and icons, quote card, dynamic
 island, call state, keyboard, QR-style marker, moving background, marketing site, Glass Lab,

@@ -34,17 +34,15 @@ from .ui import (
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
+from .ui.overview import card_line, table_or_cards
 from .ui.steps import (
     step_foot,
     step_progress,
 )
 from .whatsapp_marketing_ui import (
-    card_line,
     confirm_action,
     order_form_help,
     section_head,
-    table_or_cards,
-    tone_banner,
 )
 from .whatsapp_templates_state import _NO_SESSION
 from .whatsapp_templates_state import WhatsAppTemplatesState as S
@@ -711,7 +709,7 @@ def _form_footer() -> rx.Component:
             width="100%",
         ),
         rx.vstack(
-            rx.cond(S.form_error != "", tone_banner(S.form_error, S.form_error_tone)),
+            callout(S.form_error, S.form_error_tone, hide_empty=True),
             rx.cond(
                 S.step == STEP_REVIEW,
                 foot(
@@ -824,7 +822,7 @@ def create_message_button() -> rx.Component:
 
 def templates_tab() -> rx.Component:
     return rx.vstack(
-        tone_banner(S.banner, S.banner_tone),
+        callout(S.banner, S.banner_tone, hide_empty=True),
         section_head(
             "Mensajes aprobados",
             refresh_button(S.sync, label="Ver si ya los aprobaron", loading=S.syncing),

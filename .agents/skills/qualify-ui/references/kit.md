@@ -28,9 +28,9 @@ Kit: `reference/liquid-glass/LiquidOS-Studio-v3.0/` (`liquidos.css`, `liquidos.j
 | Menu around a «+» | `orbit-menu` | `orbit_menu` |
 | Bottom navigation, app shell | bottom nav, `app-*`, `studio-topbar` | `app_shell` |
 | Way back | breadcrumb | `back_link` |
-| Progress, tracker | `lq-progress`, animated progress | `rx.progress` + skin; `progress_panel` |
+| Progress, tracker | `lq-progress`, animated progress | `progress_total`; `progress_panel` if it blocks; `rx.progress` + skin |
 | Loading | `lq-spinner`, `lq-skeleton` | `loading_spinner`, `skeleton_*` |
-| Table | `lq-table*` | `rx.table` + skin |
+| Table | `lq-table*` | `rx.table` + skin, inside `table_or_cards` |
 | Avatar, avatar stack | `lq-avatar*` | `rx.avatar` + skin; `.q-avatar-stack` |
 | Choose a card | `choice-card`, `choice-grid` | `choice_card`, `product_tile` |
 | Drop files | drop zone | `dropzone` |
@@ -57,7 +57,7 @@ Kit: `reference/liquid-glass/LiquidOS-Studio-v3.0/` (`liquidos.css`, `liquidos.j
 | Button with a second action | split button | no screen |
 | One-time code | `otp-group`, passcode | we send no codes |
 | Accent colour picker | accent selection | our palette is fixed; brand colours use the native picker |
-| Copy, code display | `code-panel`, `code-output`, syntax highlight, Tailwind adapter | for developers; copying uses `rx.set_clipboard` |
+| Code display | `code-panel`, `code-output`, syntax highlight, Tailwind adapter | for developers; copying a text is `copy_button` |
 | Line and area chart, donut | `demo-chart-line`, `demo-chart-area`, `donut` | no such chart in any screen |
 | Rating, follow, profile, friends | rating stars, follow state, profile, `friends-list` | no screen |
 | Activity feed | `activity-*` | no screen |

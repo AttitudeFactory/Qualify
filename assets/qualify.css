@@ -2660,6 +2660,11 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .radix-themes .rt-CalloutRoot:not(.rt-high-contrast) > .rt-CalloutIcon {
   color: var(--q-mark, currentColor);
 }
+/* A neutral note reads as body text in light (m-25464047); its icon keeps the gray. */
+.radix-themes .rt-CalloutRoot.rt-variant-surface[data-accent-color="gray"]
+  > :not(.rt-CalloutIcon):not(:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) *, .radix-themes:is(.dark, .dark-theme) *)) {
+  color: var(--gray-12);
+}
 /* Icons of amber and teal notes that inherit their text colour: the step 11 too. */
 .radix-themes .q-media-empty.q-kind-image svg { color: var(--amber-ink); }
 .radix-themes .q-media-empty.q-kind-pack svg { color: var(--teal-ink); }

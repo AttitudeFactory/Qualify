@@ -145,6 +145,8 @@ from .ui import (
     tone_badge,
 )
 from .ui import tokens as T
+from .ui.overview import progress_total
+from .ui.small_actions import copy_button
 from .ui.steps import REASON_ID_PAGE
 from .whatsapp_form_vm import TOO_LONG
 
@@ -210,19 +212,13 @@ def readiness_panel() -> rx.Component:
     return rx.cond(
         CreativeState.readiness,
         _card(
-            rx.hstack(
-                rx.text("Completitud del sustrato de marca", size="2", weight="medium"),
-                rx.spacer(),
-                rx.text(
-                    CreativeState.readiness.completeness_pct.to_string(),
-                    "%",
-                    size="2",
-                    color=T.TEXT_MUTED,
-                ),
-                width="100%",
-                align="center",
+            progress_total(
+                "Completitud del sustrato de marca",
+                CreativeState.readiness.completeness_pct.to_string() + "%",
+                CreativeState.readiness.completeness_pct,
+                size="2",
+                weight="medium",
             ),
-            rx.progress(value=CreativeState.readiness.completeness_pct, max=100, width="100%"),
             rx.text(
                 "Los ejemplos de copy pesan más que la paleta: completa primero lo que "
                 "mueve el resultado.",
@@ -3881,18 +3877,7 @@ def _parts_post_text() -> rx.Component:
         _card(
             rx.heading(POST_TEXT_TITLE, size="3", as_="h3"),
             rx.text(variant.rendered_caption, size="2", white_space="pre-wrap"),
-            rx.button(
-                rx.icon("copy", size=14),
-                COPY_TEXT_LABEL,
-                variant="soft",
-                size="2",
-                min_height="44px",
-                # the owner hears it went through, as «Guion copiado» in the generator
-                on_click=[
-                    rx.set_clipboard(variant.rendered_caption),
-                    rx.toast.success(COPIED_TEXT),
-                ],
-            ),
+            copy_button(variant.rendered_caption, COPY_TEXT_LABEL, COPIED_TEXT),
         ),
     )
 
