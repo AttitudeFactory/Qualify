@@ -430,8 +430,8 @@ _SAVE_FAILED = "No se pudo guardar la versión. Vuelve a intentarlo en un moment
 _PUBLISH_FAILED = "No se pudo publicar la versión. Vuelve a intentarlo en un momento."
 #: The version exists by then, and the draft is in it: trying again makes no other.
 _PUBLISH_FAILED_KEPT = (
-    "No pudimos confirmar la publicación. Tus cambios están guardados en la versión {n}. Vuelve a "
-    "tocar «Publicar en mi WhatsApp» en un momento."
+    "No pudimos confirmar que tu menú quedó publicado. Tus cambios están guardados. Toca otra vez "
+    "«Publicar en mi WhatsApp» en un momento."
 )
 _PUBLISH_GAPS = (
     "Esta versión tiene datos por completar. Complétalos o quita esas respuestas y vuelve a "
@@ -1111,13 +1111,15 @@ class WhatsAppMenuState(
     def publish_confirm_lines(self) -> list[str]:
         """The confirmation's case lines: save first / back to version n / re-send the
         live one, and the other menu it replaces (only when one is answering)."""
-        version = next((v for v in self.versions if v.version_id == self.editing_version_id), None)
+        same = self._same_as_back()
+        shown = self._back[0] if same else self.editing_version_id
+        version = next((v for v in self.versions if v.version_id == shown), None)
         other = next(
             (m.name for m in self.menus if m.is_published and m.menu_id != self.menu.menu_id),
             "",
         )
         return publish_confirm_lines(
-            dirty=self.dirty,
+            dirty=self.dirty and not same,
             version=version,
             other_published_menu=other,
             paused=self.menu.is_paused,
@@ -1475,6 +1477,7 @@ class WhatsAppMenuState(
         self._guided_used_advanced = self.advanced_open
         self._drop_all_suggestions()
         self._drop_import()
+        self._proposal_waiting = {}
         self._drop_upgrade()
         self._restore_flow_step()
 
@@ -1497,6 +1500,7 @@ class WhatsAppMenuState(
             zone=zone,
             today=datetime.now(zone).date(),
             unsaved=UNPUBLISHED_OPTION if self._saves_alone() else UNSAVED_OPTION,
+            numbered=self._saves_alone(),
         )
 
     def _absorb_detail(self, detail: MenuDetail, *, redraw: bool = True) -> None:
@@ -1579,6 +1583,7 @@ class WhatsAppMenuState(
         self._forget_ask()
         self.propose_text = ""
         self._form_proposal = {}
+        self._proposal_waiting = {}
         self.flow_ready = False
         self.resume_pending = False
         self.publish_confirm_open = False
@@ -3530,8 +3535,11 @@ class WhatsAppMenuState(
         if alone:
             await self._store_draft()
             async with self:
-                again = self._show_conflict() if self.conflict_latest else _focus_outcome()
-            yield again
+                if self.conflict_latest:
+                    focus = self._show_conflict()
+                else:
+                    focus = self._proposal_back(self._proposal_waiting) or _focus_outcome()
+            yield focus
             return
         if invalid or pending:
             yield _focus_outcome()
@@ -3583,11 +3591,12 @@ class WhatsAppMenuState(
         ) as exc:
             logger.error("whatsapp menu reopen failed: %s", type(exc).__name__)
             gone = isinstance(exc, MenuNotFound)
-        opened = False
+        opened, focus = False, None
         async with self:
             self.opening = False
             if mark != self._editor_mark:
                 return
+            waiting = self._proposal_waiting
             if detail is not None and (detail.versions or drafted):
                 self._keep_place(lambda: self._show_detail(detail, load_form=True))  # same step
                 opened = True
@@ -3599,12 +3608,14 @@ class WhatsAppMenuState(
                 self.banner, self.banner_tone = _NOW_SEEING.format(n=number), "ok"
             elif not gone and not opened:  # what is typed and the notice stay
                 self.banner, self.banner_tone = _CANT_OPEN, "warn"
+            if opened:
+                focus = self._proposal_back(waiting)
         if gone:
             # A toast: the re-read opens another menu, which clears the banner.
             yield rx.toast.warning(_MENU_GONE, duration=_CARD_TOAST_MS)
             yield WhatsAppMenuState.reload
         else:
-            yield _focus_outcome()
+            yield focus or _focus_outcome()
 
     @rx.event(background=True)
     async def save_and_open_catalog(self) -> AsyncIterator[rx.event.EventSpec]:
@@ -3693,6 +3704,7 @@ class WhatsAppMenuState(
         """The choice is on the page: close what covers it and take the focus there (the
         notice's own `on_mount` only runs the first time)."""
         self.close_answer_panel()
+        self._proposal_waiting = self._proposal_to_keep()
         self._drop_import()
         self._drop_upgrade()
         self.publish_confirm_open = self.strip_confirm_open = self.new_open = False
@@ -3756,7 +3768,8 @@ class WhatsAppMenuState(
             if scope is None:
                 return
             # What was confirmed is what is on screen now: all of it is read before any wait.
-            must_save, unstored = self.dirty, self.unstored
+            same = self._same_as_back()
+            must_save, unstored = self.dirty and not same, self.unstored
             self.saving = must_save and not unstored
             self.publishing = True
             self.banner = ""
@@ -3764,7 +3777,7 @@ class WhatsAppMenuState(
             payload, ai = dict(self._valid_payload), self._ai_source
             menu_id, name = self.menu.menu_id, self.menu.name
             mark = self._editor_mark
-            version_id = self.editing_version_id
+            version_id = self._back[0] if same else self.editing_version_id
             expected = self.seen_version
             connection_id = await self._connection_id()
             _tenant, tenant_id, email = await self._session()
@@ -3869,7 +3882,7 @@ class WhatsAppMenuState(
                 if not self._left_editor(mark):
                     self.banner, self.banner_tone = _PUBLISH_FAILED, "error"
                     if must_save and self._saves_alone():
-                        self.banner = _PUBLISH_FAILED_KEPT.format(n=self.seen_version)
+                        self.banner = _PUBLISH_FAILED_KEPT
                     return
             yield unconfirmed
             return
@@ -3882,6 +3895,8 @@ class WhatsAppMenuState(
             else:
                 # Also demotes the number's other menus (`_absorb_detail`).
                 self._show_detail(outcome.detail, load_form=False)
+                if self._as_live():  # a draft that is a copy of it: nothing waits any more
+                    self._note("")
                 # A clean publish says «listo» right where the owner tapped (the toolbar)
                 # with the next step (the QR); a partial failure shows only its banner —
                 # what to fix comes before what to do next.

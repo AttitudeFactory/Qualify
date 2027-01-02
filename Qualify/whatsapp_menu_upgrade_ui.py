@@ -16,6 +16,7 @@ from .ui.steps import (
 )
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_vm import OPEN_EDITOR
+from .whatsapp_menu_draft_vm import NOTE_MANUAL
 from .whatsapp_menu_route import (
     CONNECT_NEEDS_OTHER,
     CONNECT_NEEDS_STEP,
@@ -45,12 +46,16 @@ def _connect_action() -> rx.Component:
     never saved for the owner."""
     return rx.cond(
         _save_first(),
-        _button(
-            vm.OFFER_SAVE,
-            S.save_current_version,
-            variant="soft",
-            disabled=~S.can_save | S.publishing,
-            loading=S.saving,
+        rx.cond(
+            S.save_note == NOTE_MANUAL,  # `save_line` shows «Guardar ahora»
+            rx.fragment(),
+            _button(
+                vm.OFFER_SAVE,
+                S.save_current_version,
+                variant="soft",
+                disabled=~S.can_save | S.publishing,
+                loading=S.saving,
+            ),
         ),
         _button(
             vm.OFFER_BUTTON,

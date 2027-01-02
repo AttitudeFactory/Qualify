@@ -57,7 +57,7 @@ BACK: Final = "Aquí están tus cambios sin publicar."
 CHOOSE: Final = "Tus cambios no se están guardando. Elige con cuáles te quedas."
 CHOOSE_BUTTON: Final = "Elegir"
 MANUAL: Final = "Estos cambios no se guardan solos."
-MANUAL_FIX: Final = f"{MANUAL} Para guardarlos, completa lo marcado en rojo."
+MANUAL_FIX: Final = "Sin guardar: completa lo marcado en rojo."
 MANUAL_BUTTON: Final = "Guardar ahora"
 UNREADABLE: Final = (
     "No pudimos abrir tus cambios sin publicar, pero no se borraron. Recarga la página en un "
@@ -82,7 +82,15 @@ RETRY_DONE: Final = "done"  # and stored
 
 DISCARD: Final = "Descartar cambios"
 DISCARD_TITLE: Final = "¿Descartar tus cambios?"
-DISCARD_LOST: Final = "Se pierde todo lo que cambiaste desde entonces."
+DISCARD_LOST: Final = (
+    "Se quitan los cambios que no has publicado. Si te arrepientes, toca «Deshacer» antes de salir."
+)
+#: Nothing was ever published (`BACK_SAVED`).
+DISCARD_LOST_SAVED: Final = (
+    "Se quitan los cambios que hiciste después de esa versión. Si te arrepientes, toca «Deshacer» "
+    "antes de salir."
+)
+DISCARD_KEPT: Final = "Tus cambios ya están guardados. Tus clientes los verán cuando publiques."
 DISCARD_FAILED: Final = (
     "No pudimos descartar tus cambios. Siguen aquí. Inténtalo de nuevo en un momento."
 )

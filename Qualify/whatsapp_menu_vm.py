@@ -4403,11 +4403,20 @@ def _listed_versions(card: MenuCardInput, holding: str) -> list[CardVersionInput
     return sorted(keep, key=lambda v: v.number, reverse=True)
 
 
+def _draft_option(number: int, numbered: bool) -> str:
+    return f"Versión {number} · {UNPUBLISHED_SUFFIX}" if numbered else DRAFT_OPTION
+
+
 def _option_label(
-    card: MenuCardInput, version: CardVersionInput, newest: int, zone: tzinfo, today: date
+    card: MenuCardInput,
+    version: CardVersionInput,
+    newest: int,
+    zone: tzinfo,
+    today: date,
+    numbered: bool,
 ) -> str:
     if version.published_at is None and version.number == newest:
-        return DRAFT_OPTION
+        return _draft_option(version.number, numbered)
     label = card_version_label(version.number, version.created_at, zone, today)
     if version.version_id == card.live_version_id:
         status, _tone = menu_status(published=True, paused=card.is_paused)
@@ -4425,17 +4434,20 @@ def build_menu_picker(
     zone: tzinfo,
     today: date,
     unsaved: str = UNSAVED_OPTION,
+    numbered: bool = False,
 ) -> MenuPickerVM:
     """The single card from every menu of the number (in the picker's order, see
     `order_menu_cards`) and what the editor holds: `open_menu_id` and its saved
     `editing_version_id` ("" for a menu never saved). `unsaved`: the option of a menu without
-    versions."""
+    versions. `numbered`: `DRAFT_OPTION` says its version instead."""
     groups: list[PickerGroupVM] = []
     for card in cards:
         newest = max((v.number for v in card.versions), default=0)
         holding = editing_version_id if card.menu_id == open_menu_id else ""
         options = [
-            PickerOptionVM(value=v.version_id, label=_option_label(card, v, newest, zone, today))
+            PickerOptionVM(
+                value=v.version_id, label=_option_label(card, v, newest, zone, today, numbered)
+            )
             for v in _listed_versions(card, holding)
         ]
         if not options:
@@ -4471,7 +4483,8 @@ def build_menu_picker(
     else:
         value = version.version_id
         draft = version.published_at is None and version is newest
-        tail = DRAFT_OPTION if draft else f"Versión {version.number}"
+        number = version.number
+        tail = _draft_option(number, numbered) if draft else f"Versión {number}"
     if is_live_version:
         status_label, status_tone = menu_status(published=True, paused=held.is_paused)
         help_line = SELECTED_IS_ACTIVE_PAUSED if held.is_paused else SELECTED_IS_ACTIVE

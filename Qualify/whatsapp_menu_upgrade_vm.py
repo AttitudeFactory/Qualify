@@ -44,7 +44,10 @@ OFFER_TEXT: Final = (
     "Tu cliente llena tu formulario de pedido sin salir de WhatsApp. Revisas los cambios "
     "antes de guardar, y tus clientes no ven nada nuevo hasta que publiques."
 )
-OFFER_TEXT_ALONE: Final = OFFER_TEXT.replace("antes de guardar", "antes de hacerlos")
+OFFER_TEXT_ALONE: Final = (
+    "Tu cliente llena tu formulario de pedido sin salir de WhatsApp. Revisas todo antes de "
+    "cambiar tu menú, y tus clientes no ven nada nuevo hasta que publiques."
+)
 OFFER_BUTTON: Final = "Usar mi formulario de pedido"
 OFFER_UNSAVED: Final = (
     "Tienes cambios sin guardar. Guárdalos primero para poder usar tu formulario de pedido; tus "

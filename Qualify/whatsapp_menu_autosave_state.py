@@ -126,6 +126,19 @@ class MenuAutosave(rx.State, mixin=True):
     def discard_text(self) -> str:
         return self._discard_said(0)
 
+    @rx.var
+    def discard_lost(self) -> str:
+        return vm.DISCARD_LOST_SAVED if self._back[1] == vm.BACK_SAVED else vm.DISCARD_LOST
+
+    @rx.var
+    def discard_undoable(self) -> bool:
+        """The notice on screen is the discard's, and nothing was changed after it."""
+        newest = self._undo_stack[-1][0] if self._undo_stack else 0
+        return self._discard_told() and newest == self._discarded[0]
+
+    def _discard_told(self) -> bool:
+        return self.banner != "" and self.banner == self._discard_said(1)
+
     def _discard_said(self, which: int) -> str:
         version, why = self._back
         label = next((v.label for v in self.versions if v.version_id == version), "")
@@ -134,6 +147,11 @@ class MenuAutosave(rx.State, mixin=True):
     def _as_live(self) -> bool:
         """What is on screen is what customers get."""
         return self._back[1] == vm.BACK_LIVE and self._valid_payload == self._back_payload != {}
+
+    def _same_as_back(self) -> bool:
+        """Changed, but into what a version already has: publishing needs no other."""
+        same = self._valid_payload == self._back_payload != {}
+        return self._saves_alone() and self.dirty and same
 
     def _find_back(self) -> None:
         """Called when the versions of the open menu, or which one is live, may have changed."""
@@ -603,6 +621,18 @@ class MenuAutosave(rx.State, mixin=True):
     def _discard_undone(self, serial: int) -> None:
         if serial == self._discarded[0]:
             self._ai_source = self._discarded[1]
+            if self._discard_told():
+                self.banner = ""
+
+    @rx.event
+    def undo_discard(self) -> list[rx.event.EventSpec] | None:
+        """«Deshacer» in the notice of a discard, which goes away with its button."""
+        from .whatsapp_menu_state import _focus_outcome  # noqa: PLC0415 — cycle
+
+        told = self.undo_change(self._discarded[0]) if self.discard_undoable else None
+        if told is None:
+            return None
+        return [*(told if isinstance(told, list) else [told]), _focus_outcome()]
 
     def _keep_place(self, load: Callable[[], None]) -> None:
         """`load` another content of the same menu: same step, same view."""

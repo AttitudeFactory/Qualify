@@ -196,8 +196,9 @@ continua. Por eso «Guardado» aparece solo después de confirmar la base.
 | Falla, tras 3 intentos automáticos | «No pudimos guardar tus últimos cambios. No cierres esta página.» y «Reintentar» |
 | Al volver | «Aquí están tus cambios sin publicar.» |
 | Hay que elegir entre dos menús | «Tus cambios no se están guardando. Elige con cuáles te quedas.» y «Elegir» |
-| Un borrador que no se pudo abrir, con cambios nuevos | «Estos cambios no se guardan solos.» y «Guardar ahora». Con errores, sin poder tocarlo: «Estos cambios no se guardan solos. Para guardarlos, completa lo marcado en rojo.» |
-| La versión se creó y publicar falló | «No pudimos confirmar la publicación. Tus cambios están guardados en la versión N. Vuelve a tocar «Publicar en mi WhatsApp» en un momento.» |
+| Un borrador que no se pudo abrir, con cambios nuevos | «Estos cambios no se guardan solos.» y «Guardar ahora». Con errores, sin poder tocarlo: «Sin guardar: completa lo marcado en rojo.» |
+| La versión se creó y publicar falló | «No pudimos confirmar que tu menú quedó publicado. Tus cambios están guardados. Toca otra vez «Publicar en mi WhatsApp» en un momento.» |
+| Sobre «Descartar cambios», ya guardado y distinto de lo publicado | «Tus cambios ya están guardados. Tus clientes los verán cuando publiques.» |
 | No se pudo guardar al cambiar de negocio | «No pudimos guardar tus últimos cambios en «…», así que sigues aquí. Si vuelves a cambiar de negocio sin guardarlos, se pierden.» |
 | Igual a lo publicado | Ningún aviso |
 
@@ -210,7 +211,7 @@ logra «Reintentar», no cada «Guardado»; lo que hay que elegir lo anuncia sol
 | Hoy | Después |
 |---|---|
 | «Guardar sin publicar» | Desaparece (decisión 1) |
-| Lista de versiones | Queda. Nace una al publicar y cuando la IA arma otra versión |
+| Lista de versiones | Queda. Nace una al publicar y cuando la IA arma otra versión. La que no se ha publicado dice «Versión N · sin publicar» |
 | «Cambios sin guardar» | «Cambios sin publicar» |
 | Diálogo al cambiar de menú | Se guarda y cambia. Solo pregunta si el guardado falló |
 | «Guardar y cambiar mis productos», bloqueado con errores | «Cambiar mis productos», sin bloqueo |
@@ -226,10 +227,12 @@ guarda solo, y no se ofrece «Descartar cambios».
 **Publicar** son tres pasos: guardar el borrador; crear la versión y vaciarlo, en una transacción; publicar, en otra.
 Si falla el segundo, el borrador queda intacto. Si falla el tercero, los cambios ya no están en el borrador sino en la
 versión más nueva, sin publicar: es la que se abre desde cualquier aparato, y volver a tocar publica esa misma.
-Hacer todo en una sola transacción pediría una función nueva en el servicio.
+Hacer todo en una sola transacción pediría una función nueva en el servicio. Si lo que hay en pantalla es igual a la
+versión a la que vuelve «Descartar cambios», se publica esa versión y no nace otra.
 
 **Armar otra versión con mis palabras.** La propuesta se abre sin preguntar. Al tocar «Usar esta versión», los cambios
-válidos quedan primero como una versión; si hay algo por completar, pregunta: «¿Reemplazar tus cambios?».
+válidos quedan primero como una versión; si hay algo por completar, pregunta: «¿Reemplazar tus cambios?». Si otra pestaña guardó antes, sale la tarjeta para elegir y la propuesta, que
+ya se pagó, vuelve a abrirse después de elegir. Se pierde al abrir otro menú u otra versión.
 
 `dirty` conserva su significado, «distinto de la versión de la que partió», porque publicar y varios
 asistentes dependen de él. Lo pendiente de guardar es un dato nuevo y separado.
@@ -237,7 +240,9 @@ asistentes dependen de él. Lo pendiente de guardar es un dato nuevo y separado.
 ### Descartar
 
 **«Descartar cambios»**, con confirmación: «Tu menú volverá a como lo ven tus clientes hoy.» Se aplica como
-una edición más, así que «Deshacer» la revierte en esa sesión.
+una edición más, así que «Deshacer» la revierte en esa sesión. El aviso «Listo…» trae ese botón hasta el siguiente
+cambio. La confirmación dice qué se quita: lo que no se ha publicado o, si nunca se publicó, lo hecho después de la
+última versión. Una versión sin publicar sigue en la lista.
 
 - Si la versión publicada no es la más nueva, el borrador queda con una copia de la publicada. Si no, al
   recargar se abriría la más nueva y el descarte parecería no haber servido.

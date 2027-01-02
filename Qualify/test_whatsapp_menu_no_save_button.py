@@ -5,6 +5,7 @@ publishing, and the assistants that used to ask for saving first. The saver has 
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -91,6 +92,7 @@ def test_it_says_what_is_lost_and_is_off_with_nothing_to_discard(
 ) -> None:
     assert state.discard_offered and not state.can_discard
     assert state.discard_text == "Tu menú volverá a la versión 1, la última que se guardó."
+    assert state.discard_lost == vm.DISCARD_LOST_SAVED
     state.set_discard_confirm_open(True)
     assert not state.discard_confirm_open
 
@@ -99,6 +101,7 @@ def test_it_says_what_is_lost_and_is_off_with_nothing_to_discard(
     state.set_welcome("Mía")
     assert state.can_discard and state.differs_from_live
     assert state.discard_text == "Tu menú volverá a como lo ven tus clientes hoy."
+    assert state.discard_lost == vm.DISCARD_LOST
     state.set_discard_confirm_open(True)
     assert state.discard_confirm_open
     state.set_welcome("Publicada")  # written back by hand
@@ -163,6 +166,28 @@ async def test_with_a_newer_version_the_draft_keeps_a_copy_of_the_published_one(
     assert (state.save_text, state.differs_from_live, state.can_discard) == ("", False, False)
     _open(state, store)
     assert (state.welcome, state.save_text, state.can_discard) == ("Publicada", "", False)
+
+
+@pytest.mark.parametrize("version", [False, True])
+async def test_the_notice_of_a_discard_undoes_it(
+    state: S,  # noqa: F811
+    store: _Store,  # noqa: F811
+    version: bool,
+) -> None:
+    """Also when what was discarded is a version that was never published."""
+    _newer_unpublished(state, store) if version else _publish_first(state, store)
+    if not version:
+        state.set_welcome("Sin publicar")
+    assert not state.discard_undoable and state.undo_discard() is None
+    await _run(S.discard_changes, state)
+    assert state.discard_undoable and state.welcome == "Publicada"
+    state.set_welcome("Otra")
+    assert not state.discard_undoable and state.undo_discard() is None  # another change is newer
+    state.undo_change()
+    assert state.discard_undoable and len(state.undo_discard() or []) == 2
+    assert (state.welcome, state.dirty, state.banner) == ("Sin publicar", not version, "")
+    await _do(S.autosave, state)
+    assert _welcome(store) == (None if version else "Sin publicar")
 
 
 async def test_the_ai_source_goes_with_the_version_and_comes_back_with_undo(
@@ -302,7 +327,7 @@ async def test_a_publish_that_fails_says_where_the_changes_are(
     monkeypatch.setattr(module, "publish_version", fails)
     state.set_welcome("Buenas")
     await _run(S.publish_current, state)
-    assert state.banner == module._PUBLISH_FAILED_KEPT.format(n=2)
+    assert state.banner == module._PUBLISH_FAILED_KEPT
     assert (store.latest, store.saved[0]) == (2, _payload("Buenas"))
     assert state.welcome == "Buenas" and not state.unkept and state.can_publish
     _open(state, store)  # from any device
@@ -310,6 +335,32 @@ async def test_a_publish_that_fails_says_where_the_changes_are(
     await _run(S.publish_current, state)
     assert store.latest == 2  # the same version again
     assert state.banner == module._PUBLISH_FAILED
+
+
+@pytest.mark.parametrize("live", [True, False])
+async def test_publishing_what_a_version_already_has_makes_no_other(
+    state: S,  # noqa: F811
+    store: _Store,  # noqa: F811
+    published: list[tuple[str, str]],  # noqa: F811
+    live: bool,
+) -> None:
+    _newer_unpublished(state, store)
+    if not live:  # it went out once; another menu answers now
+        store.versions[1] = replace(store.versions[1], is_live=False)
+        _open(state, store)
+    await _run(S.discard_changes, state)
+    assert state.dirty and state.can_publish
+    said = menu_vm.PUBLISH_CONFIRM_RESEND if live else menu_vm.PUBLISH_CONFIRM_BACK_TO.format(n=1)
+    assert state.publish_confirm_lines[0] == said
+    store.versions[1] = replace(store.versions[1], is_live=True)  # what publishing does
+    await _run(S.publish_current, state)
+    assert published == [(str(MENU), V1)] and store.latest == 2
+    assert (state.save_text, state.differs_from_live, state.just_published) == ("", False, True)
+
+    state.set_welcome("Otra")
+    assert state.publish_confirm_lines[0] == menu_vm.PUBLISH_CONFIRM_KEEPS
+    await _run(S.publish_current, state)
+    assert store.latest == 3
 
 
 async def test_a_version_that_fails_leaves_the_draft(
@@ -354,6 +405,16 @@ def _with_proposal(state: S, welcome: str = "De la propuesta") -> None:  # noqa:
     state._show_propose(propose.REVIEW)
 
 
+def _with_upgrade(state: S) -> None:  # noqa: F811
+    state.order_form_ready = True
+    assert state.offers_order_form
+    state.open_upgrade()
+    while state.upgrade_step != upgrade.STEP_REVIEW:
+        if state.upgrade_step == upgrade.STEP_DOORS and not state.upgrade_picked:
+            state.toggle_upgrade_door(0)
+        assert state.upgrade_next() is not None
+
+
 async def _replace(state: S) -> None:  # noqa: F811
     async for _event in S.save_proposal.fn(_Proxy(state), True):
         pass
@@ -387,11 +448,13 @@ async def test_a_proposal_over_something_to_fix_asks(
     assert not state.dirty and _welcome(store) is None
 
 
+@pytest.mark.parametrize("mine", [False, True])
 @pytest.mark.parametrize("over", [False, True])
 async def test_a_proposal_meets_another_tab(
     state: S,  # noqa: F811
     store: _Store,  # noqa: F811
     over: bool,
+    mine: bool,
 ) -> None:
     state.set_start_node("no-existe") if over else state.set_welcome("Mía")
     await _do(S.autosave, state)
@@ -401,6 +464,93 @@ async def test_a_proposal_meets_another_tab(
     if over:
         await _replace(state)
     assert state.conflict_latest and state.dirty and store.latest == 2
+    assert state.import_phase == ""  # the choice is on the page
+
+    await _run(S.keep_mine if mine else S.use_theirs, state)
+    assert not state.conflict_latest and state.import_phase == propose.REVIEW
+    await _run(S.save_proposal, state)
+    if mine and over:
+        await _replace(state)
+    assert (state.welcome, state.dirty, state.conflict_latest) == ("De la propuesta", False, 0)
+    assert state._proposal_waiting == {}
+    kept = [said for said in ("Suya", "Mía") if said in str(list(store.payloads.values()))]
+    assert kept == (["Suya", "Mía"] if mine and not over else ["Suya"])
+
+
+async def test_a_proposal_waits_while_the_choice_fails_and_goes_with_the_menu(
+    monkeypatch: pytest.MonkeyPatch,
+    state: S,  # noqa: F811
+    store: _Store,  # noqa: F811
+) -> None:
+    state.set_welcome("Mía")
+    _with_proposal(state)
+    store.add_version(V3, _payload("Suya"))
+    await _run(S.save_proposal, state)
+
+    def down(*_: Any) -> Any:
+        raise OperationalError("", {}, Exception())
+
+    monkeypatch.setattr(module, "menu_detail", down)
+    await _run(S.use_theirs, state)
+    assert state.conflict_latest and state._proposal_waiting and not state.import_phase
+    _open(state, store)
+    assert state._proposal_waiting == {}
+
+
+async def test_a_proposal_over_a_draft_that_waits_is_offered_again(
+    state: S,  # noqa: F811
+    store: _Store,  # noqa: F811
+) -> None:
+    _with_proposal(state)
+    state._draft_aside = True
+    await _run(S.save_proposal, state)
+    assert state.conflict_latest and not state.import_phase
+    state.conflict_latest, state._draft_aside = 0, False  # «Deshacer»
+    state.open_proposal()
+    assert state.import_phase == propose.REVIEW and state._proposal
+
+
+@pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.parametrize("path", ["proposal", "upgrade"])
+async def test_a_retry_that_finds_its_version_never_replaces_another_tabs_draft(
+    monkeypatch: pytest.MonkeyPatch,
+    state: S,  # noqa: F811
+    store: _Store,  # noqa: F811
+    path: str,
+    edited: bool,
+) -> None:
+    def lost(*args: Any, **kw: Any) -> Any:
+        store.save_version(*args, **kw)
+        raise OperationalError("", {}, Exception())
+
+    if path == "proposal":
+        _with_proposal(state)
+        part, save = propose_state, S.save_proposal
+    else:
+        _with_upgrade(state)
+        part, save = upgrade_state, S.save_upgrade
+    monkeypatch.setattr(module, "save_version", lost)
+    await _run(save, state)
+    assert store.latest == 2 and not state.saving
+    store.put(_stored(_form("Suya")))
+
+    def read(*args: Any) -> Any:
+        if edited:
+            state.set_welcome("Mía")
+        return store.detail(*args)
+
+    monkeypatch.setattr(part, "menu_detail", read)
+    await _run(save, state)
+    assert store.latest == 2 and bool(state.conflict_latest) is edited
+    if not edited:
+        state.set_welcome("Mía")
+    assert state.conflict_latest and state.welcome == "Mía"
+    await _do(S.autosave, state)
+    assert _welcome(store) == "Suya"
+    if edited:
+        assert state.conflict_over == vm.OVER_DRAFT
+    await _run(S.keep_mine, state)
+    assert _welcome(store) == "Mía" and not state.conflict_latest
 
 
 async def test_the_order_form_goes_over_what_was_typed(
@@ -408,21 +558,28 @@ async def test_the_order_form_goes_over_what_was_typed(
     state: S,  # noqa: F811
     store: _Store,  # noqa: F811
 ) -> None:
-    state.order_form_ready = True
     state.set_welcome("Mía")
     await _do(S.autosave, state)
-    if not state.offers_order_form:
-        pytest.skip("the demo menu has nothing to change")
-    state.open_upgrade()
-    assert state.upgrade_step
-    while state.upgrade_step != upgrade.STEP_REVIEW:
-        if state.upgrade_step == upgrade.STEP_DOORS and not state.upgrade_picked:
-            state.toggle_upgrade_door(0)
-        assert state.upgrade_next() is not None
+    _with_upgrade(state)
     await _run(S.save_upgrade, state)
     assert store.latest == 2 and "Mía" in str(store.saved[0])
     assert store.saved[0] != _payload("Mía")
     assert not state.dirty and _welcome(store) is None
+
+
+async def test_the_order_form_goes_over_what_was_chosen(
+    state: S,  # noqa: F811
+    store: _Store,  # noqa: F811
+) -> None:
+    state.set_welcome("Mía")
+    _with_upgrade(state)
+    store.add_version(V3, _payload("Suya"))
+    await _run(S.save_upgrade, state)
+    assert state.conflict_latest
+    await _run(S.keep_mine, state)
+    _with_upgrade(state)
+    await _run(S.save_upgrade, state)
+    assert not state.conflict_latest and store.latest == 3 and "Mía" in str(store.saved[0])
 
 
 # --- the texts ------------------------------------------------------------------------------------
@@ -463,3 +620,21 @@ def test_a_menu_without_versions_is_not_called_unsaved(state: S) -> None:  # noq
     state._rebuild_cards()
     labels = str(state.picker)
     assert menu_vm.UNSAVED_OPTION not in labels
+
+
+@pytest.mark.parametrize("switch", ["on", "off"])
+def test_a_version_never_published_has_its_number(
+    monkeypatch: pytest.MonkeyPatch,
+    state: S,  # noqa: F811
+    store: _Store,  # noqa: F811
+    switch: str,
+) -> None:
+    monkeypatch.setenv(vm.MENU_AUTOSAVE_SWITCH, switch)
+    _open(state, store)
+    now = datetime.now(UTC)
+    version = menu_vm.CardVersionInput(V1, 1, now, None)
+    state._cards = [menu_vm.MenuCardInput(str(MENU), "Bienvenida", "", False, (version,))]
+    state._rebuild_cards()
+    label = state.picker.groups[0].options[0].label
+    assert label == ("Versión 1 · sin publicar" if switch == "on" else menu_vm.DRAFT_OPTION)
+    assert label in str(state.picker.trigger_label)

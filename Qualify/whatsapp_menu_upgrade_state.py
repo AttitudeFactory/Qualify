@@ -23,6 +23,7 @@ from qualify_api.whatsapp.menus.schema import MenuDefinition
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import whatsapp_menu_upgrade_vm as vm
+from .whatsapp_menu_draft_vm import OVER_DRAFT
 from .whatsapp_menu_provider import MenuDetail, menu_detail
 from .whatsapp_menu_vm import newest_number
 
@@ -112,6 +113,22 @@ class OrderFormUpgrade(rx.State, mixin=True):
         self._show_detail(stored, load_form=True)  # closes the assistant
         self.banner, self.banner_tone = vm.CHANGED_ELSEWHERE, "warn"
         return None
+
+    def _take_landed(self, stored: MenuDetail, base: dict[str, Any]) -> MenuDetail:
+        """A retry found that its version, the newest, was saved the first time. That save emptied
+        the draft: one that is there now is another tab's, and an edit made here over `base` asks
+        before it is replaced."""
+        self.saving = False
+        self._show_detail(stored, load_form=False)
+        self._take_stored_draft(stored)
+        newest = stored.versions[0].version_id
+        number = newest_number(stored.versions)
+        self.seen_version, self.conflict_latest = number, 0
+        if self._saves_alone() and self._draft_held:
+            self._draft_aside = True
+            if self._upgrade_edited(base):
+                self._ask_which(number, self._draft_revision, held=True, over=OVER_DRAFT)
+        return replace(stored, saved_id=newest, saved_version=number)
 
     def _upgrade_menu(self) -> MenuDefinition:
         return MenuDefinition.model_validate(self._upgrade_base)
@@ -221,6 +238,7 @@ class OrderFormUpgrade(rx.State, mixin=True):
             payload = plan.definition.model_dump(mode="json")
             menu_id = self.menu.menu_id
             mark, expected = self._editor_mark, self.seen_version
+            alone = self._saves_alone()
             ai = self._ai_source  # the plan starts from the version on screen
             _tenant, tenant_id, _email = await self._session()
             if tenant_id is None:
@@ -240,6 +258,8 @@ class OrderFormUpgrade(rx.State, mixin=True):
                         self.upgrade_error = vm.GONE if isinstance(exc, MenuNotFound) else vm.FAILED
                 return
             found = stored.versions[0].version_id if stored.versions else ""
+            if alone and newest_number(stored.versions) == expected:
+                newest = found  # known only by its number since «Quedarme con lo mío»
             # A save that landed but could not be read back: this retry finds its own version.
             landed = found != newest and stored.payloads.get(found) == payload
             async with self:
@@ -247,12 +267,7 @@ class OrderFormUpgrade(rx.State, mixin=True):
                     self.saving = False
                     return
                 if landed:
-                    self.saving = False
-                    self._show_detail(stored, load_form=False)
-                    self._take_stored_draft(stored)  # that save emptied it
-                    number = newest_number(stored.versions)
-                    stored = replace(stored, saved_id=found, saved_version=number)
-                    self.seen_version, self.conflict_latest = number, 0
+                    stored = self._take_landed(stored, base)
                 elif self._upgrade_edited(base):
                     self.saving = False
                     self._stop_changed_here()
@@ -297,10 +312,12 @@ class OrderFormUpgrade(rx.State, mixin=True):
                     alone = self._saves_alone()
                     kept = vm.KEPT_ASIDE_ALONE if alone else vm.SAVED_WITHOUT_EDIT
                     self._stop_for_edit(kept.format(n=number))
+                    if self.conflict_latest:
+                        focus = self._show_conflict()
                 elif self._open_version(saved_id):  # closes the assistant
                     self.seen_version = number  # never a version that landed after ours
                     self.banner, self.banner_tone = vm.SAVED.format(n=number), "ok"
-            yield self._told_over_map() or _focus(MENUS_HEADING_ID)
+            yield focus or self._told_over_map() or _focus(MENUS_HEADING_ID)
         except Exception as exc:  # noqa: BLE001 — a dialog that waits forever cannot be closed
             logger.error("whatsapp menu upgrade failed: %s", type(exc).__name__)
             async with self:

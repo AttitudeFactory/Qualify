@@ -337,12 +337,31 @@ _UNDO_KEY_DISARM = (
 _BANNER_TARGET = {"id": BANNER_ID, "tab_index": -1, "scroll_margin_top": _UNDER_HEADER}
 
 
+def _discarded_said() -> rx.Component:
+    return rx.flex(
+        rx.text(S.banner, size="2"),
+        rx.button(
+            rx.icon("undo-2", size=T.ICON_SM),
+            UNDO_LABEL,
+            on_click=S.undo_discard,
+            disabled=~S.can_undo,
+            variant="soft",
+            size="2",
+            min_height=TARGET_MIN,
+        ),
+        wrap="wrap",
+        align="center",
+        spacing="3",
+    )
+
+
 def _banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
+    said = {"ok": rx.cond(S.discard_undoable, _discarded_said(), message)}
     return rx.cond(
         message != "",
         rx.match(
             tone,
-            *[(t, callout(message, t, **_BANNER_TARGET)) for t in _TONES[:-1]],
+            *[(t, callout(said.get(t, message), t, **_BANNER_TARGET)) for t in _TONES[:-1]],
             callout(message, "neutral", **_BANNER_TARGET),
         ),
         rx.fragment(),
@@ -1141,7 +1160,7 @@ def _discard_dialog() -> rx.Component:
     return confirm_dialog(
         draft_vm.DISCARD_TITLE,
         S.discard_text,
-        rx.text(draft_vm.DISCARD_LOST, size="2", color=T.TEXT_MUTED),
+        rx.text(S.discard_lost, size="2", color=T.TEXT_MUTED),
         confirm=draft_vm.DISCARD,
         on_confirm=S.discard_changes,
         tone="error",
@@ -1150,16 +1169,30 @@ def _discard_dialog() -> rx.Component:
     )
 
 
-def _discard_button() -> rx.Component:
-    return rx.button(
-        rx.icon("rotate-ccw", size=T.ICON_SM),
-        draft_vm.DISCARD,
-        on_click=S.set_discard_confirm_open(True),
-        disabled=~S.can_discard,
-        variant="soft",
-        size="3",
-        **T.tone_scheme("neutral"),
-        min_height=TARGET_MIN,
+def _discard_action() -> rx.Component:
+    return rx.vstack(
+        # Keeps its place, so nothing moves on each save; not a live region.
+        rx.text(
+            draft_vm.DISCARD_KEPT,
+            size="2",
+            color=T.TEXT_MUTED,
+            visibility=rx.cond(S.can_discard & ~S.unstored, "visible", "hidden"),
+        ),
+        rx.button(
+            rx.icon("rotate-ccw", size=T.ICON_SM),
+            draft_vm.DISCARD,
+            on_click=S.set_discard_confirm_open(True),
+            disabled=~S.can_discard,
+            variant="ghost",
+            size="3",
+            **T.tone_scheme("neutral"),
+            min_height=TARGET_MIN,
+            margin="0",
+        ),
+        spacing="1",
+        align_items="start",
+        width="100%",
+        padding_top="1rem",
     )
 
 
@@ -1194,7 +1227,7 @@ def _actions() -> rx.Component:
         # `save_line` has the button.
         rx.cond(
             S.autosave_on,
-            rx.cond(S.discard_offered, _discard_button(), rx.fragment()),
+            rx.fragment(),
             rx.button(
                 rx.icon("save", size=T.ICON_SM),
                 SAVE_ONLY_BUTTON,
@@ -1234,6 +1267,7 @@ def _actions() -> rx.Component:
             ),
             rx.fragment(),
         ),
+        rx.cond(S.discard_offered, _discard_action(), rx.fragment()),
         spacing="2",
         wrap="wrap",
         align="center",

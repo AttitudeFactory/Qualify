@@ -8,6 +8,7 @@
   succeed, so those screens can be seen. Every other Graph call still fails: flip it only
   around those.
 - `menu-autosave-fails`: the database refuses the drafts of its menus.
+- `menu-publish-fails`: and to publish them.
 
 And the ones of `_FILES` for the whole app: each file holds its variable of the moment, so
 that the files of one session can ask for different modes and businesses (m-25434835,
@@ -108,15 +109,23 @@ def install() -> None:
     HttpWhatsAppClient.set_conversational_automation = _set_automation
 
     from qualify_api.whatsapp.menus import MenuDraftNotSaved, PostgresMenuRepository
+    from sqlalchemy.exc import OperationalError
 
     save_draft = PostgresMenuRepository.save_draft
+    publish_version = PostgresMenuRepository.publish_version
 
     def _save_draft(self: Any, *, tenant_id: UUID, **kwargs: Any) -> Any:
         if _on("menu-autosave-fails", tenant_id):
             raise MenuDraftNotSaved("08006")
         return save_draft(self, tenant_id=tenant_id, **kwargs)
 
+    def _publish_version(self: Any, *, tenant_id: UUID, **kwargs: Any) -> Any:
+        if _on("menu-publish-fails", tenant_id):
+            raise OperationalError("", {}, Exception())
+        return publish_version(self, tenant_id=tenant_id, **kwargs)
+
     PostgresMenuRepository.save_draft = _save_draft
+    PostgresMenuRepository.publish_version = _publish_version
 
     # `Qualify` is not on the path yet at start-up; `tenant.py` imports only `uuid`.
     sys.path.append(str(Path(__file__).resolve().parents[3]))

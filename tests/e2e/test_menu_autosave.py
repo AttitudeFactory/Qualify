@@ -539,6 +539,39 @@ def test_publishing_right_after_typing(chats_page: Page, size: tuple[int, int]) 
 
 
 @SIZES
+def test_a_publish_that_fails(chats_page: Page, size: tuple[int, int]) -> None:
+    """It says where the changes are, and trying again makes no other version."""
+    page = chats_page
+    tenant = _start(page, size)
+    before, versions = _received(tenant), _versions(tenant)
+    fails = SWITCHES_DIR / f"menu-publish-fails-{tenant}"
+    graph = SWITCHES_DIR / f"whatsapp-graph-{tenant}"
+    fails.touch()
+    graph.touch()
+    try:
+        _type(page, " Casi sale")
+        _to_last(page)
+        _button(page, "Publicar en mi WhatsApp").first.click()
+        confirm = page.get_by_role("alertdialog").get_by_role("button", name="Sí, publicar")
+        confirm.click()
+        told = page.get_by_text("No pudimos confirmar que tu menú quedó publicado.")
+        expect(told.filter(visible=True).first).to_contain_text("Tus cambios están guardados.")
+        page.wait_for_timeout(700)
+        _shot(page, size, "publish-failed", "3")
+        assert page.evaluate("document.documentElement.scrollWidth") <= size[0]
+        assert _received(tenant) == before and _versions(tenant) == versions + 1
+        assert not _guarded(page)
+        fails.unlink()
+        _button(page, "Publicar en mi WhatsApp").first.click()
+        confirm.click()
+        expect(page.get_by_text("ya está activo en WhatsApp").first).to_be_visible()
+    finally:
+        fails.unlink(missing_ok=True)
+        graph.unlink()
+    assert "Casi sale" in _received(tenant) and _versions(tenant) == versions + 1
+
+
+@SIZES
 def test_discarding(chats_page: Page, size: tuple[int, int]) -> None:
     page = chats_page
     errors = _errors(page)
@@ -549,12 +582,15 @@ def test_discarding(chats_page: Page, size: tuple[int, int]) -> None:
     expect(page.get_by_role("button", name="Guardar sin publicar")).to_have_count(0)
     discard = _button(page, "Descartar cambios").first
     expect(discard).to_be_disabled()
+    kept = page.get_by_text("Tus cambios ya están guardados.").filter(visible=True)
+    expect(kept).to_have_count(0)
     _enter(page)
 
     _type(page, " Me arrepentí")
     _stored(tenant, "Me arrepentí")
     _to_last(page)
     expect(discard).to_be_enabled()
+    expect(kept).to_have_count(1)
     expect(page.get_by_text("Todavía no has guardado")).to_have_count(0)
     discard.scroll_into_view_if_needed()
     _shot(page, size, "step4", "3")
@@ -562,7 +598,7 @@ def test_discarding(chats_page: Page, size: tuple[int, int]) -> None:
     window = page.get_by_role("alertdialog")
     discard.click()
     expect(window).to_contain_text("Tu menú volverá a como lo ven tus clientes hoy.")
-    expect(window).to_contain_text("Se pierde todo lo que cambiaste desde entonces.")
+    expect(window).to_contain_text("Se quitan los cambios que no has publicado.")
     page.wait_for_timeout(500)
     _shot(page, size, "confirm", "3")
     window.get_by_role("button", name="Cancelar").click()
@@ -581,6 +617,29 @@ def test_discarding(chats_page: Page, size: tuple[int, int]) -> None:
     _enter(page)
     expect(_greeting(page)).to_have_value(said)
     assert not _real(errors), errors
+
+
+@SIZES
+def test_undoing_a_discard_from_its_notice(chats_page: Page, size: tuple[int, int]) -> None:
+    page = chats_page
+    tenant = _start(page, size)
+    _type(page, " Siempre sí")
+    _stored(tenant, "Siempre sí")
+    _to_last(page)
+    _button(page, "Descartar cambios").first.click()
+    page.get_by_role("alertdialog").get_by_role("button", name="Descartar cambios").click()
+    told = page.get_by_role("status").filter(has_text="Listo. Tu menú volvió a como")
+    undo = told.get_by_role("button", name="Deshacer")
+    expect(undo).to_be_visible()
+    assert undo.bounding_box()["height"] >= 44
+    assert page.evaluate("document.documentElement.scrollWidth") <= size[0]
+    undo.click()
+    expect(told).to_have_count(0)
+    page.wait_for_timeout(700)
+    _shot(page, size, "undone", "3")
+    _stored(tenant, "Siempre sí")
+    _enter(page)
+    expect(_greeting(page)).to_have_value(re.compile("Siempre sí$"))
 
 
 @SIZES
