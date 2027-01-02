@@ -110,7 +110,8 @@ def _stat(s: rx.Var[StatVM]) -> rx.Component:
         width="100%",
         # The (?) sits in the card's corner; the label keeps a gutter for it so a long
         # name («Vistas típicas por reel») wraps instead of running under it at 360 px.
-        style={"& > * > :first-child": {"paddingRight": "2.5rem"}},
+        # Only the card (first child) gets it: on the (?) it pushed the icon off the corner.
+        style={"& > :first-child > :first-child": {"paddingRight": "2.5rem"}},
     )
 
 

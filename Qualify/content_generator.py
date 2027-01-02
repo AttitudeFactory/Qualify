@@ -7111,6 +7111,9 @@ def _script_result() -> rx.Component:
                 variant.script_clipboard,
                 rx.cond(has_shots, "Copiar guion y tomas", "Copiar guion"),
                 "Guion copiado",
+                # as tall as the «Descargar» beside it: 44 px on a phone, 32 on a computer
+                min_height="0",
+                class_name="q-tap-phone",
             ),
             # a script has no file: its «Descargar» is the .zip of its words (m-24828908)
             piece_download_button(
