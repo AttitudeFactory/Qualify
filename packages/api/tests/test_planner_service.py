@@ -425,6 +425,29 @@ def test_unscheduled_lists_schedulable_posts_without_an_active_event() -> None:
     assert unscheduled == {free.post_id}  # D1: a pending POST is not schedulable any more
 
 
+@pytest.mark.parametrize("posts", [2, 0])
+def test_unscheduled_does_not_read_again_the_list_the_caller_passes(
+    posts: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc = _service(*[_post() for _ in range(posts)])
+    if posts:
+        _schedule(svc, next(iter(svc._posts.by_id.values())))
+    reads: list[UUID] = []
+    read = svc._posts.list_schedulable
+
+    def counted(*, tenant_id: UUID, brand_id: UUID) -> list[PostSummary]:
+        reads.append(brand_id)
+        return read(tenant_id=tenant_id, brand_id=brand_id)
+
+    monkeypatch.setattr(svc._posts, "list_schedulable", counted)
+    expected = svc.list_unscheduled(tenant_id=TENANT, brand_id=BRAND)
+    assert reads == [BRAND]
+    schedulable = read(tenant_id=TENANT, brand_id=BRAND)
+    passed = svc.list_unscheduled(tenant_id=TENANT, brand_id=BRAND, schedulable=schedulable)
+    assert passed == expected
+    assert reads == [BRAND]
+
+
 def _unscheduled(svc: PlannerService) -> list[UUID]:
     return [p.post_id for p in svc.list_unscheduled(tenant_id=TENANT, brand_id=BRAND)]
 

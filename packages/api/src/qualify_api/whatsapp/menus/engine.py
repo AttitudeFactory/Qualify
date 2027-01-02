@@ -24,7 +24,7 @@ Rules (backlog WA-14/WA-15, plan §5.3):
   than `page_size` products (the direct list would need «Ver más») AND two or more
   categories, the node first sends a
   list of the categories (`categories_body`: neutral default «¿Qué quieres ver?»; the
-  food starter sets «¿Qué se te antoja?»), one row
+  AI proposal for food sets «¿Qué se te antoja?»), one row
   each in the catalog's order (`whatsapp.catalog.to_catalog_items` already applied the
   owner's order — the engine keeps first appearance; a row with no category at all
   joins «Otros», last), described «N productos»; more than `MAX_LIST_ROWS` categories

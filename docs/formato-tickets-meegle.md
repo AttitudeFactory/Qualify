@@ -165,6 +165,23 @@ Casos difíciles: vacío · error · teclado o panel abierto · texto largo
 - El ticket puede crearse sin dibujo, con la línea `Dibujo: pendiente`; no se programa así.
 - Los tickets ya abiertos se dibujan al tomarlos; lo que ya tiene código queda igual.
 
+### Escenarios y contrato de pantalla
+
+En piloto (fundador, 2027-01-01): solo en las 5 funcionalidades de pantalla o flujo nuevo que el
+fundador confirme. Los demás tickets llevan sus criterios de siempre. Cómo se eligen y se cuentan:
+skill `qualify-atdd`. Lo que esa skill produce va después de **Criterios de aceptación**, antes de
+programar:
+
+- **Escenarios:** en Gherkin y en español (`Dado / Cuando / Entonces`), numerados `E1`, `E2`… Cada
+  uno es un criterio de aceptación: `- [ ] E1 · <resultado>`. Los criterios que no son un
+  comportamiento (una medición, un dato en la base) se escriben como siempre.
+- **Contrato de pantalla:** la tabla de elementos que usan las pruebas (rol y nombre, `data-testid`
+  solo si hace falta, y estados de carga, error y vacío). Sin pantalla: `No aplica: sin pantalla`.
+- **Pruebas:** la rama o el PR de `qualify-automation`. El ticket se cierra cuando pasan contra el
+  commit del PR de Qualify. Sin pantalla, las pruebas van en el mismo PR de Qualify.
+
+Dentro del piloto, un refactor o un cambio de documentación o de CI escribe solo `Sin escenarios: <motivo>`.
+
 ## 5. Del ticket al PR
 
 El número del ticket es el de su URL (`…/issue/detail/24789646` → `m-24789646`) y va en tres sitios

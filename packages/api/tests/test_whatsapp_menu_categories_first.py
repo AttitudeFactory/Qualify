@@ -357,18 +357,19 @@ def test_the_category_body_says_where_the_customer_is() -> None:
     )
 
 
-def test_the_schema_default_is_neutral_and_the_food_starter_keeps_its_question() -> None:
-    """U1: a stored menu without the field gets «¿Qué quieres ver?»; a menu born from the
-    food starter says «¿Qué se te antoja?»."""
+def test_only_the_food_proposal_asks_what_you_crave() -> None:
+    """U1: a stored menu without the field and the starter, which is for any trade, ask «¿Qué
+    quieres ver?»; the steps of a food proposal, «¿Qué se te antoja?» (m-25434833)."""
     from qualify_api.whatsapp.menus.starter import (
         FOOD_CATEGORIES_BODY,
         StarterFacts,
         build_starter_menu,
+        order_nodes,
     )
 
     assert NODE.categories_body == "¿Qué quieres ver?"  # the demo predates the field
-    starter = build_starter_menu(StarterFacts(business_name="La Esquina"))
-    food = starter.nodes["productos"]
-    assert isinstance(food, ProductsNode)
-    assert food.categories_body == FOOD_CATEGORIES_BODY == "¿Qué se te antoja?"
-    assert products_list(food, PILOT).body == "¿Qué se te antoja?"
+    starter = build_starter_menu(StarterFacts(business_name="La Esquina")).nodes["productos"]
+    assert isinstance(starter, ProductsNode)
+    assert products_list(starter, PILOT).body == "¿Qué quieres ver?"
+    food = ProductsNode.model_validate(order_nodes()["productos"])
+    assert products_list(food, PILOT).body == FOOD_CATEGORIES_BODY == "¿Qué se te antoja?"

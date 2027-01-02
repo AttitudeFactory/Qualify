@@ -311,6 +311,57 @@ def test_the_guided_link_opens_the_map_on_a_phone(chats_page: Page) -> None:
     expect(link).to_be_visible()
 
 
+def test_the_chosen_step_stays_whole_when_the_map_shrinks(chats_page: Page) -> None:
+    """m-25434833: the line above takes one more row, or the browser shows its bars."""
+    page = chats_page
+    _seed(page._qualify_e2e_tenant_id, two_buttons=False)
+    base = re.match(r"https?://[^/]+", page.url)[0]
+    errors = _errors(page)
+    page.set_viewport_size({"width": 360, "height": 800})
+    _fingers(page)
+    _open_editor(page, base)
+    canvas = _canvas(page)
+    _go_to(page, "Horario")
+    frame = canvas.bounding_box()
+    before = page.locator(_CARD.format("horario"))
+    cut = next(  # under it, with its foot out of the frame
+        card.get_attribute("data-id")
+        for card in page.locator(".react-flow__node-step").all()
+        if (box := card.bounding_box())["y"] < frame["y"] + frame["height"] - 40
+        and box["y"] + box["height"] > frame["y"] + frame["height"] - 24
+    )
+    card = page.locator(_CARD.format(cut))
+
+    def whole() -> bool:
+        page.wait_for_timeout(500)
+        box, now = card.bounding_box(), canvas.bounding_box()
+        foot = now["y"] + now["height"] - 24  # the strip of «React Flow»
+        return box["y"] >= now["y"] + 44 and box["y"] + box["height"] <= foot
+
+    box = card.bounding_box()
+    _tap(page, box["x"] + 60, box["y"] + 20)
+    expect(card).to_have_attribute("aria-current", "true")
+    assert whole()
+    # It came up just enough: the one above is still there to be tapped.
+    assert before.bounding_box()["y"] + before.bounding_box()["height"] > frame["y"] + 24
+    high = canvas.bounding_box()["height"]
+    page.set_viewport_size({"width": 360, "height": 760})
+    assert whole() and canvas.bounding_box()["height"] < high
+
+    # Where a finger left it half out, it stays.
+    now, at = canvas.bounding_box(), card.bounding_box()
+    x, y = now["x"] + now["width"] - 20, now["y"] + 60
+    _touch(page, (x, y), (x, y + now["y"] + now["height"] - 24 - at["y"] - at["height"] / 2))
+    page.wait_for_timeout(300)
+    assert not whole()
+    left = page.locator(".react-flow__viewport").get_attribute("style")
+    page.set_viewport_size({"width": 360, "height": 740})
+    page.wait_for_timeout(500)
+    assert page.locator(".react-flow__viewport").get_attribute("style") == left
+    errors = [e for e in errors if "SideEffect(NullComponent)" not in e]
+    assert not errors, errors
+
+
 def test_the_map_with_the_keyboard(chats_page: Page) -> None:
     page = chats_page
     tenant = page._qualify_e2e_tenant_id

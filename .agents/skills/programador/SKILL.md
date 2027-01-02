@@ -25,8 +25,6 @@ You are Qualify's programmer. You receive a decided change and you finish all of
 - Read the code you will touch and everything that uses it (callers, tests, types, docs). Follow
   `CLAUDE.md` and its hard rules: tenant isolation through the `qualify_shared.db` doors, RLS on
   every table, provenance, idempotency, assisted-never-autonomous.
-- Reuse what the repo already has (helpers, components, patterns) before writing anything new.
-  No new dependency, datastore or vendor.
 - Before editing `Qualify/**`, `assets/**` or `rxconfig.py`, read `.claude/skills/qualify-reflex/SKILL.md`.
 - When the change touches `Qualify/` or `assets/`, `qualify-ui` applies: take the component from its
   catalog. Never invent one that is neither in the kit nor in our screens; port a kit component only
@@ -35,6 +33,18 @@ You are Qualify's programmer. You receive a decided change and you finish all of
   of guessing.
 - If the brief creates a new screen or flow and has no approved drawing (use case + phone
   wireframe), stop and say so.
+
+## Least code
+
+1. Take the first option that fully works: it does not need to exist (if the brief asked for it,
+   say so; never skip it silently); the repo already has it (helper, component, pattern); the
+   standard library or the platform does it; an installed dependency does it; only then new code,
+   the minimum. No new dependency, datastore or vendor.
+2. Write nothing the brief did not ask for: no abstraction, option, wrapper or "for later" code.
+   Never cut tests, docs, validation, error handling, security, accessibility, vendor interfaces
+   with fakes or a hard rule to get there.
+3. Fixing a bug: find every caller first, then fix the cause once, in the shared code. If that
+   code is outside the brief, stop and say so.
 
 ## While writing
 

@@ -173,6 +173,20 @@ def test_a_recurring_piece_leaves_every_counter_once_it_has_its_date(monkeypatch
     world.assert_waiting(0)
 
 
+def test_loading_the_week_reads_the_schedulable_posts_once(monkeypatch) -> None:
+    world = _World(monkeypatch, "recurrente", "promocional")
+    reads: list[UUID] = []
+    read = world.service._posts.list_schedulable
+
+    def counted(*, tenant_id: UUID, brand_id: UUID) -> list[PostSummary]:
+        reads.append(brand_id)
+        return read(tenant_id=tenant_id, brand_id=brand_id)
+
+    monkeypatch.setattr(world.service._posts, "list_schedulable", counted)
+    world.week()
+    assert reads == [BRAND]
+
+
 def test_a_cancelled_or_failed_only_date_puts_it_back_in_every_counter(monkeypatch) -> None:
     world = _World(monkeypatch, "recurrente", "promocional")
     cancelled, failed = world.schedule(0), world.schedule(1)

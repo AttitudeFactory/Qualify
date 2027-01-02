@@ -300,7 +300,7 @@ class ProductsNode(_InteractiveNode):
     # m-24955838: the body of the categories list the engine sends first when the
     # catalog overflows one list and has two or more categories. Optional with a
     # neutral default (any trade) so every stored definition keeps validating; the
-    # food starter (`menus.starter`) sets «¿Qué se te antoja?».
+    # AI proposal for a food business (`menus.propose_ai`) sets «¿Qué se te antoja?».
     categories_body: str = Field(default="¿Qué quieres ver?", min_length=1, max_length=BODY_MAX_LEN)
     next_after_pick: str
     empty_body: str = Field(

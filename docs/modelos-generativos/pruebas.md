@@ -22,6 +22,60 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="disenolibre-011"></a>
+
+## DISENOLIBRE-011 — ¿Cómo salen los pedidos 01, 02, 03, 04 y 06 con `diseno-libre-v6`? (Bianki) — 2027-01-01 · CUATRO DE CINCO CON VISTO BUENO DE LA REVISIÓN PROPIA; EL 03 AGOTÓ SUS REVISIONES SIN ÉL; SIN JUICIO DEL FUNDADOR; US$2,41
+
+- **Por qué:** el fundador pidió correr los demás. Con esta corrida los 10 pedidos de Bianki han pasado por v6 al menos una vez (el 05 en [DISENOLIBRE-009](#disenolibre-009), del 07 al 10 en [DISENOLIBRE-010](#disenolibre-010)).
+- **Qué corrió:** [`run.py`](../../packages/api/evals/diseno_libre/run.py), `claude-opus-5-6` esfuerzo `medium`, los cinco pedidos una vez cada uno, con Chrome local. **No es el camino del producto.** Las cinco fotos tienen fondo negro liso.
+
+| Pedido | US$ | Llamadas | Segundos | Visto bueno propio |
+|---|---:|---:|---:|---|
+| 01: shawarma de pollo | 0,37 | 3 | 125 | sí |
+| 02: shawarma de carne | 0,47 | 4 | 146 | sí |
+| 03: combo de carne | 0,59 | 4 | 196 | no |
+| 04: combo de pollo, pide Coca-Cola | 0,43 | 3 | 157 | sí |
+| 06: papas familiares | 0,54 | 4 | 180 | sí |
+
+- **Gasto:** US$2,41 en total. Se había estimado en US$2, con tope de US$3,00.
+- **Revisiones:** el código no encontró faltas en ninguna. El 03 usó sus tres revisiones y la última corrección quedó sin revisar; en el producto esa pieza se entregaría igual, porque pasa las revisiones del código (`_design` en [`free_run.py`](../../packages/api/src/qualify_api/creative/image_pipeline/free_run.py)).
+- **Productos de marca:** ninguna pieza dibuja comida, bebida, envase ni marca que no venga en la foto recibida. Las botellas de 7UP, Golden y Pepsi del 03 y el 04 salen de la foto del combo.
+- **Coca-Cola (04):** conserva las botellas de la foto, no escribe «Coca-Cola» y dice «refresco de botella».
+- **Escena (02):** vuelve a dibujar una boca abierta con dientes detrás del shawarma; el precio va sobre una forma amarilla que se lee como una lengua.
+- **Fondo de la foto:** el negro se quita. Al ampliar el 04, las botellas y las papas conservan un filo irregular sobre el fondo crema, apenas visible a tamaño de teléfono; en el 03 se ve sobre todo en el cuello de la botella de Pepsi. Según su nota de revisión, en el primer diseño del 06 el filtro se comía las papas en sombra, y lo corrigió.
+- **División:** ninguno de los cinco productos trae dos mitades y no se forzó una en el fondo.
+- **Juicio del fundador:** pendiente. Tampoco se ha revisado ninguna pieza hecha con v6 en producción.
+- **Archivos (fuera del repositorio):** `qualify-eval-out/diseno-libre-v6/01-06`.
+
+---
+
+<a id="disenolibre-010"></a>
+
+## DISENOLIBRE-010 — ¿Cómo salen los pedidos 07 a 10 con `diseno-libre-v6`? (Bianki) — 2027-01-01 · LOS CUATRO CON VISTO BUENO DE LA REVISIÓN PROPIA Y SIN PRODUCTOS DIBUJADOS; SIN JUICIO DEL FUNDADOR; US$1,41
+
+- **Por qué:** del 07 al 10 no se habían corrido con ninguna versión desde v3.
+- **Qué corrió:** [`run.py`](../../packages/api/evals/diseno_libre/run.py), `claude-opus-5-6` esfuerzo `medium`, los cuatro pedidos una vez cada uno, con Chrome local. **No es el camino del producto.** v6 ya está en producción (PR #1359, m-25463199), pero no se ha revisado ninguna pieza hecha con ella allí.
+
+| Pedido | US$ | Llamadas | Segundos |
+|---|---:|---:|---:|
+| 07: salchipapa, foto sobre una mesa de madera | 0,52 | 4 | 170 |
+| 08: horario, sin foto | 0,29 | 3 | 94 |
+| 09: dirección, sin foto | 0,40 | 3 | 137 |
+| 10: «hoy abrimos», sin foto | 0,20 | 2 | 66 |
+| **Total** | **1,41** | | |
+
+- **Tope:** US$3,00 autorizados.
+- **Revisiones:** las cuatro con visto bueno de la revisión propia; el código no encontró faltas.
+- **Productos de marca:** ninguna pieza final dibuja comida, bebida, envase ni marca de otra empresa.
+- **Sin foto (08 a 10):** solo formas: un reloj para el horario, un mapa ilustrado con un marcador que lleva el logo del comercio, y la persiana de un local con toldo y siluetas de personas.
+- **Foto con fondo de escena (07):** la instrucción solo habla del fondo liso, y aun así quitó toda la mesa de madera. La bandeja y el papel quedan enteros, sin madera en el borde, y nada tapa el producto. En el primer diseño asomaba madera junto a la bandeja y la revisión la quitó.
+- **División:** el producto del 07 no trae ninguna y no se forzó una en el fondo.
+- **Juicio del fundador:** pendiente.
+- **Sin probar en esta corrida:** los pedidos 01, 02, 03, 04 y 06 (el 02 y el 04 se habían corrido con v5). Se corrieron después con v6 ([DISENOLIBRE-011](#disenolibre-011)).
+- **Archivos (fuera del repositorio):** `qualify-eval-out/diseno-libre-v6/07-10`.
+
+---
+
 <a id="disenolibre-009"></a>
 
 ## DISENOLIBRE-009 — ¿Con `diseno-libre-v6` el fondo se parte sobre la división del producto? (Bianki, pedido 05, tres veces) — 2027-01-01 · TRES DE TRES LO PARTEN SOBRE LA UNIÓN DE LA CARNE Y EL POLLO; AL FUNDADOR LE SIRVEN; US$1,20
@@ -44,7 +98,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 - **Variedad:** las veces 2 y 3 salieron casi con la misma composición (diagonal crema y roja, tres botellas a la derecha, titular arriba). Tres corridas de un solo pedido no dicen si la regla quita variedad.
 - **Productos de marca:** ninguna pieza dibuja un producto ni escribe «Coca-Cola».
 - **Fondo de la foto:** en el primer diseño de las veces 2 y 3 asomaba negro junto al pan y las papas, y la revisión lo quitó. La vez 1 deja un filo oscuro fino arriba a la derecha del pan.
-- **Sin probar con v6:** todos los demás pedidos, entre ellos el 02 y el 04, y los productos sin división.
+- **Sin probar en esta corrida:** todos los demás pedidos, entre ellos el 02 y el 04, y los productos sin división. Esos pedidos se corrieron después con v6 ([DISENOLIBRE-010](#disenolibre-010) y [DISENOLIBRE-011](#disenolibre-011)).
 - **Archivos (fuera del repositorio):** `qualify-eval-out/diseno-libre-v6`, carpetas `vez-1` a `vez-3`.
 
 ---

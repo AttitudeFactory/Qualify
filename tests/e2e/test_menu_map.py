@@ -290,6 +290,9 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
     page.get_by_role("button", name="Volver al paso 4").click()
     expect(link).to_be_visible()
     expect(page).to_have_url(re.compile("flujo=menu&paso=4"))
+    # The server hears of that address some 0.1 s later: no hand goes forward sooner, and a browser
+    # that does stays on step 4.
+    page.wait_for_timeout(500)
     page.go_forward()
     _canvas(page)
     page.get_by_role("button", name="Listo, ir a publicar").first.click()
@@ -465,6 +468,12 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
         if page.evaluate(_AT_ZOOM) < 0.94:  # it opened a little farther, for the step to be seen
             page.get_by_role("button", name="Acercar").click()
             page.wait_for_timeout(500)
+            # It grows from the middle, and the first step may leave the frame: the wheel brings it.
+            # The browser cannot scroll the frame for the click (m-25434833).
+            now = start.bounding_box()
+            page.mouse.move(right - 30, frame["y"] + frame["height"] / 2)
+            page.mouse.wheel(0, now["y"] - frame["y"] - 60)
+            page.wait_for_timeout(300)
         start.click()
         page.wait_for_timeout(300)  # with a step chosen, the strip takes its row
         height = canvas.bounding_box()["height"]
