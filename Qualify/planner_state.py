@@ -148,6 +148,7 @@ from .planner_vm import (
     join_es,
     menu_focus_script,
     now_slot,
+    panel_focus_script,
     parse_view_param,
     parse_week_param,
     prune_open_groups,
@@ -169,7 +170,7 @@ from .story_mark_provider import set_story
 from .story_mark_vm import STORY as STORY_CATEGORY
 from .tenant import tenant_uuid
 from .ui.route_history import history_ack_value, route_history_ready
-from .ui.steps import step_settle_script
+from .ui.steps import settle_step, step_settle_script
 from .upload_images import PhotoBusy, PhotoTooBig, PhotoUnreadable, normalize_photo_when_free
 from .upload_names import safe_upload_name
 from .upload_store import UploadNotKept, refusal_text, save_upload, save_upload_bytes
@@ -532,6 +533,8 @@ class PlannerState(rx.State):
     # could lose (`plan_items`, `form_goals`) as the form was opened.
     form_leave_open: bool = False
     _form_start: tuple[list[PlanItem], list[str]] = ([], [])
+    #: an address that was not read because the open form had changes (`close_form` reads it)
+    _visit_waiting: bool = False
     form_step: int = 0
     form_reached: int = 0
     # m-24842985: the pieces whose «Más opciones» is open (POST ids). A piece whose
@@ -1205,7 +1208,8 @@ class PlannerState(rx.State):
         event = self.restore_address()
         events = [event] if event is not None else []
         self.history_ack = history_ack_value(lease)
-        return [*events, route_history_ready("/planner", lease)]
+        # `load` writes the week and view into the address while this is on its way
+        return [*events, route_history_ready("/planner", lease, own=(URL_WEEK, URL_VIEW))]
 
     @rx.event
     def restore_address(self) -> rx.event.EventSpec | None:
@@ -1243,6 +1247,7 @@ class PlannerState(rx.State):
         self.flow_ready = False
         self.form_open = False
         self.form_leave_open = False
+        self._visit_waiting = False
 
     @rx.event
     def restore_flow(self) -> rx.event.EventSpec | None:
@@ -1269,6 +1274,7 @@ class PlannerState(rx.State):
         self._go_to(target)
         self.form_open = True
         self.flow_ready = True
+        self._visit_waiting = False
         return None
 
     def _url_now(self) -> bool:
@@ -1297,18 +1303,28 @@ class PlannerState(rx.State):
         if (
             self.form_open
             and self._url_param("flujo") == self.form_flow_name
-            and (not requested_week or requested_week == self.monday_iso)
-            and (not view or view == self.view_mode)
-            and (not self._url_post() or self._url_post() in self.form_selected_ids)
             and (
                 self.form_mode != MODE_RESCHEDULE
                 or uuid_param({"objeto": self._url_param("objeto")}, "objeto") == self.form_event_id
             )
+            # With changes, the entry's week, view and POST may already be old ones.
+            and (
+                self._form_would_lose()
+                or (
+                    (not requested_week or requested_week == self.monday_iso)
+                    and (not view or view == self.view_mode)
+                    and (not self._url_post() or self._url_post() in self.form_selected_ids)
+                )
+            )
         ):
+            self._visit_waiting = False
             return PlannerState.restore_flow
-        # «Atrás» out of a form with changes runs this too: `restore_address` asks.
+        # «Atrás» out of a form with changes runs this too: `restore_address` asks. A new
+        # visit waits the same way, and is read once the form closes.
         if not self._url_param("flujo") and self._form_would_lose():
+            self._visit_waiting = True
             return None
+        self._visit_waiting = False
         self.form_leave_open = False
         # A new visit does not show the last one's error while it reads (`loading` too, so
         # the no-accounts notice does not show in between).
@@ -1620,6 +1636,10 @@ class PlannerState(rx.State):
             tag_ids = tuple(t for t in self.detail.tag_ids if t != tag_id)
         async for update in self._save_detail_tags(event_id, tag_ids):
             yield update
+        async with self:
+            removed = self.detail.event_id == event_id and tag_id not in self.detail.tag_ids
+        if removed:  # its ✕ is gone with it
+            yield rx.call_script(panel_focus_script(".q-tag-add"))
 
     @rx.event(background=True)
     async def add_detail_tag(self, tag_id: str):
@@ -1747,6 +1767,7 @@ class PlannerState(rx.State):
         self.form_goals = []
         self.form_leave_open = False
         self._form_start = ([], [])
+        self._visit_waiting = False
         self.form_tag_query = ""
         self.form_kind_filter = "all"
         self.form_default_date = ""
@@ -1839,7 +1860,9 @@ class PlannerState(rx.State):
     def _form_would_lose(self) -> bool:
         """The open form holds changes that closing it would drop (never while saving)."""
         now = (self.plan_items, self.form_goals)
-        return self.form_open and not self.saving and now != self._form_start
+        # a new plan with nothing picked and no goal has nothing to drop
+        empty = self.form_mode == MODE_ASSIGN and not self.plan_items and not self.form_goals
+        return self.form_open and not self.saving and not empty and now != self._form_start
 
     @rx.event
     def open_assign_for_post(self, post_id: str) -> None:
@@ -1908,17 +1931,23 @@ class PlannerState(rx.State):
         self._open_assign(post_id=post_id, day_iso=day_iso, hour=int(hour))
 
     @rx.event
-    def close_form(self) -> rx.event.EventSpec:
+    def close_form(self) -> rx.event.EventSpec | list[rx.event.EventSpec | rx.event.EventHandler]:
         self.form_open = False
         self.form_leave_open = False
         self.legend_open = False
         self.form_error = ""
         self.story_ad_post = ""
         self.flow_ready = False
-        return rx.call_script(close_flow_script(self.form_flow_name))
+        close = rx.call_script(close_flow_script(self.form_flow_name))
+        if not self._visit_waiting:
+            return close
+        self._visit_waiting = False
+        return [close, PlannerState.load_current_week]
 
     @rx.event
-    def set_form_open(self, value: bool) -> rx.event.EventSpec | None:
+    def set_form_open(
+        self, value: bool
+    ) -> rx.event.EventSpec | list[rx.event.EventSpec | rx.event.EventHandler] | None:
         if not value:
             if self._form_would_lose():
                 self.form_leave_open = True
@@ -1929,14 +1958,18 @@ class PlannerState(rx.State):
         return None
 
     @rx.event
-    def set_form_leave_open(self, value: bool) -> None:
+    def set_form_leave_open(self, value: bool) -> rx.event.EventSpec | None:
         """«Seguir aquí» (or Esc). Also fires after the confirm, with the form closed."""
         self.form_leave_open = bool(value)
-        if not value and self.form_open:
-            self.flow_ready = True
+        if value or not self.form_open:
+            return None
+        self.flow_ready = True
+        return rx.call_script(panel_focus_script(".q-drawer-head h2"))
 
     @rx.event
-    def confirm_leave_form(self) -> rx.event.EventSpec:
+    def confirm_leave_form(
+        self,
+    ) -> rx.event.EventSpec | list[rx.event.EventSpec | rx.event.EventHandler]:
         return self.close_form()
 
     # «Subir foto o video» (m-25026384)
@@ -2610,6 +2643,7 @@ class PlannerState(rx.State):
         self.form_open = False
         self.flow_ready = False
         self.plan_items = []
+        self._form_start = ([], [])
         self._form_tz = ""
         # Close the drawer's own history entries first, so «atrás» never reopens it empty.
         href = story_ad_href(post_id, self.week_return_query)
@@ -2739,10 +2773,11 @@ class PlannerState(rx.State):
     # «Confirmar»
 
     @rx.event
-    def edit_plan_item(self, post_id: str) -> None:
+    def edit_plan_item(self, post_id: str) -> rx.event.EventSpec | None:
         """✎ on a preview: back to «Programación», where that piece is edited."""
-        if self._item(post_id) is not None:
-            self._go_to(STEP_WHEN)
+        if self._item(post_id) is None:
+            return None
+        return self._show_step(STEP_WHEN)
 
     @rx.event
     def remove_plan_item(self, post_id: str) -> None:
@@ -2770,27 +2805,34 @@ class PlannerState(rx.State):
         self.form_reached = max(self.form_reached, self.form_step)
         self.form_error = ""
 
+    def _show_step(self, step: int) -> rx.event.EventSpec:
+        """A step the owner asked for: the panel back to its top, the focus on its title."""
+        self._go_to(step)
+        return settle_step("drawer")
+
     @rx.event
-    def next_step(self) -> None:
+    def next_step(self) -> rx.event.EventSpec | None:
         """«Siguiente»: only past a valid step — the step's own message says otherwise."""
-        if self.form_can_advance:
-            self._go_to(self.form_step + 1)
+        if not self.form_can_advance:
+            return None
+        return self._show_step(self.form_step + 1)
 
     @rx.event
-    def prev_step(self) -> None:
+    def prev_step(self) -> rx.event.EventSpec | None:
         if self.form_mode == MODE_RESCHEDULE and self.form_step <= STEP_WHEN:
-            return  # a move's piece is fixed: there is no «Contenido» to go back to
-        self._go_to(self.form_step - 1)
+            return None  # a move's piece is fixed: there is no «Contenido» to go back to
+        return self._show_step(self.form_step - 1)
 
     @rx.event
-    def go_to_step(self, step: int) -> None:
+    def go_to_step(self, step: int) -> rx.event.EventSpec | None:
         """The stepper: back to any step (to fix something); forward only while every
         step before the target is completed — at most one past the current step, since a
         step counts as done only once reached (`assign_steps_done`)."""
         if self.form_mode == MODE_RESCHEDULE and step == STEP_POST:
-            return
+            return None
         if step <= self.form_step or all(self.form_steps_done[:step]):
-            self._go_to(step)
+            return self._show_step(step)
+        return None
 
     @rx.event(background=True)
     async def submit_form(self):
@@ -2856,6 +2898,7 @@ class PlannerState(rx.State):
             # Spent: kept, it is resent every tick and «Adelante» (or «Atrás», if the pop never
             # ran) shows it again; with no event id, a move's address reads the event afresh.
             self.plan_items = []
+            self._form_start = ([], [])
             self._form_tz = ""
             self.form_event_id = ""
             self.form_goals = []

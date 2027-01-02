@@ -1032,7 +1032,7 @@
    then «Más opciones» folded. On a phone the two choices share the row, every one of
    them, the time controls and the fold's header are ≥ 44 px targets. ─────────────── */
 /* Doubled: the group is a Radix flex column (`ui.choice_group`). */
-.q-when-choice.q-when-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; width: 100%; }
+.q-when-choice.q-when-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; width: 100%; align-items: stretch; }
 .q-when-choice .q-choice { justify-content: center; font-size: 0.85rem; }
 
 /* m-25465482: 44 px targets at every width, only under the planner's own containers. */
@@ -1059,7 +1059,12 @@
   box-sizing: border-box; min-width: 44px; min-height: 44px;
 }
 .q-plan-card .q-weekday { width: 44px; height: 44px; }
-.q-stepper-wrap .q-step { min-width: 44px; min-height: 44px; }
+.q-assign-stepper .q-step { min-width: 44px; min-height: 44px; }
+/* Step 3: the destination badge sets itself at the top of a row that 44px buttons make tall. */
+.q-tl-badges > * { align-self: center; }
+/* «+ Etiqueta» of the event's panel: inside the screen, 44px rows, long text wraps. */
+.radix-themes.q-tag-menu { max-width: min(20rem, calc(100vw - 1.5rem)); }
+.q-tag-menu .rt-DropdownMenuItem { height: auto; min-height: 44px; white-space: normal; }
 .q-plan-link { display: inline-flex; align-items: center; min-height: 44px; }
 
 /* m-25465482: a list row is a real button that looks like the card's body. */

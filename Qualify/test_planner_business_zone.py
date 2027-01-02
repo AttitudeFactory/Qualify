@@ -20,7 +20,7 @@ from .auth_state import AuthState
 from .mentions_provider import DISPLAY_ZONE
 from .planner_provider import event_detail, load_week, reschedule_event, schedule_post, view_zone
 from .planner_state import MODE_RESCHEDULE, PlannerState
-from .planner_vm import ConnectionChoiceVM, now_slot
+from .planner_vm import ConnectionChoiceVM, EventDetailVM, now_slot
 from .test_planner_refresh_delta import (  # noqa: F401 — fixtures
     Session,
     _address,
@@ -286,6 +286,28 @@ async def test_a_move_from_a_stale_tab_saves_in_the_zone_of_its_detail(
     assert session.state.tz_name == CARACAS and session.state.form_tz_city == "Bogotá"
     await _submit(session)
     assert saved[0]["mode"] == MODE_RESCHEDULE and saved[0]["view_tz"] == BOGOTA
+
+
+async def test_saving_leaves_nothing_to_ask_about(
+    session: Session,  # noqa: F811
+    saved: list[dict[str, Any]],
+) -> None:
+    """m-25465482: the question and what the form opened with do not outlive «Programar»."""
+    await session.run(PlannerState.load)
+    async with session.state:
+        session.state.detail = EventDetailVM(
+            event_id="0000e000-0000-4000-8000-000000000000",
+            post_id="p1",
+            local_date="2099-07-14",
+            local_time="09:00",
+            tz_name=BOGOTA,
+            connection_id="ig1",
+            destination="post",
+        )
+        session.state.reschedule_from_detail()
+        session.state.form_leave_open = True
+    await _submit(session)
+    assert not session.state.form_leave_open and session.state._form_start == ([], [])
 
 
 async def test_no_week_ever_read_saves_nothing(

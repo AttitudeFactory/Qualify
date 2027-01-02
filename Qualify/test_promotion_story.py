@@ -390,6 +390,7 @@ def test_the_option_asks_first_and_continuing_schedules_no_story(monkeypatch) ->
     assert len(events) == 1 and "history.go" in rendered and "popstate" in rendered
     assert f"/drafts/{piece}/promote?formato=historia" in rendered
     assert not state.form_open and state.plan_items == []  # nothing left to «Programar»
+    assert state._form_start == ([], [])  # m-25465482: and no older plan to compare with
 
 
 def test_an_ineligible_piece_is_never_offered_and_keeps_its_plan() -> None:

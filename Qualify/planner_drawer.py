@@ -1730,6 +1730,7 @@ def _timeline_item(row) -> rx.Component:
                     spacing="1",
                     width="100%",
                     wrap="wrap",  # m-25397511: the badges never widen a narrow card
+                    class_name="q-tl-badges",
                 ),
                 rx.text(row.title, size="2", weight="bold", style=T.CLAMP_2),
                 # m-25026481: which story is too long (the plan note counts several); on its
@@ -1972,7 +1973,7 @@ def assign_drawer() -> rx.Component:
                     icons=list(ASSIGN_STEP_ICONS),
                 ),
             ),
-            class_name="q-stepper-wrap",
+            class_name="q-stepper-wrap q-assign-stepper",
             display=rx.breakpoints(initial="none", sm="block"),
         ),
         rx.box(
@@ -2052,6 +2053,7 @@ def _detail_add_tag() -> rx.Component:
                 ),
             ),
             size="1",
+            class_name="q-tag-menu",
         ),
     )
 
@@ -2515,8 +2517,8 @@ def _detail_footer() -> rx.Component:
             rx.button(
                 rx.icon("trash-2", size=16),
                 "Quitar del calendario",
-                variant="outline",
-                color_scheme="red",
+                variant="soft",
+                color_scheme="gray",
                 size="3",
                 on_click=PlannerState.ask_remove_rejected,
             ),
@@ -2527,8 +2529,8 @@ def _detail_footer() -> rx.Component:
                 rx.button(
                     rx.icon("calendar-x", size=16),
                     "Cancelar publicación",
-                    variant="outline",
-                    color_scheme="red",
+                    variant="soft",
+                    color_scheme="gray",
                     size="3",
                     on_click=PlannerState.ask_cancel_from_detail,
                 ),

@@ -1972,6 +1972,18 @@ def menu_focus_script(event_id: str) -> str:
     )
 
 
+def panel_focus_script(selector: str) -> str:
+    """Give `selector` of the open panel the focus when it was left outside the panel's
+    controls (on <body>, on the panel itself, or on a dialog that is closing)."""
+    return (
+        "[60, 250, 500, 900].forEach(function (ms) { setTimeout(function () { "
+        "var d = document.querySelector('.q-drawer[data-state=open]'); "
+        f"var e = d && d.querySelector('{selector}'); var a = document.activeElement; "
+        "if (e && (!a || a === d || !d.contains(a))) { e.focus({preventScroll: true}); } "
+        "}, ms); });"
+    )
+
+
 #: At most this many open groups are remembered per session (oldest dropped first).
 OPEN_GROUPS_MAX = 50
 

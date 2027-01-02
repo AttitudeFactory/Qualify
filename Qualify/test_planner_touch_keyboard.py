@@ -8,6 +8,7 @@ structure of the screen; the real keyboard, history and sizes are in
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 import reflex as rx
@@ -75,11 +76,11 @@ def test_closing_an_untouched_reschedule_does_not_ask_and_a_change_does(
     [
         lambda s: s.set_item_time("p1", "19:35"),
         lambda s: s.toggle_goal(planner_state.PLAN_GOALS[0].key),
-        lambda s: s.toggle_plan_post("p1"),
+        lambda s: s.toggle_plan_post("p2"),
     ],
 )
 def test_closing_a_changed_form_asks_first(change) -> None:  # noqa: ANN001
-    state = _state()
+    state = _state("p1", "p2")
     state.open_assign_for_post("p1")
     change(state)
     assert state.set_form_open(False) is None
@@ -178,3 +179,59 @@ def test_edit_and_remove_on_the_last_step_are_touch_sized_and_alike() -> None:
     assert len(drawn) == 2
     for button in drawn:
         assert button.count("var(--q-tap)") == 2 and 'color:"gray"' in button
+
+
+def test_a_new_plan_emptied_again_has_nothing_to_lose() -> None:
+    state = _state()
+    state.open_assign_for_post("p1")
+    state.toggle_plan_post("p1")
+    state.set_form_open(False)
+    assert not state.form_open and not state.form_leave_open
+
+
+def test_atras_to_an_entry_with_an_old_post_keeps_the_changed_form(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _changed_form()
+    _params(monkeypatch, flujo="programar", post="gone", semana="2020-01-06")
+    assert state.load_current_week() is PlannerState.restore_flow
+    assert state.form_open and not state._visit_waiting
+
+
+def test_a_visit_over_a_changed_form_is_read_once_it_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _changed_form()
+    _params(monkeypatch, post="p2")
+    assert state.load_current_week() is None
+    state.restore_address()
+    events = state.confirm_leave_form()
+    assert "load_current_week" in str(events[1]) and not state._visit_waiting
+
+
+def test_a_plain_atras_does_not_read_the_week_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _changed_form()
+    _params(monkeypatch)
+    state.load_current_week()
+    state.restore_address()
+    _params(monkeypatch, flujo="programar")  # `history.forward()` lands
+    state.load_current_week()
+    assert "load_current_week" not in str(state.confirm_leave_form())
+
+
+def test_the_planner_only_stepper_rule_does_not_reach_other_screens() -> None:
+    css = (Path(__file__).parent.parent / "assets" / "qualify-planner.css").read_text("utf-8")
+    assert ".q-assign-stepper .q-step {" in css and ".q-stepper-wrap .q-step" not in css
+    assert "q-assign-stepper" in str(planner_drawer.assign_drawer())
+
+
+def test_neither_way_of_dropping_a_publication_is_red_before_confirming() -> None:
+    drawn = [
+        str(n.render())
+        for n in _walk(planner_drawer.event_panel())
+        if "on_click" in n.event_triggers
+        and any(e in str(n.render()) for e in ("ask_cancel_from_detail", "ask_remove_rejected"))
+    ]
+    assert len(drawn) == 2
+    for button in drawn:
+        assert 'color:"gray"' in button and 'variant:"soft"' in button
