@@ -337,10 +337,10 @@ def _edit_confirmation() -> rx.Component:
                 rx.cond(
                     S.edit_action == "budget",
                     rx.vstack(
-                        rx.text(
+                        rx.el.label(
                             "Nuevo presupuesto total en " + S.edit_unit,
-                            as_="label",
                             html_for="ad-edit-budget",
+                            class_name="rt-Text",
                         ),
                         rx.input(
                             id="ad-edit-budget",
@@ -363,10 +363,10 @@ def _edit_confirmation() -> rx.Component:
                 rx.cond(
                     S.edit_action == "budget_down",
                     rx.vstack(
-                        rx.text(
+                        rx.el.label(
                             "Nuevo presupuesto total en " + S.edit_unit,
-                            as_="label",
                             html_for="ad-edit-budget-down",
+                            class_name="rt-Text",
                         ),
                         rx.input(
                             id="ad-edit-budget-down",
@@ -400,7 +400,11 @@ def _edit_confirmation() -> rx.Component:
                 rx.cond(
                     S.edit_action == "end_time",
                     rx.vstack(
-                        rx.text("Nueva fecha y hora de final", as_="label", html_for="ad-edit-end"),
+                        rx.el.label(
+                            "Nueva fecha y hora de final",
+                            html_for="ad-edit-end",
+                            class_name="rt-Text",
+                        ),
                         rx.input(
                             id="ad-edit-end",
                             type="datetime-local",
