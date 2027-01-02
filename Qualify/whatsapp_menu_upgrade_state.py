@@ -24,6 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from . import whatsapp_menu_upgrade_vm as vm
 from .whatsapp_menu_provider import MenuDetail, menu_detail
+from .whatsapp_menu_vm import newest_number
 
 logger = logging.getLogger(__name__)
 
@@ -180,7 +181,7 @@ class OrderFormUpgrade(rx.State, mixin=True):
     @rx.event(background=True)
     async def save_upgrade(self) -> AsyncIterator[rx.event.EventSpec]:
         """Save the reviewed menu as a new version, not published, and open it."""
-        from .whatsapp_menu_state import MENUS_HEADING_ID, _newest_number  # noqa: PLC0415 — cycle
+        from .whatsapp_menu_state import MENUS_HEADING_ID  # noqa: PLC0415 — cycle
 
         async with self:
             # `saving` is taken before the lock is released: a second tap stops here.
@@ -230,7 +231,7 @@ class OrderFormUpgrade(rx.State, mixin=True):
                 if landed:
                     self.saving = False
                     self._show_detail(stored, load_form=False)
-                    number = _newest_number(stored.versions)
+                    number = newest_number(stored.versions)
                     stored = replace(stored, saved_id=found, saved_version=number)
                     self.seen_version, self.conflict_latest = number, 0
                 elif self._upgrade_edited(base):

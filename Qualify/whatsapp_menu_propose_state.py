@@ -32,6 +32,7 @@ from .whatsapp_menu_vm import (
     IMPORT_FAILED,
     IMPORT_FAILED_PHASE,
     IMPORT_UPLOAD_FAILED,
+    newest_number,
     product_rows,
     with_review_notes,
 )
@@ -334,7 +335,6 @@ class MenuProposing(rx.State, mixin=True):
     async def save_proposal(self) -> AsyncIterator[rx.event.EventSpec]:
         """«Guardar sin publicar»: always a new version. `save_upgrade`'s checks; here a
         menu changed elsewhere is opened and the proposal stays, to be saved over it."""
-        from .whatsapp_menu_state import _newest_number  # noqa: PLC0415 — cycle
 
         async with self:
             if self.import_phase != vm.REVIEW or not self._proposal or self._upgrade_busy():
@@ -377,7 +377,7 @@ class MenuProposing(rx.State, mixin=True):
                 if landed:
                     self.saving = False
                     self._show_detail(stored, load_form=False)
-                    number = _newest_number(stored.versions)
+                    number = newest_number(stored.versions)
                     stored = replace(stored, saved_id=found, saved_version=number)
                     self.seen_version, self.conflict_latest = number, 0
                 elif self._upgrade_edited(base):

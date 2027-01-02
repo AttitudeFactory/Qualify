@@ -4535,6 +4535,11 @@ def build_menu_picker(
     )
 
 
+def newest_number(versions: list[MenuVersionVM]) -> int:
+    """The highest version number of a newest-first history («Versión 3» → 3)."""
+    return int(versions[0].label.rsplit(" ", 1)[-1]) if versions else 0
+
+
 def picker_target(picker: MenuPickerVM, value: str) -> tuple[str, str] | None:
     """(menu id, version id) of an option on screen — "" as the version of a menu never
     saved — or None for a value that is not one of them (it arrives over the wire)."""

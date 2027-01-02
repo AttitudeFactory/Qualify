@@ -85,7 +85,7 @@ from .ui.steps import (
 )
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_ui import form_editor
-from .whatsapp_form_vm import KEEP_MINE, USE_THEIRS
+from .whatsapp_menu_autosave_ui import last_letters, save_line
 from .whatsapp_menu_map_state import (
     MAP_FLOW,
     STEPS_CARD_ID,
@@ -193,7 +193,6 @@ from .whatsapp_menu_vm import (
     IMPORT_UNCHECK_ALL,
     IMPORT_USE,
     IMPORT_USE_SENTENCE,
-    KEEP_MINE_HINT,
     KIND_BUTTONS,
     KIND_COLLECT,
     KIND_FLOW,
@@ -230,7 +229,6 @@ from .whatsapp_menu_vm import (
     PUBLISH_VERSION_YES,
     PUBLISHED_BUT_PAUSED,
     RESUME_BUTTON,
-    SAVE_CONFLICT,
     SAVE_ONLY_BUTTON,
     SUGGEST_AGAIN,
     SUGGEST_ANSWER,
@@ -246,7 +244,6 @@ from .whatsapp_menu_vm import (
     TEMPLATE_TELL,
     UNDO_LABEL,
     UNSAVED_TAG,
-    USE_THEIRS_HINT,
     AnswerVM,
     CatalogRowVM,
     CatalogSectionVM,
@@ -347,7 +344,9 @@ def _banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
     )
 
 
-def _choice(label: str, hint: str, on_click: rx.event.EventType, **props: object) -> rx.Component:
+def _choice(
+    label: rx.Var, hint: rx.Var, on_click: rx.event.EventType, **props: object
+) -> rx.Component:
     return rx.vstack(
         rx.button(
             label,
@@ -370,19 +369,19 @@ def _save_conflict() -> rx.Component:
         rx.cond(
             S.conflict_latest > 0,
             rx.vstack(
-                callout(SAVE_CONFLICT, "warn", live=False),
+                callout(S.conflict_words[0], "warn", live=False),
                 rx.flex(
                     # Filled where «Publicar» (off during a conflict) was; soft in steps 1
                     # to 3, whose «Siguiente» stays on.
                     _choice(
-                        KEEP_MINE,
-                        KEEP_MINE_HINT,
+                        S.conflict_words[1],
+                        S.conflict_words[2],
                         S.keep_mine,
                         variant=rx.cond(S.advanced_open | (S.guided_step == 4), "solid", "soft"),
                     ),
                     _choice(
-                        USE_THEIRS,
-                        USE_THEIRS_HINT,
+                        S.conflict_words[3],
+                        S.conflict_words[4],
                         S.use_theirs,
                         variant="soft",
                         **T.tone_scheme("neutral"),
@@ -2773,6 +2772,7 @@ def _answer_panel() -> rx.Component:
                     aria_label="Volver a tus respuestas",
                 ),
                 rx.dialog.title(rx.cond(a.label != "", a.label, "Tu respuesta"), margin="0"),
+                save_line(),  # the page's is behind this panel
                 rx.cond(a.review_note != "", callout(a.review_note, "warn"), rx.fragment()),
                 _field(
                     "Nombre (lo que ve tu cliente)",
@@ -3437,6 +3437,7 @@ def _guided_card() -> rx.Component:
     """The default view: one decision per step (guide N6), the same form underneath."""
     return card(
         rx.vstack(
+            save_line(),
             rx.text(S.guided_help, size="2", color=T.TEXT_MUTED),
             rx.match(
                 S.guided_step,
@@ -4182,7 +4183,7 @@ def menu_tab() -> rx.Component:
         ),
         _banner(S.banner, S.banner_tone),
         _save_conflict(),
-        rx.cond(ready & S.has_menu, _undo_key(), rx.fragment()),
+        rx.cond(ready & S.has_menu, rx.fragment(_undo_key(), last_letters()), rx.fragment()),
         # A failed read shows its error where the menus go; menus already read stay.
         rx.cond(
             S.load_error != "",
@@ -4199,7 +4200,7 @@ def menu_tab() -> rx.Component:
             ),
         ),
         # m-25434822: closing or reloading the tab with unsaved menu or order form warns.
-        close_guard(S.dirty | WhatsAppFormState.dirty, MENU_GUARD),
+        close_guard(S.unkept | WhatsAppFormState.dirty, MENU_GUARD),
         spacing="4",
         width="100%",
         align_items="start",

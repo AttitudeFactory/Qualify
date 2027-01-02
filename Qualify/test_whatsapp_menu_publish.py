@@ -504,6 +504,7 @@ def _conflicting_save(expected_seen: list[int], *, latest: int = 2) -> object:
         *,
         expected_latest: int,
         ai: object = None,
+        draft_revision: int | None = None,
     ) -> MenuDetail:
         expected_seen.append(expected_latest)
         if expected_latest < latest:

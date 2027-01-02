@@ -5,8 +5,8 @@ fila del registro de decisiones (`docs/arquitectura.md` §6, ADR 56) sigue `[PRO
 
 | Parte | Estado |
 |---|---|
-| 1. Base: tabla, servicio y pruebas | Construida. Nada la usa todavía y no cambia nada visible |
-| 2. Autoguardado en el editor | Sin construir |
+| 1. Base: tabla, servicio y pruebas | Construida. La usa la parte 2 |
+| 2. Autoguardado en el editor | Construida, apagada (`QUALIFY_MENU_AUTOSAVE`) y sin ver en el navegador |
 | 3. Limpieza de pantalla | Sin construir |
 
 La sección 1 describe el editor antes de las partes 2 y 3; la 4, cómo quedará. Lo que solo se dedujo leyendo el

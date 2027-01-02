@@ -70,6 +70,14 @@ def _menu_map_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(MENU_MAP_TENANTS, "all")
 
 
+@pytest.fixture(autouse=True)
+def _menu_autosave_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    from .whatsapp_menu_draft_vm import MENU_AUTOSAVE_SWITCH, MENU_AUTOSAVE_TENANTS
+
+    monkeypatch.setenv(MENU_AUTOSAVE_SWITCH, "off")
+    monkeypatch.setenv(MENU_AUTOSAVE_TENANTS, "all")
+
+
 @pytest.fixture
 def memory_r2():
     """CM-9 (m-24957283): the in-memory bucket every upload of a test lands in — with the
