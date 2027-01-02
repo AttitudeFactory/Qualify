@@ -21,6 +21,9 @@ from .test_planner_own_upload import _seed_ready_piece, _skip_without_fake_bucke
 
 _LEAVE = "¿Salir sin programar?"
 _TITLE_FOCUSED = "document.activeElement?.matches('.q-drawer .q-drawer-head h2') === true"
+_FOCUS_IN_PANEL = """() => {
+  const d = document.querySelector('.q-drawer[data-state=open]'), a = document.activeElement;
+  return !!d && d.contains(a); }"""
 #: Every control of `scope` under 44 px in either direction. A switch's drawing is small:
 #: its whole row is the target, measured as the `label` around it.
 _SMALL = """scope => [...document.querySelectorAll(
@@ -122,14 +125,20 @@ def test_atras_on_a_phone_asks_and_keeps_the_step_and_the_address(
     expect(question).to_have_count(1)
     question.get_by_role("button", name="Seguir aquí").click()
     expect(question).to_have_count(0)
+    page.wait_for_function(_FOCUS_IN_PANEL)  # not left on <body>, behind the panel
     _step_is(page, 1)
     expect(page.locator(".q-drawer .q-tile--selected")).to_have_count(1)
     _next(page)  # the address still follows the form
     _step_is(page, 2)
+    # a new step opens at its top, with the focus on the panel's title
+    page.wait_for_function(_TITLE_FOCUSED)
+    assert page.evaluate("document.querySelector('.q-drawer .q-drawer-body').scrollTop") == 0
 
     page.go_back()
     _step_is(page, 1)
     page.go_back()
+    expect(question).to_contain_text(_LEAVE)
+    _step_is(page, 1)  # it went forward again before the answer, as for a person reading
     question.get_by_role("button", name="Salir sin programar").click()
     expect(page.get_by_role("dialog")).to_have_count(0)
     expect(page).to_have_url(re.compile(r"/planner(?!.*flujo)"))
@@ -147,6 +156,7 @@ def test_the_form_is_touch_sized_and_the_arrows_move_when_it_goes_out(
     _seed_ready_piece(page._qualify_e2e_tenant_id, page._qualify_e2e_user_id)
     _open_and_pick(page, app_server)
     _next(page)
+    page.wait_for_function(_TITLE_FOCUSED)  # the new step takes the focus first
 
     card = page.locator(".q-drawer .q-plan-card")
     later = card.get_by_role("radio", name="Elegir día y hora")
@@ -158,6 +168,8 @@ def test_the_form_is_touch_sized_and_the_arrows_move_when_it_goes_out(
     expect(later).to_have_attribute("tabindex", "-1")
     page.keyboard.press("ArrowLeft")
     expect(later).to_have_attribute("aria-checked", "true")
+    boxes = [choice.bounding_box() for choice in (later, now)]
+    assert boxes[0] and boxes[1] and boxes[0]["height"] == boxes[1]["height"], boxes
 
     card.get_by_role("button", name="Más opciones").click()
     card.get_by_role("switch", name="Repetir cada semana").click()
@@ -173,6 +185,12 @@ def test_the_form_is_touch_sized_and_the_arrows_move_when_it_goes_out(
     for button in (edit, remove):
         box = button.bounding_box()
         assert box and box["width"] >= 44 and box["height"] >= 44, box
+    middles = page.evaluate(
+        "() => [...document.querySelectorAll('.q-drawer .q-tl-badges .q-kind-chip,"
+        " .q-drawer .q-tl-badges .q-dest-badge, .q-drawer .q-tl-badges .q-temp')]"
+        ".map(e => { const r = e.getBoundingClientRect(); return r.y + r.height / 2; })"
+    )
+    assert len(middles) >= 2 and max(middles) - min(middles) <= 1.5, middles
     assert page.evaluate(_NO_SIDEWAYS)
 
 
@@ -191,6 +209,15 @@ def test_the_keyboard_opens_a_list_row_and_the_panel_gives_the_focus_back(
     row = page.locator(".q-plist-body:visible")
     expect(row).to_have_count(1, timeout=60_000)
     page.wait_for_timeout(1_500)  # the page's first reads redraw it
+    if width >= 640:
+        expect(page.locator(".q-view-toggle button").first).to_be_visible()
+        assert _small(page, ".q-view-toggle") == []
+    page.get_by_role("button", name="Filtros").first.click()
+    expect(page.locator(".q-drawer .q-filters")).to_be_visible()
+    assert _small(page, ".q-drawer .q-filters") == []
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    page.evaluate("document.activeElement.blur()")
     expect(row).to_have_accessible_name(re.compile(r"^Mural 1, .*\d:\d\d .*, Publicado"))
 
     for _ in range(80):
@@ -206,3 +233,103 @@ def test_the_keyboard_opens_a_list_row_and_the_panel_gives_the_focus_back(
     expect(page.get_by_role("dialog")).to_have_count(0)
     page.wait_for_timeout(2_000)  # past the card menu's own retries
     expect(row).to_be_focused()
+
+
+def test_a_direct_opening_follows_the_form_in_the_address(
+    pre_fase_c_page,  # noqa: ANN001 — a Playwright Page with an Instagram account
+    app_server: str,
+) -> None:
+    """The first read writes `semana=` while the history lease is on its way: the address
+    must be followed all the same, or «atrás» drops the plan without asking."""
+    _skip_without_fake_bucket()
+    page = pre_fase_c_page
+    page.set_viewport_size({"width": 360, "height": 780})
+    _seed_ready_piece(page._qualify_e2e_tenant_id, page._qualify_e2e_user_id)
+    question = page.get_by_role("alertdialog")
+    for opening in range(8):
+        _open_and_pick(page, app_server)
+        expect(page, f"opening {opening}").to_have_url(re.compile("flujo=programar"))
+        page.go_back()
+        expect(question).to_contain_text(_LEAVE)
+        question.get_by_role("button", name="Salir sin programar").click()
+        expect(page.get_by_role("dialog")).to_have_count(0)
+
+
+def test_atras_after_swapping_the_publication_the_address_named_asks(
+    pre_fase_c_page,  # noqa: ANN001 — a Playwright Page with an Instagram account
+    app_server: str,
+) -> None:
+    _skip_without_fake_bucket()
+    page = pre_fase_c_page
+    page.set_viewport_size({"width": 360, "height": 780})
+    tenant, user = page._qualify_e2e_tenant_id, page._qualify_e2e_user_id
+    named = _seed_ready_piece(tenant, user)
+    _seed_ready_piece(tenant, user)
+    question = page.get_by_role("alertdialog")
+
+    _open(page, app_server)
+    # The entry names a publication, as «Elegir día y hora» leaves it. (Written here, not
+    # opened directly: a direct `?post=` opening races the history lease and may close.)
+    page.evaluate(
+        "(id) => { const u = new URL(location.href); u.searchParams.set('post', id);"
+        " history.replaceState(history.state, '', u); }",
+        str(named),
+    )
+    tiles = page.locator(".q-drawer .q-tile-grid .q-tile")
+    tiles.nth(2).click()  # the older piece of the two: the one the address names
+    _next(page)
+    _step_is(page, 2)
+    page.locator(".q-drawer-foot").get_by_role("button", name="Atrás").click()
+    _step_is(page, 1)
+    assert f"post={named}" in page.url
+    tiles.nth(2).click()  # the named one out, the other one in
+    tiles.nth(1).click()
+    expect(page.locator(".q-drawer .q-tile--selected")).to_have_count(1)
+    _next(page)
+    _step_is(page, 2)
+    page.go_back()
+    _step_is(page, 1)
+    expect(page.get_by_role("dialog")).to_have_count(1)
+    page.go_back()
+    expect(question).to_contain_text(_LEAVE)
+    _step_is(page, 1)
+    question.get_by_role("button", name="Salir sin programar").click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+
+
+def test_the_event_panel_keeps_the_focus_and_its_tag_menu_fits_a_phone(
+    pre_fase_c_page,  # noqa: ANN001 — a Playwright Page with an Instagram account
+    app_server: str,
+) -> None:
+    _skip_without_fake_bucket()
+    from Qualify.planner_provider import create_tag
+
+    page = pre_fase_c_page
+    page.set_viewport_size({"width": 360, "height": 780})
+    tenant, user = page._qualify_e2e_tenant_id, page._qualify_e2e_user_id
+    when = datetime.now(UTC).replace(second=0, microsecond=0) - timedelta(minutes=30)
+    _seed(tenant, user, [(when, "IMAGE")])
+    create_tag(tenant, "Campaña de octubre")
+    page.goto(f"{app_server}/planner?vista=lista")
+    row = page.locator(".q-plist-body:visible")
+    expect(row).to_have_count(1, timeout=60_000)
+    page.wait_for_timeout(1_500)
+    row.click()
+    panel = page.locator(".q-drawer .q-event-panel")
+    add = panel.locator(".q-tag-add")
+    add.click()
+    item = page.get_by_role("menuitem", name="Campaña de octubre")
+    menu = page.locator(".q-tag-menu")
+    page.wait_for_timeout(500)
+    box, menu_box = item.bounding_box(), menu.bounding_box()
+    assert box and box["height"] >= 44, box
+    assert menu_box and menu_box["x"] >= 0 and menu_box["x"] + menu_box["width"] <= 360, menu_box
+    item.click()
+    remove = panel.get_by_role("button", name="Quitar etiqueta Campaña de octubre")
+    remove.click()
+    expect(remove).to_have_count(0)
+    expect(add).to_be_focused()
+    add.click()  # no tags left over: the long line wraps inside the screen
+    page.wait_for_timeout(500)
+    menu_box = menu.bounding_box()
+    assert menu_box and menu_box["x"] >= 0 and menu_box["x"] + menu_box["width"] <= 360, menu_box

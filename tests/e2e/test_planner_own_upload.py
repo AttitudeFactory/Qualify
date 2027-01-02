@@ -53,7 +53,7 @@ def _jpeg(size: tuple[int, int], colour: tuple[int, int, int]) -> bytes:
     return buf.getvalue()
 
 
-def _seed_ready_piece(tenant_id: uuid.UUID, user_id: uuid.UUID) -> None:
+def _seed_ready_piece(tenant_id: uuid.UUID, user_id: uuid.UUID) -> uuid.UUID:
     """One ready own piece (a 4:5 photo), so the grid has a real tile next to the card."""
     from qualify_api.creative.own_upload import OwnUpload, record_planner_upload
     from qualify_api.tenancy.models import Brand
@@ -67,7 +67,7 @@ def _seed_ready_piece(tenant_id: uuid.UUID, user_id: uuid.UUID) -> None:
     path = OBJECTS_DIR / key
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
-    record_planner_upload(
+    return record_planner_upload(
         tenant_id=tenant_id,
         brand_id=brand_id,
         user_id=user_id,
@@ -81,7 +81,7 @@ def _seed_ready_piece(tenant_id: uuid.UUID, user_id: uuid.UUID) -> None:
             height=1000,
             size_bytes=len(data),
         ),
-    )
+    ).draft_id
 
 
 def _open_step_one(page, app_server: str) -> None:  # noqa: ANN001 — a Playwright Page
