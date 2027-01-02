@@ -426,7 +426,10 @@ def test_the_loose_lane_and_what_is_missing(chats_page: Page) -> None:
     expect(rail).to_contain_text("Por acomodar")
     expect(rail).to_contain_text("Ordena el mapa")
     expect(rail).not_to_contain_text("Nadie llega aquí")
-    expect(_step(page, buttons)).to_contain_text("Nadie llega aquí")
+    # Its editor is still open, and says why nobody gets to it.
+    expect(_step(page, buttons)).to_contain_text("Editando ahora")
+    panel = page.locator("#whatsapp-menu-step-panel")
+    expect(panel.get_by_text("Ningún cliente nuevo llega a este paso.")).to_be_visible()
     expect(_step(page, text)).not_to_contain_text("Nadie llega aquí")
     _go(page, "Texto")
     _shot(page, "por-acomodar")
