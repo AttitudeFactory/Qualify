@@ -58,6 +58,7 @@
 .qm-kind svg{width:12px;height:12px}
 .qm-kind>svg{margin-left:auto}
 .qm-kind .qm-loose{display:flex;align-items:center;gap:4px;margin-left:-2px;padding:0 6px;border-radius:4px;background:var(--amber-3);color:var(--amber-ink);font-weight:500}
+.qm-kind .qm-refused{display:flex;align-items:center;gap:4px;color:var(--q-map-refused);font-weight:600}
 .qm-kind .qm-editing{display:flex;align-items:center;gap:4px;color:var(--teal-ink);font-weight:500}
 .qm-made{display:inline-flex;flex:none;align-items:center;gap:4px;padding:0 6px;border-radius:4px;background:var(--teal-3);color:var(--teal-ink);font-weight:600}
 .qm-kind .qm-made{margin-left:-2px}
@@ -104,6 +105,19 @@
 .react-flow__node:hover .qm-entry{border-color:var(--slate-11)}
 /* After the two rules of the mouse, which weigh the same. */
 .qm-step.is-unpublished,.qm-entry.is-unpublished,.react-flow__node:hover .is-unpublished{border-color:var(--q-map-unpublished)}
+/* The step being edited: its header is filled. With an error, the border is the error's. */
+.qm-step.is-editing .qm-head{background:linear-gradient(var(--teal-4),var(--teal-4)) 0 0/100% 48px no-repeat;border-radius:11px 11px 0 0}
+.qm .qm-step.is-editing:not(.is-broken){border-color:var(--q-map-edge-on)}
+/* In the hand: a dashed border instead of any other, ring included, over the rows and under the
+   ports and the tag. Red and thicker where it does not fit. */
+.qm .qm-step.is-moving{--edge:var(--q-map-edge-on);--edge-w:2px;border-color:transparent}
+.qm .qm-step.is-no-room{--edge:var(--q-map-refused);--edge-w:3px}
+.qm-step.is-moving::before{z-index:2;border:max(var(--edge-w),calc(var(--edge-w)/var(--q-map-z))) dashed var(--edge)}
+.qm-step.is-moving.is-open::before{bottom:calc(-1px - var(--q-map-longer))}
+.qm-step.is-moving.is-open .qm-all{border-color:transparent}
+.qm .qm-step.is-moving .qm-port{z-index:3}
+.is-moving .qm-far-start{color:var(--teal-ink);font-weight:600}
+.is-no-room .qm-far-start{color:var(--q-map-refused)}
 .qm-entry.is-selected{color:var(--teal-ink)}
 .qm-entry.is-selected::after{border-radius:28px!important}
 .qm-entry em{display:block;font-style:normal;font-weight:500;color:var(--q-map-error-ink)}

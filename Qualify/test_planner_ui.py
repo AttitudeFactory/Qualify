@@ -20,6 +20,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 import pytest
+import reflex as rx
 from qualify_api.planner.post_reader import (
     ApprovalStatus,
     PublishablePost,
@@ -120,6 +121,7 @@ from .planner_vm import (
     waiting_copy,
     week_label,
 )
+from .ui import stepper
 from .ui.layout import NAV_ITEMS
 
 CARACAS = ZoneInfo("America/Caracas")
@@ -480,8 +482,8 @@ def test_clearing_the_week_filters_reloads_once() -> None:
 
 def test_the_week_page_names_the_action_and_keeps_waiting_posts_in_sight() -> None:
     # m-24842982 UX review: «Elegir día y hora» (never «Asignar»), thumb-sized; the
-    # toolbar count is a badge, not «(n)»; a non-empty week below 64em still shows
-    # what is waiting; the panel opens by itself only from 64em.
+    # toolbar count is a badge, not «(n)»; a non-empty week below 80em still shows
+    # what is waiting; the panel opens by itself only from 80em.
     source = (Path(__file__).parent / "planner_page.py").read_text()
     assert '"Asignar"' not in source
     assert source.count('"Elegir día y hora"') == 2
@@ -489,7 +491,7 @@ def test_the_week_page_names_the_action_and_keeps_waiting_posts_in_sight() -> No
     assert "def _waiting_line" in source and "_waiting_line()," in source
     css = (Path(__file__).parent.parent / "assets" / "qualify-planner.css").read_text()
     assert ".q-wide-only { display: none; }" in css
-    assert "@media (min-width: 64em) {\n  .q-wide-only { display: block; }" in css
+    assert "@media (min-width: 80em) {\n  .q-wide-only { display: block; }" in css
 
 
 def test_programar_mis_publicaciones_opens_the_drawer_with_every_waiting_one() -> None:
@@ -2125,6 +2127,11 @@ def test_event_panel_copy_is_assisted_never_autonomous() -> None:
     assert '"Ahora mismo no podemos publicar a la hora programada. Tus publicaciones "' in source
     assert '"siguen guardadas; revisa esta pantalla más tarde."' in source
     assert "te avisamos" not in source
+    # m-25465435: neither line about scheduled publishing once it went out
+    view = str(planner_drawer._detail_body())
+    gate = view.rfind('["went_out"])?', 0, view.index("Ahora mismo no podemos"))
+    assert gate > 0 and gate < view.index("case JSON.stringify", gate)
+    assert view[:gate].rstrip("?").rfind("!(") > view[:gate].rfind("jsx(")
     assert "automática" not in source.lower()
     # String literals only (comments and identifiers may still say «event»).
     literals = re.findall(r'"([^"\\]*)"', source)
@@ -2259,3 +2266,141 @@ def test_an_account_label_has_one_at_however_it_is_stored(
 
     assert index["c-1"] == ("instagram", "@arepera.demo")
     assert [choice.label for choice in active] == ["@arepera.demo"]
+
+
+# -- m-25465435: nine errors of «Tu semana» ------------------------------------
+
+
+def test_the_panel_card_opens_from_its_body_and_its_button_takes_the_width() -> None:
+    from .planner_page import _post_option
+    from .post_card import post_card
+
+    view = str(_post_option(PlannerState.unscheduled[0]))
+    link = view.index("jsx(RadixThemesLink")
+    assert 'draggable:"false"' in view[link : view.index("q-post-media", link)]
+    assert 'title:"Ver publicaci\\u00f3n"' in view
+    name = view[view.index('"aria-label":') :]
+    assert name.index('"Ver publicaci\\u00f3n: "') < name.index('["title"]')
+    name = name[: name.index("className:")]
+    assert name.index('["title"]') < name.index('["gallery_label"]')
+    assert name.index('["gallery_label"]') < name.index('["readiness_note"]')
+    assert '["borderRadius"] : "var(--q-radius-control)"' in view
+    assert '},"Ver publicaci' not in view  # no «Ver publicación» button beside the other
+    label = view.index('"Elegir d\\u00eda y hora"')
+    button = view[view.rindex("jsx(RadixThemesButton", 0, label) : label]
+    assert '["width"] : "100%"' in button
+    plain = post_card(PlannerState.unscheduled[0], actions=rx.fragment())
+    assert "RadixThemesLink,{asChild" not in str(plain).split("q-post-media")[0]
+
+
+def test_the_panel_and_the_week_split_at_the_same_width() -> None:
+    from .planner_page import _toolbar, _waiting_line
+
+    css = (Path(__file__).parent.parent / "assets" / "qualify-planner.css").read_text()
+    assert "@media (min-width: 80em) {\n  .q-unscheduled-slot {" in css
+    assert "@media (min-width: 80em) {\n  .q-wide-only { display: block; }\n" in css
+    assert "  .q-stacked-only { display: none; }" in css
+    assert 'className:"q-stacked-only"' in str(_waiting_line())
+    assert 'className:"q-stacked-only"' in str(_toolbar())
+    # the event panel's way back keeps its own width
+    assert "@media (min-width: 64em) {\n  .q-narrow-only { display: none; }" in css
+
+
+def test_confirm_says_ahora_without_a_day_or_an_hour() -> None:
+    from .planner_drawer import _timeline_item
+
+    view = str(_timeline_item(PlannerState.plan_rows[0]))
+    now = view.index('?.["now"]?(')
+    other = view.index("):(", now)
+    assert '"Ahora"' in view[now:other]
+    assert "time_label" not in view[now:other] and "day_label" not in view[now:other]
+    assert view.index('["time_label"]') > other and view.index('["day_label"]') > other
+
+
+def test_the_current_step_is_never_drawn_as_done() -> None:
+    class _Steps(rx.State):
+        step: int = 0
+        done: list[bool] = [True, False]
+
+    view = str(stepper(["a", "b"], current=_Steps.step, completed=_Steps.done))
+    dot = view[view.index('"aria-hidden":"true",className:(') :]
+    assert dot.index("q-step-dot--current") < dot.index("q-step-dot--done")
+    assert dot.index("step_rx_state") < dot.index("done_rx_state")
+    assert dot.index('"1"') < dot.index("LucideCheck")
+
+
+@pytest.mark.parametrize(
+    ("destination", "destination_label", "category", "output", "expected"),
+    [
+        ("post", "Publicación", "Publicación", "", "Publicación"),
+        ("post", "Publicación", "Carrusel", "", "Carrusel"),
+        ("post", "Publicación", "Carrusel", "Feed", "Publicación"),
+        ("reel", "Reel (video corto)", "Reel", "Reel", "Reel (video corto)"),
+        ("story", "Historia", "Carrusel", "", "Historia"),
+        ("", "", "Publicación", "Reel", "Reel"),
+        ("", "", "Carrusel", "", "Carrusel"),
+    ],
+)
+def test_a_publication_has_exactly_one_type_word(
+    destination: str, destination_label: str, category: str, output: str, expected: str
+) -> None:
+    card = replace(
+        _week(_item("e1", datetime(2026, 9, 21, 9, 0, tzinfo=CARACAS))).days[0].cards[0],
+        destination=destination,
+        destination_label=destination_label,
+        category_label=category,
+        output_label=output,
+    )
+    assert card.type_label == expected
+
+
+def test_the_list_draws_one_type_pill_that_stays_in_its_column() -> None:
+    from .planner_page import _list_item
+
+    view = str(_list_item(PlannerState.days[0].cards[0]))
+    # the destination badge (with its glyph's condition), or the plain tag
+    assert view.count('["type_label"]') == 3
+    assert view.count("q-dest-badge") == 1
+    for old in ("category_label", "output_label", "destination_label"):
+        assert old not in view
+    css = (Path(__file__).parent.parent / "assets" / "qualify-planner.css").read_text()
+    assert ".q-plist-body .q-dest-badge { white-space: normal; }" in css
+
+
+def test_a_failed_week_offers_a_retry_and_no_accounts_a_way_to_connect() -> None:
+    from .planner_page import planner_index
+
+    view = str(planner_index())
+    assert "Reintentar" in view and "Iniciar sesi" in view
+    assert 'planner_state.load", ({ ["restore"] : false })' in view
+    assert 'to:"/connections"},"Ir a Tus redes"' in view
+    # a failed first load leaves no accounts read: the notice must not claim there are none
+    notice = view.index("No hay cuentas activas")
+    condition = view[view.rindex("has_connections", 0, notice) : notice]
+    assert "load_error" in condition
+    assert "para poder programar." in view
+
+
+def test_the_day_button_is_off_without_accounts() -> None:
+    from .planner_page import _list_day
+
+    view = str(_list_day(PlannerState.days[0]))
+    label = view.index('"Elegir d\\u00eda y hora"')
+    button = view[view.rindex("jsx(RadixThemesButton", 0, label) : label]
+    assert "disabled:" in button and "has_connections" in button
+
+
+def test_a_carousel_pill_wears_the_carousel_glyph() -> None:
+    from .planner_page import _list_item
+
+    view = str(_list_item(PlannerState.days[0].cards[0]))
+    glyph = view.index("LucideGalleryHorizontalEnd")
+    assert '"Carrusel"' in view[view.rindex('["type_label"]', 0, glyph) : glyph]
+
+
+def test_the_draggable_card_names_the_button_it_has() -> None:
+    from .planner_page import _post_option
+
+    view = str(_post_option(PlannerState.unscheduled[0]))
+    assert json.dumps("Arrastra al calendario o toca «Elegir día y hora»")[1:-1] in view
+    assert "Asignar" not in view

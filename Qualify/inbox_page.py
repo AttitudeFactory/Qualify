@@ -138,6 +138,7 @@ def _connection_selector() -> rx.Component:
     return rx.select.root(
         rx.select.trigger(
             placeholder="Elige una cuenta de Instagram",
+            aria_label="Cuenta de Instagram",
             width="100%",
             max_width="260px",
             class_name="q-inbox-tap",

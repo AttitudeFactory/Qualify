@@ -254,7 +254,7 @@ El Lab es dark-only: el oscuro es su material «liquid» al pie de la letra (bla
 
 | Rol | Dónde | Receta (`assets/qualify.css`) | ¿Blur? |
 |---|---|---|---|
-| **island** | islas del sidebar (`.q-island`); popover, dropdown, hover card, lista de select; diálogo, alert dialog y `drawer`; toast; `page_header` sticky | `--q-glass-fill` + borde `--q-glass-edge` + highlight `--q-glass-hi`/`--q-glass-lo` + `--q-glass-shadow`; en las islas, además, la capa de profundidad (`::before`, un conic highlight refractado por `#q-refraction` y desenfocado 6 px), menos en la isla del menú (`.q-rail-island`): en una caja tan alta se veía como un cono de luz sobre los módulos | sí — islas: dial (0 px) + saturate 120 %; overlays 28 px / 150 %; diálogo 30 px / 160 % (y el fondo oscurecido a 8 px); header 18 px / 140 %; cápsula 18 px / 160 %, etiqueta zen 18 px / 155 % |
+| **island** | islas del sidebar (`.q-island`); popover, dropdown, hover card, lista de select; diálogo, alert dialog y `drawer`; `page_header` sticky (el toast, no: §5.4) | `--q-glass-fill` + borde `--q-glass-edge` + highlight `--q-glass-hi`/`--q-glass-lo` + `--q-glass-shadow`; en las islas, además, la capa de profundidad (`::before`, un conic highlight refractado por `#q-refraction` y desenfocado 6 px), menos en la isla del menú (`.q-rail-island`): en una caja tan alta se veía como un cono de luz sobre los módulos | sí — islas: dial (0 px) + saturate 120 %; overlays 28 px / 150 %; diálogo 30 px / 160 % (y el fondo oscurecido a 8 px); header 18 px / 140 %; cápsula 18 px / 160 %, etiqueta zen 18 px / 155 % |
 | **card** | `ui.card` (`.q-card`), tabla `surface`, callout `surface`, banda del stepper | `--q-card-fill` (claro: blanco 78 → 52 %; oscuro: 7,5 → 3 %), hairline `--q-card-edge`, highlight `--q-card-hi`, `T.ELEV_ISLAND`; al hover (solo `interactive`) borde `--q-card-edge-hover` + `T.ELEV_LIFT` | **no** |
 | **control** | botón `soft`/`outline`/`surface`, icon button, campo, text area, select, segmented, badge, barra de progreso | `--q-control-fill/-edge/-hi/-shadow`; los campos, `--q-field-fill` (pozo hundido) y `--q-field-fill-focus` | **no** |
 | **panel** | el panel de página (`.q-panel`) | `--color-panel-solid`, opaco, radio 32 px, borde `T.BORDER` | no |
@@ -541,6 +541,12 @@ reservada (`--q-bottom-bar-h`) y la misma zona segura.
    ancha) el pie **se apila como en el celular**: motivo, luego «Atrás» y el botón principal a lo
    ancho, y «Seguir después» debajo. Lo mide el propio pie (`.q-step-slot` es el contenedor de una
    *container query*), no el ancho de la ventana.
+7. **El pie y la cabeza no tapan el foco** (WCAG 2.4.11, m-25463539): si con el teclado el foco cae
+   bajo el pie o bajo la cabeza, `assets/step-focus.js` desplaza el panel lo justo para que se vea
+   (y 12 px más). Solo con el teclado (un clic o un toque no mueven nada) y no si el control ya
+   llena todo el espacio libre. El script viene con el pie (`step_foot` y `decision_foot`), así
+   que está en toda pantalla que lo tenga, con o sin menú lateral. No se hace con CSS: un
+   `scroll-margin` se pierde dentro de una tarjeta con `overflow: hidden`.
 
 **Comportamiento al cambiar de paso.**
 
@@ -592,6 +598,10 @@ Todo en `Qualify/ui/primitives.py` salvo lo indicado. Radix (`rx.button`, `rx.in
 | `stat_card(label, value, tone="accent", hint=None, …)` | una cifra con su etiqueta (§12.6) | tono solo en la cifra; `q-nums`; es una `card` salvo `nested` |
 | `summary_row(label, value, action)` · `change_button(name)` | un dato para revisar y cambiar (§12.7) | en el celular el valor va debajo, a lo ancho |
 | `kv(label, value, mono=False)` | par etiqueta/valor en un panel de detalle | `mono=True` para ids |
+| `fact(label, value, *, size="2", **props)` — m-25464047 | un dato para leer, con la etiqueta arriba y el valor abajo | respeta los saltos de línea; `size="3"` lo destaca; sin valor dice «Sin datos», en gris |
+| `table_or_cards(table, cards)` · `card_line(*parts)` — m-25464048 (`ui/overview.py`) | una lista que en el computador es tabla y en el celular, una tarjeta por fila | se dibujan las dos y el CSS muestra una; ninguna tabla se desliza de lado en el celular |
+| `copy_button(text, label, copied, **props)` — m-25464049 (`ui/small_actions.py`) | copiar un texto que la persona se lleva a otro lado | el aviso «quedó copiado» es obligatorio; suave, tamaño 2 y 44 px de alto |
+| `help_popover(label, text, *, title="¿Cómo lo contamos?")` — m-25464049 (`ui/small_actions.py`) | el «?» que explica en corto una cifra o un nombre | se abre al tocar o con el teclado y cierra con Esc, nunca al pasar el mouse; lo necesario para decidir va escrito en la pantalla |
 | `mono(text)` | identificador inline | handles, ids, timestamps |
 
 ### 5.2 Estado (la señal)
@@ -639,7 +649,7 @@ Skin del kit (`.lq-badge`): todo `rx.badge` es píldora (radio 999px), peso 650,
 
 | Primitiva / Radix | Cuándo | Cuándo no |
 |---|---|---|
-| `callout(message, tone="info", icon=None)` | feedback **persistente y ubicado**: error de carga en lugar de la lista, error de acción **encima** de la lista (la lista sigue siendo válida), aviso de cuota. Material card en su tono (`.rt-CalloutRoot.rt-variant-surface`: radio 16 px, hairline `accent-a6` del tono) | confirmaciones transitorias → `rx.toast` |
+| `callout(message, tone="info", icon=None, *, live=True, hide_empty=False)` | feedback **persistente y ubicado**: error de carga en lugar de la lista, error de acción **encima** de la lista (la lista sigue siendo válida), aviso de cuota. El tono puede llegar del estado (`rx.Var`); con `hide_empty=True` no se dibuja mientras no haya mensaje. En claro, el texto va en el paso 12 de su tono (también el neutro), salvo el rojo, en el 11. Material card en su tono (`.rt-CalloutRoot.rt-variant-surface`: radio 16 px, hairline `accent-a6` del tono) | confirmaciones transitorias → `rx.toast` |
 | `demo_notice(message)` | contenido de demo/temporal (banda punteada `warn`) | errores |
 | `confirm_dialog(title, body, *extra, confirm=, on_confirm=)` | toda confirmación (§6.2). Lámina `lq-dialog` (§5.8). `trigger=` o `open=`, uno de los dos; `cancel=` y `on_cancel=` para la respuesta segura; `tone=` (`accent`, `error`, `warn`); `close_on_confirm=False` para esperar el guardado, con `loading=` | formularios y contenido (`rx.dialog`) |
 | `unsaved_dialog(title, description, stay=, discard=, save=, …)` | salir sin guardar: tres respuestas | una pregunta de sí o no (`confirm_dialog`) |
@@ -650,12 +660,13 @@ Skin del kit (`.lq-badge`): todo `rx.badge` es píldora (radio 999px), peso 650,
 | `skeleton_card(lines=3)` / `skeleton_rows(n, height, width, radius)` | **carga de contenido, SIEMPRE**: una lista, un detalle, un catálogo, un calendario, una vista previa. Shimmer del kit (`.lq-skeleton` → `.rt-Skeleton`: bloque `gray-a3` con una banda de luz que lo cruza cada 1,7 s, radio control) | trabajo en curso → spinner; `rx.skeleton` directo desde una página (guard) |
 | `loading_spinner(size="sm"\|"md"\|"lg")` | **trabajo en curso**, junto a la frase que dice qué pasa. También dentro de un botón ocupado (`rx.cond(busy, loading_spinner("sm"), rx.icon(…))`) | contenido que solo está cargando → skeleton; `rx.spinner` crudo (guard) |
 | `progress_panel(title, detail, value=None, steps=None, creep_seconds=30)` | espera que **bloquea** el paso (no se puede seguir hasta que termine): análisis de voz, búsqueda de referentes, sugerencia de hashtags. Con `value` (0-100) muestra progreso real; sin él, avanza con el tiempo hasta ~90 % y desaparece al terminar. `steps` son las etapas: la que está en curso es el comentario **encima** de la barra, sin spinner al lado (`progress_step_row`, 2026-10-02). Barra con el skin `lq-progress`: pista hundida `--q-field-fill`, relleno degradado del acento con resplandor. **Es el único loader del Brand Kit** (2026-10-02) | fuera del Brand Kit, una espera corta sin etapas → `loading_spinner`; carga de una lista → skeleton; dentro de un botón o una línea de estado → `loading_spinner("sm")` |
+| `progress_total(label, count, value, *, size="3", weight="bold", value_text=None)` — m-25464048 (`ui/overview.py`) | cuánto lleva la persona de un total, **sin bloquear** la pantalla («3 de 4 listos para aprobar»). Nombre a la izquierda, cuenta a la derecha y barra de 8 px; al 100 % la barra se queda, llena y del mismo color. El lector de pantalla lee la cuenta, no el porcentaje. | una espera que bloquea el paso → `progress_panel`; contenido que carga → `skeleton_*` |
 
 Iconos por defecto del callout: `error`/`warn` → `triangle-alert`, `ok` → `check`, `info` → `info`. Un callout de error lleva `role="alert"`; los demás `role="status"`.
 
 `loading_spinner` (`.q-spinner`) es el cargador de la landing (`LiquidLoading` «trace», §3.3.1; antes el anillo del kit): la marca Q dos veces, tenue (`accent-a5`) y en acento (`accent-11`), y el acento corre por los trazos — la Q parte por parte, luego las ondas —, se queda y se vacía; 2,8 s por vuelta. Dentro del botón ocupado del paso a paso los dos tonos pasan a blanco translúcido y `accent-contrast`. Con movimiento reducido, quieto y dibujado entero. Su color sale de las escalas del tema, así que **se adapta solo a claro/oscuro: no existe una variante de tema que elegir**. La única variante real es `size` — `sm` (1.25rem) en línea junto a texto, `md` (2.25rem, por defecto) una espera aislada, `lg` (3.5rem) una espera de panel completo. Demo en vivo: `/design` → «Estados de pantalla».
 
-**Toasts** (`rx.toast`, Sonner): la misma lámina de vidrio que los overlays (`lq-toast`: `--q-overlay-fill`, radio 16 px, blur 28 px, `ELEV_LIFT`) entrando por la esquina inferior derecha con el pop de muelle (`q-pop` desde 0,82, sobre `scale`, que no pelea con el `transform` de Sonner).
+**Toasts** (`rx.toast`, Sonner): sombra de `lq-toast`, con el radio (8 px) y el fondo opaco de Sonner, cuyas reglas ganan a los 16 px y al `--q-overlay-fill` de `qualify.css`. Con tipo (`success`, `info`, `warning`, `error`), en claro llevan el paso 2 del tono, texto en el paso 12 (el rojo, `tomato-11`) e icono en el paso 11 (el toaster queda fuera de `.radix-themes`, así que allí no existe `--<escala>-ink`); en oscuro, la paleta de Sonner. Sin tipo, blanco o negro. Entran por la esquina inferior derecha con el pop de muelle (`q-pop` desde 0,82, sobre `scale`, que no pelea con el `transform` de Sonner).
 
 ### 5.5 Botones (Radix directo, con el skin del kit)
 
@@ -717,7 +728,7 @@ Todo lo que flota sobre la página es material **island** (§3.4) y lleva el ski
 | Primitiva | Cuándo | Notas |
 |---|---|---|
 | `drawer(*children, open=, on_open_change=, title=, description=None, footer=None, width="32rem", icon=None, side="right")` | un flujo más largo que un diálogo, que el operador recorre sin perder la pantalla de fondo: la asignación del Planificador | **la misma lámina `lq-dialog`** pegada al **borde derecho** (`.q-drawer`: `--q-dialog-fill`, hairline a la izquierda, `ELEV_OVERLAY`), ancho fijo en escritorio y **pantalla completa en móvil**; construido sobre `rx.dialog`, así Esc, el clic en el fondo, el focus trap y el ARIA vienen de Radix; el cuerpo se desplaza, título y pie quedan fijos (el pie es transparente: la lámina ya es el fondo). Uno a la vez, nunca anidado. Con `icon`, la cabecera lleva un glifo de acento antes del título. `side="bottom"`: la hoja desde abajo (variante descrita bajo esta tabla) |
-| `stepper(labels, current=, completed=, on_select=None, icons=None)` | la cabecera de ese flujo: los pasos en orden | check lleno = completado (clicable con `on_select`, para volver a corregir); anillo = actual; número = aún no alcanzado (nunca clicable, así nada se confirma con un paso incompleto). El check y el paso actual con glifo llevan el degradado del acento. Etiquetas estáticas, estado dinámico. En móvil (y dentro del drawer) solo se lee la etiqueta del paso actual. Con `icons` (un glifo por paso) el paso no alcanzado muestra su glifo en lugar del número — el Planificador lo usa así |
+| `stepper(labels, current=, completed=, on_select=None, icons=None)` | la cabecera de ese flujo: los pasos en orden | check lleno = completado (clicable con `on_select`, para volver a corregir); anillo = actual (nunca con check, aunque ya esté completado); número = aún no alcanzado (nunca clicable, así nada se confirma con un paso incompleto). El check y el paso actual con glifo llevan el degradado del acento. Etiquetas estáticas, estado dinámico. En móvil (y dentro del drawer) solo se lee la etiqueta del paso actual. Con `icons` (un glifo por paso) el paso no alcanzado muestra su glifo en lugar del número — el Planificador lo usa así |
 
 **Variante `drawer(..., side="bottom")` — la hoja desde abajo (RF-02 m-25119460, RF-13 m-25120327).** La misma lámina `lq-dialog` del `drawer`, que sube desde el borde inferior: ancho completo, tan alta como su contenido (85 % de la pantalla como máximo), redondeada arriba (`.q-drawer--bottom`). Es una **variante**, no un componente nuevo: el comportamiento (Esc, fondo, focus trap, ARIA) es el del `drawer`; solo cambia el borde. Se justifica por la regla §9.1-8: el kit no trae una hoja, pero sí el diálogo que la hace, y la usan dos piezas de «Ideas para tus reels» (la hoja «Filtros» del teléfono y «Tus competidores» en el teléfono). Uso: una elección corta que se abre desde un chip en el teléfono. Al cerrarse (Esc, fondo, «Cerrar», «Listo» o una elección), el foco vuelve al botón que la abrió (`on_close_auto_focus` con un script que lo enfoca). **Solo el cuerpo hace scroll** (Deivid, prueba en vivo 2026-11-27): la columna de la primitiva —cabeza, cuerpo y pie— está acotada por el panel (`.rt-DialogContent.q-drawer > .rt-Flex { flex: 1 1 auto; min-height: 0 }`). La cabeza y el pie no se encogen, así que en la hoja (alto `auto`, 85dvh como máximo) el cuerpo hace scroll y el pie queda siempre a la vista. Demo: `/design` → «Hoja desde abajo».
 
@@ -2176,7 +2187,7 @@ como «Pedir más a Qualify»: no son propuestas de la IA. Capturas (solo despu�
   el contador de «Sugerencias» y de la franja es el número de tarjetas
   (`PlannerState.assist_count`).
 - **La semana no se aprieta.** Con la columna abierta, la tarjeta «Por programar» que se abría
-  sola al lado de la semana (desde 64em) ya no se abre sola: menú + semana + «Por programar» +
+  sola al lado de la semana (desde 80em) ya no se abre sola: menú + semana + «Por programar» +
   panel dejaban unos 50 px por día a 1440 px, y el panel ya trae esas publicaciones. Si el
   dueño la abre desde la barra, se abre (`_auto_unscheduled_yields`); el botón de la barra dice
   lo que se ve.
@@ -2185,9 +2196,8 @@ como «Pedir más a Qualify»: no son propuestas de la IA. Capturas (solo despu�
   sugerencia), filtros, aprobar, el detalle, subir lo tuyo y la vuelta a la semana.
 - **Celular:** la hoja de siempre (§11.4). «Programar mis N…» y «Crear para …» pliegan la hoja
   antes de abrir el panel de programar o de salir.
-- **Tabletas táctiles de 1024 a 1279 px:** la tarjeta «Por programar» automática se queda
-  cerrada mientras el panel es una hoja plegada (conocido y aceptado; el dueño la abre desde la
-  barra).
+- **De 1024 a 1279 px:** la tarjeta «Por programar» no se abre sola, porque su columna al lado
+  de la semana empieza en 80em (m-25465435); el dueño la abre desde la barra.
 - **Cabecera y barra:** «Lista / Calendario» vive ahora en la barra de la semana (junto a
   «Hoy» y «Por programar»; en una ventana angosta baja a su propia línea), no en el
   `page_header`; las acciones de la cabecera pasan a una segunda fila en vez de recortarse.

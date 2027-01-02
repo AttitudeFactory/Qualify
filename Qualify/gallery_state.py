@@ -503,7 +503,7 @@ class GalleryState(rx.State):
 
     @rx.event
     def assign(self, post_id: str):
-        """«Asignar» from a card: the Planificador opens its drawer on this POST — one
+        """«Elegir día y hora» from a card: the Planificador opens its drawer on this POST — one
         drawer, one assign flow, no copy of it here."""
         return rx.redirect(f"/planner?post={post_id}")
 

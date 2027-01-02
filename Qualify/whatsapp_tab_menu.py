@@ -292,7 +292,6 @@ PREVIEW_FIX = "Corrige lo marcado en el editor para probar el menú."
 PREVIEW_STALE = "Cambiaste el menú. Reinicia para probar los cambios."
 SEE_ON_MAP = "Ver en el mapa"
 
-_TONES = ("ok", "warn", "error", "info", "neutral")
 # Guide N12: touch targets of at least 44 px on the phone.
 TARGET_MIN = "44px"
 # What takes the focus by script lands below the sticky header, not under it.
@@ -330,18 +329,6 @@ _UNDO_KEY_DISARM = (
 
 #: Where «keep mine» and «use theirs» leave the focus: below the sticky header.
 _BANNER_TARGET = {"id": BANNER_ID, "tab_index": -1, "scroll_margin_top": _UNDER_HEADER}
-
-
-def _banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
-    return rx.cond(
-        message != "",
-        rx.match(
-            tone,
-            *[(t, callout(message, t, **_BANNER_TARGET)) for t in _TONES[:-1]],
-            callout(message, "neutral", **_BANNER_TARGET),
-        ),
-        rx.fragment(),
-    )
 
 
 def _choice(
@@ -814,8 +801,8 @@ def _picker_action() -> rx.Component:
 
 ANSWERING_SWITCH_ID = "whatsapp-menu-answering"
 ANSWERING_HELP_ID = "whatsapp-menu-answering-help"
-#: The switch's name comes from its visible label by id: a `<label for>` does not reach
-#: the Radix switch button, which then had no accessible name at all.
+#: The switch's name comes from its visible label by id; the label's `for` is what lets a
+#: tap on the words toggle it.
 ANSWERING_LABEL_ID = "whatsapp-menu-answering-label"
 
 
@@ -839,13 +826,11 @@ def _answering_switch() -> rx.Component:
             ),
             rx.vstack(
                 # One fixed name; the position and the help line say the state.
-                rx.text(
+                rx.el.label(
                     ANSWERING_LABEL,
-                    as_="label",
                     id=ANSWERING_LABEL_ID,
                     html_for=ANSWERING_SWITCH_ID,
-                    size="2",
-                    weight="medium",
+                    class_name="rt-Text rt-r-size-2 rt-r-weight-medium",
                 ),
                 rx.text(p.switch_help, id=ANSWERING_HELP_ID, size="1", color=T.TEXT_MUTED),
                 spacing="0",
@@ -4204,7 +4189,7 @@ def menu_tab() -> rx.Component:
             opening=S.flow_move.to_string(),
             objeto=S.menu.menu_id,
         ),
-        _banner(S.banner, S.banner_tone),
+        callout(S.banner, S.banner_tone, hide_empty=True, **_BANNER_TARGET),
         _save_conflict(),
         rx.cond(ready & S.has_menu, _undo_key(), rx.fragment()),
         rx.cond(ready & S.has_menu & S.autosave_on, last_letters(), rx.fragment()),

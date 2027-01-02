@@ -122,6 +122,18 @@ def test_returning_after_leaving_the_planner_loads_fresh_data(
     assert not state.form_open
 
 
+def test_coming_back_drops_the_last_visits_error_but_a_week_change_keeps_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state()
+    monkeypatch.setattr(PlannerState, "_url_param", lambda self, name: "")
+    state.load_error, state.loading = "No se pudo cargar", False
+    state.next_week()
+    assert state.load_error == "No se pudo cargar"
+    assert state.load_current_week().fn.__name__ == "load"
+    assert state.load_error == "" and state.loading
+
+
 @pytest.mark.parametrize("same_event", [True, False])
 def test_reschedule_step_only_reuses_the_open_event(
     monkeypatch: pytest.MonkeyPatch, same_event: bool

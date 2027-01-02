@@ -1288,20 +1288,29 @@ graph-build force="false":
     gh api -X POST repos/AttitudeFactory/Qualify/actions/workflows/code-graph.yml/dispatches -f ref=main -f "inputs[force]={{force}}"
     @echo "Dispatched code-graph (force={{force}}): gh api 'repos/AttitudeFactory/Qualify/actions/workflows/code-graph.yml/runs?per_page=1' --jq '.workflow_runs[0].html_url'"
 
-# Playwright browser tests (tests/e2e). Only the chat group (`e2e-chat`) runs in CI. Boots the
+# The pytest command of the browser tests, without the paths. `e2e_with` adds packages for one
+# run (`just e2e_with="--with <package>" …`, as `.github/workflows/e2e-daily.yml` does).
+e2e_with := ""
+e2e_pytest := 'uv run --no-sync --with pytest-playwright ' + e2e_with + ' pytest -p no:cacheprovider -o addopts="--import-mode=importlib"'
+
+# Playwright browser tests (tests/e2e). In CI the chat group (`e2e-chat`) runs on PRs and the
+# whole suite twice a day on main (`e2e-daily.yml`). Boots the
 # app on 3390/8390 with fake auth and open signup, or uses QUALIFY_E2E_BASE_URL. Needs the
 # compose Postgres (`just up`) and a Chromium
 # (`uv run --with playwright playwright install chromium`).
 # The specs that render also need `just render-up`; they are skipped without it.
 e2e *ARGS:
-    uv run --no-sync --with pytest-playwright pytest tests/e2e -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
+    {{e2e_pytest}} tests/e2e {{ARGS}}
+
+# The browser tests of the files given (one shard of `e2e-daily.yml`).
+e2e-files +ARGS:
+    {{e2e_pytest}} {{ARGS}}
 
 # m-25455307: the chat tests that `.github/workflows/e2e-chat.yml` runs on a PR that touches a
 # chat screen, in two parts that CI runs as parallel jobs. These two lists are the only ones of
 # the group: every chat or reply screen fix adds its test to one of them (keep the parts about as
 # long) and, if the file is new, to that workflow's `paths`. Fake bucket, no paid call.
 # Left out on purpose: test_reply_box_tools_tap.py, 13 slow tests (about 13 more minutes).
-e2e_chat_pytest := 'uv run --no-sync --with pytest-playwright pytest -p no:cacheprovider -o addopts="--import-mode=importlib"'
 e2e_chat_box := "\
     tests/e2e/test_reply_box_height.py \
     tests/e2e/test_reply_box_buttons_tap.py"
@@ -1317,15 +1326,15 @@ e2e_chat_others := "\
 
 # The chat browser tests CI runs on a PR that touches a chat screen: both parts.
 e2e-chat *ARGS:
-    {{e2e_chat_pytest}} {{e2e_chat_others}} {{e2e_chat_box}} {{ARGS}}
+    {{e2e_pytest}} {{e2e_chat_others}} {{e2e_chat_box}} {{ARGS}}
 
 # The `box` part of `e2e-chat`: height of the reply box and taps on its buttons.
 e2e-chat-box *ARGS:
-    {{e2e_chat_pytest}} {{e2e_chat_box}} {{ARGS}}
+    {{e2e_pytest}} {{e2e_chat_box}} {{ARGS}}
 
 # The `others` part of `e2e-chat`: the rest of the group.
 e2e-chat-others *ARGS:
-    {{e2e_chat_pytest}} {{e2e_chat_others}} {{ARGS}}
+    {{e2e_pytest}} {{e2e_chat_others}} {{ARGS}}
 
 # m-24955929: Galería → Crear → «Por aprobar» (photo + clip, cut, choose, create), at
 # 360 px and desktop. The app it boots — and media-worker — run on a fake bucket
@@ -1339,7 +1348,7 @@ e2e-galeria *ARGS:
 # and the logo in «Crear» (m-25454613). Its switches change
 # other screens, so `just e2e` skips it. Fake bucket, no paid call, no render service.
 e2e-editar-video *ARGS:
-    QUALIFY_CLIP_EDITOR=on QUALIFY_CREATIVE_DISPATCHER=queue QUALIFY_CLIP_BLOCK_TRANSITIONS=on QUALIFY_CLIP_AI_PARTS=on uv run --no-sync --with pytest-playwright pytest tests/e2e/test_edit_made_clip.py tests/e2e/test_move_in_create.py -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
+    QUALIFY_CLIP_EDITOR=on QUALIFY_CREATIVE_DISPATCHER=queue QUALIFY_CLIP_BLOCK_TRANSITIONS=on QUALIFY_CLIP_AI_PARTS=on {{e2e_pytest}} tests/e2e/test_edit_made_clip.py tests/e2e/test_move_in_create.py {{ARGS}}
 
 # m-25042546 (ADR 52 §2.9): load ONE brand's existing style as its first `ported` version.
 # Dry run unless --apply --confirm-target … --confirm-business … (both as the dry run prints them).

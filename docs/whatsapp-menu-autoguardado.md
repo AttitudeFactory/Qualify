@@ -7,7 +7,7 @@ fila del registro de decisiones (`docs/arquitectura.md` §6, ADR 56) sigue `[PRO
 |---|---|
 | 1. Base: tabla, servicio y pruebas | Construida. La usa la parte 2 |
 | 2. Autoguardado en el editor | Construida y apagada (`QUALIFY_MENU_AUTOSAVE`); probada en el navegador a 360 px y en computador |
-| 3. Limpieza de pantalla | Sin construir |
+| 3. Limpieza de pantalla | Construida y apagada con el mismo interruptor, en su propia rama (`feat/m-25465485-autoguardado-sin-boton`) |
 
 La sección 1 describe el editor antes de las partes 2 y 3; la 4, cómo quedará. Lo que solo se dedujo leyendo el
 código está marcado «por lectura».

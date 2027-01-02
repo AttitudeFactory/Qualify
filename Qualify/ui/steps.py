@@ -245,6 +245,14 @@ def step_back_button(on_click: Any, label: str | rx.Var = BACK_LABEL, **props: A
     return _back_button(label, on_click, **props)
 
 
+def _step_slot(island: rx.Component) -> rx.Component:
+    """Where a page's foot is pinned, with `assets/step-focus.js`, which keeps the focused
+    control clear of the foot and the head (m-25463539). React moves an async script to
+    <head>, once; it goes after the island, which stays the slot's first child."""
+    script = rx.el.script(src="/step-focus.js", async_=True)
+    return rx.box(island, script, class_name="q-step-slot", width="100%")
+
+
 def step_foot(
     primary_label: str | rx.Var | None,
     *,
@@ -427,7 +435,7 @@ def step_foot(
         return island
     # The slot carries the position (sticky on a desktop, fixed on a phone); the island
     # inside carries the bottom bar's material.
-    return rx.box(island, class_name="q-step-slot", width="100%")
+    return _step_slot(island)
 
 
 def decision_foot(
@@ -454,7 +462,7 @@ def decision_foot(
     )
     if in_flow:
         return island
-    return rx.box(island, class_name="q-step-slot", width="100%")
+    return _step_slot(island)
 
 
 # ---------------------------------------------------------------------------------------

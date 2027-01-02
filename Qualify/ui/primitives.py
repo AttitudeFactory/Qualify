@@ -655,16 +655,33 @@ def _unsure_pill(label: str, tone: str, uncertain: rx.Var[bool] | bool) -> rx.Co
 
 def callout(
     message: str | rx.Var,
-    tone: str = "info",
+    tone: str | rx.Var[str] = "info",
     icon: str | None = None,
     *,
     live: bool = True,
+    hide_empty: bool = False,
     **props,
 ) -> rx.Component:
     """Inline, persistent feedback tied to a place on the page (a load error above a
     list, a warning about a limit). Not for transient confirmations — use ``rx.toast``.
     ``live=False`` drops its own `role` (alert/status) for a callout that sits inside a
-    live region already: a region nested in another is read twice, or not at all."""
+    live region already: a region nested in another is read twice, or not at all.
+
+    A Var ``tone`` (the state ships it as data) draws ok, warn, error or info, and neutral
+    for anything else. ``hide_empty`` draws nothing while a Var ``message`` is ""."""
+    if hide_empty and isinstance(message, rx.Var):
+        shown = callout(message, tone, icon, live=live, **props)
+        return rx.cond(message != "", shown, rx.fragment())
+    if isinstance(tone, rx.Var):
+        # Icon, colour and role are chosen at build time: one callout per tone.
+        return rx.match(
+            tone,
+            *[
+                (t, callout(message, t, icon, live=live, **props))
+                for t in ("ok", "warn", "error", "info")
+            ],
+            callout(message, "neutral", icon, live=live, **props),
+        )
     default_icon = {
         "error": "triangle-alert",
         "warn": "triangle-alert",
@@ -2444,7 +2461,7 @@ def stepper(
     """The steps of a flow, in order: a filled check for a step already completed, the
     number for the rest — or, with ``icons``, one glyph per step instead of a number
     (the Planificador's drawer: steps read by picture and word) — the current one
-    highlighted. When ``on_select`` is given, a
+    highlighted, and never checked even if already completed. When ``on_select`` is given, a
     step is clickable once completed (back to fix something) or once the step before it
     is — the last step is never "completed" (confirming is the act), yet it must be a
     click away again after going back. A step further ahead never is, so nothing can be
@@ -2458,18 +2475,21 @@ def stepper(
         if index:
             reachable = reachable | completed[index - 1]
         base = "q-step-dot q-step-dot--icon" if icons else "q-step-dot"
+        glyph = (
+            rx.icon(icons[index], size=T.ICON_SM)
+            if icons
+            else rx.text(str(index + 1), size="1", weight="bold", line_height="1")
+        )
         dot = rx.box(
             rx.cond(
-                is_done,
-                rx.icon("check", size=12, stroke_width=3),
-                rx.icon(icons[index], size=T.ICON_SM)
-                if icons
-                else rx.text(str(index + 1), size="1", weight="bold", line_height="1"),
+                is_current,
+                glyph,
+                rx.cond(is_done, rx.icon("check", size=12, stroke_width=3), glyph),
             ),
             class_name=rx.cond(
-                is_done,
-                f"{base} q-step-dot--done",
-                rx.cond(is_current, f"{base} q-step-dot--current", base),
+                is_current,
+                f"{base} q-step-dot--current",
+                rx.cond(is_done, f"{base} q-step-dot--done", base),
             ),
             aria_hidden="true",
         )

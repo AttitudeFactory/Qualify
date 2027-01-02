@@ -63,6 +63,7 @@ from .ui import (
     tone_badge,
 )
 from .ui import tokens as T
+from .ui.fact import fact
 
 
 def _field(label: str, name: str, value: rx.Var[str], **props: object) -> rx.Component:
@@ -880,22 +881,13 @@ def _market() -> rx.Component:
     )
 
 
-def _fact(label: str, value: rx.Var[str]) -> rx.Component:
-    return rx.vstack(
-        rx.text(label, size="1", color=T.TEXT_MUTED),
-        rx.text(value, size="2", overflow_wrap="anywhere"),
-        spacing="1",
-        width="100%",
-    )
-
-
 def _review() -> rx.Component:
     return rx.vstack(
         card(
             rx.vstack(
-                _fact("Publicación", S.selected_source.caption),
-                _fact("Instagram", S.selected_source.account_label),
-                _fact(
+                fact("Publicación", S.selected_source.caption),
+                fact("Instagram", S.selected_source.account_label),
+                fact(
                     "Cuenta para anuncios",
                     rx.cond(
                         S.selected_source.account_name != "",
@@ -903,29 +895,29 @@ def _review() -> rx.Component:
                         "Pendiente de elegir en Tus redes",
                     ),
                 ),
-                _fact("Botón", S.button_label),
+                fact("Botón", S.button_label),
                 rx.match(
                     S.form.goal,
-                    ("lead", _fact("Formulario", S.lead_form_label)),
+                    ("lead", fact("Formulario", S.lead_form_label)),
                     (
                         "chat",
                         rx.vstack(
-                            _fact("Te escriben por", S.channel_label),
-                            _fact("Mensaje de bienvenida", S.form.welcome_text),
-                            _fact("Botones del chat", S.greeting_buttons_label),
+                            fact("Te escriben por", S.channel_label),
+                            fact("Mensaje de bienvenida", S.form.welcome_text),
+                            fact("Botones del chat", S.greeting_buttons_label),
                             spacing="3",
                             width="100%",
                         ),
                     ),
-                    _fact("Página de destino", S.form.link_url),
+                    fact("Página de destino", S.form.link_url),
                 ),
-                _fact("Lugar de las personas", S.audience_location_label),
-                _fact("Distancia", S.audience_distance_label),
-                _fact("Personas", S.audience_people_label),
-                _fact("Intereses", S.audience_interests_label),
-                _fact("Público de Instagram", S.custom_selection_label),
-                _fact("Dónde aparece", S.audience_places_label),
-                _fact(
+                fact("Lugar de las personas", S.audience_location_label),
+                fact("Distancia", S.audience_distance_label),
+                fact("Personas", S.audience_people_label),
+                fact("Intereses", S.audience_interests_label),
+                fact("Público de Instagram", S.custom_selection_label),
+                fact("Dónde aparece", S.audience_places_label),
+                fact(
                     "Ampliación del público",
                     rx.cond(
                         S.form.advantage_audience,
@@ -933,19 +925,19 @@ def _review() -> rx.Component:
                         "No solicitada",
                     ),
                 ),
-                _fact(
+                fact(
                     "Anuncio de vivienda",
                     rx.cond(S.form.housing, "Sí, requiere comprobaciones adicionales", "No"),
                 ),
-                _fact("Presupuesto para todo el período", S.budget_label),
+                fact("Presupuesto para todo el período", S.budget_label),
                 rx.cond(
                     S.market_shown,
-                    _fact("A cuántas personas llegaría (aproximado)", S.market.review),
+                    fact("A cuántas personas llegaría (aproximado)", S.market.review),
                 ),
-                _fact("Inicio", S.start_label),
-                _fact("Final", S.end_label),
-                _fact("Horario", S.zone_label),
-                _fact("Cambios permitidos a Meta", S.enhancement_summary),
+                fact("Inicio", S.start_label),
+                fact("Final", S.end_label),
+                fact("Horario", S.zone_label),
+                fact("Cambios permitidos a Meta", S.enhancement_summary),
                 rx.text(S.enhancement_notice, size="2", color=T.TEXT_MUTED),
                 rx.text(
                     "Estos permisos se guardan en Tu marca "

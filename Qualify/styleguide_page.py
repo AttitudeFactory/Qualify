@@ -35,6 +35,7 @@ from .ui import (
     callout,
     card,
     card_grid,
+    card_line,
     change_button,
     chat_bubble,
     check_row,
@@ -46,12 +47,14 @@ from .ui import (
     choice_group,
     clear_filters_button,
     confirm_dialog,
+    copy_button,
     decision_foot,
     demo_notice,
     drawer,
     dropzone,
     empty_state,
     expandable_text,
+    fact,
     field_error,
     filter_row,
     filter_select,
@@ -59,6 +62,7 @@ from .ui import (
     fold,
     form_field,
     go_to_step,
+    help_popover,
     kv,
     loading_spinner,
     media_thumb,
@@ -75,6 +79,7 @@ from .ui import (
     product_tile,
     progress_panel,
     progress_step_row,
+    progress_total,
     qualify_mark,
     quantity_stepper,
     refresh_button,
@@ -102,6 +107,7 @@ from .ui import (
     summary_row,
     switch_row,
     tab_strip,
+    table_or_cards,
     tag,
     tone_badge,
     tone_notice,
@@ -1200,6 +1206,7 @@ def _feedback() -> rx.Component:
         callout("La conexión dejó de responder. Reconéctala para restaurar el acceso.", "warn"),
         callout("Cada actualización gasta 1 de las 10 llamadas diarias.", "info"),
         callout("Publicado. El reel ya está en tu cuenta.", "ok"),
+        callout("Quitamos el dibujo. Tus stickers hechos con él se quedan.", "neutral", "trash-2"),
         retry_callout(
             "No pudimos traer tus menciones. Toca «Reintentar» en un momento.",
             rx.toast.info("Reintentando…"),
@@ -2142,6 +2149,22 @@ def _expandable_sample() -> rx.Component:
     )
 
 
+def _fact_sample() -> rx.Component:
+    return _sample(
+        "fact",
+        "Un dato para leer: la etiqueta arriba y el valor abajo. Sin valor dice «Sin datos».",
+        rx.grid(
+            fact("Presupuesto aprobado al crear", "$123,45 USD", size="3"),
+            fact("Clics", ""),
+            fact("Mensaje de bienvenida", "Hola, gracias por escribirnos.\n¿Qué se te antoja hoy?"),
+            fact("Página de destino", "https://www.ejemplo.com/menu/combos-de-la-semana"),
+            columns=rx.breakpoints(initial="1", sm="2"),
+            spacing="4",
+            width="100%",
+        ),
+    )
+
+
 def _orbit_sample() -> rx.Component:
     return _sample(
         "orbit_menu · OrbitItem",
@@ -2189,6 +2212,103 @@ def _choice_number_sample() -> rx.Component:
             rx.box(choice_card_number("2"), position="absolute", top="0.25rem", left="0.25rem"),
             position="relative",
             width="5rem",
+        ),
+    )
+
+
+def _copy_sample() -> rx.Component:
+    return _sample(
+        "copy_button",
+        "Copiar un texto que la persona se lleva a otro lado (un enlace, un guion, un texto "
+        "para publicar). Siempre avisa que quedó copiado.",
+        copy_button("Hoy 2x1 en shawarma de pollo", "Copiar texto", "Texto copiado"),
+    )
+
+
+def _help_sample() -> rx.Component:
+    return _sample(
+        "help_popover",
+        "El «?» junto a una cifra: una explicación corta, al tocar o con el teclado. Lo que "
+        "hace falta para decidir va escrito en la pantalla.",
+        rx.hstack(
+            rx.text("Interacción", size="2"),
+            help_popover(
+                "Interacción",
+                "Los me gusta y comentarios de sus últimas publicaciones, entre sus seguidores.",
+            ),
+            spacing="1",
+            align="center",
+        ),
+    )
+
+
+def _progress_total_sample() -> rx.Component:
+    return _sample(
+        "progress_total",
+        "Cuánto llevas de un total, mientras la pantalla se sigue usando. Para una espera "
+        "que bloquea, progress_panel.",
+        progress_total("Navidad 2026", "3 de 4 listos para aprobar", 75),
+        progress_total("Amor y Amistad 2026", "4 de 4 listos para aprobar", 100),
+    )
+
+
+_CAMPAIGNS = (
+    ("Menú de la semana", "Enviada", "ok", "120 de 128"),
+    ("Promo de los martes", "En pausa", "warn", "34 de 90"),
+)
+
+
+def _table_or_cards_sample() -> rx.Component:
+    return _sample(
+        "table_or_cards · card_line",
+        "Las mismas filas: tabla en el computador y una tarjeta por fila en el celular, "
+        "para que nada se deslice de lado. card_line es un renglón de esa tarjeta.",
+        table_or_cards(
+            rx.table.root(
+                rx.table.header(
+                    rx.table.row(
+                        rx.table.column_header_cell("Campaña"),
+                        rx.table.column_header_cell("Estado"),
+                        rx.table.column_header_cell("La leyeron", text_align="right"),
+                    )
+                ),
+                rx.table.body(
+                    *(
+                        rx.table.row(
+                            rx.table.cell(name),
+                            rx.table.cell(signal_pill(status, tone)),
+                            rx.table.cell(read, text_align="right", class_name="q-nums"),
+                        )
+                        for name, status, tone, read in _CAMPAIGNS
+                    )
+                ),
+                variant="surface",
+                width="100%",
+            ),
+            rx.vstack(
+                *(
+                    card(
+                        rx.vstack(
+                            rx.text(name, size="3", weight="medium"),
+                            card_line(
+                                signal_pill(status, tone),
+                                rx.text(
+                                    f"La leyeron {read}",
+                                    size="2",
+                                    color=T.TEXT_MUTED,
+                                    class_name="q-nums",
+                                ),
+                            ),
+                            spacing="2",
+                            width="100%",
+                            align_items="start",
+                        )
+                    )
+                    for name, status, tone, read in _CAMPAIGNS
+                ),
+                spacing="3",
+                width="100%",
+            ),
         ),
     )
 
@@ -2711,6 +2831,10 @@ def _group_tarjetas(cards: list[rx.Component]) -> list[rx.Component]:
         _grid_sample(),
         _tiles_sample(),
         _expandable_sample(),
+        _fact_sample(),
+        _table_or_cards_sample(),
+        _copy_sample(),
+        _help_sample(),
         _back_link_sample(),
         _timeline_section(),
         _ai_part_section(),
@@ -2872,6 +2996,7 @@ def _group_estados() -> list[rx.Component]:
             _states(),
         ),
         _progress_row_sample(),
+        _progress_total_sample(),
     ]
 
 

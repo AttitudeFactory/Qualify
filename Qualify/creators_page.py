@@ -121,34 +121,11 @@ def creator_avatar(src: rx.Var[str], fallback: rx.Var[str], size: str = "4") -> 
     )
 
 
-def help_popover(label: rx.Var[str] | str, text: rx.Var[str] | str) -> rx.Component:
-    """«¿Cómo lo contamos?»: opened with a tap, never on hover (a phone has none)."""
-    return rx.popover.root(
-        rx.popover.trigger(
-            rx.icon_button(
-                rx.icon("circle-help", size=T.ICON_MD),
-                variant="ghost",
-                color_scheme="gray",
-                size="2",
-                aria_label="Qué quiere decir " + label,
-                min_width=T.TAP,
-                min_height=T.TAP,
-            ),
-        ),
-        rx.popover.content(
-            rx.text("¿Cómo lo contamos?", size="2", weight="bold"),
-            rx.text(text, size="2", margin_top="0.25rem"),
-            max_width="20rem",
-        ),
-    )
-
-
 def toned_callout(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
     """A `callout` whose tone arrives from the state (`error`, `warn` or `info`)."""
-    return rx.match(
-        tone,
-        ("warn", callout(message, "warn")),
-        ("info", callout(message, "info")),
+    return rx.cond(
+        (tone == "warn") | (tone == "info"),
+        callout(message, tone),
         callout(message, "error"),
     )
 
@@ -671,7 +648,6 @@ __all__ = [
     "action_callout",
     "creator_avatar",
     "creators_index",
-    "help_popover",
     "session_lost",
     "soon_body",
     "stale_badge",
