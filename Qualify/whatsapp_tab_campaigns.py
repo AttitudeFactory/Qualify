@@ -17,6 +17,7 @@ from .ui import (
     card,
     choice_card,
     choice_card_check,
+    choice_group,
     drawer,
     empty_state,
     fold,
@@ -539,6 +540,7 @@ def _pace_choice(value: str, label: str) -> rx.Component:
         ),
         selected=selected,
         on_select=S.set_w_pace(value),
+        tab_index=rx.cond(selected, 0, -1),
         padding="0.6rem 1rem",
         width="100%",
         text_align="left",
@@ -555,11 +557,8 @@ def _more_options() -> rx.Component:
             size="1",
             color=T.TEXT_MUTED,
         ),
-        rx.vstack(
+        choice_group(
             *[_pace_choice(key, label) for key, label in PACE_OPTIONS],
-            spacing="2",
-            width="100%",
-            role="radiogroup",
             aria_label="Qué tan rápido se envía",
         ),
         spacing="2",

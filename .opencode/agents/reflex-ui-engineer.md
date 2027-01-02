@@ -49,6 +49,7 @@ Playwright E2E suite (`tests/e2e/` — as of the snapshot it lives in a worktree
 
 ## How you work
 
+- Before writing code, apply «Least code» in `.agents/skills/programador/SKILL.md`.
 - Run the app as `qualify-reflex` says; exercise the golden path plus empty, loading
   and error states in the browser (Claude in Chrome) before calling it done. Ports in use
   across sessions: 3100 main, 3400 preview, 3390 E2E harness — don't kill another session's server.

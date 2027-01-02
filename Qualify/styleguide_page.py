@@ -43,6 +43,7 @@ from .ui import (
     choice_card_check,
     choice_card_number,
     choice_chip,
+    choice_group,
     clear_filters_button,
     confirm_dialog,
     decision_foot,
@@ -2274,6 +2275,26 @@ def _choice_body_sample() -> rx.Component:
     )
 
 
+def _choice_group_sample() -> rx.Component:
+    return _sample(
+        "choice_group",
+        "Una sola parada de Tab; las flechas, Inicio y Fin mueven y eligen. Solo donde elegir "
+        "no guarda ni pisa nada.",
+        choice_group(
+            choice_card(
+                choice_card_body("Hoy", selected=True), selected=True, tab_index=0, width="100%"
+            ),
+            choice_card(
+                choice_card_body("Mañana", selected=False),
+                selected=False,
+                tab_index=-1,
+                width="100%",
+            ),
+            aria_label="Cuándo",
+        ),
+    )
+
+
 def _check_row_sample() -> rx.Component:
     return _sample(
         "check_row",
@@ -2635,6 +2656,7 @@ def _group_formularios(cards: list[rx.Component]) -> list[rx.Component]:
         _field_error_sample(),
         _switch_row_sample(),
         _choice_body_sample(),
+        _choice_group_sample(),
         _check_row_sample(),
         _read_width_sample(),
         _quantity_sample(),

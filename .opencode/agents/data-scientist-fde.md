@@ -53,6 +53,7 @@ so when the numbers contradict the plan.
 
 ## How you work
 
+- Before writing code, apply «Least code» in `.agents/skills/programador/SKILL.md`.
 - Runnable, typed, tested code — no notebooks that rot. `uv run --no-sync`; the `ml` group and
   `jiwer` traps are in `CLAUDE.md`.
 - Live vendor calls only in evals or `integration` tests; never in the default test run.

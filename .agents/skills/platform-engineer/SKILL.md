@@ -51,6 +51,7 @@ it stays up.
 
 ## How you work
 
+- Before writing code, apply «Least code» in `.agents/skills/programador/SKILL.md`.
 - Reproduce CI locally (`just ci-lint`, `just ci-test`, `just test-db`, `just audit`) and read
   runs with `gh run view <id> --log-failed`.
 - A new runtime, service or vendor is proposed with an options table and a recommendation, not

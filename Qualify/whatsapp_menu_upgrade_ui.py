@@ -8,7 +8,7 @@ from typing import Any
 import reflex as rx
 
 from . import whatsapp_menu_upgrade_vm as vm
-from .ui import callout, choice_card, choice_card_check, tone_badge
+from .ui import callout, choice_card, choice_card_check, choice_group, tone_badge
 from .ui import tokens as T
 from .ui.steps import (
     step_foot,
@@ -171,18 +171,16 @@ def _mode(mode: str, title: str, text: str, recommended: rx.Var[bool]) -> rx.Com
         rx.cond(recommended, tone_badge(vm.RECOMMENDED, "ok"), rx.fragment()),
         selected=S.upgrade_mode == mode,
         on_select=S.set_upgrade_mode(mode),
+        tab_index=rx.cond(S.upgrade_mode == mode, 0, -1),
     )
 
 
 def _modes() -> rx.Component:
     return rx.vstack(
-        rx.vstack(
+        choice_group(
             _mode(vm.MODE_BOTH, vm.MODE_BOTH_TITLE, vm.MODE_BOTH_TEXT, ~S.order_form_live),
             _mode(vm.MODE_REPLACE, vm.MODE_REPLACE_TITLE, vm.MODE_REPLACE_TEXT, S.order_form_live),
-            role="radiogroup",
             aria_label=vm.TITLES[vm.STEP_MODE],
-            spacing="2",
-            width="100%",
         ),
         rx.text(
             rx.cond(S.order_form_live, vm.WHY_REPLACE, vm.WHY_BOTH), size="2", color=T.TEXT_MUTED

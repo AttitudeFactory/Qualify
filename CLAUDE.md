@@ -51,6 +51,9 @@ module by module, the signed decisions and the house rules.
   documented paths (founder, 2026-10-23) — full procedure, CI table and Actions budget:
   **`qualify-pr`**; what still needs the founder: **`qualify-prod-ops`**.
   Tickets: `meegle-ticket`. Client onboarding: `meegle-altas`.
+- **Acceptance tests before code, on trial with 5 features** (founder, 2027-01-01): when a feature that
+  adds a **new screen or flow** enters planning, load **`qualify-atdd`** without being asked and
+  propose it as «la N de 5»; the founder confirms each one. Small fixes stay out.
 - **Screens** (founder, 2026-12-31, m-25456134): a **new screen or flow** is not coded until its
   ticket has the use case + phone wireframe, approved by whoever asked
   (`docs/formato-tickets-meegle.md`, «Dibujo de pantalla»). **Every PR touching `Qualify/` or
@@ -75,6 +78,7 @@ module by module, the signed decisions and the house rules.
 | `qualify-measure` | Changing a prompt/model/vendor, building an eval, documenting a model test |
 | `qualify-prod-ops` | Production, deploys, secrets, outages |
 | `qualify-lark-admin` | Meegle work items and space config, Lark admin — via MCP, `meegle`/`lark-cli` or Chrome |
+| `qualify-atdd` | Planning a feature with a new screen or flow (trial, 5 features): scenarios, selector contract and RED tests before code |
 | `qualify-backlog` | Writing stories / planning an epic |
 | `qualify-business-decisions` | Price, plan content/limits, unit economics, build-vs-buy with business impact — options table for the founder |
 | `qualify-history` | Earned-media pipeline, roadmap phases, why a past decision was made |
