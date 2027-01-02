@@ -24,7 +24,7 @@ from .ui import (
     tag,
 )
 from .ui import tokens as T
-from .whatsapp_marketing_ui import table_or_cards
+from .ui.overview import table_or_cards
 from .whatsapp_metrics_state import WhatsAppMetricsState as S
 from .whatsapp_metrics_vm import PERIODS, BarVM, CostLineVM, EntryVM
 
