@@ -2013,9 +2013,9 @@ def _discard_edit_dialog() -> rx.Component:
     """m-25386973: «Cancelar» with unsaved text asks before dropping it."""
     return confirm_dialog(
         "¿Descartar tus cambios?",
-        "Lo que escribiste no se guarda.",
+        "Lo que cambiaste no se guarda. Tu publicación queda como estaba.",
         cancel="Seguir editando",
-        confirm="Descartar",
+        confirm="Descartar cambios",
         on_confirm=CreativeState.cancel_edit,
         tone="error",
         open=CreativeState.edit_discard_open,
