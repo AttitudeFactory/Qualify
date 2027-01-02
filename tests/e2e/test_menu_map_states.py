@@ -10,10 +10,13 @@ pytest.importorskip("playwright")
 
 from playwright.sync_api import Locator, Page  # noqa: E402
 
+from Qualify.whatsapp_menu_route import LOOSE_STEP  # noqa: E402
+
 from .conftest import expect  # noqa: E402
 from .test_menu_map import _errors  # noqa: E402
-from .test_menu_map_build import _text  # noqa: E402
-from .test_menu_map_panel import _close, _node  # noqa: E402
+from .test_menu_map_build import _new, _text  # noqa: E402
+from .test_menu_map_connect import _places  # noqa: E402
+from .test_menu_map_panel import TITLE, _close, _node  # noqa: E402
 from .test_menu_map_unpublished import (  # noqa: E402
     TAG,
     _mode,  # noqa: F401
@@ -25,6 +28,7 @@ from .test_menu_order_form_upgrade import _seed  # noqa: E402
 
 pytestmark = pytest.mark.e2e
 
+LOOSE = "Nadie llega aquí"
 MOVING, NO_ROOM, EDITING = "Moviendo", "Aquí no cabe", "Editando ahora"
 ACCENT, REFUSED = "--q-map-edge-on", "--q-map-refused"
 
@@ -181,7 +185,6 @@ def test_a_step_in_the_hand(chats_page: Page) -> None:
       return [card.clientHeight - parseFloat(bottom), all.offsetTop + all.offsetHeight];
     }""")
     assert abs(edge - rows) <= 2, (edge, rows)
-    page.keyboard.press("Escape")
     page.mouse.up()
     errors = [e for e in errors if "SideEffect(NullComponent)" not in e]
     assert not errors, errors
@@ -263,6 +266,86 @@ def test_the_step_being_edited(chats_page: Page) -> None:
     _close(page)
     seen = _looks(step)
     assert not seen["filled"] and seen["size"] == size, seen
+
+
+def test_editing_a_step_nobody_leads_to(chats_page: Page) -> None:
+    """The card says it is being edited; why nobody gets to it is read below the map meanwhile."""
+    page = chats_page
+    _start(page)
+    _close(page)
+    before = _places(page)
+    page.get_by_role("button", name="Agregar paso").click()
+    page.get_by_role("menuitem", name="Texto", exact=True).click()
+    step = _node(page, _new(page, before))
+    if page.locator(TITLE).count():
+        _close(page)
+    expect(step).to_contain_text(LOOSE)
+    page.mouse.move(1, 1)
+    size = _looks(step)["size"]
+    _write(page, step.get_attribute("data-id"), "Texto", "Hoy, dos arepas por una.")
+    seen = _looks(step)
+    assert seen["word"] == EDITING and "pen" in seen["icon"] and seen["filled"], seen
+    assert seen["size"] == size, seen
+    _readable(seen)
+    expect(step).not_to_contain_text(LOOSE)
+    expect(page.locator(".qm-notes")).to_contain_text(LOOSE_STEP)
+    _close(page)
+    expect(step).to_contain_text(LOOSE)
+
+
+def _whole(page: Page) -> int:
+    """From far, each card fills its place, and has its points, its border and its ring around it
+    and nothing else. How many were looked at."""
+    cards = page.locator(".qm .react-flow__node-step").evaluate_all("""all => all.map(e => {
+      const card = e.querySelector('.qm-step');
+      const rect = at => at.getBoundingClientRect();
+      const [own, place] = [rect(card), rect(e)];
+      const gaps = which => {
+        const style = getComputedStyle(card, which);
+        if (style.content === 'none') return 0;
+        return Math.abs(parseFloat(style.top) - parseFloat(style.bottom));
+      };
+      const seen = [...card.querySelectorAll('.qm-port')]
+        .filter(port => getComputedStyle(port).visibility === 'visible');
+      return {
+        id: e.dataset.id, ports: seen.length,
+        // The row of a notice goes below the place of its card, near and from far.
+        row: card.querySelector('.qm-mark') ? 1 : 0,
+        off: Math.max(...['left', 'top', 'right'].map(k => Math.abs(own[k] - place[k]))),
+        longer: card.offsetHeight - e.offsetHeight,
+        out: seen.filter(port => rect(port).top < own.top || rect(port).bottom > own.bottom).length,
+        uneven: Math.max(gaps('::before'), gaps('::after')),
+      };
+    })""")
+    for card in cards:
+        assert card["ports"] and card["off"] <= 1 and not card["out"], card
+        assert abs(card["longer"] - 30 * card["row"]) <= 1, card
+        assert card["uneven"] <= 1, card
+    return len(cards)
+
+
+def test_the_chosen_step_with_many_options_from_far(chats_page: Page) -> None:
+    """Near, all its options go out of its card; from far, where they are not read, nothing does."""
+    page = chats_page
+    _start(page)
+    _close(page)
+    more = _node(page, "mas_preguntas")
+    more.click()
+    expect(more.locator(".qm-step.is-open")).to_be_visible()
+    page.get_by_role("button", name="Ver todo el menú").click()
+    page.wait_for_timeout(600)
+    expect(page.locator(".qm[data-far=simple]")).to_be_visible()
+    page.mouse.move(1, 1)
+    chosen = _looks(more)
+    assert chosen["ring"] and _whole(page) > 5, chosen
+    at = _take(page, more)
+    _to(page, at, 0, 20)
+    _in_hand(more, refused=False, size=chosen["size"], tag=None)
+    _whole(page)
+    page.mouse.up()
+    page.get_by_role("button", name="Acercar").click(click_count=4, delay=50)
+    expect(page.locator(".qm[data-far='']")).to_be_visible()
+    expect(more.locator(".qm-step.is-open")).to_have_count(1)
 
 
 def test_in_the_hand_from_far(chats_page: Page) -> None:
