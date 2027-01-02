@@ -59,14 +59,24 @@ def visit_opening(lease: dict | None) -> str:
     return value if isinstance(value, str) else ""
 
 
-def route_history_ready(path: str, lease: dict) -> rx.event.EventSpec:
-    """Only the backend ACK for this exact DOM visit and address can arm writes."""
+def route_history_ready(path: str, lease: dict, own: tuple[str, ...] = ()) -> rx.event.EventSpec:
+    """Only the backend ACK for this exact DOM visit and address can arm writes. `own` names
+    the parameters the route itself writes while that ACK is on its way: the address is then
+    compared without them, and whatever the order of the rest."""
     visit = history_ack_value(lease)
     href = lease.get("href", "") if isinstance(lease, dict) else ""
+    moved = f"window.location.href !== {json.dumps(href)}"
+    if own:
+        moved = (
+            "((a, b) => { const bare = (x) => { const u = new URL(x);"
+            f" {json.dumps(list(own))}.forEach((k) => u.searchParams.delete(k));"
+            " u.searchParams.sort(); return u.href; }; return bare(a) !== bare(b); })"
+            f"(window.location.href, {json.dumps(href)})"
+        )
     return rx.call_script(
         "(() => { const node = document.querySelector('main.q-panel .q-route-pop');"
         f" if (!node || node.dataset.historyLease !== {json.dumps(visit)}) return;"
-        f" if (window.location.href !== {json.dumps(href)}) return;"
+        f" if ({moved}) return;"
         f" if (window.location.pathname.replace(/\\/$/, '') !== {json.dumps(path)}) return;"
         " window.__qFlowLeft = null;"  # this «atrás» is over
         " window.__qFlowRouteNode = node; window.__qFlowSync?.(); })();"

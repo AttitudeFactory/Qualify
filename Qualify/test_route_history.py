@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from .nav_url import back_url_script, conversation_href, push_url_script, thread_param, uuid_param
-from .ui.route_history import _LEASE_SCRIPT, _POP_SCRIPT, visit_opening
+from .ui.route_history import _LEASE_SCRIPT, _POP_SCRIPT, route_history_ready, visit_opening
 
 ACCOUNT, OTHER, THREAD = str(uuid4()), str(uuid4()), str(uuid4())
 
@@ -143,3 +143,30 @@ console.log(JSON.stringify({_LEASE_SCRIPT}));
 """)
     assert isinstance(lease, dict) and lease["visit"] and lease["href"]
     assert visit_opening(lease) == opening
+
+
+@pytest.mark.parametrize(
+    ("now", "own", "armed"),
+    [
+        ("/planner?vista=lista&semana=2026-12-28&post=a", ("semana", "vista"), True),
+        ("/planner?post=a&semana=2026-12-28", ("semana", "vista"), True),
+        ("/planner?post=b&semana=2026-12-28", ("semana", "vista"), False),  # another address
+        ("/planner?post=a&semana=2026-12-28", (), False),  # the other routes: exact
+        ("/planner?post=a", (), True),
+    ],
+)
+def test_the_ack_ignores_only_what_its_own_route_writes(
+    now: str, own: tuple[str, ...], armed: bool
+) -> None:
+    lease = {"visit": "d:1", "href": "https://app.test/planner?post=a"}
+    script = route_history_ready("/planner", lease, own=own)
+    code = str(script.args[0][1]._var_value)
+    probe = f"""
+const node = {{dataset: {{historyLease: 'd:1'}}}};
+const document = {{querySelector: () => node}};
+const window = {{location: {{href: {json.dumps("https://app.test" + now)},
+  pathname: '/planner'}}}};
+{code};
+console.log(JSON.stringify(window.__qFlowRouteNode === node));
+"""
+    assert _node(probe) is armed
