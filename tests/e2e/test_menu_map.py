@@ -471,7 +471,6 @@ def test_the_map_on_a_computer(chats_page: Page) -> None:
             # It grows from the middle, and the first step may leave the frame: the wheel brings it.
             # The browser cannot scroll the frame for the click (m-25434833).
             now = start.bounding_box()
-            print(f"{steps} steps, opened {first}, after Acercar {now} in {frame}")
             page.mouse.move(right - 30, frame["y"] + frame["height"] / 2)
             page.mouse.wheel(0, now["y"] - frame["y"] - 60)
             page.wait_for_timeout(300)
