@@ -15,11 +15,13 @@ from .whatsapp_menu_draft_vm import (
 )
 from .whatsapp_menu_state import WhatsAppMenuState as S
 
+#: «No pudimos guardar…» beside its button on a 360 px phone.
+_THREE_LINES = "calc(3 * var(--line-height-2))"
+
 _TOLD = (S.save_note == NOTE_FAILED) | (S.save_note == NOTE_CHOOSE)
 
 # A field sends its text a moment after the last key, or on leaving it: when the page goes to the
-# background or closes, this tells it that it was left, without taking the focus away. In the
-# capture phase, because Reflex hangs up its connection on the same events.
+# background or closes, this tells it that it was left, without taking the focus away.
 _LAST_LETTERS_ARM = """
 (() => {
   if (window.qMenuLastLetters) return;
@@ -29,18 +31,27 @@ _LAST_LETTERS_ARM = """
       field.dispatchEvent(new FocusEvent('focusout', {bubbles: true}));
   };
   const hidden = () => { if (document.visibilityState === 'hidden') send(); };
-  document.addEventListener('visibilitychange', hidden, true);
-  window.addEventListener('beforeunload', send, true);
-  window.addEventListener('pagehide', send, true);
-  window.qMenuLastLetters = () => {
-    document.removeEventListener('visibilitychange', hidden, true);
-    window.removeEventListener('beforeunload', send, true);
-    window.removeEventListener('pagehide', send, true);
-    delete window.qMenuLastLetters;
-  };
+  document.addEventListener('visibilitychange', hidden);
+  send.stop = () => document.removeEventListener('visibilitychange', hidden);
+  window.qMenuLastLetters = send;
 })()
 """
-_LAST_LETTERS_DISARM = "window.qMenuLastLetters && window.qMenuLastLetters()"
+_LAST_LETTERS_DISARM = """
+(() => {
+  if (!window.qMenuLastLetters) return;
+  window.qMenuLastLetters.stop();
+  delete window.qMenuLastLetters;
+})()
+"""
+#: In the head (`Qualify.py`): on closing, `window` calls its listeners in the order they came, and
+#: Reflex's hang up its connection. These come first, and do nothing outside the menu editor.
+LAST_LETTERS_HEAD = """
+(() => {
+  const leave = () => { if (window.qMenuLastLetters) window.qMenuLastLetters(); };
+  window.addEventListener('beforeunload', leave);
+  window.addEventListener('pagehide', leave);
+})()
+"""
 
 
 def last_letters() -> rx.Component:
@@ -68,6 +79,7 @@ def save_line() -> rx.Component:
                     rx.fragment(),
                 ),
                 custom_attrs={"role": "alert"},
+                margin_right=rx.cond(_TOLD, "0", "calc(-1 * var(--space-3))"),
             ),
             rx.cond(
                 _TOLD | (S.save_text == ""),
@@ -95,7 +107,7 @@ def save_line() -> rx.Component:
             align="center",
             spacing="3",
             width="100%",
-            min_height=T.TAP,
+            min_height=rx.breakpoints(initial=_THREE_LINES, sm=T.TAP),
         ),
         rx.fragment(),
     )

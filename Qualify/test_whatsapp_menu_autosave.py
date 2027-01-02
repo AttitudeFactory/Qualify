@@ -1150,6 +1150,13 @@ def test_the_last_letters_are_only_listened_to_with_the_switch() -> None:
     assert "S.autosave_on, last_letters()" in source
 
 
+def test_the_last_letters_go_before_reflex_hangs_up() -> None:
+    """In the head, so that their listener is registered before Reflex's."""
+    from Qualify.Qualify import app
+
+    assert any("qMenuLastLetters" in str(part) for part in app.head_components)
+
+
 @pytest.mark.parametrize("case", ["stored", "fails", "slow", "nothing"])
 async def test_logging_out_stores_first_and_never_waits_long(
     monkeypatch: pytest.MonkeyPatch, state: S, store: _Store, tab: _Tab, case: str

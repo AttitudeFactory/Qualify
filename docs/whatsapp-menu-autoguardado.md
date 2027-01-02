@@ -174,7 +174,9 @@ versión y al eliminar el menú. No vence por tiempo.
 2. Ya en el servidor, el guardado termina **aunque la pestaña se cierre**: Reflex no cancela los eventos
    normales al desconectarse (`event_processor.py`).
 3. Al ocultarse la página, un script pequeño fuerza el envío del campo activo. Cubre el celular, donde el
-   aviso de salida del navegador no es confiable. Hay que probarlo en un teléfono real.
+   aviso de salida del navegador no es confiable. Hay que probarlo en un teléfono real. Al cerrar o
+   devolverse, el mismo script corre antes de que Reflex cuelgue su conexión: por eso su aviso se
+   registra en el `<head>` (`LAST_LETTERS_HEAD`), el primero de todos.
 4. El aviso del navegador queda solo mientras algo no esté guardado, no mientras haya cambios sin publicar.
 
 **Límite honesto:** si el celular se queda sin señal o el navegador muere antes del envío, esas últimas

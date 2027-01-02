@@ -131,7 +131,6 @@ from .whatsapp_menu_state import (
     MENUS_HEADING_ID,
 )
 from .whatsapp_menu_state import WhatsAppMenuState as S
-from .whatsapp_menu_upgrade_state import _focus
 from .whatsapp_menu_upgrade_ui import loose_form_action, order_form_dialog, order_form_offer
 from .whatsapp_menu_vm import (
     ADDRESS_ASK,
@@ -364,7 +363,8 @@ def _choice(
 
 def _save_conflict() -> rx.Component:
     """m-25434820: another tab or phone saved first. The alert region stays mounted so it
-    is announced; the notice takes the focus, wherever the save was tapped."""
+    is announced; the notice takes the focus, wherever the save was tapped. Not from a field
+    being typed in, when it was the autosave that found the other change."""
     return rx.box(
         rx.cond(
             S.conflict_latest > 0,
@@ -391,7 +391,10 @@ def _save_conflict() -> rx.Component:
                 ),
                 id=CONFLICT_ID,
                 tab_index=-1,
-                on_mount=_focus(CONFLICT_ID),
+                on_mount=rx.call_script(
+                    "if(!document.activeElement?.matches('input,textarea'))"
+                    f"document.getElementById('{CONFLICT_ID}')?.focus()"
+                ),
                 scroll_margin_top=_UNDER_HEADER,
                 spacing="3",
                 width="100%",
