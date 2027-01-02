@@ -15,12 +15,13 @@ The plan of a trial feature is not ready for development until it carries the th
   so does m-25386973, the rehearsal.
 - **Who decides:** when such a feature enters planning, propose it without being asked: «Esta sería
   la N de 5». It counts only with the founder's yes; with a no, plan it the usual way.
-- **Where it is counted:** the Meegle ticket m-25463387, one comment per feature, added at the yes
-  so that two sessions do not take the same number. N is those comments plus one. If the ticket
-  cannot be read, say so instead of guessing N.
-- **What each comment says**, completed when the feature is merged: its ticket, errors found before
-  the merge, errors that appeared after it, and the extra time it took. Write what was measured, or
-  `sin medir`.
+- **Where it is counted:** the Meegle ticket m-25463387, one comment per feature that starts
+  `Piloto N de 5 · m-<id>`, added at the yes so that two sessions do not take the same number. N is
+  the number of those comments plus one; other comments do not count. If the ticket cannot be read,
+  say so instead of guessing N.
+- **Its result** goes in a second comment when the feature is merged, `Resultado N de 5 · m-<id>`:
+  errors found before the merge, errors that appeared after it, and the extra time it took. Write
+  what was measured, or `sin medir`.
 - **After the fifth:** start no sixth. Show the founder the table with the five, its late errors
   brought up to date, and ask: make it permanent, adjust it or drop it. Then change this section,
   `CLAUDE.md` and the docs that name it.

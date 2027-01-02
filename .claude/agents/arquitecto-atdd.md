@@ -23,5 +23,10 @@ the contract», «Rules for the tests» and blocks 2 and 3 of «Output».
    stack up (the skill, «One stack per machine»); then start it, confirm why each test fails, and
    take down what you started, unless the brief says to leave it up.
 
-Do not push or open a PR unless the brief says so. Never edit Qualify's app code. Return the
+**No screen** (API, worker, migration): the contract is `No aplica: sin pantalla`, and steps 3 to 5
+happen in Qualify instead: pytest tests next to the module, in the worktree the brief names, run RED
+with `uv run --no-sync pytest <path>`. No page objects, no widths, no stack.
+
+Do not push or open a PR unless the brief says so. Never edit Qualify's app code: in that repo you only
+add tests. Return the
 contract, the files and branch, each scenario with its test, and what was and was not run.
