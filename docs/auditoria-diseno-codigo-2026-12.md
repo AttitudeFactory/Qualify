@@ -1,10 +1,13 @@
 # Auditoría de diseño y código: qué cambiar según los datos
 
-`[MEDIDO 2026-12-31 · código en 0a80dc68 · sin cambios en el producto]`
+`[MEDIDO 2026-12-31 · código en 0a80dc68 · H12 en producción desde el 2027-01-01]`
 
 **Una sola propuesta pasó la prueba:** que el Planificador deje de leer dos veces la misma lista. Son
 14 líneas y, con 200 piezas, el servidor carga esa pantalla un 37 % más rápido en los casos lentos
 (p95). Lo que nota una persona es menos: la mediana en el navegador baja de 126 a 103 ms.
+
+**Ya está en producción** desde el 2027-01-01 ([PR 1353](https://github.com/AttitudeFactory/Qualify/pull/1353)).
+Las cifras son del prototipo, en un entorno de prueba: no se ha medido la mejora en producción.
 
 Al dividir `creative_state.py` no se detectó diferencia de rendimiento. Tampoco apareció una ventaja
 clara para los agentes en la prueba piloto, de una corrida por versión: alcanza para no invertir más
@@ -14,7 +17,7 @@ Los datos y los programas para repetir todo están en [`auditoria-codigo/`](audi
 
 ## 1. Las tres propuestas principales
 
-1. **Hacer H12, el Planificador**
+1. **Hacer H12, el Planificador. Hecho**
    ([m-25460656](https://project.larksuite.com/5h2wsx/issue/detail/25460656)). Es la única con
    ganancia demostrada.
 2. **Dejar H01 como está: no dividir `creative_state.py` por ahora, ni pagar las 24 corridas.** En el
@@ -31,7 +34,7 @@ El retorno es la mejora ÷ (líneas × riesgo). El riesgo, de 1 a 3, es un juici
 
 | Orden | Propuesta | Ganancia | Líneas | Riesgo | Retorno | Estado |
 |---|---|---|---|---|---|---|
-| 1 | H12 · pasar la lista ya leída | p95 −37 % | 14 | 1 | 2,64 | **pasa** |
+| 1 | H12 · pasar la lista ya leída | p95 −37 % | 14 | 1 | 2,64 | **pasa; hecho** |
 
 ### Big changes
 
@@ -46,6 +49,9 @@ Las 15 opciones están en `opciones.csv`.
 
 ### H12 · El Planificador lee dos veces la misma lista (m-25460656)
 
+- **Estado.** En producción desde el 2027-01-01 ([PR 1353](https://github.com/AttitudeFactory/Qualify/pull/1353)).
+  La versión final tiene 17 líneas agregadas y 4 quitadas; lo que sigue describe el código y el
+  prototipo medidos.
 - **Problema.** `load_week` (`Qualify/planner_provider.py:799`) pide las piezas que se pueden
   programar. Después llama a `list_unscheduled` (`planner/service.py:751`), que las vuelve a pedir.
 - **Prueba.** 10 personas a ritmo humano, 200 piezas, 5 vueltas de cada versión, alternadas:
@@ -72,9 +78,10 @@ Las 15 opciones están en `opciones.csv`.
 - **Esfuerzo.** 11 líneas agregadas y 3 quitadas, en 2 archivos. El prototipo da el mismo resultado
   que el código actual en 4.760 pruebas, 868 de ellas con base de datos.
 - **Riesgo: bajo.** No cambia la regla que decide qué está pendiente ni nada que publique. Las dos
-  listas salen ahora de una sola lectura. Todavía no hay una prueba que cuente las lecturas.
+  listas salen ahora de una sola lectura.
 - **Para volver atrás:** revertir el commit.
-- **Para que no regrese:** una prueba que cuente cuántas veces se lee la lista en una carga.
+- **Para que no regrese:** `test_loading_the_week_reads_the_schedulable_posts_once`
+  (`Qualify/test_waiting_counts.py`) falla si una carga lee la lista más de una vez.
 
 ### H01 · `CreativeState` concentra casi todo «Crear pieza» (RL-23, m-25398486)
 
@@ -176,8 +183,7 @@ conectado cerró en 2. No se buscó la causa ni se comprobó si pasa en producci
 - Son 1 navegador real y 9 personas grabadas.
 - Dos clics de «Crear pieza» no respondieron en 15 s, uno en cada versión. No se encontró la causa.
 - No se midió crear una pieza de principio a fin: eso usa proveedores pagados.
-- `main` ya tiene 35 commits más que el código medido. Ninguno toca los dos archivos de H12, pero las
-  demás cifras son del código medido.
+- `main` siguió avanzando desde el código medido: todas las cifras son de ese código.
 - Los límites de 20 %, 25 %, 30 % y 400 líneas son acuerdos, no datos.
 
 ## 6. Experimento con agentes: piloto hecho, 24 corridas en pausa

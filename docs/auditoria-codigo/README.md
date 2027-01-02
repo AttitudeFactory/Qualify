@@ -2,7 +2,7 @@
 
 `[Creado 2026-12-31 · commit 0a80dc68]`
 
-**Una opción pasa: H12.** De 15 opciones de cambio, 4 tienen medición de rendimiento. Con agentes solo
+**Una opción pasa: H12, ya en producción.** De 15 opciones de cambio, 4 tienen medición de rendimiento. Con agentes solo
 hay un piloto de H01, sin ventaja clara. Conclusiones: [informe](../auditoria-diseno-codigo-2026-12.md).
 
 ## Archivos
