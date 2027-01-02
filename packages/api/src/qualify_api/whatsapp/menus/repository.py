@@ -53,12 +53,20 @@ Invariants that live HERE because they are properties of the write itself:
 - **Map positions are not part of the menu (m-25434838; migration 0218).** Where the owner
   put each step lives in its own table: the three `*_step_positions` calls never write
   `whatsapp_menus` (not even `updated_at`) nor a version.
+- **A draft is not a version (`docs/whatsapp-menu-autoguardado.md`; migration 0221).** One row
+  per menu holds the editor's form as typed, even with errors, and the role that answers
+  customers cannot read it. `revision` goes up on every change, also when the draft is
+  emptied: a late save from an old tab never matches. `save_draft` holds the menu with `FOR
+  KEY SHARE` and `save_version` with `FOR UPDATE`, always before the draft's row, so they
+  exclude each other. What the owner wrote must not reach a log: no exception here carries it
+  in its text (`MenuDraftConflict.current` hides it from `repr`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass, replace
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Protocol
 from uuid import UUID, uuid4
@@ -68,15 +76,18 @@ from qualify_shared.db.session import tenant_session
 from qualify_shared.db.webhook import webhook_worker_session
 from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.dialects.postgresql import Insert, insert
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from qualify_api.tenancy.acting import require_acting_member
+from qualify_api.whatsapp.draft_json import same_json, storable_object
 from qualify_api.whatsapp.flows import find_order_flow
 from qualify_api.whatsapp.menus.edit import AiSource
 from qualify_api.whatsapp.menus.engine import ENGINE_VERSION
 from qualify_api.whatsapp.menus.schema import _NODE_ID_RE, MenuDefinition
 from qualify_api.whatsapp.models import (
     WhatsAppMenu,
+    WhatsAppMenuDraft,
     WhatsAppMenuStepPosition,
     WhatsAppMenuVersion,
 )
@@ -91,6 +102,9 @@ StepPositions = dict[str, tuple[int, int]]
 # have 60 (`docs/design-system-mapa-menu.md`).
 MAX_STEP_POSITIONS = 500
 MAX_STEP_COORDINATE = 100_000
+#: About three times the biggest menu measured (60 steps with every text at its limit).
+MAX_MENU_DRAFT_BYTES = 512 * 1024
+MAX_MENU_DRAFT_DEPTH = 20
 
 
 class MenuNotFound(LookupError):
@@ -130,6 +144,53 @@ class MenuIsAnswering(Exception):
 class InvalidStepPositions(ValueError):
     """A position that is not two integers within `MAX_STEP_COORDINATE`, or more than
     `MAX_STEP_POSITIONS` steps in one save. Nothing is written."""
+
+
+class InvalidMenuDraft(ValueError):
+    """Not a JSON object Postgres can store within the `MAX_MENU_DRAFT_*` limits, a
+    `form_version` or `base_version` out of range (no such version yet), or an `ai` with a
+    blank field. Nothing is written."""
+
+
+class MenuDraftNotSaved(Exception):
+    """The database refused or lost the write of a draft; only `sqlstate` is kept, because
+    the original error quotes the row. Saving again is safe."""
+
+    def __init__(self, sqlstate: str | None) -> None:
+        super().__init__(f"the draft was not stored (sqlstate {sqlstate})")
+        self.sqlstate = sqlstate
+
+
+@dataclass(frozen=True)
+class MenuDraftRecord:
+    """The draft of a menu. `form` None: nothing pending, and only `revision` matters (0:
+    never had one). Pass `revision` back on the next write."""
+
+    menu_id: UUID
+    revision: int = 0
+    form: dict[str, Any] | None = field(default=None, repr=False)
+    form_version: int = 1
+    #: The newest version number the editor had seen when it saved (0: none).
+    base_version: int = 0
+    from_version_id: UUID | None = None
+    ai: AiSource | None = None
+    #: Who saved last; emptying the draft keeps it.
+    updated_by_user_id: UUID | None = None
+    updated_at: datetime | None = None
+
+
+class MenuDraftConflict(Exception):
+    """The stored draft is not the one the caller started from, or a version the caller had
+    not seen exists. `current` is what is stored now and `latest_version` the newest version
+    number (0: none); nothing was written."""
+
+    def __init__(self, current: MenuDraftRecord, latest_version: int) -> None:
+        super().__init__(
+            f"the stored draft is at revision {current.revision}, the menu at version "
+            f"{latest_version}"
+        )
+        self.current = current
+        self.latest_version = latest_version
 
 
 @dataclass(frozen=True)
@@ -198,6 +259,60 @@ def accepted_positions(
     return {step_id: (value[0], value[1]) for step_id, value in known.items()}
 
 
+def _wanted_draft(
+    *,
+    menu_id: UUID,
+    form: Mapping[str, Any],
+    form_version: int,
+    base_version: int,
+    from_version_id: UUID | None,
+    expected_revision: int,
+    ai: AiSource | None,
+    user_id: UUID | None,
+) -> MenuDraftRecord:
+    """The draft as it will be stored over `expected_revision`, or `InvalidMenuDraft`."""
+    try:
+        stored_form = storable_object(
+            form, max_bytes=MAX_MENU_DRAFT_BYTES, max_depth=MAX_MENU_DRAFT_DEPTH
+        )
+    except ValueError as exc:
+        raise InvalidMenuDraft(str(exc)) from None
+    if form_version < 1 or base_version < 0:
+        raise InvalidMenuDraft("form_version starts at 1 and base_version at 0")
+    if ai is not None and not (ai.model_id.strip() and ai.prompt_version.strip()):
+        raise InvalidMenuDraft("ai needs both the model and the version of its instructions")
+    return MenuDraftRecord(
+        menu_id=menu_id,
+        revision=expected_revision + 1,
+        form=stored_form,
+        form_version=form_version,
+        base_version=base_version,
+        from_version_id=from_version_id,
+        ai=ai,
+        updated_by_user_id=user_id,
+    )
+
+
+def _already_stored(stored: MenuDraftRecord, wanted: MenuDraftRecord, latest: int) -> bool:
+    """True: the draft is stored as `wanted` already (a lost answer, retried). False: write
+    it. `MenuDraftConflict` otherwise, and `InvalidMenuDraft` when `wanted` says it saw a
+    version that does not exist: it would hide the next one from the editor."""
+    if wanted.base_version > latest:
+        raise InvalidMenuDraft(f"base_version {wanted.base_version}: the newest is {latest}")
+    mine = replace(
+        wanted,
+        form=stored.form,
+        revision=stored.revision,
+        updated_by_user_id=stored.updated_by_user_id,
+        updated_at=stored.updated_at,
+    )
+    if mine == stored and same_json(wanted.form, stored.form):
+        return True
+    if stored.revision != wanted.revision - 1 or wanted.base_version < latest:
+        raise MenuDraftConflict(stored, latest)
+    return False
+
+
 class MenuRepository(Protocol):
     def create_menu(
         self,
@@ -223,7 +338,28 @@ class MenuRepository(Protocol):
         definition: MenuDefinition | Mapping[str, Any],
         expected_latest: int | None,
         ai: AiSource | None = None,
+        draft_revision: int | None = None,
     ) -> MenuVersionRecord: ...
+
+    def get_draft(self, *, tenant_id: UUID, menu_id: UUID) -> MenuDraftRecord: ...
+
+    def save_draft(
+        self,
+        *,
+        tenant_id: UUID,
+        menu_id: UUID,
+        form: Mapping[str, Any],
+        form_version: int,
+        base_version: int,
+        from_version_id: UUID | None,
+        expected_revision: int,
+        ai: AiSource | None = None,
+        user_id: UUID | None = None,
+    ) -> MenuDraftRecord: ...
+
+    def clear_draft(
+        self, *, tenant_id: UUID, menu_id: UUID, expected_revision: int
+    ) -> MenuDraftRecord: ...
 
     def list_versions(self, *, tenant_id: UUID, menu_id: UUID) -> list[MenuVersionRecord]: ...
 
@@ -285,6 +421,7 @@ class MemoryMenuRepository:
         self._menus: dict[UUID, MenuRecord] = {}
         self._versions: dict[UUID, MenuVersionRecord] = {}
         self._positions: dict[UUID, StepPositions] = {}
+        self._drafts: dict[UUID, MenuDraftRecord] = {}
 
     def create_menu(
         self,
@@ -355,19 +492,23 @@ class MemoryMenuRepository:
         definition: MenuDefinition | Mapping[str, Any],
         expected_latest: int | None,
         ai: AiSource | None = None,
+        draft_revision: int | None = None,
     ) -> MenuVersionRecord:
         self._require(tenant_id, menu_id)
         parsed = coerce_definition(definition)
-        newest = max(
-            (v for v in self._versions.values() if v.menu_id == menu_id),
-            key=lambda v: v.version,
-            default=None,
-        )
+        newest = self._newest(menu_id)
         current = newest.version if newest else 0
+        draft = self._drafts.get(menu_id, MenuDraftRecord(menu_id))
         if expected_latest is not None and expected_latest != current:
             if newest and newest.definition == parsed and newest.engine_version == ENGINE_VERSION:
+                if draft.revision == draft_revision:
+                    self._empty_draft(menu_id)
                 return newest
             raise MenuVersionConflict(current)
+        if draft_revision is not None:
+            if draft.revision != draft_revision:
+                raise MenuDraftConflict(deepcopy(draft), current)
+            self._empty_draft(menu_id)
         record = MenuVersionRecord(
             id=uuid4(),
             tenant_id=tenant_id,
@@ -382,6 +523,73 @@ class MemoryMenuRepository:
         )
         self._versions[record.id] = record
         return record
+
+    def _newest(self, menu_id: UUID) -> MenuVersionRecord | None:
+        return max(
+            (v for v in self._versions.values() if v.menu_id == menu_id),
+            key=lambda v: v.version,
+            default=None,
+        )
+
+    def _empty_draft(self, menu_id: UUID) -> None:
+        draft = self._drafts.get(menu_id)
+        if draft is not None and draft.form is not None:
+            self._drafts[menu_id] = replace(
+                draft,
+                revision=draft.revision + 1,
+                form=None,
+                from_version_id=None,
+                ai=None,
+                updated_at=_now(None),
+            )
+
+    def get_draft(self, *, tenant_id: UUID, menu_id: UUID) -> MenuDraftRecord:
+        self._require(tenant_id, menu_id)
+        return deepcopy(self._drafts.get(menu_id, MenuDraftRecord(menu_id)))
+
+    def save_draft(
+        self,
+        *,
+        tenant_id: UUID,
+        menu_id: UUID,
+        form: Mapping[str, Any],
+        form_version: int,
+        base_version: int,
+        from_version_id: UUID | None,
+        expected_revision: int,
+        ai: AiSource | None = None,
+        user_id: UUID | None = None,
+    ) -> MenuDraftRecord:
+        wanted = _wanted_draft(
+            menu_id=menu_id,
+            form=form,
+            form_version=form_version,
+            base_version=base_version,
+            from_version_id=from_version_id,
+            expected_revision=expected_revision,
+            ai=ai,
+            user_id=user_id,
+        )
+        stored = self.get_draft(tenant_id=tenant_id, menu_id=menu_id)
+        newest = self._newest(menu_id)
+        if _already_stored(stored, wanted, newest.version if newest else 0):
+            return stored
+        if from_version_id is not None:
+            version = self._versions.get(from_version_id)
+            if version is None or version.menu_id != menu_id:
+                raise MenuVersionNotFound(str(from_version_id))
+        self._drafts[menu_id] = replace(wanted, updated_at=_now(None))
+        return deepcopy(self._drafts[menu_id])
+
+    def clear_draft(
+        self, *, tenant_id: UUID, menu_id: UUID, expected_revision: int
+    ) -> MenuDraftRecord:
+        stored = self.get_draft(tenant_id=tenant_id, menu_id=menu_id)
+        if stored.form is not None and stored.revision != expected_revision:
+            newest = self._newest(menu_id)
+            raise MenuDraftConflict(stored, newest.version if newest else 0)
+        self._empty_draft(menu_id)
+        return self.get_draft(tenant_id=tenant_id, menu_id=menu_id)
 
     def list_versions(self, *, tenant_id: UUID, menu_id: UUID) -> list[MenuVersionRecord]:
         rows = [
@@ -446,6 +654,7 @@ class MemoryMenuRepository:
         updated = replace(menu, archived_at=at, published_version_id=None, updated_at=at)
         self._menus[menu.id] = updated
         self._positions.pop(menu_id, None)
+        self._empty_draft(menu_id)
         return updated
 
     def step_positions(self, *, tenant_id: UUID, menu_id: UUID) -> StepPositions:
@@ -547,6 +756,100 @@ def _insert_positions(
     )
 
 
+def _ai_source(model_id: str | None, prompt_version: str | None) -> AiSource | None:
+    return AiSource(model_id, prompt_version or "") if model_id else None
+
+
+def _latest_version(session: Session, menu_id: UUID) -> int:
+    newest = select(func.max(WhatsAppMenuVersion.version)).where(
+        WhatsAppMenuVersion.menu_id == menu_id
+    )
+    return session.scalar(newest) or 0
+
+
+def _stored_draft(session: Session, menu_id: UUID, *, lock: bool = False) -> MenuDraftRecord:
+    """The menu's draft, or the empty one at revision 0 when it has no row. Columns, not the
+    mapped row: the session would keep a stale copy of it across these reads."""
+    d = WhatsAppMenuDraft
+    statement = select(
+        d.revision,
+        d.form,
+        d.form_version,
+        d.base_version,
+        d.from_version_id,
+        d.ai_model_id,
+        d.ai_prompt_version,
+        d.updated_by_user_id,
+        d.updated_at,
+    ).where(d.menu_id == menu_id)
+    row = session.execute(statement.with_for_update() if lock else statement).one_or_none()
+    if row is None:
+        return MenuDraftRecord(menu_id)
+    return MenuDraftRecord(
+        menu_id=menu_id,
+        revision=row.revision,
+        form=row.form,
+        form_version=row.form_version,
+        base_version=row.base_version,
+        from_version_id=row.from_version_id,
+        ai=_ai_source(row.ai_model_id, row.ai_prompt_version),
+        updated_by_user_id=row.updated_by_user_id,
+        updated_at=row.updated_at,
+    )
+
+
+def _write_draft(session: Session, tenant_id: UUID, wanted: MenuDraftRecord) -> bool:
+    """Store `wanted` over the revision before it. False when another first save of this menu
+    landed meanwhile: there was no row to lock."""
+    d = WhatsAppMenuDraft
+    values = {
+        "form": wanted.form,
+        "form_version": wanted.form_version,
+        "base_version": wanted.base_version,
+        "from_version_id": wanted.from_version_id,
+        "revision": wanted.revision,
+        "ai_model_id": wanted.ai.model_id if wanted.ai else None,
+        "ai_prompt_version": wanted.ai.prompt_version if wanted.ai else None,
+        "updated_by_user_id": wanted.updated_by_user_id,
+    }
+    if wanted.revision == 1:
+        statement = (
+            insert(d)
+            .values(menu_id=wanted.menu_id, tenant_id=tenant_id, **values)
+            .on_conflict_do_nothing(index_elements=[d.menu_id])
+            .returning(d.revision)
+        )
+    else:
+        statement = (
+            update(d)
+            .where(d.menu_id == wanted.menu_id, d.revision == wanted.revision - 1)
+            .values(**values, updated_at=func.now())
+            .returning(d.revision)
+        )
+    try:
+        return session.scalar(statement) is not None
+    except DBAPIError as exc:
+        # Its text holds the parameters and the failing row, i.e. what the owner wrote.
+        raise MenuDraftNotSaved(getattr(exc.orig, "sqlstate", None)) from None
+
+
+def _empty_draft(session: Session, menu_id: UUID) -> None:
+    """Drop the content and keep the row: the revision never starts over."""
+    d = WhatsAppMenuDraft
+    session.execute(
+        update(d)
+        .where(d.menu_id == menu_id, d.form.is_not(None))
+        .values(
+            form=None,
+            from_version_id=None,
+            ai_model_id=None,
+            ai_prompt_version=None,
+            revision=d.revision + 1,
+            updated_at=func.now(),
+        )
+    )
+
+
 def _version_record(row: WhatsAppMenuVersion) -> MenuVersionRecord:
     return MenuVersionRecord(
         id=row.id,
@@ -558,7 +861,7 @@ def _version_record(row: WhatsAppMenuVersion) -> MenuVersionRecord:
         published_at=row.published_at,
         published_by_user_id=row.published_by_user_id,
         created_at=row.created_at,
-        ai=AiSource(row.ai_model_id, row.ai_prompt_version or "") if row.ai_model_id else None,
+        ai=_ai_source(row.ai_model_id, row.ai_prompt_version),
     )
 
 
@@ -656,7 +959,11 @@ class PostgresMenuRepository:
         definition: MenuDefinition | Mapping[str, Any],
         expected_latest: int | None,
         ai: AiSource | None = None,
+        draft_revision: int | None = None,
     ) -> MenuVersionRecord:
+        """`draft_revision`: the draft this version was made from. It is emptied in this same
+        transaction, and a draft at any other revision raises `MenuDraftConflict` and writes
+        nothing. None leaves the draft alone."""
         parsed = coerce_definition(definition)
         with tenant_session(tenant_id) as session:
             menu = session.scalars(_live_menu(menu_id).with_for_update()).one_or_none()
@@ -675,8 +982,20 @@ class PostgresMenuRepository:
                     payload,
                     ENGINE_VERSION,
                 ):
+                    # A lost answer, retried: its draft was emptied then. One still at that
+                    # revision holds what this version already has.
+                    if (
+                        draft_revision is not None
+                        and _stored_draft(session, menu_id, lock=True).revision == draft_revision
+                    ):
+                        _empty_draft(session, menu_id)
                     return _version_record(newest)
                 raise MenuVersionConflict(current)
+            if draft_revision is not None:
+                draft = _stored_draft(session, menu_id, lock=True)
+                if draft.revision != draft_revision:
+                    raise MenuDraftConflict(draft, current)
+                _empty_draft(session, menu_id)
             row = WhatsAppMenuVersion(
                 tenant_id=tenant_id,
                 menu_id=menu_id,
@@ -690,6 +1009,72 @@ class PostgresMenuRepository:
             session.flush()
             session.refresh(row)
             return _version_record(row)
+
+    def get_draft(self, *, tenant_id: UUID, menu_id: UUID) -> MenuDraftRecord:
+        with tenant_session(tenant_id) as session:
+            if session.scalars(_live_menu(menu_id)).one_or_none() is None:
+                raise MenuNotFound(str(menu_id))
+            return _stored_draft(session, menu_id)
+
+    def save_draft(
+        self,
+        *,
+        tenant_id: UUID,
+        menu_id: UUID,
+        form: Mapping[str, Any],
+        form_version: int,
+        base_version: int,
+        from_version_id: UUID | None,
+        expected_revision: int,
+        ai: AiSource | None = None,
+        user_id: UUID | None = None,
+    ) -> MenuDraftRecord:
+        """Store the editor's form as typed over `expected_revision` (0: no draft yet).
+        Saving what is already stored writes nothing and returns it. `MenuDraftConflict` when
+        someone saved or emptied the draft since, or a version newer than `base_version`
+        exists."""
+        wanted = _wanted_draft(
+            menu_id=menu_id,
+            form=form,
+            form_version=form_version,
+            base_version=base_version,
+            from_version_id=from_version_id,
+            expected_revision=expected_revision,
+            ai=ai,
+            user_id=user_id,
+        )
+        with tenant_session(tenant_id) as session:
+            _hold_live_menu(session, menu_id)
+            latest = _latest_version(session, menu_id)
+            stored = _stored_draft(session, menu_id, lock=True)
+            if _already_stored(stored, wanted, latest):
+                return stored
+            if from_version_id is not None and not session.scalar(
+                select(WhatsAppMenuVersion.id).where(
+                    WhatsAppMenuVersion.id == from_version_id,
+                    WhatsAppMenuVersion.menu_id == menu_id,
+                )
+            ):
+                raise MenuVersionNotFound(str(from_version_id))
+            if not _write_draft(session, tenant_id, wanted):
+                # Two first saves at once: a conflict, unless the one that landed is the same.
+                _already_stored(_stored_draft(session, menu_id, lock=True), wanted, latest)
+            return _stored_draft(session, menu_id)
+
+    def clear_draft(
+        self, *, tenant_id: UUID, menu_id: UUID, expected_revision: int
+    ) -> MenuDraftRecord:
+        """Forget what is pending. An already empty draft is returned as it is (a lost
+        answer, retried); one saved since is `MenuDraftConflict`."""
+        with tenant_session(tenant_id) as session:
+            _hold_live_menu(session, menu_id)
+            stored = _stored_draft(session, menu_id, lock=True)
+            if stored.form is None:
+                return stored
+            if stored.revision != expected_revision:
+                raise MenuDraftConflict(stored, _latest_version(session, menu_id))
+            _empty_draft(session, menu_id)
+            return _stored_draft(session, menu_id)
 
     def list_versions(self, *, tenant_id: UUID, menu_id: UUID) -> list[MenuVersionRecord]:
         with tenant_session(tenant_id) as session:
@@ -798,10 +1183,11 @@ class PostgresMenuRepository:
             menu.archived_at = at
             menu.published_version_id = None
             menu.updated_at = at
-            # The row stays, so the database's cascade does not remove these (0218).
+            # The row stays, so the database's cascade does not remove these (0218, 0221).
             session.execute(
                 delete(WhatsAppMenuStepPosition).where(WhatsAppMenuStepPosition.menu_id == menu_id)
             )
+            _empty_draft(session, menu_id)
             session.flush()
             session.refresh(menu)
             return _menu_record(menu)
@@ -882,10 +1268,16 @@ class PostgresMenuRepository:
 
 
 __all__ = [
+    "MAX_MENU_DRAFT_BYTES",
+    "MAX_MENU_DRAFT_DEPTH",
     "MAX_STEP_COORDINATE",
     "MAX_STEP_POSITIONS",
+    "InvalidMenuDraft",
     "InvalidStepPositions",
     "MemoryMenuRepository",
+    "MenuDraftConflict",
+    "MenuDraftNotSaved",
+    "MenuDraftRecord",
     "MenuIsAnswering",
     "MenuLoader",
     "MenuNotFound",
