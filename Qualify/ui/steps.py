@@ -703,6 +703,27 @@ def settle_step(scope: Scope = "page") -> rx.event.EventSpec:
     return rx.call_script(step_settle_script(scope))
 
 
+def focus_drawer_title() -> rx.event.EventSpec:
+    """`drawer(on_open_auto_focus=…)`: the focus opens on the panel's title, not on «Cerrar».
+    What had it is kept for `focus_drawer_opener`."""
+    return rx.call_script(
+        "window.qDrawerOpener = document.activeElement;"
+        "document.querySelector('.q-drawer[data-state=open] .q-drawer-head h2')"
+        "?.focus({preventScroll:true});"
+    ).prevent_default
+
+
+def focus_drawer_opener() -> rx.event.EventSpec:
+    """`drawer(on_close_auto_focus=…)`: the focus goes back to what opened the panel. Radix
+    only does it for its own trigger, which a controlled drawer does not have. Never while
+    another panel is open, nor when the focus is already somewhere."""
+    return rx.call_script(
+        "var o = window.qDrawerOpener, a = document.activeElement;"
+        "if (o && o.isConnected && o !== document.body && (!a || a === document.body)"
+        " && !document.querySelector('.q-drawer[data-state=open]')) { o.focus(); }"
+    ).prevent_default
+
+
 def go_to_step(
     path: str, n: int, scope: Scope = "page", *, back: bool = False, **params: str
 ) -> rx.event.EventSpec:

@@ -2332,11 +2332,8 @@ def drawer(
                 custom_attrs={
                     "as": "h2",
                     "size": "5",
-                    **(
-                        {"tabIndex": -1, "aria-describedby": "q-step-count-drawer"}
-                        if step is not None
-                        else {}
-                    ),
+                    "tabIndex": -1,  # a script may focus it (`ui.steps.focus_drawer_title`)
+                    **({"aria-describedby": "q-step-count-drawer"} if step is not None else {}),
                 },
                 **(
                     {

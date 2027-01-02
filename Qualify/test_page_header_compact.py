@@ -104,6 +104,8 @@ def test_the_bar_is_the_old_row_and_the_phone_copies_sit_outside_it() -> None:
     # the phone's subtitle copy is read as content (the wide copy is hidden there)
     assert "aria-hidden" not in str(_find(head, "q-page-head-sub"))
     assert SUBTITLE_ID not in str(_find(head, "q-page-head-sub"))
+    # m-25465482: readable over the canvas, not the muted grey
+    assert "var(--gray-12)" in str(_find(head, "q-page-head-sub"))
 
 
 def test_no_actions_box_no_subtitle_and_no_description_when_none_are_given() -> None:

@@ -1024,7 +1024,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    screen. */
 .q-step-head-end { flex-shrink: 0; margin-left: auto; }
 /* Focused by script on a step change (for the screen reader), never a control: no ring. */
-.radix-themes .q-step-title:is(:focus, :focus-visible) { outline: none; }
+.radix-themes :is(.q-step-title, .q-drawer-head h2):is(:focus, :focus-visible) { outline: none; }
 .q-step-bar {
   height: 4px;
   border-radius: 9999px;

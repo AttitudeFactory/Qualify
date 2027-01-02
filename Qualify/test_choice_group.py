@@ -190,7 +190,8 @@ def test_the_screens_group_is_named_and_every_card_sets_its_tab_index(
     assert _GROUP in group[:300]
     radios = group.count('role:"radio",')
     assert radios >= cards
-    assert group.count("tabIndex:") == radios
+    # a drawer's title has its own `tabIndex:-1` (`ui.primitives.drawer`), not a card's
+    assert group.count("tabIndex:") - group.count("tabIndex:-1}") == radios
 
 
 def test_neighbours_that_must_not_choose_with_the_arrows_are_left_alone() -> None:
