@@ -346,12 +346,14 @@ def post_card(
     *,
     actions: rx.Component,
     size: str = "2.75rem",
+    href: rx.Var[str] | str | None = None,
     on_drag_start: Any = None,
     on_drag_end: Any = None,
     show_media_label: bool = False,
 ) -> rx.Component:
-    """The POST as a card. `actions` is the row under the body (links, «Asignar»);
-    with `on_drag_start` the card becomes draggable (the calendar's «Sin programar»).
+    """The POST as a card. `actions` is the row under the body (links, «Elegir día y
+    hora»); with `href` (not "") the body is one link to the publication; with
+    `on_drag_start` the card becomes draggable (the calendar's «Sin programar»).
     The left edge, the pill and the word all carry the gallery state (P1)."""
     body = rx.hstack(
         card_media(grid_src(post.grid_url, post.thumbnail_url), post.video_url, size),
@@ -388,6 +390,24 @@ def post_card(
         align="start",
         width="100%",
     )
+    if href is not None:
+        # Nothing in the body is interactive, so it can all be the link. Not draggable:
+        # a drag that starts on it moves the card.
+        body = rx.cond(
+            href != "",
+            rx.link(
+                body,
+                href=href,
+                title="Ver publicación",
+                underline="none",
+                color="inherit",
+                class_name="q-link-inherit",
+                display="block",
+                width="100%",
+                custom_attrs={"draggable": "false"},
+            ),
+            body,
+        )
     inner = card(
         body,
         rx.box(actions, width="100%", margin_top="0.5rem"),
@@ -403,6 +423,6 @@ def post_card(
         on_drag_start=on_drag_start,
         on_drag_end=on_drag_end,
         class_name="q-post-drag",
-        title="Arrastra al calendario, o pulsa «Asignar»",
+        title="Arrastra al calendario o toca «Elegir día y hora»",
         width="100%",
     )

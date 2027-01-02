@@ -36,7 +36,7 @@ from .planner_drawer import (
     tag_badge_plain,
     tag_dot,
 )
-from .planner_state import REFRESH_SECONDS, SCROLL_ID, PlannerState
+from .planner_state import _NO_TENANT, REFRESH_SECONDS, SCROLL_ID, PlannerState
 from .planner_vm import (
     CREATE_ACTION,
     EMPTY_WEEK_TITLE,
@@ -79,6 +79,7 @@ from .ui import (
     page_body,
     page_header,
     platform_badge,
+    retry_callout,
     signal_pill,
     skeleton_rows,
     suggestion_card,
@@ -681,21 +682,23 @@ def _list_item(event) -> rx.Component:
                     rx.hstack(
                         platform_badge(event.platform),
                         rx.text(event.account_label, size="1", color=T.TEXT_MUTED),
-                        destination_badge(event.destination, event.destination_label),
+                        # One type pill per publication (`EventCardVM.type_label`).
+                        rx.cond(
+                            event.destination != "",
+                            destination_badge(event.destination, event.type_label),
+                            tag(event.type_label),
+                        ),
                         temperature_badge(
                             event.temperature, event.temperature_label, event.temperature_hint
                         ),
-                        # m-25019224: never the same word twice («Publicación» · «Publicación»)
-                        rx.cond(
-                            event.category_label != event.destination_label,
-                            tag(event.category_label),
-                        ),
-                        rx.cond(event.output_label != "", tag(event.output_label)),
                         campaign_badge(event.campaign_name, event.campaign_color),
                         rx.foreach(event.tags, tag_badge_plain),
                         align="center",
                         spacing="2",
                         wrap="wrap",
+                        # Without a width the row takes its longest pill's and runs
+                        # under the state pills.
+                        width="100%",
                     ),
                     readiness_note(event.readiness_note),
                     spacing="1",
@@ -890,7 +893,7 @@ def _program_waiting_button() -> rx.Component:
 
 
 def _waiting_line() -> rx.Component:
-    """Below 64em the panel is not beside the week, so a week that already has
+    """Below 80em the panel is not beside the week, so a week that already has
     publications still says what is waiting, with the button that plans it (m-24842982
     UX review). Hidden once the owner opened the panel, which shows the same."""
     return rx.cond(
@@ -908,7 +911,7 @@ def _waiting_line() -> rx.Component:
                 ),
                 padding="0.9rem",
             ),
-            class_name="q-narrow-only",
+            class_name="q-stacked-only",
             width="100%",
         ),
     )
@@ -967,33 +970,21 @@ def _list() -> rx.Component:
 
 def _post_option(post) -> rx.Component:
     """A «Sin programar» card: the shared `post_card`, draggable onto a calendar cell
-    (QUA-118); «Asignar» stays as the click path for keyboard and touch."""
+    (QUA-118); «Elegir día y hora» stays as the click path for keyboard and touch, and
+    the photo and title open the publication."""
     return post_card(
         post,
-        actions=rx.hstack(
-            rx.cond(
-                post.detail_href != "",
-                button_link(
-                    "Ver publicación",
-                    size="2",
-                    variant="ghost",
-                    min_height=T.TAP,
-                    href=post.detail_href + PlannerState.week_return_query,
-                ),
-            ),
-            rx.spacer(),
-            rx.button(
-                rx.icon("calendar-plus", size=T.ICON_SM),
-                "Elegir día y hora",
-                size="3",
-                variant="soft",
-                min_height=T.TAP,
-                on_click=PlannerState.open_assign_for_post(post.post_id),
-                disabled=~PlannerState.has_connections,
-            ),
+        actions=rx.button(
+            rx.icon("calendar-plus", size=T.ICON_SM),
+            "Elegir día y hora",
+            size="3",
+            variant="soft",
             width="100%",
-            align="center",
+            min_height=T.TAP,
+            on_click=PlannerState.open_assign_for_post(post.post_id),
+            disabled=~PlannerState.has_connections,
         ),
+        href=rx.cond(post.detail_href != "", post.detail_href + PlannerState.week_return_query, ""),
         on_drag_start=PlannerState.start_drag(post.post_id),
         on_drag_end=PlannerState.end_drag,
     )
@@ -1061,7 +1052,7 @@ def _unscheduled_panel() -> rx.Component:
 
 def _unscheduled_slot() -> rx.Component:
     """Where the panel sits. Left automatic, it shows only on a wide screen
-    (`q-wide-only`, ≥ 64em, where it sits beside the week); once the owner opens or
+    (`q-wide-only`, ≥ 80em, where it sits beside the week); once the owner opens or
     closes it, that holds everywhere."""
     return rx.cond(
         (PlannerState.unscheduled_open_wide & ~_auto_unscheduled_yields())
@@ -1195,7 +1186,7 @@ def _week_bar() -> rx.Component:
         ),
         rx.el.div(
             _unscheduled_button(PlannerState.unscheduled_open_narrow),
-            class_name="q-narrow-only",
+            class_name="q-stacked-only",
         ),
         # Lista / Calendario: desktop only (`q-planner-desktop`), so the phone's bar is untouched.
         _view_toggle(),
@@ -1636,13 +1627,34 @@ def planner_index() -> rx.Component:
         ),
         page_body(
             week_notice(),  # m-25042561: scheduled posts that show old data
-            rx.cond(PlannerState.load_error != "", callout(PlannerState.load_error, "error")),
+            rx.cond(
+                PlannerState.load_error != "",
+                retry_callout(
+                    PlannerState.load_error,
+                    # the same week; no flow left in the address is reopened
+                    PlannerState.load(False),
+                    session_lost=PlannerState.load_error == _NO_TENANT,
+                    loading=PlannerState.loading,
+                ),
+            ),
             rx.cond(
                 ~PlannerState.has_connections & ~PlannerState.loading,
-                callout(
-                    "No hay cuentas activas. Conecta o reactiva una en Tus redes para "
-                    "poder planificar.",
-                    "warn",
+                rx.vstack(
+                    callout(
+                        "No hay cuentas activas. Conecta o reactiva una en Tus redes para "
+                        "poder planificar.",
+                        "warn",
+                    ),
+                    button_link(
+                        "Ir a Tus redes",
+                        href="/connections",
+                        variant="soft",
+                        size="3",
+                        min_height=T.TAP,
+                    ),
+                    spacing="3",
+                    align_items="start",
+                    width="100%",
                 ),
             ),
             _toolbar(),

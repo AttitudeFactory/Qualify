@@ -4,7 +4,7 @@ Reads the active tenant from `AuthState.session_tenant_id` and runs every blocki
 (`planner_provider`) off the event loop with `asyncio.to_thread`, inside
 `background=True` handlers — the same shape as `publishing_state.load_active_connections`.
 
-The page never publishes. "Asignar", "Reprogramar" and "Cancelar" only change planning
+The page never publishes. "Elegir día y hora", "Reprogramar" and "Cancelar" only change planning
 state; execution is QUA-111's.
 """
 
@@ -681,14 +681,14 @@ class PlannerState(rx.State):
 
     @rx.var
     def unscheduled_open_wide(self) -> bool:
-        """Is the panel open on a wide screen (≥ 64em, beside the week)?"""
+        """Is the panel open on a wide screen (≥ 80em, beside the week)?"""
         if self.unscheduled_pref == "":
             return self.waiting_count > 0
         return self.unscheduled_pref == UNSCHEDULED_OPEN
 
     @rx.var
     def unscheduled_open_narrow(self) -> bool:
-        """Is the panel open below 64em? Never on its own: the week says it."""
+        """Is the panel open below 80em? Never on its own: the week says it."""
         return self.unscheduled_pref == UNSCHEDULED_OPEN
 
     # -- timezone picker ------------------------------------------------------
@@ -1139,7 +1139,7 @@ class PlannerState(rx.State):
             known = {t.id for t in data.tags}
             _set_if_changed(self, "tag_filter", [t for t in self.tag_filter if t in known])
             _set_if_changed(self, "loading", False)
-            # `/planner?post=<id>` (the gallery's «Asignar»): the same drawer, opened on
+            # `/planner?post=<id>` (the gallery's «Elegir día y hora»): the same drawer, opened on
             # that POST once the week — and the POST list — is here. Once per id.
             wanted = self._url_post()
             if wanted and wanted != self._url_post_opened:
@@ -1785,9 +1785,9 @@ class PlannerState(rx.State):
     def _open_assign(
         self, post_id: str = "", day_iso: str = "", hour: int | None = None, now: bool = False
     ) -> None:
-        """Open «Programar publicación», optionally with a POST (the card's «Asignar», a drag)
-        and/or a day and hour (a calendar cell) already chosen — or, with `now`, that
-        POST on «Ahora» (m-24842985)."""
+        """Open «Programar publicación», optionally with a POST (the card's «Elegir día y
+        hora», a drag) and/or a day and hour (a calendar cell) already chosen — or, with
+        `now`, that POST on «Ahora» (m-24842985)."""
         self._reset_form()
         self.form_mode = MODE_ASSIGN
         default_day = self.today_iso if self._week_contains_today() else self.monday_iso
@@ -1822,7 +1822,7 @@ class PlannerState(rx.State):
     @rx.event
     def schedule_again(self, post_id: str) -> rx.event.EventSpec | None:
         """«Volver a programar» (m-25019224): a publication that already went out, back
-        into the assistant with that piece chosen — the same flow as «Asignar». Closes
+        into the assistant with that piece chosen — the same flow as «Elegir día y hora». Closes
         the event's panel first when it is open."""
         was_open = self.detail_open
         self.detail_open = False
