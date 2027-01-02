@@ -102,17 +102,7 @@ html{_OFF}{_SUPPORTED} .q-chime-if-test {{ display: inline-flex; }}
 @media (min-width: 1200px) {{
   body:has({_FOOT}) .q-chime-notice {{ --q-chime-lift: 8rem; }}
 }}
-/* Where the suggestions are a sheet (assets/qualify.css), its strip sits under the panel and
-   pushes the foot higher. */
-@media (min-width: 641px) and (max-width: 899.98px),
-  (min-width: 900px) and (max-width: 1279.98px) and (hover: none) {{
-  body:has(.q-work {_FOOT}) .q-chime-notice {{ --q-chime-lift: 16rem; }}
-  /* Open, the sheet holds the foot well up: the corner is clear of it, and raised the card
-     could land on it. */
-  body:has(.q-work > .q-assist[data-sheet="true"]):has({_FOOT}) .q-chime-notice {{
-    --q-chime-lift: 1.25rem;
-  }}
-}}
+/* The higher lifts for the suggestions sheet live with its rules in assets/qualify.css. */
 @media (max-width: 640px) {{
   .q-chime-notice {{
     left: var(--q-gap);

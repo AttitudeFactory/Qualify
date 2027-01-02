@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from qualify_api.attention.latest_inbound import FRESH_WINDOW
 
@@ -121,12 +122,19 @@ def test_notice_goes_above_a_visible_foot() -> None:
     )
     assert f"@media (min-width: 641px) {{ {lifted} 12.5rem; }} }}" in css
     assert f"@media (min-width: 1200px) {{ {lifted} 8rem; }} }}" in css
-    assert f"{sheet} body:has(.q-work {foot}) .q-chime-notice {{ --q-chime-lift: 16rem; }}" in css
+    # the sheet's rules live in the stylesheet: CHIME_CSS is inlined in every shell
+    sheet_css = " ".join(
+        (Path(__file__).parents[1] / "assets" / "qualify.css").read_text("utf-8").split()
+    )
+    assert (
+        f"{sheet} body:has(.q-work {foot}) .q-chime-notice {{ --q-chime-lift: 16rem; }}"
+        in sheet_css
+    )
     open_sheet = (
         f'body:has(.q-work > .q-assist[data-sheet="true"]):has({foot}) .q-chime-notice '
         "{ --q-chime-lift: 1.25rem; }"
     )
-    assert open_sheet in css
+    assert open_sheet in sheet_css
     # a short window keeps the card on screen
     assert "bottom: min(var(--q-chime-lift, 1.25rem), calc(100dvh - 8rem));" in css
 
