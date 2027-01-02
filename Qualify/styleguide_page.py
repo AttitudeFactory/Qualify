@@ -52,6 +52,7 @@ from .ui import (
     dropzone,
     empty_state,
     expandable_text,
+    fact,
     field_error,
     filter_row,
     filter_select,
@@ -1200,6 +1201,7 @@ def _feedback() -> rx.Component:
         callout("La conexión dejó de responder. Reconéctala para restaurar el acceso.", "warn"),
         callout("Cada actualización gasta 1 de las 10 llamadas diarias.", "info"),
         callout("Publicado. El reel ya está en tu cuenta.", "ok"),
+        callout("Quitamos el dibujo. Tus stickers hechos con él se quedan.", "neutral", "trash-2"),
         retry_callout(
             "No pudimos traer tus menciones. Toca «Reintentar» en un momento.",
             rx.toast.info("Reintentando…"),
@@ -2142,6 +2144,22 @@ def _expandable_sample() -> rx.Component:
     )
 
 
+def _fact_sample() -> rx.Component:
+    return _sample(
+        "fact",
+        "Un dato para leer: la etiqueta arriba y el valor abajo. Sin valor dice «Sin datos».",
+        rx.grid(
+            fact("Presupuesto aprobado al crear", "$123,45 USD", size="3"),
+            fact("Clics", ""),
+            fact("Mensaje de bienvenida", "Hola, gracias por escribirnos.\n¿Qué se te antoja hoy?"),
+            fact("Página de destino", "https://www.ejemplo.com/menu/combos-de-la-semana"),
+            columns=rx.breakpoints(initial="1", sm="2"),
+            spacing="4",
+            width="100%",
+        ),
+    )
+
+
 def _orbit_sample() -> rx.Component:
     return _sample(
         "orbit_menu · OrbitItem",
@@ -2711,6 +2729,7 @@ def _group_tarjetas(cards: list[rx.Component]) -> list[rx.Component]:
         _grid_sample(),
         _tiles_sample(),
         _expandable_sample(),
+        _fact_sample(),
         _back_link_sample(),
         _timeline_section(),
         _ai_part_section(),

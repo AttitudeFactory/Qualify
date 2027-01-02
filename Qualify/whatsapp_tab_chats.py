@@ -234,7 +234,6 @@ from .whatsapp_chats_vm import (
 )
 
 S = WhatsAppChatsState
-_TONES = ("ok", "warn", "error", "info", "neutral")
 
 #: Live chats refresh faster than /inbox's 45 s: 15 s, client-side, unmounted with the tab.
 _REFRESH_MS = 15_000
@@ -246,18 +245,6 @@ _NO_PICTURE: rx.Var[str] = rx.Var.create("")
 # ======================================================================================
 # Tone helpers (the VM ships the tone as data; the system needs it at build time)
 # ======================================================================================
-
-
-def _banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
-    return rx.cond(
-        message != "",
-        rx.match(
-            tone,
-            *[(t, callout(message, t)) for t in _TONES[:-1]],
-            callout(message, "neutral"),
-        ),
-        rx.fragment(),
-    )
 
 
 def _heartbeat() -> rx.Component:
@@ -2418,7 +2405,7 @@ def _conversation() -> rx.Component:
     return thread_frame(
         CHANNEL_WHATSAPP,
         _conversation_header(),
-        _banner(S.banner, S.banner_tone),
+        callout(S.banner, S.banner_tone, hide_empty=True),
         # the order only once the chat is drawn: the error and loading states show none
         rx.cond((S.conv_error == "") & S.conv_ready, _order_card(), rx.fragment()),
         thread_talk(
@@ -2443,7 +2430,7 @@ def whatsapp_chat_pane() -> rx.Component:
 def whatsapp_chat_banner() -> rx.Component:
     """What the last action on a WhatsApp chat said, once no chat is open (the chat
     «ya no está disponible»)."""
-    return _banner(S.banner, S.banner_tone)
+    return callout(S.banner, S.banner_tone, hide_empty=True)
 
 
 def whatsapp_chat_layers() -> rx.Component:

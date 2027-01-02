@@ -61,19 +61,6 @@ def tone_tag(label: rx.Var[str], tone: rx.Var[str], icon: str | None = None) -> 
     )
 
 
-def tone_banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
-    """A `callout` in a Var tone, shown only when there is a message."""
-    return rx.cond(
-        message != "",
-        rx.match(
-            tone,
-            *[(t, callout(message, t)) for t in _TONES[:-1]],
-            callout(message, "neutral"),
-        ),
-        rx.fragment(),
-    )
-
-
 def confirm_action(
     trigger: rx.Component,
     *,
