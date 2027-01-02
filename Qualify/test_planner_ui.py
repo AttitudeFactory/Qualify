@@ -2277,8 +2277,10 @@ def test_the_panel_card_opens_from_its_body_and_its_button_takes_the_width() -> 
 
     view = str(_post_option(PlannerState.unscheduled[0]))
     link = view.index("jsx(RadixThemesLink")
-    assert 'draggable:"false"' in view[link : link + 300]
+    assert 'draggable:"false"' in view[link : view.index("q-post-media", link)]
     assert 'title:"Ver publicaci\\u00f3n"' in view
+    assert '"aria-label":("Ver publicaci\\u00f3n: "' in view
+    assert '["borderRadius"] : "var(--q-radius-control)"' in view
     assert '},"Ver publicaci' not in view  # no «Ver publicación» button beside the other
     label = view.index('"Elegir d\\u00eda y hora"')
     button = view[view.rindex("jsx(RadixThemesButton", 0, label) : label]
@@ -2352,7 +2354,9 @@ def test_the_list_draws_one_type_pill_that_stays_in_its_column() -> None:
     from .planner_page import _list_item
 
     view = str(_list_item(PlannerState.days[0].cards[0]))
-    assert view.count('["type_label"]') == 2  # the destination badge, or the plain tag
+    # the destination badge (with its glyph's condition), or the plain tag
+    assert view.count('["type_label"]') == 3
+    assert view.count("q-dest-badge") == 1
     for old in ("category_label", "output_label", "destination_label"):
         assert old not in view
     css = (Path(__file__).parent.parent / "assets" / "qualify-planner.css").read_text()
@@ -2366,6 +2370,28 @@ def test_a_failed_week_offers_a_retry_and_no_accounts_a_way_to_connect() -> None
     assert "Reintentar" in view and "Iniciar sesi" in view
     assert 'planner_state.load", ({ ["restore"] : false })' in view
     assert 'to:"/connections"},"Ir a Tus redes"' in view
+    # a failed first load leaves no accounts read: the notice must not claim there are none
+    notice = view.index("No hay cuentas activas")
+    condition = view[view.rindex("has_connections", 0, notice) : notice]
+    assert "load_error" in condition
+    assert "para poder programar." in view
+
+
+def test_the_day_button_is_off_without_accounts() -> None:
+    from .planner_page import _list_day
+
+    view = str(_list_day(PlannerState.days[0]))
+    label = view.index('"Elegir d\\u00eda y hora"')
+    button = view[view.rindex("jsx(RadixThemesButton", 0, label) : label]
+    assert "disabled:" in button and "has_connections" in button
+
+
+def test_a_carousel_pill_wears_the_carousel_glyph() -> None:
+    from .planner_page import _list_item
+
+    view = str(_list_item(PlannerState.days[0].cards[0]))
+    glyph = view.index("LucideGalleryHorizontalEnd")
+    assert '"Carrusel"' in view[view.rindex('["type_label"]', 0, glyph) : glyph]
 
 
 def test_the_draggable_card_names_the_button_it_has() -> None:

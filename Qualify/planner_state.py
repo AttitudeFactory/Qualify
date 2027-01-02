@@ -1072,8 +1072,8 @@ class PlannerState(rx.State):
         async with self:
             if not quiet:
                 _set_if_changed(self, "loading", True)
-                # A quiet refresh keeps the error until a read succeeds: no blink.
-                _set_if_changed(self, "load_error", "")
+            # `load_error` stays until a read succeeds: a quiet refresh does not blink, and
+            # «Reintentar» stays on screen, busy, while it reads.
             monday_iso, connection_filter = self.monday_iso, self.connection_filter
             view_tz, tag_filter = self.view_tz, tuple(self.tag_filter)
         tenant_id = await self._tenant()

@@ -39,7 +39,8 @@ _STICKING_OUT = """() => [...document.querySelectorAll('.q-unscheduled-slot butt
 #: List pills that are clipped, leave their card or run over another pill.
 _BROKEN_PILLS = """() => [...document.querySelectorAll('.q-plist-card')].flatMap(card => {
   const c = card.getBoundingClientRect();
-  const pills = [...card.querySelectorAll('.rt-Badge')].filter(p => p.checkVisibility());
+  const pills = [...card.querySelectorAll('.rt-Badge, .q-dest-badge')]
+    .filter(p => p.checkVisibility());
   return pills.filter(pill => {
     const a = pill.getBoundingClientRect();
     return pill.scrollWidth - pill.clientWidth > 1 || a.right - c.right > 1 || pills.some(other => {
@@ -87,6 +88,61 @@ def _seed_week(tenant_id: uuid.UUID, user_id: uuid.UUID) -> None:
     now = datetime.now(UTC).replace(second=0, microsecond=0)
     # 20 minutes apart: never folded into one row
     _seed(tenant_id, user_id, [(now - timedelta(minutes=20 * k), "IMAGE") for k in range(1, 6)])
+
+
+def _seed_not_ready(tenant_id: uuid.UUID) -> None:
+    """One of the waiting photos scheduled with its file gone: «Aprobado, pero no listo
+    para publicar», the longest pill of the list."""
+    from qualify_api.planner.models import CalendarEvent
+    from qualify_shared.db.session import tenant_session
+    from sqlalchemy import text
+
+    with tenant_session(tenant_id) as session:
+        draft_id, brand_id, user_id = session.execute(
+            text(
+                "SELECT d.id, d.brand_id, e.created_by_user_id FROM content_drafts d,"
+                " calendar_events e WHERE d.id NOT IN (SELECT post_id FROM calendar_events) LIMIT 1"
+            )
+        ).one()
+        connection_id = session.execute(
+            text("SELECT id FROM social_connections WHERE platform = 'instagram' LIMIT 1")
+        ).scalar_one()
+        session.execute(
+            text("UPDATE image_assets SET object_key = NULL WHERE draft_id = :d"), {"d": draft_id}
+        )
+        session.add(
+            CalendarEvent(
+                tenant_id=tenant_id,
+                brand_id=brand_id,
+                post_id=draft_id,
+                connection_id=connection_id,
+                scheduled_at=datetime.now(UTC) + timedelta(minutes=30),
+                scheduled_tz="America/Bogota",
+                status="scheduled",
+                destination="post",
+                created_by_user_id=user_id,
+            )
+        )
+
+
+def test_a_long_state_pill_leaves_the_title_readable(
+    pre_fase_c_page,  # noqa: ANN001 — a Playwright Page with an Instagram account
+    app_server: str,
+) -> None:
+    _skip_without_fake_bucket()
+    page = pre_fase_c_page
+    page.set_viewport_size({"width": 500, "height": 800})
+    _seed_week(page._qualify_e2e_tenant_id, page._qualify_e2e_user_id)
+    _seed_not_ready(page._qualify_e2e_tenant_id)
+    page.goto(f"{app_server}/planner?vista=lista")
+    long_pill = page.get_by_text("Aprobado, pero no listo para publicar").locator("visible=true")
+    expect(long_pill.first).to_be_visible(timeout=60_000)
+    page.wait_for_timeout(1_500)  # the page's first reads redraw it
+
+    card = page.locator(".q-plist-card:visible").filter(has=long_pill)
+    title = card.locator(".q-plist-body > .rx-Stack")
+    assert title.bounding_box()["width"] >= 200
+    assert page.evaluate(_BROKEN_PILLS) == []
 
 
 @pytest.mark.parametrize("width", [1440, 1280, 1100, 360])

@@ -235,15 +235,19 @@ def destination_icon(destination: rx.Var[str] | str, size: int = 12) -> rx.Compo
 
 
 def destination_badge(
-    destination: rx.Var[str], label: rx.Var[str], *, prefix: str = ""
+    destination: rx.Var[str],
+    label: rx.Var[str],
+    *,
+    prefix: str = "",
+    icon: rx.Component | None = None,
 ) -> rx.Component:
     """QUA-118 v2: where an event goes out — glyph AND word («Publicación», «Reel»,
     «Historia»), in the destination's colour; never the colour alone. Nothing when the
-    destination is unknown."""
+    destination is unknown. `icon` replaces the destination's glyph."""
     return rx.cond(
         destination != "",
         rx.box(
-            destination_icon(destination),
+            destination_icon(destination) if icon is None else icon,
             rx.text(prefix + label, as_="span"),
             class_name="q-dest-badge q-dest-" + destination,
         ),
@@ -399,6 +403,8 @@ def post_card(
                 body,
                 href=href,
                 title="Ver publicación",
+                aria_label="Ver publicación: " + post.title,
+                border_radius=T.RADIUS_CONTROL,  # rounds the focus ring
                 underline="none",
                 color="inherit",
                 class_name="q-link-inherit",

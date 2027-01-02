@@ -42,6 +42,7 @@ from .planner_vm import (
     EMPTY_WEEK_TITLE,
     FILTERED_WEEK_BODY,
     FILTERED_WEEK_TITLE,
+    KIND_ICONS,
     MENU_ID_PREFIX,
     MORE_DETAILS,
     RESCHEDULE_AGAIN,
@@ -685,7 +686,16 @@ def _list_item(event) -> rx.Component:
                         # One type pill per publication (`EventCardVM.type_label`).
                         rx.cond(
                             event.destination != "",
-                            destination_badge(event.destination, event.type_label),
+                            destination_badge(
+                                event.destination,
+                                event.type_label,
+                                # a carousel goes out as a post: not the post's grid
+                                icon=rx.cond(
+                                    event.type_label == "Carrusel",
+                                    rx.icon(KIND_ICONS["carousel"], size=12),
+                                    destination_icon(event.destination),
+                                ),
+                            ),
                             tag(event.type_label),
                         ),
                         temperature_badge(
@@ -866,6 +876,7 @@ def _list_day(day) -> rx.Component:
                         variant="ghost",
                         min_height=T.TAP,
                         on_click=PlannerState.open_assign_for_day(day.iso),
+                        disabled=~PlannerState.has_connections,
                     ),
                 ),
                 align="center",
@@ -1638,11 +1649,14 @@ def planner_index() -> rx.Component:
                 ),
             ),
             rx.cond(
-                ~PlannerState.has_connections & ~PlannerState.loading,
+                # A failed read says nothing about the accounts.
+                ~PlannerState.has_connections
+                & ~PlannerState.loading
+                & (PlannerState.load_error == ""),
                 rx.vstack(
                     callout(
                         "No hay cuentas activas. Conecta o reactiva una en Tus redes para "
-                        "poder planificar.",
+                        "poder programar.",
                         "warn",
                     ),
                     button_link(

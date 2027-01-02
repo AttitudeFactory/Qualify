@@ -472,7 +472,7 @@ async def test_any_other_load_still_restores_the_address(
     assert "restore_address" in session.yielded()
 
 
-async def test_a_manual_load_clears_the_error_at_once(
+async def test_a_manual_load_keeps_the_error_until_the_read_succeeds(
     session: Session, week: dict[str, Any]
 ) -> None:
     week["fail"] = RuntimeError("db down")
@@ -482,4 +482,5 @@ async def test_a_manual_load_clears_the_error_at_once(
     del week["fail"]
     await session.load()
     first = {key: value for sub in session.deltas[0].values() for key, value in sub.items()}
-    assert first["load_error_rx_state_"] == ""
+    assert first["loading_rx_state_"] is True and "load_error_rx_state_" not in first
+    assert session.state.load_error == "" and "load_error" in session.sent()

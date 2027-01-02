@@ -37,13 +37,14 @@
    the card drops under its time when the row cannot hold both, the text drops under the
    picture when it has no room, and the state pills wrap under the text (m-25434923; a
    long one wraps its words, Radix keeps a badge from shrinking). Doubled classes so they
-   outrank Radix's single-class flex utilities. */
+   outrank Radix's single-class flex utilities. Below 36rem the pills go under the
+   text: beside it, the longest one leaves the title under ~190 px (m-25465435). */
 .q-plist-item > .q-lift { container-type: inline-size; }
 @media (min-width: 48em) {
   .q-plist-item.q-plist-item { flex-wrap: wrap; }
   .q-plist-item > .q-lift.q-lift { flex-basis: 14rem; }
 }
-@container (max-width: 26rem) {
+@container (max-width: 36rem) {
   .q-plist-body.q-plist-body { flex-wrap: wrap; }
   .q-plist-body > .rx-Stack { flex-basis: 8rem; }
   .q-plist-pills.q-plist-pills { flex-direction: row; flex-wrap: wrap; flex-basis: 100%; align-items: center; }
