@@ -1,0 +1,178 @@
+# The whole Playwright suite (tests/e2e) on `main`, twice a day, with one card to the Lark group
+# Qualify-devs (.github/scripts/e2e_notify.py). The suite has known and flaky failures, so the
+# card compares with the previous run: this goes red only for NEW failures or a part that did
+# not finish. Informational: `just merge` does not read it.
+#
+# 10:43 and 21:43 UTC = 07:43 and 18:43 in Uruguay. Both stay out of 02:00-10:00 UTC, when the
+# planner tests cross midnight, and the first one ends before the 09:08 team daily if the run
+# takes under ~80 minutes.
+name: e2e-daily
+
+on:
+  schedule:
+    - cron: "43 10 * * *"
+    - cron: "43 21 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-daily
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  UV_LOCKED: "1"
+  UV_PYTHON_DOWNLOADS: automatic
+  JUST_VERSION: "1.58.0"
+  #: How many parts the suite is dealt in, beside `editar-video` (its own switches).
+  E2E_SHARDS: "8"
+
+jobs:
+  # No secret in this job. Not one of the names `just merge` reads.
+  e2e-full:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      # The org has 20 concurrent jobs, shared with the `ci` of open PRs.
+      max-parallel: 4
+      matrix:
+        shard: ["1", "2", "3", "4", "5", "6", "7", "8", "editar-video"]
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: qualify_test
+          POSTGRES_USER: qualify_owner
+          POSTGRES_PASSWORD: ci
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U qualify_owner -d qualify_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+      redis:
+        image: redis:7
+        ports:
+          - "6379:6379"
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TZ: America/Bogota
+      QUALIFY_MIGRATION_DSN: postgresql+psycopg://qualify_owner:ci@localhost:5432/qualify_test
+      QUALIFY_APP_DSN: postgresql+psycopg://qualify_app:app_dev@localhost:5432/qualify_test
+      QUALIFY_ADMIN_DSN: postgresql+psycopg://qualify_admin:admin_dev@localhost:5432/qualify_test
+      QUALIFY_CREDENTIAL_DSN: postgresql+psycopg://qualify_credential:credential_dev@localhost:5432/qualify_test
+      QUALIFY_WEBHOOK_DSN: postgresql+psycopg://qualify_webhook:webhook_dev@localhost:5432/qualify_test
+      QUALIFY_WEBHOOK_WORKER_DSN: postgresql+psycopg://qualify_webhook_worker:webhook_worker_dev@localhost:5432/qualify_test
+      QUALIFY_CREATIVE_WORKER_DSN: postgresql+psycopg://qualify_creative_worker:creative_worker_dev@localhost:5432/qualify_test
+      QUALIFY_REDIS_URL: redis://localhost:6379/15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Reflex needs Node (same line as deploy/Dockerfile): npm installs the frontend packages
+      # of reflex.lock/. It downloads its own Bun.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.22"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - run: uv sync --locked
+      - name: Install ffmpeg if missing
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update && sudo apt-get install -y ffmpeg; }
+      - name: Install Chromium
+        run: uv run --no-sync --with pytest-playwright playwright install --with-deps chromium
+      # Failed tests (pytest exit 1) do not fail this job: `e2e-notify` judges them. A failed
+      # test runs once more before it counts.
+      - name: Browser tests
+        id: tests
+        # The harness writes the app's reflex.log to a new temp dir: TMPDIR makes it findable.
+        env:
+          TMPDIR: ${{ runner.temp }}/e2e-tmp
+          SHARD: ${{ matrix.shard }}
+        run: |
+          mkdir -p "$TMPDIR" "e2e-junit/$SHARD"
+          if [ "$SHARD" = "editar-video" ]; then
+            recipe=(e2e-editar-video)
+          else
+            dealt=$(uv run --no-sync python .github/scripts/ci_shards.py --e2e "$SHARD/$E2E_SHARDS")
+            mapfile -t files <<< "$dealt"
+            recipe=(e2e-files "${files[@]}")
+          fi
+          code=0
+          uvx --from "rust-just==${JUST_VERSION}" just e2e_with="--with pytest-rerunfailures" \
+            "${recipe[@]}" -v -rfEsxX --durations=10 --reruns 1 \
+            --junitxml="e2e-junit/$SHARD/junit.xml" \
+            --screenshot=only-on-failure --output=test-results || code=$?
+          echo "$code" > "e2e-junit/$SHARD/exit-code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          [ "$code" -le 1 ]
+      - name: Upload the results of this part
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-daily-junit-${{ matrix.shard }}
+          path: e2e-junit
+          retention-days: 3
+          overwrite: true
+          if-no-files-found: ignore
+      # The repo is public, so only these two kinds of file: screenshots of seeded businesses
+      # and the log of an app running on the fake environment (this job has no secret).
+      - name: Upload what failed
+        if: failure() || cancelled() || steps.tests.outputs.code == '1'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-daily-failure-${{ matrix.shard }}
+          path: |
+            test-results/**/*.png
+            ${{ runner.temp }}/e2e-tmp/qualify-e2e-logs-*/reflex.log
+          retention-days: 5
+          overwrite: true
+          if-no-files-found: ignore
+
+  e2e-notify:
+    needs: [e2e-full]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the previous run and its artifact
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+      # A part with no artifact is reported as unfinished.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: e2e-daily-junit-*
+          path: junit
+          merge-multiple: true
+      - name: Compare with the previous run and notify Qualify-devs
+        env:
+          DEVOPS_WEBHOOK_URL: ${{ secrets.DEVOPS_WEBHOOK_URL }}
+          DEVOPS_WEBHOOK_SECRET: ${{ secrets.DEVOPS_WEBHOOK_SECRET }}
+          GITHUB_TOKEN: ${{ github.token }}
+          E2E_PARTS: "1 2 3 4 5 6 7 8 editar-video"
+          E2E_JUNIT_DIR: junit
+          E2E_RESULTS_DIR: results
+          # Only a run on main reaches the group; from another branch the card is just printed.
+          DRY_RUN: ${{ github.ref != 'refs/heads/main' && '1' || '' }}
+        run: python3 .github/scripts/e2e_notify.py
+      - name: Save the results for the next run
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-daily-results
+          path: results/results.json
+          retention-days: 30
+          overwrite: true
+          if-no-files-found: ignore

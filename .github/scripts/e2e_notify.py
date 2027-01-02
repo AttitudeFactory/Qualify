@@ -1,0 +1,340 @@
+"""Post the outcome of the twice-daily browser tests to the Lark group Qualify-devs.
+
+Used by the `e2e-notify` job of `.github/workflows/e2e-daily.yml`. It reads the JUnit XML of
+each part of the run, compares it with the results of the previous run on `main` (artifact
+`e2e-daily-results`), posts one card and writes the results for the next run. The suite has
+known and flaky failures, so what turns the job red is a NEW failure or a part that did not
+finish, not a failure by itself.
+
+Pure stdlib. An unreachable or rejecting Lark is a warning. `DRY_RUN=1` prints the card and
+posts nothing.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import sys
+import urllib.error
+import urllib.request
+import zipfile
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from xml.etree import ElementTree
+
+from deploy_notify import _env, _fmt_duration, _github, _parse_ts, payload, post
+
+PASSED, FAILED, SKIPPED = "passed", "failed", "skipped"
+WORKFLOW_FILE = "e2e-daily.yml"
+ARTIFACT = "e2e-daily-results"
+RESULTS_FILE = "results.json"
+MAX_BYTES = 20_000_000
+MAX_NAME = 120
+NEW_SHOWN = 10
+FIXED_SHOWN = 5
+
+
+class PreviousUnavailable(Exception):
+    """GitHub did not answer: there may be a previous run, but it cannot be read."""
+
+
+# ----------------------------------------------------------------------------- parse
+def parse_junit(text: str) -> dict[str, str] | None:
+    """`{"classname::name": outcome}` of one JUnit XML; `None` if it cannot be trusted.
+
+    A test can appear more than once (a rerun, or an error at teardown after it passed):
+    any failure or error wins, then a skip. A failed attempt that a rerun saved leaves no
+    failure in the XML."""
+    if len(text) > MAX_BYTES or "<!DOCTYPE" in text:
+        return None
+    try:
+        root = ElementTree.fromstring(text)
+    except (ElementTree.ParseError, ValueError):
+        return None
+    rank = {PASSED: 0, SKIPPED: 1, FAILED: 2}
+    tests: dict[str, str] = {}
+    for case in root.iter("testcase"):
+        classname, name = case.get("classname") or "", case.get("name") or ""
+        if case.find("failure") is not None or case.find("error") is not None:
+            outcome = FAILED
+        elif case.find("skipped") is not None:
+            outcome = SKIPPED
+        else:
+            outcome = PASSED
+        key = f"{classname}::{name}"
+        if key not in tests or rank[outcome] > rank[tests[key]]:
+            tests[key] = outcome
+    return tests or None
+
+
+def read_parts(folder: Path, parts: list[str]) -> tuple[dict[str, str], list[str]]:
+    """The tests of every part under `folder/<part>/`, and the parts that did not finish: no
+    exit code of 0 or 1 (pytest ran to its end) or no readable XML."""
+    tests: dict[str, str] = {}
+    unfinished: list[str] = []
+    for part in parts:
+        try:
+            code = (folder / part / "exit-code").read_text(encoding="utf-8").strip()
+            found = parse_junit((folder / part / "junit.xml").read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            code, found = "", None
+        # What an interrupted part did report still counts.
+        tests.update(found or {})
+        if code not in ("0", "1") or found is None:
+            unfinished.append(part)
+    return tests, unfinished
+
+
+# ----------------------------------------------------------------------------- compare
+def compare(current: dict[str, str], previous: dict[str, str] | None) -> dict[str, list[str] | int]:
+    """The sets of the card. With no previous run, every failure is `failing` (the baseline)."""
+    before = previous or {}
+    failing = sorted(k for k, v in current.items() if v == FAILED)
+    return {
+        "new": [k for k in failing if previous is not None and before.get(k) != FAILED],
+        "still": [k for k in failing if previous is None or before.get(k) == FAILED],
+        "fixed": sorted(k for k, v in current.items() if v == PASSED and before.get(k) == FAILED),
+        "passed": sum(v == PASSED for v in current.values()),
+        "skipped": sum(v == SKIPPED for v in current.values()),
+    }
+
+
+def results_to_save(
+    current: dict[str, str], previous: dict[str, str] | None, unfinished: list[str]
+) -> dict[str, str] | None:
+    """What the next run compares with; `None` = save nothing. When a part did not finish,
+    the tests not seen keep their previous outcome; without a previous run there is no
+    baseline until a run finishes whole."""
+    if not unfinished:
+        return current
+    if previous is None:
+        return None
+    return {**previous, **current}
+
+
+# ----------------------------------------------------------------------------- the card
+def label(key: str) -> str:
+    """«test_x.py · test_name» from a `classname::name`, on one line and capped."""
+    classname, _, name = key.partition("::")
+    modules = [part for part in classname.split(".") if part.startswith("test_")]
+    where = f"{modules[-1]}.py" if modules else classname
+    text = " ".join(f"{where} · {name}".split())
+    return text if len(text) <= MAX_NAME else text[: MAX_NAME - 1] + "…"
+
+
+def part_name(part: str) -> str:
+    return f"parte {part}" if part.isdigit() else part.replace("-", " ")
+
+
+def _listing(heading: str, keys: list[str], shown: int) -> dict[str, Any]:
+    lines = [heading, *(f"• {label(key)}" for key in keys[:shown])]
+    if len(keys) > shown:
+        lines.append(f"y {len(keys) - shown} más")
+    return {"tag": "div", "text": {"tag": "plain_text", "content": "\n".join(lines)}}
+
+
+def headline(new: int, unfinished: bool, comparable: bool) -> tuple[str, str]:
+    """(title, header colour)."""
+    if new:
+        what = "1 fallo nuevo" if new == 1 else f"{new} fallos nuevos"
+        if unfinished:
+            what += " y corrida incompleta"
+        return f"Pruebas de navegador: {what}", "red"
+    if unfinished:
+        return "Pruebas de navegador: corrida incompleta", "orange"
+    if not comparable:
+        return "Pruebas de navegador: no se pudo comparar", "orange"
+    return "Pruebas de navegador: sin fallos nuevos", "green"
+
+
+def build_card(ctx: dict[str, Any]) -> dict[str, Any]:
+    """The Lark interactive card. Pure, so it is testable."""
+    sets = ctx["sets"]
+    comparable, first = ctx["comparable"], ctx["first"]
+    title, colour = headline(len(sets["new"]), bool(ctx["unfinished"]), comparable)
+    sha: str = ctx["sha"]
+    if not comparable:
+        failing = [("Fallaron", len(sets["still"]))]
+    elif first:
+        failing = [("Fallan (base)", len(sets["still"]))]
+    else:
+        failing = [
+            ("Fallos nuevos", len(sets["new"])),
+            ("Siguen fallando", len(sets["still"])),
+            ("Se arreglaron", len(sets["fixed"])),
+        ]
+    fields = [
+        ("Pasaron", sets["passed"]),
+        *failing,
+        ("Omitidas", sets["skipped"]),
+        ("Duración", _fmt_duration(ctx["duration"])),
+        ("Commit", f"[`{sha[:7]}`]({ctx['repo_url']}/commit/{sha})"),
+    ]
+    elements: list[dict[str, Any]] = [
+        {
+            "tag": "div",
+            "fields": [
+                {"is_short": True, "text": {"tag": "lark_md", "content": f"**{k}**\n{v}"}}
+                for k, v in fields
+            ],
+        }
+    ]
+    notes: list[str] = []
+    if not comparable:
+        notes.append("No se pudo leer la corrida anterior.")
+    elif first:
+        notes.append("Primera corrida: los fallos quedan como base para comparar.")
+    if ctx["unfinished"]:
+        names = ", ".join(part_name(p) for p in ctx["unfinished"])
+        notes.append(f"No terminaron: {names}.")
+    if notes:
+        text = "\n".join(notes)
+        elements.append({"tag": "div", "text": {"tag": "plain_text", "content": text}})
+    if sets["new"]:
+        elements.append(_listing("Fallos nuevos:", sets["new"], NEW_SHOWN))
+    if sets["fixed"]:
+        elements.append(_listing("Se arreglaron:", sets["fixed"], FIXED_SHOWN))
+    elements += [
+        {
+            "tag": "note",
+            "elements": [
+                {
+                    # "Deploy": the custom bot may only accept messages with that keyword.
+                    "tag": "plain_text",
+                    "content": f"Mismo bot que los avisos de Deploy · run {ctx['run_id']}",
+                }
+            ],
+        },
+        {
+            "tag": "action",
+            "actions": [
+                {
+                    "tag": "button",
+                    "text": {"tag": "plain_text", "content": "Ver corrida"},
+                    "url": ctx["run_url"],
+                    "type": "default" if colour == "green" else "primary",
+                }
+            ],
+        },
+    ]
+    return {
+        "config": {"wide_screen_mode": True},
+        "header": {"title": {"tag": "plain_text", "content": title}, "template": colour},
+        "elements": elements,
+    }
+
+
+# ----------------------------------------------------------------------------- previous run
+def _download(url: str) -> bytes:
+    req = urllib.request.Request(url)
+    # Not forwarded on the redirect: the storage behind it refuses a second credential.
+    req.add_unredirected_header("Authorization", f"Bearer {_env('GITHUB_TOKEN')}")
+    with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310 - GitHub's API
+        return resp.read(MAX_BYTES + 1)
+
+
+def read_results(archive: bytes) -> dict[str, str] | None:
+    """The tests of one `e2e-daily-results` zip; `None` if it is not readable."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
+            if zipped.getinfo(RESULTS_FILE).file_size > MAX_BYTES:
+                return None
+            tests = json.loads(zipped.read(RESULTS_FILE))["tests"]
+        return {str(k): v for k, v in tests.items() if v in (PASSED, FAILED, SKIPPED)}
+    except (zipfile.BadZipFile, KeyError, TypeError, AttributeError, ValueError):
+        return None
+
+
+def previous_results(repo: str, run_id: str) -> dict[str, str] | None:
+    """The tests saved by the latest earlier run on `main` that saved any; `None` if none
+    did. Raises `PreviousUnavailable` when GitHub cannot be read."""
+    listed = _github(
+        f"/repos/{repo}/actions/workflows/{WORKFLOW_FILE}/runs"
+        "?branch=main&status=completed&per_page=30"
+    )
+    if listed is None:
+        raise PreviousUnavailable
+    for run in listed.get("workflow_runs") or []:
+        if str(run.get("id")) == run_id:
+            continue
+        found = _github(f"/repos/{repo}/actions/runs/{run['id']}/artifacts?name={ARTIFACT}")
+        if found is None:
+            raise PreviousUnavailable
+        for artifact in found.get("artifacts") or []:
+            if artifact.get("expired"):
+                continue
+            try:
+                tests = read_results(_download(artifact["archive_download_url"]))
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                raise PreviousUnavailable from exc
+            if tests is not None:
+                return tests
+    return None
+
+
+# ----------------------------------------------------------------------------- main
+def _duration(repo: str, run_id: str) -> float | None:
+    run = _github(f"/repos/{repo}/actions/runs/{run_id}")
+    started = _parse_ts((run or {}).get("run_started_at"))
+    return (datetime.now(UTC) - started).total_seconds() if started else None
+
+
+def _send(card: dict[str, Any]) -> None:
+    if _env("DRY_RUN"):
+        print(json.dumps(card, ensure_ascii=False, indent=2))
+        return
+    webhook = _env("DEVOPS_WEBHOOK_URL")
+    if not webhook:
+        print("::warning::DEVOPS_WEBHOOK_URL is empty; no card was posted.")
+        return
+    try:
+        post(webhook, payload(card, _env("DEVOPS_WEBHOOK_SECRET")), noun="browser tests")
+    except Exception as exc:
+        # Only the type: the message of an exception can carry the webhook URL.
+        print(f"::warning::Could not post to Lark ({type(exc).__name__}).")
+
+
+def main() -> int:
+    repo, run_id = _env("GITHUB_REPOSITORY"), _env("GITHUB_RUN_ID")
+    server = _env("GITHUB_SERVER_URL", "https://github.com")
+    parts = _env("E2E_PARTS").split()
+    if not parts:
+        print("::error::E2E_PARTS is empty.")
+        return 2
+    current, unfinished = read_parts(Path(_env("E2E_JUNIT_DIR", "junit")), parts)
+    previous: dict[str, str] | None = None
+    comparable = True
+    try:
+        previous = previous_results(repo, run_id)
+    except PreviousUnavailable:
+        comparable = False
+        print("::warning::The previous results could not be read; nothing is saved.")
+    first = comparable and previous is None
+    sets = compare(current, previous)
+    # Saved before posting: nothing that happens with Lark loses the baseline.
+    saved = results_to_save(current, previous, unfinished) if comparable else None
+    if saved is not None:
+        out = Path(_env("E2E_RESULTS_DIR", ".")) / RESULTS_FILE
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps({"tests": saved}, ensure_ascii=False), encoding="utf-8")
+    _send(
+        build_card(
+            {
+                "sets": sets,
+                "comparable": comparable,
+                "first": first,
+                "unfinished": unfinished,
+                "duration": _duration(repo, run_id),
+                "sha": _env("GITHUB_SHA"),
+                "run_id": run_id,
+                "repo_url": f"{server}/{repo}",
+                "run_url": f"{server}/{repo}/actions/runs/{run_id}",
+            }
+        )
+    )
+    return 1 if sets["new"] or unfinished else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
