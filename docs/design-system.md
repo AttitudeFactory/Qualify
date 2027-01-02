@@ -594,6 +594,8 @@ Todo en `Qualify/ui/primitives.py` salvo lo indicado. Radix (`rx.button`, `rx.in
 | `kv(label, value, mono=False)` | par etiqueta/valor en un panel de detalle | `mono=True` para ids |
 | `fact(label, value, *, size="2", **props)` — m-25464047 | un dato para leer, con la etiqueta arriba y el valor abajo | respeta los saltos de línea; `size="3"` lo destaca; sin valor dice «Sin datos», en gris |
 | `table_or_cards(table, cards)` · `card_line(*parts)` — m-25464048 (`ui/overview.py`) | una lista que en el computador es tabla y en el celular, una tarjeta por fila | se dibujan las dos y el CSS muestra una; ninguna tabla se desliza de lado en el celular |
+| `copy_button(text, label, copied, **props)` — m-25464049 (`ui/small_actions.py`) | copiar un texto que la persona se lleva a otro lado | el aviso «quedó copiado» es obligatorio; suave, tamaño 2 y 44 px de alto |
+| `help_popover(label, text, *, title="¿Cómo lo contamos?")` — m-25464049 (`ui/small_actions.py`) | el «?» que explica en corto una cifra o un nombre | se abre al tocar o con el teclado y cierra con Esc, nunca al pasar el mouse; lo necesario para decidir va escrito en la pantalla |
 | `mono(text)` | identificador inline | handles, ids, timestamps |
 
 ### 5.2 Estado (la señal)

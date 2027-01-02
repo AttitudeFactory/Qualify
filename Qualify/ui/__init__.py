@@ -103,6 +103,7 @@ from .primitives import (
     tone_notice,
     unsaved_dialog,
 )
+from .small_actions import copy_button, help_popover
 from .state import NavState
 from .steps import (
     decision_foot,
@@ -144,6 +145,8 @@ __all__ = [
     "choice_group",
     "clear_filters_button",
     "confirm_dialog",
+    "copy_button",
+    "help_popover",
     "demo_notice",
     "filter_row",
     "filter_select",

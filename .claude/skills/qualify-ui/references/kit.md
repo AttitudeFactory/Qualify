@@ -57,7 +57,7 @@ Kit: `reference/liquid-glass/LiquidOS-Studio-v3.0/` (`liquidos.css`, `liquidos.j
 | Button with a second action | split button | no screen |
 | One-time code | `otp-group`, passcode | we send no codes |
 | Accent colour picker | accent selection | our palette is fixed; brand colours use the native picker |
-| Copy, code display | `code-panel`, `code-output`, syntax highlight, Tailwind adapter | for developers; copying uses `rx.set_clipboard` |
+| Code display | `code-panel`, `code-output`, syntax highlight, Tailwind adapter | for developers; copying a text is `copy_button` |
 | Line and area chart, donut | `demo-chart-line`, `demo-chart-area`, `donut` | no such chart in any screen |
 | Rating, follow, profile, friends | rating stars, follow state, profile, `friends-list` | no screen |
 | Activity feed | `activity-*` | no screen |
