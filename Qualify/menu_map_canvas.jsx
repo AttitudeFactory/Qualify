@@ -12,6 +12,7 @@ import {
   getSmoothStepPath,
   useReactFlow,
   useViewport,
+  useViewportStore,
 } from "@xyflow/react";
 import { Button, DropdownMenu, Select } from "@radix-ui/themes";
 import {
@@ -275,7 +276,7 @@ const Step = memo(
             </div>
             <div className="qm-kind">
               {here && !moving && !hint && <Here />}
-              {text.mark && !here && !moving && !hint && (!editing || text.loose) && (
+              {text.mark && !here && !moving && !hint && !editing && (
                 <Mark word={text.mark} />
               )}
               {moving ? (
@@ -290,15 +291,15 @@ const Step = memo(
                 </span>
               ) : here ? (
                 <span>{text.kindLabel}</span>
-              ) : text.loose ? (
-                <span className="qm-loose">
-                  <TriangleAlert />
-                  {text.loose}
-                </span>
               ) : editing ? (
                 <span className="qm-editing">
                   <FilePenLine />
                   Editando ahora{text.start && ` · ${text.start}`}
+                </span>
+              ) : text.loose ? (
+                <span className="qm-loose">
+                  <TriangleAlert />
+                  {text.loose}
                 </span>
               ) : (
                 <span>
@@ -1100,6 +1101,8 @@ function MenuMapView({
   onUndo,
 }) {
   const flow = useReactFlow();
+  // From far no option is read, so the chosen step does not draw all of them out of its card.
+  const close = useViewportStore((s) => !far(s.transform[2]));
   const box = useRef(null);
   const point = useRef(() => {});
   const jumped = useRef(false);
@@ -1907,7 +1910,7 @@ function MenuMapView({
       .filter((s) => texts[s.id])
       .map((s) => {
         const text = texts[s.id];
-        const open = !link && s.id === current && hasMore(text);
+        const open = close && !link && s.id === current && hasMore(text);
         const hint =
           source?.target === s.id ? LEADS_HERE : link?.how === "drag" ? DROP_HERE : LEAD_HERE;
         const out = (open ? exitsOf(text) : text.options).map((_, i) =>
@@ -1961,7 +1964,7 @@ function MenuMapView({
         );
       });
     return [...entries, ...cards];
-  }, [still, texts, current, editing, marked, tab, all, few, down, edits, link, here, asks]);
+  }, [still, texts, current, editing, marked, tab, all, few, down, edits, link, here, asks, close]);
   // While a step moves, only what moves is made again.
   const shown = !lift
     ? nodes
@@ -1983,7 +1986,7 @@ function MenuMapView({
     const entries = new Set(still.entries.map((e) => e.id));
     const near = (e) => [link?.step, answer?.step].includes(e.source) || e.source === current;
     // With all its options drawn, each hidden one has its own line and not the one of «y {n} más».
-    const open = !link && hasMore(texts[current]);
+    const open = close && !link && hasMore(texts[current]);
     const drawn = !open
       ? still.edges
       : [
@@ -2009,7 +2012,7 @@ function MenuMapView({
         interactionWidth: 0,
         domAttributes: { "aria-hidden": true }, // each option says where it leads
       }));
-  }, [still, current, marked, all, few, link, answer, texts, places]);
+  }, [still, current, marked, all, few, link, answer, texts, places, close]);
   const ways = lift && new Map(picture.edges.map((e) => [e.id, e.points]));
   const lines = !lift
     ? edges
