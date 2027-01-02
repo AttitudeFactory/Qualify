@@ -222,7 +222,11 @@ def account_selector() -> rx.Component:
     return rx.cond(
         S.has_many_accounts,
         rx.select.root(
-            rx.select.trigger(placeholder="Elige una cuenta", width="260px"),
+            rx.select.trigger(
+                placeholder="Elige una cuenta",
+                aria_label="Cuenta de Instagram",
+                width="260px",
+            ),
             rx.select.content(rx.foreach(S.accounts, _account_item)),
             value=S.selected_connection_id,
             on_change=S.select_account,

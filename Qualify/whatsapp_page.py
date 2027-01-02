@@ -181,6 +181,7 @@ def number_selector(on_change: Any = WhatsAppState.select_connection) -> rx.Comp
             # header bar keeps the theme button's corner at every width (m-25418612).
             rx.select.trigger(
                 placeholder="Elige un número",
+                aria_label="Número de WhatsApp",
                 width=rx.breakpoints(initial="100%", sm="280px"),
                 min_height="44px",
             ),
