@@ -79,7 +79,8 @@ html{_OFF}{_SUPPORTED} .q-chime-if-test {{ display: inline-flex; }}
 .q-chime-notice {{
   position: fixed;
   right: 1.25rem;
-  bottom: 1.25rem;
+  /* Never above a short window's top: the card is about 7.4rem tall. */
+  bottom: min(var(--q-chime-lift, 1.25rem), calc(100dvh - 8rem));
   max-width: 360px;
   z-index: 50;
 }}
@@ -89,24 +90,25 @@ html{_OFF}{_SUPPORTED} .q-chime-if-test {{ display: inline-flex; }}
   box-shadow: var(--q-elev-overlay);
 }}
 /* m-25463538: a step's or decision's foot owns the panel's bottom edge and the card covered
-   its main button, so the card goes above it. 10rem clears the tallest stacked foot (narrow
-   panel, with its reason). Phones keep the card at the top. */
+   its main button, so the card goes above it. 12.5rem clears the tallest stacked foot (narrow
+   panel, long reason). Windows over 640px only, a phone lying on its side among them; narrower
+   ones keep the card at the top. */
 @media (min-width: 641px) {{
-  body:has({_FOOT}) .q-chime-notice {{ bottom: 10rem; }}
+  body:has({_FOOT}) .q-chime-notice {{ --q-chime-lift: 12.5rem; }}
 }}
-/* A wide screen keeps the foot in one row, reason included. */
+/* A wide screen keeps the foot's buttons in one row; 8rem clears a two-line reason. */
 @media (min-width: 1200px) {{
-  body:has({_FOOT}) .q-chime-notice {{ bottom: 7rem; }}
+  body:has({_FOOT}) .q-chime-notice {{ --q-chime-lift: 8rem; }}
 }}
 /* Where the suggestions are a sheet (assets/qualify.css), its strip sits under the panel and
    pushes the foot higher. */
 @media (min-width: 641px) and (max-width: 899.98px),
   (min-width: 900px) and (max-width: 1279.98px) and (hover: none) {{
-  body:has(.q-work {_FOOT}) .q-chime-notice {{ bottom: 13.5rem; }}
+  body:has(.q-work {_FOOT}) .q-chime-notice {{ --q-chime-lift: 16rem; }}
   /* Open, the sheet holds the foot well up: the corner is clear of it, and raised the card
      could land on it. */
   body:has(.q-work > .q-assist[data-sheet="true"]):has({_FOOT}) .q-chime-notice {{
-    bottom: 1.25rem;
+    --q-chime-lift: 1.25rem;
   }}
 }}
 @media (max-width: 640px) {{
