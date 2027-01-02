@@ -260,12 +260,18 @@ def _chip_detail(event) -> rx.Component:
     )
 
 
+_PREVIEW_ON_KEYBOARD_FOCUS = rx.Var(
+    "((e) => { if (!e.target.matches(':focus-visible')) e.preventDefault(); })"
+).to(rx.EventChain)
+
+
 def _calendar_chip(event) -> rx.Component:
     """A one-line event chip: picture, time, channel, destination and Cold/Hot by glyph
     and colour. One line, so five fit in an hour of the grid; the full
     detail opens on hover (`_chip_detail`) and the event's panel on click. A Hot POST
     glows like embers, a Cold one is frosted (`q-chip-temp--*`)."""
-    chip = rx.box(
+    # m-25463540: a real button, so Tab reaches it and Enter and Space open it.
+    chip = rx.el.button(
         # The picture lives in the hover card: a seventh of the screen fits the time
         # and three glyphs, not a thumbnail too. The time gives way first (ellipsis);
         # the glyphs never shrink.
@@ -315,13 +321,19 @@ def _calendar_chip(event) -> rx.Component:
             ),
             class_name="q-chip-line",
         ),
+        type="button",
         # stop_propagation: the cell behind the chip opens "Programar publicación" on click.
         on_click=PlannerState.open_detail(event.event_id).stop_propagation,
-        cursor="pointer",
-        role="button",
-        # The accessible name says everything the glyphs say: title, channel,
+        # The preview opens on focus only with the keyboard: the focus that comes back after
+        # closing the panel with the mouse would leave it open with no pointer on it (Radix
+        # skips opening when the focus event is default-prevented).
+        on_focus=_PREVIEW_ON_KEYBOARD_FOCUS,
+        # The accessible name says the day, which only the column shows, and everything
+        # the glyphs say: title, channel,
         # destination, temperature and the event's state word (QUA-118).
-        aria_label=event.time_label
+        aria_label=event.date_label
+        + " · "
+        + event.time_label
         + " · "
         + event.title
         + " · "
