@@ -80,7 +80,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from qualify_api.tenancy.acting import require_acting_member
-from qualify_api.whatsapp.draft_json import storable_object
+from qualify_api.whatsapp.draft_json import same_json, storable_object
 from qualify_api.whatsapp.flows import find_order_flow
 from qualify_api.whatsapp.menus.edit import AiSource
 from qualify_api.whatsapp.menus.engine import ENGINE_VERSION
@@ -147,8 +147,9 @@ class InvalidStepPositions(ValueError):
 
 
 class InvalidMenuDraft(ValueError):
-    """Not a JSON object Postgres can store within the `MAX_MENU_DRAFT_*` limits, or a
-    `form_version` or `base_version` out of range. Nothing is written."""
+    """Not a JSON object Postgres can store within the `MAX_MENU_DRAFT_*` limits, a
+    `form_version` or `base_version` out of range (no such version yet), or an `ai` with a
+    blank field. Nothing is written."""
 
 
 class MenuDraftNotSaved(Exception):
@@ -278,6 +279,8 @@ def _wanted_draft(
         raise InvalidMenuDraft(str(exc)) from None
     if form_version < 1 or base_version < 0:
         raise InvalidMenuDraft("form_version starts at 1 and base_version at 0")
+    if ai is not None and not (ai.model_id.strip() and ai.prompt_version.strip()):
+        raise InvalidMenuDraft("ai needs both the model and the version of its instructions")
     return MenuDraftRecord(
         menu_id=menu_id,
         revision=expected_revision + 1,
@@ -292,14 +295,18 @@ def _wanted_draft(
 
 def _already_stored(stored: MenuDraftRecord, wanted: MenuDraftRecord, latest: int) -> bool:
     """True: the draft is stored as `wanted` already (a lost answer, retried). False: write
-    it. `MenuDraftConflict` otherwise."""
+    it. `MenuDraftConflict` otherwise, and `InvalidMenuDraft` when `wanted` says it saw a
+    version that does not exist: it would hide the next one from the editor."""
+    if wanted.base_version > latest:
+        raise InvalidMenuDraft(f"base_version {wanted.base_version}: the newest is {latest}")
     mine = replace(
         wanted,
+        form=stored.form,
         revision=stored.revision,
         updated_by_user_id=stored.updated_by_user_id,
         updated_at=stored.updated_at,
     )
-    if mine == stored:
+    if mine == stored and same_json(wanted.form, stored.form):
         return True
     if stored.revision != wanted.revision - 1 or wanted.base_version < latest:
         raise MenuDraftConflict(stored, latest)

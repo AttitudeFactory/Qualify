@@ -32,6 +32,7 @@ from qualify_api.whatsapp.menus import (
     MenuDraftNotSaved,
     MenuDraftRecord,
     MenuNotFound,
+    MenuRecord,
     MenuVersionRecord,
     load_published_menu_for_phone,
 )
@@ -65,14 +66,14 @@ def _row(owner: Engine, ed: Editor) -> Any:
 
 
 def _together(*calls: Callable[[], object]) -> list[object]:
-    """Run them at the same time; a draft conflict is a result."""
+    """Run them at the same time; a refusal is a result."""
     barrier = Barrier(len(calls))
 
     def run(call: Callable[[], object]) -> object:
         barrier.wait(timeout=10)
         try:
             return call()
-        except MenuDraftConflict as exc:
+        except (MenuDraftConflict, MenuNotFound) as exc:
             return exc
 
     with ThreadPoolExecutor(len(calls)) as pool:
@@ -134,6 +135,90 @@ def test_a_save_waits_for_a_version_in_progress(owner: Engine) -> None:
         with pytest.raises(MenuDraftConflict) as exc_info:
             saving.result(timeout=10)
     assert exc_info.value.current.revision == 2 and ed.draft().form is None
+
+
+def test_a_save_and_a_discard_at_once_lose_nothing() -> None:
+    for _ in range(8):
+        ed = postgres_editor()
+        ed.save({"a": 1}, 0)
+        saved, cleared = _together(lambda: ed.save({"a": 2}, 1), lambda: ed.clear(1))
+        if isinstance(saved, MenuDraftRecord):
+            assert isinstance(cleared, MenuDraftConflict) and cleared.current == saved
+            assert ed.draft() == saved and saved.form == {"a": 2}
+        else:
+            assert isinstance(saved, MenuDraftConflict) and isinstance(cleared, MenuDraftRecord)
+            assert ed.draft() == cleared and (cleared.form, cleared.revision) == (None, 2)
+
+
+def test_a_discard_waits_for_a_save_in_progress() -> None:
+    ed = postgres_editor()
+    ed.save({"a": 1}, 0)
+    with ThreadPoolExecutor(1) as pool:
+        # What `save_draft` writes, not committed yet.
+        with tenant_session(ed.menu.tenant_id) as session:
+            session.execute(
+                text(f"UPDATE {TABLE} SET form = '{{\"a\": 2}}', revision = 2 WHERE menu_id = :m"),
+                {"m": ed.menu.id},
+            )
+            clearing = pool.submit(ed.clear, 1)
+            with pytest.raises(TimeoutError):
+                clearing.result(timeout=1)
+        with pytest.raises(MenuDraftConflict) as exc_info:
+            clearing.result(timeout=10)
+    assert exc_info.value.current.revision == 2 and ed.draft().form == {"a": 2}
+
+
+@pytest.mark.parametrize("first", [True, False], ids=["no-draft-yet", "over-one"])
+def test_a_save_and_a_removal_at_once_leave_no_draft(owner: Engine, first: bool) -> None:
+    for _ in range(8):
+        ed = postgres_editor()
+        start = 0 if first else ed.save({"a": 1}, 0).revision
+        saved, removed = _together(
+            lambda: ed.save({"a": 2}, start), lambda: ed.repo.archive_menu(**ed.here)
+        )
+        assert isinstance(removed, MenuRecord) and removed.archived_at is not None
+        assert isinstance(saved, MenuDraftRecord | MenuNotFound)
+        row = _row(owner, ed)
+        assert row is None or row.form is None
+
+
+def test_a_save_waits_for_a_removal_in_progress(owner: Engine) -> None:
+    ed = postgres_editor()
+    with ThreadPoolExecutor(1) as pool:
+        # What `archive_menu` holds and writes, not committed yet.
+        with tenant_session(ed.menu.tenant_id) as session:
+            session.execute(
+                text("SELECT 1 FROM whatsapp_menus WHERE id = :m FOR UPDATE"), {"m": ed.menu.id}
+            )
+            session.execute(
+                text("UPDATE whatsapp_menus SET archived_at = now() WHERE id = :m"),
+                {"m": ed.menu.id},
+            )
+            saving = pool.submit(ed.save, HALF, 0)
+            with pytest.raises(TimeoutError):
+                saving.result(timeout=1)
+        with pytest.raises(MenuNotFound):
+            saving.result(timeout=10)
+    assert _row(owner, ed) is None
+
+
+def test_a_removal_waits_for_a_first_save_in_progress(owner: Engine) -> None:
+    ed = postgres_editor()
+    with ThreadPoolExecutor(1) as pool:
+        # A first draft not committed yet: the removal cannot see it, so it has to wait.
+        with tenant_session(ed.menu.tenant_id) as session:
+            session.execute(
+                text(
+                    f"INSERT INTO {TABLE} (menu_id, tenant_id, form, form_version, base_version) "
+                    "VALUES (:m, :t, '{}', 1, 0)"
+                ),
+                {"m": ed.menu.id, "t": ed.menu.tenant_id},
+            )
+            removing = pool.submit(ed.repo.archive_menu, **ed.here)
+            with pytest.raises(TimeoutError):
+                removing.result(timeout=1)
+        assert removing.result(timeout=10).archived_at is not None
+    assert (_row(owner, ed).form, _row(owner, ed).revision) == (None, 2)
 
 
 def test_the_version_and_the_emptied_draft_are_one_transaction(

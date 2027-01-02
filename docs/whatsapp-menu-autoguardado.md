@@ -132,7 +132,7 @@ En `MenuRepository`, con su gemelo en memoria. Las mismas pruebas corren contra 
 | Función | Regla |
 |---|---|
 | `get_draft(menu_id)` | Devuelve el borrador y su revisión, o solo la revisión si está vacío (0 = nunca hubo) |
-| `save_draft(menu_id, form, form_version, base_version, from_version_id, expected_revision, ai, user_id)` | Mantiene vivo el menú con `_hold_live_menu`. Si ya está guardado igual: no escribe y devuelve la revisión. Revisión distinta, o `base_version` menor que la última versión: `MenuDraftConflict` con lo guardado y el número de la última versión |
+| `save_draft(menu_id, form, form_version, base_version, from_version_id, expected_revision, ai, user_id)` | Mantiene vivo el menú con `_hold_live_menu`. Si ya está guardado igual: no escribe y devuelve la revisión. Revisión distinta, o `base_version` menor que la última versión: `MenuDraftConflict` con lo guardado y el número de la última versión. `base_version` mayor que la última versión, o IA con un dato en blanco: `InvalidMenuDraft` |
 | `clear_draft(menu_id, expected_revision)` | Deja `form` nulo y sube la revisión. Si ya estaba vacío, no escribe |
 | `save_version(..., draft_revision=None)` | En la **misma transacción** crea la versión y vacía el borrador, solo si su revisión es la indicada. Si es otra: `MenuDraftConflict` y no escribe nada. `None` no toca el borrador |
 | `archive_menu` | Vacía el borrador de forma explícita: el menú archivado conserva su fila y la cascada nunca corre |
@@ -145,6 +145,7 @@ Detalles que evitan carreras:
   perdida parecería un conflicto. Si el borrador sigue en la revisión indicada, ese reintento también lo vacía.
 - «Ya está guardado igual» compara el formulario y también su forma, versión base, versión de origen e IA. Por
   eso «Quedarme con lo mío» sí escribe: mismo formulario, versión base nueva.
+  El formulario se compara como JSON: el orden de las claves no cuenta, y `1`, `1.0` y `true` son distintos.
 - Ni el borrador ni sus errores de validación se escriben en los registros. Un error de Postgres cita la fila,
   así que llega como `MenuDraftNotSaved`, solo con su código.
 

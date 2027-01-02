@@ -74,6 +74,29 @@ def test_saving_again_what_is_stored_writes_nothing(ed: Editor) -> None:
         ed.save(HALF, 0, ai=AI)
 
 
+@pytest.mark.parametrize(
+    ("before", "after"), [(1, True), (0, False), (1, 1.0), (True, 1.0)], ids=str
+)
+def test_values_python_calls_equal_are_still_a_change(ed: Editor, before: Any, after: Any) -> None:
+    ed.save({"a": [before]}, 0)
+    saved = ed.save({"a": [after]}, 1)
+    assert saved.revision == 2 and saved.form is not None
+    assert type(saved.form["a"][0]) is type(after)
+
+
+def test_a_retry_is_recognised_however_the_database_writes_it(ed: Editor) -> None:
+    form = {
+        "bb": 1,
+        "a": [1.0, 1.50, -0.0, 1e22, 1.5e300, 1e-7, 10**30, "ñ"],
+        "á": {"z": 1, "b": 2},
+    }
+    first = ed.save(form, 0)
+    assert ed.save(form, 0) == first == ed.draft()
+    assert ed.save(dict(reversed(form.items())), 1) == first
+    # What was read, sent back as it is.
+    assert first.form is not None and ed.save(first.form, 1) == first
+
+
 def test_a_draft_behind_the_newest_version_conflicts_until_the_editor_catches_up(
     ed: Editor,
 ) -> None:
@@ -225,6 +248,22 @@ def test_what_cannot_be_stored_is_refused_without_quoting_it(ed: Editor, bad: An
 def test_numbers_out_of_range_are_refused(ed: Editor, wrong: dict[str, int]) -> None:
     with pytest.raises(InvalidMenuDraft):
         ed.save(HALF, 0, **wrong)
+
+
+def test_a_version_that_does_not_exist_yet_was_not_seen(ed: Editor) -> None:
+    for latest in (0, 1):
+        with pytest.raises(InvalidMenuDraft):
+            ed.save(HALF, 0, base_version=latest + 1)
+        assert ed.draft().revision == 0
+        ed.version(f"Hola {latest}", latest)
+    assert ed.save(HALF, 0, base_version=2).revision == 1
+
+
+@pytest.mark.parametrize("ai", [("", "v1"), ("m", ""), (" ", "v1"), ("m", "\n"), ("", "")])
+def test_half_an_ai_origin_is_refused(ed: Editor, ai: tuple[str, str]) -> None:
+    with pytest.raises(InvalidMenuDraft):
+        ed.save(HALF, 0, ai=AiSource(*ai))
+    assert ed.draft().revision == 0
 
 
 def test_the_limits_themselves_fit(ed: Editor) -> None:
