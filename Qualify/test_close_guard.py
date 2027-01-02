@@ -26,7 +26,7 @@ def _guard(node: rx.Component, condition: str = "") -> tuple[str, rx.Component] 
 def test_either_unsaved_menu_or_unsaved_form_arms_the_one_guard() -> None:
     condition, _ = _guard(menu_tab())
     assert condition.startswith("pyOr(") and "pyAnd" not in condition
-    assert "whats_app_menu_state.dirty" in condition
+    assert "whats_app_menu_state.unkept" in condition
     assert "whats_app_form_state.dirty" in condition
 
 

@@ -28,7 +28,7 @@ from qualify_api.whatsapp.menus import (
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import whatsapp_menu_draft_vm as vm
-from .fresh_mark import fresh_mark
+from .fresh_mark import fresh_mark, mark_field
 from .server_event import start_event
 from .whatsapp_menu_provider import (
     DraftConflict,
@@ -63,7 +63,7 @@ class MenuAutosave(rx.State, mixin=True):
     _draft_held: bool = False  # the menu has a stored draft
     _draft_locked: bool = False  # one this code cannot read: never written over
     _draft_aside: bool = False  # an older version is on screen, and the draft waits
-    _draft_edit: int = 0  # the number of the last edit
+    _draft_edit: int = mark_field()  # new on each edit
     _draft_first: float = 0.0  # when the oldest and the newest unstored edit were made
     _draft_last: float = 0.0
     _draft_sent: tuple[tuple[bytes, ...], ...] = ()  # the saves whose answer never came
@@ -157,7 +157,7 @@ class MenuAutosave(rx.State, mixin=True):
             self._draft_first = now
             self.unstored = True
         self._draft_last = now
-        self._draft_edit += 1
+        self._draft_edit = fresh_mark()
         if self.conflict_latest:
             self._note(vm.NOTE_CHOOSE)
             return
