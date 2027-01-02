@@ -44,9 +44,10 @@ def progress_total(
     Use it for progress the owner reads while the screen stays usable («2 de 4 listos para
     aprobar»). For a blocking wait use `progress_panel` (`primitives`).
 
-    `value` is 0–100; at 100 the bar stays, full and in the same colour. An empty `count`
-    draws no count, and then `value_text` says what a screen reader should hear. `size` and `weight` are the label's. The bar is named by `label` and a
-    screen reader reads `value_text` (by default `count`) instead of Radix's percentage.
+    `value` is 0–100; at 100 the bar stays, full and in the same colour. `size` and `weight`
+    are the label's. The bar is named by `label` and a screen reader reads `value_text` (by
+    default `count`) instead of Radix's percentage. An empty `count` draws no count: pass
+    `value_text` then, so there is still something to read.
     """
     return rx.vstack(
         rx.hstack(
