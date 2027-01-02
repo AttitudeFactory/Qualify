@@ -18,6 +18,8 @@ with `meegle-ticket`.
    read (`qualify-copy-es`), tenant isolation, and green `ci` tests for code. For anything that
    charges, sends or publishes, cover the cases in «Qué pasa si falla»
    (`docs/formato-tickets-meegle.md` §4).
+   In a feature of the `qualify-atdd` trial, the criteria that describe behaviour come from its
+   scenarios, one checkbox each (`E1 · …`). A new screen or flow: propose it for the trial first.
 3. **Evidencia** — doc + section, client request, or founder decision.
 4. **Prioridad** (P0-P3 per the format doc) **y tamaño** (S/M/L), **dependencias**, and the
    **owner area** (backend / creative / ui / platform / datasci).
