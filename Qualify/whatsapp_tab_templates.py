@@ -710,7 +710,7 @@ def _form_footer() -> rx.Component:
             width="100%",
         ),
         rx.vstack(
-            rx.cond(S.form_error != "", callout(S.form_error, S.form_error_tone, hide_empty=True)),
+            callout(S.form_error, S.form_error_tone, hide_empty=True),
             rx.cond(
                 S.step == STEP_REVIEW,
                 foot(

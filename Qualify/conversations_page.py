@@ -278,14 +278,7 @@ def access_banner() -> rx.Component:
     content = _access_content()
     return rx.cond(
         S.show_access_banner,
-        rx.match(
-            S.access.tone,
-            ("warn", callout(content, "warn")),
-            ("error", callout(content, "error")),
-            ("ok", callout(content, "ok")),
-            ("info", callout(content, "info")),
-            callout(content, "neutral"),
-        ),
+        callout(content, S.access.tone),
         rx.fragment(),
     )
 

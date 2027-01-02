@@ -662,9 +662,7 @@ def _wizard_footer() -> rx.Component:
         "in_drawer": True,
     }
     return rx.vstack(
-        rx.cond(
-            S.w_error != "", callout(S.w_error, S.w_error_tone, hide_empty=True), rx.fragment()
-        ),
+        callout(S.w_error, S.w_error_tone, hide_empty=True),
         rx.cond(
             S.step == STEP_REVIEW,
             step_foot(
@@ -942,7 +940,7 @@ def campaign_detail() -> rx.Component:
             _detail_body(),
             rx.cond(
                 S.detail_banner != "",
-                callout(S.detail_banner, S.detail_banner_tone, hide_empty=True),
+                callout(S.detail_banner, S.detail_banner_tone),
                 skeleton_card(6),
             ),
         ),
