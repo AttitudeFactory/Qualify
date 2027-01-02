@@ -14,6 +14,12 @@ does not import the rest of the suite. Either way they are dealt heaviest first,
 lightest shard so far; inside a shard the files keep the order of the unsharded run
 (`testpaths` order, sorted within each). `ci.yml` also proves it at run time: the tests run by
 each matrix's shards must add up to what one unsharded `--collect-only` counted.
+`e2e-daily.yml` deals the browser tests the same way:
+
+    uv run python .github/scripts/ci_shards.py --e2e 1/8
+
+Whole files of `tests/e2e`, without the ones that need their own switches (`E2E_SWITCHED`).
+
 Those numbers are written by this same file, loaded as a pytest plugin (`-p ci_shards`, see
 the bottom).
 """
@@ -162,6 +168,25 @@ def db_test_files(root: Path = REPO_ROOT) -> list[str]:
     ]
 
 
+#: Browser test files that only run with the switches of `just e2e-editar-video`.
+E2E_SWITCHED = ("tests/e2e/test_edit_made_clip.py", "tests/e2e/test_move_in_create.py")
+
+
+def e2e_test_files(root: Path = REPO_ROOT) -> list[str]:
+    """The browser test files the shards of `e2e-daily.yml` share, sorted."""
+    found = {
+        path.relative_to(root).as_posix()
+        for pattern in PYTHON_FILES
+        for path in (root / "tests" / "e2e").rglob(pattern)
+    }
+    return sorted(found - set(E2E_SWITCHED))
+
+
+def e2e_weight(path: str, root: Path = REPO_ROOT) -> float:
+    """No timings for the browser tests: the number of test functions stands for them."""
+    return 1 + len(re.findall(r"^\s*def test_", (root / path).read_text(encoding="utf-8"), re.M))
+
+
 def deal(
     files: list[str], shards: int, weight: Callable[[str], float] = seconds
 ) -> list[list[str]]:
@@ -231,12 +256,15 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    db = args[0] == "--db"
+    db, e2e = args[0] == "--db", args[0] == "--e2e"
     index, total = (int(part) for part in args[-1].split("/"))
     if not 1 <= index <= total:
         sys.exit(f"ci_shards: shard {index}/{total} does not exist")
-    files = db_test_files() if db else test_files()
-    shard = deal(files, total, db_seconds if db else seconds)[index - 1]
+    if e2e:
+        files, weight = e2e_test_files(), e2e_weight
+    else:
+        files, weight = (db_test_files(), db_seconds) if db else (test_files(), seconds)
+    shard = deal(files, total, weight)[index - 1]
     # An empty list would leave `pytest @shard.txt` with no paths: it collects everything.
     if not shard:
         sys.exit(f"ci_shards: shard {index}/{total} has no test files")
