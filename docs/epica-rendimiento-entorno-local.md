@@ -1,7 +1,7 @@
 # Épica — Rendimiento y entorno local
 
 **Meegle:** épica [m-25398447](https://project.larksuite.com/5h2wsx/story/detail/25398447) ·
-**Pedida por el fundador:** 2026-12-23 · **Historias:** 27
+**Pedida por el fundador:** 2026-12-23 · **Historias:** 29
 
 El estado de cada historia y sus criterios de aceptación viven en Meegle. Este documento fija
 el orden, los tickets y las dependencias.
@@ -53,7 +53,7 @@ el orden, los tickets y las dependencias.
 | RL-19 | [m-25398461](https://project.larksuite.com/5h2wsx/issue/detail/25398461) | [Inventario de transacciones abiertas durante llamadas externas](inventario-transacciones-abiertas.md) | P2 | — |
 | RL-20 | [m-25398476](https://project.larksuite.com/5h2wsx/issue/detail/25398476) | Índice de mensajes recibidos, solo si EXPLAIN lo confirma | P2 | — |
 | RL-21 | [m-25398477](https://project.larksuite.com/5h2wsx/issue/detail/25398477) | Servir `/r2media` desde `api` y no desde Reflex | P2 | RL-08 |
-| RL-22 | [m-25398481](https://project.larksuite.com/5h2wsx/issue/detail/25398481) | Crear pieza: revisar las 30 variables que se recalculan siempre | P2 | — |
+| RL-22 | [m-25398481](https://project.larksuite.com/5h2wsx/issue/detail/25398481) | Crear pieza: revisar las variables que se recalculan siempre (30 al crear el ticket, 34 el 2026-12-31) | P2 | — |
 | RL-23 | [m-25398486](https://project.larksuite.com/5h2wsx/issue/detail/25398486) | Crear pieza: propuesta para partir `CreativeState` | P2 | RL-22 |
 
 Salidas de la medición. Van antes que el resto de la etapa y en este orden:
