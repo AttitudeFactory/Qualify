@@ -830,3 +830,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2027-01-02 | reflex-ui-engineer | qualify-reflex | m-25465485 automatic saver in the menu editor | success | model=opus; design=open; escalated=no; the browser run found three defects that the offline tests missed |
 | 2027-01-02 | revisor | review-agent | m-25465485 automatic saver in the menu editor | success | model=opus; design=none; escalated=no; 1 blocker closed after re-review |
 | 2027-01-02 | ux-designer | qualify-ux | m-25465485 automatic saver texts and notices | success | model=opus; design=none; escalated=no; suggestions applied |
+| 2027-01-02 | reflex-ui-engineer | qualify-reflex | m-25465485 remove the manual save, discard changes | success | model=opus; design=none; escalated=no; two review rounds |
+| 2027-01-02 | revisor | review-agent | m-25465485 remove the manual save, discard changes | success | model=opus; design=none; escalated=no; 3 findings and 1 follow-up closed |
+| 2027-01-02 | ux-designer | qualify-ux | m-25465485 remove the manual save, discard changes | success | model=opus; design=none; escalated=no; 8 suggestions applied; reviewed from code and screenshots |
