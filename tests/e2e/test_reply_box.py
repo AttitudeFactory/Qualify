@@ -15,10 +15,12 @@ import json
 import os
 import re
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from .conftest import expect
+from .test_chat_thread import _LOADED
 
 pytestmark = pytest.mark.e2e
 
@@ -77,7 +79,13 @@ def _instagram(ids: dict[str, str], key: str) -> str:
 
 def _open(page, path: str) -> None:  # noqa: ANN001
     page.goto(_origin(page) + path)
+    # The chat of this address, not one still on screen from before the load, and the server's
+    # answer to THIS load: whatever is pressed sooner works on the previous chat, whose
+    # «Botones» panel then stayed open for the next one.
+    chat = parse_qs(urlsplit(path).query)["chat"][0]
+    expect(page.locator(f'[data-chat-heading="{chat}"]')).to_be_visible(timeout=60_000)
     expect(page.locator(".q-chat-thread .q-chat-msg").first).to_be_visible(timeout=60_000)
+    page.wait_for_function(_LOADED, timeout=60_000)
     page.wait_for_timeout(600)
 
 

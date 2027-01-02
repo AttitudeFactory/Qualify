@@ -22,6 +22,7 @@ from typing import Any, Literal
 
 import reflex as rx
 from reflex_components_core.react_router.dom import ReactRouterLink
+from reflex_components_radix.themes.components.checkbox import Checkbox
 
 from . import tokens as T
 from .state import NavState
@@ -1412,6 +1413,43 @@ def choice_card_check(size: str = "1.15rem") -> rx.Component:
     )
 
 
+def choice_card_body(
+    title: str | rx.Var[str],
+    detail: str | rx.Var[str] | None = None,
+    *,
+    selected: rx.Var[bool] | bool,
+) -> rx.Component:
+    """The usual content of a `choice_card`: ``title``, a muted ``detail`` under it (drawn
+    only if not empty) and `choice_card_check` on the right while ``selected``. The
+    check's place is always kept, so choosing never moves or rewraps the text."""
+    lines: list[rx.Component] = [rx.text(title, size="3", weight="medium")]
+    if detail is not None:
+        muted = rx.text(detail, size="2", color=T.TEXT_MUTED)
+        if isinstance(detail, rx.Var):
+            lines.append(rx.cond(detail != "", muted))
+        elif detail:
+            lines.append(muted)
+    return rx.hstack(
+        rx.vstack(
+            *lines,
+            spacing="0",
+            align_items="start",
+            flex="1",
+            min_width="0",
+            overflow_wrap="anywhere",
+        ),
+        rx.box(
+            rx.cond(selected, choice_card_check()),
+            width="1.15rem",
+            min_width="1.15rem",
+            flex_shrink="0",
+        ),
+        spacing="2",
+        width="100%",
+        align="center",
+    )
+
+
 def choice_card_number(label: rx.Var | str) -> rx.Component:
     """A selected `choice_card`'s place in an order (1, 2, 3…), pinned over its photo:
     solid accent-12 with accent-1 text (AA in both themes) and an accent-1 halo, so it
@@ -1603,6 +1641,114 @@ def form_field(
         else label_el
     )
     return rx.vstack(top, control, *below, **column)
+
+
+def _pointer_unless(disabled: rx.Var[bool] | bool) -> str | rx.Var[str]:
+    if isinstance(disabled, rx.Var):
+        return rx.cond(disabled, "default", "pointer")
+    return "default" if disabled else "pointer"
+
+
+def switch_row(
+    label: str | rx.Var[str],
+    *,
+    checked: rx.Var[bool] | bool,
+    on_change: Any,
+    help: str | rx.Var[str] | None = None,
+    disabled: rx.Var[bool] | bool = False,
+    disabled_reason: str | rx.Var[str] | None = None,
+    aria_label: str | rx.Var[str] | None = None,
+    **switch_props: Any,
+) -> rx.Component:
+    """An on/off setting as one row: ``label`` (and ``help`` under it) on the left, the
+    switch on the right. The whole row is a real ``<label>``, so a tap anywhere toggles
+    once (the browser skips the label's click when the switch itself was tapped).
+
+    While ``disabled``, ``disabled_reason`` (if not empty) replaces the help. The switch's
+    accessible name is ``aria_label``, else ``label``; help and reason describe it
+    (``aria-describedby``). That needs an ``id`` (in ``switch_props``) whenever there is
+    a help or a reason; inside ``rx.foreach`` pass a Var that differs per row."""
+    text: list[rx.Component] = [rx.text(label, as_="span", size="2", weight="medium")]
+    if help is not None or disabled_reason is not None:
+        switch_id = switch_props.get("id")
+        if switch_id is None:
+            raise ValueError("switch_row: id is required with help or disabled_reason")
+        note_id = f"{switch_id}-note"
+        note: Any = "" if help is None else help
+        if disabled_reason is not None:
+            if isinstance(disabled, rx.Var):
+                has_reason = (
+                    disabled & (disabled_reason != "")
+                    if isinstance(disabled_reason, rx.Var)
+                    else disabled & bool(disabled_reason)
+                )
+                note = rx.cond(has_reason, disabled_reason, note)
+            elif disabled:
+                if isinstance(disabled_reason, rx.Var):
+                    note = rx.cond(disabled_reason != "", disabled_reason, note)
+                else:
+                    note = disabled_reason or note
+        text.append(rx.text(note, as_="span", size="1", color=T.TEXT_MUTED, id=note_id))
+        switch_props["custom_attrs"] = {
+            **switch_props.get("custom_attrs", {}),
+            "aria-describedby": note_id,
+        }
+    switch_props.setdefault("size", "2")
+    return rx.el.label(
+        rx.el.span(
+            *text,
+            display="flex",
+            flex_direction="column",
+            flex="1",
+            min_width="0",
+            overflow_wrap="anywhere",
+        ),
+        rx.switch(
+            checked=checked,
+            on_change=on_change,
+            disabled=disabled,
+            aria_label=label if aria_label is None else aria_label,
+            flex_shrink="0",
+            **switch_props,
+        ),
+        display="flex",
+        align_items="center",
+        gap="var(--space-3)",
+        width="100%",
+        min_height=T.TAP,
+        cursor=_pointer_unless(disabled),
+    )
+
+
+def check_row(
+    label: str | rx.Var[str],
+    *,
+    checked: rx.Var[bool] | bool,
+    on_change: Any,
+    disabled: rx.Var[bool] | bool = False,
+    **checkbox_props: Any,
+) -> rx.Component:
+    """A checkbox and its words as one full-width ``<label>`` at least 44 px tall. The row
+    carries the height, not the box, so the focus ring hugs the box; on one line or two
+    the box is centred on its words. Not `rx.checkbox("…")`: its own label cannot be made
+    full width, Reflex hands its props to the box only."""
+    checkbox_props.setdefault("size", "2")
+    return rx.el.label(
+        Checkbox.create(
+            checked=checked,
+            on_change=on_change,
+            disabled=disabled,
+            flex_shrink="0",
+            **checkbox_props,
+        ),
+        rx.text(label, as_="span", size="2", min_width="0", overflow_wrap="anywhere"),
+        display="flex",
+        align_items="center",
+        gap="var(--space-2)",
+        width="100%",
+        min_height=T.TAP,
+        cursor=_pointer_unless(disabled),
+    )
 
 
 CLEAR_FILTERS_LABEL = "Quitar filtros"

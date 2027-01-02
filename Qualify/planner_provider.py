@@ -805,7 +805,9 @@ def load_week(
         if p.event.status != "cancelled"
     ]
     schedulable = service.list_schedulable(tenant_id=tenant_id, brand_id=brand_id)
-    unscheduled = service.list_unscheduled(tenant_id=tenant_id, brand_id=brand_id)
+    unscheduled = service.list_unscheduled(
+        tenant_id=tenant_id, brand_id=brand_id, schedulable=schedulable
+    )
     waiting = {str(p.post_id) for p in unscheduled}
     occupied = service.occupied_outputs(tenant_id=tenant_id, brand_id=brand_id)
     video_urls = _week_video_urls(tenant_id, planned)

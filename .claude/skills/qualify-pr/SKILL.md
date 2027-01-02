@@ -131,6 +131,11 @@ or a `db` test, or when a CI failure is not explained by its own log.** For ever
 
 - `test` is the one required check. `just merge` also stops on any other red `ci` job, and on
   `images` or `render` when they ran. CI does not run on drafts or on push to `main`.
+- `e2e-chat` (browser tests, `just e2e-chat`) runs on PRs that touch chat screens, as two parallel
+  jobs, `box` and `others` (`just e2e-chat-box`, `just e2e-chat-others`). It is informational:
+  `just merge` does not wait for it, so **look at both before merging**. Every chat or reply screen
+  fix adds its test to the group (one of the two lists in the `justfile`; a new file also goes in the
+  `paths` of `.github/workflows/e2e-chat.yml`).
 - Reproduce locally: `just ci-lint`, `just ci-test`, `just test-db` (needs `just up`), `just audit`.
 - Read a run: `gh run list --workflow ci --limit 5`, `gh run view <id>`, `gh run view <id> --log-failed`
   (only the failing steps). Scanner findings are in the run's **Summary** tab.
