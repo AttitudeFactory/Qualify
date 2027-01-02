@@ -145,10 +145,9 @@ def help_popover(label: rx.Var[str] | str, text: rx.Var[str] | str) -> rx.Compon
 
 def toned_callout(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
     """A `callout` whose tone arrives from the state (`error`, `warn` or `info`)."""
-    return rx.match(
-        tone,
-        ("warn", callout(message, "warn")),
-        ("info", callout(message, "info")),
+    return rx.cond(
+        (tone == "warn") | (tone == "info"),
+        callout(message, tone),
         callout(message, "error"),
     )
 

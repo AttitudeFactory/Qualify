@@ -60,13 +60,14 @@ Say which components the PR used, and which kit one would have fitted better (or
 | Brand mark and wordmark | `qualify_mark`, `brand_mark` | ready |
 | One figure with its label | `stat_card` | ready |
 | One datum to check and change | `summary_row`, `change_button` | ready |
-| Label/value detail, identifiers and handles | `kv`, `mono` | ready |
+| Label/value side by side, identifiers and handles | `kv`, `mono` | ready |
+| Datum to read, label above and value below («Sin datos» when empty) | `fact` | ready |
 | State with a lifecycle (dot or soft badge) | `signal_pill`, `status_dot`, `tone_badge` | ready |
 | Platform, category, «Pronto», AI mode badges | `platform_badge`, `tag`, `soon_badge`, `ai_mode_tag` | ready |
 | Sentiment, with its «no fiable» notice | `sentiment_badge`, `tone_notice` | ready |
 | Values the owner curates (hashtags, words, files) | `removable_pill`, `pill_editor` | ready |
 | Text cut with «Ver más» | `expandable_text` | ready |
-| Persistent notice, load error with retry, demo band | `callout`, `retry_callout`, `demo_notice` | ready |
+| Persistent notice (its tone may come from the state), load error with retry, demo band | `callout`, `retry_callout`, `demo_notice` | ready |
 | Read the screen again | `refresh_button` | ready |
 | Nothing to show yet | `empty_state` | ready |
 | Content loading | `skeleton_card`, `skeleton_rows`, `skeleton_grid` | ready |
