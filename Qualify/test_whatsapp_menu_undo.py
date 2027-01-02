@@ -62,6 +62,7 @@ def test_every_form_field_is_stored_or_declared_computed() -> None:
         new_node(KIND_BUTTONS, "a", "Saludo"),
         options=[OptionForm("o", "Ver", "d", "a", "s")],
         offers_payment_data=True,
+        categories_body="¿Qué se te antoja?",
     )
     form = MenuForm(
         welcome="Hola",

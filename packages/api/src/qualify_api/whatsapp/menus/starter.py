@@ -49,7 +49,8 @@ from qualify_api.whatsapp.menus.schema import (
     TextNode,
 )
 
-#: The categories list's text in a food menu (m-24955838); the schema default is neutral.
+#: The categories list's text in a menu that AI proposes for a food business (m-24955838). The
+#: starter is for any trade: it keeps the schema's neutral one.
 FOOD_CATEGORIES_BODY: Final = "¿Qué se te antoja?"
 
 # --- The layout rule ---------------------------------------------------------------------
@@ -558,7 +559,7 @@ def build_starter_menu(facts: StarterFacts) -> MenuDefinition:
     name = _clean(facts.business_name, 80) or NAME_GAP
     answers = [{"id": i, "label": label, "next": node} for i, label, node in _ANSWERS]
     nodes = {
-        **order_nodes(),
+        **order_nodes(categories_body=""),
         "horario": {"kind": "text", "title": "Horario", "body": HOURS_TEXT},
         "domicilio": {"kind": "text", "title": "Domicilio", "body": DELIVERY_TEXT},
         "ubicacion": {"kind": "text", "title": "Dónde estamos", "body": _location(facts)},

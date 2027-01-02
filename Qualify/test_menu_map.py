@@ -7,6 +7,7 @@ import random
 import re
 import time
 from dataclasses import replace
+from functools import partial
 from itertools import combinations
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from uuid import uuid4
 
 import pytest
 from qualify_api.whatsapp.flow_status import flow_status_notice
+from qualify_api.whatsapp.menus.diff import MenuDiff
 from qualify_api.whatsapp.menus.starter import PAYMENT_ANSWER_NODE_ID
 
 from . import menu_map_vm as vm
@@ -630,20 +632,65 @@ def test_the_picture_does_not_hold_the_event_loop(form: MenuForm) -> None:
     assert min(took) < 0.4, took
 
 
+_LIVE_3 = vm.LINE_OLDER_LIVE.format(n="3")
+_BACK_3 = "Si lo reanudas, vuelve la versión 3, sin estos cambios."
+_START = "Tienes cambios sin publicar al inicio del mapa."
+
+
+def _diff(added: int = 0, changed: int = 0, removed: int = 0, **rest: Any) -> MenuDiff:
+    def ids(name: str, n: int) -> frozenset[str]:
+        return frozenset(f"{name}{i}" for i in range(n))
+
+    return MenuDiff(ids("a", added), ids("c", changed), ids("r", removed), **rest)
+
+
 @pytest.mark.parametrize(
-    ("fix", "paused", "live", "seen", "said"),
+    ("fix", "paused", "live", "diff", "said"),
     [
-        ("Falta algo.", True, "3", True, ("Falta algo.", "error")),
-        ("", True, "3", True, (vm.PAUSED_HELP, "warn")),
-        ("", False, "", False, (vm.LINE_NOTHING_LIVE, "info")),
-        ("", False, "3", False, (vm.LINE_OLDER_LIVE.format(n="3"), "info")),
-        ("", False, "3", True, (vm.LINE_SEEN, "ok")),
+        ("Falta algo.", True, "3", _diff(1), ("Falta algo.", "error")),
+        ("", True, "3", _diff(), (vm.PAUSED_HELP, "warn")),
+        ("", True, "3", _diff(1), (f"{vm.PAUSED_HELP} 1 paso sin publicar. {_BACK_3}", "warn")),
+        ("", True, "3", _diff(start=True), (f"{vm.PAUSED_HELP} {_START} {_BACK_3}", "warn")),
+        ("", False, "", None, (vm.LINE_NOTHING_LIVE, "info")),
+        ("", False, "3", None, (_LIVE_3, "info")),
+        ("", False, "3", _diff(1), (f"1 paso sin publicar. {_LIVE_3}", "info")),
+        ("", False, "3", _diff(), (vm.LINE_SEEN, "ok")),
     ],
 )
 def test_the_fixed_line_says_the_first_that_holds(
-    fix: str, paused: bool, live: str, seen: bool, said: tuple[str, str]
+    fix: str, paused: bool, live: str, diff: MenuDiff | None, said: tuple[str, str]
 ) -> None:
-    assert vm.live_line(fix=fix, paused=paused, live_number=live, seen=seen) == said
+    line = partial(vm.live_line, fix=fix, paused=paused, live_number=live, diff=diff)
+    assert line() == said
+    text, tone = said
+    unsaved = text if fix else f"{text} Todavía no has guardado."  # the first one already says it
+    assert line(dirty=True) == (unsaved, tone)
+
+
+@pytest.mark.parametrize(
+    ("diff", "on_map", "said"),
+    [
+        (_diff(), True, ""),
+        (_diff(1), True, "1 paso sin publicar."),
+        (_diff(1, 2), True, "3 pasos sin publicar."),
+        (_diff(1, 1, 1), True, "3 pasos sin publicar: 2 en el mapa y 1 que quitaste."),
+        (_diff(1, 1, 1), False, "3 pasos sin publicar: 2 en el menú y 1 que quitaste."),
+        (_diff(removed=1), True, "Quitaste 1 paso y falta publicar ese cambio."),
+        (_diff(removed=2), True, "Quitaste 2 pasos y falta publicar esos cambios."),
+        (_diff(start=True), True, _START),
+        (
+            _diff(1, ways={"keywords": frozenset()}),
+            True,
+            "1 paso sin publicar. También cambiaste el inicio del mapa.",
+        ),
+        (_diff(1, start=True), False, "1 paso sin publicar. También hay otros cambios."),
+        (_diff(start=True), False, "Tienes cambios sin publicar."),
+        (_diff(other=True), True, "Tienes cambios sin publicar."),
+        (_diff(1, other=True), True, "1 paso sin publicar. También hay otros cambios."),
+    ],
+)
+def test_what_is_not_published_is_counted_in_words(diff: MenuDiff, on_map: bool, said: str) -> None:
+    assert vm.unpublished_line(diff, on_map=on_map) == said
 
 
 def test_two_ways_in_with_the_same_name_say_where_they_lead() -> None:

@@ -45,6 +45,7 @@ from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import (
     KIND_FLOW,
     KIND_ORDER_SUMMARY,
+    KIND_PRODUCTS,
     KIND_TEXT,
     MenuForm,
     answer_set_label,
@@ -1096,3 +1097,17 @@ def test_slow_is_said(open_map: WhatsAppMenuState, ai: Ai, monkeypatch: pytest.M
     ai.meanwhile = lambda: (time.sleep(0.2), seen.append(open_map.ask_slow))
     _ask(open_map)
     assert seen == [True] and not open_map.ask_slow and open_map.ask_answer.state == "done"
+
+
+def test_a_change_with_ai_keeps_what_a_products_step_asks() -> None:
+    """No control of the editor shows it, so nobody would see it go (m-25434833)."""
+    form = _demo_form()
+    index = next(i for i, n in enumerate(form.nodes) if n.kind == KIND_PRODUCTS)
+    form.nodes[index] = replace(form.nodes[index], categories_body="¿Qué se te antoja?")
+    step = form.nodes[index].node_id
+    for actions in (DELIVERY, (_do("set_text", step=step, text="Elige y te lo anoto."),)):
+        edit = _edited(WORDS, form_to_payload(form), _answer(*actions))
+        after = vm.asked_form(form, edit)
+        assert after is not None and after != form
+        kept = next(n for n in after.nodes if n.node_id == step)
+        assert kept.categories_body == "¿Qué se te antoja?"
