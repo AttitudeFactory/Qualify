@@ -4,7 +4,7 @@ Used by the `e2e-notify` job of `.github/workflows/e2e-daily.yml`. It reads the 
 each part of the run, compares it with the results of the previous run on `main` (artifact
 `e2e-daily-results`), posts one card and writes the results for the next run. The suite has
 known and flaky failures, so what turns the job red is a NEW failure or a part that did not
-finish, not a failure by itself.
+finish (or failed almost whole), not a failure by itself.
 
 Pure stdlib. An unreachable or rejecting Lark is a warning. `DRY_RUN=1` prints the card and
 posts nothing.
@@ -26,6 +26,8 @@ from xml.etree import ElementTree
 from deploy_notify import _env, _fmt_duration, _github, _parse_ts, payload, post
 
 PASSED, FAILED, SKIPPED = "passed", "failed", "skipped"
+#: What a run saves: `{"tests": {key: outcome}, "complete": bool}`.
+Results = dict[str, Any]
 WORKFLOW_FILE = "e2e-daily.yml"
 ARTIFACT = "e2e-daily-results"
 RESULTS_FILE = "results.json"
@@ -33,6 +35,10 @@ MAX_BYTES = 20_000_000
 MAX_NAME = 120
 NEW_SHOWN = 10
 FIXED_SHOWN = 5
+#: A part with more than this share of its run tests failed is not a result: an app that never
+#: booted, or died half way, still ends with pytest's exit code 1. Saved as it is, it would be
+#: the baseline and hide the next real failure of each of those tests.
+MAX_FAILED_SHARE = 0.5
 
 
 class PreviousUnavailable(Exception):
@@ -70,7 +76,8 @@ def parse_junit(text: str) -> dict[str, str] | None:
 
 def read_parts(folder: Path, parts: list[str]) -> tuple[dict[str, str], list[str]]:
     """The tests of every part under `folder/<part>/`, and the parts that did not finish: no
-    exit code of 0 or 1 (pytest ran to its end) or no readable XML."""
+    exit code of 0 or 1 (pytest ran to its end), no readable XML, or more than
+    `MAX_FAILED_SHARE` failed. The tests of the last kind are left out."""
     tests: dict[str, str] = {}
     unfinished: list[str] = []
     for part in parts:
@@ -79,38 +86,53 @@ def read_parts(folder: Path, parts: list[str]) -> tuple[dict[str, str], list[str
             found = parse_junit((folder / part / "junit.xml").read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError):
             code, found = "", None
+        ran = [outcome for outcome in (found or {}).values() if outcome != SKIPPED]
+        broken = ran.count(FAILED) > MAX_FAILED_SHARE * len(ran)
         # What an interrupted part did report still counts.
-        tests.update(found or {})
-        if code not in ("0", "1") or found is None:
+        if not broken:
+            tests.update(found or {})
+        if broken or code not in ("0", "1") or found is None:
             unfinished.append(part)
     return tests, unfinished
 
 
 # ----------------------------------------------------------------------------- compare
-def compare(current: dict[str, str], previous: dict[str, str] | None) -> dict[str, list[str] | int]:
-    """The sets of the card. With no previous run, every failure is `failing` (the baseline)."""
-    before = previous or {}
+def compare(
+    current: dict[str, str], previous: Results | None, whole: bool
+) -> dict[str, list[str] | int]:
+    """The sets of the card. With no previous run, every failure is `still` (the baseline), as
+    is a test an incomplete baseline never saw. `whole`: every part of this run finished."""
+    before = previous["tests"] if previous else {}
+    complete = previous is not None and previous["complete"]
     failing = sorted(k for k, v in current.items() if v == FAILED)
+    new = [k for k in failing if before.get(k) != FAILED and (complete or k in before)]
     return {
-        "new": [k for k in failing if previous is not None and before.get(k) != FAILED],
-        "still": [k for k in failing if previous is None or before.get(k) == FAILED],
+        "new": new,
+        "still": sorted(set(failing) - set(new)),
         "fixed": sorted(k for k, v in current.items() if v == PASSED and before.get(k) == FAILED),
+        # A test not seen may be in the part that did not finish.
+        "stopped": sorted(
+            k
+            for k, v in before.items()
+            if v == PASSED and (current.get(k) == SKIPPED or (whole and k not in current))
+        ),
         "passed": sum(v == PASSED for v in current.values()),
         "skipped": sum(v == SKIPPED for v in current.values()),
     }
 
 
 def results_to_save(
-    current: dict[str, str], previous: dict[str, str] | None, unfinished: list[str]
-) -> dict[str, str] | None:
-    """What the next run compares with; `None` = save nothing. When a part did not finish,
-    the tests not seen keep their previous outcome; without a previous run there is no
-    baseline until a run finishes whole."""
-    if not unfinished:
-        return current
-    if previous is None:
+    current: dict[str, str], previous: Results | None, unfinished: list[str]
+) -> Results | None:
+    """What the next run compares with; `None` = nothing finished, save nothing. When a part
+    did not finish, the tests not seen keep their previous outcome. The baseline is complete
+    once any run finished whole."""
+    if not current:
         return None
-    return {**previous, **current}
+    if not unfinished:
+        return {"tests": current, "complete": True}
+    before = previous or {"tests": {}, "complete": False}
+    return {"tests": {**before["tests"], **current}, "complete": before["complete"]}
 
 
 # ----------------------------------------------------------------------------- the card
@@ -154,7 +176,9 @@ def build_card(ctx: dict[str, Any]) -> dict[str, Any]:
     comparable, first = ctx["comparable"], ctx["first"]
     title, colour = headline(len(sets["new"]), bool(ctx["unfinished"]), comparable)
     sha: str = ctx["sha"]
-    if not comparable:
+    # With no test at all there is no baseline to speak of.
+    ran = bool(sets["passed"] or sets["still"] or sets["new"] or sets["skipped"])
+    if not comparable or (first and not ran):
         failing = [("Fallaron", len(sets["still"]))]
     elif first:
         failing = [("Fallan (base)", len(sets["still"]))]
@@ -168,6 +192,7 @@ def build_card(ctx: dict[str, Any]) -> dict[str, Any]:
         ("Pasaron", sets["passed"]),
         *failing,
         ("Omitidas", sets["skipped"]),
+        *([("Dejaron de correr", len(sets["stopped"]))] if sets["stopped"] else []),
         ("Duración", _fmt_duration(ctx["duration"])),
         ("Commit", f"[`{sha[:7]}`]({ctx['repo_url']}/commit/{sha})"),
     ]
@@ -183,11 +208,15 @@ def build_card(ctx: dict[str, Any]) -> dict[str, Any]:
     notes: list[str] = []
     if not comparable:
         notes.append("No se pudo leer la corrida anterior.")
-    elif first:
-        notes.append("Primera corrida: los fallos quedan como base para comparar.")
+    elif first and ran:
+        notes.append(
+            "Primera corrida, incompleta: la base se completa en la próxima."
+            if ctx["unfinished"]
+            else "Primera corrida: los fallos quedan como base para comparar."
+        )
     if ctx["unfinished"]:
         names = ", ".join(part_name(p) for p in ctx["unfinished"])
-        notes.append(f"No terminaron: {names}.")
+        notes.append(f"No terminaron o fallaron casi completas: {names}.")
     if notes:
         text = "\n".join(notes)
         elements.append({"tag": "div", "text": {"tag": "plain_text", "content": text}})
@@ -234,20 +263,21 @@ def _download(url: str) -> bytes:
         return resp.read(MAX_BYTES + 1)
 
 
-def read_results(archive: bytes) -> dict[str, str] | None:
-    """The tests of one `e2e-daily-results` zip; `None` if it is not readable."""
+def read_results(archive: bytes) -> Results | None:
+    """One `e2e-daily-results` zip; `None` if it is not readable."""
     try:
         with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
             if zipped.getinfo(RESULTS_FILE).file_size > MAX_BYTES:
                 return None
-            tests = json.loads(zipped.read(RESULTS_FILE))["tests"]
-        return {str(k): v for k, v in tests.items() if v in (PASSED, FAILED, SKIPPED)}
+            saved = json.loads(zipped.read(RESULTS_FILE))
+        tests = {str(k): v for k, v in saved["tests"].items() if v in (PASSED, FAILED, SKIPPED)}
+        return {"tests": tests, "complete": saved.get("complete") is True}
     except (zipfile.BadZipFile, KeyError, TypeError, AttributeError, ValueError):
         return None
 
 
-def previous_results(repo: str, run_id: str) -> dict[str, str] | None:
-    """The tests saved by the latest earlier run on `main` that saved any; `None` if none
+def previous_results(repo: str, run_id: str) -> Results | None:
+    """What was saved by the latest earlier run on `main` that saved any; `None` if none
     did. Raises `PreviousUnavailable` when GitHub cannot be read."""
     listed = _github(
         f"/repos/{repo}/actions/workflows/{WORKFLOW_FILE}/runs"
@@ -265,11 +295,11 @@ def previous_results(repo: str, run_id: str) -> dict[str, str] | None:
             if artifact.get("expired"):
                 continue
             try:
-                tests = read_results(_download(artifact["archive_download_url"]))
+                saved = read_results(_download(artifact["archive_download_url"]))
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 raise PreviousUnavailable from exc
-            if tests is not None:
-                return tests
+            if saved is not None:
+                return saved
     return None
 
 
@@ -303,7 +333,7 @@ def main() -> int:
         print("::error::E2E_PARTS is empty.")
         return 2
     current, unfinished = read_parts(Path(_env("E2E_JUNIT_DIR", "junit")), parts)
-    previous: dict[str, str] | None = None
+    previous: Results | None = None
     comparable = True
     try:
         previous = previous_results(repo, run_id)
@@ -311,13 +341,13 @@ def main() -> int:
         comparable = False
         print("::warning::The previous results could not be read; nothing is saved.")
     first = comparable and previous is None
-    sets = compare(current, previous)
+    sets = compare(current, previous, not unfinished)
     # Saved before posting: nothing that happens with Lark loses the baseline.
     saved = results_to_save(current, previous, unfinished) if comparable else None
     if saved is not None:
         out = Path(_env("E2E_RESULTS_DIR", ".")) / RESULTS_FILE
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps({"tests": saved}, ensure_ascii=False), encoding="utf-8")
+        out.write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
     _send(
         build_card(
             {

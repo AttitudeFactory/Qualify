@@ -81,33 +81,96 @@ def test_an_xml_that_cannot_be_trusted_is_none(notify: Any, text: str) -> None:
 
 def test_the_parts_that_did_not_finish(notify: Any, tmp_path: Path) -> None:
     write_part(tmp_path, "1", xml(("a", "")))
-    write_part(tmp_path, "2", xml(("b", "<failure/>")), code="1")
+    write_part(tmp_path, "2", xml(("b", "<failure/>"), ("d", "")), code="1")
     write_part(tmp_path, "3", "<testsuites><testsu", code="0")
     write_part(tmp_path, "4", xml(("c", "")), code="2")
     tests, unfinished = notify.read_parts(tmp_path, ["1", "2", "3", "4", "editar-video"])
     assert unfinished == ["3", "4", "editar-video"]
-    assert tests == {A: "passed", B: "failed", C: "passed"}
+    d = "tests.e2e.test_a::d"
+    assert tests == {A: "passed", B: "failed", C: "passed", d: "passed"}
 
 
 # -- compare -------------------------------------------------------------------------------
+def whole(tests: dict[str, str]) -> dict[str, Any]:
+    return {"tests": tests, "complete": True}
+
+
+def part_of(tests: dict[str, str]) -> dict[str, Any]:
+    return {"tests": tests, "complete": False}
+
+
 def test_new_still_and_fixed(notify: Any) -> None:
-    current = {A: "failed", B: "failed", C: "passed", "x::s": "skipped"}
-    sets = notify.compare(current, {A: "passed", B: "failed", C: "failed"})
-    assert (sets["new"], sets["still"], sets["fixed"]) == ([A], [B], [C])
+    current = {A: "failed", B: "failed", C: "passed", "x::s": "skipped", "x::n": "failed"}
+    sets = notify.compare(current, whole({A: "passed", B: "failed", C: "failed"}), True)
+    assert (sets["new"], sets["still"], sets["fixed"]) == ([A, "x::n"], [B], [C])
     assert (sets["passed"], sets["skipped"]) == (1, 1)
 
 
 def test_the_first_run_has_no_new_failures(notify: Any) -> None:
-    sets = notify.compare({A: "failed"}, None)
+    sets = notify.compare({A: "failed"}, None, True)
     assert (sets["new"], sets["still"]) == ([], [A])
 
 
+def test_an_unseen_failure_is_base_until_the_baseline_is_complete(notify: Any) -> None:
+    first = notify.results_to_save({A: "passed"}, None, ["2"])
+    assert first == part_of({A: "passed"})
+    current = {A: "failed", B: "failed"}
+    sets = notify.compare(current, first, True)
+    assert (sets["new"], sets["still"]) == ([A], [B])
+    assert notify.results_to_save(current, first, ["2"]) == part_of(current)
+    saved = notify.results_to_save(current, first, [])
+    assert saved == whole(current)
+    assert notify.compare({C: "failed"}, saved, True)["new"] == [C]
+    assert notify.results_to_save({B: "failed"}, saved, ["2"]) == whole(current)
+
+
+def test_nothing_finished_saves_nothing(notify: Any) -> None:
+    assert notify.results_to_save({}, None, ["1"]) is None
+    assert notify.results_to_save({}, whole({A: "passed"}), ["1"]) is None
+    built = card(notify, {}, None, unfinished=["1"])
+    assert "base" not in texts(built)
+
+
+def test_a_part_that_failed_almost_whole_does_not_become_the_baseline(
+    notify: Any, tmp_path: Path
+) -> None:
+    previous = whole({A: "passed", B: "passed", C: "failed"})
+    dead = xml(("a", "<error/>"), ("b", "<error/>"), ("c", "<error/>"))
+    write_part(tmp_path / "dead", "1", dead, code="1")
+    current, unfinished = notify.read_parts(tmp_path / "dead", ["1"])
+    assert (current, unfinished) == ({}, ["1"])
+    assert notify.results_to_save(current, previous, unfinished) is None
+    assert notify.compare(current, previous, False)["stopped"] == []
+    # The next run still compares with `previous`: the regression is not hidden.
+    assert notify.compare({A: "failed", B: "passed"}, previous, True)["new"] == [A]
+
+
+def test_half_failed_still_counts(notify: Any, tmp_path: Path) -> None:
+    half = xml(("a", "<failure/>"), ("b", ""), ("c", "<skipped/>"))
+    write_part(tmp_path, "1", half, code="1")
+    tests, unfinished = notify.read_parts(tmp_path, ["1"])
+    assert len(tests) == 3 and unfinished == []
+
+
 def test_a_missing_part_keeps_the_previous_outcomes(notify: Any) -> None:
-    previous = {A: "failed", B: "passed"}
-    assert notify.results_to_save({B: "failed"}, previous, ["1"]) == {A: "failed", B: "failed"}
-    assert notify.results_to_save({B: "failed"}, previous, []) == {B: "failed"}
-    assert notify.results_to_save({B: "failed"}, None, ["1"]) is None
-    assert notify.compare({B: "passed"}, previous)["fixed"] == []
+    previous = whole({A: "failed", B: "passed"})
+    saved = notify.results_to_save({B: "failed"}, previous, ["1"])
+    assert saved == whole({A: "failed", B: "failed"})
+    assert notify.results_to_save({B: "failed"}, previous, []) == whole({B: "failed"})
+    assert notify.compare({B: "passed"}, previous, False)["fixed"] == []
+
+
+def test_tests_that_stopped_running_are_counted_once(notify: Any) -> None:
+    previous = whole({A: "passed", B: "passed", C: "failed"})
+    skipped_file = {A: "skipped", B: "skipped", C: "skipped"}
+    assert notify.compare(skipped_file, previous, True)["stopped"] == [A, B]
+    assert notify.compare(skipped_file, whole(skipped_file), True)["stopped"] == []
+    assert notify.compare({A: "passed"}, previous, True)["stopped"] == [B]
+    assert notify.compare({A: "passed"}, previous, False)["stopped"] == []
+    built = card(notify, skipped_file, previous["tests"])
+    assert "**Dejaron de correr**\\n2" in texts(built)
+    assert built["header"]["template"] == "green"
+    assert "Dejaron de correr" not in texts(card(notify, {A: "passed"}, {A: "passed"}))
 
 
 def zipped(content: str) -> bytes:
@@ -129,10 +192,12 @@ def test_the_previous_run_is_the_latest_one_that_saved_results(
         return {"artifacts": [{"archive_download_url": "u"}] if saved else []}
 
     monkeypatch.setattr(notify, "_github", github)
-    monkeypatch.setattr(
-        notify, "_download", lambda url: zipped(json.dumps({"tests": {A: "passed"}}))
-    )
-    assert notify.previous_results("o/r", "9") == {A: "passed"}
+    old = json.dumps({"tests": {A: "passed"}})
+    monkeypatch.setattr(notify, "_download", lambda url: zipped(old))
+    assert notify.previous_results("o/r", "9") == part_of({A: "passed"})
+    new = json.dumps(whole({A: "passed"}))
+    monkeypatch.setattr(notify, "_download", lambda url: zipped(new))
+    assert notify.previous_results("o/r", "9") == whole({A: "passed"})
     monkeypatch.setattr(notify, "_download", lambda url: zipped("not json"))
     assert notify.previous_results("o/r", "9") is None
     monkeypatch.setattr(notify, "_github", lambda path: None)
@@ -145,7 +210,11 @@ def card(
     notify: Any, current: dict[str, str], previous: dict[str, str] | None, **extra: Any
 ) -> Any:
     ctx = {
-        "sets": notify.compare(current, previous),
+        "sets": notify.compare(
+            current,
+            None if previous is None else whole(previous),
+            not extra.get("unfinished"),
+        ),
         "comparable": True,
         "first": previous is None,
         "unfinished": [],
@@ -201,7 +270,7 @@ def test_main_in_dry_run_saves_the_results_and_goes_red_on_a_new_failure(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    write_part(tmp_path / "junit", "1", xml(("a", "<failure/>")), code="1")
+    write_part(tmp_path / "junit", "1", xml(("a", "<failure/>"), ("b", "")), code="1")
     for name, value in {
         "DRY_RUN": "1",
         "E2E_PARTS": "1",
@@ -210,13 +279,13 @@ def test_main_in_dry_run_saves_the_results_and_goes_red_on_a_new_failure(
         "GITHUB_SHA": "b" * 40,
     }.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(notify, "previous_results", lambda repo, run: {A: "passed"})
+    monkeypatch.setattr(notify, "previous_results", lambda repo, run: whole({A: "passed"}))
     monkeypatch.setattr(notify, "_github", lambda path: None)
     monkeypatch.setattr(notify, "post", lambda *a, **k: pytest.fail("posted in DRY_RUN"))
     assert notify.main() == 1
     assert "1 fallo nuevo" in capsys.readouterr().out
     saved = json.loads((tmp_path / "results" / "results.json").read_text(encoding="utf-8"))
-    assert saved == {"tests": {A: "failed"}}
+    assert saved == whole({A: "failed", B: "passed"})
 
 
 def test_a_webhook_that_cannot_be_used_is_a_warning(

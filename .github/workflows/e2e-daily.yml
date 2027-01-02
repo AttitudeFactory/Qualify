@@ -1,7 +1,11 @@
 # The whole Playwright suite (tests/e2e) on `main`, twice a day, with one card to the Lark group
 # Qualify-devs (.github/scripts/e2e_notify.py). The suite has known and flaky failures, so the
 # card compares with the previous run: this goes red only for NEW failures or a part that did
-# not finish. Informational: `just merge` does not read it.
+# not finish or failed almost whole. Informational: `just merge` does not read it.
+#
+# Not run here: there is no render service, so the specs that need it skip
+# (`test_brand_style_pieces.py` among them), and the «Usar mi foto» case of
+# `test_create_required_field.py` needs QUALIFY_IMAGE_LAYER, which is not set.
 #
 # 10:43 and 21:43 UTC = 07:43 and 18:43 in Uruguay. Both stay out of 02:00-10:00 UTC, when the
 # planner tests cross midnight, and the first one ends before the 09:08 team daily if the run
@@ -108,7 +112,7 @@ jobs:
           fi
           code=0
           uvx --from "rust-just==${JUST_VERSION}" just e2e_with="--with pytest-rerunfailures" \
-            "${recipe[@]}" -v -rfEsxX --durations=10 --reruns 1 \
+            "${recipe[@]}" -v -rfEsxXR --durations=10 --reruns 1 \
             --junitxml="e2e-junit/$SHARD/junit.xml" \
             --screenshot=only-on-failure --output=test-results || code=$?
           echo "$code" > "e2e-junit/$SHARD/exit-code"
@@ -123,8 +127,9 @@ jobs:
           retention-days: 3
           overwrite: true
           if-no-files-found: ignore
-      # The repo is public, so only these two kinds of file: screenshots of seeded businesses
-      # and the log of an app running on the fake environment (this job has no secret).
+      # The repo is public, so what is uploaded can be read by anyone: junit.xml (above, with
+      # the tracebacks), screenshots of seeded businesses and the log of an app running on the
+      # fake environment. This job has no secret.
       - name: Upload what failed
         if: failure() || cancelled() || steps.tests.outputs.code == '1'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
