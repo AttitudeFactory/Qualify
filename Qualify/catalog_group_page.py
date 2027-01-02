@@ -46,6 +46,7 @@ from .ui import (
     card,
     choice_card,
     choice_card_check,
+    choice_group,
     drawer,
     skeleton_rows,
     tone_badge,
@@ -255,7 +256,7 @@ def _step_leftovers() -> rx.Component:
     )
 
 
-def _category_choice(name: rx.Var[str]) -> rx.Component:
+def _category_choice(name: rx.Var[str], at: rx.Var[int]) -> rx.Component:
     selected = _G.sheet_choice == name
     return choice_card(
         rx.hstack(
@@ -267,6 +268,7 @@ def _category_choice(name: rx.Var[str]) -> rx.Component:
         ),
         selected=selected,
         on_select=_G.set_sheet_choice(name),
+        tab_index=rx.cond(selected | (~_G.sheet_listed & (at == 0)), 0, -1),
         padding="0.5rem 0.75rem",
         min_height=T.TAP,
         width="100%",
@@ -276,9 +278,11 @@ def _category_choice(name: rx.Var[str]) -> rx.Component:
 def _put_sheet() -> rx.Component:
     """«Poner en…»: the brand's categories and «+ Nueva categoría», then «Poner aquí»."""
     new_selected = _G.sheet_choice == NEW_CHOICE
+    # «+ Nueva categoría» is the first card when the brand has none
+    new_first = ~_G.sheet_listed & (_G.categories.length() == 0)
     return rx.vstack(
         rx.text(PUT_IN, size="2", weight="bold"),
-        rx.vstack(
+        choice_group(
             rx.foreach(_G.categories, _category_choice),
             choice_card(
                 rx.hstack(
@@ -290,13 +294,11 @@ def _put_sheet() -> rx.Component:
                 ),
                 selected=new_selected,
                 on_select=_G.set_sheet_choice(NEW_CHOICE),
+                tab_index=rx.cond(new_selected | new_first, 0, -1),
                 padding="0.5rem 0.75rem",
                 min_height=T.TAP,
                 width="100%",
             ),
-            spacing="2",
-            width="100%",
-            role="radiogroup",
             aria_label=PUT_IN,
             max_height="min(40vh, 18rem)",
             overflow_y="auto",

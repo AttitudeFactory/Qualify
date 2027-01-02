@@ -194,8 +194,8 @@ def test_the_occasion_and_mode_cards_show_their_check() -> None:
     from Qualify import seasonal_ui as page
 
     for card in (
-        page._occasion_card(page.S.occasions[0]),
-        page._mode_card("free", "Título", "Línea"),
+        page._occasion_card(page.S.occasions[0], page.rx.Var.create(0)),
+        page._mode_card("free", "Título", "Línea", tab_stop=page.rx.Var.create(True)),
     ):
         assert card.tag == "button"
         place = card.children[0].children[1]
