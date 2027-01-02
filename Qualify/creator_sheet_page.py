@@ -27,7 +27,6 @@ from .creators_access import CreatorsAccessState
 from .creators_page import (
     action_callout,
     creator_avatar,
-    help_popover,
     session_lost,
     soon_body,
     stale_badge,
@@ -90,6 +89,7 @@ from .ui import (
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
 from .ui.route_history import route_history
+from .ui.small_actions import help_popover
 
 S = CreatorSheetState
 
