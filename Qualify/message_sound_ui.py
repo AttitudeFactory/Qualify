@@ -4,7 +4,8 @@ Two pieces, both built from the design system (`card`, `signal_pill`, `section`,
 buttons) and both driven by the browser alone — no state var, no round trip:
 
 - `message_sound_notice()` — in every page of the app shell. A small card, fixed at the
-  bottom right (on a phone at the top, so it never covers a chat's reply box), shown
+  bottom right (above a wizard's or decision's foot, so it never covers its buttons; on a
+  phone at the top, so it never covers a chat's reply box), shown
   only while the sound is on and the browser has not yet allowed audio («Para oír cuando
   un cliente te escribe, activa el sonido.» + «Activar sonido» / «Ahora no», which only
   hides the card for this tab — muting lives in «Ajustes de chats»). Any tap on the page
@@ -59,6 +60,8 @@ _READY = '[data-chime-audio="ready"]'
 _LOCKED = '[data-chime-audio="locked"]'
 _NONE = '[data-chime-audio="none"]'
 _SUPPORTED = ':not([data-chime-audio="none"])'
+# A foot on screen: a wizard frame kept mounted but hidden (`.q-step-frame-off`) is not one.
+_FOOT = ".q-step-slot:not(.q-step-frame-off *)"
 
 CHIME_CSS = f"""
 .q-chime-notice, .q-chime-if-ready, .q-chime-if-locked, .q-chime-if-off, .q-chime-if-none,
@@ -84,6 +87,27 @@ html{_OFF}{_SUPPORTED} .q-chime-if-test {{ display: inline-flex; }}
 .q-chime-notice .q-card {{
   background: var(--color-panel-solid);
   box-shadow: var(--q-elev-overlay);
+}}
+/* m-25463538: a step's or decision's foot owns the panel's bottom edge and the card covered
+   its main button, so the card goes above it. 10rem clears the tallest stacked foot (narrow
+   panel, with its reason). Phones keep the card at the top. */
+@media (min-width: 641px) {{
+  body:has({_FOOT}) .q-chime-notice {{ bottom: 10rem; }}
+}}
+/* A wide screen keeps the foot in one row, reason included. */
+@media (min-width: 1200px) {{
+  body:has({_FOOT}) .q-chime-notice {{ bottom: 7rem; }}
+}}
+/* Where the suggestions are a sheet (assets/qualify.css), its strip sits under the panel and
+   pushes the foot higher. */
+@media (min-width: 641px) and (max-width: 899.98px),
+  (min-width: 900px) and (max-width: 1279.98px) and (hover: none) {{
+  body:has(.q-work {_FOOT}) .q-chime-notice {{ bottom: 13.5rem; }}
+  /* Open, the sheet holds the foot well up: the corner is clear of it, and raised the card
+     could land on it. */
+  body:has(.q-work > .q-assist[data-sheet="true"]):has({_FOOT}) .q-chime-notice {{
+    bottom: 1.25rem;
+  }}
 }}
 @media (max-width: 640px) {{
   .q-chime-notice {{

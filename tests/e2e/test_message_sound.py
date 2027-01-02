@@ -24,7 +24,9 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from .conftest import expect
+from .conftest import OBJECTS_DIR, expect
+from .style_fixtures import give_material, show_photos, visit
+from .test_create_required_field import _to_say
 
 _SHOTS = os.environ.get("QUALIFY_E2E_SHOTS", "")
 #: The heartbeat is 30 s; leave room for one late beat.
@@ -208,3 +210,93 @@ def test_notice_on_a_phone_chat_leaves_the_reply_box_free(chats_page) -> None:  
     expect(page.locator("html")).to_have_attribute("data-chime-later", "1")
     # «Ahora no» only hides the card: the sound stays on.
     expect(page.locator("html")).to_have_attribute("data-chime-pref", "on")
+
+
+#: The visible wizard foot against the card: the room between them (negative: on top of it)
+#: and the foot's buttons the card takes the tap from.
+_FOOT_AND_CARD = """() => {
+  const card = document.querySelector('.q-chime-notice').getBoundingClientRect();
+  const foot = [...document.querySelectorAll('.q-step-foot')].find(f => f.getClientRects().length);
+  const buttons = [...foot.querySelectorAll('button')].filter(b => b.getClientRects().length);
+  const blocked = buttons.filter(b => {
+    const r = b.getBoundingClientRect();
+    const apart = r.right <= card.left || r.left >= card.right
+      || r.bottom <= card.top || r.top >= card.bottom;
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return !apart || !b.contains(hit);
+  }).map(b => b.innerText);
+  const f = foot.getBoundingClientRect();
+  return {gap: f.top - card.bottom, under: card.top - f.bottom, foot: f.height, width: f.width,
+          buttons: buttons.length, blocked};
+}"""
+
+
+def _foot_is_free(page, state: str) -> None:  # noqa: ANN001
+    # under 1200 px the foot may stack (a slot of 480 px or less); under 900 px the
+    # suggestions are a sheet below the panel
+    sizes = ((1280, 800), (1440, 900), (1200, 800), (900, 800), (800, 800), (641, 800))
+    for width, height in sizes:
+        page.set_viewport_size({"width": width, "height": height})
+        expect(page.locator(".q-chime-notice")).to_be_visible()
+        page.wait_for_timeout(500)  # the layout settles after the resize
+        seen = page.evaluate(_FOOT_AND_CARD)
+        print(state, f"{width}x{height}", seen)
+        _shot(page, f"sonido-aviso-{state}-{width}")
+        assert seen["buttons"] and not seen["blocked"] and seen["gap"] >= 4, (state, width, seen)
+
+
+def test_notice_sits_above_the_wizard_foot(app_server: str, signed_up_page) -> None:  # noqa: ANN001
+    """m-25463538: on a computer the card covered «Siguiente» and «Crear»."""
+    page = signed_up_page
+    tenant = page._qualify_e2e_tenant_id
+    give_material(tenant)
+    show_photos(tenant, OBJECTS_DIR)
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.add_init_script(_LOCKED_AUDIO)
+    _to_say(app_server, page)  # puts the card off on the way: it is brought back here
+    page.remove_locator_handler(page.get_by_role("button", name="Ahora no"))
+    page.evaluate("sessionStorage.removeItem('qualify:chime-later')")
+    expect(page).to_have_url(re.compile("paso=2"))
+    visit(page, page.url)  # a new document: the card is back
+    _foot_is_free(page, "paso2")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.get_by_role("button", name="Sugerencias", exact=True).click()  # the panel, closed
+    _foot_is_free(page, "paso2-closed")
+
+    # by keyboard from here on, so a covered button fails the measure and not a click
+    page.get_by_role("button", name="Siguiente").press("Enter")
+    expect(page.locator("#q-step-reason-page")).not_to_have_text("")  # a taller foot
+    _foot_is_free(page, "paso2-reason")
+
+    page.locator("#q-context-field").fill("El almuerzo de hoy")
+    page.get_by_role("button", name="Siguiente").press("Enter")
+    expect(page).to_have_url(re.compile("paso=3"))
+    _foot_is_free(page, "paso3")  # never press «Crear»
+
+    # a short window with the suggestions' sheet open, which holds the foot higher up
+    page.set_viewport_size({"width": 800, "height": 600})
+    page.locator(".q-assist-peek").click()
+    expect(page.locator("#q-assist")).to_have_attribute("data-sheet", "true")
+    page.wait_for_timeout(1000)  # the sheet slides up
+    seen = page.evaluate(_FOOT_AND_CARD)
+    print("sheet-open 800x600", seen)
+    _shot(page, "sonido-aviso-sheet-800")
+    # the card stays in its corner, under the foot, over the sheet
+    assert seen["buttons"] and not seen["blocked"] and seen["under"] >= 0, seen
+
+    # No wizard foot: the card stays in its corner. On a phone, at the top.
+    page.set_viewport_size({"width": 1280, "height": 800})
+    base = re.match(r"https?://[^/]+", page.url)[0]
+    page.goto(f"{base}/planner")
+    notice = page.locator(".q-chime-notice")
+    expect(notice).to_be_visible(timeout=60_000)
+    expect(page.locator(".q-step-slot")).to_have_count(0)
+    card = notice.bounding_box()
+    assert card and abs(800 - (card["y"] + card["height"]) - 20) <= 1, card
+    page.set_viewport_size({"width": 360, "height": 740})
+    page.goto(f"{base}/create")
+    expect(page.locator(".q-step-slot")).to_be_visible(timeout=60_000)
+    expect(notice).to_be_visible()
+    card = notice.bounding_box()
+    assert card and card["y"] <= 20, card
+    _shot(page, "sonido-aviso-wizard-360")

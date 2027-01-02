@@ -110,6 +110,11 @@ def test_notice_shows_only_when_on_locked_and_not_put_off() -> None:
     assert SCRIPT_SRC == "/message-sound.js"
 
 
+def test_notice_goes_above_a_visible_foot() -> None:
+    # m-25463538: on a computer the card covered the main button of a wizard's foot.
+    assert "body:has(.q-step-slot:not(.q-step-frame-off *)) .q-chime-notice { bottom:" in CHIME_CSS
+
+
 def test_copy_from_the_ux_review() -> None:
     assert SETTINGS_DESCRIPTION.endswith("Puede tardar hasta medio minuto en sonar.")
     assert HINT_LOCKED.startswith("Tu navegador aún no tiene permiso para sonar.")
