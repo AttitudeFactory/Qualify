@@ -79,6 +79,7 @@ from .ui import (
 from .ui import tokens as T
 from .ui.primitives import BodyWidth
 from .ui.route_history import route_history
+from .ui.small_actions import copy_button
 from .whatsapp_closed_state import WhatsAppClosedState
 from .whatsapp_closed_vm import SUBTITLE as CLOSED_SUBTITLE
 from .whatsapp_location_ui import back_to_chat_link, map_point_block
@@ -1193,16 +1194,10 @@ def _qr_card(qr: QrCodeVM) -> rx.Component:
                         ),
                         rx.fragment(),
                     ),
-                    rx.button(
-                        rx.icon("copy", size=T.ICON_SM),
+                    copy_button(
+                        qr.deep_link_url,
                         "Copiar enlace",
-                        on_click=[
-                            rx.set_clipboard(qr.deep_link_url),
-                            rx.toast.success("Enlace copiado"),
-                        ],
-                        variant="soft",
-                        size="2",
-                        **_TAP,
+                        "Enlace copiado",
                         **T.tone_scheme("neutral"),
                     ),
                     _qr_delete_action(qr),
