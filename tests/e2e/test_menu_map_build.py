@@ -135,7 +135,9 @@ def test_building_and_publishing_a_menu(chats_page: Page) -> None:
     expect(_said(page)).to_contain_text("lleva a «Formulario de pedido»")
     assert f"inicio:0:{form}" in page.evaluate(_LINES)
 
-    # Its editor, and back.
+    # Its editor, closed and back.
+    page.get_by_role("button", name="Cerrar panel").click()
+    expect(page.locator("#whatsapp-menu-step-panel")).to_have_count(0)
     _go(page, "Formulario de pedido")
     page.get_by_role("button", name="Editar Formulario de pedido").click()
     _text(page).fill("Haz tu pedido en este formulario.")
@@ -426,8 +428,14 @@ def test_the_loose_lane_and_what_is_missing(chats_page: Page) -> None:
     expect(rail).to_contain_text("Por acomodar")
     expect(rail).to_contain_text("Ordena el mapa")
     expect(rail).not_to_contain_text("Nadie llega aquí")
-    expect(_step(page, buttons)).to_contain_text("Nadie llega aquí")
+    # Its editor is still open, and says why nobody gets to it.
+    expect(_step(page, buttons)).to_contain_text("Editando ahora")
+    panel = page.locator("#whatsapp-menu-step-panel")
+    expect(panel.get_by_text("Ningún cliente nuevo llega a este paso.")).to_be_visible()
     expect(_step(page, text)).not_to_contain_text("Nadie llega aquí")
+    page.get_by_role("button", name="Cerrar panel").click()
+    expect(panel).to_have_count(0)
+    expect(_step(page, buttons)).to_contain_text("Nadie llega aquí")
     _go(page, "Texto")
     _shot(page, "por-acomodar")
     page.set_viewport_size({"width": 1280, "height": 800})

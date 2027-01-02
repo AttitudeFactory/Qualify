@@ -9,6 +9,7 @@ primitives in ``ui.primitives``. The living style guide that renders all of it i
 
 from . import tokens
 from .expandable_text import expandable_text
+from .fact import fact
 from .layout import (
     LANDING_URL,
     NAV_BUSINESS,
@@ -26,6 +27,7 @@ from .layout import (
     sidebar,
     tenant_block,
 )
+from .overview import card_line, progress_total, table_or_cards
 from .primitives import (
     NEGATIVE_LABEL,
     NEGATIVE_TOTAL_HINT,
@@ -101,6 +103,7 @@ from .primitives import (
     tone_notice,
     unsaved_dialog,
 )
+from .small_actions import copy_button, help_popover
 from .state import NavState
 from .steps import (
     decision_foot,
@@ -142,6 +145,8 @@ __all__ = [
     "choice_group",
     "clear_filters_button",
     "confirm_dialog",
+    "copy_button",
+    "help_popover",
     "demo_notice",
     "filter_row",
     "filter_select",
@@ -154,6 +159,7 @@ __all__ = [
     "form_field",
     "more_options",
     "expandable_text",
+    "fact",
     "kv",
     "DragCard",
     "OrbitItem",
@@ -167,6 +173,9 @@ __all__ = [
     "menu_item",
     "more_menu",
     "progress_panel",
+    "progress_total",
+    "table_or_cards",
+    "card_line",
     "progress_step_row",
     "quantity_stepper",
     "logout_action",

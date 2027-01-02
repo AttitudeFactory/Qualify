@@ -40,6 +40,7 @@ from .ui import (
     tag,
 )
 from .ui import tokens as T
+from .ui.small_actions import copy_button
 
 #: N12: every tap target on this screen is at least this tall.
 _TARGET = "44px"
@@ -189,13 +190,7 @@ def _leads_list() -> rx.Component:
 def _form_link_action() -> rx.Component:
     return rx.vstack(
         mono(LeadsState.form_link, size="2", overflow_wrap="anywhere", text_align="center"),
-        rx.button(
-            rx.icon("copy", size=16),
-            COPY_LINK_LABEL,
-            size="3",
-            min_height=_TARGET,
-            on_click=[rx.set_clipboard(LeadsState.form_link), rx.toast.success(LINK_COPIED)],
-        ),
+        copy_button(LeadsState.form_link, COPY_LINK_LABEL, LINK_COPIED, variant="solid", size="3"),
         spacing="2",
         align="center",
         width="100%",

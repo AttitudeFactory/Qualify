@@ -13,7 +13,6 @@ from qualify_api.ads.unpublished import STORY_DUPLICATE
 
 from .promotion_state import PromotionState as S
 from .promotion_unpublished_ui import (
-    _fact,
     _media_group,
     _preview,
     _text_field,
@@ -43,6 +42,7 @@ from .promotion_vm import (
 )
 from .ui import button_link, callout, card, choice_card, fold, page_body, page_header
 from .ui import tokens as T
+from .ui.fact import fact
 
 # Instagram covers the top ~14 % (account name) and the bottom ~20 % (the button) of a
 # 9:16 story; text there gets hidden.
@@ -281,19 +281,19 @@ def story_review() -> rx.Component:
         _story_file(),
         card(
             rx.vstack(
-                _fact("Dónde aparece", STORY_PLACEMENT),
-                _fact("Instagram", S.selected_source.account_label),
-                _fact("Cuenta para anuncios", S.selected_source.account_name),
-                _fact("Botón", S.button_label),
-                _fact("Página que abre", S.form.link_url),
-                _fact("Texto", S.form.message),
-                _fact("Título", S.form.headline),
-                _fact("País", S.country_label),
-                _fact("Presupuesto para todo el período", S.budget_label),
-                _fact("Inicio", S.start_label),
-                _fact("Final", S.end_label),
-                _fact("Horario", S.zone_label),
-                _fact(STORY_AUTO_CHANGES_LABEL, STORY_AUTO_CHANGES),
+                fact("Dónde aparece", STORY_PLACEMENT),
+                fact("Instagram", S.selected_source.account_label),
+                fact("Cuenta para anuncios", S.selected_source.account_name),
+                fact("Botón", S.button_label),
+                fact("Página que abre", S.form.link_url),
+                fact("Texto", S.form.message),
+                fact("Título", S.form.headline),
+                fact("País", S.country_label),
+                fact("Presupuesto para todo el período", S.budget_label),
+                fact("Inicio", S.start_label),
+                fact("Final", S.end_label),
+                fact("Horario", S.zone_label),
+                fact(STORY_AUTO_CHANGES_LABEL, STORY_AUTO_CHANGES),
                 spacing="3",
                 width="100%",
             ),

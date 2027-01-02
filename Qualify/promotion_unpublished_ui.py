@@ -29,6 +29,7 @@ from .ui import (
     signal_pill,
 )
 from .ui import tokens as T
+from .ui.fact import fact
 
 PLACEMENTS_NOTE = (
     "Se mostrará solo en Instagram: la versión del perfil en el inicio y en el perfil, "
@@ -373,15 +374,6 @@ def _placement() -> rx.Var[str]:
     return rx.cond(S.form.media_kind == "carousel", CAROUSEL_PLACEMENT, PLACEMENTS_NOTE)
 
 
-def _fact(label: str, value: rx.Var[str] | str) -> rx.Component:
-    return rx.vstack(
-        rx.text(label, size="1", color=T.TEXT_MUTED),
-        rx.text(value, size="2", overflow_wrap="anywhere", white_space="pre-wrap"),
-        spacing="1",
-        width="100%",
-    )
-
-
 def _preview(title: str, url: rx.Var[str], height: str) -> rx.Component:
     return rx.vstack(
         rx.text(title, weight="medium"),
@@ -533,23 +525,23 @@ def unpublished_review() -> rx.Component:
         rx.cond(S.form.media_kind != "carousel", _files()),
         card(
             rx.vstack(
-                _fact("Dónde aparece", _placement()),
-                _fact("Instagram", S.selected_source.account_label),
-                _fact("Cuenta para anuncios", S.selected_source.account_name),
-                _fact("Texto", S.form.message),
+                fact("Dónde aparece", _placement()),
+                fact("Instagram", S.selected_source.account_label),
+                fact("Cuenta para anuncios", S.selected_source.account_name),
+                fact("Texto", S.form.message),
                 rx.cond(
                     S.form.media_kind == "carousel",
-                    _fact("Productos, en este orden", S.carousel_names),
-                    _fact("Título", S.form.headline),
+                    fact("Productos, en este orden", S.carousel_names),
+                    fact("Título", S.form.headline),
                 ),
-                _fact("Botón", S.button_label),
-                _fact("Página de destino", S.form.link_url),
-                _fact("País", S.country_label),
-                _fact("Presupuesto para todo el período", S.budget_label),
-                _fact("Inicio", S.start_label),
-                _fact("Final", S.end_label),
-                _fact("Horario", S.zone_label),
-                _fact("Cambios automáticos de Meta", "Apagados"),
+                fact("Botón", S.button_label),
+                fact("Página de destino", S.form.link_url),
+                fact("País", S.country_label),
+                fact("Presupuesto para todo el período", S.budget_label),
+                fact("Inicio", S.start_label),
+                fact("Final", S.end_label),
+                fact("Horario", S.zone_label),
+                fact("Cambios automáticos de Meta", "Apagados"),
                 spacing="3",
                 width="100%",
             ),

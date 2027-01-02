@@ -98,6 +98,7 @@ from .ui import (
     tone_badge,
 )
 from .ui import tokens as T
+from .ui.overview import progress_total
 from .ui.route_history import route_history
 from .ui.steps import step_foot, step_progress
 
@@ -669,16 +670,7 @@ def _item_card(item: SeasonalItemVM) -> rx.Component:
 
 def _group(season: SeasonVM) -> rx.Component:
     return rx.vstack(
-        rx.hstack(
-            rx.text(season.pending_progress_label, size="3", weight="bold"),
-            width="100%",
-        ),
-        rx.progress(
-            value=season.pending_progress,
-            max=100,
-            width="100%",
-            aria_label=season.pending_progress_label,
-        ),
+        progress_total(season.label, season.pending_progress_text, season.pending_progress),
         rx.cond(
             season.all_failed,
             retry_callout(BATCH_FAILED, S.load),

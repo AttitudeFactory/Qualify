@@ -27,7 +27,6 @@ from .creators_access import CreatorsAccessState
 from .creators_page import (
     action_callout,
     creator_avatar,
-    help_popover,
     session_lost,
     soon_body,
     stale_badge,
@@ -90,6 +89,7 @@ from .ui import (
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
 from .ui.route_history import route_history
+from .ui.small_actions import help_popover
 
 S = CreatorSheetState
 
@@ -110,7 +110,8 @@ def _stat(s: rx.Var[StatVM]) -> rx.Component:
         width="100%",
         # The (?) sits in the card's corner; the label keeps a gutter for it so a long
         # name («Vistas típicas por reel») wraps instead of running under it at 360 px.
-        style={"& > * > :first-child": {"paddingRight": "2.5rem"}},
+        # Only the card (first child) gets it: on the (?) it pushed the icon off the corner.
+        style={"& > :first-child > :first-child": {"paddingRight": "2.5rem"}},
     )
 
 

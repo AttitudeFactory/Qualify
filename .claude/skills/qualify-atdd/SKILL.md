@@ -180,5 +180,7 @@ means changing the test in the same piece of work.
    tests' PR right after Qualify's.
 4. Without a screen, the tests go in the Qualify PR itself, next to the module: points 1 and 3 apply
    without the second repo and without widths, and CI runs them.
-5. The tests of `qualify-automation` run on a machine with Docker, not in CI, and `just merge` does
-   not check them. If they were not run, the PR says so and the ticket is not done.
+5. Before the merge, the tests of `qualify-automation` run on a machine with Docker: no PR runs them
+   and `just merge` does not check them. If they were not run, the PR says so and the ticket is not
+   done. Once both PRs are merged, `sanity-check.yml` of `qualify-automation` runs them twice a day
+   against Qualify's `main` and posts to Qualify-devs.
