@@ -179,7 +179,6 @@ from .whatsapp_tab_chats import (
 )
 
 S = ConversationsState
-_TONES = ("ok", "warn", "error", "info", "neutral")
 
 #: Same cadence as WhatsApp → Chats: 15 s, client-side, unmounted with the page.
 _REFRESH_MS = 15_000
@@ -190,18 +189,6 @@ _FILE_UPLOAD_ID = "conversations_file"
 # ======================================================================================
 # Tone helpers (the VM ships the tone as data; the system needs it at build time)
 # ======================================================================================
-
-
-def _banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
-    return rx.cond(
-        message != "",
-        rx.match(
-            tone,
-            *[(t, callout(message, t)) for t in _TONES[:-1]],
-            callout(message, "neutral"),
-        ),
-        rx.fragment(),
-    )
 
 
 def _heartbeat() -> rx.Component:
@@ -222,7 +209,11 @@ def account_selector() -> rx.Component:
     return rx.cond(
         S.has_many_accounts,
         rx.select.root(
-            rx.select.trigger(placeholder="Elige una cuenta", width="260px"),
+            rx.select.trigger(
+                placeholder="Elige una cuenta",
+                aria_label="Cuenta de Instagram",
+                width="260px",
+            ),
             rx.select.content(rx.foreach(S.accounts, _account_item)),
             value=S.selected_connection_id,
             on_change=S.select_account,
@@ -291,14 +282,7 @@ def access_banner() -> rx.Component:
     content = _access_content()
     return rx.cond(
         S.show_access_banner,
-        rx.match(
-            S.access.tone,
-            ("warn", callout(content, "warn")),
-            ("error", callout(content, "error")),
-            ("ok", callout(content, "ok")),
-            ("info", callout(content, "info")),
-            callout(content, "neutral"),
-        ),
+        callout(content, S.access.tone),
         rx.fragment(),
     )
 
@@ -1667,7 +1651,7 @@ def _conversation() -> rx.Component:
     return thread_frame(
         CHANNEL_INSTAGRAM,
         _conversation_header(),
-        _banner(S.banner, S.banner_tone),
+        callout(S.banner, S.banner_tone, hide_empty=True),
         thread_talk(
             thread_body(
                 error=S.conv_error,
@@ -1697,7 +1681,10 @@ def _conversation_pane() -> rx.Component:
                     _conversation(),
                     rx.vstack(
                         # m-25408095: a hidden chat keeps its banner to itself.
-                        rx.cond(S.open_thread_id == "", _banner(S.banner, S.banner_tone)),
+                        rx.cond(
+                            S.open_thread_id == "",
+                            callout(S.banner, S.banner_tone, hide_empty=True),
+                        ),
                         rx.cond(WA.open_thread_id == "", whatsapp_chat_banner()),
                         no_chat_open(EMPTY_PANE_TEXT),
                         width="100%",

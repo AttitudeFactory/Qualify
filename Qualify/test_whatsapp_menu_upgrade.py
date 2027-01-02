@@ -431,7 +431,7 @@ def _during(monkeypatch: pytest.MonkeyPatch, when: str, happens: Callable[[], No
     monkeypatch.setattr(where, name, call)
 
 
-@pytest.mark.parametrize("newest", [V1, V2])
+@pytest.mark.parametrize("newest", [V1, V2], ids=["V1", "V2"])
 async def test_an_edit_during_the_read_stops_the_save(
     monkeypatch: pytest.MonkeyPatch, newest: str
 ) -> None:

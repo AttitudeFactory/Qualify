@@ -110,4 +110,4 @@ Cada «hoy» se comprobó en el repositorio el 2026-12-23. El fundador aprobó l
 |---|---|---|
 | `infra/agents/sync.py` genera los adaptadores de Codex, no los de OpenCode | Cubrir también OpenCode | Cambiar un rol sin regenerar su adaptador de OpenCode falla en CI |
 | `CLAUDE.md` y `AGENTS.md` repiten reglas a mano | Dejar en cada uno lo propio de la herramienta y enlazar lo común | Cada regla común está escrita en un solo lugar |
-| De las pruebas de navegador (`just e2e`), en CI solo corren las del chat (`just e2e-chat`, informativo) | El 2027-01-28, ver si sirvió; sumar otra pantalla solo si un error real lo justifica | Queda escrito si el grupo se apaga, se mantiene o crece |
+| De las pruebas de navegador (`just e2e`), en los PR solo corren las del chat (`just e2e-chat`, informativo); la suite entera corre en `main` dos veces al día y avisa a Qualify-devs (`e2e-daily.yml`, informativo) | El 2027-01-28, ver si sirvió; sumar otra pantalla solo si un error real lo justifica | Queda escrito si el grupo se apaga, se mantiene o crece |

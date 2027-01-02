@@ -4,7 +4,8 @@ Two pieces, both built from the design system (`card`, `signal_pill`, `section`,
 buttons) and both driven by the browser alone — no state var, no round trip:
 
 - `message_sound_notice()` — in every page of the app shell. A small card, fixed at the
-  bottom right (on a phone at the top, so it never covers a chat's reply box), shown
+  bottom right (above a wizard's or decision's foot, so it never covers its buttons; on a
+  phone at the top, so it never covers a chat's reply box), shown
   only while the sound is on and the browser has not yet allowed audio («Para oír cuando
   un cliente te escribe, activa el sonido.» + «Activar sonido» / «Ahora no», which only
   hides the card for this tab — muting lives in «Ajustes de chats»). Any tap on the page
@@ -59,6 +60,8 @@ _READY = '[data-chime-audio="ready"]'
 _LOCKED = '[data-chime-audio="locked"]'
 _NONE = '[data-chime-audio="none"]'
 _SUPPORTED = ':not([data-chime-audio="none"])'
+# A foot on screen: a wizard frame kept mounted but hidden (`.q-step-frame-off`) is not one.
+_FOOT = ".q-step-slot:not(.q-step-frame-off *)"
 
 CHIME_CSS = f"""
 .q-chime-notice, .q-chime-if-ready, .q-chime-if-locked, .q-chime-if-off, .q-chime-if-none,
@@ -76,7 +79,10 @@ html{_OFF}{_SUPPORTED} .q-chime-if-test {{ display: inline-flex; }}
 .q-chime-notice {{
   position: fixed;
   right: 1.25rem;
-  bottom: 1.25rem;
+  bottom: 1.25rem; /* a browser without dvh */
+  /* Never above a short window's top: the card is about 7.4rem tall. Under some 330px of
+     height a stacked foot and the card do not both fit, and the card stays reachable. */
+  bottom: min(var(--q-chime-lift, 1.25rem), calc(100dvh - 8rem));
   max-width: 360px;
   z-index: 50;
 }}
@@ -85,6 +91,18 @@ html{_OFF}{_SUPPORTED} .q-chime-if-test {{ display: inline-flex; }}
   background: var(--color-panel-solid);
   box-shadow: var(--q-elev-overlay);
 }}
+/* m-25463538: a step's or decision's foot owns the panel's bottom edge and the card covered
+   its main button, so the card goes above it. 12.5rem clears the tallest stacked foot (narrow
+   panel, long reason). Windows over 640px only, a phone lying on its side among them; narrower
+   ones keep the card at the top. */
+@media (min-width: 641px) {{
+  body:has({_FOOT}) .q-chime-notice {{ --q-chime-lift: 12.5rem; }}
+}}
+/* A wide screen keeps the foot's buttons in one row; 8rem clears a two-line reason. */
+@media (min-width: 1200px) {{
+  body:has({_FOOT}) .q-chime-notice {{ --q-chime-lift: 8rem; }}
+}}
+/* The higher lifts for the suggestions sheet live with its rules in assets/qualify.css. */
 @media (max-width: 640px) {{
   .q-chime-notice {{
     left: var(--q-gap);

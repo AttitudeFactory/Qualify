@@ -42,7 +42,9 @@ _PRODUCT_LABEL_ID = "monthly-post-product-label"
 
 def _kind_select() -> rx.Component:
     return rx.vstack(
-        rx.text(KIND_LABEL, as_="label", html_for=_KIND_ID, size="2", weight="medium"),
+        rx.el.label(
+            KIND_LABEL, html_for=_KIND_ID, class_name="rt-Text rt-r-size-2 rt-r-weight-medium"
+        ),
         rx.select.root(
             rx.select.trigger(id=_KIND_ID, width="100%", min_height="44px"),
             rx.select.content(
@@ -147,7 +149,9 @@ def monthly_post_card() -> rx.Component:
                             disabled=S.saving,
                             size="3",
                         ),
-                        rx.text(TITLE, as_="label", html_for=_SWITCH_ID, weight="medium"),
+                        rx.el.label(
+                            TITLE, html_for=_SWITCH_ID, class_name="rt-Text rt-r-weight-medium"
+                        ),
                         rx.cond(S.enabled, tone_badge(ENABLED_BADGE, "ok", icon="check")),
                         align="center",
                         wrap="wrap",

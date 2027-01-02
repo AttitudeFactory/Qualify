@@ -784,6 +784,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2027-01-01 | revisor | review-agent | m-25463128 no findings to fix; the changed test is legitimate | success | model=opus; design=none; escalated=no |
 | 2027-01-01 | programador | test-run | m-25463128 884 db tests in 37 files on own databases and Redis, all deleted | success | model=sonnet; design=none; escalated=no |
 | 2027-01-01 | tickets | ticket-ops | m-25463128 created, criteria ticked and PR linked | success | model=haiku; read back |
+| 2027-01-01 | programador | css-fix | m-25463748 typed toasts take our tones in light; the first selector never matched in the app (the brief was wrong about the portal), second one measured | success | model=sonnet; design=none; escalated=no |
+| 2027-01-01 | revisor | review-agent | m-25463748 toast contrast: 3 nits, all applied | success | model=opus; design=none; escalated=no |
+| 2027-01-01 | ux-designer | qualify-ux | m-25463748 toast contrast: 5 suggestions, 1 caused by the change | success | model=opus; design=none; escalated=no |
 | 2027-01-01 | programador | qualify-reflex, qualify-ui | m-25463198 three form pieces, samples and three screens, then review fixes | success | model=sonnet; design=none; escalated=no; a drag click guard was written and then removed, the bug was not real |
 | 2027-01-01 | ux-designer | qualify-ux | m-25463198 looked at the pieces in the running app, twice | success | model=opus; design=none; escalated=no; showed on the real page that dragging never toggles |
 | 2027-01-01 | revisor | review-agent | m-25463198 review and re-review of the final diff | success | model=opus; design=none; escalated=no; retracted a finding reproduced on a page without the real CSS: reproduce UI findings with the app's stylesheets |
@@ -796,3 +799,31 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2027-01-02 | revisor | review-agent | m-25434833 review and two re-reviews of the mark | success | model=opus; design=none; escalated=no; found the false «Esto es lo que ven tus clientes» from a field the editor dropped |
 | 2027-01-02 | ux-designer | qualify-ux | m-25434833 review of the mark | success | model=opus; design=none; escalated=no; five suggestions, four applied |
 | 2027-01-02 | principal-architect | qualify-context | autosave design of the menu draft | success | model=opus; design=open; escalated=no; no code yet |
+| 2027-01-02 | reflex-ui-engineer | qualify-reflex, qualify-ui | m-25463212 card states (moving, does not fit, editing), then two rounds of fixes | success | model=opus; design=open; escalated=no; also fixed a ring taller than its card from far, already on main |
+| 2027-01-02 | revisor | review-agent | m-25463212 review and two re-reviews | success | model=opus; design=none; escalated=no; no blocker; found the edited step without its label when nobody leads to it |
+| 2027-01-02 | ux-designer | qualify-ux | m-25463212 review from screenshots | success | model=opus; design=none; escalated=no; three suggestions, two applied |
+| 2027-01-02 | ux-designer | qualify-ux, impeccable | planner critique, design half (22/40, 42 findings) | success | model=opus; design=none; escalated=no; the findings checked in code held |
+| 2027-01-02 | general-purpose | impeccable | planner critique, detector and browser measures | success | model=sonnet; design=none; escalated=no; told apart the detector's false positives by pixel sampling |
+| 2027-01-02 | lector | impeccable | planner map against the design system | partial | model=haiku; design=none; escalated=no; two wrong claims (no stripe in post_card; `.q-choice` forbidden by §5.9), corrected by reading the files |
+| 2027-01-02 | ux-designer | qualify-ui, qualify-ux | planner before/after proposal, 9 modules in live HTML with the app's compiled CSS | success | model=opus; design=open; escalated=no; two options for the «Por programar» box left to the founder |
+| 2027-01-02 | tickets | meegle-ticket | planner batch 1 ticket (m-25465435) | success | model=haiku; design=none; escalated=no; created and read back |
+| 2027-01-02 | programador | qualify-dev-env | planner measurement script: four more publication states, two checks, parallel widths | success | model=sonnet; design=none; escalated=no; local only, baseline of 0 failures |
+| 2027-01-02 | programador | qualify-reflex, qualify-ui, qualify-copy-es | planner batch 1, nine UI errors (m-25465435) | success | model=sonnet; design=none; escalated=no; found by itself that narrow list cards still overlapped and fixed it |
+| 2027-01-02 | revisor | review-agent | planner batch 1 final diff (m-25465435) | success | model=opus; design=none; escalated=no; 2 should-fix (false no-accounts notice, titles squeezed near 500 px), 3 minor |
+| 2027-01-02 | ux-designer | qualify-ux | planner batch 1 before the PR (m-25465435) | success | model=opus; design=none; escalated=no; 7 suggestions, saw the five states nobody had; used the local database admin user to clean its rows |
+| 2027-01-02 | lector | — | inventory of front A for catalog batches 2-3 | success | model=haiku; design=none; escalated=no; where each notice and datum repeats |
+| 2027-01-02 | lector | — | inventory of front B for catalog batches 2-3 | success | model=haiku; design=none; escalated=no; tables, cards and progress bars |
+| 2027-01-02 | lector | — | inventory of front C for catalog batches 2-3 | success | model=haiku; design=none; escalated=no; copy, help and creator photo; the photo was left out |
+| 2027-01-02 | ux-designer | qualify-ux, qualify-ui | one drawing with the six pieces, approved by the founder | success | model=opus; design=open; escalated=no; light and dark at 360 px |
+| 2027-01-02 | tickets | meegle-ticket | m-25464047, m-25464048, m-25464049 created | success | model=haiku; design=none; escalated=no; one per front |
+| 2027-01-02 | programador | — | m-25464047 state-toned callout and fact | success | model=sonnet; design=none; escalated=no; a 0 was drawn as «Sin datos», found in review |
+| 2027-01-02 | programador | — | m-25464048 table_or_cards and progress_total, in two stages | success | model=sonnet; design=none; escalated=no; second stage after front A |
+| 2027-01-02 | programador | — | m-25464049 copy_button and help_popover, in two stages | success | model=sonnet; design=none; escalated=no; second stage after front B |
+| 2027-01-02 | revisor | review-agent | m-25464047 review and re-review | success | model=opus; design=none; escalated=no; no blocker, two should-fix |
+| 2027-01-02 | revisor | review-agent | m-25464048 review | success | model=opus; design=none; escalated=no; two nits, fixed |
+| 2027-01-02 | revisor | review-agent | m-25464049 review | success | model=opus; design=none; escalated=no; one nit, fixed |
+| 2027-01-02 | ux-designer | qualify-ux | the three fronts in the running app | success | model=opus; design=none; escalated=no; partial: some screens not reached; found the «?» off its corner |
+| 2027-01-02 | programador | qualify-reflex | planner batch 1 review fixes, two rounds (m-25465435) | success | model=sonnet; design=none; escalated=no; measured title widths before choosing the container value |
+| 2027-01-02 | revisor | review-agent | planner batch 1 re-review (m-25465435) | success | model=opus; design=none; escalated=no; 5 findings closed, 3 new minor ones |
+| 2027-01-02 | backend-engineer | qualify-migration | m-25465485 menu draft table and service | success | model=opus; design=open; escalated=no; revision never restarts, so an old tab cannot match |
+| 2027-01-02 | revisor | review-agent | m-25465485 menu draft table and service | success | model=opus; design=none; escalated=no; findings closed after re-review |

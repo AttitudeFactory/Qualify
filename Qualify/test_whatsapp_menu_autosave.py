@@ -300,8 +300,8 @@ def test_the_wait() -> None:
         ("1", "all", False),
         ("on", None, True),
         (" ON ", "all", True),
-        ("on", str(TENANT), True),
-        ("on", str(uuid4()), False),
+        pytest.param("on", str(TENANT), True, id="on-own"),
+        pytest.param("on", str(uuid4()), False, id="on-other"),
         ("on", "no-es-un-uuid", False),
     ],
 )

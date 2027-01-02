@@ -26,15 +26,13 @@ from .ui import (
     tag,
 )
 from .ui import tokens as T
+from .ui.overview import card_line, table_or_cards
 from .whatsapp_contacts_state import _NO_SESSION
 from .whatsapp_contacts_state import WhatsAppContactsState as S
 from .whatsapp_contacts_vm import FILTERS, IMPORT_CONDITION, OptInVM
 from .whatsapp_marketing_ui import (
-    card_line,
     confirm_action,
     section_head,
-    table_or_cards,
-    tone_banner,
 )
 
 
@@ -323,7 +321,7 @@ def add_contact_button() -> rx.Component:
 
 def contacts_tab() -> rx.Component:
     return rx.vstack(
-        tone_banner(S.banner, S.banner_tone),
+        callout(S.banner, S.banner_tone, hide_empty=True),
         section_head(
             "Clientes que aceptaron",
             refresh_button(S.reload, loading=S.loading),

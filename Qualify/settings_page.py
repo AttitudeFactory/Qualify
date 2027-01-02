@@ -431,11 +431,10 @@ def settings_index() -> rx.Component:
                                     disabled=SettingsState.morning_mail_saving,
                                     size="3",
                                 ),
-                                rx.text(
+                                rx.el.label(
                                     "Avisarme por correo cuando mis videos estén listos",
-                                    as_="label",
                                     html_for="morning-mail-preference",
-                                    size="2",
+                                    class_name="rt-Text rt-r-size-2",
                                 ),
                                 align="center",
                                 spacing="3",

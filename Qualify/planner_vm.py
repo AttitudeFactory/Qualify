@@ -1380,6 +1380,21 @@ class EventCardVM:
     group_key: str = ""
     #: The card's picture in the week: the small copy, or `thumbnail_url`.
     grid_url: str = ""
+    #: The list's one type pill: «Publicación», «Carrusel», «Reel…» or «Historia».
+    type_label: str = field(init=False, default="")
+
+    def __post_init__(self) -> None:
+        carousel = (
+            self.destination == "post"
+            and self.category_label == _CATEGORY_LABEL["galeria"]
+            and not self.output_label
+        )
+        label = (
+            _CATEGORY_LABEL["galeria"]
+            if carousel
+            else self.destination_label or self.output_label or self.category_label
+        )
+        object.__setattr__(self, "type_label", label)
 
 
 @dataclass(frozen=True)

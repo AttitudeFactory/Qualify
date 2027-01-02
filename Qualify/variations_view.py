@@ -75,14 +75,6 @@ def _tone_badge(label: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
     )
 
 
-def _tone_callout(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
-    return rx.match(
-        tone,
-        *[(t, callout(message, t)) for t in _TONES[:-1]],
-        callout(message, "neutral"),
-    )
-
-
 def _step_heading(number: str, title: str, hint: str = "") -> rx.Component:
     return rx.vstack(
         rx.hstack(
@@ -832,9 +824,7 @@ def _angles_review() -> rx.Component:
                 rx.cond(
                     VariationsState.outcome_message != "",
                     rx.vstack(
-                        _tone_callout(
-                            VariationsState.outcome_message, VariationsState.outcome_tone
-                        ),
+                        callout(VariationsState.outcome_message, VariationsState.outcome_tone),
                         rx.foreach(
                             VariationsState.outcome_details,
                             lambda text: rx.text(text, size="1", color=T.TEXT_MUTED),

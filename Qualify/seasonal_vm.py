@@ -492,9 +492,9 @@ class SeasonVM:
     #: approved ones) and what «Aprobados» shows.
     pending_pieces: list[SeasonalItemVM] = field(default_factory=list)
     approved_pieces: list[SeasonalItemVM] = field(default_factory=list)
-    #: «Navidad 2026 · 3 de 4 listos para aprobar» — counted over what Por aprobar shows
-    #: (the approved ones left), with its bar (0–100, the same ready-of-shown share).
-    pending_progress_label: str = ""
+    #: «3 de 4 listos para aprobar» — counted over what Por aprobar shows (the approved
+    #: ones left), with its bar (0–100, the same ready-of-shown share).
+    pending_progress_text: str = ""
     pending_progress: int = 0
 
 
@@ -547,7 +547,7 @@ def _assemble(key: str, label: str, archived: bool, items: list[SeasonalItemVM])
         to_review=any(i.preparing or i.ready or i.failed for i in items),
         pending_pieces=(pending := [i for i in items if i.preparing or i.ready or i.failed]),
         approved_pieces=[i for i in items if i.approved],
-        pending_progress_label=pending_progress_label(label, pending),
+        pending_progress_text=pending_progress_text(pending),
         # the bar and its line say the same: ready of what this tab shows
         pending_progress=(
             round(100 * sum(1 for i in pending if i.ready) / len(pending)) if pending else 0
@@ -564,13 +564,13 @@ def without_piece(season: SeasonVM, media_id: str) -> SeasonVM:
     return _assemble(season.key, season.label, season.archived, items)
 
 
-def pending_progress_label(label: str, pending: Sequence[SeasonalItemVM]) -> str:
-    """«Navidad 2026 · 3 de 4 listos para aprobar» — only what waits in Por aprobar."""
+def pending_progress_text(pending: Sequence[SeasonalItemVM]) -> str:
+    """«3 de 4 listos para aprobar» — only what waits in Por aprobar; «» with nothing."""
     if not pending:
-        return label
+        return ""
     ready = sum(1 for i in pending if i.ready)
     noun = "listo" if len(pending) == 1 else "listos"
-    return f"{label} · {ready} de {len(pending)} {noun} para aprobar"
+    return f"{ready} de {len(pending)} {noun} para aprobar"
 
 
 def kind_matches(item: SeasonalItemVM, kind: str) -> bool:

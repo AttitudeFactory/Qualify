@@ -1687,8 +1687,15 @@ def _mock(row) -> rx.Component:
 def _timeline_item(row) -> rx.Component:
     return rx.box(
         rx.vstack(
-            rx.text(row.time_label, class_name="q-tl-time"),
-            rx.text(row.day_label, size="1", color=T.TEXT_MUTED),
+            # «Ahora» has no day or hour to show.
+            rx.cond(
+                row.now,
+                rx.text(NOW_LABEL, class_name="q-tl-time"),
+                rx.fragment(
+                    rx.text(row.time_label, class_name="q-tl-time"),
+                    rx.text(row.day_label, size="1", color=T.TEXT_MUTED),
+                ),
+            ),
             rx.box(class_name="q-tl-node"),
             spacing="1",
             align="end",
@@ -2253,54 +2260,58 @@ def _detail_body() -> rx.Component:
                 width="100%",
             ),
         ),
-        rx.match(
-            PlannerState.auto_publish,
-            (
-                AUTO_PUBLISH_ACTIVE,
-                # N13 (m-24842959): nothing goes out without the owner's approval, so the
-                # line names that approval and only shows for an approved, still
-                # scheduled publication — never a generic «automatic publishing» promise.
-                rx.cond(
-                    (d.approval_tone == "ok")
-                    & (d.status_tone == "info")
-                    & ~d.expired
-                    & (d.approved_line != ""),
-                    rx.hstack(
-                        rx.box(class_name="q-live-dot"),
-                        rx.text(
-                            d.approved_line,
-                            size="1",
-                            color=T.TEXT_MUTED,
-                        ),
-                        align="center",
-                        spacing="2",
-                    ),
-                ),
-            ),
-            (
-                AUTO_PUBLISH_NO_CONNECTION,
-                rx.vstack(
-                    callout(
-                        "Conecta tu cuenta en Tus redes para que esta publicación pueda salir.",
-                        "warn",
-                    ),
-                    rx.link(
+        # Nothing about scheduled publishing once it went out.
+        rx.cond(
+            ~d.went_out,
+            rx.match(
+                PlannerState.auto_publish,
+                (
+                    AUTO_PUBLISH_ACTIVE,
+                    # N13 (m-24842959): nothing goes out without the owner's approval, so the
+                    # line names that approval and only shows for an approved, still
+                    # scheduled publication — never a generic «automatic publishing» promise.
+                    rx.cond(
+                        (d.approval_tone == "ok")
+                        & (d.status_tone == "info")
+                        & ~d.expired
+                        & (d.approved_line != ""),
                         rx.hstack(
-                            rx.text("Ir a Tus redes", size="2"),
-                            rx.icon("arrow-right", size=14),
+                            rx.box(class_name="q-live-dot"),
+                            rx.text(
+                                d.approved_line,
+                                size="1",
+                                color=T.TEXT_MUTED,
+                            ),
                             align="center",
-                            spacing="1",
+                            spacing="2",
                         ),
-                        href="/connections",
                     ),
-                    spacing="2",
-                    width="100%",
                 ),
-            ),
-            callout(
-                "Ahora mismo no podemos publicar a la hora programada. Tus publicaciones "
-                "siguen guardadas; revisa esta pantalla más tarde.",
-                "warn",
+                (
+                    AUTO_PUBLISH_NO_CONNECTION,
+                    rx.vstack(
+                        callout(
+                            "Conecta tu cuenta en Tus redes para que esta publicación pueda salir.",
+                            "warn",
+                        ),
+                        rx.link(
+                            rx.hstack(
+                                rx.text("Ir a Tus redes", size="2"),
+                                rx.icon("arrow-right", size=14),
+                                align="center",
+                                spacing="1",
+                            ),
+                            href="/connections",
+                        ),
+                        spacing="2",
+                        width="100%",
+                    ),
+                ),
+                callout(
+                    "Ahora mismo no podemos publicar a la hora programada. Tus publicaciones "
+                    "siguen guardadas; revisa esta pantalla más tarde.",
+                    "warn",
+                ),
             ),
         ),
     )

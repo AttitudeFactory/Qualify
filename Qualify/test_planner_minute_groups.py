@@ -5,6 +5,7 @@ the grouped structure (`group_entries`, `build_week`) are pure view-model code."
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -284,6 +285,19 @@ def test_the_desktop_chip_never_clips_a_word() -> None:
     assert lone.cards[0].time_hm == "9:33" and lone.cards[0].time_suffix == "a. m."
     single = str(_calendar_chip(rx_var(lone.cards[0])))
     assert "q-chip-hm" in single and "q-chip-suffix" in single
+
+
+def test_a_calendar_publication_is_a_real_button() -> None:
+    """m-25463540: Tab reaches a button, and Enter and Space click it."""
+    from .planner_page import _calendar_chip  # noqa: PLC0415
+
+    day, _ = _friday([_item(50, _at(9, 33))])
+    chip = str(_calendar_chip(rx_var(day.groups[0].cards[0])))
+    assert 'jsx("button"' in chip and 'type:"button"' in chip
+    assert 'role:"button"' not in chip
+    # the fields the name is built from, in order: the day comes first
+    name = chip.split('"aria-label":')[1]
+    assert re.findall(r'\}\)\?\.\["(\w+)"\]', name)[:2] == ["date_label", "time_label"]
 
 
 def test_a_night_the_clocks_go_back_is_still_judged_by_real_time() -> None:

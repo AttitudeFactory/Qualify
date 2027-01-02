@@ -235,7 +235,8 @@ def test_money_and_counts() -> None:
         "Desde ahí los puedes mandar en tus chats."
     )
     season = build_season("k", "Navidad 2026", False, FakeGateway().rows.get("x", []))
-    assert season.pending_progress_label == "Navidad 2026" and season.pending_progress == 0
+    assert season.label == "Navidad 2026" and season.pending_progress_text == ""
+    assert season.pending_progress == 0
 
 
 # --- the flow -----------------------------------------------------------------------------
@@ -393,7 +394,8 @@ async def test_nothing_approved_by_default_and_only_ready_can_be(gw: FakeGateway
     state = SeasonalState()
     await _load(state)
     season = state.to_review[0]
-    assert season.pending_progress_label == "Navidad 2026 · 2 de 4 listos para aprobar"
+    assert season.label == "Navidad 2026"
+    assert season.pending_progress_text == "2 de 4 listos para aprobar"
     assert season.pending_progress == 50  # the bar says what the line says
     assert not any(i.approved for i in season.pieces) and season.ready_count == 2
     heavy = next(i for i in season.pieces if i.failed)
@@ -830,7 +832,8 @@ async def test_a_batch_with_two_approved_and_one_ready_shows_one_in_por_aprobar(
     [season] = state.to_review
     assert [i.status for i in season.pending_pieces] == ["ready"]
     # UX review: Por aprobar's line counts only what it shows
-    assert season.pending_progress_label == "Navidad 2026 · 1 de 1 listo para aprobar"
+    assert season.label == "Navidad 2026"
+    assert season.pending_progress_text == "1 de 1 listo para aprobar"
     assert season.pending_progress == 100
     assert state.pending_count == 1 and state.approved_count == 2
     assert state.pending_tab_label == "Stickers y videos (1)"
@@ -929,7 +932,8 @@ async def test_the_pending_line_counts_what_waits(gw: FakeGateway) -> None:
     state = SeasonalState()
     await _load(state)
     [season] = state.to_review
-    assert season.pending_progress_label == "Navidad 2026 · 3 de 4 listos para aprobar"
+    assert season.label == "Navidad 2026"
+    assert season.pending_progress_text == "3 de 4 listos para aprobar"
     assert season.pending_progress == 75  # 3 ready of 4 shown
 
 

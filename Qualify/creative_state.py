@@ -22452,7 +22452,7 @@ class CreativeState(ClipLogoMixin, ClipPartTryMixin, StyleGate, rx.State):
     @rx.event
     def go_schedule(self):
         """«Elegir día y hora»: Tu semana opens its assign drawer on this publication
-        (`/planner?post=<id>`, the same door as the gallery's «Asignar»)."""
+        (`/planner?post=<id>`, the same door as the gallery's «Elegir día y hora»)."""
         if self.draft is None:
             return None
         return rx.redirect(f"/planner?post={self.draft.draft_id}")

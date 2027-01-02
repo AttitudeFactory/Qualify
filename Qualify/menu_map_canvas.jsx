@@ -12,17 +12,18 @@ import {
   getSmoothStepPath,
   useReactFlow,
   useViewport,
+  useViewportStore,
 } from "@xyflow/react";
 import { Button, DropdownMenu, Select } from "@radix-ui/themes";
 import {
   Check,
   CircleAlert,
   CircleDashed,
+  CircleX,
   ClipboardList,
   CornerUpLeft,
   CornerDownRight,
   EyeOff,
-  FilePenLine,
   Flag,
   Info,
   LayoutGrid,
@@ -210,6 +211,7 @@ const Unpublished = ({ word }) => (
 );
 
 // Its border is the last of all: refused, moving, an error and the chosen or edited step go before.
+// The styles draw the others; while the step moves, `Step` leaves out the ring and the filled header.
 const bordered = ({ unpublished, broken, notice }) =>
   unpublished && !broken && notice?.tone !== "error" ? " is-unpublished" : "";
 
@@ -234,6 +236,17 @@ const Step = memo(
     const point = (i) => (exits[i]?.id ? i : undefined);
     // The exit being connected, when it is one of the hidden ones, is seen in the last row.
     const plain = !selected && !editing && !moving && !hint;
+    const refused = moving === NO_ROOM;
+    const state = [
+      "qm-step",
+      selected && !moving && "is-selected",
+      open && "is-open",
+      moving && "is-moving",
+      refused && "is-no-room",
+      editing && !moving && !hint && "is-editing",
+      editing && notice?.tone === "error" && "is-broken",
+      hint && "is-target",
+    ];
     const options =
       from >= SHOWN && hasMore(text)
         ? [...text.options.slice(0, SHOWN), { ...exits[from], line: false }]
@@ -241,7 +254,7 @@ const Step = memo(
     // Without `isConnectable`, `nodesConnectable={false}` is ignored.
     return (
       <div
-        className={`qm-step${selected ? " is-selected" : ""}${open ? " is-open" : ""}${plain ? bordered(text) : ""}${hint ? " is-target" : ""}`}
+        className={state.filter(Boolean).join(" ") + (plain ? bordered(text) : "")}
         style={{ "--q-map-longer": `${(exits.length - SHOWN - 1) * ROW_H}px` }}
       >
         <Handle
@@ -262,12 +275,12 @@ const Step = memo(
             </div>
             <div className="qm-kind">
               {here && !moving && !hint && <Here />}
-              {text.mark && !here && !moving && !hint && (!editing || text.loose) && (
+              {text.mark && !here && !moving && !hint && !editing && (
                 <Mark word={text.mark} />
               )}
               {moving ? (
-                <span className={moving === NO_ROOM ? "qm-loose" : "qm-editing"}>
-                  {moving === NO_ROOM ? <TriangleAlert /> : <Move />}
+                <span className={refused ? "qm-refused" : "qm-editing"}>
+                  {refused ? <CircleX /> : <Move />}
                   {moving}
                 </span>
               ) : hint ? (
@@ -277,15 +290,15 @@ const Step = memo(
                 </span>
               ) : here ? (
                 <span>{text.kindLabel}</span>
+              ) : editing ? (
+                <span className="qm-editing">
+                  <Pencil />
+                  Editando ahora{text.start && ` · ${text.start}`}
+                </span>
               ) : text.loose ? (
                 <span className="qm-loose">
                   <TriangleAlert />
                   {text.loose}
-                </span>
-              ) : editing ? (
-                <span className="qm-editing">
-                  <FilePenLine />
-                  Editando ahora{text.start && ` · ${text.start}`}
                 </span>
               ) : (
                 <span>
@@ -359,7 +372,8 @@ const Step = memo(
             )}
           </div>
         )}
-        {/* The same box seen from far; the styles choose one, so zooming redraws no step. */}
+        {/* The same box seen from far; the styles choose one. Crossing that zoom redraws only the
+            chosen step, which folds its options. */}
         <div className="qm-simple">
           {(moving || hint || here || text.mark || text.start) && (
             <div className="qm-far-start">
@@ -782,8 +796,9 @@ function Rail({ lanes }) {
 // «Editar», over the drawing and outside its zoom, in the free space above the card. Enter does
 // the same from the step, so it is not another tab stop. `point` lets the map say where the mouse
 // and the keyboard are without drawing itself again. A way in has none, as one
-// tap opens it; on a phone it shows on the chosen step only.
-function EditButton({ places, texts, selected, point, hidden, down, onEdit }) {
+// tap opens it; on a phone it shows on the chosen step only. Nor has the step being edited, which
+// says so itself; on a phone the editor covers the map.
+function EditButton({ places, texts, selected, editing, point, hidden, down, onEdit }) {
   // The chosen step with all its options is longer than its box.
   const longer = (id) =>
     id === selected && texts[id].options
@@ -802,9 +817,10 @@ function EditButton({ places, texts, selected, point, hidden, down, onEdit }) {
     };
     return () => clearTimeout(leaving.current);
   }, [point]);
-  const pointed = [at.mouse, at.keyboard].find((id) => id && !kindOf(id) && places.has(id));
+  const offers = (id) => id && places.has(id) && (down || id !== editing);
+  const pointed = [at.mouse, at.keyboard].find((id) => offers(id) && !kindOf(id));
   const near = down ? undefined : places.get(pointed);
-  const step = near ?? places.get(selected);
+  const step = near ?? (offers(selected) ? places.get(selected) : undefined);
   const tall = down ? FINGER : EDIT_H;
   if (hidden || !step || !texts[step.id] || zoom < READABLE) return null;
   const top = step.y * zoom + y;
@@ -819,7 +835,10 @@ function EditButton({ places, texts, selected, point, hidden, down, onEdit }) {
       style={{ left: (step.x + STEP_W) * zoom + x, top: top >= tall ? top - tall : bottom }}
       onMouseEnter={() => point.current("mouse", step.id)}
       onMouseLeave={() => point.current("mouse", "")}
-      onClick={() => onEdit(step.id)}
+      onClick={() => {
+        point.current("mouse", ""); // it goes away under the mouse, which then tells of no leaving
+        onEdit(step.id);
+      }}
     >
       <Pencil />
       Editar
@@ -1087,6 +1106,8 @@ function MenuMapView({
   onUndo,
 }) {
   const flow = useReactFlow();
+  // From far no option is read, so the chosen step does not draw all of them out of its card.
+  const close = useViewportStore((s) => !far(s.transform[2]));
   const box = useRef(null);
   const point = useRef(() => {});
   const jumped = useRef(false);
@@ -1894,7 +1915,7 @@ function MenuMapView({
       .filter((s) => texts[s.id])
       .map((s) => {
         const text = texts[s.id];
-        const open = !link && s.id === current && hasMore(text);
+        const open = close && !link && s.id === current && hasMore(text);
         const hint =
           source?.target === s.id ? LEADS_HERE : link?.how === "drag" ? DROP_HERE : LEAD_HERE;
         const out = (open ? exitsOf(text) : text.options).map((_, i) =>
@@ -1948,7 +1969,7 @@ function MenuMapView({
         );
       });
     return [...entries, ...cards];
-  }, [still, texts, current, editing, marked, tab, all, few, down, edits, link, here, asks]);
+  }, [still, texts, current, editing, marked, tab, all, few, down, edits, link, here, asks, close]);
   // While a step moves, only what moves is made again.
   const shown = !lift
     ? nodes
@@ -1970,7 +1991,7 @@ function MenuMapView({
     const entries = new Set(still.entries.map((e) => e.id));
     const near = (e) => [link?.step, answer?.step].includes(e.source) || e.source === current;
     // With all its options drawn, each hidden one has its own line and not the one of «y {n} más».
-    const open = !link && hasMore(texts[current]);
+    const open = close && !link && hasMore(texts[current]);
     const drawn = !open
       ? still.edges
       : [
@@ -1996,7 +2017,7 @@ function MenuMapView({
         interactionWidth: 0,
         domAttributes: { "aria-hidden": true }, // each option says where it leads
       }));
-  }, [still, current, marked, all, few, link, answer, texts, places]);
+  }, [still, current, marked, all, few, link, answer, texts, places, close]);
   const ways = lift && new Map(picture.edges.map((e) => [e.id, e.points]));
   const lines = !lift
     ? edges
@@ -2268,6 +2289,7 @@ function MenuMapView({
             places={places}
             texts={texts}
             selected={current}
+            editing={editing}
             point={point}
             hidden={!!lift || !!link}
             down={down}
