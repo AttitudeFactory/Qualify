@@ -106,6 +106,7 @@ from .catalog_provider import business_currency, uncategorized_notice
 from .catalog_state import CatalogState
 from .fresh_mark import fresh_mark, mark_field
 from .nav_url import flow_param, uuid_param, with_query
+from .server_event import start_event
 from .tenant import tenant_uuid
 from .ui.steps import step_settle_script
 from .ui.steps_vm import DIR_NEXT, guard_step, step_direction
@@ -447,6 +448,9 @@ _LEFT_UNCONFIRMED = (
 _LEFT_PARTIAL = (
     "Publicamos «{menu}», pero WhatsApp no tomó las preguntas iniciales. Vuelve a ese menú, en "
     "el número donde estabas, y publícalo otra vez: ahí te decimos si hay algo que cambiar."
+)
+_LEFT_NOT_CREATED = (
+    "No creamos «{menu}» porque saliste antes. Vuelve al número donde estabas y créalo de nuevo."
 )
 _LEFT_TOAST_MS = 600_000
 _PAUSE_FAILED = "No se pudo cambiar la pausa del menú. Vuelve a intentarlo en un momento."
@@ -1805,6 +1809,7 @@ class WhatsAppMenuState(
             if scope is None:
                 return
             self.opening = True
+            mark = self._editor_mark
             _tenant, tenant_id, _email = await self._session()
         if tenant_id is None:
             async with self:
@@ -1830,6 +1835,12 @@ class WhatsAppMenuState(
                     self.banner, self.banner_tone = _MENU_GONE, "warn"
                 return
             async with self:
+                if mark != self._editor_mark:  # another number: its first menu, not this one
+                    self.opening = False
+                    self.pick_pending = ""
+                    if not self.menu.menu_id and (first := first_menu_id(self._cards)):
+                        start_event(WhatsAppMenuState.open_menu(first))
+                    return
                 if not self.unstored or drop:  # else something was typed during the read
                     shown = True
                     self.opening = False
@@ -1927,20 +1938,26 @@ class WhatsAppMenuState(
             scope = self._scope_value()
             if scope is None:
                 return
-        if not await self._store_draft():  # the new menu takes the editor
-            async with self:
-                if self.conflict_latest:
-                    focus = self._show_conflict()
-                else:
-                    self.new_error = FAILED_STAY
-            if focus:
-                yield focus
+            self.creating = True
+            name, template, mark = self.new_name, self.new_template, self._editor_mark
+        stored = await self._store_draft()  # the new menu takes the editor
+        async with self:
+            left = mark != self._editor_mark
+            if left or not stored:
+                self.creating = False
+            if left:
+                self.new_open = False
+            elif not stored and self.conflict_latest:
+                focus = self._show_conflict()
+            elif not stored:
+                self.new_error = FAILED_STAY
+        if left:
+            yield rx.toast.warning(_LEFT_NOT_CREATED.format(menu=name), duration=_LEFT_TOAST_MS)
+        if focus:
+            yield focus
+        if left or not stored:
             return
         async with self:
-            if self.creating:
-                return
-            self.creating = True
-            name, template = self.new_name, self.new_template
             tell = template == TEMPLATE_TELL
             if tell:  # cancelling the proposal leaves the usual starter menu
                 template = TEMPLATE_FAST_FOOD
@@ -3408,6 +3425,8 @@ class WhatsAppMenuState(
         `ai`: who wrote the AI change `payload` holds, `_ai_source` when it was taken. The
         draft it was made from is emptied with it."""
         draft = await self._draft_of_version(mark)
+        async with self:
+            sent = self._draft_sent if draft is not None else ()
         try:
             detail = await asyncio.to_thread(
                 save_version,
@@ -3418,6 +3437,7 @@ class WhatsAppMenuState(
                 expected_latest=expected,
                 ai=ai,
                 draft_revision=draft,
+                draft_sent=sent,
             )
         except MenuVersionConflict as exc:
             async with self:
@@ -3457,7 +3477,7 @@ class WhatsAppMenuState(
             self.editing_version_id = detail.saved_id
             self.seen_version = detail.saved_version
             self.conflict_latest = 0
-            self._draft_in_version(draft)
+            self._draft_in_version(draft, detail.draft_left)
             self._rebuild_cards()  # the select moves to the version just saved
         return detail
 
@@ -3631,7 +3651,7 @@ class WhatsAppMenuState(
         to the button (it may sit inside the answer's panel, which covers the page banner)."""
         problem = ""
         async with self:
-            alone = self._saves_alone()
+            alone, mark = self._saves_alone(), self._editor_mark
             needs_save = self.dirty
             if not alone and needs_save and self.error_count > 0:
                 problem, tone = CATALOG_FIX_FIRST, "warn"
@@ -3640,6 +3660,8 @@ class WhatsAppMenuState(
                 if self.conflict_latest:
                     return self._show_conflict()
             problem, tone = FAILED_STAY, "error"
+        if mark != self._editor_mark:
+            return False  # something else was opened during the wait: that is where they stay
         if problem:
             async with self:
                 if by_button:
@@ -3708,20 +3730,15 @@ class WhatsAppMenuState(
         """«Publicar en mi WhatsApp», after its confirmation: save the editor's changes as
         a new version (when there are any), then publish the version on screen. One tap,
         one outcome — the owner never has to find a second button to make it answer."""
-        if self.unstored and not await self._store_draft():  # a draft that fails stops nothing
-            async with self:
-                focus = self._show_conflict() if self.conflict_latest else None
-            if focus:
-                yield focus
-                return
         async with self:
             if not self.can_publish:
                 return
             scope = self._scope_value()
             if scope is None:
                 return
-            must_save = self.dirty
-            self.saving = must_save
+            # What was confirmed is what is on screen now: all of it is read before any wait.
+            must_save, unstored = self.dirty, self.unstored
+            self.saving = must_save and not unstored
             self.publishing = True
             self.banner = ""
             self.just_published = False
@@ -3738,6 +3755,25 @@ class WhatsAppMenuState(
                 self.saving = self.publishing = False
                 self.banner, self.banner_tone = _NO_SESSION, "error"
             return
+        if unstored:
+            # First the draft, in case the version or the publish fails; its failure stops nothing.
+            await self._store_draft()
+            focus = None
+            async with self:
+                left = self._left_editor(mark)
+                if not left and self.conflict_latest:
+                    focus = self._show_conflict()
+                if left or focus:
+                    self.publishing = False
+                else:
+                    self.saving = must_save
+            if left:
+                # Whoever opened something else stored it first, or said that it could not.
+                yield rx.toast.warning(_LEFT_NOT_SENT.format(menu=name), duration=_LEFT_TOAST_MS)
+                return
+            if focus:
+                yield focus
+                return
         if must_save:
             detail = await self._save_outside_lock(
                 tenant_id, scope, mark, menu_id, payload, expected=expected, ai=ai

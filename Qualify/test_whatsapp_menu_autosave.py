@@ -5,8 +5,11 @@ repository, with its rules for revisions and versions
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
+import threading
 import time
+from collections.abc import Iterator
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -14,6 +17,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from qualify_api.whatsapp.menus import (
+    MemoryMenuRepository,
     MenuDraftConflict,
     MenuDraftNotSaved,
     MenuDraftRecord,
@@ -131,6 +135,7 @@ class _Store:
         expected_latest: int,
         ai: AiSource | None = None,
         draft_revision: int | None = None,
+        draft_sent: tuple[Any, ...] = (),
     ) -> provider.MenuDetail:
         now = self.get_draft(tenant_id=TENANT, menu_id=menu_id)
         if expected_latest < self.latest:
@@ -796,3 +801,370 @@ def test_an_unread_draft_does_not_stop_the_menu() -> None:
 def test_the_draft_is_not_in_a_repr() -> None:
     write = provider.DraftWrite(MENU_ID, pack(_form("Secreto")), 1, 1, V1, None)
     assert "snapshot" not in repr(write)
+
+
+# --- two things at the same time, with a real lock ------------------------------------------
+
+
+class _Locked(_Proxy):
+    """Reflex's proxy with its lock: one block at a time, and every wait lets others in."""
+
+    def __init__(self, state: S, lock: asyncio.Lock) -> None:
+        super().__init__(state)
+        object.__setattr__(self, "_lock", lock)
+
+    async def __aenter__(self) -> _Locked:
+        await self._lock.acquire()
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        self._lock.release()
+        await asyncio.sleep(0)
+
+
+class _Tab:
+    """Runs handlers of one tab together. `hold` stops the next write in the database."""
+
+    def __init__(self, state: S, store: _Store) -> None:
+        self.state, self.store, self.lock = state, store, asyncio.Lock()
+        self.inside = threading.Event()
+        self.go_on = threading.Event()
+
+    def start(self, handler: Any, *args: Any) -> asyncio.Task[list[Any]]:
+        async def run() -> list[Any]:
+            made = handler.fn(_Locked(self.state, self.lock), *args)
+            if hasattr(made, "__aiter__"):
+                return [event async for event in made]
+            await made
+            return []
+
+        return asyncio.create_task(run())
+
+    def hold(self) -> None:
+        def wait() -> None:
+            self.store.on_write = None
+            self.inside.set()
+            assert self.go_on.wait(5)
+
+        self.store.on_write = wait
+
+    async def until(self, true: Any) -> None:
+        for _ in range(1000):
+            if true():
+                return
+            await asyncio.sleep(0.002)
+        raise AssertionError("it never happened")
+
+
+@pytest.fixture
+def tab(state: S, store: _Store) -> Iterator[_Tab]:
+    tab = _Tab(state, store)
+    yield tab
+    tab.go_on.set()
+
+
+@pytest.fixture
+def published(monkeypatch: pytest.MonkeyPatch, store: _Store) -> list[tuple[str, str]]:
+    """What went out: the menu and its version."""
+    out: list[tuple[str, str]] = []
+
+    async def publish(*args: Any, **_: Any) -> provider.PublishOutcome:
+        out.append((str(args[3]), str(args[4])))
+        return provider.PublishOutcome(store.detail(TENANT, None, args[3]), "", "ok", True, False)
+
+    monkeypatch.setattr(module, "publish_version", publish)
+    return out
+
+
+async def test_two_writes_of_a_tab_never_overlap(tab: _Tab) -> None:
+    tab.state.set_welcome("Uno")
+    tab.hold()
+    first = tab.start(S.store_now)
+    await tab.until(tab.inside.is_set)
+    tab.state.set_welcome("Dos")
+    second = tab.start(S.store_now)
+    await asyncio.sleep(0.05)
+    assert tab.store.writes == []  # the second one waits
+    tab.go_on.set()
+    await asyncio.gather(first, second)
+    assert not tab.state.conflict_latest and not tab.state.unstored
+    assert [w.form["welcome"] for w in tab.store.writes if w.form] == ["Uno", "Dos"]
+
+
+async def test_a_version_waits_for_the_write_on_its_way(tab: _Tab) -> None:
+    tab.state.set_welcome("Uno")
+    tab.hold()
+    writing = tab.start(S.store_now)
+    await tab.until(tab.inside.is_set)
+    saving = tab.start(S.save_current_version)
+    await asyncio.sleep(0.05)
+    assert tab.store.latest == 1
+    tab.go_on.set()
+    await asyncio.gather(writing, saving)
+    assert tab.store.latest == 2 and _welcome(tab.store) is None
+    assert not (tab.state.conflict_latest or tab.state.unkept or tab.state.dirty)
+
+
+@pytest.mark.parametrize("write", ["fails", "slow"])
+async def test_what_is_published_is_what_was_confirmed(
+    monkeypatch: pytest.MonkeyPatch, tab: _Tab, published: list[tuple[str, str]], write: str
+) -> None:
+    """Confirmed on one menu, and another is opened while the draft is being stored."""
+    state = tab.state
+    monkeypatch.setattr(vm, "RETRY_AFTER_S", (0.1, 0.1))
+    state.set_welcome("Buenas")
+    if write == "fails":
+        tab.store.fail = 1
+    else:
+        tab.hold()
+    publishing = tab.start(S.publish_current)
+    await tab.until(lambda: tab.inside.is_set() or state._draft_sent)
+    assert state.publishing and not state.can_publish
+    assert state.choose_version(OTHER) is None  # only the browser's «atrás» gets there
+    opening = tab.start(S.open_menu, OTHER)
+    await asyncio.sleep(0.02)
+    tab.go_on.set()
+    said, _ = await asyncio.gather(publishing, opening)
+    assert published == [] and tab.store.latest == 1
+    assert "No publicamos" in str(said) and state.menu.name in str(said)
+    assert (state.menu.menu_id, _welcome(tab.store)) == (OTHER, "Buenas")
+    assert not (state.publishing or state.saving or state.opening)
+
+
+async def test_an_edit_after_confirming_is_not_published_nor_lost(
+    tab: _Tab, published: list[tuple[str, str]]
+) -> None:
+    tab.state.set_welcome("Confirmado")
+    tab.hold()
+    publishing = tab.start(S.publish_current)
+    await tab.until(tab.inside.is_set)
+    tab.state.set_welcome("Después")
+    tab.go_on.set()
+    await publishing
+    assert published == [(MENU_ID, V2)]
+    assert "Confirmado" in str(tab.store.saved[0]) and "Después" not in str(tab.store.saved[0])
+    assert (tab.state.welcome, tab.state.dirty, tab.state.unkept) == ("Después", True, True)
+    await tab.start(S.autosave)
+    assert _welcome(tab.store) == "Después" and not tab.state.unkept
+
+
+async def test_a_draft_that_fails_does_not_stop_publishing(
+    tab: _Tab, published: list[tuple[str, str]]
+) -> None:
+    tab.state.set_welcome("Buenas")
+    tab.store.fail = 3
+    await tab.start(S.publish_current)
+    assert published == [(MENU_ID, V2)]
+    assert not (tab.state.dirty or tab.state.unkept or tab.state.publishing)
+
+
+async def test_a_new_menu_is_made_once_and_only_where_it_was_asked(
+    monkeypatch: pytest.MonkeyPatch, tab: _Tab
+) -> None:
+    made: list[str] = []
+
+    def create(_tenant: Any, _scope: Any, name: str, *_: Any, **__: Any) -> provider.MenuDetail:
+        made.append(name)
+        return tab.store.detail(TENANT, None, UUID(OTHER))
+
+    async def address(self: object) -> str:
+        return ""
+
+    monkeypatch.setattr(module, "create_menu", create)
+    monkeypatch.setattr(S, "_profile_address", address)
+    state = tab.state
+    state.new_name, state.new_template = "Nuevo", "empty"
+    state.set_welcome("Buenas")
+    tab.hold()
+    taps = [tab.start(S.create_new_menu), tab.start(S.create_new_menu)]
+    await tab.until(tab.inside.is_set)
+    await asyncio.sleep(0.02)
+    tab.go_on.set()
+    await asyncio.gather(*taps)
+    assert made == ["Nuevo"]
+
+    _open(state, tab.store)
+    state.set_welcome("Otra")
+    tab.inside.clear()
+    tab.go_on.clear()
+    tab.hold()
+    asked = tab.start(S.create_new_menu)
+    await tab.until(tab.inside.is_set)
+    state._reset_number_scoped()  # another number was chosen
+    tab.go_on.set()
+    assert "No creamos «Nuevo»" in str(await asked)
+    assert made == ["Nuevo"] and not state.creating
+
+
+@pytest.mark.parametrize("handler", [S.save_and_open_catalog, S.save_and_open_brand])
+async def test_leaving_is_dropped_when_something_else_was_opened(tab: _Tab, handler: Any) -> None:
+    tab.state.set_welcome("Buenas")
+    tab.hold()
+    leaving = tab.start(handler)
+    await tab.until(tab.inside.is_set)
+    opening = tab.start(S.open_menu, OTHER)
+    tab.go_on.set()
+    gone, _ = await asyncio.gather(leaving, opening)
+    # Stored first and the page changes, or the other menu won: never a menu that is not asked.
+    assert gone == [] or "redirect" in str(gone)
+    assert _welcome(tab.store) == "Buenas"
+
+
+async def test_a_menu_of_the_number_before_is_not_opened(
+    monkeypatch: pytest.MonkeyPatch, tab: _Tab
+) -> None:
+    def read(*args: Any) -> provider.MenuDetail:
+        tab.inside.set()
+        assert tab.go_on.wait(5)
+        return tab.store.detail(*args)
+
+    monkeypatch.setattr(module, "menu_detail", read)
+    opening = tab.start(S.open_menu, OTHER)
+    await tab.until(tab.inside.is_set)
+    tab.state._reset_number_scoped()
+    tab.go_on.set()
+    await opening
+    assert tab.state.menu.menu_id == "" and not tab.state.opening
+
+
+# --- what the review found ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("switch", ["on", "off"])
+async def test_another_version_over_a_waiting_draft_asks_first(
+    monkeypatch: pytest.MonkeyPatch, state: S, store: _Store, switch: str
+) -> None:
+    monkeypatch.setenv(vm.MENU_AUTOSAVE_SWITCH, switch)
+    store.add_version(V2)
+    store.put(_stored(_form("Pendiente")), from_version_id=UUID(V2))
+    state.order_form_ready = state.takes_order_form = True
+    for start in (state.open_proposal, state.open_upgrade):
+        await _do(S.open_menu, state, MENU_ID, V1)
+        state.order_form_ready = state.takes_order_form = True
+        assert not state.dirty and start() is not None
+        assert state.conflict_over == vm.OVER_OWN_DRAFT
+        assert not state.import_phase and not state.upgrade_step
+        assert "pierde lo que acabas" not in " ".join(state.conflict_words)
+        await _run(S.use_theirs, state)
+        assert (state.welcome, state.dirty) == ("Pendiente", True)
+
+    # An assistant that was already open writes nothing either.
+    for handler, begin in (
+        (S.save_proposal, {"import_phase": "propose_review", "_proposal": {"payload": {}}}),
+        (S.save_upgrade, {"upgrade_step": "review"}),
+    ):
+        await _do(S.open_menu, state, MENU_ID, V1)
+        for name, value in begin.items():
+            setattr(state, name, value)
+        state._upgrade_base = dict(state._valid_payload)
+        assert await _run(handler, state) != []
+        assert state.conflict_over == vm.OVER_OWN_DRAFT and not state.saving
+        assert _welcome(store) == "Pendiente" and store.latest == 2
+
+    await _run(S.keep_mine, state)  # «Reemplazarlos»: now it may start
+    assert not state.conflict_latest and not state.dirty and _welcome(store) == "Pendiente"
+    assert state.open_proposal() is not None and state.import_phase
+
+
+async def test_every_unanswered_save_is_remembered(state: S, store: _Store) -> None:
+    state.set_welcome("A")
+    store.lose_answer = True
+    store.fail = 0
+    real, lost = store.save_draft, []
+
+    def flaky(**kw: Any) -> MenuDraftRecord:
+        """A lands without an answer; then nothing arrives until B is typed and tried."""
+        lost.append(kw["form"]["welcome"])
+        if len(lost) == 1:
+            return real(**kw)
+        raise MenuDraftNotSaved("08006")
+
+    store.save_draft = flaky  # type: ignore[method-assign]
+    await _do(S.store_now, state)
+    state.set_welcome("B")
+    await _do(S.store_now, state)
+    assert _welcome(store) == "A" and state.save_note == vm.NOTE_FAILED
+    store.save_draft = real  # type: ignore[method-assign]
+    state.set_welcome("C")
+    await _do(S.store_now, state)
+    assert not state.conflict_latest and _welcome(store) == "C"
+
+
+@pytest.mark.parametrize("repeat", [False, True])
+def test_a_version_empties_our_own_unanswered_draft(
+    monkeypatch: pytest.MonkeyPatch, repeat: bool
+) -> None:
+    """Against the repository's own rules, in memory."""
+    repo = MemoryMenuRepository()
+
+    def owned(r: Any, tenant_id: UUID, _scope: Any, menu_id: UUID) -> Any:
+        return r.get_menu(tenant_id=tenant_id, menu_id=menu_id)
+
+    monkeypatch.setattr(provider, "_owned_menu", owned)
+    menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=uuid4(), name="Principal")
+    mine = pack(validate_form(_form("Mía")).form)
+    write = provider.DraftWrite(str(menu.id), mine, 0, 0, "", None)
+    provider.store_draft(TENANT, None, write, repo=repo)  # type: ignore[arg-type]
+
+    def saved(sent: tuple[Any, ...]) -> provider.MenuDetail:
+        payload = BIANKI_DEMO_MENU.model_dump(mode="json")
+        draft: Any = {"draft_revision": 0, "draft_sent": sent}
+        scope: Any = None
+        return provider.save_version(
+            TENANT, scope, menu.id, payload, expected_latest=0, **draft, repo=repo
+        )
+
+    if not repeat:
+        with pytest.raises(provider.DraftConflict):
+            saved((pack(validate_form(_form("Otra")).form),))
+        return
+    detail = saved((mine,))
+    assert detail.draft is not None and detail.draft.form is None
+    assert detail.draft_left == detail.draft.revision == 2
+
+
+async def test_without_a_session_it_says_so(state: S, store: _Store) -> None:
+    state.set_welcome("Buenas")
+    state._scope = {**state._scope, "tenant_id": str(uuid4())}
+    await _do(S.autosave, state)
+    assert (state.save_note, state.unkept, store.writes) == (vm.NOTE_FAILED, True, [])
+
+
+async def test_a_read_from_before_our_save_is_not_shown(
+    monkeypatch: pytest.MonkeyPatch, state: S, store: _Store
+) -> None:
+    state.set_welcome("Uno")
+    await _do(S.autosave, state)
+    before = store.detail(TENANT, None, MENU)
+    state.set_welcome("Dos")
+    await _do(S.autosave, state)
+    monkeypatch.setattr(autosave, "menu_detail", lambda *_: before)
+    await _do(S.check_draft, state)
+    assert (state.welcome, state.banner) == ("Dos", "")
+
+
+def test_the_last_letters_are_only_listened_to_with_the_switch() -> None:
+    from . import whatsapp_tab_menu
+
+    source = inspect.getsource(whatsapp_tab_menu)
+    assert "S.autosave_on, last_letters()" in source
+
+
+@pytest.mark.parametrize("case", ["stored", "fails", "slow", "nothing"])
+async def test_logging_out_stores_first_and_never_waits_long(
+    monkeypatch: pytest.MonkeyPatch, state: S, store: _Store, tab: _Tab, case: str
+) -> None:
+    class Auth(_Locked):
+        async def get_state(self, _cls: Any) -> S:
+            return state
+
+    monkeypatch.setattr(autosave, "_LOGOUT_S", 0.2)
+    if case != "nothing":
+        state.set_welcome("Buenas")
+    store.fail = 1 if case == "fails" else 0
+    if case == "slow":
+        tab.hold()
+    began = time.time()
+    await autosave.store_before_logout(Auth(state, tab.lock))
+    assert time.time() - began < 1
+    assert _welcome(store) == ("Buenas" if case == "stored" else None)

@@ -123,6 +123,8 @@ class OrderFormUpgrade(rx.State, mixin=True):
     def open_upgrade(self) -> rx.event.EventSpec | None:
         if not self.offers_order_form or self.dirty or self._upgrade_busy():
             return None
+        if focus := self._asked_over_own():
+            return focus
         self._drop_upgrade()
         self._upgrade_base = dict(self._valid_payload)
         self._upgrade_newest = self.versions[0].version_id if self.versions else ""
@@ -183,6 +185,12 @@ class OrderFormUpgrade(rx.State, mixin=True):
         """Save the reviewed menu as a new version, not published, and open it."""
         from .whatsapp_menu_state import MENUS_HEADING_ID  # noqa: PLC0415 — cycle
 
+        async with self:
+            ready = self.upgrade_step == vm.STEP_REVIEW and not self._upgrade_busy()
+            focus = self._asked_over_own() if ready else None
+        if focus:
+            yield focus
+            return
         async with self:
             # `saving` is taken before the lock is released: a second tap stops here.
             if self.upgrade_step != vm.STEP_REVIEW or self._upgrade_busy():

@@ -132,8 +132,17 @@ def save_line(note: str, *, errors: bool) -> str:
     }.get(note, "")
 
 
-def conflict_words(over: str, *, autosave: bool) -> list[str]:
-    """The choice card: what happened, and each button with what it does."""
+def conflict_words(over: str, *, autosave: bool, typed: bool = True) -> list[str]:
+    """The choice card: what happened, and each button with what it does. `typed`: something was
+    changed in the older version; else the owner was about to make another from it."""
+    if over == OVER_OWN_DRAFT and not typed:
+        return [
+            "Ya tienes cambios sin publicar en este menú.",
+            "Reemplazarlos",
+            "Vuelve a tocar lo que ibas a hacer. Esos cambios se pierden cuando lo guardes.",
+            "Volver a esos cambios",
+            "Los abrimos como los dejaste.",
+        ]
     if over == OVER_OWN_DRAFT:
         return [
             "Ya tienes cambios sin publicar en este menú.",

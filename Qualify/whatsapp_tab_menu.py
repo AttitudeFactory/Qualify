@@ -4183,7 +4183,8 @@ def menu_tab() -> rx.Component:
         ),
         _banner(S.banner, S.banner_tone),
         _save_conflict(),
-        rx.cond(ready & S.has_menu, rx.fragment(_undo_key(), last_letters()), rx.fragment()),
+        rx.cond(ready & S.has_menu, _undo_key(), rx.fragment()),
+        rx.cond(ready & S.has_menu & S.autosave_on, last_letters(), rx.fragment()),
         # A failed read shows its error where the menus go; menus already read stay.
         rx.cond(
             S.load_error != "",

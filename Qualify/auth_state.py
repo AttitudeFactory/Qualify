@@ -2067,6 +2067,9 @@ class AuthState(rx.State):
     @rx.event(background=True)
     async def logout(self):
         """Hygiene criterion 1: revoke server-side, destroy state, reload to /login."""
+        from .whatsapp_menu_autosave_state import store_before_logout  # noqa: PLC0415 — cycle
+
+        await store_before_logout(self)
         async with self:
             token = self._access_token
         if token:
