@@ -27,7 +27,6 @@ reuses it; delete them with `DELETE /{FLOW_ID}` if a WABA ever fills up.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -49,6 +48,7 @@ from qualify_api.tenancy.acting import require_acting_member
 from qualify_api.whatsapp import flow_builder
 from qualify_api.whatsapp.catalog_sync.mapping import default_link
 from qualify_api.whatsapp.client import WhatsAppApiError, WhatsAppClient
+from qualify_api.whatsapp.draft_json import storable_object
 from qualify_api.whatsapp.flow_builder import (
     FlowSpecError,
     FormSpec,
@@ -256,13 +256,6 @@ async def _ensure_key(**ids: UUID) -> object:
     return await production_flow_key_service().ensure_key(**ids)
 
 
-def _deeper_than(value: Any, levels: int) -> bool:
-    if not isinstance(value, (dict, list, tuple)):
-        return False
-    children = value.values() if isinstance(value, dict) else value
-    return levels == 0 or any(_deeper_than(child, levels - 1) for child in children)
-
-
 def _utcnow() -> datetime:
     return datetime.now(UTC)
 
@@ -339,18 +332,7 @@ class OrderFormService:
         `ValueError` for something that is not a storable JSON object."""
         require_acting_member(tenant_id)
         self._number(tenant_id, phone_row_id)
-        # Encoding refuses lone surrogates; Postgres refuses NUL inside jsonb.
-        try:
-            encoded = json.dumps(draft, ensure_ascii=False, allow_nan=False).encode()
-        except (TypeError, RecursionError) as exc:
-            raise ValueError("the draft is not storable JSON") from exc
-        if (
-            not isinstance(draft, dict)
-            or len(encoded) > MAX_DRAFT_BYTES
-            or b"\\u0000" in encoded
-            or _deeper_than(draft, MAX_DRAFT_DEPTH)
-        ):
-            raise ValueError("the draft must be a JSON object of a reasonable size")
+        draft = storable_object(draft, max_bytes=MAX_DRAFT_BYTES, max_depth=MAX_DRAFT_DEPTH)
         table = WhatsAppFlowDraft
         if revision == 0:
             statement = (
