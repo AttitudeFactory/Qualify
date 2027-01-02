@@ -34,16 +34,15 @@ from .ui import (
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
+from .ui.overview import card_line, table_or_cards
 from .ui.steps import (
     step_foot,
     step_progress,
 )
 from .whatsapp_marketing_ui import (
-    card_line,
     confirm_action,
     order_form_help,
     section_head,
-    table_or_cards,
 )
 from .whatsapp_templates_state import _NO_SESSION
 from .whatsapp_templates_state import WhatsAppTemplatesState as S

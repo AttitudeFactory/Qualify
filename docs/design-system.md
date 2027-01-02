@@ -599,6 +599,7 @@ Todo en `Qualify/ui/primitives.py` salvo lo indicado. Radix (`rx.button`, `rx.in
 | `summary_row(label, value, action)` · `change_button(name)` | un dato para revisar y cambiar (§12.7) | en el celular el valor va debajo, a lo ancho |
 | `kv(label, value, mono=False)` | par etiqueta/valor en un panel de detalle | `mono=True` para ids |
 | `fact(label, value, *, size="2", **props)` — m-25464047 | un dato para leer, con la etiqueta arriba y el valor abajo | respeta los saltos de línea; `size="3"` lo destaca; sin valor dice «Sin datos», en gris |
+| `table_or_cards(table, cards)` · `card_line(*parts)` — m-25464048 (`ui/overview.py`) | una lista que en el computador es tabla y en el celular, una tarjeta por fila | se dibujan las dos y el CSS muestra una; ninguna tabla se desliza de lado en el celular |
 | `mono(text)` | identificador inline | handles, ids, timestamps |
 
 ### 5.2 Estado (la señal)
@@ -657,6 +658,7 @@ Skin del kit (`.lq-badge`): todo `rx.badge` es píldora (radio 999px), peso 650,
 | `skeleton_card(lines=3)` / `skeleton_rows(n, height, width, radius)` | **carga de contenido, SIEMPRE**: una lista, un detalle, un catálogo, un calendario, una vista previa. Shimmer del kit (`.lq-skeleton` → `.rt-Skeleton`: bloque `gray-a3` con una banda de luz que lo cruza cada 1,7 s, radio control) | trabajo en curso → spinner; `rx.skeleton` directo desde una página (guard) |
 | `loading_spinner(size="sm"\|"md"\|"lg")` | **trabajo en curso**, junto a la frase que dice qué pasa. También dentro de un botón ocupado (`rx.cond(busy, loading_spinner("sm"), rx.icon(…))`) | contenido que solo está cargando → skeleton; `rx.spinner` crudo (guard) |
 | `progress_panel(title, detail, value=None, steps=None, creep_seconds=30)` | espera que **bloquea** el paso (no se puede seguir hasta que termine): análisis de voz, búsqueda de referentes, sugerencia de hashtags. Con `value` (0-100) muestra progreso real; sin él, avanza con el tiempo hasta ~90 % y desaparece al terminar. `steps` son las etapas: la que está en curso es el comentario **encima** de la barra, sin spinner al lado (`progress_step_row`, 2026-10-02). Barra con el skin `lq-progress`: pista hundida `--q-field-fill`, relleno degradado del acento con resplandor. **Es el único loader del Brand Kit** (2026-10-02) | fuera del Brand Kit, una espera corta sin etapas → `loading_spinner`; carga de una lista → skeleton; dentro de un botón o una línea de estado → `loading_spinner("sm")` |
+| `progress_total(label, count, value, *, size="3", weight="bold", value_text=None)` — m-25464048 (`ui/overview.py`) | cuánto lleva la persona de un total, **sin bloquear** la pantalla («3 de 4 listos para aprobar»). Nombre a la izquierda, cuenta a la derecha y barra de 8 px; al 100 % la barra se queda, llena y del mismo color. El lector de pantalla lee la cuenta, no el porcentaje. | una espera que bloquea el paso → `progress_panel`; contenido que carga → `skeleton_*` |
 
 Iconos por defecto del callout: `error`/`warn` → `triangle-alert`, `ok` → `check`, `info` → `info`. Un callout de error lleva `role="alert"`; los demás `role="status"`.
 

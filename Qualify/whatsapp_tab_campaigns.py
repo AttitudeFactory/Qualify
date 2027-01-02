@@ -35,6 +35,7 @@ from .ui import (
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
+from .ui.overview import card_line, table_or_cards
 from .ui.steps import step_foot, step_progress
 from .ui.steps_vm import NEXT_LABEL
 from .whatsapp_campaigns_state import _NO_SESSION
@@ -62,10 +63,8 @@ from .whatsapp_campaigns_vm import (
 from .whatsapp_chats_vm import CREATE_APPROVED_LABEL
 from .whatsapp_contacts_vm import SOURCES
 from .whatsapp_marketing_ui import (
-    card_line,
     confirm_action,
     section_head,
-    table_or_cards,
 )
 from .whatsapp_templates_vm import TemplateVM
 

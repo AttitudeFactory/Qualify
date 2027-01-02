@@ -28,9 +28,9 @@ Kit: `reference/liquid-glass/LiquidOS-Studio-v3.0/` (`liquidos.css`, `liquidos.j
 | Menu around a «+» | `orbit-menu` | `orbit_menu` |
 | Bottom navigation, app shell | bottom nav, `app-*`, `studio-topbar` | `app_shell` |
 | Way back | breadcrumb | `back_link` |
-| Progress, tracker | `lq-progress`, animated progress | `rx.progress` + skin; `progress_panel` |
+| Progress, tracker | `lq-progress`, animated progress | `progress_total`; `progress_panel` if it blocks; `rx.progress` + skin |
 | Loading | `lq-spinner`, `lq-skeleton` | `loading_spinner`, `skeleton_*` |
-| Table | `lq-table*` | `rx.table` + skin |
+| Table | `lq-table*` | `rx.table` + skin, inside `table_or_cards` |
 | Avatar, avatar stack | `lq-avatar*` | `rx.avatar` + skin; `.q-avatar-stack` |
 | Choose a card | `choice-card`, `choice-grid` | `choice_card`, `product_tile` |
 | Drop files | drop zone | `dropzone` |

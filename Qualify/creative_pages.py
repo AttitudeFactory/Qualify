@@ -145,6 +145,7 @@ from .ui import (
     tone_badge,
 )
 from .ui import tokens as T
+from .ui.overview import progress_total
 from .ui.steps import REASON_ID_PAGE
 from .whatsapp_form_vm import TOO_LONG
 
@@ -210,19 +211,13 @@ def readiness_panel() -> rx.Component:
     return rx.cond(
         CreativeState.readiness,
         _card(
-            rx.hstack(
-                rx.text("Completitud del sustrato de marca", size="2", weight="medium"),
-                rx.spacer(),
-                rx.text(
-                    CreativeState.readiness.completeness_pct.to_string(),
-                    "%",
-                    size="2",
-                    color=T.TEXT_MUTED,
-                ),
-                width="100%",
-                align="center",
+            progress_total(
+                "Completitud del sustrato de marca",
+                CreativeState.readiness.completeness_pct.to_string() + "%",
+                CreativeState.readiness.completeness_pct,
+                size="2",
+                weight="medium",
             ),
-            rx.progress(value=CreativeState.readiness.completeness_pct, max=100, width="100%"),
             rx.text(
                 "Los ejemplos de copy pesan más que la paleta: completa primero lo que "
                 "mueve el resultado.",
