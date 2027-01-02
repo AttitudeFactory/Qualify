@@ -218,6 +218,8 @@ paso, con `menu_diff` (`qualify_api.whatsapp.menus.diff`).
   sigue viendo por fuera, continuo. La etiqueta «Sin publicar» se queda.
 - **Si la tarjeta muestra todas sus opciones,** el borde cortado las rodea también. De lejos no se leen: el paso
   elegido no las despliega, y el anillo, el borde, los puntos y las líneas quedan en la tarjeta que se ve.
+- **El paso que se está editando no muestra «Editar» encima,** ni con el ratón ni con el teclado: ya dice «Editando
+  ahora». El botón vuelve al cerrar el editor o pasar a «Vista previa»; los demás pasos lo conservan.
 - **«Nadie llega aquí» y «Editando ahora» no caben juntas** en la línea del tipo. Mientras se edita, la tarjeta dice
   «Editando ahora» y el motivo completo se lee debajo del mapa. Al cerrar el editor vuelve el aviso.
 - **De lejos** el borde mide en pantalla lo mismo, y la tarjeta simple dice «Moviendo» o «Aquí no cabe» del mismo

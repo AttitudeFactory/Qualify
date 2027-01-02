@@ -1,5 +1,5 @@
 """m-25463212: what the card of a step looks like while it is moved, where it does not fit and while
-it is edited, in a real browser. The criteria (CA34 to CA39) are in
+it is edited, in a real browser. The criteria (CA34 to CA41) are in
 `docs/design-system-mapa-menu.md`, «En la mano y en el editor»."""
 
 from typing import Any
@@ -230,6 +230,51 @@ def test_moved_with_the_keyboard_in_both_themes(chats_page: Page) -> None:
     assert _place(step) == place and after["ring"] and after["border"][0] == "solid", after
 
 
+def _no_button_while_editing(page: Page, step: Locator) -> None:
+    """«Editar» is for the other steps, and for this one once its editor is not what is open."""
+    button, panel = page.locator(".qm-edit"), page.locator("#whatsapp-menu-step-panel")
+    mine = page.get_by_role("button", name="Editar Saludo", exact=True)
+    head = step.locator(".qm-head")
+    expect(button).to_have_count(0)
+    head.hover()
+    page.wait_for_timeout(200)
+    expect(button).to_have_count(0)
+    page.mouse.move(1, 1)
+    page.keyboard.press("Shift+Tab")  # so that the next focus is one of the keyboard
+    step.focus()
+    assert step.evaluate("e => e.matches(':focus-visible')")
+    page.wait_for_timeout(200)
+    expect(button).to_have_count(0)
+    _node(page, "productos").locator(".qm-head").hover()
+    expect(button).to_have_accessible_name("Editar Ver menú y pedir")
+    page.mouse.move(1, 1)
+    expect(button).to_have_count(0)
+
+    panel.get_by_role("radio", name="Vista previa").click()
+    expect(step).not_to_contain_text(EDITING)
+    expect(mine).to_be_visible()
+    panel.get_by_role("radio", name="Editar", exact=True).click()
+    expect(step).to_contain_text(EDITING)
+    expect(button).to_have_count(0)
+
+    # Closed, it is back; pressed, it goes away and the focus still gets to the editor and back.
+    _close(page)
+    expect(step).to_be_focused()
+    expect(mine).to_be_visible()
+    mine.click()
+    expect(page.locator(TITLE)).to_be_focused()
+    expect(button).to_have_count(0)
+    page.wait_for_timeout(300)
+    expect(page.locator(TITLE)).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(panel).to_have_count(0)
+    expect(step).to_be_focused()
+    expect(mine).to_be_visible()
+    mine.click()
+    expect(page.locator(TITLE)).to_be_focused()
+    page.mouse.move(1, 1)
+
+
 def test_the_step_being_edited(chats_page: Page) -> None:
     page = chats_page
     step = _start(page)
@@ -244,6 +289,7 @@ def test_the_step_being_edited(chats_page: Page) -> None:
     size = seen["size"]
     other = _looks(_node(page, "productos"))
     assert not other["filled"] and other["border"][1] != ACCENT, other
+    _no_button_while_editing(page, step)
 
     # In the hand it says so, and only so.
     at = _take(page, step)

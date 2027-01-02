@@ -24,7 +24,6 @@ import {
   CornerUpLeft,
   CornerDownRight,
   EyeOff,
-  FilePenLine,
   Flag,
   Info,
   LayoutGrid,
@@ -293,7 +292,7 @@ const Step = memo(
                 <span>{text.kindLabel}</span>
               ) : editing ? (
                 <span className="qm-editing">
-                  <FilePenLine />
+                  <Pencil />
                   Editando ahora{text.start && ` · ${text.start}`}
                 </span>
               ) : text.loose ? (
@@ -373,7 +372,8 @@ const Step = memo(
             )}
           </div>
         )}
-        {/* The same box seen from far; the styles choose one, so zooming redraws no step. */}
+        {/* The same box seen from far; the styles choose one. Crossing that zoom redraws only the
+            chosen step, which folds its options. */}
         <div className="qm-simple">
           {(moving || hint || here || text.mark || text.start) && (
             <div className="qm-far-start">
@@ -796,8 +796,9 @@ function Rail({ lanes }) {
 // «Editar», over the drawing and outside its zoom, in the free space above the card. Enter does
 // the same from the step, so it is not another tab stop. `point` lets the map say where the mouse
 // and the keyboard are without drawing itself again. A way in has none, as one
-// tap opens it; on a phone it shows on the chosen step only.
-function EditButton({ places, texts, selected, point, hidden, down, onEdit }) {
+// tap opens it; on a phone it shows on the chosen step only. Nor has the step being edited, which
+// says so itself; on a phone the editor covers the map.
+function EditButton({ places, texts, selected, editing, point, hidden, down, onEdit }) {
   // The chosen step with all its options is longer than its box.
   const longer = (id) =>
     id === selected && texts[id].options
@@ -816,9 +817,10 @@ function EditButton({ places, texts, selected, point, hidden, down, onEdit }) {
     };
     return () => clearTimeout(leaving.current);
   }, [point]);
-  const pointed = [at.mouse, at.keyboard].find((id) => id && !kindOf(id) && places.has(id));
+  const offers = (id) => id && places.has(id) && (down || id !== editing);
+  const pointed = [at.mouse, at.keyboard].find((id) => offers(id) && !kindOf(id));
   const near = down ? undefined : places.get(pointed);
-  const step = near ?? places.get(selected);
+  const step = near ?? (offers(selected) ? places.get(selected) : undefined);
   const tall = down ? FINGER : EDIT_H;
   if (hidden || !step || !texts[step.id] || zoom < READABLE) return null;
   const top = step.y * zoom + y;
@@ -833,7 +835,10 @@ function EditButton({ places, texts, selected, point, hidden, down, onEdit }) {
       style={{ left: (step.x + STEP_W) * zoom + x, top: top >= tall ? top - tall : bottom }}
       onMouseEnter={() => point.current("mouse", step.id)}
       onMouseLeave={() => point.current("mouse", "")}
-      onClick={() => onEdit(step.id)}
+      onClick={() => {
+        point.current("mouse", ""); // it goes away under the mouse, which then tells of no leaving
+        onEdit(step.id);
+      }}
     >
       <Pencil />
       Editar
@@ -2284,6 +2289,7 @@ function MenuMapView({
             places={places}
             texts={texts}
             selected={current}
+            editing={editing}
             point={point}
             hidden={!!lift || !!link}
             down={down}
