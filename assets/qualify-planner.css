@@ -858,7 +858,7 @@
 .q-goal-chip {
   all: unset; cursor: pointer; box-sizing: border-box;
   display: inline-flex; align-items: center; gap: 0.35rem;
-  min-height: 2rem; padding: 0.3rem 0.7rem;
+  min-height: var(--q-tap); padding: 0.3rem 0.7rem;
   border-radius: var(--q-radius-control);
   border: 1px solid var(--tint-line);
   color: var(--tint-ink); background: transparent;
@@ -871,7 +871,6 @@
 .q-goal-chip--on:hover { background: var(--tint-fill); border-color: var(--tint-fill); color: white; }
 .q-goal-chip--on:hover { box-shadow: 0 0 0 2px var(--tint-line); }
 @media (max-width: 640px) {
-  .q-goal-chip { min-height: var(--q-tap); }
   /* no inline padding before the text: it lines up with the section heading */
   .radix-themes .rt-Button.q-tag-add { padding-inline-start: 0; }
 }
@@ -1032,16 +1031,45 @@
 /* ── m-24842985 (PUBLICAR-3, N6/N12): «¿Cuándo sale?» — «Elegir día y hora» | «Ahora»,
    then «Más opciones» folded. On a phone the two choices share the row, every one of
    them, the time controls and the fold's header are ≥ 44 px targets. ─────────────── */
-.q-when-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; width: 100%; }
-.q-when-choice .q-choice { justify-content: center; min-height: 2.5rem; font-size: 0.85rem; }
-@media (max-width: 640px) {
-  .q-when-choice .q-choice,
-  .q-plan-card .q-ampm,
-  .q-plan-card .rt-SelectTrigger,
-  .q-plan-card .rt-TextFieldRoot,
-  .q-plan-more .rt-Button { min-height: 44px; }
-  .q-plan-link { display: inline-flex; align-items: center; min-height: 44px; }
+/* Doubled: the group is a Radix flex column (`ui.choice_group`). */
+.q-when-choice.q-when-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; width: 100%; }
+.q-when-choice .q-choice { justify-content: center; font-size: 0.85rem; }
+
+/* m-25465482: 44 px targets at every width, only under the planner's own containers. */
+.q-when-choice .q-choice,
+.q-plan-card .q-choice,
+.q-plan-card .rt-SelectTrigger,
+.q-plan-card .rt-TextFieldRoot,
+.q-plan-card .rt-SegmentedControlRoot,
+.q-new-tag .rt-TextFieldRoot,
+.q-filters .q-choice,
+.q-filters .rt-SelectTrigger,
+.q-filters .rt-TextFieldRoot,
+.q-view-toggle .rt-SegmentedControlRoot { min-height: 44px; }
+.q-plan-card .q-choice { min-width: 44px; justify-content: center; }
+.radix-themes .q-plan-card .rt-Button,
+.radix-themes .q-plan-card .rt-IconButton,
+.radix-themes .q-event-panel .rt-Button,
+.radix-themes .q-event-panel .rt-IconButton,
+.radix-themes .q-drawer:has(.q-event-panel) .q-drawer-head .rt-IconButton { min-height: 44px; min-width: 44px; }
+/* A ghost button's negative margins would eat the target's room. */
+.radix-themes :is(.q-plan-card, .q-event-panel) .rt-Button.rt-variant-ghost { box-sizing: border-box; margin: 0; }
+.q-plan-card .q-ampm {
+  display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; min-width: 44px; min-height: 44px;
 }
+.q-plan-card .q-weekday { width: 44px; height: 44px; }
+.q-stepper-wrap .q-step { min-width: 44px; min-height: 44px; }
+.q-plan-link { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* m-25465482: a list row is a real button that looks like the card's body. */
+.q-plist-body {
+  display: flex; align-items: center; gap: var(--space-3); flex: 1; min-width: 0;
+  padding: 0; border: 0; background: transparent;
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
+  border-radius: var(--q-radius-control);
+}
+.q-plist-body:focus-visible { outline: 2px solid var(--q-focus-ring); outline-offset: 2px; }
 
 /* m-25026384: «Subir foto o video», the tile grid's first card — the tile's own
    material and size, a dashed accent frame (it adds, it is not a piece) and its words. */
