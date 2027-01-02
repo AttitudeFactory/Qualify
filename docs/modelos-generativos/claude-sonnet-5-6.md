@@ -28,6 +28,11 @@ US$0,00497 de media. Sin textos de clientes ni revisión de una persona:
 US$0,010727 dio 4 de 4 ejes con fragmento literal; uno era de dos palabras y desde m-25456231
 no cuenta como prueba.
 
+**Direcciones de composición de «Diseño libre» (DISENOLIBRE-012, 2027-01-01, solo evaluación):**
+con esfuerzo `medium` y salida estructurada propone 4 direcciones antes de que Opus 5.6 diseñe, y
+el código elige una. En 12 piezas de Bianki la exploración costó US$0,22. El fundador prefirió v6 en
+9 de 10 y no se adopta: [pruebas.md](pruebas.md#disenolibre-012).
+
 | Campo | Valor |
 |---|---|
 | Proveedor | Anthropic (Messages API), clave `QUALIFY_ANTHROPIC_API_KEY` |

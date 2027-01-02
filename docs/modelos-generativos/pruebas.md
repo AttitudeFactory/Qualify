@@ -22,6 +22,62 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="disenolibre-012"></a>
+
+## DISENOLIBRE-012 — ¿Una v7 que elige la composición por código varía más que la v6? (Bianki) — 2027-01-01 · VARÍA MÁS LA COMPOSICIÓN, PERO EL FUNDADOR PUBLICARÍA 8 DE 10 CONTRA 10 DE 10 DE LA V6 Y PREFIERE LA V6 EN 9; NO SE ADOPTA; US$4,10
+
+- **Alcance:** solo es una evaluación; producción sigue en `diseno-libre-v6`.
+- **Por qué:** el fundador pidió comparar la v6 contra una v7 con sus ideas para dar más variedad al pipeline (2027-01-01).
+- **Qué cambia:** antes de diseñar, `claude-sonnet-5-6` (esfuerzo `medium`, salida estructurada) propone 4 direcciones de composición sobre casillas cerradas (titular, logo, producto, fondo y precio), sin ver las piezas de referencia de la marca. El código, sin modelo, se queda con la más lejana de las últimas 6 piezas. Si ninguna se distingue de todas ellas en al menos el 60 % de las casillas que comparten, pide otras 4 una sola vez (2 llamadas como mucho) y entonces se queda con la más lejana. La dirección elegida entra en el turno de diseño y en cada revisión. Un pedido sin precio no tiene casilla de precio, y uno sin foto no tiene la de producto.
+- **Por qué direcciones y no parámetros de muestreo:** estos modelos de Claude rechazan `temperature`, `top_p` y `top_k`, y la API no tiene min-p, penalización por repetición, semilla ni logprobs.
+- **Qué corrió:** [`v7.py`](../../packages/api/evals/diseno_libre/v7.py), con diseño y revisión en `claude-opus-5-6` esfuerzo `medium`, como en v6, y tope de US$0,75 por pieza, exploración incluida. Los 10 pedidos congelados y dos veces más el 05: 12 piezas, una tras otra, con Chrome local. **No es el camino del producto.**
+- **Cómo reproducirlo:**
+
+  ```bash
+  # gratis: solo cotiza
+  python packages/api/evals/diseno_libre/v7.py --cases <cases.json> --repeat 05:2
+  # gasta
+  python packages/api/evals/diseno_libre/v7.py --cases <cases.json> --out <carpeta fuera del repo> \
+      --repeat 05:2 --budget-usd <total> --i-have-spend-authorization
+  # gratis: medida de composición y hojas para votar
+  python packages/api/evals/diseno_libre/comparar.py --v6 01=<carpeta> --v6 02=<carpeta> … \
+      --v6 05=<vez 1> --v6 05=<vez 2> --v6 05=<vez 3> --v7 <carpeta> --sheets <carpeta fuera del repo>
+  ```
+
+  `--budget-usd` es el total del libro de gasto que comparte con `run.py`, v6 incluida: para gastar como mucho US$7 más, se pasa lo que la cotización da por gastado más 7.
+
+| Las mismas 12 piezas | v6 | v7 |
+|---|---:|---:|
+| Con visto bueno de la revisión propia | 11 (el 03 no) | 12 |
+| Llamadas de diseño | 38 | 31 |
+| Gasto (US$) | 5,02 | 4,10 (0,22 de exploración) |
+| Tiempo medio por pieza, en segundos (v7 con exploración) | unos 142 | unos 117 |
+| Parecido medio de composición, 45 pares de pedidos distintos | 0,287 | 0,189 |
+| Parecido máximo en esos pares | 0,660 | 0,573 |
+| Pares por encima de 0,75 | 0 | 0 |
+| Las tres veces del 05, par a par | 0,149 / 0,208 / 0,852 | 0,035 / 0,108 / 0,121 |
+
+- **Tope:** US$7 autorizados.
+- **La medida de composición:** [`comparar.py`](../../packages/api/evals/diseno_libre/comparar.py) mira dónde caen los bordes en una rejilla de 12×9 celdas; 1 es la misma composición. No ve color ni tipografía, y puede contar como variedad un elemento que desapareció.
+- **La segunda exploración:** hizo falta en 3 de 12 (06, 07 y la segunda vez del 05). En esas tres ninguna de las 8 direcciones llegó al 60 % y se usó la más lejana.
+
+Contado a ojo por el agente, no por el fundador, en la primera pieza de cada uno de los 10 pedidos:
+
+| Rasgo | v6 | v7 |
+|---|---:|---:|
+| Fondo con rayos o círculos | al menos 8 de 10 | 3 de 10 |
+| Logo arriba a la izquierda | 6 de 10 | 2 de 10 |
+| Precio sobre relleno amarillo | 5 de 7 | 4 de 7 |
+| Titular en crema (o blanco) y amarillo | 7 de 10 | 8 de 10 |
+
+- **Lo que no se movió:** el titular en crema (o blanco) y amarillo. La tipografía y el color no están entre las casillas.
+- **Juicio del fundador (2027-01-01), pedido por pedido, sin decirle cuál era cuál:** publicaría las 10 de v6 y 8 de v7 (no las de v7 del 01 ni del 02). Prefiere la de v6 en 9 pedidos y la de v7 en 1 (el 07). La comparación solo es a ciegas en parte: ya había visto las piezas de v6 y se le había contado cómo era la de v7 del 01.
+- **Veredicto:** la v7 no cumple el criterio fijado antes de correr (publicar al menos tantas piezas como v6 y bajar los rasgos repetidos): bajó algunos rasgos, pero publica menos. Producción sigue en `diseno-libre-v6`.
+- **Límites:** una pieza por pedido (tres del 05); las casillas y sus opciones las eligió el agente; la prueba no separa el efecto de cada cambio.
+- **Archivos (fuera del repositorio):** `qualify-eval-out/diseno-libre-v7` y `qualify-eval-out/diseno-libre-v7-hojas`.
+
+---
+
 <a id="disenolibre-011"></a>
 
 ## DISENOLIBRE-011 — ¿Cómo salen los pedidos 01, 02, 03, 04 y 06 con `diseno-libre-v6`? (Bianki) — 2027-01-01 · CUATRO DE CINCO CON VISTO BUENO DE LA REVISIÓN PROPIA; EL 03 AGOTÓ SUS REVISIONES SIN ÉL; SIN JUICIO DEL FUNDADOR; US$2,41
