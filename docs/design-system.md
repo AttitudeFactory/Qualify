@@ -541,6 +541,12 @@ reservada (`--q-bottom-bar-h`) y la misma zona segura.
    ancha) el pie **se apila como en el celular**: motivo, luego «Atrás» y el botón principal a lo
    ancho, y «Seguir después» debajo. Lo mide el propio pie (`.q-step-slot` es el contenedor de una
    *container query*), no el ancho de la ventana.
+7. **El pie y la cabeza no tapan el foco** (WCAG 2.4.11, m-25463539): si con el teclado el foco cae
+   bajo el pie o bajo la cabeza, `assets/step-focus.js` desplaza el panel lo justo para que se vea
+   (y 12 px más). Solo con el teclado (un clic o un toque no mueven nada) y no si el control ya
+   llena todo el espacio libre. El script viene con el pie (`step_foot` y `decision_foot`), así
+   que está en toda pantalla que lo tenga, con o sin menú lateral. No se hace con CSS: un
+   `scroll-margin` se pierde dentro de una tarjeta con `overflow: hidden`.
 
 **Comportamiento al cambiar de paso.**
 
