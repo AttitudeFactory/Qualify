@@ -6,7 +6,7 @@ import reflex as rx
 
 from Qualify.ad_results_vm import UNAVAILABLE
 from Qualify.ui import tokens as T
-from Qualify.ui.fact import fact
+from Qualify.ui.fact import NO_DATA, fact
 
 
 class _FactProbe(rx.State):
@@ -53,3 +53,8 @@ def test_a_var_falls_back_in_the_browser() -> None:
 
 def test_props_reach_the_stack() -> None:
     assert '"data-x"' in str(fact("a", "b", custom_attrs={"data-x": "1"}))
+
+
+def test_the_ads_screen_ships_the_same_words() -> None:
+    """`fact` mutes them by comparing, so the two constants must not drift apart."""
+    assert NO_DATA == UNAVAILABLE

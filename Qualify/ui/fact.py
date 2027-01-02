@@ -6,8 +6,10 @@ from typing import Any
 
 import reflex as rx
 
-from ..ad_results_vm import UNAVAILABLE
 from . import tokens as T
+
+#: What an empty datum says; `ad_results_vm.UNAVAILABLE` ships the same words as a value.
+NO_DATA = "Sin datos"
 
 
 def fact(
@@ -23,11 +25,11 @@ def fact(
     Use `kv` for label and value side by side, and `summary_row` for a datum the owner can
     change."""
     if isinstance(value, rx.Var):
-        shown: str | rx.Var = rx.cond(value, value, UNAVAILABLE)
-        color: str | rx.Var = rx.cond(shown == UNAVAILABLE, T.TEXT_MUTED, "inherit")
+        shown: str | rx.Var = rx.cond(value, value, NO_DATA)
+        color: str | rx.Var = rx.cond(shown == NO_DATA, T.TEXT_MUTED, "inherit")
     else:
-        shown = value or UNAVAILABLE
-        color = T.TEXT_MUTED if shown == UNAVAILABLE else "inherit"
+        shown = value or NO_DATA
+        color = T.TEXT_MUTED if shown == NO_DATA else "inherit"
     weight = {"weight": "medium"} if size == "3" else {}
     return rx.vstack(
         rx.text(label, size="1", color=T.TEXT_MUTED),
