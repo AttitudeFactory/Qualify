@@ -14,21 +14,22 @@ NO_DATA = "Sin datos"
 
 def fact(
     label: str | rx.Var[str],
-    value: str | rx.Var[str] | rx.Var[str | None],
+    value: str | int | None | rx.Var[str] | rx.Var[str | None] | rx.Var[int],
     *,
     size: str = "2",
     **props: Any,
 ) -> rx.Component:
     """A small muted label with its value under it, for the facts of a review or a detail.
-    ``size="3"`` makes the value stand out. An empty value says «Sin datos», muted.
+    ``size="3"`` makes the value stand out. None or "" says «Sin datos», muted; a 0 is a
+    value.
 
     Use `kv` for label and value side by side, and `summary_row` for a datum the owner can
     change."""
     if isinstance(value, rx.Var):
-        shown: str | rx.Var = rx.cond(value, value, NO_DATA)
+        shown: str | rx.Var = rx.cond((value == None) | (value == ""), NO_DATA, value)  # noqa: E711
         color: str | rx.Var = rx.cond(shown == NO_DATA, T.TEXT_MUTED, "inherit")
     else:
-        shown = value or NO_DATA
+        shown = NO_DATA if value is None or value == "" else value
         color = T.TEXT_MUTED if shown == NO_DATA else "inherit"
     weight = {"weight": "medium"} if size == "3" else {}
     return rx.vstack(

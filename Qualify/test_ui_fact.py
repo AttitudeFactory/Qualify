@@ -12,6 +12,7 @@ from Qualify.ui.fact import NO_DATA, fact
 class _FactProbe(rx.State):
     text: str = ""
     maybe: str | None = None
+    number: int = 0
 
 
 def _value(component: rx.Component) -> str:
@@ -49,6 +50,15 @@ def test_a_var_falls_back_in_the_browser() -> None:
         value = _value(fact("Gasto", var))
         assert UNAVAILABLE in value and _MUTED in value and "inherit" in value
         assert "?" in value  # a conditional, not a fixed text
+
+
+def test_a_zero_is_a_value() -> None:
+    for given in (0, "0"):
+        value = _value(fact("Clics", given))
+        assert UNAVAILABLE not in value and _MUTED not in value
+    # compared with null and "", never by truth: a 0 is false in the browser
+    shown = _value(fact("Clics", _FactProbe.number))
+    assert '?.valueOf?.() === ""' in shown and "null" in shown
 
 
 def test_props_reach_the_stack() -> None:
