@@ -802,6 +802,15 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2027-01-02 | reflex-ui-engineer | qualify-reflex, qualify-ui | m-25463212 card states (moving, does not fit, editing), then two rounds of fixes | success | model=opus; design=open; escalated=no; also fixed a ring taller than its card from far, already on main |
 | 2027-01-02 | revisor | review-agent | m-25463212 review and two re-reviews | success | model=opus; design=none; escalated=no; no blocker; found the edited step without its label when nobody leads to it |
 | 2027-01-02 | ux-designer | qualify-ux | m-25463212 review from screenshots | success | model=opus; design=none; escalated=no; three suggestions, two applied |
+| 2027-01-02 | ux-designer | qualify-ux, impeccable | planner critique, design half (22/40, 42 findings) | success | model=opus; design=none; escalated=no; the findings checked in code held |
+| 2027-01-02 | general-purpose | impeccable | planner critique, detector and browser measures | success | model=sonnet; design=none; escalated=no; told apart the detector's false positives by pixel sampling |
+| 2027-01-02 | lector | impeccable | planner map against the design system | partial | model=haiku; design=none; escalated=no; two wrong claims (no stripe in post_card; `.q-choice` forbidden by §5.9), corrected by reading the files |
+| 2027-01-02 | ux-designer | qualify-ui, qualify-ux | planner before/after proposal, 9 modules in live HTML with the app's compiled CSS | success | model=opus; design=open; escalated=no; two options for the «Por programar» box left to the founder |
+| 2027-01-02 | tickets | meegle-ticket | planner batch 1 ticket (m-25465435) | success | model=haiku; design=none; escalated=no; created and read back |
+| 2027-01-02 | programador | qualify-dev-env | planner measurement script: four more publication states, two checks, parallel widths | success | model=sonnet; design=none; escalated=no; local only, baseline of 0 failures |
+| 2027-01-02 | programador | qualify-reflex, qualify-ui, qualify-copy-es | planner batch 1, nine UI errors (m-25465435) | success | model=sonnet; design=none; escalated=no; found by itself that narrow list cards still overlapped and fixed it |
+| 2027-01-02 | revisor | review-agent | planner batch 1 final diff (m-25465435) | success | model=opus; design=none; escalated=no; 2 should-fix (false no-accounts notice, titles squeezed near 500 px), 3 minor |
+| 2027-01-02 | ux-designer | qualify-ux | planner batch 1 before the PR (m-25465435) | success | model=opus; design=none; escalated=no; 7 suggestions, saw the five states nobody had; used the local database admin user to clean its rows |
 | 2027-01-02 | lector | — | inventory of front A for catalog batches 2-3 | success | model=haiku; design=none; escalated=no; where each notice and datum repeats |
 | 2027-01-02 | lector | — | inventory of front B for catalog batches 2-3 | success | model=haiku; design=none; escalated=no; tables, cards and progress bars |
 | 2027-01-02 | lector | — | inventory of front C for catalog batches 2-3 | success | model=haiku; design=none; escalated=no; copy, help and creator photo; the photo was left out |
@@ -814,3 +823,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2027-01-02 | revisor | review-agent | m-25464048 review | success | model=opus; design=none; escalated=no; two nits, fixed |
 | 2027-01-02 | revisor | review-agent | m-25464049 review | success | model=opus; design=none; escalated=no; one nit, fixed |
 | 2027-01-02 | ux-designer | qualify-ux | the three fronts in the running app | success | model=opus; design=none; escalated=no; partial: some screens not reached; found the «?» off its corner |
+| 2027-01-02 | programador | qualify-reflex | planner batch 1 review fixes, two rounds (m-25465435) | success | model=sonnet; design=none; escalated=no; measured title widths before choosing the container value |
+| 2027-01-02 | revisor | review-agent | planner batch 1 re-review (m-25465435) | success | model=opus; design=none; escalated=no; 5 findings closed, 3 new minor ones |

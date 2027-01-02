@@ -27,32 +27,48 @@
 @media (max-width: 47.99em) {
   .q-planner-desktop { display: none; }
   .q-planner-mobile { display: block; }
-  /* List item on a phone: the time goes above the card and the approval/status pills
-     wrap under the text, or the title column is squeezed to zero width. Doubled
-     classes so they outrank Radix's single-class flex utilities. */
+  /* List item on a phone: the time goes above the card. */
   .q-plist-item.q-plist-item { flex-direction: column; gap: 0.35rem; }
   .q-plist-time.q-plist-time { padding-top: 0; min-width: 0; }
   .q-plist-item > .q-lift { width: 100%; }
+}
+
+/* A narrow list card (a phone, or a laptop with «Por programar» or the suggestions open):
+   the card drops under its time when the row cannot hold both, the text drops under the
+   picture when it has no room, and the state pills wrap under the text (m-25434923; a
+   long one wraps its words, Radix keeps a badge from shrinking). Doubled classes so they
+   outrank Radix's single-class flex utilities. Below 36rem the pills go under the
+   text: beside it, the longest one leaves the title under ~190 px (m-25465435). */
+.q-plist-item > .q-lift { container-type: inline-size; }
+@media (min-width: 48em) {
+  .q-plist-item.q-plist-item { flex-wrap: wrap; }
+  .q-plist-item > .q-lift.q-lift { flex-basis: 14rem; }
+}
+@container (max-width: 36rem) {
   .q-plist-body.q-plist-body { flex-wrap: wrap; }
-  /* m-25434923: the pills wrap to the next line, and a long one wraps its words (Radix
-     keeps a badge from shrinking, hence the max-width). */
+  .q-plist-body > .rx-Stack { flex-basis: 8rem; }
   .q-plist-pills.q-plist-pills { flex-direction: row; flex-wrap: wrap; flex-basis: 100%; align-items: center; }
-  .q-plist-pills .rt-Badge { max-width: 100%; white-space: normal; height: auto; }
 }
 
 /* «Por programar» (m-24842982): the panel opens by itself only from Radix's `lg`
-   (64em), where it sits beside the week; below, the week says what is waiting. */
+   (80em), where it sits beside the week; below, the week says what is waiting. */
 .q-wide-only { display: none; }
+.q-stacked-only { display: block; }
+@media (min-width: 80em) {
+  .q-wide-only { display: block; }
+  .q-stacked-only { display: none; }
+}
+
+/* The event panel's way back (`planner_drawer.py`): only below 64em. */
 .q-narrow-only { display: block; }
 @media (min-width: 64em) {
-  .q-wide-only { display: block; }
   .q-narrow-only { display: none; }
 }
 
 /* The «Por programar» panel's slot (m-24842982): full width stacked above the week on a
-   narrow screen; a sticky 20rem column beside it from Radix's `lg` (64em) up. */
+   narrow screen; a sticky 20rem column beside it from Radix's `lg` (80em) up. */
 .q-unscheduled-slot { width: 100%; min-width: 0; }
-@media (min-width: 64em) {
+@media (min-width: 80em) {
   .q-unscheduled-slot { width: 20rem; min-width: 20rem; flex-shrink: 0; position: sticky; top: 0; }
 }
 
@@ -142,6 +158,9 @@
   box-shadow: inset 0 1px 0 var(--q-card-hi), var(--q-elev-island);
 }
 .q-plist-card--overdue { border-left-color: var(--amber-9); }
+/* A pill longer than its column wraps its words. */
+.q-plist-body .q-dest-badge { white-space: normal; }
+.q-plist-body .rt-Badge { max-width: 100%; white-space: normal; height: auto; }
 /* m-25026241: same-minute publications folded into one row — a real <button> wearing the
    card material (no new component): reset the native button, keep the card look. */
 .q-plist-group {

@@ -728,7 +728,7 @@ Todo lo que flota sobre la página es material **island** (§3.4) y lleva el ski
 | Primitiva | Cuándo | Notas |
 |---|---|---|
 | `drawer(*children, open=, on_open_change=, title=, description=None, footer=None, width="32rem", icon=None, side="right")` | un flujo más largo que un diálogo, que el operador recorre sin perder la pantalla de fondo: la asignación del Planificador | **la misma lámina `lq-dialog`** pegada al **borde derecho** (`.q-drawer`: `--q-dialog-fill`, hairline a la izquierda, `ELEV_OVERLAY`), ancho fijo en escritorio y **pantalla completa en móvil**; construido sobre `rx.dialog`, así Esc, el clic en el fondo, el focus trap y el ARIA vienen de Radix; el cuerpo se desplaza, título y pie quedan fijos (el pie es transparente: la lámina ya es el fondo). Uno a la vez, nunca anidado. Con `icon`, la cabecera lleva un glifo de acento antes del título. `side="bottom"`: la hoja desde abajo (variante descrita bajo esta tabla) |
-| `stepper(labels, current=, completed=, on_select=None, icons=None)` | la cabecera de ese flujo: los pasos en orden | check lleno = completado (clicable con `on_select`, para volver a corregir); anillo = actual; número = aún no alcanzado (nunca clicable, así nada se confirma con un paso incompleto). El check y el paso actual con glifo llevan el degradado del acento. Etiquetas estáticas, estado dinámico. En móvil (y dentro del drawer) solo se lee la etiqueta del paso actual. Con `icons` (un glifo por paso) el paso no alcanzado muestra su glifo en lugar del número — el Planificador lo usa así |
+| `stepper(labels, current=, completed=, on_select=None, icons=None)` | la cabecera de ese flujo: los pasos en orden | check lleno = completado (clicable con `on_select`, para volver a corregir); anillo = actual (nunca con check, aunque ya esté completado); número = aún no alcanzado (nunca clicable, así nada se confirma con un paso incompleto). El check y el paso actual con glifo llevan el degradado del acento. Etiquetas estáticas, estado dinámico. En móvil (y dentro del drawer) solo se lee la etiqueta del paso actual. Con `icons` (un glifo por paso) el paso no alcanzado muestra su glifo en lugar del número — el Planificador lo usa así |
 
 **Variante `drawer(..., side="bottom")` — la hoja desde abajo (RF-02 m-25119460, RF-13 m-25120327).** La misma lámina `lq-dialog` del `drawer`, que sube desde el borde inferior: ancho completo, tan alta como su contenido (85 % de la pantalla como máximo), redondeada arriba (`.q-drawer--bottom`). Es una **variante**, no un componente nuevo: el comportamiento (Esc, fondo, focus trap, ARIA) es el del `drawer`; solo cambia el borde. Se justifica por la regla §9.1-8: el kit no trae una hoja, pero sí el diálogo que la hace, y la usan dos piezas de «Ideas para tus reels» (la hoja «Filtros» del teléfono y «Tus competidores» en el teléfono). Uso: una elección corta que se abre desde un chip en el teléfono. Al cerrarse (Esc, fondo, «Cerrar», «Listo» o una elección), el foco vuelve al botón que la abrió (`on_close_auto_focus` con un script que lo enfoca). **Solo el cuerpo hace scroll** (Deivid, prueba en vivo 2026-11-27): la columna de la primitiva —cabeza, cuerpo y pie— está acotada por el panel (`.rt-DialogContent.q-drawer > .rt-Flex { flex: 1 1 auto; min-height: 0 }`). La cabeza y el pie no se encogen, así que en la hoja (alto `auto`, 85dvh como máximo) el cuerpo hace scroll y el pie queda siempre a la vista. Demo: `/design` → «Hoja desde abajo».
 
@@ -2187,7 +2187,7 @@ como «Pedir más a Qualify»: no son propuestas de la IA. Capturas (solo despu�
   el contador de «Sugerencias» y de la franja es el número de tarjetas
   (`PlannerState.assist_count`).
 - **La semana no se aprieta.** Con la columna abierta, la tarjeta «Por programar» que se abría
-  sola al lado de la semana (desde 64em) ya no se abre sola: menú + semana + «Por programar» +
+  sola al lado de la semana (desde 80em) ya no se abre sola: menú + semana + «Por programar» +
   panel dejaban unos 50 px por día a 1440 px, y el panel ya trae esas publicaciones. Si el
   dueño la abre desde la barra, se abre (`_auto_unscheduled_yields`); el botón de la barra dice
   lo que se ve.
@@ -2196,9 +2196,8 @@ como «Pedir más a Qualify»: no son propuestas de la IA. Capturas (solo despu�
   sugerencia), filtros, aprobar, el detalle, subir lo tuyo y la vuelta a la semana.
 - **Celular:** la hoja de siempre (§11.4). «Programar mis N…» y «Crear para …» pliegan la hoja
   antes de abrir el panel de programar o de salir.
-- **Tabletas táctiles de 1024 a 1279 px:** la tarjeta «Por programar» automática se queda
-  cerrada mientras el panel es una hoja plegada (conocido y aceptado; el dueño la abre desde la
-  barra).
+- **De 1024 a 1279 px:** la tarjeta «Por programar» no se abre sola, porque su columna al lado
+  de la semana empieza en 80em (m-25465435); el dueño la abre desde la barra.
 - **Cabecera y barra:** «Lista / Calendario» vive ahora en la barra de la semana (junto a
   «Hoy» y «Por programar»; en una ventana angosta baja a su propia línea), no en el
   `page_header`; las acciones de la cabecera pasan a una segunda fila en vez de recortarse.
