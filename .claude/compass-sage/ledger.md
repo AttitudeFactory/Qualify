@@ -799,3 +799,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2027-01-02 | revisor | review-agent | m-25434833 review and two re-reviews of the mark | success | model=opus; design=none; escalated=no; found the false «Esto es lo que ven tus clientes» from a field the editor dropped |
 | 2027-01-02 | ux-designer | qualify-ux | m-25434833 review of the mark | success | model=opus; design=none; escalated=no; five suggestions, four applied |
 | 2027-01-02 | principal-architect | qualify-context | autosave design of the menu draft | success | model=opus; design=open; escalated=no; no code yet |
+| 2027-01-02 | reflex-ui-engineer | qualify-reflex, qualify-ui | m-25463212 card states (moving, does not fit, editing), then two rounds of fixes | success | model=opus; design=open; escalated=no; also fixed a ring taller than its card from far, already on main |
+| 2027-01-02 | revisor | review-agent | m-25463212 review and two re-reviews | success | model=opus; design=none; escalated=no; no blocker; found the edited step without its label when nobody leads to it |
+| 2027-01-02 | ux-designer | qualify-ux | m-25463212 review from screenshots | success | model=opus; design=none; escalated=no; three suggestions, two applied |
