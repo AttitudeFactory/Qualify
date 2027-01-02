@@ -9,9 +9,20 @@ does nothing. Only ``rx.el.label`` renders it, so no other ``rx.*`` call may tak
 from __future__ import annotations
 
 import ast
+import re
+from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 import reflex as rx
+
+from . import (
+    ad_results_page,
+    monthly_post_ui,
+    settings_page,
+    whatsapp_menu_map_ui,
+    whatsapp_tab_menu,
+)
 
 _APP_ROOT = Path(__file__).resolve().parent
 
@@ -44,3 +55,24 @@ def test_why_only_rx_el_label() -> None:
     assert 'htmlFor:"field"' not in lost["props"]
     assert 'htmlFor:"field"' in kept["props"]
     assert _lost_for('rx.text("t", as_="label", html_for="field")') == [1]
+
+
+@pytest.mark.parametrize(
+    ("component", "fields"),
+    [
+        (monthly_post_ui.monthly_post_card, ("monthly-post-switch", "monthly-post-kind")),
+        (ad_results_page._edit_confirmation,
+         ("ad-edit-budget", "ad-edit-budget-down", "ad-edit-end")),
+        (settings_page.settings_index, ("morning-mail-preference",)),
+        (whatsapp_menu_map_ui._choose, (whatsapp_menu_map_ui.CHOOSE_ID,)),
+        (whatsapp_tab_menu._answering_switch, (whatsapp_tab_menu.ANSWERING_SWITCH_ID,)),
+    ],
+)  # fmt: skip
+def test_each_label_points_at_its_control(
+    component: Callable[[], rx.Component], fields: tuple[str, ...]
+) -> None:
+    rendered = str(component())
+    labelled = set(re.findall(r'htmlFor:"([^"]+)"', rendered))
+    ids = set(re.findall(r'(?<![\w-])id:"([^"]+)"', rendered))
+    assert set(fields) <= labelled, "a label lost its `for`"
+    assert set(fields) <= ids, "a label points at an id nothing has"
