@@ -168,8 +168,6 @@ class MenuProposing(rx.State, mixin=True):
             return self._show_conflict()
         if focus := self._asked_over_own():
             return focus
-        if focus := self._proposal_back(self._proposal_waiting):  # «Deshacer» ended the choice
-            return focus
         start = self._start_proposal(new=False)
         # With the autosave, `save_proposal` keeps what is typed, or asks.
         ask = self.dirty and not self._saves_alone()

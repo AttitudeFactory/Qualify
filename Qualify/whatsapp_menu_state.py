@@ -3880,9 +3880,9 @@ class WhatsAppMenuState(
             async with self:
                 self.publishing = False
                 if not self._left_editor(mark):
-                    self.banner, self.banner_tone = _PUBLISH_FAILED, "error"
-                    if must_save and self._saves_alone():
-                        self.banner = _PUBLISH_FAILED_KEPT
+                    alone = self._saves_alone()
+                    self.banner = _PUBLISH_FAILED_KEPT if alone else _PUBLISH_FAILED
+                    self.banner_tone = "error"
                     return
             yield unconfirmed
             return
@@ -3895,6 +3895,7 @@ class WhatsAppMenuState(
             else:
                 # Also demotes the number's other menus (`_absorb_detail`).
                 self._show_detail(outcome.detail, load_form=False)
+                self._proposal_waiting = {}
                 if self._as_live():  # a draft that is a copy of it: nothing waits any more
                     self._note("")
                 # A clean publish says «listo» right where the owner tapped (the toolbar)

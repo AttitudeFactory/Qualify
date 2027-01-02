@@ -257,6 +257,7 @@ class MenuAutosave(rx.State, mixin=True):
         if self.conflict_over == vm.OVER_OWN_DRAFT:  # nothing to replace the draft with
             self.conflict_latest = 0
             self.conflict_over = ""
+            self._proposal_waiting = {}  # no side was picked to use it over
             self.unstored = False
             self._note("")
 

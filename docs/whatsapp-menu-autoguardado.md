@@ -232,7 +232,8 @@ versión a la que vuelve «Descartar cambios», se publica esa versión y no nac
 
 **Armar otra versión con mis palabras.** La propuesta se abre sin preguntar. Al tocar «Usar esta versión», los cambios
 válidos quedan primero como una versión; si hay algo por completar, pregunta: «¿Reemplazar tus cambios?». Si otra pestaña guardó antes, sale la tarjeta para elegir y la propuesta, que
-ya se pagó, vuelve a abrirse después de elegir. Se pierde al abrir otro menú u otra versión.
+ya se pagó, vuelve a abrirse después de elegir. Se pierde al abrir otro menú u otra
+versión, al publicar o si «Deshacer» quita la tarjeta sin elegir.
 
 `dirty` conserva su significado, «distinto de la versión de la que partió», porque publicar y varios
 asistentes dependen de él. Lo pendiente de guardar es un dato nuevo y separado.

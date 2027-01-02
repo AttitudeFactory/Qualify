@@ -334,7 +334,7 @@ async def test_a_publish_that_fails_says_where_the_changes_are(
     assert state.welcome == "Buenas"
     await _run(S.publish_current, state)
     assert store.latest == 2  # the same version again
-    assert state.banner == module._PUBLISH_FAILED
+    assert (state.banner, state.banner_tone) == (module._PUBLISH_FAILED_KEPT, "error")
 
 
 @pytest.mark.parametrize("live", [True, False])
@@ -497,17 +497,29 @@ async def test_a_proposal_waits_while_the_choice_fails_and_goes_with_the_menu(
     assert state._proposal_waiting == {}
 
 
-async def test_a_proposal_over_a_draft_that_waits_is_offered_again(
+async def test_a_proposal_goes_when_undo_ends_the_choice(
     state: S,  # noqa: F811
     store: _Store,  # noqa: F811
 ) -> None:
     _with_proposal(state)
     state._draft_aside = True
     await _run(S.save_proposal, state)
-    assert state.conflict_latest and not state.import_phase
-    state.conflict_latest, state._draft_aside = 0, False  # «Deshacer»
-    state.open_proposal()
-    assert state.import_phase == propose.REVIEW and state._proposal
+    assert state.conflict_latest and state._proposal_waiting and not state.import_phase
+    state.set_welcome("Mía")
+    state.undo_change(state._undo_serial)
+    assert not state.conflict_latest and not state.dirty
+    assert state._proposal_waiting == {}
+
+
+async def test_a_proposal_goes_with_a_publish(
+    state: S,  # noqa: F811
+    store: _Store,  # noqa: F811
+    published: list[tuple[str, str]],  # noqa: F811
+) -> None:
+    state.set_welcome("Mía")
+    state._proposal_waiting = {"_proposal": {"payload": {}}}
+    await _run(S.publish_current, state)
+    assert published and state._proposal_waiting == {}
 
 
 @pytest.mark.parametrize("edited", [False, True])
