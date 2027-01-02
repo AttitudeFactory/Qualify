@@ -598,6 +598,7 @@ Todo en `Qualify/ui/primitives.py` salvo lo indicado. Radix (`rx.button`, `rx.in
 | `stat_card(label, value, tone="accent", hint=None, …)` | una cifra con su etiqueta (§12.6) | tono solo en la cifra; `q-nums`; es una `card` salvo `nested` |
 | `summary_row(label, value, action)` · `change_button(name)` | un dato para revisar y cambiar (§12.7) | en el celular el valor va debajo, a lo ancho |
 | `kv(label, value, mono=False)` | par etiqueta/valor en un panel de detalle | `mono=True` para ids |
+| `fact(label, value, *, size="2", **props)` — m-25464047 | un dato para leer, con la etiqueta arriba y el valor abajo | respeta los saltos de línea; `size="3"` lo destaca; sin valor dice «Sin datos», en gris |
 | `mono(text)` | identificador inline | handles, ids, timestamps |
 
 ### 5.2 Estado (la señal)
@@ -645,7 +646,7 @@ Skin del kit (`.lq-badge`): todo `rx.badge` es píldora (radio 999px), peso 650,
 
 | Primitiva / Radix | Cuándo | Cuándo no |
 |---|---|---|
-| `callout(message, tone="info", icon=None)` | feedback **persistente y ubicado**: error de carga en lugar de la lista, error de acción **encima** de la lista (la lista sigue siendo válida), aviso de cuota. Material card en su tono (`.rt-CalloutRoot.rt-variant-surface`: radio 16 px, hairline `accent-a6` del tono) | confirmaciones transitorias → `rx.toast` |
+| `callout(message, tone="info", icon=None, *, live=True, hide_empty=False)` | feedback **persistente y ubicado**: error de carga en lugar de la lista, error de acción **encima** de la lista (la lista sigue siendo válida), aviso de cuota. El tono puede llegar del estado (`rx.Var`); con `hide_empty=True` no se dibuja mientras no haya mensaje. En claro, el texto va en el paso 12 de su tono (también el neutro), salvo el rojo, en el 11. Material card en su tono (`.rt-CalloutRoot.rt-variant-surface`: radio 16 px, hairline `accent-a6` del tono) | confirmaciones transitorias → `rx.toast` |
 | `demo_notice(message)` | contenido de demo/temporal (banda punteada `warn`) | errores |
 | `confirm_dialog(title, body, *extra, confirm=, on_confirm=)` | toda confirmación (§6.2). Lámina `lq-dialog` (§5.8). `trigger=` o `open=`, uno de los dos; `cancel=` y `on_cancel=` para la respuesta segura; `tone=` (`accent`, `error`, `warn`); `close_on_confirm=False` para esperar el guardado, con `loading=` | formularios y contenido (`rx.dialog`) |
 | `unsaved_dialog(title, description, stay=, discard=, save=, …)` | salir sin guardar: tres respuestas | una pregunta de sí o no (`confirm_dialog`) |

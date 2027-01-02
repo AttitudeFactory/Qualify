@@ -9,6 +9,7 @@ primitives in ``ui.primitives``. The living style guide that renders all of it i
 
 from . import tokens
 from .expandable_text import expandable_text
+from .fact import fact
 from .layout import (
     LANDING_URL,
     NAV_BUSINESS,
@@ -154,6 +155,7 @@ __all__ = [
     "form_field",
     "more_options",
     "expandable_text",
+    "fact",
     "kv",
     "DragCard",
     "OrbitItem",

@@ -66,7 +66,6 @@ from .whatsapp_marketing_ui import (
     confirm_action,
     section_head,
     table_or_cards,
-    tone_banner,
 )
 from .whatsapp_templates_vm import TemplateVM
 
@@ -663,7 +662,7 @@ def _wizard_footer() -> rx.Component:
         "in_drawer": True,
     }
     return rx.vstack(
-        rx.cond(S.w_error != "", tone_banner(S.w_error, S.w_error_tone), rx.fragment()),
+        callout(S.w_error, S.w_error_tone, hide_empty=True),
         rx.cond(
             S.step == STEP_REVIEW,
             step_foot(
@@ -759,7 +758,7 @@ def _detail_body() -> rx.Component:
     d = S.detail
     row = d.row
     return rx.vstack(
-        tone_banner(S.detail_banner, S.detail_banner_tone),
+        callout(S.detail_banner, S.detail_banner_tone, hide_empty=True),
         # N3: the next step after «Enviar ahora» is a solid button, right under the notice.
         rx.cond(
             S.detail_launched,
@@ -941,7 +940,7 @@ def campaign_detail() -> rx.Component:
             _detail_body(),
             rx.cond(
                 S.detail_banner != "",
-                tone_banner(S.detail_banner, S.detail_banner_tone),
+                callout(S.detail_banner, S.detail_banner_tone),
                 skeleton_card(6),
             ),
         ),
@@ -972,7 +971,7 @@ def send_promotion_button() -> rx.Component:
 
 def campaigns_tab() -> rx.Component:
     return rx.vstack(
-        tone_banner(S.banner, S.banner_tone),
+        callout(S.banner, S.banner_tone, hide_empty=True),
         section_head(
             "Promociones enviadas",
             refresh_button(S.reload),
