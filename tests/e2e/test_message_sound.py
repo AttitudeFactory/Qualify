@@ -24,7 +24,13 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from .conftest import expect
+from qualify_api.whatsapp.menus.repository import MenuNeedsOrderFlow
+
+from .conftest import OBJECTS_DIR, _open_business, expect
+from .style_fixtures import give_material, show_photos, visit
+from .test_create_required_field import _to_say
+from .test_focus_return import _seed_pieces
+from .test_menu_order_form_upgrade import _seed as _seed_menu
 
 _SHOTS = os.environ.get("QUALIFY_E2E_SHOTS", "")
 #: The heartbeat is 30 s; leave room for one late beat.
@@ -208,3 +214,173 @@ def test_notice_on_a_phone_chat_leaves_the_reply_box_free(chats_page) -> None:  
     expect(page.locator("html")).to_have_attribute("data-chime-later", "1")
     # «Ahora no» only hides the card: the sound stays on.
     expect(page.locator("html")).to_have_attribute("data-chime-pref", "on")
+
+
+#: The visible foot against the card: the room between them (negative: on top of it), the
+#: foot's buttons the card takes the tap from, and where the card's top edge is.
+_FOOT_AND_CARD = """() => {
+  const card = document.querySelector('.q-chime-notice').getBoundingClientRect();
+  const foot = [...document.querySelectorAll('.q-step-foot')].find(f => f.getClientRects().length);
+  const buttons = [...foot.querySelectorAll('button')].filter(b => b.getClientRects().length);
+  const blocked = buttons.filter(b => {
+    const r = b.getBoundingClientRect();
+    const apart = r.right <= card.left || r.left >= card.right
+      || r.bottom <= card.top || r.top >= card.bottom;
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return !apart || !b.contains(hit);
+  }).map(b => b.innerText);
+  const f = foot.getBoundingClientRect();
+  return {gap: f.top - card.bottom, under: card.top - f.bottom, top: card.top, foot: f.height,
+          width: f.width, footFromBottom: innerHeight - f.top, buttons: buttons.length, blocked};
+}"""
+
+#: Writes in the real foot's own reason line. The state that says the longest reason (a menu
+#: with an order form that is not working) needs a Meta form, too costly to seed here.
+_SAY = """text => {
+  const line = [...document.querySelectorAll('.q-step-foot .q-step-reason')]
+    .find(e => e.closest('.q-step-foot').getClientRects().length);
+  line.textContent = text;
+}"""
+
+
+def _measure(page, state: str, size: tuple[int, int], reason: str = "") -> dict:  # noqa: ANN001
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    expect(page.locator(".q-chime-notice")).to_be_visible()
+    expect(page.locator(".q-step-foot:visible").first).to_be_visible(timeout=60_000)
+    page.wait_for_timeout(500)  # the layout settles after the resize
+    if reason:
+        page.evaluate(_SAY, reason)
+        page.wait_for_timeout(300)
+    seen = page.evaluate(_FOOT_AND_CARD)
+    print(state, f"{size[0]}x{size[1]}", seen)
+    _shot(page, f"sonido-aviso-{state}-{size[0]}x{size[1]}")
+    return seen
+
+
+def _free(page, state: str, size: tuple[int, int], reason: str = "") -> None:  # noqa: ANN001
+    """The card is whole on screen, above the foot and off its buttons."""
+    seen = _measure(page, state, size, reason)
+    ok = seen["buttons"] and not seen["blocked"] and seen["gap"] >= 4 and seen["top"] >= 0
+    assert ok, (state, size, seen)
+
+
+def _locked(page, url: str) -> None:  # noqa: ANN001
+    """Load `url` as a browser that has not allowed audio, so the card is up."""
+    page.add_init_script(_LOCKED_AUDIO)
+    visit(page, url)
+
+
+def _foot_is_free(page, state: str) -> None:  # noqa: ANN001
+    # under 1200 px the foot may stack (a slot of 480 px or less); under 900 px the
+    # suggestions are a sheet below the panel
+    sizes = ((1280, 800), (1440, 900), (1200, 800), (900, 800), (800, 800), (641, 800))
+    for size in sizes:
+        _free(page, state, size)
+
+
+def test_notice_sits_above_the_wizard_foot(app_server: str, signed_up_page) -> None:  # noqa: ANN001
+    """m-25463538: on a computer the card covered «Siguiente» and «Crear»."""
+    page = signed_up_page
+    tenant = page._qualify_e2e_tenant_id
+    give_material(tenant)
+    show_photos(tenant, OBJECTS_DIR)
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.add_init_script(_LOCKED_AUDIO)
+    _to_say(app_server, page)  # puts the card off on the way: it is brought back here
+    page.remove_locator_handler(page.get_by_role("button", name="Ahora no"))
+    page.evaluate("sessionStorage.removeItem('qualify:chime-later')")
+    expect(page).to_have_url(re.compile("paso=2"))
+    visit(page, page.url)  # a new document: the card is back
+    _foot_is_free(page, "paso2")
+    # the longest reason, with the suggestions beside or under the panel
+    for size in ((1200, 800), (900, 800), (641, 800), (844, 330)):
+        _free(page, "paso2-long", size, MenuNeedsOrderFlow.message)
+    visit(page, page.url)  # the foot's own reason line again
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.get_by_role("button", name="Sugerencias", exact=True).click()  # the panel, closed
+    _foot_is_free(page, "paso2-closed")
+
+    # by keyboard from here on, so a covered button fails the measure and not a click
+    page.get_by_role("button", name="Siguiente").press("Enter")
+    expect(page.locator("#q-step-reason-page")).not_to_have_text("")  # a taller foot
+    _foot_is_free(page, "paso2-reason")
+
+    page.locator("#q-context-field").fill("El almuerzo de hoy")
+    page.get_by_role("button", name="Siguiente").press("Enter")
+    expect(page).to_have_url(re.compile("paso=3"))
+    _foot_is_free(page, "paso3")  # never press «Crear»
+
+
+def test_notice_keeps_its_corner_when_nothing_is_under_it(app_server: str, signed_up_page) -> None:  # noqa: ANN001
+    """The sheet open (it holds the foot well up), a screen with no foot, and a phone."""
+    page = signed_up_page
+    page.set_viewport_size({"width": 800, "height": 600})
+    _locked(page, f"{app_server}/create")
+    expect(page.locator(".q-step-slot")).to_be_visible(timeout=60_000)
+    page.locator(".q-assist-peek").click()
+    expect(page.locator("#q-assist")).to_have_attribute("data-sheet", "true")
+    page.wait_for_timeout(1000)  # the sheet slides up
+    seen = _measure(page, "sheet-open", (800, 600))
+    # under the foot, over the sheet
+    assert seen["buttons"] and not seen["blocked"] and seen["under"] >= 0, seen
+
+    page.set_viewport_size({"width": 1280, "height": 800})
+    visit(page, f"{app_server}/planner")
+    notice = page.locator(".q-chime-notice")
+    expect(notice).to_be_visible(timeout=60_000)
+    expect(page.locator(".q-step-slot")).to_have_count(0)
+    card = notice.bounding_box()
+    assert card and abs(800 - (card["y"] + card["height"]) - 20) <= 1, card
+
+    page.set_viewport_size({"width": 360, "height": 740})
+    visit(page, f"{app_server}/create")
+    expect(page.locator(".q-step-slot")).to_be_visible(timeout=60_000)
+    expect(notice).to_be_visible()
+    card = notice.bounding_box()
+    assert card and card["y"] <= 20, card
+    _shot(page, "sonido-aviso-wizard-360")
+
+
+def test_notice_sits_above_a_decision_foot(app_server: str, signed_up_page) -> None:  # noqa: ANN001
+    page = signed_up_page
+    draft = _seed_pieces(page)
+    page.set_viewport_size({"width": 1200, "height": 800})
+    _locked(page, f"{app_server}/drafts/{draft}")
+    expect(page.locator(".q-decision-foot")).to_be_visible(timeout=60_000)
+    sizes = ((1200, 800), (641, 800))
+    for size in sizes:
+        _free(page, "decision", size)
+    for size in sizes:
+        _free(page, "decision-long", size, MenuNeedsOrderFlow.message)
+
+
+def test_notice_sits_above_a_foot_without_suggestions(chats_page, app_server: str) -> None:  # noqa: ANN001
+    """Step 4 of the guided menu, and a short window (a phone lying on its side)."""
+    page = chats_page
+    _seed_menu(page._qualify_e2e_tenant_id, two_buttons=False)
+    page.set_viewport_size({"width": 1200, "height": 800})
+    _locked(page, f"{app_server}/chats/ajustes/whatsapp")
+    page.locator(".q-chime-notice").get_by_role("button", name="Ahora no").wait_for(timeout=60_000)
+    for step in (2, 3, 4):
+        # a click, which waits while the menu is saving (Enter on a busy button is lost)
+        page.get_by_role("button", name="Siguiente", exact=True).click()
+        expect(page.get_by_text(f"Paso {step} de 4")).to_be_visible(timeout=30_000)
+    expect(page.locator(".q-work")).to_have_count(0)
+    for size in ((1200, 800), (641, 800), (844, 330)):
+        _free(page, "menu", size, MenuNeedsOrderFlow.message)
+
+
+def test_notice_on_a_touch_screen(app_server: str, browser) -> None:  # noqa: ANN001
+    """A tablet at 1000 px has no hover: its suggestions are a sheet under the panel."""
+    context = browser.new_context(
+        viewport={"width": 1000, "height": 800}, has_touch=True, is_mobile=True
+    )
+    try:
+        page = _open_business(app_server, context, scopes=None)
+        _locked(page, f"{app_server}/create")
+        assert page.evaluate("matchMedia('(hover: none)').matches")
+        expect(page.locator(".q-step-slot")).to_be_visible(timeout=60_000)
+        expect(page.locator(".q-assist-peek")).to_be_visible()
+        _free(page, "touch", (1000, 800), MenuNeedsOrderFlow.message)
+    finally:
+        context.close()
