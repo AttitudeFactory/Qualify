@@ -49,7 +49,6 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 REPO = Path(__file__).resolve().parents[4]
 
@@ -60,6 +59,8 @@ SC_USD_PER_CREDIT = 47 / 25_000
 _KEYS = ("QUALIFY_ANTHROPIC_API_KEY", "SCRAPECREATORS_API_KEY")
 _OWNER_DSN_DEFAULT = "postgresql+psycopg://qualify_owner:dev_only@localhost:5432/qualify"
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+#: The query keys that cannot move the connection, as in `dev/worktree_db.py`.
+_SAFE_QUERY_KEYS = ("application_name", "connect_timeout", "sslmode")
 
 
 def load_keys(env_file: Path) -> None:
@@ -75,13 +76,29 @@ def load_keys(env_file: Path) -> None:
 
 def assert_local() -> None:
     from qualify_shared.db.config import admin_dsn, app_dsn
+    from sqlalchemy.engine import make_url
 
     if os.environ.get("QUALIFY_DEPLOY_ENV", "").lower() == "production":
         sys.exit("refused: QUALIFY_DEPLOY_ENV=production — this measurement is local only")
-    for dsn in (app_dsn(), admin_dsn(), _owner_dsn()):
-        host = urlsplit(dsn.replace("+psycopg", "")).hostname or ""
-        if host not in _LOCAL_HOSTS:
-            sys.exit(f"refused: non-local database host {host!r}")
+    # libpq takes from the environment what the DSN leaves unset, and both can move the host.
+    if "PGSERVICE" in os.environ:
+        sys.exit("refused: PGSERVICE is set — unset it")
+    if os.environ.get("PGHOSTADDR", "") not in ("", "127.0.0.1", "::1"):
+        sys.exit("refused: PGHOSTADDR points at another machine — unset it")
+    # No message carries the DSN or its host: an unescaped `@` in a password ends up in the host.
+    for name, dsn in (
+        ("QUALIFY_APP_DSN", app_dsn()),
+        ("QUALIFY_ADMIN_DSN", admin_dsn()),
+        ("QUALIFY_MIGRATION_DSN", _owner_dsn()),
+    ):
+        try:
+            url = make_url(dsn)  # what the engine connects with
+        except Exception:  # noqa: BLE001 — its message may quote the DSN
+            sys.exit(f"refused: {name} cannot be read")
+        if (url.host or "").lower() not in _LOCAL_HOSTS:
+            sys.exit(f"refused: {name} is not a database on this machine")
+        if set(url.query) - set(_SAFE_QUERY_KEYS):
+            sys.exit(f"refused: {name} may only carry {', '.join(_SAFE_QUERY_KEYS)} after '?'")
 
 
 def _owner_dsn() -> str:

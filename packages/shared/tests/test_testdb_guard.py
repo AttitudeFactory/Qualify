@@ -7,6 +7,8 @@ edits are told apart from new migrations.
 
 from __future__ import annotations
 
+import importlib.util
+import re
 import subprocess
 from pathlib import Path
 
@@ -84,6 +86,74 @@ def test_redis_db_0_or_unknown_is_refused(url: str) -> None:
     assert any("Redis db" in p for p in testdb.guard_problems(env))
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "dbname=qualify",
+        "db%6Eame=qualify",
+        "service=s3cr3t",
+        "conninfo=dbname%3Dqualify",
+        "x%3D1%20dbname=qualify",
+        "sslmode=disable&host=db.example",
+    ],
+)
+def test_a_query_key_that_could_replace_the_database_is_refused(query: str) -> None:
+    env: dict[str, str] = {}
+    testdb.apply_test_defaults(env)
+    env["QUALIFY_APP_DSN"] += f"?{query}"
+    (problem,) = testdb.guard_problems(env)
+    assert problem.startswith("QUALIFY_APP_DSN ")
+    assert "application_name, connect_timeout, sslmode" in problem
+    # neither the DSN nor what it carries
+    for leaked in ("postgresql", "app_dev", "dbname", "s3cr3t", "db.example", "host", "x=1"):
+        assert leaked not in problem
+
+
+def test_a_password_that_spilled_into_the_database_name_is_not_printed() -> None:
+    env: dict[str, str] = {}
+    testdb.apply_test_defaults(env)
+    env["QUALIFY_APP_DSN"] = "postgresql+psycopg://u:pa@ss/s3cr3t@localhost:5432/qualify_test"
+    problems = testdb.guard_problems(env)
+    assert any(p.startswith("QUALIFY_APP_DSN ") for p in problems)
+    assert any("disagree" in p for p in problems)
+    for problem in problems:
+        assert "not a plain database name" in problem
+        assert "s3cr3t" not in problem
+
+
+def test_the_query_keys_that_cannot_move_the_connection_are_accepted() -> None:
+    env: dict[str, str] = {}
+    testdb.apply_test_defaults(env)
+    env["QUALIFY_APP_DSN"] += "?application_name=x&connect_timeout=5&sslmode=disable"
+    assert testdb.guard_problems(env) == []
+
+
+def test_the_allowed_query_keys_are_those_of_the_worktree_databases() -> None:
+    script = Path(testdb.__file__).resolve().parents[1] / "dev" / "worktree_db.py"
+    spec = importlib.util.spec_from_file_location("worktree_db_query_keys", script)
+    assert spec and spec.loader
+    worktree_db = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(worktree_db)
+    assert testdb.SAFE_QUERY_KEYS == worktree_db.SAFE_QUERY_KEYS
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "redis://localhost:6379/15?db=0",  # redis-py takes the db from here
+        "redis://localhost:6379/15?socket_timeout=1",
+        "unix:///15",  # the socket's path: redis-py uses db 0
+    ],
+)
+def test_a_redis_url_whose_path_does_not_decide_the_db_is_refused(url: str) -> None:
+    env: dict[str, str] = {}
+    testdb.apply_test_defaults(env)
+    env["QUALIFY_REDIS_URL"] = url
+    (problem,) = testdb.guard_problems(env)
+    assert problem.startswith("QUALIFY_REDIS_URL ") and "Redis db" in problem
+    assert url not in problem
+
+
 def test_reset_refuses_the_development_database_before_any_connection(monkeypatch) -> None:
     for name, value in DEV.items():
         monkeypatch.setenv(name, value)
@@ -131,12 +201,11 @@ def test_no_two_workers_share_a_database_or_a_redis_db() -> None:
 
 
 def test_the_redis_db_never_becomes_0_and_the_url_keeps_the_rest() -> None:
-    url = "rediss://user:pw@cache:6380/3?ssl_cert_reqs=none"
+    url = "rediss://user:pw@cache:6380/3"
     for n in range(40):
         moved = _worker_env(f"gw{n}", QUALIFY_REDIS_URL=url)["QUALIFY_REDIS_URL"]
         assert testdb._redis_db(moved) not in (0, 3, None)
-        assert moved.startswith("rediss://user:pw@cache:6380/")
-        assert moved.endswith("?ssl_cert_reqs=none")
+        assert re.fullmatch(r"rediss://user:pw@cache:6380/[0-9]+", moved)
 
 
 def test_pointing_twice_at_the_same_worker_changes_nothing() -> None:

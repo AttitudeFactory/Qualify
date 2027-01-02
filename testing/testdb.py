@@ -8,8 +8,9 @@ ones. This module is the whole fix, used by the root `conftest.py` and by
 
 - `apply_test_defaults()` points every DSN + Redis at the test targets, unless already set.
 - `guard_problems()` is the guardrail: every DSN must name a database ending in `_test`
-  (never `qualify`), all of them the same one, and Redis must not be db 0. Any violation
-  aborts the run — whatever the command, whoever set the variable.
+  (never `qualify`), all of them the same one, with no query key that could replace it, and
+  Redis must not be db 0. Any violation aborts the run — whatever the command, whoever set
+  the variable.
 - `ensure()` creates `qualify_test` if missing and applies NEW migrations. It never
   deletes data: what a run leaves behind stays there, pass or fail, for inspection.
 - `reset()` is the only destructive operation, and it is explicit (`pytest
@@ -71,6 +72,10 @@ DSN_VARS = (
     "QUALIFY_MIGRATION_DSN",
 )
 REDIS_VAR = "QUALIFY_REDIS_URL"
+#: The only query keys a test DSN may carry, as in `dev/worktree_db.py`. Anything else is
+#: refused: the driver takes `dbname` (and `service`, `conninfo`...) from there, over the name
+#: the address shows.
+SAFE_QUERY_KEYS = ("application_name", "connect_timeout", "sslmode")
 
 # Same roles and dev passwords as `qualify_shared.db.config` / migrations/postgres/env.py
 # (roles are cluster-wide, created by 0001/0002 with IF NOT EXISTS) — only the database
@@ -137,6 +142,20 @@ def _database(dsn: str) -> str | None:
         return None
 
 
+def _query_keys(dsn: str) -> set[str]:
+    from sqlalchemy.engine import make_url  # noqa: PLC0415
+
+    try:
+        return set(make_url(dsn).query)
+    except Exception:  # noqa: BLE001 — `_database` already reports an unparsable DSN
+        return set()
+
+
+def _shown(name: str | None) -> str | None:
+    """A database name fit to print: with an unescaped `@`, part of the password lands in it."""
+    return name if name is None or _SAFE_NAME.match(name) else "(not a plain database name)"
+
+
 def is_test_database(name: str | None) -> bool:
     return bool(
         name and name != DEV_DB_NAME and name.endswith(TEST_DB_SUFFIX) and _SAFE_NAME.match(name)
@@ -144,9 +163,14 @@ def is_test_database(name: str | None) -> bool:
 
 
 def _redis_db(url: str) -> int | None:
+    """The db redis-py would use, or None when the path alone does not decide it."""
     from urllib.parse import urlparse  # noqa: PLC0415
 
-    path = urlparse(url).path.strip("/")
+    parsed = urlparse(url)
+    # redis-py lets `?db=` override the path, and in `unix://` the path is the socket (db 0).
+    if parsed.scheme not in ("redis", "rediss") or parsed.query:
+        return None
+    path = parsed.path.strip("/")
     if not path:
         return 0  # redis-py's default when the URL names no db
     return int(path) if path.isdigit() else None
@@ -163,16 +187,22 @@ def guard_problems(env: Mapping[str, str] | None = None) -> list[str]:
         names.add(name)
         if not is_test_database(name):
             problems.append(
-                f"{var} points at database {name!r}; tests may only use a database named "
+                f"{var} points at database {_shown(name)!r}; tests may only use a database named "
                 f"'*{TEST_DB_SUFFIX}' (never {DEV_DB_NAME!r})"
             )
+        if _query_keys(dsn) - set(SAFE_QUERY_KEYS):
+            problems.append(
+                f"{var} has a query key that tests may not use; after '?' only: "
+                f"{', '.join(SAFE_QUERY_KEYS)}"
+            )
     if len(names) > 1:
-        problems.append(f"the DSNs disagree on the database: {sorted(map(str, names))}")
+        shown = sorted(str(_shown(name)) for name in names)
+        problems.append(f"the DSNs disagree on the database: {shown}")
     redis_db = _redis_db(env.get(REDIS_VAR, ""))
     if redis_db is None or redis_db == 0:
         problems.append(
-            f"{REDIS_VAR} uses Redis db {redis_db!r}; tests must use a non-zero db "
-            "(default 15) — db 0 is the app's"
+            f"{REDIS_VAR} uses Redis db {redis_db!r}; tests must use a non-zero db in the path "
+            "of a redis:// or rediss:// URL with no query string (default 15) — db 0 is the app's"
         )
     return problems
 
