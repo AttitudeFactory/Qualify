@@ -286,6 +286,16 @@ def test_the_desktop_chip_never_clips_a_word() -> None:
     assert "q-chip-hm" in single and "q-chip-suffix" in single
 
 
+def test_a_calendar_publication_is_a_real_button() -> None:
+    """m-25463540: Tab reaches a button, and Enter and Space click it."""
+    from .planner_page import _calendar_chip  # noqa: PLC0415
+
+    day, _ = _friday([_item(50, _at(9, 33))])
+    chip = str(_calendar_chip(rx_var(day.groups[0].cards[0])))
+    assert 'jsx("button"' in chip and 'type:"button"' in chip
+    assert 'role:"button"' not in chip
+
+
 def test_a_night_the_clocks_go_back_is_still_judged_by_real_time() -> None:
     """Two «1:30 a. m.» an hour apart (DST ends in New York): 60 minutes, two lone ones."""
     ny = ZoneInfo("America/New_York")
