@@ -24,6 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from . import whatsapp_menu_upgrade_vm as vm
 from .whatsapp_menu_provider import MenuDetail, menu_detail
+from .whatsapp_menu_vm import newest_number
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +123,8 @@ class OrderFormUpgrade(rx.State, mixin=True):
     def open_upgrade(self) -> rx.event.EventSpec | None:
         if not self.offers_order_form or self.dirty or self._upgrade_busy():
             return None
+        if focus := self._asked_over_own():
+            return focus
         self._drop_upgrade()
         self._upgrade_base = dict(self._valid_payload)
         self._upgrade_newest = self.versions[0].version_id if self.versions else ""
@@ -180,8 +183,14 @@ class OrderFormUpgrade(rx.State, mixin=True):
     @rx.event(background=True)
     async def save_upgrade(self) -> AsyncIterator[rx.event.EventSpec]:
         """Save the reviewed menu as a new version, not published, and open it."""
-        from .whatsapp_menu_state import MENUS_HEADING_ID, _newest_number  # noqa: PLC0415 — cycle
+        from .whatsapp_menu_state import MENUS_HEADING_ID  # noqa: PLC0415 — cycle
 
+        async with self:
+            ready = self.upgrade_step == vm.STEP_REVIEW and not self._upgrade_busy()
+            focus = self._asked_over_own() if ready else None
+        if focus:
+            yield focus
+            return
         async with self:
             # `saving` is taken before the lock is released: a second tap stops here.
             if self.upgrade_step != vm.STEP_REVIEW or self._upgrade_busy():
@@ -230,7 +239,7 @@ class OrderFormUpgrade(rx.State, mixin=True):
                 if landed:
                     self.saving = False
                     self._show_detail(stored, load_form=False)
-                    number = _newest_number(stored.versions)
+                    number = newest_number(stored.versions)
                     stored = replace(stored, saved_id=found, saved_version=number)
                     self.seen_version, self.conflict_latest = number, 0
                 elif self._upgrade_edited(base):

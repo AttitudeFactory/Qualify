@@ -1,8 +1,8 @@
 """ORM models for the WhatsApp module (WA-04 + WA-14 + WA-18/19/20). DDL/RLS/grants are
 the job of migrations 0057 (numbers, thread state, outbox), 0058 (menus, versions), 0060
-(templates, opt-ins, campaigns, campaign sends) and 0218 (menu map positions); these mirror
-them for typed access via the sanctioned sessions — same relationship `inbox/models.py` has
-to 0004.
+(templates, opt-ins, campaigns, campaign sends), 0218 (menu map positions) and 0221 (menu
+drafts); these mirror them for typed access via the sanctioned sessions — same relationship
+`inbox/models.py` has to 0004.
 
 Every table carries a denormalized `tenant_id` with a composite FK to its parent
 (`social_connections`, `threads`, `whatsapp_phone_numbers` or `whatsapp_menus`, R2
@@ -476,6 +476,58 @@ class WhatsAppMenuStepPosition(Base):
     tenant_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     x: Mapped[int] = mapped_column(Integer, nullable=False)
     y: Mapped[int] = mapped_column(Integer, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=sql_now("now()"), nullable=False
+    )
+
+
+class WhatsAppMenuDraft(Base):
+    """What the owner is still writing in one menu (0221): the editor's form as typed, never
+    read by the process that answers customers. `form` is NULL when nothing is pending: the
+    row is emptied, never deleted, so `revision` only goes up.
+    """
+
+    __tablename__ = "whatsapp_menu_drafts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["menu_id", "tenant_id"],
+            ["whatsapp_menus.id", "whatsapp_menus.tenant_id"],
+            name="fk_wa_menu_draft_menu_tenant",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["from_version_id", "menu_id"],
+            ["whatsapp_menu_versions.id", "whatsapp_menu_versions.menu_id"],
+            name="fk_wa_menu_draft_from_version",
+        ),
+        CheckConstraint("jsonb_typeof(form) = 'object'", name="ck_wa_menu_draft_form_object"),
+        CheckConstraint("octet_length(form::text) <= 1048576", name="ck_wa_menu_draft_form_size"),
+        CheckConstraint("form_version > 0", name="ck_wa_menu_draft_form_version"),
+        CheckConstraint("base_version >= 0", name="ck_wa_menu_draft_base_version"),
+        CheckConstraint("revision > 0", name="ck_wa_menu_draft_revision"),
+        CheckConstraint(
+            "(ai_model_id IS NULL AND ai_prompt_version IS NULL) "
+            "OR (length(ai_model_id) > 0 AND length(ai_prompt_version) > 0 "
+            "AND ai_model_id IS NOT NULL AND ai_prompt_version IS NOT NULL)",
+            name="ck_wa_menu_draft_ai",
+        ),
+    )
+
+    menu_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    form: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    form_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    base_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    from_version_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    ai_model_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_prompt_version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_by_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=sql_now("now()"), nullable=False
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=sql_now("now()"), nullable=False
     )

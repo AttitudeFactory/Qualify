@@ -180,27 +180,27 @@ def menu_map_mode(tenant_id: UUID | str | None) -> str:
     """What this business gets. Read on every call: the server decides at run time, never the
     export. Without a business, or with one the list does not name, `off`."""
     value = os.environ.get(MENU_MAP_SWITCH, "").strip().lower() or "view"
-    if value not in ("view", "edit") or not _is_listed(tenant_id):
+    if value not in ("view", "edit") or not business_listed(tenant_id, MENU_MAP_TENANTS):
         return "off"
     return value
 
 
-def _is_listed(tenant_id: UUID | str | None) -> bool:
-    """Whether `MENU_MAP_TENANTS` takes in the business; blank takes in every one. Never
+def business_listed(tenant_id: UUID | str | None, variable: str) -> bool:
+    """Whether the list in `variable` takes in the business; blank takes in every one. Never
     raises; an invalid list fails closed."""
     try:
         business = UUID(str(tenant_id))
     except ValueError:
         return False
-    raw = os.environ.get(MENU_MAP_TENANTS, "").strip()
+    raw = os.environ.get(variable, "").strip()
     if raw.lower() in ("", "all"):
         return True
     try:
         listed = {UUID(part.strip()) for part in raw.split(",") if part.strip()}
     except ValueError:
-        if raw not in _warned_lists:
-            _warned_lists.add(raw)  # never the value in the log
-            logger.warning("%s has an invalid entry; the menu map stays OFF", MENU_MAP_TENANTS)
+        if f"{variable}={raw}" not in _warned_lists:
+            _warned_lists.add(f"{variable}={raw}")  # never the value in the log
+            logger.warning("%s has an invalid entry; it takes in no business", variable)
         return False
     return business in listed
 

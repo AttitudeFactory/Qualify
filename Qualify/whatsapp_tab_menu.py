@@ -85,7 +85,8 @@ from .ui.steps import (
 )
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_ui import form_editor
-from .whatsapp_form_vm import KEEP_MINE, USE_THEIRS
+from .whatsapp_menu_autosave_ui import last_letters, save_line
+from .whatsapp_menu_draft_vm import NOTE_CHOOSE, OVER_OWN_DRAFT
 from .whatsapp_menu_map_state import (
     MAP_FLOW,
     STEPS_CARD_ID,
@@ -131,7 +132,6 @@ from .whatsapp_menu_state import (
     MENUS_HEADING_ID,
 )
 from .whatsapp_menu_state import WhatsAppMenuState as S
-from .whatsapp_menu_upgrade_state import _focus
 from .whatsapp_menu_upgrade_ui import loose_form_action, order_form_dialog, order_form_offer
 from .whatsapp_menu_vm import (
     ADDRESS_ASK,
@@ -193,7 +193,6 @@ from .whatsapp_menu_vm import (
     IMPORT_UNCHECK_ALL,
     IMPORT_USE,
     IMPORT_USE_SENTENCE,
-    KEEP_MINE_HINT,
     KIND_BUTTONS,
     KIND_COLLECT,
     KIND_FLOW,
@@ -230,7 +229,6 @@ from .whatsapp_menu_vm import (
     PUBLISH_VERSION_YES,
     PUBLISHED_BUT_PAUSED,
     RESUME_BUTTON,
-    SAVE_CONFLICT,
     SAVE_ONLY_BUTTON,
     SUGGEST_AGAIN,
     SUGGEST_ANSWER,
@@ -246,7 +244,6 @@ from .whatsapp_menu_vm import (
     TEMPLATE_TELL,
     UNDO_LABEL,
     UNSAVED_TAG,
-    USE_THEIRS_HINT,
     AnswerVM,
     CatalogRowVM,
     CatalogSectionVM,
@@ -334,7 +331,9 @@ _UNDO_KEY_DISARM = (
 _BANNER_TARGET = {"id": BANNER_ID, "tab_index": -1, "scroll_margin_top": _UNDER_HEADER}
 
 
-def _choice(label: str, hint: str, on_click: rx.event.EventType, **props: object) -> rx.Component:
+def _choice(
+    label: rx.Var, hint: rx.Var, on_click: rx.event.EventType, **props: object
+) -> rx.Component:
     return rx.vstack(
         rx.button(
             label,
@@ -350,27 +349,50 @@ def _choice(label: str, hint: str, on_click: rx.event.EventType, **props: object
     )
 
 
+# The card pushes down what is under it. While a field is being typed in it waits, and the line of
+# the autosave says it, until the field is left («Elegir» leaves it too). A moment later, so that
+# what was tapped does not move away from the finger.
+_CONFLICT_SHOWN = f"""
+(() => {{
+  const card = document.getElementById('{CONFLICT_ID}');
+  const typing = () => document.activeElement?.matches('input, textarea');
+  if (!card) return;
+  if (!typing()) {{ card.focus(); return; }}
+  if (!document.querySelector('.q-menu-save-line[data-note="{NOTE_CHOOSE}"]')) return;
+  card.style.display = 'none';
+  const left = () => setTimeout(() => {{
+    if (card.isConnected && typing()) return;
+    document.removeEventListener('focusout', left);
+    card.style.display = '';
+  }}, 300);
+  document.addEventListener('focusout', left);
+}})()
+"""
+
+
 def _save_conflict() -> rx.Component:
     """m-25434820: another tab or phone saved first. The alert region stays mounted so it
-    is announced; the notice takes the focus, wherever the save was tapped."""
+    is announced; the notice takes the focus, wherever the save was tapped. Not from a field
+    being typed in, when it was the autosave that found the other change."""
+    own = S.conflict_over == OVER_OWN_DRAFT
     return rx.box(
         rx.cond(
             S.conflict_latest > 0,
             rx.vstack(
-                callout(SAVE_CONFLICT, "warn", live=False),
+                callout(S.conflict_words[0], "warn", live=False),
                 rx.flex(
                     # Filled where «Publicar» (off during a conflict) was; soft in steps 1
                     # to 3, whose «Siguiente» stays on.
                     _choice(
-                        KEEP_MINE,
-                        KEEP_MINE_HINT,
-                        S.keep_mine,
+                        S.conflict_words[1],
+                        S.conflict_words[2],
+                        rx.cond(own, S.use_theirs(), S.keep_mine()),
                         variant=rx.cond(S.advanced_open | (S.guided_step == 4), "solid", "soft"),
                     ),
                     _choice(
-                        USE_THEIRS,
-                        USE_THEIRS_HINT,
-                        S.use_theirs,
+                        S.conflict_words[3],
+                        S.conflict_words[4],
+                        rx.cond(own, S.keep_mine(), S.use_theirs()),
                         variant="soft",
                         **T.tone_scheme("neutral"),
                     ),
@@ -379,7 +401,7 @@ def _save_conflict() -> rx.Component:
                 ),
                 id=CONFLICT_ID,
                 tab_index=-1,
-                on_mount=_focus(CONFLICT_ID),
+                on_mount=rx.call_script(_CONFLICT_SHOWN),
                 scroll_margin_top=_UNDER_HEADER,
                 spacing="3",
                 width="100%",
@@ -2758,6 +2780,7 @@ def _answer_panel() -> rx.Component:
                     aria_label="Volver a tus respuestas",
                 ),
                 rx.dialog.title(rx.cond(a.label != "", a.label, "Tu respuesta"), margin="0"),
+                save_line(),  # the page's is behind this panel
                 rx.cond(a.review_note != "", callout(a.review_note, "warn"), rx.fragment()),
                 _field(
                     "Nombre (lo que ve tu cliente)",
@@ -3422,6 +3445,7 @@ def _guided_card() -> rx.Component:
     """The default view: one decision per step (guide N6), the same form underneath."""
     return card(
         rx.vstack(
+            save_line(),
             rx.text(S.guided_help, size="2", color=T.TEXT_MUTED),
             rx.match(
                 S.guided_step,
@@ -4168,6 +4192,7 @@ def menu_tab() -> rx.Component:
         callout(S.banner, S.banner_tone, hide_empty=True, **_BANNER_TARGET),
         _save_conflict(),
         rx.cond(ready & S.has_menu, _undo_key(), rx.fragment()),
+        rx.cond(ready & S.has_menu & S.autosave_on, last_letters(), rx.fragment()),
         # A failed read shows its error where the menus go; menus already read stay.
         rx.cond(
             S.load_error != "",
@@ -4184,7 +4209,7 @@ def menu_tab() -> rx.Component:
             ),
         ),
         # m-25434822: closing or reloading the tab with unsaved menu or order form warns.
-        close_guard(S.dirty | WhatsAppFormState.dirty, MENU_GUARD),
+        close_guard(S.unkept | WhatsAppFormState.dirty, MENU_GUARD),
         spacing="4",
         width="100%",
         align_items="start",

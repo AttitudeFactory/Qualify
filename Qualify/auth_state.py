@@ -1527,6 +1527,13 @@ class AuthState(rx.State):
                 self.opening_business = ""
             yield rx.toast.error(SWITCH_DOWN.format(business=current))
             return
+        from .whatsapp_menu_autosave_state import store_before_switch  # noqa: PLC0415 — cycle
+
+        if unstored := await store_before_switch(self):
+            async with self:
+                self.opening_business = ""
+            yield rx.toast.warning(unstored, duration=20_000)
+            return
         try:
             await asyncio.to_thread(_open_business_blocking, auth_user_id, tenant_id)
             # The outgoing Reflex state is kept intact during a tab switch.
@@ -2067,6 +2074,9 @@ class AuthState(rx.State):
     @rx.event(background=True)
     async def logout(self):
         """Hygiene criterion 1: revoke server-side, destroy state, reload to /login."""
+        from .whatsapp_menu_autosave_state import store_before_leaving  # noqa: PLC0415 — cycle
+
+        await store_before_leaving(self)
         async with self:
             token = self._access_token
         if token:

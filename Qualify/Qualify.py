@@ -109,6 +109,7 @@ from .ui.window_focus import WINDOW_FOCUS
 from .upload_route import upload_fallback
 from .variations_state import VariationsState
 from .voice_lab import VoiceLabState
+from .whatsapp_menu_autosave_ui import LAST_LETTERS_HEAD
 from .whatsapp_page import (
     whatsapp_activity_index,
     whatsapp_closed_index,
@@ -211,6 +212,8 @@ app = QualifyApp(
         rx.el.script(ASSIST_POP_HOOK + DRAWER_HISTORY),
         # m-25434920: a closed window gives the focus back; an opened chat takes it
         rx.el.script(WINDOW_FOCUS),
+        # the last letters typed in the menu editor: before Reflex hangs up
+        rx.el.script(LAST_LETTERS_HEAD),
         rx.script(src="/deck-drag.js"),
         rx.script(src="/rank-drag.js"),
         # m-25453527: around an open chat, the list shows its row and the reply tools follow

@@ -271,7 +271,9 @@ def test_the_menu_steps_leave_the_filled_button_to_their_foot() -> None:
     for part in (whatsapp_tab_menu._publish_draft_action, whatsapp_tab_menu._guided_products):
         assert _buttons(part().render()) and not _filled(part()), part.__name__
     # a save conflict: «Quedarme con lo mío» fills the place of the switched-off «Publicar»
-    keep = _variant(_with(whatsapp_tab_menu._save_conflict(), "keep_mine"))
+    main, other = _buttons(whatsapp_tab_menu._save_conflict().render())
+    keep = _variant(main)
+    assert _variant(other) == "soft"
     assert "advanced_open" in keep and "guided_step" in keep
     assert re.search(r'\? *"solid" *: *"soft"', keep), keep
     # just published: what comes next is filled and the foot rests
