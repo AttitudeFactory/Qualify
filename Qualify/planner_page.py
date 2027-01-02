@@ -33,6 +33,7 @@ from .planner_drawer import (
     assign_drawer,
     channel_mark,
     event_panel,
+    leave_form_dialog,
     tag_badge_plain,
     tag_dot,
 )
@@ -664,7 +665,8 @@ def _list_item(event) -> rx.Component:
             padding_top="0.9rem",
         ),
         rx.hstack(
-            rx.hstack(
+            # A real button (Tab, Enter); its name replaces the text inside it.
+            rx.el.button(
                 card_media(
                     grid_src(event.grid_url, event.thumbnail_url), event.video_url, "3.5rem"
                 ),
@@ -723,14 +725,15 @@ def _list_item(event) -> rx.Component:
                     gap="0.3rem",
                     class_name="q-plist-pills",
                 ),
+                type="button",
                 on_click=PlannerState.open_detail(event.event_id),
-                cursor="pointer",
-                role="button",
-                aria_label=event.title,
-                spacing="3",
-                align="center",
-                flex="1",
-                min_width="0",
+                aria_label=event.title
+                + ", "
+                + event.time_label
+                + ", "
+                + event.status_label
+                + rx.cond(event.approval_label != "", ", " + event.approval_label, "")
+                + rx.cond(event.readiness_note != "", ", " + event.readiness_note, ""),
                 class_name="q-plist-body",
             ),
             _card_menu(event),
@@ -1104,7 +1107,7 @@ def _view_toggle() -> rx.Component:
             value=PlannerState.view_mode,
             on_change=PlannerState.set_view_mode,
         ),
-        class_name="q-planner-desktop",
+        class_name="q-planner-desktop q-view-toggle",
     )
 
 
@@ -1473,6 +1476,7 @@ def _filters_drawer() -> rx.Component:
             _timezone_filter(),
             spacing="4",
             width="100%",
+            class_name="q-filters",
         ),
         open=PlannerState.filters_open,
         on_open_change=PlannerState.set_filters_open,
@@ -1689,6 +1693,7 @@ def planner_index() -> rx.Component:
             spacing="3",
         ),
         assign_drawer(),
+        leave_form_dialog(),
         event_panel(),
         final_review_panel(),
         _filters_drawer(),

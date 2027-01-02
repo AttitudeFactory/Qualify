@@ -131,6 +131,8 @@ from .ui import (
     button_link,
     callout,
     choice_chip,
+    choice_group,
+    confirm_dialog,
     drawer,
     dropzone,
     empty_state,
@@ -140,14 +142,16 @@ from .ui import (
     media_thumb,
     more_options,
     quantity_stepper,
+    removable_pill,
     signal_pill,
     skeleton_card,
     stepper,
+    switch_row,
     tone_badge,
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
-from .ui.steps import step_foot, step_progress
+from .ui.steps import focus_drawer_opener, focus_drawer_title, step_foot, step_progress
 from .ui.steps_vm import NEXT_LABEL
 
 #: m-24842985 (N6): what is not the day and the hour waits behind this fold.
@@ -206,17 +210,15 @@ def channel_mark(platform: rx.Var[str]) -> rx.Component:
     )
 
 
-def tag_badge(tag, *, solid: bool = False, closable: bool = False) -> rx.Component:
-    """A planning tag in its palette colour (identity, like a platform: never a state).
-    `closable` adds a trailing × so it reads as removable."""
-    content = [tag.name, rx.icon("x", size=11)] if closable else [tag.name]
+def tag_badge(tag, *, solid: bool = False) -> rx.Component:
+    """A planning tag in its palette colour (identity, like a platform: never a state)."""
     return rx.match(
         tag.color,
         *[
             (
                 c,
                 rx.badge(
-                    *content,
+                    tag.name,
                     color_scheme=c,
                     variant="solid" if solid else "soft",
                     radius="full",
@@ -893,22 +895,10 @@ def _repeat(row) -> rx.Component:
     return rx.cond(
         ~PlannerState.form_is_reschedule,
         rx.vstack(
-            rx.el.label(
-                rx.hstack(
-                    rx.switch(
-                        checked=row.repeat,
-                        on_change=lambda v: PlannerState.set_item_repeat(row.post_id, v),
-                        aria_label="Repetir cada semana",
-                        size="2",
-                    ),
-                    rx.icon("repeat", size=14, color=T.TEXT_MUTED),
-                    rx.text("Repetir cada semana", size="2", weight="medium"),
-                    align="center",
-                    class_name="q-tap-phone",
-                    spacing="2",
-                ),
-                display="contents",
-                cursor="pointer",
+            switch_row(
+                "Repetir cada semana",
+                checked=row.repeat,
+                on_change=lambda v: PlannerState.set_item_repeat(row.post_id, v),
             ),
             rx.cond(
                 row.repeat,
@@ -1189,6 +1179,7 @@ def _when_choice(row, now: bool, label: str, icon: str) -> rx.Component:
         type="button",
         role="radio",
         aria_checked=on,
+        tab_index=rx.cond(on, 0, -1),
         class_name=rx.cond(on, "q-choice q-choice--on", "q-choice"),
         on_click=PlannerState.set_item_now(row.post_id, now),
     )
@@ -1197,11 +1188,10 @@ def _when_choice(row, now: bool, label: str, icon: str) -> rx.Component:
 def _when_fields(row) -> rx.Component:
     """«¿Cuándo sale?» — only the day and the hour, or «Ahora» (N6)."""
     return rx.vstack(
-        rx.box(
+        choice_group(
             _when_choice(row, False, "Elegir día y hora", "calendar-days"),
             _when_choice(row, True, NOW_LABEL, "zap"),
             class_name="q-when-choice",
-            role="radiogroup",
             aria_label="¿Cuándo sale?",
         ),
         rx.cond(
@@ -1498,6 +1488,7 @@ def _plan_card(row) -> rx.Component:
             gap="0.5rem",
         ),
         _more_options(row),
+        key=row.post_id,  # the group inside has a mount hook
         class_name="q-plan-card q-kind-" + row.kind,
     )
 
@@ -1523,7 +1514,7 @@ def _new_tag_box() -> rx.Component:
         ),
         align="center",
         width="100%",
-        class_name="q-soft-box",
+        class_name="q-soft-box q-new-tag",
     )
 
 
@@ -1712,9 +1703,11 @@ def _timeline_item(row) -> rx.Component:
                     rx.spacer(),
                     rx.icon_button(
                         rx.icon("pencil", size=14),
-                        size="1",
+                        size="3",
                         variant="soft",
                         color_scheme="gray",
+                        min_width=T.TAP,
+                        min_height=T.TAP,
                         aria_label="Editar " + row.title,
                         title="Editar horario, canales y etiquetas",
                         on_click=PlannerState.edit_plan_item(row.post_id),
@@ -1723,9 +1716,11 @@ def _timeline_item(row) -> rx.Component:
                         ~PlannerState.form_is_reschedule,
                         rx.icon_button(
                             rx.icon("trash-2", size=14),
-                            size="1",
+                            size="3",
                             variant="soft",
-                            color_scheme="red",
+                            color_scheme="gray",
+                            min_width=T.TAP,
+                            min_height=T.TAP,
                             aria_label="Quitar " + row.title + " del plan",
                             title="Quitar del plan",
                             on_click=PlannerState.remove_plan_item(row.post_id),
@@ -1928,6 +1923,26 @@ def _assign_footer() -> rx.Component:
     )
 
 
+def leave_form_dialog() -> rx.Component:
+    """«¿Salir sin programar?» (m-25465482): closing the form with changes asks first."""
+    moving = PlannerState.form_is_reschedule
+    return confirm_dialog(
+        rx.cond(moving, "¿Salir sin guardar el cambio?", "¿Salir sin programar?"),
+        rx.cond(
+            moving,
+            "La publicación se queda con la fecha y la cuenta que tenía.",
+            "Se pierde lo que elegiste en este plan: las publicaciones, sus horas y sus "
+            "cuentas. Las publicaciones siguen en «Por programar».",
+        ),
+        cancel="Seguir aquí",
+        confirm=rx.cond(moving, "Salir sin guardar", "Salir sin programar"),
+        tone="error",
+        open=PlannerState.form_leave_open,
+        on_open_change=PlannerState.set_form_leave_open,
+        on_confirm=PlannerState.confirm_leave_form,
+    )
+
+
 def assign_drawer() -> rx.Component:
     """«Programar publicación» / «Reprogramar publicación» (QUA-118 v2): Contenido →
     Programación → Confirmar. A step must be valid to leave it; a completed step is one
@@ -1974,6 +1989,8 @@ def assign_drawer() -> rx.Component:
         ),
         open=PlannerState.form_open,
         on_open_change=PlannerState.set_form_open,
+        on_open_auto_focus=focus_drawer_title(),
+        on_close_auto_focus=focus_drawer_opener(),
         title=PlannerState.form_title,
         step=rx.vstack(
             step_progress(PlannerState.form_flow_step, PlannerState.form_step_total),
@@ -1998,12 +2015,13 @@ def assign_drawer() -> rx.Component:
 
 
 def _detail_tag(tag) -> rx.Component:
-    """A tag on the open event: click to take it off (saved right away)."""
-    return rx.box(
-        tag_badge(tag, closable=True),
-        on_click=PlannerState.remove_detail_tag(tag.id),
-        cursor="pointer",
-        title="Quitar etiqueta",
+    """A tag on the open event: its ✕ takes it off (saved right away)."""
+    return removable_pill(
+        tag.name,
+        PlannerState.remove_detail_tag(tag.id),
+        leading=rx.box(class_name="q-tag-dot q-tint-" + tag.color),
+        remove_label="Quitar etiqueta " + tag.name,
+        remove_target=T.TAP,
     )
 
 
@@ -2565,8 +2583,11 @@ def event_panel() -> rx.Component:
                 ),
             ),
             width="100%",
+            class_name="q-event-panel",
         ),
         open=PlannerState.detail_open,
+        on_open_auto_focus=focus_drawer_title(),
+        on_close_auto_focus=focus_drawer_opener(),
         on_open_change=PlannerState.set_detail_open,
         title=rx.el.span(
             # the class sits on a wrapper: its `display: block` would stack arrow and word

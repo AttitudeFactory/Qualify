@@ -11,6 +11,7 @@ state; execution is QUA-111's.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -527,6 +528,10 @@ class PlannerState(rx.State):
     form_default_time: str = "09:00"
     form_kind_filter: str = "all"
     form_goals: list[str] = []
+    # m-25465482: closing the form with changes asks first. `_form_start` is what the owner
+    # could lose (`plan_items`, `form_goals`) as the form was opened.
+    form_leave_open: bool = False
+    _form_start: tuple[list[PlanItem], list[str]] = ([], [])
     form_step: int = 0
     form_reached: int = 0
     # m-24842985: the pieces whose «Más opciones» is open (POST ids). A piece whose
@@ -1207,6 +1212,12 @@ class PlannerState(rx.State):
         """POP/initial entry: only a tenant-scoped provider can resolve an event ID."""
         if self._url_param("flujo") in ("programar", "reprogramar"):
             return PlannerState.restore_flow
+        if self._form_would_lose():
+            # «Atrás» out of the flow: the form stays, asks, and goes back to its own entry
+            # (whose `restore_flow` re-arms `flow_ready`).
+            self.form_leave_open = True
+            self.flow_ready = False
+            return rx.call_script("window.history.forward()")
         self.form_open = False
         self.flow_ready = False
         wanted = uuid_param({"ficha": self._url_param("ficha")}, "ficha")
@@ -1228,8 +1239,10 @@ class PlannerState(rx.State):
 
     @rx.event
     def leave_flow(self) -> None:
+        """The page itself is gone: nothing left to ask."""
         self.flow_ready = False
         self.form_open = False
+        self.form_leave_open = False
 
     @rx.event
     def restore_flow(self) -> rx.event.EventSpec | None:
@@ -1293,6 +1306,10 @@ class PlannerState(rx.State):
             )
         ):
             return PlannerState.restore_flow
+        # «Atrás» out of a form with changes runs this too: `restore_address` asks.
+        if not self._url_param("flujo") and self._form_would_lose():
+            return None
+        self.form_leave_open = False
         # A new visit does not show the last one's error while it reads (`loading` too, so
         # the no-accounts notice does not show in between).
         if self.load_error:
@@ -1692,6 +1709,7 @@ class PlannerState(rx.State):
         added = [self._add_post(post.post_id) for post in self.unscheduled if post.schedulable]
         if any(added):
             self._go_to(STEP_WHEN)
+        self._mark_form_start()
 
     @rx.event
     def open_filters(self) -> None:
@@ -1727,6 +1745,8 @@ class PlannerState(rx.State):
         self._form_tz = self.tz_name
         self.plan_items = []
         self.form_goals = []
+        self.form_leave_open = False
+        self._form_start = ([], [])
         self.form_tag_query = ""
         self.form_kind_filter = "all"
         self.form_default_date = ""
@@ -1810,6 +1830,16 @@ class PlannerState(rx.State):
             if now:
                 self._update_item(post_id, now=True)
             self._go_to(STEP_WHEN)
+        self._mark_form_start()
+
+    def _mark_form_start(self) -> None:
+        """What the form holds as it opens: only a change from this is worth asking about."""
+        self._form_start = (copy.deepcopy(self.plan_items), copy.deepcopy(self.form_goals))
+
+    def _form_would_lose(self) -> bool:
+        """The open form holds changes that closing it would drop (never while saving)."""
+        now = (self.plan_items, self.form_goals)
+        return self.form_open and not self.saving and now != self._form_start
 
     @rx.event
     def open_assign_for_post(self, post_id: str) -> None:
@@ -1880,6 +1910,7 @@ class PlannerState(rx.State):
     @rx.event
     def close_form(self) -> rx.event.EventSpec:
         self.form_open = False
+        self.form_leave_open = False
         self.legend_open = False
         self.form_error = ""
         self.story_ad_post = ""
@@ -1889,10 +1920,24 @@ class PlannerState(rx.State):
     @rx.event
     def set_form_open(self, value: bool) -> rx.event.EventSpec | None:
         if not value:
+            if self._form_would_lose():
+                self.form_leave_open = True
+                return None
             return self.close_form()
         self.form_open = True
         self.flow_ready = True
         return None
+
+    @rx.event
+    def set_form_leave_open(self, value: bool) -> None:
+        """«Seguir aquí» (or Esc). Also fires after the confirm, with the form closed."""
+        self.form_leave_open = bool(value)
+        if not value and self.form_open:
+            self.flow_ready = True
+
+    @rx.event
+    def confirm_leave_form(self) -> rx.event.EventSpec:
+        return self.close_form()
 
     # «Subir foto o video» (m-25026384)
 
@@ -2804,6 +2849,7 @@ class PlannerState(rx.State):
         async with self:
             self.saving = False
             self.form_open = False
+            self.form_leave_open = False
             self.flow_ready = False
             self.detail_open = False
             goals = [g.label for g in PLAN_GOALS if g.key in self.form_goals]
@@ -2960,6 +3006,7 @@ class PlannerState(rx.State):
         self.form_open = True
         self.flow_ready = True
         self._go_to(STEP_WHEN)  # the POST is fixed: a move starts at its programming
+        self._mark_form_start()
         if self._url_param("flujo") == "reprogramar":
             self.restore_flow()
 
