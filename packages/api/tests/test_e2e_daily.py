@@ -84,7 +84,8 @@ def test_the_parts_that_did_not_finish(notify: Any, tmp_path: Path) -> None:
     write_part(tmp_path, "2", xml(("b", "<failure/>"), ("d", "")), code="1")
     write_part(tmp_path, "3", "<testsuites><testsu", code="0")
     write_part(tmp_path, "4", xml(("c", "")), code="2")
-    tests, unfinished = notify.read_parts(tmp_path, ["1", "2", "3", "4", "editar-video"])
+    tests, unfinished, mass = notify.read_parts(tmp_path, ["1", "2", "3", "4", "editar-video"])
+    assert mass == {}
     assert unfinished == ["3", "4", "editar-video"]
     d = "tests.e2e.test_a::d"
     assert tests == {A: "passed", B: "failed", C: "passed", d: "passed"}
@@ -137,9 +138,9 @@ def test_a_part_that_failed_almost_whole_does_not_become_the_baseline(
     previous = whole({A: "passed", B: "passed", C: "failed"})
     dead = xml(("a", "<error/>"), ("b", "<error/>"), ("c", "<error/>"))
     write_part(tmp_path / "dead", "1", dead, code="1")
-    current, unfinished = notify.read_parts(tmp_path / "dead", ["1"])
-    assert (current, unfinished) == ({}, ["1"])
-    assert notify.results_to_save(current, previous, unfinished) is None
+    current, unfinished, mass = notify.read_parts(tmp_path / "dead", ["1"])
+    assert (current, unfinished, mass) == ({}, [], {"1": (3, 3)})
+    assert notify.results_to_save(current, previous, list(mass)) is None
     assert notify.compare(current, previous, False)["stopped"] == []
     # The next run still compares with `previous`: the regression is not hidden.
     assert notify.compare({A: "failed", B: "passed"}, previous, True)["new"] == [A]
@@ -148,8 +149,49 @@ def test_a_part_that_failed_almost_whole_does_not_become_the_baseline(
 def test_half_failed_still_counts(notify: Any, tmp_path: Path) -> None:
     half = xml(("a", "<failure/>"), ("b", ""), ("c", "<skipped/>"))
     write_part(tmp_path, "1", half, code="1")
-    tests, unfinished = notify.read_parts(tmp_path, ["1"])
-    assert len(tests) == 3 and unfinished == []
+    tests, unfinished, mass = notify.read_parts(tmp_path, ["1"])
+    assert len(tests) == 3 and unfinished == [] and mass == {}
+
+
+def test_a_part_that_was_cut_and_failed_is_unfinished(notify: Any, tmp_path: Path) -> None:
+    write_part(tmp_path, "1", xml(("a", "<error/>")), code="2")
+    assert notify.read_parts(tmp_path, ["1"]) == ({}, ["1"], {})
+
+
+@pytest.mark.parametrize(
+    ("current", "unfinished", "mass", "title", "notes"),
+    [
+        ({}, [], {"5": (40, 52)}, "falló más de la mitad de una parte", ["parte 5 (40 de 52)"]),
+        (
+            {},
+            ["3"],
+            {"5": (40, 52), "editar-video": (30, 33)},
+            "falló más de la mitad de 2 partes",
+            ["No terminaron: parte 3.", "parte 5 (40 de 52), editar video (30 de 33)."],
+        ),
+        (
+            {A: "failed"},
+            [],
+            {"5": (40, 52)},
+            "1 fallo nuevo y corrida incompleta",
+            ["Falló más de la mitad: parte 5 (40 de 52)."],
+        ),
+    ],
+)
+def test_a_part_that_failed_by_half_is_told_apart(
+    notify: Any,
+    current: dict[str, str],
+    unfinished: list[str],
+    mass: dict[str, tuple[int, int]],
+    title: str,
+    notes: list[str],
+) -> None:
+    built = card(notify, current, {A: "passed"}, unfinished=unfinished, mass=mass)
+    assert built["header"]["title"]["content"] == f"Pruebas de navegador: {title}"
+    assert built["header"]["template"] == "red"
+    body = texts(built)
+    assert all(note in body for note in notes)
+    assert ("No terminaron" in body) == bool(unfinished)
 
 
 def test_a_missing_part_keeps_the_previous_outcomes(notify: Any) -> None:
@@ -213,11 +255,12 @@ def card(
         "sets": notify.compare(
             current,
             None if previous is None else whole(previous),
-            not extra.get("unfinished"),
+            not (extra.get("unfinished") or extra.get("mass")),
         ),
         "comparable": True,
         "first": previous is None,
         "unfinished": [],
+        "mass": {},
         "duration": 3000.0,
         "sha": "a" * 40,
         "run_id": "5",

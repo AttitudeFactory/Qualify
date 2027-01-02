@@ -3,8 +3,8 @@
 Used by the `e2e-notify` job of `.github/workflows/e2e-daily.yml`. It reads the JUnit XML of
 each part of the run, compares it with the results of the previous run on `main` (artifact
 `e2e-daily-results`), posts one card and writes the results for the next run. The suite has
-known and flaky failures, so what turns the job red is a NEW failure or a part that did not
-finish (or failed almost whole), not a failure by itself.
+known and flaky failures, so what turns the job red is a NEW failure, a part that did not
+finish or a part with more than half of its tests failed, not a failure by itself.
 
 Pure stdlib. An unreachable or rejecting Lark is a warning. `DRY_RUN=1` prints the card and
 posts nothing.
@@ -38,6 +38,9 @@ FIXED_SHOWN = 5
 #: A part with more than this share of its run tests failed is not a result: an app that never
 #: booted, or died half way, still ends with pytest's exit code 1. Saved as it is, it would be
 #: the baseline and hide the next real failure of each of those tests.
+#: Not covered: an app that dies after the middle of a part. That run is red, but its late
+#: failures are saved, so a regression in those same tests stays hidden for one run. Accepted.
+#: For scale: at most 9% of a part failed in run 53230349404 (2027-01-02).
 MAX_FAILED_SHARE = 0.5
 
 
@@ -74,12 +77,16 @@ def parse_junit(text: str) -> dict[str, str] | None:
     return tests or None
 
 
-def read_parts(folder: Path, parts: list[str]) -> tuple[dict[str, str], list[str]]:
-    """The tests of every part under `folder/<part>/`, and the parts that did not finish: no
-    exit code of 0 or 1 (pytest ran to its end), no readable XML, or more than
-    `MAX_FAILED_SHARE` failed. The tests of the last kind are left out."""
+def read_parts(
+    folder: Path, parts: list[str]
+) -> tuple[dict[str, str], list[str], dict[str, tuple[int, int]]]:
+    """The tests of every part under `folder/<part>/`; the parts that did not finish (no exit
+    code of 0 or 1, pytest's run to its end, or no readable XML); and the finished parts with
+    more than `MAX_FAILED_SHARE` failed, as `(failed, run)`. The tests of a part over that
+    share are left out, finished or not."""
     tests: dict[str, str] = {}
     unfinished: list[str] = []
+    mass: dict[str, tuple[int, int]] = {}
     for part in parts:
         try:
             code = (folder / part / "exit-code").read_text(encoding="utf-8").strip()
@@ -91,9 +98,11 @@ def read_parts(folder: Path, parts: list[str]) -> tuple[dict[str, str], list[str
         # What an interrupted part did report still counts.
         if not broken:
             tests.update(found or {})
-        if broken or code not in ("0", "1") or found is None:
+        if code not in ("0", "1") or found is None:
             unfinished.append(part)
-    return tests, unfinished
+        elif broken:
+            mass[part] = (ran.count(FAILED), len(ran))
+    return tests, unfinished, mass
 
 
 # ----------------------------------------------------------------------------- compare
@@ -156,13 +165,16 @@ def _listing(heading: str, keys: list[str], shown: int) -> dict[str, Any]:
     return {"tag": "div", "text": {"tag": "plain_text", "content": "\n".join(lines)}}
 
 
-def headline(new: int, unfinished: bool, comparable: bool) -> tuple[str, str]:
-    """(title, header colour)."""
+def headline(new: int, unfinished: bool, mass: int, comparable: bool) -> tuple[str, str]:
+    """(title, header colour). `mass`: how many parts had more than half of their tests fail."""
     if new:
         what = "1 fallo nuevo" if new == 1 else f"{new} fallos nuevos"
-        if unfinished:
+        if unfinished or mass:
             what += " y corrida incompleta"
         return f"Pruebas de navegador: {what}", "red"
+    if mass:
+        where = "una parte" if mass == 1 else f"{mass} partes"
+        return f"Pruebas de navegador: falló más de la mitad de {where}", "red"
     if unfinished:
         return "Pruebas de navegador: corrida incompleta", "orange"
     if not comparable:
@@ -174,7 +186,8 @@ def build_card(ctx: dict[str, Any]) -> dict[str, Any]:
     """The Lark interactive card. Pure, so it is testable."""
     sets = ctx["sets"]
     comparable, first = ctx["comparable"], ctx["first"]
-    title, colour = headline(len(sets["new"]), bool(ctx["unfinished"]), comparable)
+    mass: dict[str, tuple[int, int]] = ctx["mass"]
+    title, colour = headline(len(sets["new"]), bool(ctx["unfinished"]), len(mass), comparable)
     sha: str = ctx["sha"]
     # With no test at all there is no baseline to speak of.
     ran = bool(sets["passed"] or sets["still"] or sets["new"] or sets["skipped"])
@@ -211,12 +224,15 @@ def build_card(ctx: dict[str, Any]) -> dict[str, Any]:
     elif first and ran:
         notes.append(
             "Primera corrida, incompleta: la base se completa en la próxima."
-            if ctx["unfinished"]
+            if ctx["unfinished"] or mass
             else "Primera corrida: los fallos quedan como base para comparar."
         )
     if ctx["unfinished"]:
         names = ", ".join(part_name(p) for p in ctx["unfinished"])
-        notes.append(f"No terminaron o fallaron casi completas: {names}.")
+        notes.append(f"No terminaron: {names}.")
+    if mass:
+        names = ", ".join(f"{part_name(p)} ({bad} de {run})" for p, (bad, run) in mass.items())
+        notes.append(f"Falló más de la mitad: {names}.")
     if notes:
         text = "\n".join(notes)
         elements.append({"tag": "div", "text": {"tag": "plain_text", "content": text}})
@@ -332,7 +348,9 @@ def main() -> int:
     if not parts:
         print("::error::E2E_PARTS is empty.")
         return 2
-    current, unfinished = read_parts(Path(_env("E2E_JUNIT_DIR", "junit")), parts)
+    current, unfinished, mass = read_parts(Path(_env("E2E_JUNIT_DIR", "junit")), parts)
+    # Neither kind gave its results, so neither replaces what was saved before.
+    missing = [*unfinished, *mass]
     previous: Results | None = None
     comparable = True
     try:
@@ -341,9 +359,9 @@ def main() -> int:
         comparable = False
         print("::warning::The previous results could not be read; nothing is saved.")
     first = comparable and previous is None
-    sets = compare(current, previous, not unfinished)
+    sets = compare(current, previous, not missing)
     # Saved before posting: nothing that happens with Lark loses the baseline.
-    saved = results_to_save(current, previous, unfinished) if comparable else None
+    saved = results_to_save(current, previous, missing) if comparable else None
     if saved is not None:
         out = Path(_env("E2E_RESULTS_DIR", ".")) / RESULTS_FILE
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -355,6 +373,7 @@ def main() -> int:
                 "comparable": comparable,
                 "first": first,
                 "unfinished": unfinished,
+                "mass": mass,
                 "duration": _duration(repo, run_id),
                 "sha": _env("GITHUB_SHA"),
                 "run_id": run_id,
@@ -363,7 +382,7 @@ def main() -> int:
             }
         )
     )
-    return 1 if sets["new"] or unfinished else 0
+    return 1 if sets["new"] or missing else 0
 
 
 if __name__ == "__main__":

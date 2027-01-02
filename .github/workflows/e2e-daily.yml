@@ -1,7 +1,8 @@
 # The whole Playwright suite (tests/e2e) on `main`, twice a day, with one card to the Lark group
 # Qualify-devs (.github/scripts/e2e_notify.py). The suite has known and flaky failures, so the
-# card compares with the previous run: this goes red only for NEW failures or a part that did
-# not finish or failed almost whole. Informational: `just merge` does not read it.
+# card compares with the previous run: this goes red only for NEW failures, a part that did not
+# finish or a part with more than half of its tests failed. Informational: `just merge` does not
+# read it.
 #
 # Not run here: there is no render service, so the specs that need it skip
 # (`test_brand_style_pieces.py` among them), and the «Usar mi foto» case of
