@@ -67,11 +67,13 @@ Say which components the PR used, and which kit one would have fitted better (or
 | Sentiment, with its «no fiable» notice | `sentiment_badge`, `tone_notice` | ready |
 | Values the owner curates (hashtags, words, files) | `removable_pill`, `pill_editor` | ready |
 | Text cut with «Ver más» | `expandable_text` | ready |
+| List that is a table on a computer and one card per row on a phone | `table_or_cards`, `card_line` | ready |
 | Persistent notice (its tone may come from the state), load error with retry, demo band | `callout`, `retry_callout`, `demo_notice` | ready |
 | Read the screen again | `refresh_button` | ready |
 | Nothing to show yet | `empty_state` | ready |
 | Content loading | `skeleton_card`, `skeleton_rows`, `skeleton_grid` | ready |
 | Work in progress (ring; blocking wait with bar) | `loading_spinner`, `progress_panel`, `progress_step_row` | ready |
+| How far along a total is, while the screen stays usable | `progress_total` | ready |
 | Field with label, help and error | `form_field`, `field_error` | ready |
 | Small whole quantity with a clear limit (− N +) | `quantity_stepper` | ready |
 | Value on a scale (range slider) | `slider` | ready |
