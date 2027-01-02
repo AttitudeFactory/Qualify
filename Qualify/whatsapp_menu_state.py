@@ -211,6 +211,8 @@ from .whatsapp_menu_vm import (
     PAUSE_BUTTON,
     PUBLISH_CHOOSE_FIRST,
     PUBLISH_NEEDS_ANSWERS,
+    PUBLISH_NEEDS_FIX,
+    PUBLISH_NEEDS_NEW_STEP,
     REPLY_LIST,
     RESUMED_TOAST,
     SAVE_NEEDS_FIX,
@@ -237,6 +239,8 @@ from .whatsapp_menu_vm import (
     UNDONE,
     UNDONE_HINT,
     UNDONE_ON_MAP,
+    UNPUBLISHED_OPTION,
+    UNSAVED_OPTION,
     AnswersVM,
     AnswerVM,
     CatalogRowVM,
@@ -424,6 +428,11 @@ _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesió
 _LOAD_FAILED = "No pudimos cargar los menús de este número. Toca «Reintentar» en un momento."
 _SAVE_FAILED = "No se pudo guardar la versión. Vuelve a intentarlo en un momento."
 _PUBLISH_FAILED = "No se pudo publicar la versión. Vuelve a intentarlo en un momento."
+#: The version exists by then, and the draft is in it: trying again makes no other.
+_PUBLISH_FAILED_KEPT = (
+    "No pudimos confirmar la publicación. Tus cambios están guardados en la versión {n}. Vuelve a "
+    "tocar «Publicar en mi WhatsApp» en un momento."
+)
 _PUBLISH_GAPS = (
     "Esta versión tiene datos por completar. Complétalos o quita esas respuestas y vuelve a "
     "publicar. Si los corchetes son a propósito, cámbialos por paréntesis ( )."
@@ -918,7 +927,10 @@ class WhatsAppMenuState(
         if self.conflict_latest:
             return PUBLISH_CHOOSE_FIRST
         if self.error_count > 0:
-            return SAVE_NEEDS_FIX if self.error_count > self._hushed else SAVE_NEEDS_NEW_STEP
+            marked = self.error_count > self._hushed
+            if self._saves_alone():
+                return PUBLISH_NEEDS_FIX if marked else PUBLISH_NEEDS_NEW_STEP
+            return SAVE_NEEDS_FIX if marked else SAVE_NEEDS_NEW_STEP
         if self.needs_order_form:
             return MenuNeedsOrderFlow.message
         if self.gap_count > 0:
@@ -1109,6 +1121,7 @@ class WhatsAppMenuState(
             version=version,
             other_published_menu=other,
             paused=self.menu.is_paused,
+            autosave=self._saves_alone(),
         )
 
     @rx.var
@@ -1357,6 +1370,7 @@ class WhatsAppMenuState(
         self.answer_confirm_remove = self.strip_confirm_open = False
         self.answers_announce = ""
         self._ask_change_undone(undone)
+        self._discard_undone(undone)
         self._apply(unpack(before), record=False)
         self._take_left()  # the toast tells this change
         nodes = [n.node_id for n in self.nodes]
@@ -1482,6 +1496,7 @@ class WhatsAppMenuState(
             editing_version_id=self.editing_version_id,
             zone=zone,
             today=datetime.now(zone).date(),
+            unsaved=UNPUBLISHED_OPTION if self._saves_alone() else UNSAVED_OPTION,
         )
 
     def _absorb_detail(self, detail: MenuDetail, *, redraw: bool = True) -> None:
@@ -1514,6 +1529,7 @@ class WhatsAppMenuState(
             self.menu = summary
             self.versions = detail.versions
             self._payloads, self._version_ai = detail.payloads, detail.ai
+        self._find_back()
         if detail.card is not None:
             self._cards = merge_card_input(self._cards, detail.card)
             self._rebuild_cards()
@@ -3680,6 +3696,7 @@ class WhatsAppMenuState(
         self._drop_import()
         self._drop_upgrade()
         self.publish_confirm_open = self.strip_confirm_open = self.new_open = False
+        self.discard_confirm_open = False
         if self._page_covered():
             self._close_map()
             self.guided_go(GUIDED_STEPS)  # where a menu is saved on a phone
@@ -3851,6 +3868,8 @@ class WhatsAppMenuState(
                 self.publishing = False
                 if not self._left_editor(mark):
                     self.banner, self.banner_tone = _PUBLISH_FAILED, "error"
+                    if must_save and self._saves_alone():
+                        self.banner = _PUBLISH_FAILED_KEPT.format(n=self.seen_version)
                     return
             yield unconfirmed
             return

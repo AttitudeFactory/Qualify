@@ -42,6 +42,10 @@ MENU_ITEM: Final = "Armar otra versión con mis palabras"
 
 UNSAVED_TITLE: Final = "Guarda tus cambios primero"
 UNSAVED_TEXT: Final = "Tienes cambios sin guardar. Guárdalos primero para no perderlos."
+#: Once the editor saves by itself it is asked only about what cannot be kept as a version.
+REPLACE_TITLE: Final = "¿Reemplazar tus cambios?"
+REPLACE_TEXT: Final = "Tu menú tiene cambios sin terminar. Si usas esta versión, se pierden."
+REPLACE: Final = "Reemplazarlos"
 UNSAVED_FIX: Final = "Para guardar, cancela y completa lo marcado en rojo."
 
 TELL_TITLE: Final = "Cuéntanos cómo vendes"
@@ -79,6 +83,8 @@ REVIEW_HELP: Final = (
     "Usamos tus frases y marcamos lo que falta: lo completas después de guardar. Nadie lo ve "
     "hasta que publiques."
 )
+REVIEW_HELP_ALONE: Final = REVIEW_HELP.replace("después de guardar", "después")
+USE_IT: Final = "Usar esta versión"
 MISSING: Final = "Falta completar"
 GREETING_MISSING: Final = "En tu saludo falta completar: {names}."
 SAVE_FAILED: Final = "No pudimos guardar tu menú. Vuelve a intentarlo en un momento."
@@ -92,10 +98,15 @@ EDITED_MEANWHILE: Final = (
     "Tu menú tiene cambios sin guardar, así que no guardamos la propuesta. Guárdalos y empieza "
     "otra vez: lo que escribiste sigue aquí."
 )
+EDITED_MEANWHILE_ALONE: Final = (
+    "Tu menú cambió mientras tanto, así que no guardamos la propuesta. Empieza otra vez: lo que "
+    "escribiste sigue aquí."
+)
 EDIT_KEPT: Final = (
     "Guardamos la versión {n} con la propuesta, sin publicar. Tus últimos cambios no entraron en "
     "esa versión: siguen aquí sin guardar."
 )
+EDIT_KEPT_ALONE: Final = EDIT_KEPT.replace("siguen aquí sin guardar", "siguen aquí")
 PRODUCTS_TITLE: Final = "Encontramos productos en tu lista"
 WITHOUT_PRODUCTS: Final = "Seguir sin agregar"
 FORM_TITLE: Final = "También preparamos las preguntas de tu pedido"

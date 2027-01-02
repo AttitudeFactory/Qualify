@@ -16,7 +16,11 @@ from .ui.steps import (
 )
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_vm import OPEN_EDITOR
-from .whatsapp_menu_route import CONNECT_NEEDS_OTHER, CONNECT_NEEDS_STEP
+from .whatsapp_menu_route import (
+    CONNECT_NEEDS_OTHER,
+    CONNECT_NEEDS_STEP,
+    CONNECT_NEEDS_STEP_ALONE,
+)
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_upgrade_state import HEADING_ID
 from .whatsapp_menu_vm import CANCEL_BUTTON, SAVE_ONLY_BUTTON
@@ -32,10 +36,15 @@ def _button(label: str, on_click: Any, **props: Any) -> rx.Component:
     return rx.button(label, on_click=on_click, type="button", **{**look, **props})
 
 
+def _save_first() -> rx.Var[bool]:
+    return S.dirty & ~S.saves_alone
+
+
 def _connect_action() -> rx.Component:
-    """«Usar mi formulario de pedido», or saving first: never saved for the owner."""
+    """«Usar mi formulario de pedido», or saving first when the editor does not save by itself:
+    never saved for the owner."""
     return rx.cond(
-        S.dirty,
+        _save_first(),
         _button(
             vm.OFFER_SAVE,
             S.save_current_version,
@@ -64,7 +73,11 @@ def loose_form_action(step_has_issue: rx.Var[bool]) -> rx.Component:
         rx.vstack(
             _button(vm.OFFER_BUTTON, S.open_upgrade, variant="soft", disabled=True),
             rx.text(
-                rx.cond(step_has_issue, CONNECT_NEEDS_STEP, CONNECT_NEEDS_OTHER),
+                rx.cond(
+                    step_has_issue,
+                    rx.cond(S.saves_alone, CONNECT_NEEDS_STEP_ALONE, CONNECT_NEEDS_STEP),
+                    CONNECT_NEEDS_OTHER,
+                ),
                 size="1",
                 color=T.TEXT_MUTED,
             ),
@@ -72,7 +85,7 @@ def loose_form_action(step_has_issue: rx.Var[bool]) -> rx.Component:
             align_items="start",
         ),
         rx.vstack(
-            rx.cond(S.dirty, rx.text(vm.OFFER_UNSAVED, size="1", color=T.TEXT_MUTED)),
+            rx.cond(_save_first(), rx.text(vm.OFFER_UNSAVED, size="1", color=T.TEXT_MUTED)),
             _connect_action(),
             spacing="1",
             align_items="start",
@@ -89,7 +102,13 @@ def order_form_offer() -> rx.Component:
         rx.vstack(
             rx.text(vm.OFFER_TITLE, size="2", weight="medium"),
             rx.text(
-                rx.cond(S.dirty, vm.OFFER_UNSAVED, vm.OFFER_TEXT), size="2", color=T.TEXT_MUTED
+                rx.cond(
+                    _save_first(),
+                    vm.OFFER_UNSAVED,
+                    rx.cond(S.saves_alone, vm.OFFER_TEXT_ALONE, vm.OFFER_TEXT),
+                ),
+                size="2",
+                color=T.TEXT_MUTED,
             ),
             _connect_action(),
             spacing="2",
@@ -237,7 +256,7 @@ def _review() -> rx.Component:
 def _foot() -> rx.Component:
     unpicked = (S.upgrade_step == vm.STEP_DOORS) & (S.upgrade_picked.length() == 0)
 
-    def foot(label: str, on_primary: Any, **props: Any) -> rx.Component:
+    def foot(label: str | rx.Var, on_primary: Any, **props: Any) -> rx.Component:
         return step_foot(
             label,
             step=S.upgrade_number,
@@ -250,10 +269,11 @@ def _foot() -> rx.Component:
             **props,
         )
 
+    save = rx.cond(S.saves_alone, vm.DO_IT, SAVE_ONLY_BUTTON)
     return rx.match(
         S.upgrade_step,
         (vm.STEP_NO_DOORS, foot(vm.ADD_ANSWER, S.upgrade_add_answer)),
-        (vm.STEP_REVIEW, foot(SAVE_ONLY_BUTTON, S.save_upgrade, primary_loading=S.saving)),
+        (vm.STEP_REVIEW, foot(save, S.save_upgrade, primary_loading=S.saving)),
         foot(
             vm.NEXT_BUTTON,
             S.upgrade_next,
@@ -270,6 +290,7 @@ def order_form_dialog() -> rx.Component:
     doors_help = rx.cond(
         S.upgrade_steps.contains(vm.STEP_MODE), vm.HELP[vm.STEP_DOORS], vm.HELP_DOORS_NO_LIST
     )
+    no_doors = rx.cond(S.saves_alone, vm.NO_DOORS_ALONE, vm.HELP[vm.STEP_NO_DOORS])
     return rx.dialog.root(
         rx.dialog.content(
             rx.vstack(
@@ -286,7 +307,9 @@ def order_form_dialog() -> rx.Component:
                     custom_attrs={"size": "4", "tabIndex": -1, "aria-describedby": _COUNT_ID},
                 ),
                 rx.dialog.description(
-                    words({**vm.HELP, vm.STEP_DOORS: doors_help}), size="2", color=T.TEXT_MUTED
+                    words({**vm.HELP, vm.STEP_DOORS: doors_help, vm.STEP_NO_DOORS: no_doors}),
+                    size="2",
+                    color=T.TEXT_MUTED,
                 ),
                 rx.match(
                     S.upgrade_step,

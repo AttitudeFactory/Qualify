@@ -44,6 +44,7 @@ OFFER_TEXT: Final = (
     "Tu cliente llena tu formulario de pedido sin salir de WhatsApp. Revisas los cambios "
     "antes de guardar, y tus clientes no ven nada nuevo hasta que publiques."
 )
+OFFER_TEXT_ALONE: Final = OFFER_TEXT.replace("antes de guardar", "antes de hacerlos")
 OFFER_BUTTON: Final = "Usar mi formulario de pedido"
 OFFER_UNSAVED: Final = (
     "Tienes cambios sin guardar. Guárdalos primero para poder usar tu formulario de pedido; tus "
@@ -67,6 +68,7 @@ HELP: Final[dict[str, str]] = {
     STEP_MODE: "Elige qué verá tu cliente cuando quiera hacer un pedido.",
     STEP_REVIEW: "Lo demás queda igual. Tus clientes no ven nada de esto hasta que publiques.",
 }
+NO_DOORS_ALONE: Final = HELP[STEP_NO_DOORS].replace(", guarda y toca", " y toca")
 #: Without an order list, any answer of the menu is shown, even if none is for ordering.
 HELP_DOORS_NO_LIST: Final = (
     f"{HELP[STEP_DOORS]} Si ninguno es para pedir, cancela y agrega una respuesta "
@@ -102,6 +104,7 @@ PAYMENT_AFTER: Final = (
 LABEL_PROPOSAL: Final = "Hacer un pedido"
 NEXT_BUTTON: Final = "Siguiente"
 BACK_BUTTON: Final = "Atrás"
+DO_IT: Final = "Hacer estos cambios"  # once the editor saves by itself
 
 SAVED: Final = (
     "Guardamos la versión {n} con tu formulario de pedido. Todavía no la ven tus clientes: "
@@ -113,6 +116,11 @@ SAVED_WITHOUT_EDIT: Final = (
     "entraron en esa versión: siguen aquí sin guardar. Guárdalos y toca otra vez «Usar mi "
     "formulario de pedido» para tener las dos cosas."
 )
+KEPT_ASIDE_ALONE: Final = (
+    "Guardamos la versión {n} con tu formulario de pedido, sin publicar. Tus últimos cambios no "
+    "entraron en esa versión: siguen aquí. Toca otra vez «Usar mi formulario de pedido» para "
+    "tener las dos cosas."
+)
 CHANGED_ELSEWHERE: Final = (
     "Este menú cambió en otra pestaña o en otro equipo, así que no guardamos el cambio al "
     "formulario. Ya abrimos la versión más nueva: revísala y empieza otra vez."
@@ -121,6 +129,7 @@ CHANGED_HERE: Final = (
     "Tu menú cambió mientras elegías, así que no guardamos el cambio al formulario. Guarda "
     "tus cambios y empieza otra vez."
 )
+CHANGED_HERE_ALONE: Final = CHANGED_HERE.replace("Guarda tus cambios y empieza", "Empieza")
 FAILED: Final = "No pudimos guardar el menú nuevo. Vuelve a intentarlo en un momento."
 GONE: Final = "Este menú ya no existe y no guardamos nada. Vuelve a cargar la página."
 NO_SESSION: Final = "Tu sesión se cerró y no guardamos nada. Vuelve a iniciar sesión."

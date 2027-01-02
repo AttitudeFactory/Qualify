@@ -165,6 +165,7 @@ class MenuMapAsking(rx.State, mixin=True):
             gaps=self._gap_places,
             held=self.publish_held,
             on_map=not self.map_plain,
+            autosave=self._saves_alone(),
         )
 
     def _list_again(self) -> None:

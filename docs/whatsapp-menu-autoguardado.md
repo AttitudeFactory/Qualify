@@ -7,9 +7,10 @@ fila del registro de decisiones (`docs/arquitectura.md` §6, ADR 56) sigue `[PRO
 |---|---|
 | 1. Base: tabla, servicio y pruebas | Construida. La usa la parte 2 |
 | 2. Autoguardado en el editor | Construida y apagada (`QUALIFY_MENU_AUTOSAVE`); probada en el navegador a 360 px y en computador |
-| 3. Limpieza de pantalla | Sin construir |
+| 3. Limpieza de pantalla | Construida y apagada con el mismo interruptor; probada en el navegador a 360 px y en computador |
 
-La sección 1 describe el editor antes de las partes 2 y 3; la 4, cómo quedará. Lo que solo se dedujo leyendo el
+La sección 1 describe el editor antes de las partes 2 y 3, que es también el de hoy con el interruptor apagado; la
+4, cómo queda al encenderlo. Lo que solo se dedujo leyendo el
 código está marcado «por lectura».
 
 Archivos del editor: `Qualify/whatsapp_menu_state.py` (estado), `whatsapp_menu_vm.py` (formulario),
@@ -195,7 +196,8 @@ continua. Por eso «Guardado» aparece solo después de confirmar la base.
 | Falla, tras 3 intentos automáticos | «No pudimos guardar tus últimos cambios. No cierres esta página.» y «Reintentar» |
 | Al volver | «Aquí están tus cambios sin publicar.» |
 | Hay que elegir entre dos menús | «Tus cambios no se están guardando. Elige con cuáles te quedas.» y «Elegir» |
-| Un borrador que no se pudo abrir, con cambios nuevos | «Estos cambios no se guardan solos. Ve al paso 4 y toca «Guardar sin publicar».» |
+| Un borrador que no se pudo abrir, con cambios nuevos | «Estos cambios no se guardan solos.» y «Guardar ahora». Con errores, sin poder tocarlo: «Estos cambios no se guardan solos. Para guardarlos, completa lo marcado en rojo.» |
+| La versión se creó y publicar falló | «No pudimos confirmar la publicación. Tus cambios están guardados en la versión N. Vuelve a tocar «Publicar en mi WhatsApp» en un momento.» |
 | No se pudo guardar al cambiar de negocio | «No pudimos guardar tus últimos cambios en «…», así que sigues aquí. Si vuelves a cambiar de negocio sin guardarlos, se pierden.» |
 | Igual a lo publicado | Ningún aviso |
 
@@ -217,6 +219,18 @@ logra «Reintentar», no cada «Guardado»; lo que hay que elegir lo anuncia sol
 | Cambio pedido a la IA: «todavía no está guardado» | «Todavía no está publicado». El origen queda en el borrador |
 | «Deshacer» | Igual: 20 cambios, solo en la sesión. Deshacer también se guarda |
 
+**Un borrador que no se pudo abrir** no se pisa. «Guardar ahora» crea una versión con lo que hay en pantalla y deja
+ese borrador como está. En ese menú siguen las preguntas de antes («Guárdalos o se pierden»), porque ahí nada se
+guarda solo, y no se ofrece «Descartar cambios».
+
+**Publicar** son tres pasos: guardar el borrador; crear la versión y vaciarlo, en una transacción; publicar, en otra.
+Si falla el segundo, el borrador queda intacto. Si falla el tercero, los cambios ya no están en el borrador sino en la
+versión más nueva, sin publicar: es la que se abre desde cualquier aparato, y volver a tocar publica esa misma.
+Hacer todo en una sola transacción pediría una función nueva en el servicio.
+
+**Armar otra versión con mis palabras.** La propuesta se abre sin preguntar. Al tocar «Usar esta versión», los cambios
+válidos quedan primero como una versión; si hay algo por completar, pregunta: «¿Reemplazar tus cambios?».
+
 `dirty` conserva su significado, «distinto de la versión de la que partió», porque publicar y varios
 asistentes dependen de él. Lo pendiente de guardar es un dato nuevo y separado.
 
@@ -228,6 +242,11 @@ una edición más, así que «Deshacer» la revierte en esa sesión.
 - Si la versión publicada no es la más nueva, el borrador queda con una copia de la publicada. Si no, al
   recargar se abriría la más nueva y el descarte parecería no haber servido.
 - Si el menú nunca se publicó, vuelve a la última versión y el texto lo dice. Sin versiones, no se ofrece.
+- Si está en pausa, u otro menú ocupó su lugar, los clientes no lo ven: el texto nombra la versión. En el segundo
+  caso es la más nueva entre las que se publicaron alguna vez, no la última en publicarse.
+- Antes de descartar se guarda lo escrito y se vuelve a leer el menú. Si otra pestaña guardó algo, o cambió la versión
+  publicada, no se descarta nada: se muestra lo nuevo y se dice. Con algo sin guardar aquí, sale la tarjeta.
+- No se puede tocar cuando no hay nada que descartar, ni al mirar una versión antigua sin cambiarla.
 
 ### Dos pestañas, aparatos o personas
 
@@ -278,9 +297,8 @@ volver a escribir lo mismo.
 2. **Autoguardado:** guardador, apertura, indicador, conflicto y vaciado al cambiar. Con interruptor apagado.
    Mantiene el botón de guardar.
 3. **Limpieza de pantalla:** quita el botón y los «guarda primero», agrega «Descartar cambios» y ajusta
-   textos. Todo detrás del mismo interruptor. **Pendiente que trae la parte 2:** con un borrador que no se pudo
-   abrir, los cambios nuevos no se guardan solos y hoy se pide «Guardar sin publicar». Al quitar ese botón, la
-   parte 3 tiene que dar otra forma de guardar en ese caso.
+   textos. Todo detrás del mismo interruptor. Con un borrador que no se pudo abrir, la forma de guardar es
+   «Guardar ahora», junto al aviso.
 
 El 2 y el 3 llevan sección «Pantalla» y revisión de UX. Conviene encender solo con el 3 desplegado: con el 2
 solo, convivirían el guardado automático y los avisos de «guarda primero».

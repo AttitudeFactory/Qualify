@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import reflex as rx
 
 from .ui import loading_spinner
 from .ui import tokens as T
 from .whatsapp_menu_draft_vm import (
     CHOOSE_BUTTON,
+    MANUAL_BUTTON,
     NOTE_BACK,
     NOTE_CHOOSE,
     NOTE_FAILED,
+    NOTE_MANUAL,
     NOTE_SAVED,
     RETRY,
     RETRY_DONE,
@@ -107,8 +111,9 @@ def last_letters() -> rx.Component:
     )
 
 
-def _button(*label: str | rx.Component, on_click: rx.event.EventType) -> rx.Component:
-    return rx.button(*label, on_click=on_click, variant="soft", size="2", min_height=T.TAP)
+def _button(*label: str | rx.Component, on_click: rx.event.EventType, **props: Any) -> rx.Component:
+    look = {"variant": "soft", "size": "2", "min_height": T.TAP}
+    return rx.button(*label, on_click=on_click, **look, **props)
 
 
 def _quiet() -> rx.Component:
@@ -156,6 +161,17 @@ def save_line() -> rx.Component:
                 rx.fragment(),
             ),
             rx.cond(choose, _button(CHOOSE_BUTTON, on_click=S.go_choose), rx.fragment()),
+            # A version: the draft that could not be read is never written over.
+            rx.cond(
+                S.save_note == NOTE_MANUAL,
+                _button(
+                    MANUAL_BUTTON,
+                    on_click=S.save_current_version,
+                    disabled=~S.can_save | S.publishing,
+                    loading=S.saving & ~S.publishing,
+                ),
+                rx.fragment(),
+            ),
             rx.cond(
                 failed | choose,
                 rx.box(display="none", on_mount=rx.call_script(_PIN_NOW)),

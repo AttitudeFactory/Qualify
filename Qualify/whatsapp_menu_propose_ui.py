@@ -66,6 +66,17 @@ def _foot(*buttons: rx.Component) -> rx.Component:
     return rx.flex(*buttons, gap="0.5rem", wrap="wrap", justify="end", width="100%")
 
 
+def _replace() -> rx.Component:
+    return rx.vstack(
+        _title(vm.REPLACE_TITLE, vm.REPLACE_TEXT),
+        _foot(
+            step_back_button(S.propose_back),
+            _button(vm.REPLACE, S.save_proposal(True), **T.tone_scheme("error")),
+        ),
+        **_COLUMN,
+    )
+
+
 def _unsaved() -> rx.Component:
     return rx.vstack(
         _title(vm.UNSAVED_TITLE, vm.UNSAVED_TEXT),
@@ -239,13 +250,17 @@ def _card(answer: rx.Var[vm.ProposalCardVM]) -> rx.Component:
 
 def _review() -> rx.Component:
     return rx.vstack(
-        _title(vm.REVIEW_TITLE, vm.REVIEW_HELP),
+        _title(vm.REVIEW_TITLE, rx.cond(S.saves_alone, vm.REVIEW_HELP_ALONE, vm.REVIEW_HELP)),
         rx.foreach(S.propose_notes, lambda line: callout(line, "warn", live=False)),
         rx.foreach(S.propose_cards, _card),
         _said(),
         _foot(
             step_back_button(S.propose_back, disabled=S.saving),
-            _button(SAVE_ONLY_BUTTON, S.save_proposal, loading=S.saving),
+            _button(
+                rx.cond(S.saves_alone, vm.USE_IT, SAVE_ONLY_BUTTON),
+                S.save_proposal(False),
+                loading=S.saving,
+            ),
         ),
         **_COLUMN,
     )
@@ -296,7 +311,7 @@ def propose_steps(
 ) -> list[Any]:
     """The cases of the dialog's `rx.match`, its default last (`failed` is the import's)."""
     return [
-        (vm.UNSAVED, _unsaved()),
+        (vm.UNSAVED, rx.cond(S.saves_alone, _replace(), _unsaved())),
         (vm.TELL, _tell()),
         (vm.LIST, _list(sources)),
         (vm.BUILDING, _building()),

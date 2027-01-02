@@ -114,15 +114,24 @@ class MenuProposing(rx.State, mixin=True):
         self._drop_import()
         self.banner, self.banner_tone = text, "warn"
 
-    def _show_newer_than_proposal(self, stored: MenuDetail, base: dict[str, Any]) -> None:
+    def _stop_edited(self) -> None:
+        alone = self._saves_alone()
+        self._stop_proposal(vm.EDITED_MEANWHILE_ALONE if alone else vm.EDITED_MEANWHILE)
+
+    def _show_newer_than_proposal(
+        self, stored: MenuDetail, base: dict[str, Any]
+    ) -> rx.event.EventSpec | None:
         """Another save came first: it is opened and the proposal stays, to be saved over it."""
+        if focus := self._choose_over(stored):
+            return focus
         if self._upgrade_edited(base):
-            self._stop_proposal(vm.EDITED_MEANWHILE)
-            return
+            self._stop_edited()
+            return None
         kept = self._keeping_proposal()
         self._show_detail(stored, load_form=True)
         self._restore_proposal(kept, vm.REVIEW)
         self.propose_error = vm.CHANGED_ELSEWHERE
+        return None
 
     def _show_propose(self, phase: str) -> rx.event.EventSpec:
         self.import_phase = phase
@@ -144,12 +153,14 @@ class MenuProposing(rx.State, mixin=True):
         if focus := self._asked_over_own():
             return focus
         start = self._start_proposal(new=False)
-        return self._show_propose(vm.UNSAVED) if self.dirty else start
+        # With the autosave, `save_proposal` keeps what is typed, or asks.
+        ask = self.dirty and not self._saves_alone()
+        return self._show_propose(vm.UNSAVED) if ask else start
 
     @rx.event(background=True)
     async def save_then_propose(self) -> AsyncIterator[rx.event.EventSpec]:
         async with self:
-            if self.import_phase != vm.UNSAVED:
+            if self.import_phase != vm.UNSAVED or self._proposal:
                 return
         saved = await self._save_now()
         if not isinstance(saved, bool):  # the choice is on the page, not in this dialog
@@ -177,6 +188,8 @@ class MenuProposing(rx.State, mixin=True):
 
     @rx.event
     def propose_back(self) -> rx.event.EventSpec | None:
+        if self.import_phase == vm.UNSAVED and self._proposal and not self.saving:
+            return self._show_propose(vm.REVIEW)
         before = {vm.LIST: vm.TELL, vm.REVIEW: vm.LIST, IMPORT_FAILED_PHASE: vm.LIST}
         if not self.proposing or self.saving or self.import_phase not in before:
             return None
@@ -334,24 +347,43 @@ class MenuProposing(rx.State, mixin=True):
         self._show_propose(vm.REVIEW)
 
     @rx.event(background=True)
-    async def save_proposal(self) -> AsyncIterator[rx.event.EventSpec]:
-        """«Guardar sin publicar»: always a new version. `save_upgrade`'s checks; here a
-        menu changed elsewhere is opened and the proposal stays, to be saved over it."""
+    async def save_proposal(self, over: bool = False) -> AsyncIterator[rx.event.EventSpec]:
+        """«Guardar sin publicar» / «Usar esta versión»: always a new version. `save_upgrade`'s
+        checks; here a menu changed elsewhere is opened and the proposal stays, to be saved over
+        it. With the autosave, what is typed becomes a version first; with something to fix it
+        cannot, and is lost only after «Reemplazarlos» (`over`)."""
 
         async with self:
-            ready = self.import_phase == vm.REVIEW and not self._upgrade_busy()
+            asked = over is True and self.import_phase == vm.UNSAVED and bool(self._proposal)
+            ready = (self.import_phase == vm.REVIEW or asked) and not self._upgrade_busy()
             focus = self._asked_over_own() if ready else None
+            typed = ready and not focus and self.dirty and self._saves_alone()
+            keep, drop = typed and self.error_count == 0, typed and asked
+            if asked and ready and not focus:
+                self._show_propose(vm.REVIEW)
+            elif typed and not keep:
+                focus = self._show_propose(vm.UNSAVED)
         if focus:
             yield focus
             return
+        if keep:
+            kept = await self._save_now()
+            if not isinstance(kept, bool):  # the choice is on the page, not in this dialog
+                yield kept
+                return
+            async with self:
+                self.banner = ""  # the dialog covers it
+                if not kept:
+                    self.propose_error = vm.SAVE_FAILED
+                    return
         async with self:
             if self.import_phase != vm.REVIEW or not self._proposal or self._upgrade_busy():
                 return
             scope = self._scope_value()
             if scope is None:
                 return
-            if self.dirty:  # never lost: the proposal replaces what the editor holds
-                self._stop_proposal(vm.EDITED_MEANWHILE)
+            if self.dirty and not drop:  # never lost: the proposal replaces what the editor holds
+                self._stop_edited()
                 return
             payload = dict(self._proposal["payload"])
             menu_id, mark, base = self.menu.menu_id, self._editor_mark, self._valid_payload
@@ -385,17 +417,21 @@ class MenuProposing(rx.State, mixin=True):
                 if landed:
                     self.saving = False
                     self._show_detail(stored, load_form=False)
+                    self._take_stored_draft(stored)  # that save emptied it
                     number = newest_number(stored.versions)
                     stored = replace(stored, saved_id=found, saved_version=number)
                     self.seen_version, self.conflict_latest = number, 0
                 elif self._upgrade_edited(base):
                     self.saving = False
-                    self._stop_proposal(vm.EDITED_MEANWHILE)
+                    self._stop_edited()
                     return
                 elif found != newest:
                     self.saving = False
-                    self._show_newer_than_proposal(stored, base)
-                    return
+                    focus = self._show_newer_than_proposal(stored, base)
+            if found != newest and not landed:
+                if focus:
+                    yield focus
+                return
             detail: MenuDetail | None = stored
             if not landed:
                 detail = await self._save_outside_lock(
@@ -405,7 +441,9 @@ class MenuProposing(rx.State, mixin=True):
                     stored = await asyncio.to_thread(menu_detail, tenant_id, scope, UUID(menu_id))
                     async with self:
                         if mark == self._editor_mark:
-                            self._show_newer_than_proposal(stored, base)
+                            focus = self._show_newer_than_proposal(stored, base)
+                    if focus:
+                        yield focus
                     return
             async with self:
                 if mark != self._editor_mark:
@@ -418,7 +456,8 @@ class MenuProposing(rx.State, mixin=True):
                 if self._upgrade_edited(base):  # the edit stays; the new version waits
                     self.editing_version_id = saved_id
                     self._rebuild_cards()
-                    self._stop_proposal(vm.EDIT_KEPT.format(n=number))
+                    said = vm.EDIT_KEPT_ALONE if self._saves_alone() else vm.EDIT_KEPT
+                    self._stop_proposal(said.format(n=number))
                     return
                 kept = self._keeping_proposal()
                 self._open_version(saved_id)

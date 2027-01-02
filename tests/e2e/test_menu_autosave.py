@@ -123,10 +123,10 @@ def _says(page: Page, text: str) -> None:
     expect(page.locator(LINE).filter(visible=True).last).to_have_text(re.compile(re.escape(text)))
 
 
-def _shot(page: Page, size: tuple[int, int], name: str) -> None:
+def _shot(page: Page, size: tuple[int, int], name: str, part: str = "") -> None:
     if _SHOTS:
         where = "360" if size == PHONE else "desktop"
-        page.screenshot(path=str(Path(_SHOTS) / f"autoguardado-{where}-{name}.png"))
+        page.screenshot(path=str(Path(_SHOTS) / f"autoguardado{part}-{where}-{name}.png"))
 
 
 def _place(page: Page) -> tuple[float, float]:
@@ -160,6 +160,15 @@ def _next(page: Page) -> None:
     page.evaluate("document.activeElement.blur()")  # on a phone the foot is not there meanwhile
     page.get_by_role("button", name="Siguiente", exact=True).filter(visible=True).click()
     page.wait_for_timeout(500)
+
+
+def _to_last(page: Page) -> None:
+    for _ in range(3):
+        _next(page)
+
+
+def _button(page: Page, name: str) -> Locator:
+    return page.get_by_role("button", name=name, exact=True).filter(visible=True)
 
 
 def _guarded(page: Page) -> bool:
@@ -265,7 +274,7 @@ def test_leaving_for_another_screen(chats_page: Page, size: tuple[int, int], to:
     else:
         _next(page)
         _next(page)
-        name = {"catalog": "Guardar y agregar mis productos", "payments": "Agregar formas de pago"}
+        name = {"catalog": "Agregar mis productos", "payments": "Agregar formas de pago"}
         page.get_by_role("button", name=name[to]).filter(visible=True).click()
     page.wait_for_url(re.compile({"catalog": "/catalog", "payments": "pago"}.get(to, "/brand")))
     _stored(tenant, "Salgo un momento")
@@ -490,8 +499,7 @@ def test_publishing_is_what_customers_notice(chats_page: Page, size: tuple[int, 
     switch = SWITCHES_DIR / f"whatsapp-graph-{tenant}"
     switch.touch()
     try:
-        for _ in range(3):
-            _next(page)
+        _to_last(page)
         publish = page.get_by_role("button", name="Publicar en mi WhatsApp")
         publish.filter(visible=True).first.click()
         window = page.get_by_role("alertdialog")
@@ -501,6 +509,145 @@ def test_publishing_is_what_customers_notice(chats_page: Page, size: tuple[int, 
         switch.unlink()
     assert "Ya publicado" in _received(tenant)
     assert _versions(tenant) == versions + 1 and _draft(tenant) is None
+
+
+@SIZES
+def test_publishing_right_after_typing(chats_page: Page, size: tuple[int, int]) -> None:
+    """Nothing to save first, nor asked for."""
+    page = chats_page
+    tenant = _start(page, size)
+    versions = _versions(tenant)
+    switch = SWITCHES_DIR / f"whatsapp-graph-{tenant}"
+    switch.touch()
+    try:
+        _type(page, " Recién escrito")
+        for _ in range(3):
+            page.evaluate("document.activeElement.blur()")
+            _button(page, "Siguiente").click()
+        publish = _button(page, "Publicar en mi WhatsApp").first
+        expect(publish).to_be_enabled()
+        expect(page.get_by_role("button", name="Guardar sin publicar")).to_have_count(0)
+        publish.click()
+        window = page.get_by_role("alertdialog")
+        expect(window).to_contain_text("Tus cambios quedan guardados como una versión nueva.")
+        window.get_by_role("button", name="Sí, publicar").click()
+        expect(page.get_by_text("ya está activo en WhatsApp").first).to_be_visible()
+    finally:
+        switch.unlink()
+    assert "Recién escrito" in _received(tenant)
+    assert _versions(tenant) == versions + 1 and _draft(tenant) is None
+
+
+@SIZES
+def test_discarding(chats_page: Page, size: tuple[int, int]) -> None:
+    page = chats_page
+    errors = _errors(page)
+    tenant = _start(page, size)
+    before, versions = _received(tenant), _versions(tenant)
+    said = _greeting(page).input_value()
+    _to_last(page)
+    expect(page.get_by_role("button", name="Guardar sin publicar")).to_have_count(0)
+    discard = _button(page, "Descartar cambios").first
+    expect(discard).to_be_disabled()
+    _enter(page)
+
+    _type(page, " Me arrepentí")
+    _stored(tenant, "Me arrepentí")
+    _to_last(page)
+    expect(discard).to_be_enabled()
+    expect(page.get_by_text("Todavía no has guardado")).to_have_count(0)
+    discard.scroll_into_view_if_needed()
+    _shot(page, size, "step4", "3")
+    assert page.evaluate("document.documentElement.scrollWidth") <= size[0]
+    window = page.get_by_role("alertdialog")
+    discard.click()
+    expect(window).to_contain_text("Tu menú volverá a como lo ven tus clientes hoy.")
+    expect(window).to_contain_text("Se pierde todo lo que cambiaste desde entonces.")
+    page.wait_for_timeout(500)
+    _shot(page, size, "confirm", "3")
+    window.get_by_role("button", name="Cancelar").click()
+    expect(window).to_have_count(0)
+    assert "Me arrepentí" in str(_draft(tenant))
+
+    discard.click()
+    window.get_by_role("button", name="Descartar cambios").click()
+    told = page.get_by_text("Listo. Tu menú volvió a como lo ven tus clientes hoy.")
+    expect(told.filter(visible=True).first).to_be_visible()
+    expect(discard).to_be_disabled()
+    page.wait_for_timeout(700)
+    _shot(page, size, "discarded", "3")
+    assert _draft(tenant) is None and not _guarded(page)
+    assert _received(tenant) == before and _versions(tenant) == versions
+    _enter(page)
+    expect(_greeting(page)).to_have_value(said)
+    assert not _real(errors), errors
+
+
+@SIZES
+def test_discarding_with_another_tab_open(chats_page: Page, size: tuple[int, int]) -> None:
+    """What the other one saved meanwhile is shown, not discarded."""
+    page = chats_page
+    tenant = _start(page, size)
+    _type(page, " Cero")
+    _stored(tenant, "Cero")
+    other = page.context.new_page()
+    other.set_viewport_size({"width": size[0], "height": size[1]})
+    other.goto(page.url)
+    other._qualify_e2e_email = page._qualify_e2e_email
+    _log_in(other)
+    expect(_greeting(other)).to_have_value(re.compile("Cero$"), timeout=60_000)
+
+    page.bring_to_front()
+    _to_last(page)
+    _button(page, "Descartar cambios").first.click()
+    window = page.get_by_role("alertdialog")
+    expect(window).to_be_visible()
+    _type(other, " Uno")
+    _stored(tenant, "Cero Uno")
+    window.get_by_role("button", name="Descartar cambios").click()
+    told = page.get_by_text("No descartamos nada: ahora ves lo más reciente.")
+    expect(told.filter(visible=True).first).to_be_visible()
+    page.wait_for_timeout(700)
+    _shot(page, size, "another-tab", "3")
+    assert "Cero Uno" in str(_draft(tenant))
+    _enter(page)
+    expect(_greeting(page)).to_have_value(re.compile("Cero Uno$"))
+
+
+@SIZES
+def test_over_a_draft_it_cannot_read_there_is_a_button(
+    chats_page: Page, size: tuple[int, int]
+) -> None:
+    page = chats_page
+    tenant = _start(page, size)
+    repo, _phone, menu = _repo(tenant)
+    versions = _versions(tenant)
+    newest = repo.list_versions(tenant_id=tenant, menu_id=menu)[-1]
+    future = {"de": "una forma más nueva"}
+    repo.save_draft(
+        tenant_id=tenant,
+        menu_id=menu,
+        form=future,
+        form_version=99,
+        base_version=newest.version,
+        from_version_id=newest.id,
+        expected_revision=0,
+        ai=None,
+        user_id=None,
+    )
+    _enter(page)
+    place = _place(page)[0]
+    _type(page, " A mano")
+    _says(page, "Estos cambios no se guardan solos.")
+    page.wait_for_timeout(500)
+    _shot(page, size, "manual", "3")
+    assert place <= _place(page)[0]
+    assert page.evaluate("document.documentElement.scrollWidth") <= size[0]
+    _button(page, "Guardar ahora").click()
+    expect(_button(page, "Guardar ahora")).to_have_count(0)
+    assert _versions(tenant) == versions + 1 and _draft(tenant) == future
+    _enter(page)
+    expect(_greeting(page)).to_have_value(re.compile("A mano$"))
 
 
 def test_off_nothing_changes_and_a_draft_still_opens(chats_page: Page) -> None:

@@ -89,20 +89,29 @@ class OrderFormUpgrade(rx.State, mixin=True):
         )
 
     def _upgrade_edited(self, base: dict[str, Any]) -> bool:
-        return self.dirty or self._valid_payload != base
+        """With the autosave, `base` may already hold changes that are in no version."""
+        return self._valid_payload != base or (self.dirty and not self._saves_alone())
 
     def _stop_for_edit(self, text: str) -> None:
         """The menu was edited under the assistant: the edit stays on screen, unsaved."""
         self._drop_upgrade()
         self.banner, self.banner_tone = text, "warn"
 
-    def _show_newer_than_upgrade(self, stored: MenuDetail, base: dict[str, Any]) -> None:
+    def _stop_changed_here(self) -> None:
+        self._stop_for_edit(vm.CHANGED_HERE_ALONE if self._saves_alone() else vm.CHANGED_HERE)
+
+    def _show_newer_than_upgrade(
+        self, stored: MenuDetail, base: dict[str, Any]
+    ) -> rx.event.EventSpec | None:
         """Another save came first: nothing is written; an edit made here wins the screen."""
+        if focus := self._choose_over(stored):
+            return focus
         if self._upgrade_edited(base):
-            self._stop_for_edit(vm.CHANGED_HERE)
-            return
+            self._stop_changed_here()
+            return None
         self._show_detail(stored, load_form=True)  # closes the assistant
         self.banner, self.banner_tone = vm.CHANGED_ELSEWHERE, "warn"
+        return None
 
     def _upgrade_menu(self) -> MenuDefinition:
         return MenuDefinition.model_validate(self._upgrade_base)
@@ -121,7 +130,8 @@ class OrderFormUpgrade(rx.State, mixin=True):
 
     @rx.event
     def open_upgrade(self) -> rx.event.EventSpec | None:
-        if not self.offers_order_form or self.dirty or self._upgrade_busy():
+        unsaved = self.dirty and not self._saves_alone()
+        if not self.offers_order_form or unsaved or self._upgrade_busy():
             return None
         if focus := self._asked_over_own():
             return focus
@@ -199,7 +209,7 @@ class OrderFormUpgrade(rx.State, mixin=True):
             if scope is None:
                 return
             if self._upgrade_edited(self._upgrade_base):
-                self._stop_for_edit(vm.CHANGED_HERE)
+                self._stop_changed_here()
                 return
             base, newest = self._upgrade_base, self._upgrade_newest
             plan = vm.make_plan(
@@ -239,18 +249,19 @@ class OrderFormUpgrade(rx.State, mixin=True):
                 if landed:
                     self.saving = False
                     self._show_detail(stored, load_form=False)
+                    self._take_stored_draft(stored)  # that save emptied it
                     number = newest_number(stored.versions)
                     stored = replace(stored, saved_id=found, saved_version=number)
                     self.seen_version, self.conflict_latest = number, 0
                 elif self._upgrade_edited(base):
                     self.saving = False
-                    self._stop_for_edit(vm.CHANGED_HERE)
+                    self._stop_changed_here()
                     return
                 elif found != newest:
                     self.saving = False
-                    self._show_newer_than_upgrade(stored, base)
+                    focus = self._show_newer_than_upgrade(stored, base)
             if found != newest and not landed:
-                yield self._told_over_map() or _focus(MENUS_HEADING_ID)
+                yield focus or self._told_over_map() or _focus(MENUS_HEADING_ID)
                 return
             detail: MenuDetail | None = stored
             if not landed:
@@ -269,8 +280,8 @@ class OrderFormUpgrade(rx.State, mixin=True):
                     async with self:
                         if mark != self._editor_mark:
                             return
-                        self._show_newer_than_upgrade(stored, base)
-                    yield self._told_over_map() or _focus(MENUS_HEADING_ID)
+                        focus = self._show_newer_than_upgrade(stored, base)
+                    yield focus or self._told_over_map() or _focus(MENUS_HEADING_ID)
                     return
             async with self:
                 if mark != self._editor_mark:
@@ -283,7 +294,9 @@ class OrderFormUpgrade(rx.State, mixin=True):
                 if self._upgrade_edited(base):  # the edit stays; the new version waits
                     self.editing_version_id = saved_id
                     self._rebuild_cards()
-                    self._stop_for_edit(vm.SAVED_WITHOUT_EDIT.format(n=number))
+                    alone = self._saves_alone()
+                    kept = vm.KEPT_ASIDE_ALONE if alone else vm.SAVED_WITHOUT_EDIT
+                    self._stop_for_edit(kept.format(n=number))
                 elif self._open_version(saved_id):  # closes the assistant
                     self.seen_version = number  # never a version that landed after ours
                     self.banner, self.banner_tone = vm.SAVED.format(n=number), "ok"

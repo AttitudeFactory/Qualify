@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from typing import Any, Final
 from uuid import UUID
 
@@ -25,6 +25,7 @@ from qualify_api.whatsapp.menus import (
     MenuDraftRecord,
     MenuVersionConflict,
 )
+from qualify_api.whatsapp.menus.schema import MenuDefinition
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import whatsapp_menu_draft_vm as vm
@@ -38,7 +39,7 @@ from .whatsapp_menu_provider import (
     menu_detail,
     store_draft,
 )
-from .whatsapp_menu_vm import MenuForm, newest_number
+from .whatsapp_menu_vm import MenuForm, definition_to_form, newest_number, validate_form
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,7 @@ class MenuAutosave(rx.State, mixin=True):
     unstored: bool = False  # something typed is not in the database yet
     save_note: str = ""  # a `NOTE_*`
     retry_step: str = ""  # a `RETRY_*`: since «Reintentar» was tapped, until the next edit
+    discard_confirm_open: bool = False
     conflict_over: str = ""  # an `OVER_*`: what the choice card (`conflict_latest`) is about
 
     _draft_revision: int = 0
@@ -74,6 +76,9 @@ class MenuAutosave(rx.State, mixin=True):
     _conflict_empty: bool = False  # the menu of the conflict has no version
     _conflict_revision: int = 0
     _conflict_held: bool = False
+    _back: tuple[str, str] = ("", "")  # `vm.back_to`: where «Descartar cambios» goes
+    _back_payload: dict[str, Any] = {}
+    _discarded: tuple[int, Any] = (0, None)  # its change in «Deshacer», and the AI source before
     _switch_told: int = 0  # the edit (`_draft_edit`) that could not go with another business
 
     @rx.var
@@ -89,6 +94,59 @@ class MenuAutosave(rx.State, mixin=True):
     def conflict_words(self) -> list[str]:
         alone = self._saves_alone()
         return vm.conflict_words(self.conflict_over, autosave=alone, typed=self.dirty)
+
+    @rx.var
+    def saves_alone(self) -> bool:
+        return self._saves_alone()
+
+    @rx.var
+    def differs_from_live(self) -> bool:
+        """For the marks of what is not published: `dirty` also holds for a draft that is a copy
+        of the published version."""
+        return self.dirty and not self._as_live()
+
+    @rx.var
+    def discard_offered(self) -> bool:
+        return self._saves_alone() and bool(self.versions and self._back_payload)
+
+    @rx.var
+    def can_discard(self) -> bool:
+        busy = self.saving or self.publishing or self.opening or self.pausing or self.card_busy
+        # An older version that is only being looked at has no change of its own.
+        newest = bool(self.versions) and self.editing_version_id == self.versions[0].version_id
+        return (
+            self.discard_offered
+            and not busy
+            and not self.conflict_latest
+            and (self.dirty or newest)
+            and self._valid_payload != self._back_payload
+        )
+
+    @rx.var
+    def discard_text(self) -> str:
+        return self._discard_said(0)
+
+    def _discard_said(self, which: int) -> str:
+        version, why = self._back
+        label = next((v.label for v in self.versions if v.version_id == version), "")
+        return vm.DISCARD_TO[why][which].format(n=label.split()[-1]) if label else ""
+
+    def _as_live(self) -> bool:
+        """What is on screen is what customers get."""
+        return self._back[1] == vm.BACK_LIVE and self._valid_payload == self._back_payload != {}
+
+    def _find_back(self) -> None:
+        """Called when the versions of the open menu, or which one is live, may have changed."""
+        menu = self.menu
+        self._back = vm.back_to(self.versions, published=menu.is_published, paused=menu.is_paused)
+        self._back_payload = {}
+        try:
+            # As the editor would hold it: an old version may lack today's fields.
+            stored = MenuDefinition.model_validate(self._payloads[self._back[0]])
+            if (definition := validate_form(definition_to_form(stored)).definition) is not None:
+                self._back_payload = definition.model_dump(mode="json")
+        except (KeyError, ValidationError):  # no version, or unreadable: not offered
+            pass
 
     def _saves_alone(self) -> bool:
         return self.autosave_on and not self._draft_locked
@@ -116,6 +174,8 @@ class MenuAutosave(rx.State, mixin=True):
         self._draft_revision = 0
         self._draft_sent = ()
         self.conflict_over = ""
+        self.discard_confirm_open = False
+        self._back, self._back_payload = ("", ""), {}
         self._note("")
         self._retry("")
 
@@ -133,7 +193,7 @@ class MenuAutosave(rx.State, mixin=True):
 
     def _draft_loaded(self, opened: OpenDraft | None) -> None:
         """Called with a version on screen: nothing is typed over it, or `opened` is."""
-        self.unstored = False
+        self.unstored = self.discard_confirm_open = False
         self._draft_sent = ()
         self.conflict_over = ""
         self._note("")
@@ -149,7 +209,7 @@ class MenuAutosave(rx.State, mixin=True):
         self.dirty = self._undo_last != self._stored[1]
         if not self.dirty:
             return
-        self._note(vm.NOTE_BACK)
+        self._note("" if self._as_live() else vm.NOTE_BACK)
         if draft.base_version < self.seen_version:
             self._ask_which(self.seen_version, draft.revision, held=True)
 
@@ -248,14 +308,26 @@ class MenuAutosave(rx.State, mixin=True):
     def go_choose(self) -> rx.event.EventSpec | None:
         return self._show_conflict() if self.conflict_latest else None
 
+    def _choose_over(self, stored: MenuDetail) -> rx.event.EventSpec | None:
+        """An assistant met a newer save, and what it was made from has changes that are in no
+        version: the owner chooses, as in the editor."""
+        if not (self._saves_alone() and self.dirty):
+            return None
+        newest, draft = newest_number(stored.versions), stored.draft
+        revision = draft.revision if draft is not None else self._draft_revision
+        held = draft is not None and draft.form is not None
+        over = vm.OVER_VERSION if newest > self.seen_version else vm.OVER_DRAFT
+        self._ask_which(newest, revision, held=held, over=over)
+        return self._show_conflict()
+
     # -- saving ---------------------------------------------------------------------------
 
     def _draft_settled(self) -> None:
         self.unstored = False
         self._draft_sent = ()
-        self._note(vm.NOTE_SAVED if self.dirty else "")
+        self._note(vm.NOTE_SAVED if self.dirty and not self._as_live() else "")
         if self.retry_step == vm.RETRY_GOING:  # also when a restart cut who was retrying
-            self._retry(vm.RETRY_DONE if self.dirty else "")
+            self._retry(vm.RETRY_DONE if self.save_note else "")
 
     def _draft_stored(self, stored: MenuDraftRecord, edit: int, taken_at: float) -> bool:
         """The database has what was typed up to `edit`. True: nothing was typed since."""
@@ -446,6 +518,91 @@ class MenuAutosave(rx.State, mixin=True):
                 return
             self._keep_place(lambda: self._show_detail(detail, load_form=True))
             self.banner, self.banner_tone = vm.NEWER_SHOWN, "info"
+
+    # -- «Descartar cambios» ------------------------------------------------------------------
+
+    @rx.event
+    def set_discard_confirm_open(self, value: bool) -> None:
+        self.discard_confirm_open = bool(value) and self.can_discard
+
+    @rx.event(background=True)
+    async def discard_changes(self) -> AsyncIterator[rx.event.EventSpec]:
+        """Once confirmed. What is typed is stored first and the menu read again: what another
+        tab or phone saved meanwhile is shown, never discarded."""
+        from .whatsapp_menu_state import _focus_outcome  # noqa: PLC0415 — cycle
+
+        async with self:
+            self.discard_confirm_open = False
+            scope = self._scope_value()
+            if not self.can_discard or scope is None:
+                return
+            menu_id, mark, back = self.menu.menu_id, self._editor_mark, self._back
+            self.opening = True
+            self.banner = ""
+            _tenant, tenant_id, _email = await self._session()
+        read: MenuDetail | None = None
+        if tenant_id is not None and await self._store_draft():
+            try:
+                read = await asyncio.to_thread(menu_detail, tenant_id, scope, UUID(menu_id))
+            except (SQLAlchemyError, MenuNotFound, ValidationError) as exc:
+                logger.error("whatsapp menu not discarded: %s", type(exc).__name__)
+        done, focus = False, _focus_outcome()
+        async with self:
+            self.opening = False
+            if mark != self._editor_mark:
+                return
+            if self.conflict_latest:
+                focus = self._show_conflict()
+            elif read is None or read.draft is None:
+                self.banner, self.banner_tone = vm.DISCARD_FAILED, "error"
+            elif (
+                read.draft.revision != self._draft_revision
+                or newest_number(read.versions) != self.seen_version
+                or back
+                != vm.back_to(
+                    read.versions,
+                    published=read.summary.is_published,
+                    paused=read.summary.is_paused,
+                )
+            ):
+                self._keep_place(lambda: self._show_detail(read, load_form=True))
+                self.banner, self.banner_tone = vm.DISCARD_STALE, "info"
+            else:
+                self._go_back()
+                done = True
+        if done:
+            stored = await self._store_draft()
+            async with self:
+                if mark != self._editor_mark:
+                    return
+                if self.conflict_latest:
+                    focus = self._show_conflict()
+                elif stored:  # else the line of the draft says it, with «Reintentar»
+                    self.banner, self.banner_tone = self._discard_said(1), "ok"
+        yield focus
+
+    def _go_back(self) -> None:
+        """The version it goes back to, as one more edit: «Deshacer» reverts it. When it is not
+        the newest, the draft keeps a copy: the menu opens in the newest without one."""
+        version, before = self._back[0], self._ai_source
+        self.review_answers = {}
+        self.answer_open = -1
+        self._drop_all_suggestions()
+        self._undo_key = ""  # a change of its own, apart from the typing before and after
+        self._apply(definition_to_form(MenuDefinition.model_validate(self._back_payload)))
+        self._undo_key = ""
+        self._discarded = (self._undo_serial, before)
+        self._ai_source = self._version_ai.get(version)
+        if version == self.versions[0].version_id:
+            self.editing_version_id = version
+            self._stored = (version, self._undo_last)
+            self.dirty = False
+            self._rebuild_cards()
+        self._ask_change_saved()
+
+    def _discard_undone(self, serial: int) -> None:
+        if serial == self._discarded[0]:
+            self._ai_source = self._discarded[1]
 
     def _keep_place(self, load: Callable[[], None]) -> None:
         """`load` another content of the same menu: same step, same view."""

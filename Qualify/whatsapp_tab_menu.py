@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import reflex as rx
 
+from . import whatsapp_menu_draft_vm as draft_vm
 from .catalog_group_vm import GROUP_BUTTON
 from .catalog_group_vm import NAME_HELP as CATEGORY_NAME_HELP
 from .catalog_group_vm import NAME_LABEL as CATEGORY_NAME_LABEL
@@ -142,6 +143,7 @@ from .whatsapp_menu_vm import (
     ANSWERS_FULL,
     BUTTONS_HEADING,
     CANCEL_BUTTON,
+    CATALOG_BACK_HINT,
     CATALOG_FIX_FIRST,
     CATALOG_SAVED_HINT,
     CHANGE_ORDER,
@@ -151,6 +153,7 @@ from .whatsapp_menu_vm import (
     DELETE_MENU_ITEM,
     DELETE_TITLE,
     DELETE_UNDO,
+    DELETE_UNPUBLISHED,
     DELETE_UNSAVED,
     DELETE_YES,
     GAP_FILL_HINT,
@@ -188,6 +191,7 @@ from .whatsapp_menu_vm import (
     IMPORT_READING_TEXT,
     IMPORT_REVIEW,
     IMPORT_REVIEW_HELP,
+    IMPORT_REVIEW_HELP_ALONE,
     IMPORT_SKIP,
     IMPORT_SLOW,
     IMPORT_UNCHECK_ALL,
@@ -243,6 +247,7 @@ from .whatsapp_menu_vm import (
     TEMPLATE_FAST_FOOD,
     TEMPLATE_TELL,
     UNDO_LABEL,
+    UNPUBLISHED_TAG,
     UNSAVED_TAG,
     AnswerVM,
     CatalogRowVM,
@@ -883,7 +888,11 @@ def _delete_dialog() -> rx.Component:
         rx.text(p.delete_case, size="2", color=T.TEXT_MUTED),
         rx.cond(
             S.dirty,
-            rx.text(DELETE_UNSAVED, size="2", color=T.TEXT_MUTED),
+            rx.text(
+                rx.cond(S.saves_alone, DELETE_UNPUBLISHED, DELETE_UNSAVED),
+                size="2",
+                color=T.TEXT_MUTED,
+            ),
             rx.fragment(),
         ),
         rx.text(DELETE_UNDO, size="2", weight="medium"),
@@ -1028,7 +1037,11 @@ def _menus_card() -> rx.Component:
                         width="100%",
                         align="start",
                     ),
-                    rx.cond(S.dirty, tag(UNSAVED_TAG), rx.fragment()),
+                    rx.cond(
+                        S.saves_alone,
+                        rx.cond(S.differs_from_live, tag(UNPUBLISHED_TAG), rx.fragment()),
+                        rx.cond(S.dirty, tag(UNSAVED_TAG), rx.fragment()),
+                    ),
                     order_form_offer(),
                     order_form_dialog(),
                     rx.cond(S.advanced_open & S.has_menu, _publish_area(), rx.fragment()),
@@ -1124,6 +1137,32 @@ def _publish_dialog() -> rx.Component:
     )
 
 
+def _discard_dialog() -> rx.Component:
+    return confirm_dialog(
+        draft_vm.DISCARD_TITLE,
+        S.discard_text,
+        rx.text(draft_vm.DISCARD_LOST, size="2", color=T.TEXT_MUTED),
+        confirm=draft_vm.DISCARD,
+        on_confirm=S.discard_changes,
+        tone="error",
+        open=S.discard_confirm_open,
+        on_open_change=S.set_discard_confirm_open,
+    )
+
+
+def _discard_button() -> rx.Component:
+    return rx.button(
+        rx.icon("rotate-ccw", size=T.ICON_SM),
+        draft_vm.DISCARD,
+        on_click=S.set_discard_confirm_open(True),
+        disabled=~S.can_discard,
+        variant="soft",
+        size="3",
+        **T.tone_scheme("neutral"),
+        min_height=TARGET_MIN,
+    )
+
+
 def _actions() -> rx.Component:
     return rx.flex(
         rx.button(
@@ -1151,16 +1190,22 @@ def _actions() -> rx.Component:
             display=rx.breakpoints(initial=rx.cond(S.map_shown, "none", "inline-flex"), lg="none"),
             min_height=TARGET_MIN,
         ),
-        rx.button(
-            rx.icon("save", size=T.ICON_SM),
-            SAVE_ONLY_BUTTON,
-            on_click=S.save_current_version,
-            disabled=~S.can_save | S.publishing | (S.card_busy != ""),
-            loading=S.saving & ~S.publishing,
-            variant="soft",
-            size="3",
-            **T.tone_scheme("neutral"),
-            min_height=TARGET_MIN,
+        # With the autosave there is nothing to save by hand; over a draft that could not be read,
+        # `save_line` has the button.
+        rx.cond(
+            S.autosave_on,
+            rx.cond(S.discard_offered, _discard_button(), rx.fragment()),
+            rx.button(
+                rx.icon("save", size=T.ICON_SM),
+                SAVE_ONLY_BUTTON,
+                on_click=S.save_current_version,
+                disabled=~S.can_save | S.publishing | (S.card_busy != ""),
+                loading=S.saving & ~S.publishing,
+                variant="soft",
+                size="3",
+                **T.tone_scheme("neutral"),
+                min_height=TARGET_MIN,
+            ),
         ),
         # In «Más opciones» the main button says why it is off, never a silent block.
         rx.cond(
@@ -3186,13 +3231,14 @@ def _address_choice(value: str, title: str, description: str) -> rx.Component:
 def _guided_products() -> rx.Component:
     g = S.guided
     # Going to Catálogo saves first (N6); with something to fix it cannot, and says so.
-    leave_blocked = S.dirty & (S.error_count > 0)
+    # The autosave stores them as they are.
+    leave_blocked = S.dirty & (S.error_count > 0) & ~S.saves_alone
 
     def leave_hint() -> rx.Component:
         return rx.cond(
             leave_blocked,
             rx.text(CATALOG_FIX_FIRST, size="1", color=T.tone_color("warn", 11)),
-            _hint(CATALOG_SAVED_HINT),
+            _hint(rx.cond(S.saves_alone, CATALOG_BACK_HINT, CATALOG_SAVED_HINT)),
         )
 
     catalog = rx.cond(
@@ -3245,7 +3291,7 @@ def _guided_products() -> rx.Component:
                 min_height=TARGET_MIN,
             ),
             rx.button(
-                "Guardar y cambiar mis productos",
+                rx.cond(S.saves_alone, "Cambiar mis productos", "Guardar y cambiar mis productos"),
                 on_click=S.save_and_open_catalog,
                 disabled=leave_blocked | S.saving | S.publishing,
                 loading=S.saving & ~S.publishing,
@@ -3266,7 +3312,9 @@ def _guided_products() -> rx.Component:
             rx.vstack(
                 rx.button(
                     rx.icon("plus", size=T.ICON_SM),
-                    "Guardar y agregar mis productos",
+                    rx.cond(
+                        S.saves_alone, "Agregar mis productos", "Guardar y agregar mis productos"
+                    ),
                     on_click=S.save_and_open_catalog,
                     disabled=leave_blocked | S.saving | S.publishing,
                     loading=S.saving & ~S.publishing,
@@ -4038,7 +4086,11 @@ def _import_review() -> rx.Component:
     return rx.vstack(
         _import_heading(
             r.title,
-            rx.text(IMPORT_REVIEW_HELP, size="2", color=T.TEXT_MUTED),
+            rx.text(
+                rx.cond(S.saves_alone, IMPORT_REVIEW_HELP_ALONE, IMPORT_REVIEW_HELP),
+                size="2",
+                color=T.TEXT_MUTED,
+            ),
             heading_id=IMPORT_REVIEW_HEADING_ID,
         ),
         rx.cond(
@@ -4151,6 +4203,7 @@ def _editor() -> rx.Component:
             rx.cond(S.map_shown, _advanced(), _guided_card()),
             _import_dialog(),
             _publish_dialog(),
+            _discard_dialog(),
             form_editor(),
             spacing="4",
             width="100%",

@@ -118,6 +118,7 @@ FORM_SPARE: Final = (
     "Tienes otro formulario de pedido sin conectar. Con uno basta: puedes quitar este."
 )
 CONNECT_NEEDS_STEP: Final = "Para guardar, completa lo que falta en este paso."
+CONNECT_NEEDS_STEP_ALONE: Final = "Para conectarlo, completa lo que falta en este paso."
 CONNECT_NEEDS_OTHER: Final = (
     "Para conectarlo, primero corrige lo que falta en otra parte de tu menú."
 )

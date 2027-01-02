@@ -5,7 +5,7 @@ the switch, which reads the environment on every call."""
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import MISSING, fields
 from typing import Any, Final
 from uuid import UUID
@@ -19,6 +19,7 @@ from .whatsapp_menu_vm import (
     SAVE_CONFLICT,
     USE_THEIRS_HINT,
     MenuForm,
+    MenuVersionVM,
     NodeForm,
 )
 
@@ -55,7 +56,9 @@ RETRY: Final = "Reintentar"
 BACK: Final = "Aquí están tus cambios sin publicar."
 CHOOSE: Final = "Tus cambios no se están guardando. Elige con cuáles te quedas."
 CHOOSE_BUTTON: Final = "Elegir"
-MANUAL: Final = "Estos cambios no se guardan solos. Ve al paso 4 y toca «Guardar sin publicar»."
+MANUAL: Final = "Estos cambios no se guardan solos."
+MANUAL_FIX: Final = f"{MANUAL} Para guardarlos, completa lo marcado en rojo."
+MANUAL_BUTTON: Final = "Guardar ahora"
 UNREADABLE: Final = (
     "No pudimos abrir tus cambios sin publicar, pero no se borraron. Recarga la página en un "
     "momento. Mientras tanto, ves la última versión guardada."
@@ -76,6 +79,36 @@ FAILED_STAY: Final = "No pudimos guardar tus cambios, así que sigues aquí. Int
 
 RETRY_GOING: Final = "going"
 RETRY_DONE: Final = "done"  # and stored
+
+DISCARD: Final = "Descartar cambios"
+DISCARD_TITLE: Final = "¿Descartar tus cambios?"
+DISCARD_LOST: Final = "Se pierde todo lo que cambiaste desde entonces."
+DISCARD_FAILED: Final = (
+    "No pudimos descartar tus cambios. Siguen aquí. Inténtalo de nuevo en un momento."
+)
+DISCARD_STALE: Final = (
+    "Este menú cambió desde otra pestaña u otro teléfono. No descartamos nada: ahora ves lo más "
+    "reciente."
+)
+#: The version that discarding goes back to (`back_to`): what it is → the confirmation's first
+#: line, and what is said after.
+BACK_LIVE: Final = "live"
+BACK_PUBLISHED: Final = "published"  # customers do not get it now
+BACK_SAVED: Final = "saved"  # nothing was ever published
+DISCARD_TO: Final[dict[str, tuple[str, str]]] = {
+    BACK_LIVE: (
+        "Tu menú volverá a como lo ven tus clientes hoy.",
+        "Listo. Tu menú volvió a como lo ven tus clientes hoy.",
+    ),
+    BACK_PUBLISHED: (
+        "Tu menú volverá a la versión {n}, la más nueva que publicaste.",
+        "Listo. Tu menú volvió a la versión {n}.",
+    ),
+    BACK_SAVED: (
+        "Tu menú volverá a la versión {n}, la última que se guardó.",
+        "Listo. Tu menú volvió a la versión {n}.",
+    ),
+}
 
 #: What the choice card is about: a version, a draft of another tab, or the draft of this menu
 #: while an older version is being changed.
@@ -141,8 +174,20 @@ def save_line(note: str, *, errors: bool) -> str:
         NOTE_FAILED: FAILED,
         NOTE_BACK: BACK,
         NOTE_CHOOSE: CHOOSE,
-        NOTE_MANUAL: MANUAL,
+        NOTE_MANUAL: MANUAL_FIX if errors else MANUAL,
     }.get(note, "")
+
+
+def back_to(versions: Sequence[MenuVersionVM], *, published: bool, paused: bool) -> tuple[str, str]:
+    """(version id, `BACK_*`) that discarding goes back to; ("", "") without versions. `versions`:
+    newest first; `published`: the menu is the one of its number."""
+    live = next((v for v in versions if v.is_live), None) if published else None
+    if live is not None:
+        return live.version_id, BACK_PUBLISHED if paused else BACK_LIVE
+    sent = next((v for v in versions if v.published_at), None)
+    if sent is not None:
+        return sent.version_id, BACK_PUBLISHED
+    return (versions[0].version_id, BACK_SAVED) if versions else ("", "")
 
 
 def conflict_words(over: str, *, autosave: bool, typed: bool = True) -> list[str]:
@@ -155,7 +200,9 @@ def conflict_words(over: str, *, autosave: bool, typed: bool = True) -> list[str
             "Volver a esos cambios",
             "Los abrimos como los dejaste.",
             "Reemplazarlos",
-            "Vuelve a tocar lo que ibas a hacer. Esos cambios se pierden cuando lo guardes.",
+            "Vuelve a tocar lo que ibas a hacer. Esos cambios se pierden si sigues."
+            if autosave
+            else "Vuelve a tocar lo que ibas a hacer. Esos cambios se pierden cuando lo guardes.",
         ]
     if over == OVER_OWN_DRAFT:
         return [

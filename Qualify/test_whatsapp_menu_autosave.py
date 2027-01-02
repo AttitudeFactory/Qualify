@@ -25,6 +25,7 @@ from qualify_api.whatsapp.menus import (
 )
 from qualify_api.whatsapp.menus.edit import AiSource
 from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
+from qualify_api.whatsapp.menus.schema import MenuDefinition
 from sqlalchemy.exc import OperationalError
 
 from . import server_event
@@ -70,6 +71,7 @@ class _Store:
         self.writes: list[MenuDraftRecord] = []
         self.on_write: Any = None
         self.versions = [_version(V1, 1)]
+        self.payloads: dict[str, dict[str, Any]] = {}  # of the versions that are not the demo
 
     def get_draft(self, *, tenant_id: UUID, menu_id: UUID) -> MenuDraftRecord:
         return self.drafts.get(menu_id, MenuDraftRecord(menu_id))
@@ -121,9 +123,15 @@ class _Store:
         return new
 
     def detail(self, _tenant: UUID, _scope: object, menu_id: UUID) -> provider.MenuDetail:
-        read = _detail(self.versions, published=False)
-        draft = self.get_draft(tenant_id=TENANT, menu_id=menu_id)
-        return replace(read, summary=replace(read.summary, menu_id=str(menu_id)), draft=draft)
+        read = _detail(self.versions, published=any(v.is_live for v in self.versions))
+        payloads = {**read.payloads, **self.payloads}
+        return replace(
+            read,
+            summary=replace(read.summary, menu_id=str(menu_id)),
+            payloads=payloads,
+            latest=MenuDefinition.model_validate(payloads[self.versions[0].version_id]),
+            draft=self.get_draft(tenant_id=TENANT, menu_id=menu_id),
+        )
 
     def save_version(
         self,
@@ -147,11 +155,13 @@ class _Store:
                 raise provider.DraftConflict(self.latest, now, draft_revision)
             self.clear_draft(menu_id=menu_id, expected_revision=draft_revision)
         self.saved = (payload, ai, draft_revision)
-        self.add_version(V2)
+        self.add_version(V2 if self.latest == 1 else str(uuid4()), payload)
         return self.detail(TENANT, None, menu_id)
 
-    def add_version(self, version_id: str) -> None:
+    def add_version(self, version_id: str, payload: dict[str, Any] | None = None) -> None:
         self.latest += 1
+        if payload is not None:
+            self.payloads[version_id] = payload
         self.versions = [_version(version_id, self.latest), *self.versions]
 
 

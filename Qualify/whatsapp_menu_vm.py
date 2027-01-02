@@ -1316,12 +1316,16 @@ _ADDRESS_FIELD = "direccion"
 CATALOG_SAVED_HINT: Final = (
     "Guardamos tu menú. Cuando termines, vuelve a Ajustes de chats › Tu menú de bienvenida."
 )
+CATALOG_BACK_HINT: Final = CATALOG_SAVED_HINT.removeprefix("Guardamos tu menú. ")  # autosave
 CATALOG_FIX_FIRST: Final = (
     "Corrige lo marcado en rojo antes de salir, o se pierde lo que escribiste."
 )
 SAVE_NEEDS_FIX: Final = "Para guardar, completa lo marcado en rojo."
 #: Nothing is marked yet in a step just added.
 SAVE_NEEDS_NEW_STEP: Final = "Para guardar, completa el paso que agregaste."
+#: The same two when the editor saves by itself.
+PUBLISH_NEEDS_FIX: Final = "Para publicar, completa lo marcado en rojo."
+PUBLISH_NEEDS_NEW_STEP: Final = "Para publicar, completa el paso que agregaste."
 PUBLISH_CHOOSE_FIRST: Final = "Antes de publicar, elige arriba con cuál menú te quedas."
 SAVE_CONFLICT: Final = (
     "Este menú se guardó desde otra pestaña u otro teléfono mientras lo cambiabas. Lo que "
@@ -2902,6 +2906,7 @@ PUBLISH_CONFIRM = (
     "escribiste, nada más. Puedes atender tú cualquier chat desde Chats."
 )
 PUBLISH_CONFIRM_SAVES = "Primero guardamos tus cambios como una versión nueva."
+PUBLISH_CONFIRM_KEEPS = "Tus cambios quedan guardados como una versión nueva."  # autosave
 PUBLISH_CONFIRM_BACK_TO = "Vuelve a estar activa la versión {n} de tu menú."
 PUBLISH_CONFIRM_STARTS_WITH = "Queda activa la versión {n} de tu menú."
 PUBLISH_CONFIRM_RESEND = (
@@ -2927,6 +2932,7 @@ def publish_confirm_lines(
     version: MenuVersionVM | None,
     other_published_menu: str,
     paused: bool = False,
+    autosave: bool = False,
 ) -> list[str]:
     """The case-specific lines under `PUBLISH_CONFIRM`: what happens to the version on
     screen (`version` is the saved one the editor shows; ignored while `dirty`, since a
@@ -2935,7 +2941,7 @@ def publish_confirm_lines(
     stays paused until resumed (so «ya está activo» is not said of it)."""
     lines: list[str] = []
     if dirty:
-        lines.append(PUBLISH_CONFIRM_SAVES)
+        lines.append(PUBLISH_CONFIRM_KEEPS if autosave else PUBLISH_CONFIRM_SAVES)
     elif version is not None:
         number = version.label.removeprefix("Versión ").strip()
         if version.is_live:
@@ -3371,6 +3377,7 @@ IMPORT_EMPTY: Final = (
 IMPORT_REVIEW_HELP: Final = (
     "Revisa cada dato. Solo usamos lo que aceptes, y queda guardado cuando toques «Guardar»."
 )
+IMPORT_REVIEW_HELP_ALONE: Final = "Revisa cada dato. Solo usamos lo que aceptes."
 IMPORT_USE: Final = "Usar"
 IMPORT_EDIT: Final = "Editar"
 IMPORT_SKIP: Final = "No usar"
@@ -4125,8 +4132,10 @@ DRAFT_OPTION = "Cambios sin publicar"
 UNPUBLISHED_SUFFIX = "sin publicar"
 #: Beside the select while the editor holds changes not saved yet.
 UNSAVED_TAG = "Cambios sin guardar"
+UNPUBLISHED_TAG = "Cambios sin publicar"  # once the editor saves by itself
 #: A menu created empty has no saved version yet: its group holds this one option.
 UNSAVED_OPTION = "Todavía sin guardar"
+UNPUBLISHED_OPTION = "Todavía sin publicar"
 SELECTED_IS_ACTIVE = "Es la versión que tienen tus clientes."
 #: A paused menu's live version: customers get it again only after it is resumed.
 SELECTED_IS_ACTIVE_PAUSED = "Es la versión que tendrán tus clientes cuando lo reanudes."
@@ -4204,6 +4213,7 @@ DELETE_NEVER_SENT = "Nunca les llegó a tus clientes."
 #: would not be true.
 DELETE_REPLACED = "Tus clientes ya no lo reciben."
 DELETE_UNSAVED = "Los cambios sin guardar también se pierden."
+DELETE_UNPUBLISHED = "Los cambios sin publicar también se pierden."
 DELETE_UNDO = "No se puede deshacer."
 DELETED_TOAST = "Menú eliminado"
 DELETE_FAILED = "No pudimos eliminar el menú. Vuelve a intentarlo en un momento."
@@ -4414,10 +4424,12 @@ def build_menu_picker(
     editing_version_id: str,
     zone: tzinfo,
     today: date,
+    unsaved: str = UNSAVED_OPTION,
 ) -> MenuPickerVM:
     """The single card from every menu of the number (in the picker's order, see
     `order_menu_cards`) and what the editor holds: `open_menu_id` and its saved
-    `editing_version_id` ("" for a menu never saved)."""
+    `editing_version_id` ("" for a menu never saved). `unsaved`: the option of a menu without
+    versions."""
     groups: list[PickerGroupVM] = []
     for card in cards:
         newest = max((v.number for v in card.versions), default=0)
@@ -4427,9 +4439,7 @@ def build_menu_picker(
             for v in _listed_versions(card, holding)
         ]
         if not options:
-            options = [
-                PickerOptionVM(value=f"{UNSAVED_PREFIX}{card.menu_id}", label=UNSAVED_OPTION)
-            ]
+            options = [PickerOptionVM(value=f"{UNSAVED_PREFIX}{card.menu_id}", label=unsaved)]
         groups.append(PickerGroupVM(menu_id=card.menu_id, name=card.name, options=options))
 
     live = next((c for c in cards if c.live_version_id), None)
@@ -4457,7 +4467,7 @@ def build_menu_picker(
     published = version is not None and version.published_at is not None
     is_live_version = version is not None and version.version_id == held.live_version_id
     if version is None:
-        value, tail = f"{UNSAVED_PREFIX}{held.menu_id}", UNSAVED_OPTION
+        value, tail = f"{UNSAVED_PREFIX}{held.menu_id}", unsaved
     else:
         value = version.version_id
         draft = version.published_at is None and version is newest
@@ -4614,6 +4624,7 @@ __all__ = [
     "OLDER_VERSION_PAUSED",
     "OLDER_VERSION",
     "UNSAVED_TAG",
+    "UNPUBLISHED_TAG",
     "UNPUBLISHED_SUFFIX",
     "MENU_MORE_LABEL",
     "picker_target",
@@ -4623,6 +4634,7 @@ __all__ = [
     "MenuPickerVM",
     "UNSAVED_PREFIX",
     "UNSAVED_OPTION",
+    "UNPUBLISHED_OPTION",
     "SWITCH_TITLE_VERSION",
     "SWITCH_FOR_LIVE",
     "PICKER_TITLE",
@@ -4645,6 +4657,7 @@ __all__ = [
     "DELETE_TITLE",
     "DELETE_UNDO",
     "DELETE_UNSAVED",
+    "DELETE_UNPUBLISHED",
     "DELETE_YES",
     "DELETED_TOAST",
     "SWITCH_TEXT",
@@ -4734,6 +4747,7 @@ __all__ = [
     "PUBLISH_CONFIRM_REPLACES",
     "PUBLISH_CONFIRM_RESEND",
     "PUBLISH_CONFIRM_SAVES",
+    "PUBLISH_CONFIRM_KEEPS",
     "PUBLISH_CONFIRM_STARTS_WITH",
     "PUBLISH_PARTIAL",
     "REPLY_BUTTON",
@@ -4895,6 +4909,7 @@ __all__ = [
     "IMPORT_READING_TEXT",
     "IMPORT_REVIEW",
     "IMPORT_REVIEW_HELP",
+    "IMPORT_REVIEW_HELP_ALONE",
     "IMPORT_SKIP",
     "IMPORT_SLOW",
     "IMPORT_UPLOAD_FAILED",
