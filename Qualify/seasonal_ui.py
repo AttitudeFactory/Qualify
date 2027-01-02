@@ -67,6 +67,8 @@ from .seasonal_vm import (
     SEND_HINT,
     SEND_LINK_HREF,
     SEND_LINK_LABEL,
+    STEP_HOW,
+    STEP_OCCASION,
     STICKER,
     TAP_TO_SEE,
     UPLOAD_LOGO_LABEL,
@@ -81,6 +83,8 @@ from .ui import (
     callout,
     card,
     choice_card,
+    choice_card_body,
+    choice_group,
     clear_filters_button,
     confirm_dialog,
     drawer,
@@ -266,15 +270,12 @@ def brand_section() -> rx.Component:
 # ======================================================================================
 
 
-def _occasion_card(occasion: OccasionVM) -> rx.Component:
+def _occasion_card(occasion: OccasionVM, at: rx.Var[int]) -> rx.Component:
+    selected = S.occasion_key == occasion.key
     return choice_card(
-        rx.vstack(
-            rx.text(occasion.label, size="3", weight="medium"),
-            rx.cond(occasion.line != "", rx.text(occasion.line, size="2", color=T.TEXT_MUTED)),
-            spacing="0",
-            align_items="start",
-        ),
-        selected=S.occasion_key == occasion.key,
+        choice_card_body(occasion.label, occasion.line, selected=selected),
+        selected=selected,
+        tab_index=rx.cond(selected | (~S.occasion_listed & (at == 0)), 0, -1),
         on_select=S.choose_occasion(occasion.key),
         padding="0.75rem 1rem",
         width="100%",
@@ -284,9 +285,7 @@ def _occasion_card(occasion: OccasionVM) -> rx.Component:
 
 def _step_occasion() -> rx.Component:
     return rx.vstack(
-        rx.vstack(
-            rx.foreach(S.occasions, _occasion_card), spacing="2", width="100%", role="radiogroup"
-        ),
+        choice_group(rx.foreach(S.occasions, _occasion_card), aria_label=STEP_OCCASION),
         rx.cond(
             S.occasion_key == OTHER_KEY,
             rx.vstack(
@@ -323,17 +322,15 @@ def _step_occasion() -> rx.Component:
     )
 
 
-def _mode_card(mode: str, title, line: str, *, disabled=False) -> rx.Component:
+def _mode_card(
+    mode: str, title, line: str, *, tab_stop: rx.Var[bool], disabled=False
+) -> rx.Component:
     return choice_card(
-        rx.vstack(
-            rx.text(title, size="3", weight="medium"),
-            rx.text(line, size="2", color=T.TEXT_MUTED),
-            spacing="1",
-            align_items="start",
-        ),
+        choice_card_body(title, line, selected=S.mode == mode),
         selected=S.mode == mode,
         on_select=S.choose_mode(mode),
         disabled=disabled,
+        tab_index=rx.cond(tab_stop, 0, -1),
         padding="0.75rem 1rem",
         width="100%",
         min_height=T.TAP,
@@ -341,14 +338,16 @@ def _mode_card(mode: str, title, line: str, *, disabled=False) -> rx.Component:
 
 
 def _step_how() -> rx.Component:
-    return rx.vstack(
-        _mode_card(MODE_FREE, FREE_TITLE, FREE_LINE),
+    # the chosen «Con IA» is the tab stop only while it can take the focus
+    ai_stop = (S.mode == MODE_AI) & S.ai_ready
+    return choice_group(
+        _mode_card(MODE_FREE, FREE_TITLE, FREE_LINE, tab_stop=~ai_stop),
         # offered only with the backend's quote; why not, in its words, otherwise
         # off by configuration: no card; no photo to animate: disabled with the reason
         rx.cond(
             ~S.ai_hidden,
             rx.vstack(
-                _mode_card(MODE_AI, S.ai_title, AI_LINE, disabled=~S.ai_ready),
+                _mode_card(MODE_AI, S.ai_title, AI_LINE, tab_stop=ai_stop, disabled=~S.ai_ready),
                 rx.cond(
                     S.ai_quoting,
                     rx.text(CHECKING_PRICE, size="1", color=T.TEXT_MUTED),
@@ -361,9 +360,7 @@ def _step_how() -> rx.Component:
                 width="100%",
             ),
         ),
-        spacing="2",
-        width="100%",
-        role="radiogroup",
+        aria_label=STEP_HOW,
     )
 
 

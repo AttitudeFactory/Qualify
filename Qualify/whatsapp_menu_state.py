@@ -1456,11 +1456,12 @@ class WhatsAppMenuState(
             today=datetime.now(zone).date(),
         )
 
-    def _absorb_detail(self, detail: MenuDetail) -> None:
+    def _absorb_detail(self, detail: MenuDetail, *, redraw: bool = True) -> None:
         """A fresh read of one menu, into the list, its card and — only when it is the
         menu open in the editor — the editor's summary and history (never its form).
         Publishing a menu demotes the number's other menus in the same transaction, so
-        their summaries say «Sin publicar» from here on."""
+        their summaries say «Sin publicar» from here on. `redraw`: the map still shows this
+        draft, and what customers see of it may have changed."""
         summary = detail.summary
         if summary.is_published:
             label, tone = menu_status(published=False, paused=False)
@@ -1488,6 +1489,8 @@ class WhatsAppMenuState(
         if detail.card is not None:
             self._cards = merge_card_input(self._cards, detail.card)
             self._rebuild_cards()
+        if redraw:
+            self._published_changed()
 
     def _absorb_if_listed(self, detail: MenuDetail) -> None:
         """For a write the editor no longer waits for: `_absorb_detail` appends a menu it
@@ -1509,7 +1512,7 @@ class WhatsAppMenuState(
         self.menu = detail.summary
         self.versions = detail.versions
         self._payloads, self._version_ai = detail.payloads, detail.ai
-        self._absorb_detail(detail)
+        self._absorb_detail(detail, redraw=not load_form)
         if load_form:
             newest = detail.versions[0].version_id if detail.versions else ""
             self._load_definition(detail.latest, newest)
@@ -1530,6 +1533,7 @@ class WhatsAppMenuState(
         self.map_selected = ""
         self._shut_panel()
         self._map_places, self._map_tidied = {}, ()
+        self._map_diff, self._map_live = None, ("", {})
         self._drop_map_data()
         self.menus = []
         self.menu = EMPTY_MENU

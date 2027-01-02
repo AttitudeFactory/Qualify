@@ -17,6 +17,7 @@ import pytest
 
 from .conftest import OBJECTS_DIR, expect
 from .sent_preview_fixtures import seed_sent_previews
+from .test_chat_thread import _LOADED
 
 pytestmark = pytest.mark.e2e
 
@@ -42,7 +43,12 @@ def test_sent_sticker_photo_and_menu_are_previewed(chats_page, width: int) -> No
     assert origin is not None
     page.goto(origin[0] + "/responder?tab=mensajes")
     # Sofía's last message is the business's: she is under «Abiertos», not «Por responder».
-    page.get_by_role("button", name=re.compile(r"^Abiertos")).first.click()
+    # The server's answer to this load, then the chip's count (the list has been read): the
+    # list takes its filter from the address as it loads, which undoes a press made sooner.
+    page.wait_for_function(_LOADED, arg="main.q-panel", timeout=60_000)
+    opened = page.get_by_role("button", name=re.compile(r"^Abiertos\s*\d")).first
+    opened.click(timeout=60_000)
+    expect(opened).to_have_attribute("aria-pressed", "true")
     row = page.locator(".q-conv-list .q-conv-row").filter(has_text="Sofía Rueda").first
     expect(row).to_be_visible(timeout=60_000)
     row.click()

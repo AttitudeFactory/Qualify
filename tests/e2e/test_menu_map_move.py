@@ -285,6 +285,10 @@ def test_each_step_stays_where_it_was_put(chats_page: Page) -> None:
     # The draft never knew: nothing to save, and what is published is what it was.
     assert _menu_as_stored(tenant) == stored
     start.click()
+    # Showing a step that is cut off is for the map to do: a frame that the browser scrolls moves
+    # the drawing under the hand when it goes back.
+    frame = page.locator(".react-flow__renderer")
+    assert frame.evaluate("e => (e.scrollTop = 50, e.scrollTop)") == 0
     page.locator(".qm-edit").click()
     expect(page.locator("#whatsapp-menu-step-panel")).to_be_visible()
 

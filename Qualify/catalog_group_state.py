@@ -405,6 +405,11 @@ class CatalogGroupState(rx.State):
         else:
             self.checked = [*self.checked, product_id]
 
+    @rx.var
+    def sheet_listed(self) -> bool:
+        """Whether a card of «Poner en…» is the chosen one (else the first is the tab stop)."""
+        return self.sheet_choice == NEW_CHOICE or self.sheet_choice in self.categories
+
     @rx.event
     def open_sheet(self) -> None:
         if not self.checked or self.busy:

@@ -10,6 +10,7 @@ import shlex
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import unquote
 from uuid import uuid4
 
 import pytest
@@ -100,6 +101,8 @@ def _no_media_service() -> None:
 def storage(monkeypatch: pytest.MonkeyPatch) -> None:
     """Invented storage settings: the loader reads them, the bucket itself is always a fake."""
     monkeypatch.delenv("QUALIFY_OBJECT_STORE_DIR", raising=False)
+    for name in ("PGSERVICE", "PGHOSTADDR", "PGHOST", "PGPORT", "PGDATABASE"):
+        monkeypatch.delenv(name, raising=False)
     for name in ("ENDPOINT_URL", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY", "BUCKET"):
         monkeypatch.setenv(f"QUALIFY_R2_{name}", "invented")
 
@@ -311,15 +314,87 @@ def test_missing_storage_settings_fail_the_dry_run_in_one_sentence(
         _dry_run(make_folder(tmp_path, sample_doc()), FakeRender())
 
 
-@pytest.mark.parametrize("key", ["host", "hostaddr", "port", "dbname", "service"])
+@pytest.mark.parametrize(
+    "key", ["host", "hostaddr", "port", "dbname", "service", "conninfo", "user", "x%3D1%20host"]
+)
 def test_a_dsn_that_overrides_the_target_is_refused(
     monkeypatch: pytest.MonkeyPatch, key: str
 ) -> None:
     monkeypatch.setenv(
         "QUALIFY_APP_DSN", f"postgresql+psycopg://u:p@localhost:5432/db_test?{key}=1"
     )
-    with pytest.raises(brand_style_load.LoadRefused, match=key):
+    with pytest.raises(brand_style_load.LoadRefused, match=f"sets {unquote(key)} after"):
         brand_style_load.read_target()
+
+
+def test_query_keys_that_cannot_move_the_connection_are_accepted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    query = "application_name=x&connect_timeout=5&sslmode=disable"
+    monkeypatch.setenv(
+        "QUALIFY_APP_DSN", f"postgresql+psycopg://u:p@localhost:5432/db_test?{query}"
+    )
+    assert brand_style_load.read_target().db_host == "localhost"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "u:pa@ss-s3cr3t@localhost:5432/db_test",  # the password ends up in the host
+        "u:pa@ss/s3cr3t@localhost:5432/db_test",  # in the database
+        "u:pa@ss?s3cr3t=1@localhost:5432/db_test",  # in a query key
+        "u:pa@ss:s3cr3t@localhost:5432/db_test",  # make_url quotes it in its error
+        "u:p@localhost:s3cr3t/db_test",
+    ],
+)
+def test_an_address_that_cannot_be_read_says_nothing_of_it(
+    monkeypatch: pytest.MonkeyPatch, address: str
+) -> None:
+    monkeypatch.setenv("QUALIFY_APP_DSN", f"postgresql+psycopg://{address}")
+    with pytest.raises(brand_style_load.LoadRefused, match="cannot be read") as refused:
+        brand_style_load.read_target()
+    assert "s3cr3t" not in str(refused.value) and "localhost" not in str(refused.value)
+    assert refused.value.__context__ is None  # no traceback can show the driver's error
+
+
+def test_the_production_address_is_read_as_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QUALIFY_APP_DSN", "postgresql+psycopg://u:p@postgres:5432/qualify")
+    monkeypatch.setenv("QUALIFY_DEPLOY_ENV", "production")
+    monkeypatch.setenv("QUALIFY_R2_BUCKET", "un-balde")
+    assert brand_style_load.read_target().confirmation == "postgres/qualify/un-balde"
+
+
+@pytest.mark.parametrize(
+    ("address", "name", "value"),
+    [
+        ("localhost:5432/db_test", "PGSERVICE", "prod"),
+        ("localhost:5432/db_test", "PGSERVICE", ""),
+        ("localhost:5432/db_test", "PGHOSTADDR", "203.0.113.9"),
+        ("localhost:5432/db_test", "PGHOSTADDR", "127.0.0.1"),
+        ("/db_test", "PGHOST", "db.example"),
+        ("localhost/db_test", "PGPORT", "6543"),
+        ("localhost:0/db_test", "PGPORT", "6543"),  # the driver drops a port 0
+        ("localhost:5432", "PGDATABASE", "otra"),
+        ("localhost:5432/", "PGDATABASE", "otra"),
+    ],
+)
+def test_a_libpq_variable_that_moves_the_connection_is_refused(
+    monkeypatch: pytest.MonkeyPatch, address: str, name: str, value: str
+) -> None:
+    monkeypatch.setenv("QUALIFY_APP_DSN", f"postgresql+psycopg://u:p@{address}")
+    monkeypatch.setenv(name, value)
+    with pytest.raises(brand_style_load.LoadRefused, match=f"environment sets {name},"):
+        brand_style_load.read_target()
+
+
+def test_a_libpq_variable_does_not_matter_when_the_address_states_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QUALIFY_APP_DSN", "postgresql+psycopg://u:p@localhost:5432/db_test")
+    for name, value in (("PGHOST", "db.example"), ("PGPORT", "6543"), ("PGDATABASE", "otra")):
+        monkeypatch.setenv(name, value)
+    target = brand_style_load.read_target()
+    assert (target.db_host, target.db_port, target.db_name) == ("localhost", 5432, "db_test")
 
 
 def test_the_dry_run_says_what_would_happen_and_how_to_apply(

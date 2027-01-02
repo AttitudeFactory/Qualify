@@ -23,6 +23,7 @@ from .ui import (
     chat_bubble,
     choice_card,
     choice_card_check,
+    choice_group,
     confirm_dialog,
     drawer,
     dropzone,
@@ -31,6 +32,7 @@ from .ui import (
     retry_callout,
     skeleton_rows,
     sort_handle,
+    switch_row,
     tone_badge,
 )
 from .ui import tokens as T
@@ -167,26 +169,18 @@ def _row(row: rx.Var[PaymentRowVM]) -> rx.Component:
                     row.currency_label != "",
                     rx.text(row.currency_label, size="2", color=T.TEXT_MUTED),
                 ),
-                rx.hstack(
-                    rx.text(row.updated_label, size="1", color=T.TEXT_MUTED),
-                    rx.spacer(),
-                    rx.el.label(
-                        rx.hstack(
-                            rx.switch(
-                                checked=row.active,
-                                on_change=lambda value: P.toggle_active(row.method_id, value),
-                                disabled=P.busy,
-                                aria_label=row.switch_label,
-                            ),
-                            rx.text(OFFERED, size="2"),
-                            spacing="2",
-                            align="center",
-                            min_height=T.TAP,
-                        ),
+                rx.text(row.updated_label, size="1", color=T.TEXT_MUTED),
+                # the switch stays by its words on a wide screen
+                rx.box(
+                    switch_row(
+                        OFFERED,
+                        checked=row.active,
+                        on_change=lambda value: P.toggle_active(row.method_id, value),
+                        disabled=P.busy,
+                        aria_label=row.switch_label,
                     ),
                     width="100%",
-                    align="center",
-                    wrap="wrap",
+                    max_width=T.SETTING_MAX,
                 ),
                 spacing="0",
                 flex="1",
@@ -345,11 +339,12 @@ def _step_name() -> rx.Component:
             size="3",
         ),
         rx.text(WHEN_LABEL, size="2", weight="medium"),
-        rx.vstack(
+        choice_group(
             choice_card(
                 rx.text(WHEN_BEFORE, size="2"),
                 selected=~P.f_on_delivery,
                 on_select=P.set_f_on_delivery("antes"),
+                tab_index=rx.cond(P.f_on_delivery, -1, 0),
                 padding="0.5rem 0.75rem",
                 min_height=T.TAP,
                 width="100%",
@@ -358,13 +353,11 @@ def _step_name() -> rx.Component:
                 rx.text(WHEN_ON_DELIVERY, size="2"),
                 selected=P.f_on_delivery,
                 on_select=P.set_f_on_delivery("entrega"),
+                tab_index=rx.cond(P.f_on_delivery, 0, -1),
                 padding="0.5rem 0.75rem",
                 min_height=T.TAP,
                 width="100%",
             ),
-            spacing="2",
-            width="100%",
-            role="radiogroup",
             aria_label=WHEN_LABEL,
         ),
         spacing="2",

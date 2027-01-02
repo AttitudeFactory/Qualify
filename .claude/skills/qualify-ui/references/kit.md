@@ -11,7 +11,8 @@ Kit: `reference/liquid-glass/LiquidOS-Studio-v3.0/` (`liquidos.css`, `liquidos.j
 | Button, icon action | `lq-button*`, `lq-icon-button` | `rx.button`, `rx.icon_button` + skin; `button_link` |
 | Small whole quantity | quantity stepper (`data-qty`) | `quantity_stepper` |
 | Text field, select, text area | `lq-field`, `lq-field-wrap`, `lq-label`, `lq-select`, `lq-textarea` | Radix + skin; `form_field` |
-| On/off | `lq-switch` | `rx.switch` + skin |
+| On/off | `lq-switch` | `rx.switch` + skin; `switch_row` for the row with its words |
+| Checkbox | `lq-check` | `rx.checkbox` + skin; `check_row` for the row with its words. The kit has no task list |
 | Folded sections | accordion | `fold` + skin; several items in one group: `rx.accordion` with `.q-acc` |
 | Value on a scale | `lq-range` | `slider` + skin |
 | One of a few | `lq-segmented` | `rx.segmented_control` + skin |

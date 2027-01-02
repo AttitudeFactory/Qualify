@@ -20,6 +20,7 @@ from .ui import (
     chat_bubble,
     choice_card,
     choice_card_check,
+    choice_group,
     drawer,
     empty_state,
     fold,
@@ -298,6 +299,7 @@ def _category_card(key: str, label: str, hint: str) -> rx.Component:
         ),
         selected=selected,
         on_select=S.set_category(key),
+        tab_index=rx.cond(selected, 0, -1),
         padding="0.875rem 1rem",
         text_align="left",
         width="100%",
@@ -309,11 +311,8 @@ def _step_kind() -> rx.Component:
     """① ¿Qué quieres avisar?"""
     return rx.vstack(
         _step_heading(STEP_KIND, STEP_KIND_HINT),
-        rx.vstack(
+        choice_group(
             *[_category_card(k, label, hint) for k, label, hint in GUIDED_CATEGORIES],
-            spacing="2",
-            width="100%",
-            role="radiogroup",
             aria_label=STEP_TITLES[STEP_KIND],
         ),
         spacing="4",
@@ -437,6 +436,7 @@ def _button_kind_choice(key: str, label: str) -> rx.Component:
         ),
         selected=selected,
         on_select=S.set_button_kind(key),
+        tab_index=rx.cond(selected, 0, -1),
         padding="0.75rem 1rem",
         text_align="left",
         width="100%",
@@ -451,11 +451,8 @@ def _step_buttons() -> rx.Component:
             STEP_BUTTONS,
             "Con un botón tu cliente responde con un toque. Puedes seguir sin botones.",
         ),
-        rx.vstack(
+        choice_group(
             *[_button_kind_choice(key, label) for key, label in BUTTON_KINDS],
-            spacing="2",
-            width="100%",
-            role="radiogroup",
             aria_label=STEP_TITLES[STEP_BUTTONS],
         ),
         rx.match(

@@ -1,6 +1,7 @@
-"""Text reaches 4.5:1 (m-25418609, m-25434917, m-25453296, m-25463748, design-system §10.20-6): the light
-inks, placeholders, the soft red ground, the «Por probar» / «Ya probada» gradients, the pinned
-header's glass, the chosen card, hovered links, big figures and the typed toasts in light.
+"""Text reaches 4.5:1 (m-25418609, m-25434917, m-25453296, m-25463748, design-system
+§10.20-6): the light inks, placeholders, the soft red ground, the «Por probar» / «Ya probada»
+gradients, the pinned header's glass, the chosen card, hovered links, big figures and the typed
+toasts in light.
 
 Pure text and arithmetic, like `test_fill_contrast_guard`, whose CSS reader it reuses. Only
 Radix's own light colours are written here (@radix-ui/themes 3.3.0 `tokens/colors/`, sRGB).

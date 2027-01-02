@@ -8,7 +8,7 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 - `packages/<name>/src/qualify_<name>/` — `api` (backend monolith + workers), `shared` (the **only** sanctioned DB doors, nine: table in `.claude/rules/arquitectura.md`; + R2), `scraper`, `creative`, `models` (ML), `docs-harvester`.
 - `packages/render/` — Node 22+/TypeScript Remotion service. **Excluded from the uv workspace** (no pyproject.toml); manage it with npm inside that directory only.
 - `migrations/postgres/` — Alembic: whole schema, RLS policies and DB roles (roles are created by migrations, not compose).
-- `tests/e2e/` — Playwright; never part of CI (`just e2e`, needs `just up` + installed Chromium; `just render-up` for the specs that render).
+- `tests/e2e/` — Playwright (`just e2e`, needs `just up` + installed Chromium; `just render-up` for the specs that render). CI runs only the chat group (`just e2e-chat`).
 
 ## Commands
 

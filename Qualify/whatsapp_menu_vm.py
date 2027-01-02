@@ -221,6 +221,10 @@ class OptionForm:
     errors: dict[str, str] = field(default_factory=dict)
 
 
+#: What a products step asks before its categories when nothing else is written.
+_CATEGORIES_BODY: Final[str] = ProductsNode.model_fields["categories_body"].default
+
+
 @dataclass(frozen=True)
 class NodeForm:
     """One step, every kind's fields side by side as strings so the editor can switch the
@@ -254,6 +258,7 @@ class NodeForm:
     no_label: str = ""
     reason: str = ""
     offers_payment_data: bool = False  # carried as stored (m-25389784); no control edits it
+    categories_body: str = ""  # the same, of a products step; "" = the schema's own
     errors: dict[str, str] = field(default_factory=dict)
     has_issue: bool = False
     kind_label: str = ""
@@ -428,6 +433,9 @@ def _node_to_form(node_id: str, node: Any) -> NodeForm:
             page_size=str(node.page_size),
             next_after_pick=node.next_after_pick,
             empty_body=node.empty_body,
+            categories_body=""
+            if node.categories_body == _CATEGORIES_BODY
+            else node.categories_body,
         )
     elif isinstance(node, OrderSummaryNode):
         base = replace(
@@ -624,6 +632,8 @@ def _node_payload(node: NodeForm) -> tuple[dict[str, Any], dict, dict]:
             "next_after_pick": node.next_after_pick,
             "empty_body": node.empty_body,
         }
+        if node.categories_body:
+            payload["categories_body"] = node.categories_body
     elif kind == KIND_ORDER_SUMMARY:
         payload = {
             "kind": kind,
