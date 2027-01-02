@@ -2009,6 +2009,20 @@ def _media_column_files() -> rx.Component:
     )
 
 
+def _discard_edit_dialog() -> rx.Component:
+    """m-25386973: «Cancelar» with unsaved text asks before dropping it."""
+    return confirm_dialog(
+        "¿Descartar tus cambios?",
+        "Lo que cambiaste no se guarda. Tu publicación queda como estaba.",
+        cancel="Seguir editando",
+        confirm="Descartar cambios",
+        on_confirm=CreativeState.cancel_edit,
+        tone="error",
+        open=CreativeState.edit_discard_open,
+        on_open_change=CreativeState.set_edit_discard_open,
+    )
+
+
 def _edit_actions() -> rx.Component:
     """One action bar, always at the foot of the copy, in both modes: «Editar texto»
     while reading; «Cancelar» and «Guardar cambios» while editing (saving re-runs the
@@ -2017,7 +2031,7 @@ def _edit_actions() -> rx.Component:
     from .clip_parts_wait_vm import TEXT_WAITS_FOR_PARTS  # noqa: PLC0415
 
     draft = CreativeState.draft
-    return rx.cond(
+    bar = rx.cond(
         CreativeState.edit_mode,
         rx.box(
             rx.flex(
@@ -2039,7 +2053,7 @@ def _edit_actions() -> rx.Component:
                         "Cancelar",
                         variant="soft",
                         color_scheme="gray",
-                        on_click=CreativeState.cancel_edit,
+                        on_click=CreativeState.request_cancel_edit,
                         disabled=CreativeState.edit_saving,
                         size="2",
                         min_height=T.TAP,
@@ -2123,6 +2137,9 @@ def _edit_actions() -> rx.Component:
             ),
         ),
     )
+    # Beside the cond, not in a branch: an approved piece has no decision bar but can be
+    # edited, and closing the question must not depend on edit mode.
+    return rx.fragment(bar, _discard_edit_dialog())
 
 
 WARNING_CHANGED = (

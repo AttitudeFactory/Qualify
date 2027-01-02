@@ -268,6 +268,141 @@ def test_cancelar_restores_the_saved_copy_and_locks_the_fields(monkeypatch) -> N
     assert state.edit_caption == "Caption guardado"
 
 
+def test_cancelar_with_changes_asks_and_keeps_what_was_typed(monkeypatch) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    state.set_edit_caption("Algo nuevo")
+    state.request_cancel_edit()
+    assert state.edit_discard_open and state.edit_mode
+    assert state.edit_caption == "Algo nuevo"
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "edit_hook",
+        "edit_caption",
+        "edit_hashtags",
+        "edit_cta",
+        "edit_script",
+        "edit_ads_cta_type",
+        "edit_ads_destination_url",
+    ],
+)
+def test_each_field_of_the_editor_counts_as_a_change(monkeypatch, field: str) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    setattr(state, field, "otro valor")
+    state.request_cancel_edit()
+    assert state.edit_discard_open and state.edit_mode
+
+
+def test_cancelar_without_changes_closes_with_no_question(monkeypatch) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    state.request_cancel_edit()
+    assert not state.edit_mode and not state.edit_discard_open
+
+
+def test_seguir_editando_closes_only_the_question(monkeypatch) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    state.set_edit_caption("Algo nuevo")
+    state.request_cancel_edit()
+    state.set_edit_discard_open(False)
+    assert not state.edit_discard_open and state.edit_mode
+    assert state.edit_caption == "Algo nuevo"
+
+
+def test_descartar_restores_the_saved_text(monkeypatch) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    state.set_edit_caption("Algo nuevo")
+    state.request_cancel_edit()
+    state.cancel_edit()
+    assert not state.edit_discard_open and not state.edit_mode
+    assert state.edit_caption == "Caption guardado"
+
+
+def test_cancelar_does_nothing_while_saving(monkeypatch) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    state.set_edit_caption("Algo nuevo")
+    state.edit_saving = True
+    state.request_cancel_edit()
+    assert state.edit_mode and not state.edit_discard_open
+    assert state.edit_caption == "Algo nuevo"
+
+
+def test_the_question_does_not_follow_to_another_draft(monkeypatch) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    state.set_edit_caption("Algo nuevo")
+    state.request_cancel_edit()
+    state._apply_detail(replace(state.draft, draft_id="d2"))
+    assert not state.edit_discard_open
+
+
+def test_descartar_while_saving_only_closes_the_question(monkeypatch) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    state.set_edit_caption("Algo nuevo")
+    state.request_cancel_edit()
+    state.edit_saving = True  # «Guardar cambios» got in first
+    state.cancel_edit()
+    assert not state.edit_discard_open and state.edit_mode
+    assert state.edit_caption == "Algo nuevo"
+
+
+@pytest.mark.parametrize("box", ["edit_hashtag_query", "edit_cta_query"])
+def test_text_typed_and_not_added_counts_as_a_change(monkeypatch, box: str) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    setattr(state, box, "   ")
+    assert not state._edit_has_changes()
+    setattr(state, box, "shawarma")
+    state.request_cancel_edit()
+    assert state.edit_discard_open and state.edit_mode
+
+
+@pytest.mark.parametrize("read", ["_refresh_video", "_apply_detail"])
+def test_a_draft_refreshed_while_editing_is_not_a_change(monkeypatch, read: str) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    newer = replace(state.draft.variants[0], caption="Otro texto guardado")
+    getattr(state, read)(replace(state.draft, variants=(newer,)))
+    state.request_cancel_edit()
+    assert not state.edit_mode and not state.edit_discard_open
+
+
+def test_a_variant_gone_under_the_editor_starts_over(monkeypatch) -> None:
+    state = _review_state(monkeypatch)
+    state.start_edit()
+    other = replace(state.draft.variants[0], variant_id="v2", caption="Otra variante")
+    state._apply_detail(replace(state.draft, variants=(other,)))
+    assert state.edit_mode and not state._edit_has_changes()
+
+
+def test_the_same_tags_spelled_differently_are_not_a_change(monkeypatch) -> None:
+    state = _review_state(monkeypatch)
+    state.edit_hashtags = "#Café"
+    state.start_edit()
+    state.add_hashtag("promo")
+    state.remove_hashtag("promo")
+    assert state.edit_hashtags == "#cafe"
+    state.request_cancel_edit()
+    assert not state.edit_mode and not state.edit_discard_open
+
+
+def test_the_question_is_mounted_with_the_editor_bar() -> None:
+    """An approved piece can be edited but has no decision bar: the dialog cannot live there."""
+    from . import creative_pages
+
+    title = "Descartar tus cambios?"  # the leading «¿» is escaped in the rendered JS
+    assert str(creative_pages._edit_actions()).count(title) == 1
+    assert title not in str(creative_pages._decision_bar_or_nothing())
+
+
 def test_switching_variant_leaves_edit_mode(monkeypatch) -> None:
     state = _review_state(monkeypatch)
     state.start_edit()
