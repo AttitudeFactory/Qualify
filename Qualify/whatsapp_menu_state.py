@@ -434,8 +434,8 @@ _LEFT_UNPUBLISHED = (
     "ese menú, en el número donde estabas, elige la versión más nueva y publícala."
 )
 _LEFT_NOT_SENT = (
-    "No publicamos «{menu}» porque saliste antes. Vuelve a ese menú, en el número donde "
-    "estabas, y publícalo."
+    "No publicamos «{menu}» porque saliste antes de terminar. Tus clientes siguen viendo lo de "
+    "antes. Vuelve a ese menú, en el número donde estabas, y publícalo."
 )
 _LEFT_UNSAVED = (
     "No pudimos confirmar que tus cambios en «{menu}» se guardaron, y no los publicamos. Vuelve "
@@ -598,6 +598,7 @@ def _focus_conflict() -> rx.event.EventSpec:
     return rx.call_script(
         "(function(){let n=0;const go=()=>{"
         f"const el=document.getElementById('{CONFLICT_ID}');"
+        "if(el)el.style.display='';"  # it may wait for a field to be left
         "if(el&&!el.contains(document.activeElement)){"
         "el.focus();el.scrollIntoView({block:'nearest'});}};"
         "const wait=()=>{if(n++<40&&document.querySelector("
@@ -1829,17 +1830,18 @@ class WhatsAppMenuState(
                 detail = await asyncio.to_thread(menu_detail, tenant_id, scope, UUID(menu_id))
             except (SQLAlchemyError, MenuNotFound, ValidationError) as exc:
                 logger.error("whatsapp menu open failed: %s", type(exc).__name__)
-                async with self:
-                    self.opening = False
-                    self.pick_pending = ""
-                    self.banner, self.banner_tone = _MENU_GONE, "warn"
-                return
+                detail = None
             async with self:
                 if mark != self._editor_mark:  # another number: its first menu, not this one
                     self.opening = False
                     self.pick_pending = ""
                     if not self.menu.menu_id and (first := first_menu_id(self._cards)):
                         start_event(WhatsAppMenuState.open_menu(first))
+                    return
+                if detail is None:
+                    self.opening = False
+                    self.pick_pending = ""
+                    self.banner, self.banner_tone = _MENU_GONE, "warn"
                     return
                 if not self.unstored or drop:  # else something was typed during the read
                     shown = True

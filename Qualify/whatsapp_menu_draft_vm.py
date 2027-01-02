@@ -53,16 +53,29 @@ SAVED_UNFINISHED: Final = "Guardado. Completa lo marcado para poder publicar."
 FAILED: Final = "No pudimos guardar tus últimos cambios. No cierres esta página."
 RETRY: Final = "Reintentar"
 BACK: Final = "Aquí están tus cambios sin publicar."
-CHOOSE: Final = "No estamos guardando: elige con cuál menú te quedas."
+CHOOSE: Final = "Tus cambios no se están guardando. Elige con cuáles te quedas."
 CHOOSE_BUTTON: Final = "Elegir"
-MANUAL: Final = "Estos cambios no se guardan solos. Toca «Guardar sin publicar»."
+MANUAL: Final = "Estos cambios no se guardan solos. Ve al paso 4 y toca «Guardar sin publicar»."
 UNREADABLE: Final = (
-    "Este menú tiene cambios sin publicar que no pudimos abrir. No los borramos. Ahora ves la "
-    "última versión guardada."
+    "No pudimos abrir tus cambios sin publicar, pero no se borraron. Recarga la página en un "
+    "momento. Mientras tanto, ves la última versión guardada."
 )
-NEWER_SHOWN: Final = "Este menú cambió en otra pestaña o aparato. Ahora ves lo más reciente."
-FAILED_LEAVING: Final = "No pudimos guardar tus últimos cambios en «{name}»."
+NEWER_SHOWN: Final = (
+    "Este menú cambió desde otra pestaña u otro teléfono. Ahora ves lo más reciente."
+)
+FAILED_LEAVING: Final = (
+    "No pudimos guardar tus últimos cambios en «{name}». Vuelve a ese menú, en el número donde "
+    "estabas, y revísalo."
+)
+#: Said once: changing business again goes on without them.
+FAILED_SWITCH: Final = (
+    "No pudimos guardar tus últimos cambios en «{name}», así que sigues aquí. Si vuelves a "
+    "cambiar de negocio sin guardarlos, se pierden."
+)
 FAILED_STAY: Final = "No pudimos guardar tus cambios, así que sigues aquí. Inténtalo de nuevo."
+
+RETRY_GOING: Final = "going"
+RETRY_DONE: Final = "done"  # and stored
 
 #: What the choice card is about: a version, a draft of another tab, or the draft of this menu
 #: while an older version is being changed.
@@ -133,27 +146,28 @@ def save_line(note: str, *, errors: bool) -> str:
 
 
 def conflict_words(over: str, *, autosave: bool, typed: bool = True) -> list[str]:
-    """The choice card: what happened, and each button with what it does. `typed`: something was
-    changed in the older version; else the owner was about to make another from it."""
+    """The choice card: what happened, and each button with what it does, the main one first:
+    «Volver a esos cambios» over the menu's own draft, else «Quedarme con lo mío». `typed`:
+    something was changed in the older version; else the owner was about to make another from it."""
     if over == OVER_OWN_DRAFT and not typed:
         return [
             "Ya tienes cambios sin publicar en este menú.",
-            "Reemplazarlos",
-            "Vuelve a tocar lo que ibas a hacer. Esos cambios se pierden cuando lo guardes.",
             "Volver a esos cambios",
             "Los abrimos como los dejaste.",
+            "Reemplazarlos",
+            "Vuelve a tocar lo que ibas a hacer. Esos cambios se pierden cuando lo guardes.",
         ]
     if over == OVER_OWN_DRAFT:
         return [
             "Ya tienes cambios sin publicar en este menú.",
-            "Reemplazarlos",
-            "Se quedan los cambios que acabas de hacer en esta versión.",
             "Volver a esos cambios",
             "Se pierde lo que acabas de cambiar en esta versión.",
+            "Reemplazarlos",
+            "Se borran los cambios que tenías y se quedan los que acabas de hacer.",
         ]
     hint = KEEP_MINE_HINT
     if over == OVER_DRAFT:
-        hint = "Se reemplaza lo que se guardó desde el otro lado."
+        hint = "Se reemplaza lo que se guardó en la otra pestaña o teléfono."
     elif autosave:
         hint = "Tus cambios siguen sin publicar. La otra versión no se borra."
     return [SAVE_CONFLICT, KEEP_MINE, hint, USE_THEIRS, USE_THEIRS_HINT]

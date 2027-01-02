@@ -86,6 +86,7 @@ from .ui.steps import (
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_ui import form_editor
 from .whatsapp_menu_autosave_ui import last_letters, save_line
+from .whatsapp_menu_draft_vm import NOTE_CHOOSE, OVER_OWN_DRAFT
 from .whatsapp_menu_map_state import (
     MAP_FLOW,
     STEPS_CARD_ID,
@@ -361,10 +362,32 @@ def _choice(
     )
 
 
+# The card pushes down what is under it. While a field is being typed in it waits, and the line of
+# the autosave says it, until the field is left («Elegir» leaves it too). A moment later, so that
+# what was tapped does not move away from the finger.
+_CONFLICT_SHOWN = f"""
+(() => {{
+  const card = document.getElementById('{CONFLICT_ID}');
+  const typing = () => document.activeElement?.matches('input, textarea');
+  if (!card) return;
+  if (!typing()) {{ card.focus(); return; }}
+  if (!document.querySelector('.q-menu-save-line[data-note="{NOTE_CHOOSE}"]')) return;
+  card.style.display = 'none';
+  const left = () => setTimeout(() => {{
+    if (card.isConnected && typing()) return;
+    document.removeEventListener('focusout', left);
+    card.style.display = '';
+  }}, 300);
+  document.addEventListener('focusout', left);
+}})()
+"""
+
+
 def _save_conflict() -> rx.Component:
     """m-25434820: another tab or phone saved first. The alert region stays mounted so it
     is announced; the notice takes the focus, wherever the save was tapped. Not from a field
     being typed in, when it was the autosave that found the other change."""
+    own = S.conflict_over == OVER_OWN_DRAFT
     return rx.box(
         rx.cond(
             S.conflict_latest > 0,
@@ -376,13 +399,13 @@ def _save_conflict() -> rx.Component:
                     _choice(
                         S.conflict_words[1],
                         S.conflict_words[2],
-                        S.keep_mine,
+                        rx.cond(own, S.use_theirs(), S.keep_mine()),
                         variant=rx.cond(S.advanced_open | (S.guided_step == 4), "solid", "soft"),
                     ),
                     _choice(
                         S.conflict_words[3],
                         S.conflict_words[4],
-                        S.use_theirs,
+                        rx.cond(own, S.keep_mine(), S.use_theirs()),
                         variant="soft",
                         **T.tone_scheme("neutral"),
                     ),
@@ -391,10 +414,7 @@ def _save_conflict() -> rx.Component:
                 ),
                 id=CONFLICT_ID,
                 tab_index=-1,
-                on_mount=rx.call_script(
-                    "if(!document.activeElement?.matches('input,textarea'))"
-                    f"document.getElementById('{CONFLICT_ID}')?.focus()"
-                ),
+                on_mount=rx.call_script(_CONFLICT_SHOWN),
                 scroll_margin_top=_UNDER_HEADER,
                 spacing="3",
                 width="100%",

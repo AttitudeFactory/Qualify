@@ -1010,21 +1010,31 @@ async def test_leaving_is_dropped_when_something_else_was_opened(tab: _Tab, hand
     assert _welcome(tab.store) == "Buenas"
 
 
+@pytest.mark.parametrize("fails", [False, True])
 async def test_a_menu_of_the_number_before_is_not_opened(
-    monkeypatch: pytest.MonkeyPatch, tab: _Tab
+    monkeypatch: pytest.MonkeyPatch, tab: _Tab, started: list[str], fails: bool
 ) -> None:
+    monkeypatch.setattr(
+        module, "start_event", lambda e: started.append(e.handler.fn.__name__) or True
+    )
+
     def read(*args: Any) -> provider.MenuDetail:
         tab.inside.set()
         assert tab.go_on.wait(5)
+        if fails:
+            raise provider.MenuNotFound
         return tab.store.detail(*args)
 
     monkeypatch.setattr(module, "menu_detail", read)
     opening = tab.start(S.open_menu, OTHER)
     await tab.until(tab.inside.is_set)
+    cards = tab.state._cards
     tab.state._reset_number_scoped()
+    tab.state._cards = cards  # the new number has menus
     tab.go_on.set()
     await opening
     assert tab.state.menu.menu_id == "" and not tab.state.opening
+    assert tab.state.banner == "" and started.count("open_menu") == bool(cards)
 
 
 # --- what the review found ------------------------------------------------------------------
@@ -1157,21 +1167,110 @@ def test_the_last_letters_go_before_reflex_hangs_up() -> None:
     assert any("qMenuLastLetters" in str(part) for part in app.head_components)
 
 
-@pytest.mark.parametrize("case", ["stored", "fails", "slow", "nothing"])
-async def test_logging_out_stores_first_and_never_waits_long(
-    monkeypatch: pytest.MonkeyPatch, state: S, store: _Store, tab: _Tab, case: str
-) -> None:
+@pytest.fixture
+def auth(monkeypatch: pytest.MonkeyPatch, tab: _Tab) -> Any:
+    """`AuthState` in its background event, whose tab has the menu editor open."""
+
     class Auth(_Locked):
         async def get_state(self, _cls: Any) -> S:
-            return state
+            return tab.state
 
-    monkeypatch.setattr(autosave, "_LOGOUT_S", 0.2)
+    monkeypatch.setattr(autosave, "_LEAVING_S", 0.2)
+    return Auth(tab.state, tab.lock)
+
+
+@pytest.mark.parametrize("case", ["stored", "fails", "slow", "nothing"])
+async def test_leaving_stores_first_and_never_waits_long(
+    state: S, store: _Store, tab: _Tab, auth: Any, case: str
+) -> None:
     if case != "nothing":
         state.set_welcome("Buenas")
     store.fail = 1 if case == "fails" else 0
     if case == "slow":
         tab.hold()
     began = time.time()
-    await autosave.store_before_logout(Auth(state, tab.lock))
+    kept = await autosave.store_before_leaving(auth)
     assert time.time() - began < 1
     assert _welcome(store) == ("Buenas" if case == "stored" else None)
+    assert kept is (case in ("stored", "nothing")) is not state.unstored
+    notes = {"stored": vm.NOTE_SAVED, "nothing": ""}
+    assert state.save_note == notes.get(case, vm.NOTE_FAILED)
+    if case in ("fails", "slow"):  # who stays can go on, also when the answer comes late
+        tab.go_on.set()
+        await asyncio.sleep(0.05)
+        await _do(S.retry_draft, state)
+        assert (state.unstored, state.conflict_latest, _welcome(store)) == (False, 0, "Buenas")
+
+
+async def test_logging_out_stores_before_the_session_ends(
+    monkeypatch: pytest.MonkeyPatch, state: S, store: _Store, tab: _Tab
+) -> None:
+    from . import auth_state
+
+    at_the_end: list[str | None] = []
+
+    class Auth(_Locked):
+        _access_token = "token"
+        router = SimpleNamespace(session=SimpleNamespace(client_token="t"))
+
+        async def get_state(self, _cls: Any) -> S:
+            return state
+
+        async def _reset_business_states(self) -> None:
+            at_the_end.append(_welcome(store))
+
+        def reset(self) -> None:
+            pass
+
+    monkeypatch.setattr(
+        auth_state, "_sign_out_blocking", lambda _token: at_the_end.append(_welcome(store))
+    )
+    monkeypatch.setattr(auth_state, "forget_tab", lambda _token: None)
+    state.set_welcome("Buenas")
+    await _run_events(auth_state.AuthState.logout.fn(Auth(state, tab.lock)))
+    assert at_the_end == ["Buenas", "Buenas"]
+
+
+async def _run_events(events: Any) -> list[Any]:
+    return [event async for event in events]
+
+
+async def test_changing_business_is_stopped_once_by_what_is_not_stored(
+    state: S, store: _Store, auth: Any
+) -> None:
+    assert await autosave.store_before_switch(auth) == ""
+    state.set_welcome("Buenas")
+    assert await autosave.store_before_switch(auth) == "" and _welcome(store) == "Buenas"
+
+    store.fail = 9
+    state.set_welcome("Otra")
+    told = await autosave.store_before_switch(auth)
+    assert f"«{state.menu.name}»" in told and "sigues aquí" in told
+    assert await autosave.store_before_switch(auth) == ""  # the owner was told
+    state.set_welcome("Y otra")
+    assert await autosave.store_before_switch(auth) == told
+
+
+async def test_retrying_is_said_until_the_next_edit(state: S, store: _Store) -> None:
+    store.fail = 3
+    state.set_welcome("Buenas")
+    await _do(S.store_now, state)
+    assert (state.save_note, state.retry_step) == (vm.NOTE_FAILED, "")
+    steps: list[str] = []
+    store.on_write = lambda: steps.append(state.retry_step)
+    store.fail = 3
+    await _do(S.retry_draft, state)
+    assert (state.save_note, state.retry_step) == (vm.NOTE_FAILED, "")
+    await _do(S.retry_draft, state)
+    assert set(steps) == {vm.RETRY_GOING}
+    assert (state.save_note, state.retry_step) == (vm.NOTE_SAVED, vm.RETRY_DONE)
+    state.set_welcome("Otra")
+    assert state.retry_step == ""
+
+
+def test_going_back_to_the_own_draft_comes_first() -> None:
+    for typed in (True, False):
+        own = vm.conflict_words(vm.OVER_OWN_DRAFT, autosave=True, typed=typed)
+        assert (own[1], own[3]) == ("Volver a esos cambios", "Reemplazarlos")
+    other = vm.conflict_words(vm.OVER_DRAFT, autosave=True, typed=True)
+    assert (other[1], other[3]) == ("Quedarme con lo mío", "Usar lo que se guardó")

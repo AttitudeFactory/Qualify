@@ -18,11 +18,12 @@ from playwright.sync_api import Locator, Page  # noqa: E402
 
 from .conftest import SWITCHES_DIR, expect  # noqa: E402
 from .test_inbox_whatsapp_drawers import _seed_product  # noqa: E402
-from .test_menu_map import _canvas, _errors, _log_in, _save  # noqa: E402
+from .test_menu_map import _canvas, _errors, _log_in, _save, _toggle_theme  # noqa: E402
 from .test_menu_map_build import _real, _text  # noqa: E402
 from .test_menu_map_panel import COMPUTER, PHONE, _close, _node, _open  # noqa: E402
 from .test_menu_map_unpublished import _publish_newest, _ready_menu  # noqa: E402
 from .test_menu_order_form_upgrade import _seed  # noqa: E402
+from .test_more_drawer_history import _second_business  # noqa: E402
 
 pytestmark = pytest.mark.e2e
 
@@ -282,6 +283,111 @@ def test_logging_out_right_after_typing_loses_nothing(chats_page: Page) -> None:
     _stored(tenant, "Cierro sesión")
 
 
+def test_changing_business_right_after_typing(chats_page: Page) -> None:
+    """What is not stored stops it once, and it is said."""
+    first = chats_page
+    tenant = _start(first, COMPUTER)
+    second = _second_business(first)
+    page = first.context.new_page()
+    page.set_viewport_size({"width": COMPUTER[0], "height": COMPUTER[1]})
+    base = re.match(r"https?://[^/]+", first.url)[0]
+
+    def change() -> None:
+        page.locator("#q-sidebar .q-biz-trigger").click()
+        page.get_by_role("menuitem", name=second).click()
+
+    def enter() -> None:
+        page.goto(f"{base}/login")
+        page.locator("#login-email").fill(first._qualify_e2e_email)
+        page.locator("#login-password").fill("e2e-clave-segura")
+        page.get_by_role("button", name="Entrar", exact=True).click()
+        page.get_by_role("button", name="Arepera").click(timeout=30_000)
+        page.wait_for_url(lambda url: "/login" not in url and "/elegir" not in url)
+        page.goto(f"{base}/chats/ajustes/whatsapp")
+        expect(_greeting(page)).to_be_visible(timeout=60_000)
+
+    enter()
+    _type(page, " Cambio ya")
+    change()
+    expect(page.locator("#q-sidebar .q-biz-trigger")).to_contain_text(second, timeout=30_000)
+    _stored(tenant, "Cambio ya")
+
+    page.close()
+    page = first.context.new_page()
+    page.set_viewport_size({"width": COMPUTER[0], "height": COMPUTER[1]})
+    enter()
+    broken = SWITCHES_DIR / f"menu-autosave-fails-{tenant}"
+    broken.touch()
+    try:
+        _type(page, " Sin base")
+        change()
+        expect(page.get_by_text("así que sigues aquí")).to_be_visible(timeout=15_000)
+        page.wait_for_timeout(700)  # it comes in moving
+        _shot(page, COMPUTER, "switch-failed")
+        expect(_greeting(page)).to_have_value(re.compile("Sin base$"))
+        change()
+        page.wait_for_url(re.compile("/cambiar"), wait_until="commit")
+    finally:
+        broken.unlink()
+
+
+@SIZES
+def test_a_failure_stays_in_sight(chats_page: Page, size: tuple[int, int]) -> None:
+    """Under the header of the page, over nothing that is being typed in."""
+    page = chats_page
+    tenant = _start(page, size)
+    broken = SWITCHES_DIR / f"menu-autosave-fails-{tenant}"
+    broken.touch()
+    try:
+        _type(page, " Sin base")
+        line = page.locator(LINE).filter(visible=True)
+        expect(line).to_have_attribute("data-note", "failed", timeout=15_000)
+        gap = _place(page)[1]
+        assert line.get_attribute("data-pinned") is None
+        page.evaluate("document.activeElement.blur()")
+        _greeting(page).evaluate("e => e.scrollIntoView({block: 'start'})")
+        expect(line).to_have_attribute("data-pinned", "")
+        box = line.bounding_box()
+        header = page.locator(".q-page-header").filter(visible=True).last.bounding_box()
+        assert abs(box["y"] - header["y"] - header["height"]) <= 1, (box, header)
+        retry = page.get_by_role("button", name="Reintentar").filter(visible=True)
+        retry.click()
+        _says(page, "Guardando…")
+        assert line.bounding_box() == box, "the button moves away"
+        _says(page, FAILED)
+        assert _greeting(page).bounding_box()["y"] - box["y"] < gap, "the page did not scroll"
+        _shot(page, size, "failed-scrolled")
+
+        page.set_viewport_size({"width": size[0], "height": 480})  # as with the keyboard open
+        page.mouse.move(size[0] / 2, 300)
+        page.mouse.wheel(0, _greeting(page).bounding_box()["y"] - box["y"] - 10)  # under the line
+        page.wait_for_timeout(500)
+        at = _greeting(page).bounding_box()["y"]
+        assert box["y"] < at < box["y"] + box["height"]
+        _greeting(page).evaluate("e => e.focus({preventScroll: true})")
+        expect(line).not_to_have_attribute("data-pinned", "")
+        assert _greeting(page).bounding_box()["y"] == at, "the page jumps"
+
+        # In a step of the map: on a phone under the head of its panel.
+        page.set_viewport_size({"width": size[0], "height": size[1]})
+        page.evaluate("document.activeElement.blur()")
+        page.get_by_role("button", name="Más opciones (avanzado)").click()
+        _canvas(page)
+        page.wait_for_timeout(1_000)
+        _open(page, _node(page, "horario"), "Horario")
+        if size == PHONE:
+            page.evaluate("document.activeElement.blur()")
+            page.mouse.move(180, 400)
+            page.mouse.wheel(0, 3_000)
+            expect(line.last).to_have_attribute("data-pinned", "")
+        page.wait_for_timeout(500)
+        retry.last.click(trial=True)  # in sight, and nothing over it
+        expect(retry.last).to_be_in_viewport(ratio=1)
+        _shot(page, size, "failed-map")
+    finally:
+        broken.unlink()
+
+
 @SIZES
 def test_a_failure_is_said_and_can_be_retried(chats_page: Page, size: tuple[int, int]) -> None:
     page = chats_page
@@ -297,12 +403,32 @@ def test_a_failure_is_said_and_can_be_retried(chats_page: Page, size: tuple[int,
         _shot(page, size, "failed")
         assert _place(page) == place, "the page jumps"
         assert page.evaluate("document.documentElement.scrollWidth") <= size[0]
+        if size == PHONE and _SHOTS:
+            _toggle_theme(page)
+            page.wait_for_timeout(500)
+            _shot(page, size, "failed-light")
+            _toggle_theme(page)
+
+        retry = page.get_by_role("button", name="Reintentar").filter(visible=True)
+        retry.focus()
+        retry.press("Enter")
+        _says(page, "Guardando…")
+        expect(retry).to_be_focused()
+        expect(retry.locator("svg, .rt-Spinner, [class*=spinner]").first).to_be_visible()
+        expect(alert).to_have_text(FAILED, timeout=15_000)
+        expect(retry).to_be_focused()
     finally:
         broken.unlink()
-    page.get_by_role("button", name="Reintentar").filter(visible=True).click()
-    _says(page, SAVED)
+    told = page.locator(f"{LINE} [role=status]").filter(visible=True)
+    expect(page.locator(f"{LINE} [role=status]").first).to_be_empty()
+    retry.press("Enter")
+    expect(told).to_have_text(SAVED)
+    expect(retry).to_have_count(0)
+    assert _place(page) == place, "the page jumps"
     _stored(tenant, "Sin base")
     assert not _guarded(page)
+    _type(page, " y sigo")  # from here on it is not read aloud again
+    expect(page.locator(f"{LINE} [role=status]").first).to_be_empty()
 
 
 @SIZES
@@ -321,13 +447,24 @@ def test_two_tabs(chats_page: Page, size: tuple[int, int]) -> None:
 
     _type(page, " Uno")
     _says(page, SAVED)
+    card = "#whatsapp-menu-save-conflict"
+    _greeting(other).focus()
+    other.wait_for_timeout(1_000)  # the screen comes in moving, and goes to the field
+    at = _greeting(other).bounding_box()
     _type(other, " Dos")
-    _says(other, "No estamos guardando: elige con cuál menú te quedas.")
+    _says(other, "Tus cambios no se están guardando. Elige con cuáles te quedas.")
     expect(_greeting(other)).to_be_focused()  # they may still be typing
+    other.wait_for_timeout(1_000)
+    expect(other.locator(card)).to_be_hidden()
+    assert _greeting(other).bounding_box() == at, "the field being typed in moves"
     _shot(other, size, "choose")
     _stored(tenant, "Uno")
     other.get_by_role("button", name="Elegir", exact=True).click()
-    expect(other.locator("#whatsapp-menu-save-conflict")).to_be_focused()
+    expect(other.locator(card)).to_be_focused()
+    alerts = other.get_by_role("alert").filter(
+        has_text=re.compile("se están guardando|otra pestaña")
+    )
+    expect(alerts).to_have_count(1)  # read aloud once
     _shot(other, size, "conflict")
     other.get_by_role("button", name="Quedarme con lo mío").click()
     _says(other, SAVED)
@@ -335,6 +472,9 @@ def test_two_tabs(chats_page: Page, size: tuple[int, int]) -> None:
 
     page.bring_to_front()
     _type(page, " Tres")
+    _says(page, "Tus cambios no se están guardando.")
+    expect(page.locator(card)).to_be_hidden()
+    page.evaluate("document.activeElement.blur()")  # leaving the field shows it too
     page.get_by_role("button", name="Usar lo que se guardó").click()
     expect(_greeting(page)).to_have_value(re.compile("Dos$"))
 

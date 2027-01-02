@@ -2400,6 +2400,15 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-map-unpublished: var(--purple-10);
 }
 
+/* The autosave's line of the menu editor, while it needs the owner: under the page's header
+   when its place is scrolled past (`data-pinned` and `top`: `whatsapp_menu_autosave_ui.py`). */
+.q-menu-save-line:is([data-note="failed"], [data-note="choose"])[data-pinned] {
+  position: sticky;
+  z-index: 4;
+  background: var(--color-panel-solid);
+}
+.q-map-step > .q-menu-save-line[data-pinned] { background: var(--color-background); }
+
 /* The map on a computer (m-25434833): it takes the width of the page and the height of the window,
    as on a phone, with its buttons at the foot. The page's header scrolls away: for what is under
    it, it measures nothing. */

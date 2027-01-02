@@ -47,8 +47,8 @@ _PROCESS: Final = fresh_mark()
 _POLL_S: Final = 0.05
 #: How long leaving waits for a save that does not end.
 _GIVE_UP_S: Final = 30.0
-#: The most that logging out waits for what was just typed.
-_LOGOUT_S: Final = 3.0
+#: The most that logging out or changing business waits for what was just typed.
+_LEAVING_S: Final = 3.0
 #: A draft read from the database, with its form.
 OpenDraft = tuple[MenuForm, MenuDraftRecord]
 
@@ -57,6 +57,7 @@ class MenuAutosave(rx.State, mixin=True):
     autosave_on: bool = False
     unstored: bool = False  # something typed is not in the database yet
     save_note: str = ""  # a `NOTE_*`
+    retry_step: str = ""  # a `RETRY_*`: since «Reintentar» was tapped, until the next edit
     conflict_over: str = ""  # an `OVER_*`: what the choice card (`conflict_latest`) is about
 
     _draft_revision: int = 0
@@ -73,6 +74,7 @@ class MenuAutosave(rx.State, mixin=True):
     _conflict_empty: bool = False  # the menu of the conflict has no version
     _conflict_revision: int = 0
     _conflict_held: bool = False
+    _switch_told: int = 0  # the edit (`_draft_edit`) that could not go with another business
 
     @rx.var
     def save_text(self) -> str:
@@ -95,6 +97,10 @@ class MenuAutosave(rx.State, mixin=True):
         if note != self.save_note:  # an assigned field is resent, equal or not
             self.save_note = note
 
+    def _retry(self, step: str) -> None:
+        if step != self.retry_step:
+            self.retry_step = step
+
     # -- the form on screen ---------------------------------------------------------------
 
     def _read_autosave(self) -> None:
@@ -111,6 +117,7 @@ class MenuAutosave(rx.State, mixin=True):
         self._draft_sent = ()
         self.conflict_over = ""
         self._note("")
+        self._retry("")
 
     def _take_stored_draft(self, detail: MenuDetail) -> OpenDraft | None:
         """The draft that came with a read of the menu, when there is one to open."""
@@ -130,6 +137,7 @@ class MenuAutosave(rx.State, mixin=True):
         self._draft_sent = ()
         self.conflict_over = ""
         self._note("")
+        self._retry("")
         self._draft_aside = opened is None and self._draft_held and not self._draft_locked
         if opened is None:
             return
@@ -148,6 +156,7 @@ class MenuAutosave(rx.State, mixin=True):
     def _draft_edited(self) -> None:
         """Called by `_apply` on every change."""
         now = time.time()
+        self._retry("")
         if self._draft_aside and not self.conflict_latest:
             self._ask_over_own()
         if not self._saves_alone():
@@ -200,6 +209,7 @@ class MenuAutosave(rx.State, mixin=True):
         self.conflict_latest = max(latest, 1)
         self.conflict_over = over
         self._conflict_revision, self._conflict_held = revision, held
+        self._retry("")
         if self.autosave_on:
             self._note(vm.NOTE_CHOOSE)
 
@@ -244,6 +254,17 @@ class MenuAutosave(rx.State, mixin=True):
         self.unstored = False
         self._draft_sent = ()
         self._note(vm.NOTE_SAVED if self.dirty else "")
+
+    def _draft_stored(self, stored: MenuDraftRecord, edit: int, taken_at: float) -> bool:
+        """The database has what was typed up to `edit`. True: nothing was typed since."""
+        self._draft_revision = stored.revision
+        self._draft_held = stored.form is not None
+        self._draft_sent = ()
+        if edit == self._draft_edit:
+            self._draft_settled()
+            return True
+        self._draft_first = taken_at
+        return False
 
     async def _take_write(self) -> tuple[Any, Any, str, DraftWrite] | None:
         """What to store, all read at once. None: nothing, or not now. Call under the lock."""
@@ -317,13 +338,8 @@ class MenuAutosave(rx.State, mixin=True):
                 if mark != self._editor_mark:
                     return True  # the editor holds something else, which is not this draft's
                 if stored is not None:
-                    self._draft_revision = stored.revision
-                    self._draft_held = stored.form is not None
-                    self._draft_sent = ()
-                    if edit == self._draft_edit:
-                        self._draft_settled()
+                    if self._draft_stored(stored, edit, taken_at):
                         return True
-                    self._draft_first = taken_at
                 elif isinstance(problem, DraftConflict):
                     self._beaten(problem)
                     return False
@@ -387,7 +403,11 @@ class MenuAutosave(rx.State, mixin=True):
             if self.save_note != vm.NOTE_FAILED:
                 return
             self._note(vm.NOTE_SAVING)
+            self._retry(vm.RETRY_GOING)
         await self._store_draft()
+        async with self:
+            if self.retry_step == vm.RETRY_GOING:  # else something was typed or opened since
+                self._retry(vm.RETRY_DONE if self.save_note == vm.NOTE_SAVED else "")
 
     @rx.event(background=True)
     async def check_draft(self) -> None:
@@ -463,29 +483,68 @@ class MenuAutosave(rx.State, mixin=True):
             self._draft_edited()  # also when the draft just emptied already held it
 
 
-async def store_before_logout(auth: Any) -> None:
-    """Store what this tab has typed and not stored, once. `auth` is `AuthState` in its background
-    event, before the session closes. Whatever happens here, the logout goes on."""
+async def store_before_leaving(auth: Any) -> bool:
+    """Store what this tab has typed and not stored, once, for a few seconds at most. `auth` is
+    `AuthState` in its background event, before its session ends. False: it was not confirmed."""
     from .whatsapp_menu_state import WhatsAppMenuState  # noqa: PLC0415 — cycle
 
-    give_up = time.time() + _LOGOUT_S
+    give_up = time.time() + _LEAVING_S
     try:
         while time.time() < give_up:
             async with auth:
                 menu = await auth.get_state(WhatsAppMenuState)
-                if not menu.unstored:
-                    return
-                busy = menu._alive(menu._write_until) or menu.saving
+                busy = menu.unstored and (menu._alive(menu._write_until) or menu.saving)
                 taken = None if busy else await menu._take_write()
+                if not busy and taken is None:
+                    return not menu.unstored
                 if taken is not None:  # the saver of the tab waits, as for any other write
-                    menu._write_until = (_PROCESS, time.time() + vm.SAVER_LIFE_S)
-            if taken is not None:
-                tenant_id, scope, email, write = taken
+                    until = menu._write_until = (_PROCESS, time.time() + vm.SAVER_LIFE_S)
+                    mark, edit, taken_at = menu._editor_mark, menu._draft_edit, time.time()
+            if taken is None:
+                await asyncio.sleep(_POLL_S)
+                continue
+            tenant_id, scope, email, write = taken
+            stored: MenuDraftRecord | None = None
+            problem: Exception | None = None
+            try:
                 saved = asyncio.to_thread(store_draft, tenant_id, scope, write, email=email)
-                await asyncio.wait_for(saved, max(0.0, give_up - time.time()))
-                return
-            if not busy:
-                return
-            await asyncio.sleep(_POLL_S)
+                stored = await asyncio.wait_for(saved, max(0.0, give_up - time.time()))
+            except Exception as exc:  # noqa: BLE001 — a write left marked would stop the saver
+                problem = exc
+                logger.error("whatsapp menu draft not saved on leaving: %s", type(exc).__name__)
+            async with auth:
+                menu = await auth.get_state(WhatsAppMenuState)
+                if menu._write_until == until:
+                    menu._write_until = (0, 0.0)
+                if mark != menu._editor_mark:
+                    return stored is not None
+                if stored is not None:
+                    return menu._draft_stored(stored, edit, taken_at)
+                if isinstance(problem, DraftConflict):
+                    menu._beaten(problem)
+                    return not menu.unstored
+                menu._draft_sent = (*menu._draft_sent, write.snapshot)
+                menu._note(vm.NOTE_FAILED)
+                return False
     except Exception as exc:  # noqa: BLE001 — nobody is kept inside by a draft
-        logger.error("whatsapp menu draft not saved on logout: %s", type(exc).__name__)
+        logger.error("whatsapp menu not stored on leaving: %s", type(exc).__name__)
+    return False
+
+
+async def store_before_switch(auth: Any) -> str:
+    """Before «Cambiar de negocio», which leaves this state behind: why to stay, or "" to go on.
+    The same changes stop it once: after being told, the owner may leave them."""
+    from .whatsapp_menu_state import WhatsAppMenuState  # noqa: PLC0415 — cycle
+
+    if await store_before_leaving(auth):
+        return ""
+    try:
+        async with auth:
+            menu = await auth.get_state(WhatsAppMenuState)
+            if not menu.unstored or menu._switch_told == menu._draft_edit:
+                return ""
+            menu._switch_told = menu._draft_edit
+            return vm.FAILED_SWITCH.format(name=menu.menu.name)
+    except Exception as exc:  # noqa: BLE001 — nobody is kept inside by a draft
+        logger.error("whatsapp menu not read on leaving: %s", type(exc).__name__)
+        return ""

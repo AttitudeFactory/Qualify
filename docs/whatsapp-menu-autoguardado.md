@@ -6,7 +6,7 @@ fila del registro de decisiones (`docs/arquitectura.md` §6, ADR 56) sigue `[PRO
 | Parte | Estado |
 |---|---|
 | 1. Base: tabla, servicio y pruebas | Construida. La usa la parte 2 |
-| 2. Autoguardado en el editor | Construida, apagada (`QUALIFY_MENU_AUTOSAVE`) y sin ver en el navegador |
+| 2. Autoguardado en el editor | Construida y apagada (`QUALIFY_MENU_AUTOSAVE`); probada en el navegador a 360 px y en computador |
 | 3. Limpieza de pantalla | Sin construir |
 
 La sección 1 describe el editor antes de las partes 2 y 3; la 4, cómo quedará. Lo que solo se dedujo leyendo el
@@ -177,7 +177,9 @@ versión y al eliminar el menú. No vence por tiempo.
    aviso de salida del navegador no es confiable. Hay que probarlo en un teléfono real. Al cerrar o
    devolverse, el mismo script corre antes de que Reflex cuelgue su conexión: por eso su aviso se
    registra en el `<head>` (`LAST_LETTERS_HEAD`), el primero de todos.
-4. El aviso del navegador queda solo mientras algo no esté guardado, no mientras haya cambios sin publicar.
+4. «Salir» y «Cambiar de negocio» guardan primero y esperan 3 s como mucho. Si no se pudo, «Salir» sigue de todos
+   modos; «Cambiar de negocio» se detiene una vez y lo dice: esa pantalla se abandona y nadie más avisaría.
+5. El aviso del navegador queda solo mientras algo no esté guardado, no mientras haya cambios sin publicar.
 
 **Límite honesto:** si el celular se queda sin señal o el navegador muere antes del envío, esas últimas
 letras se pierden. Si el servidor se reinicia en la espera, se pueden perder hasta unos 10 s de escritura
@@ -192,9 +194,14 @@ continua. Por eso «Guardado» aparece solo después de confirmar la base.
 | Con errores | «Guardado. Completa lo marcado para poder publicar.» |
 | Falla, tras 3 intentos automáticos | «No pudimos guardar tus últimos cambios. No cierres esta página.» y «Reintentar» |
 | Al volver | «Aquí están tus cambios sin publicar.» |
+| Hay que elegir entre dos menús | «Tus cambios no se están guardando. Elige con cuáles te quedas.» y «Elegir» |
+| Un borrador que no se pudo abrir, con cambios nuevos | «Estos cambios no se guardan solos. Ve al paso 4 y toca «Guardar sin publicar».» |
+| No se pudo guardar al cambiar de negocio | «No pudimos guardar tus últimos cambios en «…», así que sigues aquí. Si vuelves a cambiar de negocio sin guardarlos, se pierden.» |
 | Igual a lo publicado | Ningún aviso |
 
-Va en un lugar fijo, sin mover la pantalla. El lector de pantalla anuncia las fallas, no cada «Guardado».
+Va en un lugar fijo, sin mover la pantalla. Cuando falla o hay que elegir, queda a la vista bajo el encabezado
+al bajar, salvo que tape el campo donde se escribe. El lector de pantalla anuncia las fallas y el «Guardado» que
+logra «Reintentar», no cada «Guardado»; lo que hay que elegir lo anuncia solo su tarjeta.
 
 ### Qué cambia de lo actual
 
@@ -226,8 +233,9 @@ una edición más, así que «Deshacer» la revierte en esa sesión.
 
 - Gana quien guardó primero; el segundo nunca lo pisa sin saberlo.
 - Si el segundo no tenía nada pendiente, ve lo nuevo con un aviso corto.
-- Si tenía algo escrito, se reutiliza la tarjeta actual: «Este menú cambió en otra pestaña o aparato.», con
-  «Quedarme con lo mío» y «Usar lo que se guardó». Mientras no elija, no se guarda nada y se dice.
+- Si tenía algo escrito, se reutiliza la tarjeta actual, con «Quedarme con lo mío» y «Usar lo que se guardó».
+  Mientras no elija, no se guarda nada y se dice. La tarjeta espera a que deje el campo donde escribe o toque
+  «Elegir»: si no, correría ese campo hacia abajo.
 - Al volver a la pantalla se compara la revisión. Hoy volver al mismo número no relee el menú,
   así que una pestaña vieja mostraría contenido viejo.
 - **Versión antigua con un borrador existente:** se puede mirar sin tocar el borrador. Al primer cambio
@@ -270,7 +278,9 @@ volver a escribir lo mismo.
 2. **Autoguardado:** guardador, apertura, indicador, conflicto y vaciado al cambiar. Con interruptor apagado.
    Mantiene el botón de guardar.
 3. **Limpieza de pantalla:** quita el botón y los «guarda primero», agrega «Descartar cambios» y ajusta
-   textos. Todo detrás del mismo interruptor.
+   textos. Todo detrás del mismo interruptor. **Pendiente que trae la parte 2:** con un borrador que no se pudo
+   abrir, los cambios nuevos no se guardan solos y hoy se pide «Guardar sin publicar». Al quitar ese botón, la
+   parte 3 tiene que dar otra forma de guardar en ese caso.
 
 El 2 y el 3 llevan sección «Pantalla» y revisión de UX. Conviene encender solo con el 3 desplegado: con el 2
 solo, convivirían el guardado automático y los avisos de «guarda primero».
