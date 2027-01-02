@@ -234,9 +234,10 @@ def payload(card: dict[str, Any], secret: str = "") -> dict[str, Any]:
     return body
 
 
-def post(webhook: str, body: dict[str, Any]) -> None:
+def post(webhook: str, body: dict[str, Any], noun: str = "deploy") -> None:
     """Send the card. Lark answers HTTP 200 even when it rejects a message, so the JSON
-    `code` (new) / `StatusCode` (old) is checked too. Never raises."""
+    `code` (new) / `StatusCode` (old) is checked too. Never raises.
+    `noun` is what the log lines call the result being reported."""
     data = json.dumps(body, ensure_ascii=False).encode()
     req = urllib.request.Request(
         webhook, data=data, headers={"Content-Type": "application/json"}, method="POST"
@@ -245,7 +246,7 @@ def post(webhook: str, body: dict[str, Any]) -> None:
         with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310 - the secret URL
             raw = resp.read().decode(errors="replace")
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        print(f"::warning::Could not post to Lark Qualify-devs ({exc}); the deploy result stands.")
+        print(f"::warning::Could not post to Lark Qualify-devs ({exc}); the {noun} result stands.")
         return
     try:
         answer = json.loads(raw) if raw.strip() else {}
@@ -255,11 +256,11 @@ def post(webhook: str, body: dict[str, Any]) -> None:
     if code not in (0, "0"):
         msg = answer.get("msg") or answer.get("StatusMessage") or raw[:200]
         print(
-            f"::warning::Lark rejected the deploy notice (code {code}: {msg}); "
-            "the deploy result stands."
+            f"::warning::Lark rejected the {noun} notice (code {code}: {msg}); "
+            f"the {noun} result stands."
         )
     else:
-        print("Deploy notice posted to Lark Qualify-devs.")
+        print(f"{noun.capitalize()} notice posted to Lark Qualify-devs.")
 
 
 def trigger_text(event: str, actor: str) -> str:
