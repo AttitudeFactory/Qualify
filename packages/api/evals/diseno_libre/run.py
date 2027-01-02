@@ -35,7 +35,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from decimal import Decimal
@@ -46,7 +46,7 @@ from PIL import Image
 from qualify_creative.pricing import JsonPricingTable
 
 from qualify_api import claude_tools
-from qualify_api.claude_tools import Attribution
+from qualify_api.claude_tools import Attribution, ModelConfig
 from qualify_api.creative.image_pipeline.free_page import Page, build_page, read_answer
 from qualify_api.creative.image_pipeline.free_prompt import (
     MAX_REVIEWS,
@@ -262,12 +262,30 @@ class Stopped(Exception):
     """Another case failed or Ctrl+C: nothing new is bought."""
 
 
-def _price(unit: str) -> Decimal:
+@dataclass(frozen=True)
+class Call:
+    """One kind of paid call. `DESIGN`, the default everywhere, is what this eval sends; `v7.py`
+    adds another on the same ledger."""
+
+    model: ModelConfig
+    system: str
+    version: str
+    max_tokens: int
+    #: refused, not sent, when the money left pays for fewer
+    min_tokens: int
+    #: `output_config.format`, for a structured answer
+    format: dict[str, Any] | None = None
+
+
+DESIGN = Call(MODEL, SYSTEM, PROMPT_VERSION, MAX_TOKENS, MIN_TOKENS)
+
+
+def _price(unit: str, model_id: str = MODEL.model_id) -> Decimal:
     table = JsonPricingTable(PRICING_VERSION)
-    return table.unit_price(model_id=MODEL.model_id, unit=unit) / Decimal(1_000_000)
+    return table.unit_price(model_id=model_id, unit=unit) / Decimal(1_000_000)
 
 
-def usage_usd(usage: Any) -> tuple[Decimal, dict[str, int]]:
+def usage_usd(usage: Any, model_id: str = MODEL.model_id) -> tuple[Decimal, dict[str, int]]:
     counts = {
         unit: int(getattr(usage, name, 0) or 0)
         for unit, name in (
@@ -277,18 +295,22 @@ def usage_usd(usage: Any) -> tuple[Decimal, dict[str, int]]:
             ("per_mtok_cache_write", "cache_creation_input_tokens"),
         )
     }
-    total = sum((_price(unit) * count for unit, count in counts.items()), Decimal(0))
+    total = sum((_price(unit, model_id) * count for unit, count in counts.items()), Decimal(0))
     return total, counts
 
 
-def fit_tokens(input_tokens: int, piece_left: Decimal, total_left: Decimal) -> tuple[int, Decimal]:
+def fit_tokens(
+    input_tokens: int, piece_left: Decimal, total_left: Decimal, call: Call = DESIGN
+) -> tuple[int, Decimal]:
     """(`max_tokens`, the worst the call can bill), or the cap that refuses it."""
-    held = _price("per_mtok_in") * int(input_tokens * 1.02 + 200)
+    price_in = _price("per_mtok_in", call.model.model_id)
+    price_out = _price("per_mtok_out", call.model.model_id)
+    held = price_in * int(input_tokens * 1.02 + 200)
     room = min(piece_left, total_left) - held
-    tokens = min(MAX_TOKENS, int(room / _price("per_mtok_out")))
-    if tokens < MIN_TOKENS:
+    tokens = min(call.max_tokens, int(room / price_out))
+    if tokens < call.min_tokens:
         raise (OutOfBudget if total_left < piece_left else PieceCap)()
-    return tokens, held + _price("per_mtok_out") * tokens
+    return tokens, held + price_out * tokens
 
 
 def piece_what(case_id: str, folder: Path, digest: str) -> str:
@@ -298,7 +320,12 @@ def piece_what(case_id: str, folder: Path, digest: str) -> str:
 
 
 def hold(
-    purse: Purse, key: str, what: str, input_tokens: int, stop: threading.Event
+    purse: Purse,
+    key: str,
+    what: str,
+    input_tokens: int,
+    stop: threading.Event,
+    call: Call = DESIGN,
 ) -> tuple[int, Decimal]:
     """`fit_tokens` and the hold in one step. While other calls are in flight, their worst-case
     holds are not money spent: wait for one to settle instead of refusing or shrinking this call."""
@@ -309,7 +336,7 @@ def hold(
             piece_left = PIECE_USD - sum(purse.booked(what), Decimal(0))
             total_left = purse.left
             try:
-                max_tokens, worst = fit_tokens(input_tokens, piece_left, total_left)
+                max_tokens, worst = fit_tokens(input_tokens, piece_left, total_left, call)
             except OutOfBudget:
                 if not purse.flying:
                     raise
@@ -317,7 +344,7 @@ def hold(
                 if (
                     not purse.flying
                     or total_left >= piece_left
-                    or max_tokens == fit_tokens(input_tokens, piece_left, piece_left)[0]
+                    or max_tokens == fit_tokens(input_tokens, piece_left, piece_left, call)[0]
                 ):
                     break
             purse.changed.wait()
@@ -344,35 +371,43 @@ def ask(
     saved: Path,
     digest: str,
     stop: threading.Event,
+    call: Call = DESIGN,
 ) -> dict[str, Any]:
     """One paid call: held in the ledger at its worst before it goes; its answer is in `saved`
     before the ledger comes down to its cost. A cut in between leaves the hold, never a free
     answer that is bought again."""
     messages = [{"role": "user", "content": content}]
-    counted = client.messages.count_tokens(model=MODEL.model_id, system=SYSTEM, messages=messages)
+    model = call.model
+    shape = {"format": call.format} if call.format else {}
+    counted = client.messages.count_tokens(
+        model=model.model_id,
+        system=call.system,
+        messages=messages,
+        **({"output_config": shape} if shape else {}),
+    )
     key, what = os.urandom(6).hex(), piece_what(case_id, saved.parent, digest)
-    max_tokens, _ = hold(purse, key, what, counted.input_tokens, stop)
+    max_tokens, _ = hold(purse, key, what, counted.input_tokens, stop, call)
     try:
         started = time.monotonic()
         try:
             response = claude_tools.messages_create(
                 client,
-                MODEL,
+                model,
                 attribution=Attribution.no_business(
-                    "eval-diseno-libre", prompt_version=PROMPT_VERSION
+                    "eval-diseno-libre", prompt_version=call.version
                 ),
-                model=MODEL.model_id,
+                model=model.model_id,
                 max_tokens=max_tokens,
-                system=SYSTEM,
+                system=call.system,
                 messages=messages,
-                output_config={"effort": MODEL.effort},
+                output_config={"effort": model.effort, **shape},
             )
         except Exception as exc:
             status = getattr(exc, "status_code", None)
             if status is not None and 400 <= status < 500:
                 purse.write(key, Decimal(0), what)  # refused at the door: nothing was billed
             raise
-        usd, tokens = usage_usd(response.usage)
+        usd, tokens = usage_usd(response.usage, model.model_id)
         answer = {
             "text": "".join(b.text for b in response.content if getattr(b, "type", None) == "text"),
             "stop_reason": response.stop_reason,
@@ -415,10 +450,14 @@ def run_case(
     purse: Purse,
     draw: Renderer,
     stop: threading.Event,
+    digest: str | None = None,
+    extra: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
+    """`extra`: content blocks a variant adds just before the last one, the instruction, in every
+    turn. A variant that adds them passes its own `digest`."""
     folder = out / case["id"]
     folder.mkdir(parents=True, exist_ok=True)
-    digest = _digest(brand, case)
+    digest = digest or _digest(brand, case)
     size = SIZES[case["format"]]
     assets = {"logo": data_uri(brand.logo)}
     assets |= {a["name"]: data_uri(a["path"]) for a in case["assets"]}
@@ -444,6 +483,7 @@ def run_case(
                 if number
                 else first_turn(wanted)
             )
+            content = [*content[:-1], *extra, content[-1]]
             try:
                 answer = ask(client, content, purse, case["id"], saved, digest, stop)
             except PieceCap:

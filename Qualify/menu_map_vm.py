@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 from uuid import UUID
 
+from qualify_api.whatsapp.menus.diff import MenuDiff
 from qualify_api.whatsapp.menus.starter import _texts, find_gaps, is_payment_answer
 
 from .chat_settings_vm import STARTER_QUESTIONS_TITLE
@@ -102,12 +103,29 @@ NOTICE_PENDING: Final = "Falta completar"
 #: The way out of the map, also named by the answer of «¿Qué quieres cambiar?».
 GO_PUBLISH: Final = "Listo, ir a publicar"
 
+#: The mark of a step or way in that is not as customers see it (m-25434833), on its card.
+UNPUBLISHED: Final = "Sin publicar"
+#: The field of `MenuDiff.ways` of each kind of way in.
+_WAY_FIELDS: Final[dict[str, str]] = {
+    ENTRY_KEYWORD: "keywords",
+    ENTRY_ICE_BREAKER: "ice_breakers",
+    ENTRY_COMMAND: "commands",
+    ENTRY_FALLBACK: "fallback_node",
+}
+
 #: The fixed line above the map: the first that holds (`live_line`).
-LINE_OLDER_LIVE: Final = (
-    "Tus clientes siguen viendo la versión {n}. Publica para que vean tus cambios."
-)
+LINE_OLDER_LIVE: Final = "Tus clientes siguen viendo la versión {n}."
 LINE_NOTHING_LIVE: Final = "Tus clientes todavía no ven este menú."
 LINE_SEEN: Final = "Esto es lo que ven tus clientes."
+#: With the menu paused and something that is not in the version that comes back.
+LINE_COMES_BACK: Final = "Si lo reanudas, vuelve la versión {n}, sin estos cambios."
+#: Last, whatever the line says.
+LINE_NOT_SAVED: Final = "Todavía no has guardado."
+CHANGES_AT_START: Final = "Tienes cambios sin publicar al inicio del mapa."
+CHANGES_LEFT: Final = "Tienes cambios sin publicar."
+#: After the steps.
+ALSO_AT_START: Final = "También cambiaste el inicio del mapa."
+ALSO_LEFT: Final = "También hay otros cambios."
 SAVE_FIX: Final = "Para guardar, completa {what}."
 FIX_THIS: Final = "Completar {what}"
 SAVE_ENTRY: Final = "lo marcado en rojo en {where}"
@@ -251,12 +269,17 @@ def save_line(form: MenuForm, *, on_map: bool = True) -> str:
     return SAVE_FIX.format(what=f"{', '.join(others)} y {last}" if others else last)
 
 
-def step_choices(nodes: Sequence[NodeForm], lines: Sequence[StepLines]) -> list[NodeChoiceVM]:
-    """The steps to choose from without the drawing (`step:{id}`), with what is missing in each."""
+def step_choices(
+    nodes: Sequence[NodeForm], lines: Sequence[StepLines], diff: MenuDiff | None = None
+) -> list[NodeChoiceVM]:
+    """The steps to choose from without the drawing (`step:{id}`), with what is missing in each,
+    or that customers do not see it as it is."""
+    fresh = diff.added | diff.changed if diff else frozenset()
     out: dict[str, NodeChoiceVM] = {}
     for node, name, line in zip(nodes, node_labels(nodes), lines):
         step_id = node.node_id.strip()
         note = NOTICE_ERROR if node.has_issue else LOOSE_SHORT if line.is_loose else ""
+        note = note or (UNPUBLISHED if step_id in fresh else "")
         if step_id:
             choice = NodeChoiceVM(f"step:{step_id}", f"{name} · {note}" if note else name)
             out.setdefault(step_id, choice)
@@ -272,19 +295,55 @@ def entry_choices(form: MenuForm) -> list[NodeChoiceVM]:
     ]
 
 
-def live_line(*, fix: str, paused: bool, live_number: str, seen: bool) -> tuple[str, str]:
+def unpublished_line(diff: MenuDiff, *, on_map: bool = True) -> str:
+    """How much of the draft customers do not see, or "". The steps that were removed count, and
+    are told apart: they are no longer on the map. `on_map`: there is a drawing to look at."""
+    gone, total = len(diff.removed), diff.steps
+    rest = bool(diff.start or diff.ways or diff.other)
+    at_start = on_map and bool(diff.start or diff.ways)
+    if not total:
+        return (CHANGES_AT_START if at_start else CHANGES_LEFT) if rest else ""
+    steps = "1 paso" if total == 1 else f"{total} pasos"
+    if gone == total:
+        said = (
+            f"Quitaste {steps} y falta publicar {'ese cambio' if total == 1 else 'esos cambios'}."
+        )
+    elif gone:
+        where = "mapa" if on_map else "menú"
+        said = f"{steps} sin publicar: {total - gone} en el {where} y {gone} que quitaste."
+    else:
+        said = f"{steps} sin publicar."
+    return f"{said} {ALSO_AT_START if at_start else ALSO_LEFT}" if rest else said
+
+
+def live_line(
+    *,
+    fix: str,
+    paused: bool,
+    live_number: str,
+    diff: MenuDiff | None,
+    on_map: bool = True,
+    dirty: bool = False,
+) -> tuple[str, str]:
     """(text, tone): whether customers see what is on screen. `fix`: what stops saving
-    (`save_line`); `live_number` is the version of this menu they get ("" = none); `seen`, that
-    it is the one on screen, unchanged."""
+    (`save_line`), which already says that it is not saved; `live_number` is the version of this
+    menu they get, or get again when it is resumed ("" = none); `diff`, what the draft has that it
+    has not (`None` = not known); `dirty`: there is something to save."""
     if fix:
         return fix, "error"
+    changes = unpublished_line(diff, on_map=on_map) if diff else ""
     if paused:
-        return PAUSED_HELP, "warn"
-    if not live_number:
-        return LINE_NOTHING_LIVE, "info"
-    if not seen:
-        return LINE_OLDER_LIVE.format(n=live_number), "info"
-    return LINE_SEEN, "ok"
+        back = LINE_COMES_BACK.format(n=live_number) if changes and live_number else ""
+        said, tone = [PAUSED_HELP, changes, back], "warn"
+    elif not live_number:
+        said, tone = [LINE_NOTHING_LIVE], "info"
+    elif diff and diff.same:
+        said, tone = [LINE_SEEN], "ok"
+    else:
+        said, tone = [changes, LINE_OLDER_LIVE.format(n=live_number)], "info"
+    if dirty:
+        said.append(LINE_NOT_SAVED)
+    return " ".join(filter(None, said)), tone
 
 
 @dataclass(frozen=True)
@@ -306,6 +365,7 @@ def map_draft(
     edits: bool = False,
     plain: Collection[str] = (),
     marks: Mapping[str, str] | None = None,
+    diff: MenuDiff | None = None,
 ) -> MapDraft:
     """The map of a draft, even a broken one. The caller has checked `menu_map_mode`.
 
@@ -319,6 +379,7 @@ def map_draft(
     «Después», and no row depends on where the options lead: connecting changes no height.
     `plain`: the steps whose notes go under the map and not on the card (`held_picture`).
     `marks`: the word of the steps that a change just asked for made or changed (m-25434965).
+    `diff`: what customers do not see yet. A step has one mark, and that of `marks` goes first.
     """
     steps: dict[str, tuple[NodeForm, str, StepLines]] = {}
     for node, name, line in zip(form.nodes, node_labels(form.nodes), lines, strict=True):
@@ -414,6 +475,8 @@ def map_draft(
             texts[step_id]["more"] = [option(e) for e in hidden]
         if marks and step_id in marks:
             texts[step_id]["mark"] = marks[step_id]
+        elif diff and step_id in diff.added | diff.changed:
+            texts[step_id]["unpublished"] = UNPUBLISHED
         count = len(options) + (bool(back) and not edits) + bool(ending)
         notes_h = sum(s["h"] for s in said)
         boxes.append(StepBox(step_id, LANE_OF[node.kind], count, line.is_loose, notes_h))
@@ -438,8 +501,25 @@ def map_draft(
             texts[key] = {"title": ENTRY_TITLES[kind], "broken": "", "notes": []}
             if not written:
                 texts[key] |= {"title": title, "empty": True}
+    for key in _ways_unpublished(entries, diff) if diff else ():
+        texts[key]["unpublished"] = UNPUBLISHED
     _tell_apart({e.id: e.target for e in entries}, texts)
     return MapDraft(MapShape(tuple(boxes), tuple(links), tuple(entries), len(LANES)), texts)
+
+
+def _ways_unpublished(entries: Sequence[EntryBox], diff: MenuDiff) -> list[str]:
+    """The ways in with something customers do not see: of several of one kind, the ones that lead
+    to a step of the difference, or nowhere, as no published one does; all of them when only their
+    order differs. With one removed and none left to its step there may be none to mark, and the
+    fixed line says it."""
+    found: list[str] = []
+    for kind in ENTRY_TITLES:
+        own = [e for e in entries if e.id.split(":")[1] == kind]
+        if kind == ENTRY_START:
+            found += [e.id for e in own if diff.start]
+        elif (leads := diff.ways.get(_WAY_FIELDS[kind])) is not None:
+            found += [e.id for e in own if not leads or e.target is None or e.target in leads]
+    return found
 
 
 def _tell_apart(leads: Mapping[str, str | None], texts: dict[str, dict[str, Any]]) -> None:

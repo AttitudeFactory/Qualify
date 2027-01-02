@@ -255,6 +255,11 @@ class SeasonalState(rx.State):
         return total_line(self.ai_total)
 
     @rx.var
+    def occasion_listed(self) -> bool:
+        """Whether a card of step 1 is the chosen one (else the first takes the tab stop)."""
+        return any(o.key == self.occasion_key for o in self.occasions)
+
+    @rx.var
     def chosen_label(self) -> str:
         if self.occasion_key == OTHER_KEY:
             return other_occasion(self.other_name, date.today().year)[1]

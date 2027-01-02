@@ -4,6 +4,10 @@
 (`eval-copy`, 27 casos) sigue **sin medir**: esas medidas son de
 [Claude Opus 5.5](claude-opus-5-5.md), el modelo anterior.
 
+## Prueba DISENOLIBRE-012 — 2027-01-01 · con la composición elegida por código (v7, solo evaluación) las piezas se parecen menos entre sí que con v6, pero el fundador prefiere v6 en 9 de 10; no se adopta
+
+Opus 5.6, esfuerzo `medium`, diseña y revisa como en v6, después de que Sonnet 5.6 propone las direcciones de composición. 12 piezas de Bianki, US$4,10, las 12 con visto bueno de la revisión propia. Parecido medio de composición 0,189 contra 0,287 de v6; el color del titular no cambió. Producción sigue en `diseno-libre-v6`. [Detalle](pruebas.md#disenolibre-012).
+
 ## Prueba DISENOLIBRE-011 — 2027-01-01 · con `diseno-libre-v6` ya corrieron los 10 pedidos; en los cinco que faltaban no hay productos dibujados y el 03 quedó sin visto bueno
 
 Opus 5.6, esfuerzo `medium`, pedidos 01, 02, 03, 04 y 06 de Bianki, una vez cada uno, US$2,41. El código no encontró faltas; el 03 agotó sus tres revisiones sin visto bueno propio. El 04 conserva las botellas de la foto y no escribe «Coca-Cola»; el 02 vuelve a dibujar una boca. El fundador no las ha juzgado. No es el camino del producto. [Detalle](pruebas.md#disenolibre-011).

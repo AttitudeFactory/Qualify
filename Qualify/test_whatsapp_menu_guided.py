@@ -159,6 +159,9 @@ def test_an_empty_menu_gets_buttons_products_and_a_person_with_generated_ids() -
     assert view.uses_buttons and view.has_products and view.has_order
     kinds = {n.kind for n in result.definition.nodes.values()}
     assert {KIND_PRODUCTS, KIND_HANDOFF, KIND_COLLECT, "order_summary"} <= kinds
+    # Any trade adds these steps: nothing that only fits food (m-25434833).
+    asks = [n.categories_body for n in result.definition.nodes.values() if n.kind == KIND_PRODUCTS]
+    assert asks == ["¿Qué quieres ver?"]
     for node_id in result.definition.nodes:
         assert node_id == "inicio" or _GENERATED_ID.match(node_id), node_id
 

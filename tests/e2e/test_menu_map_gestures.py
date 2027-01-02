@@ -13,7 +13,7 @@ pytest.importorskip("playwright")
 from playwright.sync_api import Locator, Page  # noqa: E402
 
 from .conftest import expect  # noqa: E402
-from .test_menu_map import _errors, _menu, _save  # noqa: E402
+from .test_menu_map import _CARD, _canvas, _errors, _menu, _save  # noqa: E402
 from .test_menu_map_connect import (  # noqa: E402
     _LINES,
     _down,
@@ -27,6 +27,7 @@ from .test_menu_map_connect import (  # noqa: E402
     _step,
 )
 from .test_menu_map_move import _drag, _top_left  # noqa: E402
+from .test_menu_map_phone import _go_to, _open_editor  # noqa: E402
 from .test_menu_order_form_upgrade import _seed  # noqa: E402
 
 pytestmark = pytest.mark.e2e
@@ -82,6 +83,14 @@ _SEEN = """() => {
   return [...document.querySelectorAll('.qm-step, .qm-entry')].map(e => e.getBoundingClientRect())
     .filter(r => r.right > f.left && r.left < f.right && r.bottom > f.top && r.top < f.bottom)
     .length;
+}"""
+#: The focus, on the last thing that takes it before the map.
+_BEFORE_MAP = """() => {
+  const map = document.querySelector('.qm-canvas');
+  const all = [...document.querySelectorAll('button, a[href], input, [tabindex="0"]')].filter(e =>
+    e.checkVisibility() && !e.disabled && !map.contains(e)
+    && map.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_PRECEDING);
+  all.at(-1).focus({preventScroll: true});
 }"""
 _AWAY = "Tu menú quedó fuera de la vista. Toca «Ver todo el menú»."
 _MAC = (
@@ -792,3 +801,36 @@ def test_the_way_back_and_how_to_move(chats_page: Page) -> None:
     # The same visit: it is not told again.
     page.get_by_role("button", name="Más opciones (avanzado)").click()
     expect(notes).to_have_text(usual)
+
+
+@pytest.mark.parametrize("size", [(1440, 900), (1280, 700), (390, 800)], ids=str)
+@pytest.mark.parametrize("dy", [-3_000, 900], ids=["step-below", "step-above"])
+def test_tab_brings_the_map_and_not_the_page(
+    chats_page: Page, size: tuple[int, int], dy: int
+) -> None:
+    """m-25434833: Tab into the map, with the step that takes the focus out of sight."""
+    page = chats_page
+    _seed(page._qualify_e2e_tenant_id, two_buttons=False)
+    base = re.match(r"https?://[^/]+", page.url)[0]
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    _open_editor(page, base)
+    canvas = _canvas(page)
+    _go_to(page, "Horario")
+    canvas.evaluate("e => e.scrollIntoView({block: 'center', behavior: 'instant'})")
+    box, step = canvas.bounding_box(), page.locator(_CARD.format("horario"))
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    for _ in range(6):
+        page.mouse.wheel(-dy / 6, dy / 6)
+        page.wait_for_timeout(60)
+    page.wait_for_timeout(500)
+    at = step.bounding_box()
+    assert at["y"] + at["height"] < box["y"] or at["y"] > box["y"] + box["height"], (at, box)
+    page.evaluate(_BEFORE_MAP)
+    where = page.evaluate(_PAGE)
+    page.keyboard.press("Tab")
+    expect(step).to_be_focused()
+    page.wait_for_timeout(500)
+    assert page.evaluate(_PAGE) == where and canvas.bounding_box() == box
+    at = step.bounding_box()
+    assert at["y"] >= box["y"] and at["y"] + at["height"] <= box["y"] + box["height"], (at, box)
+    assert at["x"] >= box["x"] and at["x"] + at["width"] <= box["x"] + box["width"], (at, box)

@@ -95,6 +95,9 @@ the author's self-review, or the user's authorization to publish or merge.
   interruption halfway (Ctrl+C) leaves nothing broken, and a test covers it.
 - **Performance claims** (a cache, parallelism, «faster»): before and after, measured under the same
   conditions and counting the cost of the optimization itself, or the PR says «no medido».
+- **Leftover code** (should-fix or nit, never a blocker): dead code or unused options, a copy of
+  something the repo already has (name its path), an abstraction with a single use. Not leftover:
+  tests, validation, error handling, or a seam a hard rule or ADR asks for (vendor interfaces with fakes).
 - **Style:** ruff-clean (line-length 100, `E`/`F`/`I`/`UP`), type hints on every signature.
 
 ## Report format

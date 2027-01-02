@@ -21,6 +21,7 @@ import {
   ClipboardList,
   CornerUpLeft,
   CornerDownRight,
+  EyeOff,
   FilePenLine,
   Flag,
   Info,
@@ -79,6 +80,7 @@ const ARROWS_DOWN = "Elige un paso para cambiarlo. Con teclado, usa las flechas 
 const GROUPS_HINT = "Toca un grupo para acercarte y ver sus pasos.";
 const EDIT_H = 30; // «Editar» beside a mouse
 const FINGER = 44; // the least a finger hits: `--q-tap`
+const CLEAR = 12; // on a phone, between the chosen step and the edge of the frame
 const MOVE_KEYS = "Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight";
 
 // Connecting (m-25434835). It is ours and not React Flow's, which cannot be cancelled with Escape.
@@ -198,6 +200,19 @@ const Mark = ({ word }) => (
   </span>
 );
 
+// Customers do not see it as it is here (m-25434833). On the edge of the card and not in its line:
+// it hides no other state, is there while the step is edited, and changes no height.
+const Unpublished = ({ word }) => (
+  <span className="qm-unpublished">
+    <EyeOff />
+    <span>{word}</span>
+  </span>
+);
+
+// Its border is the last of all: refused, moving, an error and the chosen or edited step go before.
+const bordered = ({ unpublished, broken, notice }) =>
+  unpublished && !broken && notice?.tone !== "error" ? " is-unpublished" : "";
+
 // Where the test conversation is (m-25434837). It hides the other marks of its line, which stay in
 // the accessible name; only moving and connecting, which ask for an answer now, hide it.
 const Here = () => (
@@ -218,6 +233,7 @@ const Step = memo(
     const exits = exitsOf(text);
     const point = (i) => (exits[i]?.id ? i : undefined);
     // The exit being connected, when it is one of the hidden ones, is seen in the last row.
+    const plain = !selected && !editing && !moving && !hint;
     const options =
       from >= SHOWN && hasMore(text)
         ? [...text.options.slice(0, SHOWN), { ...exits[from], line: false }]
@@ -225,7 +241,7 @@ const Step = memo(
     // Without `isConnectable`, `nodesConnectable={false}` is ignored.
     return (
       <div
-        className={`qm-step${selected ? " is-selected" : ""}${open ? " is-open" : ""}${hint ? " is-target" : ""}`}
+        className={`qm-step${selected ? " is-selected" : ""}${open ? " is-open" : ""}${plain ? bordered(text) : ""}${hint ? " is-target" : ""}`}
         style={{ "--q-map-longer": `${(exits.length - SHOWN - 1) * ROW_H}px` }}
       >
         <Handle
@@ -235,6 +251,7 @@ const Step = memo(
           position={down ? Position.Right : Position.Left}
           isConnectable={isConnectable}
         />
+        {text.unpublished && <Unpublished word={text.unpublished} />}
         <div className="qm-head">
           <span className={`qm-tile ${family}`}>
             <Icon />
@@ -615,9 +632,10 @@ const wordsOf = ({ title, rows }) =>
 // A way in. `empty`: there is none of its kind yet, and here the first one is added.
 function Entry({ data: { text, refuses, editing } }) {
   const Icon = editing ? Pencil : text.empty ? Plus : LogIn;
-  const tone = `${refuses ? " is-refused" : ""}${editing ? " is-selected" : ""}`;
+  const tone = `${refuses || editing ? "" : bordered(text)}${refuses ? " is-refused" : ""}${editing ? " is-selected" : ""}`;
   return (
     <div className={`qm-entry${tone}${text.empty ? " is-empty" : ""}`}>
+      {text.unpublished && <Unpublished word={text.unpublished} />}
       <Icon />
       <span>
         {text.rows ? wordsOf(text) : text.title}
@@ -1146,18 +1164,19 @@ function MenuMapView({
 
   const frame = () => box.current.querySelector(".react-flow__renderer");
   const flight = useRef(Promise.resolve()); // the last time the map went to a step
+  // The column from its left edge, or in the middle when all of it fits.
+  const columnX = (zoom) => Math.max(0, (frame().clientWidth - picture.width * zoom) / 2);
   const center = useCallback(
     (where, zoom, duration = calm() ? 0 : 200) => {
       const place = typeof where === "string" ? places.get(where) : where;
       if (!place) return Promise.resolve();
       const { clientWidth, clientHeight } = frame();
       if (down) {
-        // The column from its left edge, or in the middle when all of it fits; the step with
-        // room for «Editar» above, from its top when it is taller than the frame.
+        // With room for «Editar» above, from its top when it is taller than the frame.
         return (flight.current = flow.setViewport(
           {
-            x: Math.max(0, (clientWidth - picture.width * zoom) / 2),
-            y: Math.max(FINGER + 12, (clientHeight - place.h * zoom) / 2) - place.y * zoom,
+            x: columnX(zoom),
+            y: Math.max(FINGER + CLEAR, (clientHeight - place.h * zoom) / 2) - place.y * zoom,
             zoom,
           },
           { duration },
@@ -1662,9 +1681,9 @@ function MenuMapView({
     event.preventDefault();
   };
   // With `partly`, a step stays where it is while any of it is inside the frame.
-  const inFrame = (place, partly) => {
+  const inFrame = (place, partly, clientHeight = frame().clientHeight) => {
     const { x, y, zoom } = flow.getViewport();
-    const { clientWidth, clientHeight } = frame();
+    const { clientWidth } = frame();
     const left = place.x * zoom + x;
     const top = place.y * zoom + y;
     const right = left + STEP_W * zoom;
@@ -1677,7 +1696,18 @@ function MenuMapView({
         bottom <= clientHeight;
   };
   const reveal = (place, duration, partly) => {
-    if (!inFrame(place, partly)) center(place, flow.getZoom(), duration);
+    if (inFrame(place, partly)) return;
+    // On a phone few steps fit: one that is cut comes in whole, and its neighbours stay.
+    if (down && inFrame(place, true)) bringIn(place, duration);
+    else center(place, flow.getZoom(), duration);
+  };
+  // As little as needed, up or down; from its «Editar» when it is taller than the frame.
+  const bringIn = (place, duration = calm() ? 0 : 200) => {
+    const { x, y, zoom } = flow.getViewport();
+    const [above, below] = down ? [FINGER + CLEAR, CLEAR] : [EDIT_H, 0];
+    const foot = frame().clientHeight - below - (place.y + place.h + ROW_H) * zoom;
+    const to = Math.max(Math.min(y, foot), above - place.y * zoom);
+    flight.current = flow.setViewport({ x: down ? columnX(zoom) : x, y: to, zoom }, { duration });
   };
   const target = link && places.get(link.over);
   const intoEntry = !!target && !steps.has(link.over);
@@ -1713,19 +1743,34 @@ function MenuMapView({
   }, [telling]);
   // A phone that is turned, or the panel that opens or closes beside the map: what it edits, the
   // step of its conversation or, without them, the chosen step stays in sight, as big as it was.
-  // Only the width says it: the browser's bars and the keyboard change the height.
+  // When only the height changes (the line above takes one more row, the browser's bars), what was
+  // whole stays whole; a step that the person left cut or out of sight stays there, and a hand that
+  // is moving the map is not disturbed.
+  const hand = useRef(false);
   const turned = useRef(() => {});
-  turned.current = () => {
+  turned.current = (height) => {
     const at = down
       ? (places.get(stop) ?? places.get(current))
       : (places.get(editing || wayIn || (testing && here)) ?? places.get(current));
-    if (at) reveal(at, down ? 0 : undefined);
+    if (!at) return;
+    const duration = down ? 0 : undefined;
+    if (!height) reveal(at, duration);
+    else if (!hand.current && link?.how !== "drag" && inFrame(at, false, height) && !inFrame(at)) {
+      bringIn(at, duration);
+    }
   };
   useEffect(() => {
     let width = 0;
+    let height = 0;
     const watch = new ResizeObserver(([{ contentRect }]) => {
+      const was = height;
       if (width && contentRect.width && contentRect.width !== width) turned.current();
+      // The map may still be on its way to the step.
+      else if (was && contentRect.height < was) {
+        flight.current.then(() => box.current && turned.current(was));
+      }
       width = contentRect.width || width;
+      height = contentRect.height;
     });
     watch.observe(frame());
     return () => watch.disconnect();
@@ -1737,25 +1782,58 @@ function MenuMapView({
     if (opened.current && what && !down) turned.current();
     opened.current = what || "closed";
   }, [editing, entry]);
+  // With Tab the browser scrolls the page to where the step is, before telling of the focus: with
+  // the step out of the frame, the map would leave the window. Where the page was, to put it back.
+  const pageWas = useRef(null);
+  useEffect(() => {
+    const note = (event) => {
+      if (event.key !== "Tab") return;
+      pageWas.current = [];
+      for (let e = box.current; e; e = e.parentElement) {
+        pageWas.current.push([e, { left: e.scrollLeft, top: e.scrollTop, behavior: "instant" }]);
+      }
+      setTimeout(() => (pageWas.current = null)); // the focus moves before this
+    };
+    window.addEventListener("keydown", note, true);
+    return () => window.removeEventListener("keydown", note, true);
+  }, []);
   const onFocus = (event) => {
-    const node = event.target.closest(".react-flow__node");
+    const { target } = event;
+    const node = target.closest(".react-flow__node");
     if (!node) return;
     const id = node.dataset.id;
     setStop(id);
+    const back = node.dataset.back !== undefined;
+    // Out of view, or only cut if `!partly`.
+    const bring = (place, partly) => {
+      if (inFrame(place, partly)) return;
+      const was = pageWas.current;
+      was?.forEach(([e, at]) => e.scrollTo(at));
+      // At once with Tab, and on a phone back from the editor, which covered the map.
+      reveal(place, was || (back && down) ? 0 : undefined, partly);
+      if (!was) return;
+      requestAnimationFrame(() =>
+        target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" }),
+      );
+    };
     // A click: it is already in sight. Asked to the target: the step does not match for its exit.
-    if (!event.target.matches(":focus-visible")) return;
+    if (!target.matches(":focus-visible")) {
+      // On a phone, also what reads the screen or the way back from the editor.
+      if (down) bring(places.get(id), true);
+      return;
+    }
     point.current("keyboard", id);
     if (link && link.how !== "drag") hover(id);
-    const exit = event.target.dataset.exit;
+    const exit = target.dataset.exit;
     if (exit !== undefined) {
       const place = places.get(id);
       const y = place.y + PORT_OUT - ROW_H * 1.5 + ROW_H * Number(exit);
-      reveal({ ...place, y, h: ROW_H * 2 });
+      bring({ ...place, y, h: ROW_H * 2 });
       return;
     }
-    // Back from the editor (`FOCUS_MAP`): the map stays where the person left it, unless the
-    // step is out of view altogether.
-    reveal(places.get(id), undefined, node.dataset.back !== undefined);
+    // Back from the editor (`FOCUS_MAP`) the map stays where the person left it, unless the step is
+    // out of view altogether. What was whole, `turned` keeps whole.
+    bring(places.get(id), back);
   };
 
   const nodes = useMemo(() => {
@@ -1803,6 +1881,7 @@ function MenuMapView({
             draggable: false,
             ariaLabel: sentences(
               text.title,
+              text.unpublished,
               choosing && NOT_HERE,
               e.id === marked && "Editando ahora",
               text.broken,
@@ -1842,7 +1921,7 @@ function MenuMapView({
             ariaLabel: sentences(
               text.title,
               s.id === here && (asks ? `${HERE}: ${asks}` : HERE),
-              text.mark,
+              text.mark ?? text.unpublished,
               choosing && (s.id !== link.step || link.left) && hint,
               s.id === editing && "Editando ahora",
               text.kindLabel !== text.title && text.kindLabel,
@@ -2109,7 +2188,11 @@ function MenuMapView({
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
             onInit={onInit}
-            onMoveStart={down ? undefined : (_, view) => (panned.current = view)}
+            onMoveStart={(_, view) => {
+              hand.current = true;
+              if (!down) panned.current = view;
+            }}
+            onMoveEnd={() => (hand.current = false)}
             onMove={down ? undefined : onPan}
             onNodeClick={onNodeClick}
             onPaneClick={() => {

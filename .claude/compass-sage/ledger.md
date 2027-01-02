@@ -788,3 +788,11 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2027-01-01 | ux-designer | qualify-ux | m-25463198 looked at the pieces in the running app, twice | success | model=opus; design=none; escalated=no; showed on the real page that dragging never toggles |
 | 2027-01-01 | revisor | review-agent | m-25463198 review and re-review of the final diff | success | model=opus; design=none; escalated=no; retracted a finding reproduced on a page without the real CSS: reproduce UI findings with the app's stylesheets |
 | 2027-01-01 | tickets | ticket-ops | m-25463198 created with its drawing | success | model=haiku; design=none; escalated=no |
+| 2027-01-01 | tickets | ticket-ops | m-25463215 created; m-25463198 closed after its deploy | success | model=haiku; design=none; escalated=no |
+| 2027-01-01 | programador | qualify-reflex, qualify-ui | m-25463215 arrow keys in 8 choice card groups, then one review fix | success | model=sonnet; design=none; escalated=no |
+| 2027-01-01 | ux-designer | qualify-ux | m-25463215 real key presses on the 8 real screens, 360 px against main | success | model=opus; design=none; escalated=no; caught a single unchosen logo the arrows no longer chose |
+| 2027-01-01 | revisor | review-agent | m-25463215 review of the final diff and re-review of the fix | success | model=opus; design=none; escalated=no; traced the xdist collection error to uuid4 test ids already on main |
+| 2027-01-02 | reflex-ui-engineer | qualify-reflex, qualify-ui | m-25434833 «Sin publicar» mark on the map, then three rounds of fixes | success | model=opus; design=open; escalated=no; a failed drag test was a real product bug on main (the browser scrolled the map's frame), found by repeating it under load |
+| 2027-01-02 | revisor | review-agent | m-25434833 review and two re-reviews of the mark | success | model=opus; design=none; escalated=no; found the false «Esto es lo que ven tus clientes» from a field the editor dropped |
+| 2027-01-02 | ux-designer | qualify-ux | m-25434833 review of the mark | success | model=opus; design=none; escalated=no; five suggestions, four applied |
+| 2027-01-02 | principal-architect | qualify-context | autosave design of the menu draft | success | model=opus; design=open; escalated=no; no code yet |
