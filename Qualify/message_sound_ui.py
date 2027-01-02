@@ -79,7 +79,9 @@ html{_OFF}{_SUPPORTED} .q-chime-if-test {{ display: inline-flex; }}
 .q-chime-notice {{
   position: fixed;
   right: 1.25rem;
-  /* Never above a short window's top: the card is about 7.4rem tall. */
+  bottom: 1.25rem; /* a browser without dvh */
+  /* Never above a short window's top: the card is about 7.4rem tall. Under some 330px of
+     height a stacked foot and the card do not both fit, and the card stays reachable. */
   bottom: min(var(--q-chime-lift, 1.25rem), calc(100dvh - 8rem));
   max-width: 360px;
   z-index: 50;
