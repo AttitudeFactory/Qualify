@@ -1,6 +1,6 @@
-"""Text reaches 4.5:1 (m-25418609, m-25434917, m-25453296, design-system §10.20-6): the light
+"""Text reaches 4.5:1 (m-25418609, m-25434917, m-25453296, m-25463748, design-system §10.20-6): the light
 inks, placeholders, the soft red ground, the «Por probar» / «Ya probada» gradients, the pinned
-header's glass, the chosen card, hovered links and big figures.
+header's glass, the chosen card, hovered links, big figures and the typed toasts in light.
 
 Pure text and arithmetic, like `test_fill_contrast_guard`, whose CSS reader it reuses. Only
 Radix's own light colours are written here (@radix-ui/themes 3.3.0 `tokens/colors/`, sRGB).
@@ -117,6 +117,32 @@ def test_the_light_ink_reads_on_white_and_on_the_soft_grounds(scale: str) -> Non
     soft, alpha, ink = _LIGHT[scale]
     for ground in ("ffffff", soft, alpha):
         assert _contrast(ink, ground) >= 4.5, f"{scale} on {ground}"
+
+
+#: toast type: its scale, the step of its text, then steps 2 and 11, light.
+_TOASTS = {
+    "success": ("grass", 12, "f5fbf5", "2a7e3b"),
+    "info": ("blue", 12, "f4faff", "0d74ce"),
+    "warning": ("amber", 12, "fefbe9", "ab6400"),
+    "error": ("tomato", 11, "fff8f7", _RED["tomato"][0]),
+}
+#: no `.radix-themes`: Sonner's toaster is outside the theme element, so it would never match.
+_TOASTER = 'html [data-sonner-toaster][data-sonner-theme="light"]'
+
+
+@pytest.mark.parametrize("kind", sorted(_TOASTS))
+def test_a_typed_toast_reads_in_light(kind: str) -> None:
+    scale, step, step_2, step_11 = _TOASTS[kind]
+    assert sum(s == _TOASTER for s, _ in _rules("qualify.css")) == 1  # a later one would win
+    toaster = _body(_TOASTER)
+    assert _value(toaster, f"--{kind}-text") == f"var(--{scale}-{step})"
+    assert _value(toaster, f"--{kind}-bg") == f"var(--{scale}-2)"
+    toast = f"{_TOASTER} [data-sonner-toast]"
+    assert _value(_body(f'{toast}[data-type="{kind}"]'), "--q-mark") == f"var(--{scale}-11)"
+    assert _value(_body(f"{toast} [data-icon]"), "color") == "var(--q-mark, currentColor)"
+    text = _LIGHT[scale][2] if step == 12 else step_11
+    assert _contrast(text, step_2) >= 4.5, f"{kind} text"
+    assert _contrast(step_11, step_2) >= 3, f"{kind} icon"
 
 
 @pytest.mark.parametrize("scale", _IDENTITY)

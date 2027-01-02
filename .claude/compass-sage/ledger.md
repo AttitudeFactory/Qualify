@@ -784,3 +784,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2027-01-01 | revisor | review-agent | m-25463128 no findings to fix; the changed test is legitimate | success | model=opus; design=none; escalated=no |
 | 2027-01-01 | programador | test-run | m-25463128 884 db tests in 37 files on own databases and Redis, all deleted | success | model=sonnet; design=none; escalated=no |
 | 2027-01-01 | tickets | ticket-ops | m-25463128 created, criteria ticked and PR linked | success | model=haiku; read back |
+| 2027-01-01 | programador | css-fix | m-25463748 typed toasts take our tones in light; the first selector never matched in the app (the brief was wrong about the portal), second one measured | success | model=sonnet; design=none; escalated=no |
+| 2027-01-01 | revisor | review-agent | m-25463748 toast contrast: 3 nits, all applied | success | model=opus; design=none; escalated=no |
+| 2027-01-01 | ux-designer | qualify-ux | m-25463748 toast contrast: 5 suggestions, 1 caused by the change | success | model=opus; design=none; escalated=no |
