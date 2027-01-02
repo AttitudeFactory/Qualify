@@ -57,8 +57,8 @@ El color del ícono agrupa por familia y nunca es la única pista: el tipo siemp
 muestra el primero de cada lista:
 
 - **Línea del tipo:** «Aquí no cabe», «Moviendo», «No se puede» (en las entradas), «Suelta aquí» al
-  arrastrar, «Llevar aquí» al elegir con clic o teclado, «Ya lleva aquí», «Vas por aquí», «Nadie llega aquí»,
-  «Editando ahora».
+  arrastrar, «Llevar aquí» al elegir con clic o teclado, «Ya lleva aquí», «Vas por aquí», «Editando ahora»,
+  «Nadie llega aquí».
   El paso por donde empieza el menú agrega «· Inicio» («Botones · Inicio»);
   también en la tarjeta simple.
 - **Aviso de abajo:** «Revisar» y después «Falta completar».
@@ -212,11 +212,14 @@ paso, con `menu_diff` (`qualify_api.whatsapp.menus.diff`).
 | --- | --- | --- |
 | Moviendo, con el ratón o con el teclado | Cortado, 2 px, `--q-map-edge-on` | Ícono y «Moviendo» |
 | Aquí no cabe: encima o muy cerca de otro paso o de una entrada | Cortado, 3 px, `--q-map-refused` | Ícono y «Aquí no cabe» en rojo, antes de soltar. Al volver a un sitio libre se va |
-| Editando | Continuo, 1 px, `--q-map-edge-on`; con un error, el normal | Encabezado relleno (`teal-4`), lápiz y «Editando ahora» |
+| Editando | Continuo, 1 px, `--q-map-edge-on`; con un error, el normal | Encabezado relleno (`teal-4`), lápiz y «Editando ahora», también en un paso al que nadie llega |
 
 - **En la mano, el borde cortado reemplaza al anillo de elegido y al encabezado relleno.** El foco del teclado se
   sigue viendo por fuera, continuo. La etiqueta «Sin publicar» se queda.
-- **Si la tarjeta muestra todas sus opciones,** el borde cortado las rodea también.
+- **Si la tarjeta muestra todas sus opciones,** el borde cortado las rodea también. De lejos no se leen: el paso
+  elegido no las despliega, y el anillo, el borde, los puntos y las líneas quedan en la tarjeta que se ve.
+- **«Nadie llega aquí» y «Editando ahora» no caben juntas** en la línea del tipo. Mientras se edita, la tarjeta dice
+  «Editando ahora» y el motivo completo se lee debajo del mapa. Al cerrar el editor vuelve el aviso.
 - **De lejos** el borde mide en pantalla lo mismo, y la tarjeta simple dice «Moviendo» o «Aquí no cabe» del mismo
   color. Al soltar donde no cabe, el paso vuelve con su borde de antes y el motivo se lee debajo del mapa.
 - **`--q-map-refused`** es `tomato-11` en claro y `tomato-10` en oscuro: rojo en los dos, y no el café o el rosado de
@@ -230,7 +233,9 @@ paso, con `menu_diff` (`qualify_api.whatsapp.menus.diff`).
 | CA36 | Con el teclado, lo mismo; el foco se ve además del borde, en claro y en oscuro | `test_moved_with_the_keyboard_in_both_themes` |
 | CA37 | El paso que se edita tiene el encabezado relleno, el lápiz y «Editando ahora» | `test_the_step_being_edited` |
 | CA38 | De lejos también se distinguen, y sobre una entrada tampoco cabe | `test_in_the_hand_from_far` |
-| CA39 | Ningún estado cambia el tamaño de la tarjeta; bordes de 3 a 1 o más y textos de 4,5 a 1 o más | las cuatro |
+| CA39 | Ningún estado cambia el tamaño de la tarjeta; bordes de 3 a 1 o más y textos de 4,5 a 1 o más | todas las de ese archivo |
+| CA40 | Un paso al que nadie llega dice «Editando ahora» mientras se edita, y el motivo sigue debajo del mapa | `test_editing_a_step_nobody_leads_to` |
+| CA41 | De lejos, cada tarjeta ocupa todo su lugar y contiene sus puntos, también la elegida con más de 4 opciones | `test_the_chosen_step_with_many_options_from_far` |
 
 **El paso elegido sigue a la vista** (m-25434833):
 
@@ -434,7 +439,7 @@ qué paso va la vista previa. Solo lee: no elige el paso, no envía nada y no mu
 - **«Vas por aquí»** es una etiqueta con ícono y palabra en la línea del tipo, en negro sobre claro (al
   revés en oscuro). No es el anillo: un paso puede estar elegido, señalado, las dos cosas o ninguna.
 - **Cuál se ve si no caben todas:** primero lo que pasa al arrastrar o conectar, después «Vas por aquí» y
-  después las demás («Nadie llega aquí», «Editando ahora», «Nuevo», «Cambiado», «· Inicio»). A su lado
+  después las demás («Editando ahora», «Nadie llega aquí», «Nuevo», «Cambiado», «· Inicio»). A su lado
   solo cabe el tipo. La que no se ve queda en el nombre accesible.
 - **El paso lo dice el motor** (`step_with_place`, en `qualify_api.whatsapp.menus.engine`), nunca el texto
   del mensaje. En un final es el paso final; con un formulario, el paso del formulario: la vista previa no
