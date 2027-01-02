@@ -8,8 +8,11 @@ const { chromium } = require("playwright");
 const fs = require("fs");
 const [users, count, seconds, out, flow = "mixto"] = process.argv.slice(2);
 const BASE = process.env.MEDIR_BASE || "http://localhost:3000";
-if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(BASE).hostname))
-  throw new Error("MEDIR_BASE is not local: refusing to run");
+const onlyLocal = (url, name) => {
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname))
+    throw new Error(`${name} is not local: refusing to run`);
+};
+onlyLocal(BASE, "MEDIR_BASE");
 const everyone = JSON.parse(fs.readFileSync(users, "utf8")).slice(0, Number(count));
 const { MEDIR_CARGA: LOAD, MEDIR_GRABAR: RECORD } = process.env;
 const PAUSE = Number(process.env.MEDIR_PAUSA || 0);
@@ -30,6 +33,7 @@ async function timed(who, name, act, ready) {
 // One recorded person: signs in with a new tab id, then repeats what came after signing in.
 async function replay(file, until) {
   const tape = JSON.parse(fs.readFileSync(file, "utf8"));
+  onlyLocal(tape.url, "the recording");
   const old = new URL(tape.url).searchParams.get("token");
   const fresh = crypto.randomUUID();
   const swap = (text) => (old ? text.replaceAll(old, fresh) : text);
