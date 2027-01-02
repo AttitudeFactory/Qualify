@@ -451,7 +451,10 @@
     slots.forEach(function (slot) {
       // a frame kept mounted but hidden has a slot too, without a box
       var island = slot.firstElementChild;
-      if (island && island.getClientRects().length) bottom = island.getBoundingClientRect().top;
+      // on a phone the panel can end above the foot (the suggestions strip sits in between)
+      if (island && island.getClientRects().length) {
+        bottom = Math.min(bottom, island.getBoundingClientRect().top);
+      }
     });
 
     var by = 0;
