@@ -792,8 +792,8 @@ def _picker_action() -> rx.Component:
 
 ANSWERING_SWITCH_ID = "whatsapp-menu-answering"
 ANSWERING_HELP_ID = "whatsapp-menu-answering-help"
-#: The switch's name comes from its visible label by id: a `<label for>` does not reach
-#: the Radix switch button, which then had no accessible name at all.
+#: The switch's name comes from its visible label by id; the label's `for` is what lets a
+#: tap on the words toggle it.
 ANSWERING_LABEL_ID = "whatsapp-menu-answering-label"
 
 
@@ -817,13 +817,11 @@ def _answering_switch() -> rx.Component:
             ),
             rx.vstack(
                 # One fixed name; the position and the help line say the state.
-                rx.text(
+                rx.el.label(
                     ANSWERING_LABEL,
-                    as_="label",
                     id=ANSWERING_LABEL_ID,
                     html_for=ANSWERING_SWITCH_ID,
-                    size="2",
-                    weight="medium",
+                    class_name="rt-Text rt-r-size-2 rt-r-weight-medium",
                 ),
                 rx.text(p.switch_help, id=ANSWERING_HELP_ID, size="1", color=T.TEXT_MUTED),
                 spacing="0",

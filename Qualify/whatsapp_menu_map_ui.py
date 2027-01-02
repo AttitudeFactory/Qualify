@@ -226,7 +226,9 @@ def _choose() -> rx.Component:
         )
 
     return rx.vstack(
-        rx.text(CHOOSE_LABEL, size="2", weight="medium", as_="label", html_for=CHOOSE_ID),
+        rx.el.label(
+            CHOOSE_LABEL, html_for=CHOOSE_ID, class_name="rt-Text rt-r-size-2 rt-r-weight-medium"
+        ),
         rx.select.root(
             rx.select.trigger(
                 placeholder=CHOOSE_PLACEHOLDER,
