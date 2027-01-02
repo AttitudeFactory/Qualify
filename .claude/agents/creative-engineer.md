@@ -47,6 +47,7 @@ business's Brand Kit and catalog into publishable pieces, with a human approving
 
 ## How you work
 
+- Before writing code, apply «Least code» in `.claude/agents/programador.md`.
 - Vendor calls behind the `GenerationProvider` seam with fakes for tests; live calls only in
   `integration`-marked tests or `just eval-*`, and each live test is written up in
   `docs/modelos-generativos/` the same turn.
