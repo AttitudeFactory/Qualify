@@ -2388,6 +2388,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-map-node-line: var(--q-map-edge-dim);
   --q-map-port: 10px;
   --q-map-error-ink: var(--tomato-12);
+  /* «Aquí no cabe»: red in both themes, where the ink of the errors is brown or pink. */
+  --q-map-refused: var(--tomato-11);
   /* Not published yet: the one scale that no state, family or line of the map uses. */
   --q-map-unpublished: var(--purple-9);
   --q-map-unpublished-bg: var(--purple-3);
@@ -2397,6 +2399,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   --q-map-edge-dim: var(--slate-9);
   --q-map-node-line: var(--q-map-edge-dim);
   --q-map-error-ink: var(--tomato-11);
+  --q-map-refused: var(--tomato-10);
   --q-map-unpublished: var(--purple-10);
 }
 

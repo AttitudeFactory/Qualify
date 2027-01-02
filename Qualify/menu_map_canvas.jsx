@@ -18,6 +18,7 @@ import {
   Check,
   CircleAlert,
   CircleDashed,
+  CircleX,
   ClipboardList,
   CornerUpLeft,
   CornerDownRight,
@@ -210,6 +211,7 @@ const Unpublished = ({ word }) => (
 );
 
 // Its border is the last of all: refused, moving, an error and the chosen or edited step go before.
+// The styles draw the others; while the step moves, `Step` leaves out the ring and the filled header.
 const bordered = ({ unpublished, broken, notice }) =>
   unpublished && !broken && notice?.tone !== "error" ? " is-unpublished" : "";
 
@@ -234,6 +236,17 @@ const Step = memo(
     const point = (i) => (exits[i]?.id ? i : undefined);
     // The exit being connected, when it is one of the hidden ones, is seen in the last row.
     const plain = !selected && !editing && !moving && !hint;
+    const refused = moving === NO_ROOM;
+    const state = [
+      "qm-step",
+      selected && !moving && "is-selected",
+      open && "is-open",
+      moving && "is-moving",
+      refused && "is-no-room",
+      editing && !moving && !hint && "is-editing",
+      editing && notice?.tone === "error" && "is-broken",
+      hint && "is-target",
+    ];
     const options =
       from >= SHOWN && hasMore(text)
         ? [...text.options.slice(0, SHOWN), { ...exits[from], line: false }]
@@ -241,7 +254,7 @@ const Step = memo(
     // Without `isConnectable`, `nodesConnectable={false}` is ignored.
     return (
       <div
-        className={`qm-step${selected ? " is-selected" : ""}${open ? " is-open" : ""}${plain ? bordered(text) : ""}${hint ? " is-target" : ""}`}
+        className={state.filter(Boolean).join(" ") + (plain ? bordered(text) : "")}
         style={{ "--q-map-longer": `${(exits.length - SHOWN - 1) * ROW_H}px` }}
       >
         <Handle
@@ -266,8 +279,8 @@ const Step = memo(
                 <Mark word={text.mark} />
               )}
               {moving ? (
-                <span className={moving === NO_ROOM ? "qm-loose" : "qm-editing"}>
-                  {moving === NO_ROOM ? <TriangleAlert /> : <Move />}
+                <span className={refused ? "qm-refused" : "qm-editing"}>
+                  {refused ? <CircleX /> : <Move />}
                   {moving}
                 </span>
               ) : hint ? (
