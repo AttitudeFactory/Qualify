@@ -3222,6 +3222,21 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   -webkit-backdrop-filter: blur(28px) saturate(150%);
   backdrop-filter: blur(28px) saturate(150%);
 }
+/* Typed toasts in light (m-25463748): Sonner's `rich_colors` palette reads under 4.5:1, so
+   they take our tones. The selector outranks Sonner's own, whatever the sheet order. The
+   toaster is outside the theme element, so the inks do not reach it: it writes their step 12
+   directly. Red stays on step 11 (§3.1), and so does the type icon, like a callout's. */
+html [data-sonner-toaster][data-sonner-theme="light"] {
+  --success-text: var(--grass-12); --success-bg: var(--grass-2); --success-border: var(--grass-6);
+  --info-text: var(--blue-12); --info-bg: var(--blue-2); --info-border: var(--blue-6);
+  --warning-text: var(--amber-12); --warning-bg: var(--amber-2); --warning-border: var(--amber-6);
+  --error-text: var(--tomato-11); --error-bg: var(--tomato-2); --error-border: var(--tomato-6);
+}
+html [data-sonner-toaster][data-sonner-theme="light"] [data-sonner-toast][data-type="success"] { --q-mark: var(--grass-11); }
+html [data-sonner-toaster][data-sonner-theme="light"] [data-sonner-toast][data-type="info"] { --q-mark: var(--blue-11); }
+html [data-sonner-toaster][data-sonner-theme="light"] [data-sonner-toast][data-type="warning"] { --q-mark: var(--amber-11); }
+html [data-sonner-toaster][data-sonner-theme="light"] [data-sonner-toast][data-type="error"] { --q-mark: var(--tomato-11); }
+html [data-sonner-toaster][data-sonner-theme="light"] [data-sonner-toast] [data-icon] { color: var(--q-mark, currentColor); }
 
 /* `.lq-badge` / `.lq-tag` → Badge: the pill, letter-spaced, with the tone's own
    hairline (the kit's `--success/--warning/--danger` borders at ~27%). Variants keep
