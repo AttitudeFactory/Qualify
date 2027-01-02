@@ -206,6 +206,32 @@ paso, con `menu_diff` (`qualify_api.whatsapp.menus.diff`).
 | CA30 | El puntero encima no le quita el borde a una entrada sin publicar | `test_a_way_in_and_a_step_moved_by_hand` |
 | CA31 | De varias entradas se marca solo la que cambió | `test_one_of_several_ways_in`, en `Qualify/test_menu_map_unpublished.py` |
 
+**En la mano y en el editor** (m-25463212). Tres estados que antes solo decía la línea del tipo:
+
+| Estado | Borde | Además |
+| --- | --- | --- |
+| Moviendo, con el ratón o con el teclado | Cortado, 2 px, `--q-map-edge-on` | Ícono y «Moviendo» |
+| Aquí no cabe: encima o muy cerca de otro paso o de una entrada | Cortado, 3 px, `--q-map-refused` | Ícono y «Aquí no cabe» en rojo, antes de soltar. Al volver a un sitio libre se va |
+| Editando | Continuo, 1 px, `--q-map-edge-on`; con un error, el normal | Encabezado relleno (`teal-4`), lápiz y «Editando ahora» |
+
+- **En la mano, el borde cortado reemplaza al anillo de elegido y al encabezado relleno.** El foco del teclado se
+  sigue viendo por fuera, continuo. La etiqueta «Sin publicar» se queda.
+- **Si la tarjeta muestra todas sus opciones,** el borde cortado las rodea también.
+- **De lejos** el borde mide en pantalla lo mismo, y la tarjeta simple dice «Moviendo» o «Aquí no cabe» del mismo
+  color. Al soltar donde no cabe, el paso vuelve con su borde de antes y el motivo se lee debajo del mapa.
+- **`--q-map-refused`** es `tomato-11` en claro y `tomato-10` en oscuro: rojo en los dos, y no el café o el rosado de
+  `--q-map-error-ink`. Contraste medido, el menor de los dos temas: bordes 4,0 a 1 sobre el carril; textos 4,8 a 1.
+- **En el celular** los pasos no se mueven a mano y el editor tapa el mapa: ahí no se ve ninguno de los tres.
+
+| N.º | Criterio | Prueba |
+| --- | --- | --- |
+| CA34 | Al mover un paso, borde cortado de acento y «Moviendo»; donde no cabe, rojo y «Aquí no cabe» antes de soltar; de vuelta a un sitio libre, el rojo se va | `test_a_step_in_the_hand`, en `tests/e2e/test_menu_map_states.py` |
+| CA35 | Al soltarlo donde no cabe vuelve a su lugar sin borde rojo, y el motivo se lee debajo del mapa | la misma |
+| CA36 | Con el teclado, lo mismo; el foco se ve además del borde, en claro y en oscuro | `test_moved_with_the_keyboard_in_both_themes` |
+| CA37 | El paso que se edita tiene el encabezado relleno, el lápiz y «Editando ahora» | `test_the_step_being_edited` |
+| CA38 | De lejos también se distinguen, y sobre una entrada tampoco cabe | `test_in_the_hand_from_far` |
+| CA39 | Ningún estado cambia el tamaño de la tarjeta; bordes de 3 a 1 o más y textos de 4,5 a 1 o más | las cuatro |
+
 **El paso elegido sigue a la vista** (m-25434833):
 
 - **En el celular**, al tocar un paso cortado el mapa sube o baja solo lo necesario para verlo entero, con su
