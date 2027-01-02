@@ -1268,6 +1268,13 @@ async def test_retrying_is_said_until_the_next_edit(state: S, store: _Store) -> 
     assert state.retry_step == ""
 
 
+async def test_a_retry_cut_by_a_restart_ends_with_the_next_save(state: S, store: _Store) -> None:
+    state.set_welcome("Buenas")
+    state.retry_step = vm.RETRY_GOING  # who was retrying is gone
+    await _do(S.store_now, state)
+    assert (state.save_note, state.retry_step) == (vm.NOTE_SAVED, vm.RETRY_DONE)
+
+
 def test_going_back_to_the_own_draft_comes_first() -> None:
     for typed in (True, False):
         own = vm.conflict_words(vm.OVER_OWN_DRAFT, autosave=True, typed=typed)

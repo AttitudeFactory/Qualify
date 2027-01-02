@@ -254,6 +254,8 @@ class MenuAutosave(rx.State, mixin=True):
         self.unstored = False
         self._draft_sent = ()
         self._note(vm.NOTE_SAVED if self.dirty else "")
+        if self.retry_step == vm.RETRY_GOING:  # also when a restart cut who was retrying
+            self._retry(vm.RETRY_DONE if self.dirty else "")
 
     def _draft_stored(self, stored: MenuDraftRecord, edit: int, taken_at: float) -> bool:
         """The database has what was typed up to `edit`. True: nothing was typed since."""
@@ -406,8 +408,8 @@ class MenuAutosave(rx.State, mixin=True):
             self._retry(vm.RETRY_GOING)
         await self._store_draft()
         async with self:
-            if self.retry_step == vm.RETRY_GOING:  # else something was typed or opened since
-                self._retry(vm.RETRY_DONE if self.save_note == vm.NOTE_SAVED else "")
+            if self.retry_step == vm.RETRY_GOING:  # not stored
+                self._retry("")
 
     @rx.event(background=True)
     async def check_draft(self) -> None:
