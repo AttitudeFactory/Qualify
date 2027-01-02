@@ -823,3 +823,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2027-01-02 | revisor | review-agent | m-25464048 review | success | model=opus; design=none; escalated=no; two nits, fixed |
 | 2027-01-02 | revisor | review-agent | m-25464049 review | success | model=opus; design=none; escalated=no; one nit, fixed |
 | 2027-01-02 | ux-designer | qualify-ux | the three fronts in the running app | success | model=opus; design=none; escalated=no; partial: some screens not reached; found the «?» off its corner |
+| 2027-01-02 | programador | qualify-reflex | planner batch 1 review fixes, two rounds (m-25465435) | success | model=sonnet; design=none; escalated=no; measured title widths before choosing the container value |
+| 2027-01-02 | revisor | review-agent | planner batch 1 re-review (m-25465435) | success | model=opus; design=none; escalated=no; 5 findings closed, 3 new minor ones |
